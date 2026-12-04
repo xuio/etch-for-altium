@@ -1,0 +1,198 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>Library</OutputType>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>Etch.Worker</AssemblyName>
+    <RootNamespace>Etch.Worker</RootNamespace>
+    <AltiumSystem Condition="'$(AltiumSystem)' == ''">C:\Program Files\Altium\AD26\System</AltiumSystem>
+    <DefineConstants>$(DefineConstants);WORKER_EMBED_SCHEMA_MIGRATION;ETCH_WORKER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Etch.ProviderData\Etch.ProviderData.csproj" />
+    <Reference Include="Altium.SDK"><HintPath>$(AltiumSystem)\Altium.SDK.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.SDK.Interfaces"><HintPath>$(AltiumSystem)\Altium.SDK.Interfaces.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.Edp.Interfaces"><HintPath>$(AltiumSystem)\Altium.Edp.Interfaces.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.Dxf"><HintPath>$(AltiumSystem)\Altium.Dxf.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.Dxp.Interfaces"><HintPath>$(AltiumSystem)\Altium.Dxp.Interfaces.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.Dxp.Classes"><HintPath>$(AltiumSystem)\Altium.Dxp.Classes.dll</HintPath><Private>false</Private><Aliases>DxpClasses</Aliases></Reference>
+    <Reference Include="Altium.Sch.Interfaces"><HintPath>$(AltiumSystem)\Altium.Sch.Interfaces.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.Sch.Core"><HintPath>$(AltiumSystem)\Altium.Sch.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.Sch.DataModel"><HintPath>$(AltiumSystem)\Altium.Sch.DataModel.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.Sch.Data.Project"><HintPath>$(AltiumSystem)\Altium.Sch.Data.Project.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.WorkspaceManager.Core"><HintPath>$(AltiumSystem)\Altium.WorkspaceManager.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.WorkspaceManager.DataModel"><HintPath>$(AltiumSystem)\Altium.WorkspaceManager.DataModel.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.WorkspaceManager.Differences"><HintPath>$(AltiumSystem)\Altium.WorkspaceManager.Differences.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.WorkspaceManager.Changes"><HintPath>$(AltiumSystem)\Altium.WorkspaceManager.Changes.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="WorkerEntry.cs" />
+    <Compile Include="WorkerAutomationModule.cs" />
+    <Compile Include="WorkerApiModels.cs" />
+    <Compile Include="..\Etch.Plugin\AltiumMessageCapture.cs" Link="AltiumMessageCapture.cs" />
+    <Compile Include="..\Etch.Plugin\AnnotationSwapActions.cs" Link="AnnotationSwapActions.cs" />
+    <Compile Include="..\Etch.Plugin\NativeSavePrompt.cs" Link="NativeSavePrompt.cs" />
+    <Compile Include="..\Etch.Plugin\PadOwnershipProbeActions.cs" Link="PadOwnershipProbeActions.cs" />
+    <Compile Include="..\Etch.Plugin\CapabilityCatalog.cs" Link="CapabilityCatalog.cs" />
+    <Compile Include="..\Etch.Plugin\CanonicalJson.cs" Link="CanonicalJson.cs" />
+    <Compile Include="..\Etch.Plugin\JobPhases.cs" Link="JobPhases.cs" />
+    <Compile Include="..\Etch.Plugin\WorkActions.cs" Link="WorkActions.cs" />
+    <Compile Include="..\Etch.Plugin\WarmProject.cs" Link="WarmProject.cs" />
+    <Compile Include="..\Etch.Plugin\BomActions.cs" Link="BomActions.cs" />
+    <Compile Include="..\Etch.Plugin\BomValidationActions.cs" Link="BomValidationActions.cs" />
+    <Compile Include="..\Etch.Plugin\CamBitmapDialogDriver.cs" Link="CamBitmapDialogDriver.cs" />
+    <Compile Include="..\Etch.Plugin\CamVerificationActions.cs" Link="CamVerificationActions.cs" />
+    <Compile Include="..\Etch.Plugin\CompileExplainActions.cs" Link="CompileExplainActions.cs" />
+    <Compile Include="..\Etch.Plugin\DesignStateActions.cs" Link="DesignStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\DeclaredMoveActions.cs" Link="DeclaredMoveActions.cs" />
+    <Compile Include="..\Etch.Plugin\ChangeSetActions.cs" Link="ChangeSetActions.cs" />
+    <Compile Include="..\Etch.Plugin\ConnectivityActions.cs" Link="ConnectivityActions.cs" />
+    <Compile Include="..\Etch.Plugin\DraftsmanMirrorActions.cs" Link="DraftsmanMirrorActions.cs" />
+    <Compile Include="..\Etch.Plugin\DraftsmanStateActions.cs" Link="DraftsmanStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\DiagnosticActions.cs" Link="DiagnosticActions.cs" />
+    <Compile Include="..\Etch.Plugin\CrossProbeActions.cs" Link="CrossProbeActions.cs" />
+    <Compile Include="..\Etch.Plugin\SwapOptimizerActions.cs" Link="SwapOptimizerActions.cs" />
+    <Compile Include="..\Etch.Plugin\UpgradeGateActions.cs" Link="UpgradeGateActions.cs" />
+    <Compile Include="..\Etch.Plugin\DocumentSyncActions.cs" Link="DocumentSyncActions.cs" />
+    <Compile Include="..\Etch.Plugin\InspectionArtifacts.cs" Link="InspectionArtifacts.cs" />
+    <Compile Include="..\Etch.Plugin\OutputFolders.cs" Link="OutputFolders.cs" />
+    <Compile Include="..\Etch.Plugin\IpcControlProfile.cs" Link="IpcControlProfile.cs" />
+    <Compile Include="..\Etch.Plugin\IpcFootprintActions.cs" Link="IpcFootprintActions.cs" />
+    <Compile Include="..\Etch.Plugin\JsonFields.cs" Link="JsonFields.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryActions.cs" Link="LibraryActions.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryMutationActions.cs" Link="LibraryMutationActions.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryModelActions.cs" Link="LibraryModelActions.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryModelPreview.cs" Link="LibraryModelPreview.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryPackageActions.cs" Link="LibraryPackageActions.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryRuleCheckActions.cs" Link="LibraryRuleCheckActions.cs" />
+    <Compile Include="..\Etch.Plugin\LibrarySchemaActions.cs" Link="LibrarySchemaActions.cs" />
+    <Compile Include="..\Etch.Plugin\SchemaMigrationActions.cs" Link="SchemaMigrationActions.cs" />
+    <Compile Include="..\Etch.ProviderData\SchemaMigrationCore.cs" Link="SchemaMigrationCore.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryStateActions.cs" Link="LibraryStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryReleaseActions.cs" Link="LibraryReleaseActions.cs" />
+    <Compile Include="..\Etch.Plugin\ProviderStateLock.cs" Link="ProviderStateLock.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryTransferActions.cs" Link="LibraryTransferActions.cs" />
+    <Compile Include="..\Etch.Plugin\ManagedActions.cs" Link="ManagedActions.cs" />
+    <Compile Include="..\Etch.Plugin\MultiBoardActions.cs" Link="MultiBoardActions.cs" />
+    <Compile Include="..\Etch.Plugin\MultiBoardAssemblyActions.cs" Link="MultiBoardAssemblyActions.cs" />
+    <Compile Include="..\Etch.Plugin\MultiBoardBrepCheck.cs" Link="MultiBoardBrepCheck.cs" />
+    <Compile Include="..\Etch.Plugin\NativeDxfImport.cs" Link="NativeDxfImport.cs" />
+    <Compile Include="..\Etch.Plugin\NativeProcessPolicy.cs" Link="NativeProcessPolicy.cs" />
+    <Compile Include="..\Etch.Plugin\NativeUnits.cs" Link="NativeUnits.cs" />
+    <Compile Include="..\Etch.Plugin\ObjectRecords.cs" Link="ObjectRecords.cs" />
+    <Compile Include="..\Etch.Plugin\ShowActions.cs" Link="ShowActions.cs" />
+    <Compile Include="..\Etch.Plugin\SelectionActions.cs" Link="SelectionActions.cs" />
+    <Compile Include="..\Etch.Plugin\SelectionMapping.cs" Link="SelectionMapping.cs" />
+    <Compile Include="..\Etch.Plugin\QueryActions.cs" Link="QueryActions.cs" />
+    <Compile Include="..\Etch.Plugin\GeometryDistanceActions.cs" Link="GeometryDistanceActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbCollisionActions.cs" Link="PcbCollisionActions.cs" />
+    <Compile Include="..\Etch.Plugin\OutJobActions.cs" Link="OutJobActions.cs" />
+    <Compile Include="..\Etch.Plugin\OutJobMirrorActions.cs" Link="OutJobMirrorActions.cs" />
+    <Compile Include="..\Etch.Plugin\OutJobStateActions.cs" Link="OutJobStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\SiPiCarrierActions.cs" Link="SiPiCarrierActions.cs" />
+    <Compile Include="..\Etch.Plugin\OccProbeActions.cs" Link="OccProbeActions.cs" />
+    <Compile Include="..\Etch.Plugin\PlanLifecycleActions.cs" Link="PlanLifecycleActions.cs" />
+    <Compile Include="..\Etch.Plugin\ApprovalAttributionActions.cs" Link="ApprovalAttributionActions.cs" />
+    <!-- Test-only host approvals: monorepo builds only (EtchTestHostApprovals from etch-overlay.props; the channel lives in etch-re-overlay/plugin). -->
+    <Compile Include="$(EtchReOverlayDir)plugin\TestHostApproval.cs" Link="TestHostApproval.cs" Condition="'$(EtchTestHostApprovals)' == 'true'" />
+    <Compile Include="..\Etch.Plugin\TestHostApprovalPublic.cs" Link="TestHostApprovalPublic.cs" Condition="'$(EtchTestHostApprovals)' != 'true'" />
+    <Compile Include="..\Etch.Plugin\ReleaseActions.cs" Link="ReleaseActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbActions.cs" Link="PcbActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbCensusActions.cs" Link="PcbCensusActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbMirrorActions.cs" Link="PcbMirrorActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbPolygonNative.cs" Link="PcbPolygonNative.cs" />
+    <Compile Include="..\Etch.Plugin\PcbKeepoutState.cs" Link="PcbKeepoutState.cs" />
+    <Compile Include="..\Etch.Plugin\PcbDocumentResources.cs" Link="PcbDocumentResources.cs" />
+    <Compile Include="..\Etch.Plugin\MbaMirrorActions.cs" Link="MbaMirrorActions.cs" />
+    <Compile Include="..\Etch.Plugin\DesignCheckActions.cs" Link="DesignCheckActions.cs" />
+    <Compile Include="..\Etch.Plugin\DesignPcbStateActions.cs" Link="DesignPcbStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectScaffoldActions.cs" Link="ProjectScaffoldActions.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectOptionsActions.cs" Link="ProjectOptionsActions.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectConvergenceActions.cs" Link="ProjectConvergenceActions.cs" />
+    <Compile Include="..\Etch.Plugin\LogicalConnectivityActions.cs" Link="LogicalConnectivityActions.cs" />
+    <Compile Include="..\Etch.Plugin\PinTerminalActions.cs" Link="PinTerminalActions.cs" />
+    <Compile Include="..\Etch.Plugin\PinTerminalSources.cs" Link="PinTerminalSources.cs" />
+    <Compile Include="..\Etch.Plugin\SymbolPlacementActions.cs" Link="SymbolPlacementActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbAdvancedActions.cs" Link="PcbAdvancedActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbConstructionActions.cs" Link="PcbConstructionActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbDrillActions.cs" Link="PcbDrillActions.cs" />
+    <Compile Include="..\Etch.Plugin\BoardSetupActions.cs" Link="BoardSetupActions.cs" />
+    <Compile Include="..\Etch.Plugin\McadActions.cs" Link="McadActions.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectSave.cs" Link="ProjectSave.cs" />
+    <Compile Include="..\Etch.Plugin\PcbEcoActions.cs" Link="PcbEcoActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbEcoStateActions.cs" Link="PcbEcoStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbExchangeActions.cs" Link="PcbExchangeActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbGridActions.cs" Link="PcbGridActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbRuleActions.cs" Link="PcbRuleActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbRuleImportActions.cs" Link="PcbRuleImportActions.cs" />
+    <Compile Include="..\Etch.Plugin\RulFileProjection.cs" Link="RulFileProjection.cs" />
+    <Compile Include="..\Etch.Plugin\PcbStackupActions.cs" Link="PcbStackupActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbTopologyActions.cs" Link="PcbTopologyActions.cs" />
+    <Compile Include="..\Etch.Plugin\RenderActions.cs" Link="RenderActions.cs" />
+    <Compile Include="..\Etch.Plugin\RenderHighlight.cs" Link="RenderHighlight.cs" />
+    <Compile Include="..\Etch.Plugin\RenderSchRegion.cs" Link="RenderSchRegion.cs" />
+    <Compile Include="..\Etch.Plugin\RenderSchRegionMath.cs" Link="RenderSchRegionMath.cs" />
+    <Compile Include="..\Etch.Plugin\SchSvgText.cs" Link="SchSvgText.cs" />
+    <Compile Include="..\Etch.Plugin\RenderSchSheet.cs" Link="RenderSchSheet.cs" />
+    <Compile Include="..\Etch.Plugin\RenderNetComposite.cs" Link="RenderNetComposite.cs" />
+    <Compile Include="..\Etch.Plugin\RenderLayerMapping.cs" Link="RenderLayerMapping.cs" />
+    <Compile Include="..\Etch.Plugin\RenderLayerResolver.cs" Link="RenderLayerResolver.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectParameterActions.cs" Link="ProjectParameterActions.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectSnapshotActions.cs" Link="ProjectSnapshotActions.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectReviewActions.cs" Link="ProjectReviewActions.cs" />
+    <Compile Include="..\Etch.Plugin\SchematicTopologyActions.cs" Link="SchematicTopologyActions.cs" />
+    <Compile Include="..\Etch.Plugin\VcsActions.cs" Link="VcsActions.cs" />
+    <Compile Include="..\Etch.Plugin\ReusableBlockActions.cs" Link="ReusableBlockActions.cs" />
+    <Compile Include="..\Etch.Plugin\RoomActions.cs" Link="RoomActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbRoomStateActions.cs" Link="PcbRoomStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbComponentStateActions.cs" Link="PcbComponentStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbCopperActions.cs" Link="PcbCopperActions.cs" />
+    <Compile Include="..\Etch.Plugin\ReadOnlyDocumentGuard.cs" Link="ReadOnlyDocumentGuard.cs" />
+    <Compile Include="..\Etch.Plugin\SchLibMutationActions.cs" Link="SchLibMutationActions.cs" />
+    <Compile Include="..\Etch.Plugin\StepSemanticIdentity.cs" Link="StepSemanticIdentity.cs" />
+    <Compile Include="..\Etch.Plugin\PrimitiveCensus.cs" Link="PrimitiveCensus.cs" />
+    <Compile Include="..\Etch.Plugin\SchematicActions.cs" Link="SchematicActions.cs" />
+    <Compile Include="..\Etch.Plugin\SheetDrawingPlanActions.cs" Link="SheetDrawingPlanActions.cs" />
+    <Compile Include="..\Etch.Plugin\SheetDrawingBookActions.cs" Link="SheetDrawingBookActions.cs" />
+    <Compile Include="..\Etch.Plugin\SchematicDocumentActions.cs" Link="SchematicDocumentActions.cs" />
+    <Compile Include="..\Etch.Plugin\SchematicStateActions.cs" Link="SchematicStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\SchematicComponentLinkActions.cs" Link="SchematicComponentLinkActions.cs" />
+    <Compile Include="..\Etch.Plugin\ServerConfig.cs" Link="ServerConfig.cs" />
+    <Compile Include="..\Etch.Plugin\SettingsActions.cs" Link="SettingsActions.cs" />
+    <Compile Include="..\Etch.Plugin\InstanceConfiguration.cs" Link="InstanceConfiguration.cs" />
+    <Compile Include="..\Etch.Plugin\ForegroundLease.cs" Link="ForegroundLease.cs" />
+    <Compile Include="..\Etch.Plugin\VariantActions.cs" Link="VariantActions.cs" />
+    <Compile Include="..\Etch.Plugin\VariantMirrorActions.cs" Link="VariantMirrorActions.cs" />
+    <Compile Include="..\Etch.Plugin\VariantStateActions.cs" Link="VariantStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\VariantDeleteActions.cs" Link="VariantDeleteActions.cs" />
+    <Compile Include="..\Etch.Plugin\VisualInspectionActions.cs" Link="VisualInspectionActions.cs" />
+    <Compile Include="..\Etch.Plugin\WorkspaceActions.cs" Link="WorkspaceActions.cs" />
+    <Compile Include="..\Etch.Plugin\WorkspaceMirrorActions.cs" Link="WorkspaceMirrorActions.cs" />
+    <Compile Include="..\Etch.Plugin\WorkspaceStateActions.cs" Link="WorkspaceStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\ActionDialogPolicy.cs" Link="ActionDialogPolicy.cs" />
+    <Compile Include="..\Etch.Plugin\DialogAutomationCapture.cs" Link="DialogAutomationCapture.cs" />
+    <Compile Include="..\Etch.Plugin\DialogStructuralIdentity.cs" Link="DialogStructuralIdentity.cs" />
+    <EmbeddedResource Include="..\..\..\..\config\dialog-structural-identities.json" LogicalName="Etch.DialogStructures.json" />
+    <EmbeddedResource Include="..\..\..\..\config\sch-query-dialect.json" LogicalName="Etch.SchQueryDialect.json" />
+    <Compile Include="..\Etch.Plugin\NativeBindings.cs" Link="NativeBindings.cs" />
+    <Compile Include="..\Etch.Plugin\ReOverlay.cs" Link="ReOverlay.cs" />
+    <EmbeddedResource Include="..\..\..\..\config\native-bindings.json" LogicalName="Etch.NativeBindings.json" />
+    <EmbeddedResource Include="..\..\..\..\fixtures\ipc\ad26-template-schema.json" LogicalName="Etch.IpcTemplateSchema.json" />
+    <EmbeddedResource Include="..\..\fixtures\provider-pad-mask-seeds.PcbLib" LogicalName="Etch.ProviderPadMaskSeeds.PcbLib" />
+    <!-- Not in the public export (it carries a private profile path); without it via-mask seeding answers 500 PROVIDER_VIA_SEED_RESOURCE_MISSING. -->
+    <EmbeddedResource Include="..\..\fixtures\provider-via-mask-seeds.PcbLib" LogicalName="Etch.ProviderViaMaskSeeds.PcbLib" Condition="Exists('..\..\fixtures\provider-via-mask-seeds.PcbLib')" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Global native-source rules as build errors (RS0030); see native-source-rules.json. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="3.3.4" PrivateAssets="all" />
+    <AdditionalFiles Include="..\BannedSymbols.txt" />
+  </ItemGroup>
+  <Import Project="..\EtchReOverlay.targets" />
+  <Import Project="..\NativeBuildStamp.targets" />
+</Project>

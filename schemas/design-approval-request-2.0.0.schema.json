@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/design-approval-request-2.0.0.schema.json",
+  "title": "Hash-bound board-scale approval request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "request_plan_hash", "approval_count", "approvals", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.design-approval-request"},
+    "version": {"const": "2.0.0"},
+    "request_plan_hash": {"$ref": "#/$defs/hash"},
+    "approval_count": {"type": "integer", "minimum": 0},
+    "approvals": {"type": "array", "items": {"$ref": "#/$defs/approval"}},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "risk", "before_hash", "after_hash", "tuple_hash"],
+      "properties": {
+        "address": {"type": "string"},
+        "risk": {"enum": ["observe", "low-risk", "layout-risk", "electrical-risk", "top"]},
+        "before_hash": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "after_hash": {"$ref": "#/$defs/hash"},
+        "tuple_hash": {"$ref": "#/$defs/hash"}
+      }
+    }
+  }
+}

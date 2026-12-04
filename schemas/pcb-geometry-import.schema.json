@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/pcb-geometry-import.schema.json",
+  "type": "object",
+  "required": ["source", "format", "units", "layer_map"],
+  "additionalProperties": false,
+  "properties": {
+    "source": {"type": "string", "minLength": 1},
+    "format": {"const": "dxf"},
+    "units": {"enum": ["mm", "inch", "mil"]},
+    "layer_map": {"type": "object", "additionalProperties": {"enum": ["board-outline", "board-cutout", "route-slot", "keepout", "dimension", "mechanical-graphic", "assembly", "courtyard"]}},
+    "origin_nm": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "items": false},
+    "rotation_udeg": {"type": "integer"},
+    "mirror_x": {"type": "boolean"},
+    "destination_pcbdoc": {"type": "string"}
+  }
+}

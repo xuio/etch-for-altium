@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/provider-v1-release-gate.schema.json",
+  "title": "Provider v1 production release gate receipt",
+  "type": "object",
+  "required": ["schema", "version", "status", "source_snapshot", "gate_count", "gates", "amendments", "operator_runbook_sha256", "production_library_mutated", "authority", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.provider-v1-release-gate"},
+    "version": {"const": "1.0.0"},
+    "status": {"enum": ["pass", "fail"]},
+    "source_snapshot": {"type": "object"},
+    "gate_count": {"const": 13},
+    "gates": {"type": "array", "minItems": 13, "maxItems": 13, "items": {"$ref": "#/$defs/gate"}},
+    "amendments": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/gate"}},
+    "operator_runbook_sha256": {"pattern": "^[0-9a-f]{64}$"},
+    "production_library_mutated": {"const": false},
+    "authority": {"type": "string"},
+    "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "$defs": {"gate": {"type": "object", "required": ["id", "passed", "evidence"], "properties": {"id": {"type": "string"}, "passed": {"type": "boolean"}, "evidence": {}}, "additionalProperties": false}},
+  "additionalProperties": false
+}

@@ -1,0 +1,101 @@
+from etch_for_altium.project_scaffold import PLAN_SCHEMA, plan_scaffold
+from etch_for_altium.schematic_state import WIRE_GRID_NM
+
+
+def _desired(template: str = "blank.SchDoc") -> dict:
+    return {
+        "schema": "org.etch.project-scaffold",
+        "version": "1.0.0",
+        "project": {
+            "name": "ScaffoldDemo",
+            "options": {"allow_sheet_entry_net_names": True},
+            "class_generation": {},
+            "connection_matrix": ["N" * 17] * 17,
+        },
+        "documents": [
+            {
+                "id": "top",
+                "kind": "schdoc",
+                "file": "Top.SchDoc",
+                "template": template,
+                "sheet_blocks": [{
+                    "name": "CHILDA",
+                    "file_name": "ChildA.SchDoc",
+                    "at_nm": [30000000, 20000000],
+                    "size_nm": [30000000, 20000000],
+                    "entries": [{"name": "AUDIO_L", "offset_nm": 2540000, "side": "left", "io_type": "output"}],
+                }],
+            },
+            {"id": "childa", "kind": "schdoc", "file": "ChildA.SchDoc", "template": template,
+             "ports": [{"name": "AUDIO_L", "at_nm": [60000000, 20000000]}]},
+        ],
+    }
+
+
+def test_first_plan_is_policy_a4_and_not_empty():
+    plan = plan_scaffold(_desired(), "/tmp/empty-scaffold")
+    assert plan["schema"] == PLAN_SCHEMA
+    assert plan["summary"]["empty"] is False
+    assert plan["summary"]["approval_class"] == "scaffolding"
+    sheets = [row for row in plan["operations"] if row["action"] == "create-sheet"]
+    assert {row["sheet"]["style"] for row in sheets} == {"A4"}
+    assert all(row["sheet"]["use_custom"] is False for row in sheets)
+
+
+def test_orphan_child_port_fails_closed():
+    desired = _desired()
+    desired["documents"][1]["ports"].append({"name": "ORPHAN", "at_nm": [60960000, 40640000]})
+    try:
+        plan_scaffold(desired, "/tmp/empty-scaffold")
+    except ValueError as exc:
+        assert "missing parent sheet entries" in str(exc)
+        assert "ORPHAN" in str(exc)
+    else:
+        raise AssertionError("orphan child port must fail closed")
+
+
+def test_filled_ports_snap_to_wire_grid():
+    desired = _desired()
+    desired["documents"][1]["ports"][0]["at_nm"] = [60000000, 20000000]
+    plan = plan_scaffold(desired, "/tmp/empty-scaffold")
+    port = plan["desired"]["documents"][1]["ports"][0]
+    assert port["at_nm"][0] % WIRE_GRID_NM == 0
+    assert port["at_nm"][1] % WIRE_GRID_NM == 0
+
+
+def test_pcbdoc_and_outjob_are_planned_as_native_template_documents():
+    desired = _desired()
+    desired["documents"].extend([
+        {"id": "pcb", "kind": "pcbdoc", "file": "Board.PcbDoc", "template": "blank.PcbDoc",
+         "vertices_nm": [[0, 0], [50_000_000, 0], [50_000_000, 30_000_000], [0, 30_000_000], [0, 0]]},
+        {"id": "outputs", "kind": "outjob", "file": "Assembly.OutJob", "template": "Assembly.OutJob"},
+    ])
+    plan = plan_scaffold(desired, "/tmp/empty-scaffold")
+    assert [row["action"] for row in plan["operations"] if row["action"].startswith("create-")] == [
+        "create-project", "create-sheet", "create-sheet-symbol", "create-sheet", "create-pcb", "create-outjob"
+    ]
+    assert plan["operations"][-2]["vertices_nm"][-1] == [0, 0]
+
+
+def test_pcbdoc_without_outline_fails_closed():
+    desired = _desired()
+    desired["documents"].append({"id": "pcb", "kind": "pcbdoc", "file": "Board.PcbDoc", "template": "blank.PcbDoc"})
+    try:
+        plan_scaffold(desired, "/tmp/empty-scaffold")
+    except ValueError as exc:
+        assert "vertices_nm" in str(exc)
+    else:
+        raise AssertionError("pcbdoc without explicit outline must fail closed")
+
+
+def test_second_plan_is_empty_when_destination_matches(tmp_path):
+    desired = _desired()
+    dest = tmp_path / "scaffold"
+    dest.mkdir()
+    (dest / "ScaffoldDemo.PrjPcb").write_text("[Design]\n", encoding="utf-8")
+    (dest / "Top.SchDoc").write_bytes(b"sch")
+    (dest / "ChildA.SchDoc").write_bytes(b"sch")
+    first = plan_scaffold(desired, dest)
+    second = plan_scaffold(first["desired"], dest, observed={"desired_hash": first["desired_hash"]})
+    assert second["summary"]["empty"] is True
+    assert second["operations"] == []

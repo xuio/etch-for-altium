@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/schematic-ir.schema.json",
+  "title": "Altium schematic desired-state IR",
+  "allOf": [{"$ref": "desired-state.schema.json"}],
+  "properties": {
+    "schema": {"const": "org.etch.desired-state"},
+    "document_kind": {"const": "schdoc"},
+    "resources": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {"$ref": "desired-state.schema.json#/$defs/resource"},
+          {"properties": {"type": {"enum": [
+            "component", "pin", "wire", "junction", "net-label", "power-port", "port", "no-connect",
+            "directive", "parameter-set", "compile-mask", "blanket", "sheet-symbol", "sheet-entry",
+            "bus", "bus-entry", "harness", "harness-entry", "harness-connector", "harness-type",
+            "text", "note", "line", "polyline", "rectangle", "rounded-rectangle", "arc", "ellipse",
+            "polygon", "bezier", "image", "table", "callout", "hyperlink", "dimension",
+            "graphic-symbol", "title-block", "probe", "pcb-directive",
+            "implementation-list", "template", "parameter"
+          ]}}},
+          {
+            "allOf": [
+              {"if": {"properties": {"type": {"const": "component"}}}, "then": {"properties": {"properties": {"required": ["stable_id", "library_reference", "designator", "at_nm"]}}}},
+              {"if": {"properties": {"type": {"const": "pin"}}}, "then": {"properties": {"properties": {"required": ["stable_id", "designator"]}}}},
+              {"if": {"properties": {"type": {"enum": ["wire", "bus", "harness"]}}}, "then": {"properties": {"properties": {"required": ["stable_id", "vertices_nm"]}}}},
+              {"if": {"properties": {"type": {"enum": ["junction", "bus-entry", "no-connect"]}}}, "then": {"properties": {"properties": {"required": ["stable_id", "at_nm"]}}}},
+              {"if": {"properties": {"type": {"const": "net-label"}}}, "then": {"properties": {"properties": {"required": ["stable_id", "text", "at_nm"]}}}},
+              {"if": {"properties": {"type": {"enum": ["port", "power-port", "harness-connector"]}}}, "then": {"properties": {"properties": {"required": ["stable_id", "name", "at_nm"]}}}},
+              {"if": {"properties": {"type": {"const": "sheet-symbol"}}}, "then": {"properties": {"properties": {"required": ["stable_id", "file_name", "at_nm"]}}}},
+              {"if": {"properties": {"type": {"enum": ["sheet-entry", "harness-entry"]}}}, "then": {"required": ["parent"], "properties": {"properties": {"required": ["stable_id", "name"]}}}},
+              {"if": {"properties": {"type": {"const": "parameter"}}}, "then": {"properties": {"properties": {"required": ["stable_id", "name", "value"]}}}}
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,1 @@
+{"schema":"org.etch.project-connector-contract","version":"1.0.0","board":"Board-A.PcbDoc","connectors":[{"address":"mechanical/board-face","component_address":"pcb/board-geometry/main","native_component":"$BOARD$"}]}

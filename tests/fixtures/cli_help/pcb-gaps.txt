@@ -1,0 +1,23 @@
+usage: etch pcb gaps [-h] [--json] [--no-cache] --net NET --within WITHIN [--layer LAYER]
+                     [--plan-view] [--kinds KINDS]
+                     PCB
+
+positional arguments:
+  PCB              copper-inspect result .json (no host) or a .PcbDoc (host path or local; fetched
+                   once read-only, cached by file SHA-256)
+
+options:
+  -h, --help       show this help message and exit
+  --json           Full JSON result
+  --no-cache       Refetch the geometry even when cached
+  --net NET        The net to measure from
+  --within WITHIN  mm, edge to edge
+  --layer LAYER    Comma list of layers (default: every layer the net uses)
+  --plan-view      Also count copper on other layers, projected (plan-view distance)
+  --kinds KINDS    Only these neighbour kinds: track,arc,pad,via,pour,region,fill (default all)
+
+exit 0 = complete, 3 = printed but indeterminate (see indeterminate_reasons) or geometry
+truncated/unverified, 2 = usage/input error
+
+examples:
+  etch pcb gaps boards/main/Main.PcbDoc --net CLK --within 0.5

@@ -1,0 +1,35 @@
+{
+  "schema": "org.etch.design-export",
+  "version": "1.1.0",
+  "project": {"name": "Views.PrjPcb", "parameters": {}, "variants": [], "documents": ["MCU.SchDoc", "Power.SchDoc", "Views.PcbDoc"]},
+  "components": {
+    "C1": {"comment": "100nF", "description": "Capacitor", "library_reference": "CAP", "footprint": "C0402", "source_library": "lib.SchLib",
+           "fitted": true, "parameters": {"Manufacturer Part Number": "GRM155R71C104KA88D"}, "sheet": "Power.SchDoc", "pin_count": 2,
+           "placement": {"x_mm": 10.0, "y_mm": 13.0, "rotation_deg": 0, "side": "bottom", "locked": false}},
+    "J1": {"comment": "Header 3", "description": "", "library_reference": "HDR3", "footprint": "HDR1X3", "source_library": "lib.SchLib",
+           "fitted": true, "parameters": {}, "sheet": "Power.SchDoc", "pin_count": 3,
+           "placement": {"x_mm": 40.0, "y_mm": 10.0, "rotation_deg": 180, "side": "top", "locked": false}},
+    "R1": {"comment": "10k", "description": "Resistor", "library_reference": "RES", "footprint": "R0402", "source_library": "lib.SchLib",
+           "fitted": true, "parameters": {"MPN": "RC0402FR-0710KL"}, "sheet": "MCU.SchDoc", "pin_count": 2,
+           "placement": {"x_mm": 12.0, "y_mm": 10.0, "rotation_deg": 90, "side": "top", "locked": false}},
+    "R2": {"comment": "=Value", "description": "Resistor", "library_reference": "RES", "footprint": "R0402", "source_library": "lib.SchLib",
+           "fitted": false, "parameters": {"Value": "0R"}, "sheet": "MCU.SchDoc", "pin_count": 2},
+    "U1": {"comment": "STM32G0", "description": "MCU", "library_reference": "STM32G030", "footprint": "TSSOP20", "source_library": "lib.SchLib",
+           "fitted": true, "parameters": {"Manufacturer Part Number 1": "STM32G030F6P6", "Datasheet": "https://example.com/stm32g030.pdf",
+                                          "Supplier Part Number 1": "497-STM32G030F6P6"},
+           "sheet": "MCU.SchDoc", "pin_count": 4,
+           "placement": {"x_mm": 10.0, "y_mm": 10.0, "rotation_deg": 0, "side": "top", "locked": true}}
+  },
+  "nets": {
+    "GND": ["C1.2", "J1.2", "U1.2"],
+    "I2C_SDA": ["J1.3", "R1.1", "R2.1", "U1.3"],
+    "VCC": ["C1.1", "J1.1", "R1.2", "U1.1"]
+  },
+  "classes": {"schematic_net_classes": [], "schematic_component_classes": [], "pcb": []},
+  "board": {"file": "Views.PcbDoc", "dimensions_mm": [50.0, 20.0], "outline": [],
+            "stackup": [{"name": "Top Layer", "copper_mm": 0.035, "dielectric": {"material": "FR-4", "height_mm": 1.5, "er": 4.2, "loss_tangent": 0.02}},
+                        {"name": "Bottom Layer", "copper_mm": 0.035}],
+            "rules": [], "impedance_profiles": [], "differential_pairs": [], "xsignal_classes": [], "drill_pairs": []},
+  "bom": [],
+  "content_sha256": "synthetic"
+}

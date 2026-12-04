@@ -1,0 +1,82 @@
+{
+  "content_hash": "sha256:90dffffb1a775f0697280eaa0ba527c6ca5fb7dc9612592d52a0afeedd66e2ed",
+  "desired_root": "sha256:91d398f73e0171e588510696516aed25f45325ce4fc6991c85e46d9587526755",
+  "moves": [
+    {
+      "from_address": "class/fixture-0",
+      "from_name": "OLD_0",
+      "id": "move-class",
+      "resource_kind": "class",
+      "stable_identity": "native:class:fixture-0",
+      "to_address": "class/fixture-0",
+      "to_name": "NEW_0"
+    },
+    {
+      "from_address": "component/fixture-1",
+      "from_name": "OLD_1",
+      "id": "move-component",
+      "resource_kind": "component",
+      "stable_identity": "native:component:fixture-1",
+      "to_address": "component/fixture-1",
+      "to_name": "NEW_1"
+    },
+    {
+      "from_address": "library-footprint/fixture-2",
+      "from_name": "OLD_2",
+      "id": "move-library-footprint",
+      "resource_kind": "library-footprint",
+      "stable_identity": "native:library-footprint:fixture-2",
+      "to_address": "library-footprint/fixture-renamed-2",
+      "to_name": "NEW_2"
+    },
+    {
+      "from_address": "library-symbol/fixture-3",
+      "from_name": "OLD_3",
+      "id": "move-library-symbol",
+      "resource_kind": "library-symbol",
+      "stable_identity": "native:library-symbol:fixture-3",
+      "to_address": "library-symbol/fixture-renamed-3",
+      "to_name": "NEW_3"
+    },
+    {
+      "from_address": "net/fixture-4",
+      "from_name": "OLD_4",
+      "id": "move-net",
+      "resource_kind": "net",
+      "stable_identity": "native:net:fixture-4",
+      "to_address": "net/fixture-4",
+      "to_name": "NEW_4"
+    },
+    {
+      "from_address": "output-medium/fixture-6",
+      "from_name": "OLD_6",
+      "id": "move-output-medium",
+      "resource_kind": "output-medium",
+      "stable_identity": "native:output-medium:fixture-6",
+      "to_address": "output-medium/fixture-6",
+      "to_name": "NEW_6"
+    },
+    {
+      "from_address": "room/fixture-7",
+      "from_name": "OLD_7",
+      "id": "move-room",
+      "resource_kind": "room",
+      "stable_identity": "native:room:fixture-7",
+      "to_address": "room/fixture-7",
+      "to_name": "NEW_7"
+    },
+    {
+      "from_address": "variant/fixture-9",
+      "from_name": "OLD_9",
+      "id": "move-variant",
+      "resource_kind": "variant",
+      "stable_identity": "native:variant:fixture-9",
+      "to_address": "variant/fixture-9",
+      "to_name": "NEW_9"
+    }
+  ],
+  "observed_root": "sha256:246e05aece08368f06d91af452e70a2b54917567fea5c2d2658102bcf5362899",
+  "provider_fingerprint": "sha256:bfc9ba8b9c31877e9af37f5731782dfa8f87c2c33751b7f016c72f11fd3139ca",
+  "schema": "org.etch.declared-move-set",
+  "version": "2.0.0"
+}

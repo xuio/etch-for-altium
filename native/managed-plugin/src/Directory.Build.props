@@ -1,0 +1,17 @@
+<Project>
+  <!-- One etch version for every assembly (plugin host, worker, ProviderData): the `version` line of the
+       tool's pyproject.toml is the only place it is written. Bump it there; the Python package, the plugin
+       and the worker then carry the same version. tests/test_version_single_source.py checks the copies
+       that cannot read it (__init__.py, .claude-plugin/plugin.json, manifest/Etch.Plugin.ins). -->
+  <PropertyGroup>
+    <EtchPyProject>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..\pyproject.toml'))</EtchPyProject>
+    <_EtchVersionLine Condition="Exists('$(EtchPyProject)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(EtchPyProject)')), '(?m)^version\s*=\s*"[0-9]+\.[0-9]+\.[0-9]+"'))</_EtchVersionLine>
+    <EtchVersion>$([System.Text.RegularExpressions.Regex]::Replace('$(_EtchVersionLine)', '[^0-9.]', ''))</EtchVersion>
+    <Version>$(EtchVersion)</Version>
+    <AssemblyVersion>$(EtchVersion).0</AssemblyVersion>
+    <FileVersion>$(EtchVersion).0</FileVersion>
+  </PropertyGroup>
+  <Target Name="EtchRequireVersion" BeforeTargets="BeforeBuild" Condition="'$(EtchVersion)' == ''">
+    <Error Text="etch version not found: expected a line 'version = &quot;X.Y.Z&quot;' in $(EtchPyProject)." />
+  </Target>
+</Project>

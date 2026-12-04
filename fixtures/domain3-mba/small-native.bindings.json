@@ -1,0 +1,22 @@
+{
+  "schema": "org.etch.mba-child-bindings",
+  "version": "2.0.0",
+  "bindings": [
+    {
+      "design_file": "Board-A.PcbDoc",
+      "board_bundle_path": "C:\\AltiumAutomation\\canaries\\etch-d3-m5\\board-a\\observed.bundle",
+      "board_manifest_hash": "sha256:0ac1799cd00a29c8fbdcdd5dca68727a681e5e5ac7ab1642ebf15f1df0616172",
+      "project_contract_path": "C:\\AltiumAutomation\\canaries\\etch-d3-m5\\bindings\\board-a.contract.json",
+      "project_contract_hash": "sha256:beca5cd728e1970873babff96213e5f75b73991ce3b36dd79dbb0a7bccf93e08",
+      "connectors": [{"component_name":"$BOARD$","component_address":"pcb/board-geometry/main","connector_contract_address":"mechanical/board-face"}]
+    },
+    {
+      "design_file": "Board-B.PcbDoc",
+      "board_bundle_path": "C:\\AltiumAutomation\\canaries\\etch-d3-m5\\board-b\\observed.bundle",
+      "board_manifest_hash": "sha256:e6ae9ef661e1e03e8564f4799f3ed43294e6b5865210e320946e085b17b58726",
+      "project_contract_path": "C:\\AltiumAutomation\\canaries\\etch-d3-m5\\bindings\\board-b.contract.json",
+      "project_contract_hash": "sha256:7a32a3da03ab5b361c01d8d50f4fd38376c31db3df30c3ab69456aa13fd4c9de",
+      "connectors": [{"component_name":"$BOARD$","component_address":"pcb/board-geometry/main","connector_contract_address":"mechanical/board-face"}]
+    }
+  ]
+}

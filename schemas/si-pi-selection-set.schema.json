@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/si-pi-selection-set.schema.json",
+  "title": "etch SI/PI selection set",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "pcb_manifest_hash", "xsignal_addresses", "net_class_addresses", "impedance_profile_addresses", "ibis_model_ids", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.si-pi-selection-set"},
+    "version": {"const": "1.0.0"},
+    "pcb_manifest_hash": {"$ref": "#/$defs/hash"},
+    "xsignal_addresses": {"$ref": "#/$defs/addresses"},
+    "net_class_addresses": {"$ref": "#/$defs/addresses"},
+    "impedance_profile_addresses": {"$ref": "#/$defs/addresses"},
+    "ibis_model_ids": {"$ref": "#/$defs/addresses"},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "addresses": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+  }
+}

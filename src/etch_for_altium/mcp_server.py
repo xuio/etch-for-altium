@@ -1,0 +1,1684 @@
+from __future__ import annotations
+from .etch_product import env_get, env_has
+
+"""Dependency-free stdio MCP adapter for the authenticated managed Altium API."""
+
+import argparse
+import contextvars
+import json
+import os
+from pathlib import Path
+import sys
+from typing import Any, Callable
+
+from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
+from . import etch_mcp_catalog
+from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
+
+PROTOCOL_VERSION = "2025-11-25"
+SERVER_VERSION = __version__
+
+
+def _schema(properties: dict[str, Any] | None = None, required: list[str] | None = None,
+            *, additional: bool = False) -> dict[str, Any]:
+    value: dict[str, Any] = {"type": "object", "properties": properties or {},
+                             "additionalProperties": additional}
+    if required:
+        value["required"] = required
+    return value
+
+
+_SNAPSHOT_READ = (" snapshot (or ETCH_SNAPSHOT in the server environment) reads a stored `etch snapshot` handle "
+                  "instead: no host contact at all, snapshot warnings in warnings, exit_code 1 when its export is empty.")
+_SNAPSHOT_ARG = {"type": "string", "description": "`etch snapshot` handle (hex prefix); read offline, never the host"}
+_LOCAL_PATHS = (" Local paths are staged to their stable host slot; relative paths resolve against the MCP "
+                "server's working directory, so prefer absolute paths.")
+_STRINGS = {"type": "array", "items": {"type": "string"}}
+
+#: Daily tools first: they mirror the ``etch`` CLI verbs one to one (same shared cores, same
+#: etch config in ~/.config/etch). Tools that predate them keep their old argument shape as
+#: a second mode, selected exactly as the CLI selects it.
+DAILY_TOOLS = [
+    {"name": "etch_apply", "description": (
+        "DAILY (library + desired), like `etch apply`: converge a PcbLib/SchLib to a desired bundle. A stale desired "
+        "content_hash is restamped; over MCP electrical-risk rows always block (exit_code 3, status blocked, risks and "
+        "the `etch apply` command for the user in command): ask the user to run it. Without risk rows one "
+        "library.converge runs and the converged library is written back "
+        "over the local file. Canonical libraries under the configured release_paths are refused unless dry_run: work on "
+        "copies in the configured work_paths. Returns status, plan counts, changes, risks, blockers and exit_code (0 ok, 3 blocked). "
+        "RELEASE (path + desired_bundle_path + plan_path + approval_path + attribution_ledger_path): apply an exact "
+        "approved library or PcbDoc plan transactionally, then re-export and prove convergence." + _LOCAL_PATHS),
+     "inputSchema": _schema({
+         "library": {"type": "string", "description": "Daily: working-copy .PcbLib/.SchLib (local file or host path)"},
+         "desired": {"type": "string", "description": "Daily: desired library bundle JSON (local file or host path)"},
+         "dry_run": {"type": "boolean", "description": "Daily: plan and report only, never converge"},
+         "require_risk_approval": {"type": "boolean", "description": "Daily: always on over MCP (risk rows block, exit_code 3)"},
+         "assets": {"type": "string", "description": "Daily: local directory holding the desired bundle's model assets"},
+         "overwrite_host": {"type": "boolean", "description": "Daily: replace a host slot copy that changed since this machine last synced it"},
+         "options": {"type": "object"},
+         "path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "plan_path": {"type": "string"},
+         "approval_path": {"type": "string"}, "attribution_ledger_path": {"type": "string"}})},
+    {"name": "etch_pull", "description": (
+        "DAILY (library), like `etch pull <local lib>`: observe a local working-copy library on the host and download the "
+        "observed bundle (default <stem>.observed.json beside it) plus model assets into <bundle stem>.assets/, ready to "
+        "edit and pass to etch_apply as desired. HOST PATH (path + bundle_path): export exact whole-library or design "
+        "native state with a fail-closed loss report; background submits and returns the job id, recycle is scheduled "
+        "after idle unless no_recycle." + _LOCAL_PATHS),
+     "inputSchema": _schema({
+         "library": {"type": "string", "description": "Daily: local .PcbLib/.SchLib working copy"},
+         "bundle": {"type": "string", "description": "Daily: local bundle path (default <stem>.observed.json beside the library)"},
+         "overwrite_host": {"type": "boolean"},
+         "path": {"type": "string"}, "bundle_path": {"type": "string"}, "options": {"type": "object"},
+         "background": {"type": "boolean"}, "no_recycle": {"type": "boolean"}})},
+    {"name": "etch_fetch", "description": (
+        "Like `etch fetch`: download the host slot's working copy of a local library over the local file (after an "
+        "interrupted apply). Refuses a local file changed since the last sync unless overwrite_local." + _LOCAL_PATHS),
+     "inputSchema": _schema({"library": {"type": "string"}, "overwrite_local": {"type": "boolean"}}, ["library"])},
+    {"name": "etch_sheets", "description": (
+        "Like `etch sheets plan|apply`: plan (apply=false) or apply an sch-layout sheet book into a project (a local "
+        "project folder is staged). Returns per-page operations and blockers; PLAN_STALE means a sheet was edited by "
+        "hand since the last apply (nothing is applied, exit_code 3). Apply pulls changed files back into the local "
+        "project folder." + _LOCAL_PATHS),
+     "inputSchema": _schema({
+         "book": {"type": "string", "description": "sch-layout book plan JSON"},
+         "project": {"type": "string", "description": ".PrjPcb (local file or host path)"},
+         "target": {"type": "string", "description": "Top sheet name or host path (default Top.SchDoc)"},
+         "library": {"type": "string", "description": "Published SchLib the book binds to"},
+         "library_hashes": {"type": "string", "description": "Library publication record the book binds to"},
+         "template": {"type": "string", "description": "Trusted SchDoc template for new sheets"},
+         "apply": {"type": "boolean"},
+         "mode": {"type": "string", "enum": ["plan", "apply", "keep", "restore"],
+                  "description": "keep: accept hand edits on `pages` as the new baseline; restore: put the last applied version back (book/library/template not needed)"},
+         "pages": _STRINGS}, ["project"])},
+    {"name": "etch_project_pull", "description": (
+        "Like `etch project pull`: download changed and newly generated project documents from the host slot into the "
+        "local project folder (git is the review gate). Local files edited since their last sync are reported as "
+        "conflicts and kept unless overwrite_local." + _LOCAL_PATHS),
+     "inputSchema": _schema({"project": {"type": "string"}, "overwrite_local": {"type": "boolean"}}, ["project"])},
+    {"name": "etch_project_complete", "description": (
+        "Like `etch project complete`: add the PcbDoc (initialized from a trusted template and the board.json outline), "
+        "OutJob (when a template exists) and project parameters that a sheet-book-created board project lacks, then "
+        "pull the changed files back. Reads altium/<board>/board.json; steps already done are skipped." + _LOCAL_PATHS),
+     "inputSchema": _schema({"board": {"type": "string", "description": "altium/<board>/board.json"},
+                             "pcb_template": {"type": "string"}, "outjob_template": {"type": "string"}}, ["board"])},
+    {"name": "etch_sync", "description": (
+        "Like `etch sync`: the daily project round trip for a local .PrjPcb: pull host-side changes (local edits kept), "
+        "compile/ERC (drc adds native DRC), schematic -> PCB ECO preview (apply_eco applies it), optional outputs package "
+        "(fab|assembly|docs|all; allow_project_changes lets it add/bind OutJobs in the local project, default false). "
+        "One summary; exit_code 3 when something needs attention." + _LOCAL_PATHS),
+     "inputSchema": _schema({"project": {"type": "string"}, "drc": {"type": "boolean"}, "apply_eco": {"type": "boolean"},
+                             "outputs": {"enum": ["fab", "assembly", "docs", "all"]}, "out": {"type": "string"},
+                             "allow_project_changes": {"type": "boolean", "default": False}}, ["project"])},
+    {"name": "etch_doctor", "description": (
+        "Like `etch doctor`: config files, network, TLS certificate, worker/reload budget, clock skew, Altium readiness and "
+        "dialog latch, token + request signing, host work-root size. checks[] with status ok|warn|fail and a fix hint; "
+        "exit_code 1 if any check failed."),
+     "inputSchema": _schema({})},
+    {"name": "etch_clean", "description": (
+        "Like `etch clean`: list host work-root slots untouched for older_than_days (default 14) that are safe to remove; "
+        "yes=true removes them. Slots with documents open in Altium, or (unless force) design files that differ from what "
+        "this machine last synced, are kept with a reason."),
+     "inputSchema": _schema({"older_than_days": {"type": "number", "minimum": 0}, "yes": {"type": "boolean"},
+                             "force": {"type": "boolean"}})},
+    {"name": "etch_board", "description": (
+        "Like `etch board pull|apply`: a PcbDoc's board setup (stackup materials, design rules, net/component classes, "
+        "impedance profiles, drill pairs) as <PcbDoc stem>.board-setup.json beside the PcbDoc. mode=pull writes the file; "
+        "mode=apply compares it with the board and writes only changed sections through the typed writers (rules missing "
+        "from the file are removed; classes/profiles are only upserted), then pulls the PcbDoc back. dry_run lists the "
+        "changes." + _LOCAL_PATHS),
+     "inputSchema": _schema({"mode": {"enum": ["pull", "apply"]}, "project": {"type": "string", "description": "Local .PrjPcb"},
+                             "pcb": {"type": "string"}, "file": {"type": "string"}, "dry_run": {"type": "boolean"}},
+                            ["mode", "project"])},
+    {"name": "etch_mcad", "description": (
+        "Like `etch mcad export|import`: the Altium side of the enclosure loop through a neutral exchange file "
+        "(org.etch.mcad-exchange, mm from the board origin; docs/MCAD-EXCHANGE.md). mode=export writes <PcbDoc>.mcad.json "
+        "(outline with arcs, board cutouts, drilled holes, component placement/height/bounds, keepouts) and the board STEP "
+        "(holes included) to out (default ./etch-outputs/<stem>/MCAD). mode=import applies outline, cutouts, free-pad "
+        "mounting holes and keepout regions from exchange; each section present replaces only mcad-owned objects; only "
+        "limits sections; dry_run lists changes." + _LOCAL_PATHS),
+     "inputSchema": _schema({"mode": {"enum": ["export", "import"]}, "project": {"type": "string", "description": "Local .PrjPcb"},
+                             "pcb": {"type": "string"}, "out": {"type": "string"}, "step": {"type": "boolean"},
+                             "exchange": {"type": "string"}, "only": _STRINGS, "dry_run": {"type": "boolean"}},
+                            ["mode", "project"])},
+    {"name": "etch_export", "description": (
+        "Like `etch export`: the design as structured JSON (org.etch.design-export): components with comment, footprint, "
+        "parameters, fitted and PCB placement/height; nets as designator.pin lists; grouped BOM; board outline, stackup, "
+        "rules, classes, diff pairs. One host read, cached by the project's file content. sections limits the reply to "
+        "some top-level keys (components, nets, bom, board, classes, project); partial + failed_scopes are always kept "
+        "when a design scope could not be read." + _SNAPSHOT_READ + _LOCAL_PATHS),
+     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local file or host path); omit with snapshot"},
+                             "snapshot": _SNAPSHOT_ARG,
+                             "sections": _STRINGS, "out": {"type": "string", "description": "Also write the full JSON here"}},
+                            [])},
+    {"name": "etch_view", "description": (
+        "Like `etch view`: one compact view of the design export (netlist, parts, placement, stackup, part/net/near "
+        "TARGET) as text, tsv or json. project is a .PrjPcb (one export, cached) or a saved export .json (no host)."
+        + _SNAPSHOT_READ + _LOCAL_PATHS),
+     "inputSchema": _schema({"kind": {"enum": list(etch_views.KINDS)},
+                             "project": {"type": "string", "description": ".PrjPcb or saved export .json; omit with snapshot"},
+                             "snapshot": _SNAPSHOT_ARG, "target": {"type": "string", "description": "part/net/near target"},
+                             "within": {"type": "number"}, "sheet": {"type": "string"}, "net": {"type": "string"},
+                             "part": {"type": "string"}, "fitted_only": {"type": "boolean"},
+                             "format": {"enum": list(etch_views.FORMATS)}},
+                            ["kind"])},
+    {"name": "etch_islands", "description": (
+        "Like `etch islands`: galvanic islands over the design export. Groups nets joined by DC paths (resistors below "
+        "r_bridge, 0 ohm, beads, inductors, fuses, diodes, non-isolating ICs) and reports what bridges the groups "
+        "(capacitors, high-value resistors, transformers, optocouplers, isolators, magnetics) with kind and value, "
+        "connector pins per island, and an island -> bridged-to summary. Every part's kind/role/reason is returned; "
+        "rules (designator/glob/lib:/comment:/description:/mpn: -> kind or merge|bridge|connector|open) and the part "
+        "parameter ETCH_ISOLATION override the classification. A saved export .json needs no host." + _SNAPSHOT_READ
+        + _LOCAL_PATHS),
+     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
+                                                                          "omit with snapshot"},
+                             "snapshot": _SNAPSHOT_ARG,
+                             "r_bridge": {"type": "string", "description": "Resistor bridge threshold, default 1M"},
+                             "rules": {"type": "object", "description": "pattern -> kind or role (wins over rules_path)"},
+                             "rules_path": {"type": "string", "description": "JSON/YAML rules file"},
+                             "main": {"type": "string", "description": "Reference net (default GND)"},
+                             "no_cache": {"type": "boolean", "description": "Re-read the design even when an export is cached"},
+                             "sections": _STRINGS},
+                            [])},
+    {"name": "etch_trace", "description": (
+        "Like `etch trace`: the parts and nets within `depth` part-hops of start nets/parts over the design export, "
+        "stopping at supply/ground-like nets (name-classified; every stop is listed with its reason). through/stop "
+        "override the stops, stop_kinds (default ic, connector; ['none'] walks through) includes those parts without walking past them. A saved "
+        "export .json needs no host." + _SNAPSHOT_READ + _LOCAL_PATHS),
+     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
+                                                                          "omit with snapshot"},
+                             "snapshot": _SNAPSHOT_ARG,
+                             "nets": _STRINGS, "parts": _STRINGS,
+                             "depth": {"type": "integer", "description": "Part hops, default 2"},
+                             "through": _STRINGS, "stop": _STRINGS, "stop_kinds": _STRINGS,
+                             "max_fanout": {"type": "integer", "description": "Stop at nets with more pins (0 = no limit)"},
+                             "no_cache": {"type": "boolean", "description": "Re-read the design even when an export is cached"}},
+                            [])},
+    {"name": "etch_spatial", "description": (
+        "Like `etch pcb geometry|under|gaps|net|clearance|distance|pair|reference`: spatial questions over the board's "
+        "copper (pcb.copper.inspect; one read-only host fetch, cached by PcbDoc SHA-256 + worker build). source is a .PcbDoc "
+        "(host path or local, staged) or a saved pcb.copper.inspect result .json (no host). query picks the question: "
+        "geometry (fetch/cache + counts), under (part + one layer [+ margin]), gaps (net + within [+ layers, plan_view, kinds]), "
+        "net (net), clearance (source_nets -> target_nets: names/globs/@ground/@supply [+ layers]), distance "
+        "(from_pad -> to_pad, DESIGNATOR.PIN), pair (nets [A,B] [+ coupled_within, layers]), reference (net + reference_nets). "
+        "Distances in mm. status 'indeterminate' (exit_code 3) lists indeterminate_reasons: the numbers are bounds, not facts. "
+        "No snapshot handle for the geometry: snapshots store the design export, not copper geometry; clearance source_nets/"
+        "target_nets also take island:<id|name|member net> and class:<net class glob>, read from design (saved export "
+        ".json) or snapshot. A long warning already returned for this geometry comes back as a short code (verbose=true: "
+        "in full)." + _LOCAL_PATHS),
+     "inputSchema": _schema({"query": {"enum": list(etch_spatial.QUERIES)},
+                             "source": {"type": "string", "description": ".PcbDoc (host or local) or saved pcb.copper.inspect .json"},
+                             "part": _STRINGS, "layers": _STRINGS,
+                             "margin": {"type": "number", "description": "under: mm around each part box (default 0)"},
+                             "net": {"type": "string"},
+                             "within": {"type": "number", "description": "near: mm edge to edge"},
+                             "plan_view": {"type": "boolean", "description": "near: also copper on other layers, projected"},
+                             "kinds": {"type": "array", "items": {"enum": sorted(etch_spatial.NEAR_KINDS)},
+                                       "description": "near: only these neighbour kinds"},
+                             "source_nets": _STRINGS, "target_nets": _STRINGS,
+                             "from_pad": {"type": "string", "description": "distance: DESIGNATOR.PIN"},
+                             "to_pad": {"type": "string", "description": "distance: DESIGNATOR.PIN"},
+                             "nets": _STRINGS,
+                             "coupled_within": {"type": "number", "description": "pair: mm edge gap counted as coupled"},
+                             "reference_nets": _STRINGS,
+                             "design": {"type": "string", "description": "clearance: saved export .json for island:/class: selectors"},
+                             "r_bridge": {"type": "string", "description": "island: selectors: resistor bridge threshold (default 1M)"},
+                             "rules": {"type": "object", "description": "island: selectors: pattern -> kind or role (as etch_islands)"},
+                             "rules_path": {"type": "string", "description": "island: selectors: JSON/YAML rules file"},
+                             "snapshot": _SNAPSHOT_ARG,
+                             "verbose": {"type": "boolean", "description": "Every long warning in full"},
+                             "no_cache": {"type": "boolean", "description": "Refetch the geometry even when cached"}},
+                            ["query", "source"])},
+    {"name": "etch_spice", "description": (
+        "Like `etch spice`: a SPICE sub-circuit (.subckt with the cut nets as ports) of parts / nets+depth / sheets. "
+        "R/L/C values come only from the BOM value (never invented); DNP or unparseable parts are left out and listed "
+        "in review (incomplete=true, exit_code 3 unless allow_incomplete); jumpers are open unless named in close; ICs and multi-pin parts are empty .subckt "
+        "stubs with pins p<number>; the plain ground net maps to node 0. dialect: ltspice (default; fastspice alias), "
+        "ngspice, spice3, xyce. Deterministic text, returned in `netlist` (read-only: nothing is written)." + _SNAPSHOT_READ
+        + _LOCAL_PATHS),
+     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
+                                                                          "omit with snapshot"},
+                             "snapshot": _SNAPSHOT_ARG,
+                             "parts": _STRINGS, "nets": _STRINGS, "sheets": _STRINGS, "ground": _STRINGS, "ports": _STRINGS, "close": _STRINGS,
+                             "leak": {"type": "number", "description": "Resistor (ohm, e.g. 1e12) from every node to 0"},
+                             "depth": {"type": "integer", "description": "Part hops for nets, default 1"},
+                             "through": _STRINGS, "stop": _STRINGS, "stop_kinds": _STRINGS,
+                             "max_fanout": {"type": "integer", "description": "Stop at nets with more pins (0 = no limit)"},
+                             "name": {"type": "string", "description": "Wrapper .subckt name"},
+                             "dialect": {"type": "string", "enum": ["ltspice", "fastspice", "ngspice", "spice3", "xyce"]},
+                             "allow_incomplete": {"type": "boolean"},
+                             "no_cache": {"type": "boolean", "description": "Re-read the design even when an export is cached"}},
+                            [])},
+    {"name": "etch_diff", "description": (
+        "Like `etch diff`: semantic design diff of a local .PrjPcb between two git revisions (from default HEAD, to "
+        "default the working tree): components added/removed/changed, moved parts, net pin changes, BOM lines, board "
+        "sections changed. Git LFS content is resolved; each revision is exported once and cached. A partial export on "
+        "either side is refused (EXPORT_PARTIAL) unless allow_partial=true, which adds partial + failed_scopes." + _LOCAL_PATHS),
+     "inputSchema": _schema({"project": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
+                             "allow_partial": {"type": "boolean", "default": False}},
+                            ["project"])},
+    {"name": "etch_eco", "description": (
+        "DAILY, like `etch eco`: compare a project's schematics with its PcbDoc through Altium's native comparator and "
+        "return every difference (id, kind, designator, decision) plus blockers. apply=true applies exactly that plan "
+        "(PcbDoc must be in the daily work root, i.e. a staged local project) and pulls the changed PCB back; only lists "
+        "difference ids or 12-char prefixes to apply, deny_kinds leaves kinds unapplied. exit_code 0, 3 blocked/not applied."
+        + _LOCAL_PATHS),
+     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local file or host path)"},
+                             "pcb": {"type": "string", "description": "PcbDoc name when the project has several"},
+                             "apply": {"type": "boolean"}, "only": _STRINGS, "deny_kinds": _STRINGS,
+                             "to": {"enum": ["pcb", "schematic"], "description": "schematic = back-annotate PCB changes"},
+                             "limit": {"type": "integer", "minimum": 1, "description": "Operations returned (default 60)"}},
+                            ["project"])},
+    {"name": "etch_check", "description": (
+        "DAILY (project), like `etch check`: compile a .PrjPcb (a local project folder is staged) and return ERC "
+        "error/warning counts and the first `limit` messages; drc also runs native batch DRC per PcbDoc (pcb lists host "
+        "PcbDoc paths, required for a host-path project) with violations by rule. passed + exit_code (0 passed, 3 failed). "
+        "REPORT (report_path ...): hash-bound schematic ERC or project/ECO/PCB-DRC design check; verify is host-only."
+        + _LOCAL_PATHS),
+     "inputSchema": _schema({
+         "project": {"type": "string", "description": "Daily: .PrjPcb (local file or host path)"},
+         "drc": {"type": "boolean"}, "pcb": _STRINGS,
+         "limit": {"type": "integer", "minimum": 1, "description": "Daily: messages returned (default 40)"},
+         "path": {"type": "string"}, "index_path": {"type": "string"}, "report_path": {"type": "string"},
+         "contract_path": {"type": "string"}, "verify": {"type": "boolean"}, "verify_native": {"type": "boolean"},
+         "verify_bundles": {"type": "boolean"}, "design": {"type": "boolean"}, "options": {"type": "object"},
+         "previous_report_path": {"type": "string"}})},
+    {"name": "etch_render", "description": (
+        "DAILY (library), like `etch render`: render a PcbLib/SchLib through Altium's native painters; a local library is "
+        "staged and its PNGs downloaded to output_directory (default ./etch-render/<stem>), a host-path library renders "
+        "into a host output_directory. only = footprint/symbol names (required for SchLib). Render QA findings are "
+        "warnings unless strict (exit_code 3). Returns capture list, local paths and the QA summary. DOCUMENT (document: "
+        "SchDoc/PcbDoc/PrjPcb; part/net/region/layers/size/all_sheets/pdf as `etch render`): PNGs + manifest.json locally. "
+        "RAW (path + output_directory): native batch render with options, full result." + _LOCAL_PATHS),
+     "inputSchema": _schema({
+         "library": {"type": "string", "description": "Daily: .PcbLib/.SchLib (local file or host path)"},
+         "document": {"type": "string", "description": "Daily: .SchDoc/.PcbDoc/.PrjPcb (local or host path) instead of library"},
+         "only": _STRINGS, "strict": {"type": "boolean"}, "overwrite_host": {"type": "boolean"},
+         "part": _STRINGS, "net": {"type": "string"}, "region": {"type": "string"}, "region_absolute": {"type": "boolean"},
+         "layers": _STRINGS, "size": {"type": "string"}, "all_sheets": {"type": "boolean"}, "pdf": {"type": "boolean"},
+         "force": {"type": "boolean"}, "margin": {"type": "number"},
+         "output_directory": {"type": "string"}, "options": {"type": "object"}, "path": {"type": "string"}})},
+    {"name": "etch_ipc", "description": (
+        "Like `etch ipc`: run Altium's IPC footprint batch generator on CSV/XLSX inputs (local files are staged) and "
+        "download the generated PcbLib(s) to out (default ./etch-ipc/<first input stem>). per_footprint = one PcbLib "
+        "per footprint; no_3d skips native 3D bodies; probe only opens and closes the batch dialog." + _LOCAL_PATHS),
+     "inputSchema": _schema({"inputs": _STRINGS, "out": {"type": "string"}, "per_footprint": {"type": "boolean"},
+                             "no_3d": {"type": "boolean"}, "probe": {"type": "boolean"}}, ["inputs"])},
+    {"name": "etch_outputs", "description": (
+        "Like `etch outputs`: package fab|assembly|docs|all runs the standard fabrication (Gerber, drill, IPC-2581; "
+        "copper_check compares copper Gerbers with the board's copper layers, exit_code 3 if any are missing), assembly "
+        "(pick and place, STEP, BOM) and docs (schematic, assembly and fabrication PDFs) media of a local project, adding "
+        "a missing OutJob from the templates folder (templates, else $ETCH_OUTJOB_TEMPLATES; etch ships no templates) and "
+        "binding it on first use (needs allow_project_changes=true, default false: "
+        "it changes the local OutJob/.PrjPcb); or run one OutJob container (outjob, a bare name = the project's own; medium; kind "
+        "folder|pdf). Local project folders are staged; files are downloaded to out (default ./etch-outputs/<project stem>)."
+        + _LOCAL_PATHS),
+     "inputSchema": _schema({"project": {"type": "string"}, "package": {"enum": ["fab", "assembly", "docs", "all"]},
+                             "outjob": {"type": "string"}, "medium": {"type": "string"},
+                             "kind": {"enum": ["folder", "pdf"]}, "out": {"type": "string"},
+                             "templates": {"type": "string", "description": "Folder of OutJob templates for package"},
+                             "allow_project_changes": {"type": "boolean", "default": False}}, ["project"])},
+    {"name": "etch_selftest", "description": (
+        "Like `etch selftest` (~8 s): host health/readiness, dialog latch, action-catalog parity with generated/actions.json, "
+        "then a disposable fixture stage/refresh/no-op converge/render. passed, per-step results, exit_code (1 on failure)."),
+     "inputSchema": _schema()},
+    {"name": "etch_dialog", "description": (
+        "Like `etch dialog`: dialog-policy health (status); dismiss a blocking Altium dialog on the host desktop "
+        "(its own Cancel/OK/Close/No, never Sign in/Yes/Save) with screenshots, then clear the latch (dismiss); or "
+        "clear the hard-stop latch (clear). Daily tools also dismiss blocking dialogs by themselves."),
+     "inputSchema": _schema({"action": {"enum": ["status", "dismiss", "clear"]}})},
+    {"name": "etch_status", "description": (
+        "LIVE (no input_path), like `etch status`: the host's library sync registry (documents, sync state, running job "
+        "ids). OFFLINE (input_path), like `etch drift`: compose the shared .NET project-wide drift report from "
+        "cached/native-file evidence without touching the Altium object model."),
+     "inputSchema": _schema({"input_path": {"type": "string"}, "output_path": {"type": "string"}, "cached_only": {"type": "boolean"}})},
+    {"name": "etch_find", "description": (
+        "LIVE, like `etch find`: find objects in a host .PcbDoc/.SchDoc with Altium's own query language (pcb.query: "
+        "e.g. \"InNet('GND') and IsPad\"; sch.query: e.g. IsSchComponent). Read-only; returns object records "
+        "(kind, designator, pad, net, layer, bounds_mm, locator) usable by etch_show and etch_selection validate."),
+     "inputSchema": _schema({"document": {"type": "string", "description": "host path of the .PcbDoc or .SchDoc"},
+                             "expression": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 5000}},
+                            ["document", "expression"])},
+    {"name": "etch_show", "description": (
+        "LIVE, like `etch show`: select and frame one object in the operator's Altium editor so they can see it. "
+        "Exactly one of net, designator (+pad: PCB pad / SCH pin), pin (U1.5), uid (+kind), violation (a pcb.drc "
+        "violations[] row) or record (an object record/locator from etch_find or etch_selection). keep_open opens a "
+        "document that is not open and keeps it open. Changes only the view and selection, never the document."),
+     "inputSchema": _schema({"document": {"type": "string", "description": "host path of the .PcbDoc or .SchDoc"},
+                             "net": {"type": "string"}, "designator": {"type": "string"}, "pad": {"type": "string"},
+                             "pin": {"type": "string"}, "uid": {"type": "string"},
+                             "kind": {"enum": ["net", "pad", "component", "primitive", "schematic-pin", "schematic-component"]},
+                             "violation": {"type": "object"}, "record": {"type": "object"}, "keep_open": {"type": "boolean"}},
+                            ["document"])},
+    {"name": "etch_selection", "description": (
+        "LIVE, like `etch selection`: what the operator has selected in Altium's current view (PcbDoc or SchDoc), as "
+        "object records with a snapshot_id; schematic components map to their PCB footprints when the project is open "
+        "(etch_open). validate=true re-checks a snapshot_id or objects (records/locators) against the open documents "
+        "and fails SELECTION_STALE when anything changed; use it before acting on an older selection."),
+     "inputSchema": _schema({"snapshot_id": {"type": "string"}, "page": {"type": "integer", "minimum": 1},
+                             "page_size": {"type": "integer", "minimum": 1}, "validate": {"type": "boolean"},
+                             "objects": {"type": "array", "items": {"type": "object"}}})},
+    {"name": "etch_open", "description": (
+        "LIVE, like `etch open`: open a host .PrjPcb as an operator would (shown in Projects, schematic and PCB loaded, "
+        "compiled unless compile=false) and keep it open after the job; close=true closes it instead."),
+     "inputSchema": _schema({"project": {"type": "string", "description": "host path of the .PrjPcb"},
+                             "compile": {"type": "boolean"}, "close": {"type": "boolean"}}, ["project"])},
+    {"name": "etch_call", "description": "Like `etch call`: submit any promoted native action through the daily host client and wait for its durable terminal receipt; returns the full job. An idempotency key is generated when none is given; pass one to make a mutation retry-safe.", "inputSchema": _schema({"action": {"type": "string"}, "params": {"type": "object"}, "idempotency_key": {"type": "string"}}, ["action"])},
+    {"name": "etch_describe_warning", "description": (
+        "Full text of a long warning that came back as a short code (e.g. SNAP-LIBS-3f2a1c): long warnings are "
+        "returned in full once per server session, then abbreviated."),
+     "inputSchema": _schema({"code": {"type": "string"}}, ["code"])},
+]
+
+TOOLS = [
+    *DAILY_TOOLS,
+    {"name": "etch_health", "description": "Read the in-process Altium host health without dispatching native work.", "inputSchema": _schema()},
+    {"name": "etch_convergence_plan", "description": "Run the declared library-to-output member planners serially and emit one hash-bound whole-project composite plan.", "inputSchema": _schema({"request_path": {"type": "string"}, "plan_path": {"type": "string"}, "receipt_path": {"type": "string"}}, ["request_path", "plan_path"])},
+    {"name": "etch_convergence_apply", "description": "Apply one exact ELEVATED-or-higher whole-project plan through existing gated member transactions; stop at the first failure.", "inputSchema": _schema({"request_path": {"type": "string"}, "plan_path": {"type": "string"}, "expected_plan_hash": {"type": "string"}, "approval_path": {"type": "string"}, "attribution_ledger_path": {"type": "string"}, "receipt_path": {"type": "string"}, "rollback_on_failure": {"type": "boolean"}}, ["request_path", "plan_path", "expected_plan_hash", "approval_path", "attribution_ledger_path", "receipt_path"])},
+    {"name": "etch_actions", "description": "Like `etch actions`: list managed actions by family as [name, flags (r/w + maturity), one-line summary]; filter matches name or description. No Altium; start here, then etch_describe.", "inputSchema": _schema({"filter": {"type": "string"}, "family": {"type": "string"}, "read_only": {"type": "boolean"}})},
+    {"name": "etch_describe", "description": "Like `etch describe`: one action's params (type, required, default, allowed values), error codes and an example etch_call, derived from the handler source. No Altium.", "inputSchema": _schema({"action": {"type": "string"}}, ["action"])},
+    {"name": "etch_capabilities", "description": "List promoted native Altium actions and mutation metadata.", "inputSchema": _schema()},
+    {"name": "etch_activity", "description": "Read native Altium loading, modal, queue, progress and message state.", "inputSchema": _schema()},
+    {"name": "etch_wait_idle", "description": "Wait for stable native Altium readiness without CPU or UI heuristics.", "inputSchema": _schema({"timeout_ms": {"type": "integer", "minimum": 0, "maximum": 60000}, "stable_ms": {"type": "integer", "minimum": 0, "maximum": 5000}})},
+    {"name": "etch_recovery", "description": "Read crash-recovery journals and stale document-lock recovery.", "inputSchema": _schema()},
+    {"name": "etch_submit", "description": "Submit a promoted native action without waiting.", "inputSchema": _schema({"action": {"type": "string"}, "params": {"type": "object"}, "idempotency_key": {"type": "string"}}, ["action"])},
+    {"name": "etch_job", "description": "Read a managed job and its message diagnostics.", "inputSchema": _schema({"job_id": {"type": "string", "pattern": "^[0-9a-fA-F]{32}$"}}, ["job_id"])},
+    {"name": "etch_cancel", "description": "Cancel a queued job; running native calls fail closed as not cancellable.", "inputSchema": _schema({"job_id": {"type": "string"}}, ["job_id"])},
+    {"name": "etch_replay", "description": "Explicitly replay a terminal immutable job journal with a fresh idempotency key.", "inputSchema": _schema({"job_id": {"type": "string"}, "idempotency_key": {"type": "string"}}, ["job_id", "idempotency_key"])},
+    {"name": "etch_artifacts", "description": "List opaque hash-bound artifacts attached to a managed job.", "inputSchema": _schema({"job_id": {"type": "string"}}, ["job_id"])},
+    {"name": "etch_download_artifact", "description": "Download and verify one opaque job artifact to the MCP host.", "inputSchema": _schema({"job_id": {"type": "string"}, "artifact_id": {"type": "string"}, "destination": {"type": "string"}}, ["job_id", "artifact_id", "destination"])},
+    {"name": "etch_upload_artifact", "description": "Atomically stage a hash-verified host file inside Altium's allowlisted workspace.", "inputSchema": _schema({"source": {"type": "string"}, "native_path": {"type": "string"}, "overwrite": {"type": "boolean"}, "expected_current_sha256": {"type": "string"}}, ["source", "native_path"])},
+    {"name": "etch_stage_library_bundle", "description": "Stage a portable canonical library bundle and every binary asset, resolving provider-local paths without changing semantic identity.", "inputSchema": _schema({"bundle": {"type": "string"}, "native_bundle_path": {"type": "string"}, "native_asset_directory": {"type": "string"}, "asset_directory": {"type": "string"}, "overwrite": {"type": "boolean"}}, ["bundle", "native_bundle_path", "native_asset_directory"])},
+    {"name": "etch_capture_ui", "description": "Capture the live native Altium window or active dialog for visual review.", "inputSchema": _schema({"destination": {"type": "string"}, "target": {"enum": ["window", "dialog"]}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["destination"])},
+    {"name": "etch_digest", "description": "Bounded host digest of a schematic or design check report. No Altium.", "inputSchema": _schema({"index_path": {"type": "string"}, "report_path": {"type": "string"}, "contract_path": {"type": "string"}, "output_path": {"type": "string"}, "budget_bytes": {"type": "integer"}, "policy_path": {"type": "string"}, "capture_directory": {"type": "string"}, "design": {"type": "boolean"}}, ["report_path"])},
+    {"name": "etch_query", "description": "Host query over a schematic mirror or design check report. No Altium.", "inputSchema": _schema({"index_path": {"type": "string"}, "report_path": {"type": "string"}, "contract_path": {"type": "string"}, "kind": {"enum": ["net-of", "pins-of", "inter-sheet", "new-since", "finding", "message", "cross-document", "capture"]}, "name": {"type": "string"}, "previous_report_path": {"type": "string"}, "design": {"type": "boolean"}}, ["report_path", "kind"])},
+    {"name": "etch_design_review_queue", "description": "Build an interactive hash-bound agent review queue from native diagnostics and capture results.", "inputSchema": _schema({"report_path": {"type": "string"}, "render_result_paths": {"type": "array", "items": {"type": "string"}}, "output_path": {"type": "string"}, "html_path": {"type": "string"}}, ["report_path", "output_path", "html_path"])},
+    {"name": "etch_cross_probe", "description": "Resolve one hash-bound native sync difference to exact live schematic and PCB objects; optional captures use the resolved UniqueIDs.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "sync_artifact_path": {"type": "string"}, "difference_id": {"type": "string"}, "artifact_path": {"type": "string"}, "capture_directory": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["project_path", "pcb_path", "sync_artifact_path", "difference_id", "artifact_path"])},
+    {"name": "etch_swap_optimize_probe", "description": "Fingerprint the installed native automatic net/pin optimizer and fail closed when only its editor-command/dialog path exists; never invokes it.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "artifact_path": {"type": "string"}}, ["project_path", "pcb_path", "artifact_path"])},
+    {"name": "etch_pin_swap_option_set", "description": "Set Altium's native PCB pin-swapping option on a disposable candidate and verify its checked state by native command readback.", "inputSchema": _schema({"pcb_path": {"type": "string"}, "checked": {"type": "boolean"}, "artifact_path": {"type": "string"}}, ["pcb_path", "checked", "artifact_path"])},
+    {"name": "etch_upgrade_gate_fingerprint", "description": "Hash the exact installed Altium API module bytes, promoted action catalog and loaded worker.", "inputSchema": _schema({"artifact_path": {"type": "string"}}, ["artifact_path"])},
+    {"name": "etch_upgrade_gate_status", "description": "Report whether this exact provider surface passed the reviewed compatibility fixture.", "inputSchema": _schema()},
+    {"name": "etch_upgrade_gate_run", "description": "Run the ABI plus behavioral upgrade compatibility gate and authorize only this exact provider fingerprint.", "inputSchema": _schema({"baseline_path": {"type": "string"}, "fixture_path": {"type": "string"}, "behavioral_receipt_path": {"type": "string"}, "project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "pcblib_path": {"type": "string"}, "schlib_path": {"type": "string"}, "artifact_path": {"type": "string"}}, ["baseline_path", "fixture_path", "behavioral_receipt_path", "project_path", "pcb_path", "pcblib_path", "schlib_path", "artifact_path"])},
+    {"name": "etch_process_policy_inspect", "description": "Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without dispatching Altium.", "inputSchema": _schema({"probe_process": {"type": "string"}, "probe_action": {"type": "string"}, "artifact_path": {"type": "string"}})},
+    {"name": "etch_si_pi_manifest", "description": "Build a strict tool-neutral SI/PI dataset manifest from exact native carriers, managed PCB IR selections and IBIS file references. No Altium or simulator.", "inputSchema": _schema({"carrier_receipt_path": {"type": "string"}, "pcb_bundle_path": {"type": "string"}, "selection_path": {"type": "string"}, "ibis_registry_path": {"type": "string"}, "output_path": {"type": "string"}}, ["carrier_receipt_path", "pcb_bundle_path", "selection_path", "ibis_registry_path", "output_path"])},
+    {"name": "etch_import", "description": "Adopt a complete native library into desired and state bundles with explicit ownership and zero native mutation.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "state_path": {"type": "string"}, "adoption_report_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "state_path", "adoption_report_path"])},
+    {"name": "etch_plan", "description": "Create a hash-bound library or PcbDoc IR-v2 semantic plan; PcbDoc planning is side-effect free.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path"])},
+    {"name": "etch_review", "description": "Stale-check a saved library plan and natively render only affected existing resources.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "plan_path": {"type": "string"}, "review_path": {"type": "string"}, "output_directory": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "plan_path", "review_path", "output_directory"])},
+    {"name": "etch_review_plan", "description": "Hash-check and summarize any managed plan without Altium UI.", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}}, ["plan_path", "review_path"])},
+    {"name": "etch_approve", "description": "Issue an exact plan/policy/provider-bound approval from a plugin-pinned channel principal assertion.", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "approval_path": {"type": "string"}, "tier": {"enum": ["low", "elevated", "top"]}, "assertion_path": {"type": "string"}, "directive_ref": {"type": "string"}}, ["plan_path", "review_path", "approval_path", "tier", "assertion_path"])},
+    {"name": "etch_reject", "description": "Issue an exact hash-bound rejection sidecar with principal, channel and reason.", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "rejection_path": {"type": "string"}, "principal": {"type": "string"}, "channel": {"type": "string"}, "reason": {"type": "string"}, "directive_ref": {"type": "string"}}, ["plan_path", "review_path", "rejection_path", "principal", "channel", "reason"])},
+    {"name": "etch_attribution", "description": "Query complete principal/channel/directive/hash lineage from an apply receipt without Altium state access.", "inputSchema": _schema({"receipt_path": {"type": "string"}}, ["receipt_path"])},
+    {"name": "etch_converge", "description": "Autonomously refresh, plan, stage, apply, verify and publish desired library state.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path"])},
+    {"name": "etch_recover", "description": "Inspect or roll back durable whole-library transaction journals.", "inputSchema": _schema({"path": {"type": "string"}, "mode": {"enum": ["inspect", "rollback"]}}, ["path"])},
+    {"name": "etch_capture_generator", "description": "Capture a native generator result and exact inputs as a content-addressed baseline bundle.", "inputSchema": _schema({"path": {"type": "string"}, "bundle_path": {"type": "string"}, "inputs": {"type": "object"}, "options": {"type": "object"}}, ["path", "bundle_path", "inputs"])},
+    {"name": "etch_release", "description": "Compile SchLib/PcbLib desired bundles into a dependency-ordered, pin-pad-validated release graph.", "inputSchema": _schema({"draft": {"type": "string"}, "output": {"type": "string"}}, ["draft", "output"])},
+    {"name": "etch_apply_release", "description": "Run or resume a serial multi-library candidate convergence and all-or-rollback native publication.", "inputSchema": _schema({"manifest": {"type": "string"}, "journal": {"type": "string"}}, ["manifest", "journal"])},
+]
+
+
+# --------------------------------------------------------------------------- hybrid surface (default)
+# About 8 direct daily tools plus one catalog (etch_search/etch_describe) and two executors. Every other
+# capability (client verbs, native actions, raw host tools) is reached through the catalog; ETCH_MCP_PROFILE=all
+# or --all-tools lists the full legacy set instead.
+
+_ADD = {"readOnlyHint": False, "destructiveHint": False}
+_DESTRUCTIVE = {"readOnlyHint": False, "destructiveHint": True}
+_PATH = {"type": "string"}
+_BOOL = {"type": "boolean"}
+
+HYBRID_TOOLS = [
+    {"name": "etch_status", "description": "Host library sync registry: documents, sync state, running jobs (`etch status`). "
+                                           "Start here; setup problems: etch_exec_read name=doctor. input_path: the "
+                                           "offline project drift report instead (`etch drift`, no Altium).",
+     "inputSchema": _schema({"input_path": _PATH, "cached_only": _BOOL})},
+    {"name": "etch_pull", "description": "Observe a local PcbLib/SchLib on the host; write <stem>.observed.json + assets "
+                                         "beside it, ready to edit as desired for etch_apply (`etch pull`).",
+     "inputSchema": _schema({"library": _PATH, "bundle": _PATH, "overwrite_host": _BOOL}, ["library"])},
+    {"name": "etch_apply", "description": "Converge a local PcbLib/SchLib to a desired bundle and write it back (`etch apply`). "
+                                          "dry_run plans only; exit_code 3 = blocked. Release paths are refused.",
+     "inputSchema": _schema({"library": _PATH, "desired": _PATH, "dry_run": _BOOL, "require_risk_approval": _BOOL,
+                             "assets": _PATH, "overwrite_host": _BOOL}, ["library", "desired"])},
+    {"name": "etch_check", "description": "Compile/ERC a .PrjPcb (drc: + native DRC); counts and first messages, "
+                                          "exit_code 3 = failed (`etch check`).",
+     "inputSchema": _schema({"project": _PATH, "drc": _BOOL, "pcb": _STRINGS, "limit": {"type": "integer"}}, ["project"])},
+    {"name": "etch_render", "description": "Render a library (only = names) or a document (SchDoc/PcbDoc/PrjPcb; "
+                                           "part/net/region mm/layers/size WxH) to local PNGs (`etch render`).",
+     "inputSchema": _schema({"library": _PATH, "document": _PATH, "output_directory": _PATH, "only": _STRINGS,
+                             "strict": _BOOL, "part": _STRINGS, "net": _PATH, "region": _PATH, "layers": _STRINGS,
+                             "size": _PATH, "all_sheets": _BOOL, "pdf": _BOOL})},
+    {"name": "etch_find", "description": "Query a host PcbDoc/SchDoc with Altium's query language, e.g. "
+                                         "\"InNet('GND') and IsPad\"; object records for etch_show (`etch find`).",
+     "inputSchema": _schema({"document": _PATH, "expression": _PATH, "limit": {"type": "integer"}}, ["document", "expression"])},
+    {"name": "etch_show", "description": "Select and frame one object in the operator's editor: net, designator(+pad), "
+                                         "pin U1.5, uid or record from etch_find. View only (`etch show`).",
+     "inputSchema": _schema({"document": _PATH, "net": _PATH, "designator": _PATH, "pad": _PATH, "pin": _PATH,
+                             "uid": _PATH, "record": {"type": "object"}, "keep_open": _BOOL}, ["document"])},
+    {"name": "etch_plan", "description": "Hash-bound plan of a library or PcbDoc against a desired bundle; no change (`etch release plan`).",
+     "inputSchema": _schema({"path": _PATH, "desired_bundle_path": _PATH, "options": {"type": "object"}},
+                            ["path", "desired_bundle_path"])},
+    {"name": "etch_review", "description": "Stale-check a saved library plan and render only affected resources (`etch release review`).",
+     "inputSchema": _schema({"path": _PATH, "desired_bundle_path": _PATH, "plan_path": _PATH, "review_path": _PATH,
+                             "output_directory": _PATH}, ["path", "desired_bundle_path", "plan_path", "review_path",
+                                                          "output_directory"])},
+]
+
+META_TOOLS = [
+    {"name": "etch_search", "description": "Find anything else: client verbs (sync, eco, islands, spatial, model...), "
+                                           "native actions and raw host tools. Rows: name, kind, read_only, summary.",
+     "inputSchema": _schema({"query": _PATH, "read_only": _BOOL, "kind": {"enum": ["verb", "action", "tool"]},
+                             "limit": {"type": "integer"}})},
+    {"name": "etch_describe", "description": "Params (type, required, default, choices) and an example call for one "
+                                             "etch_search name.",
+     "inputSchema": _schema({"name": _PATH}, ["name"])},
+    {"name": "etch_exec_read", "description": "Run one read-only catalog name with params; mutating names are refused.",
+     "inputSchema": _schema({"name": _PATH, "params": {"type": "object"}}, ["name"])},
+    {"name": "etch_exec", "description": "Run one catalog name that may change documents. idempotency_key (native "
+                                         "actions) makes a retry safe.",
+     "inputSchema": _schema({"name": _PATH, "params": {"type": "object"}, "idempotency_key": _PATH}, ["name"])},
+]
+
+#: Legacy tools that only add to files (no overwrite of design content); every other non-read-only tool
+#: is annotated destructive.
+_ADDITIVE = {"etch_pull", "etch_render", "etch_show", "etch_open", "etch_ipc", "etch_selftest", "etch_capture_ui",
+             "etch_download_artifact", "etch_project_complete"}
+
+
+def _annotated(tool: dict[str, Any]) -> dict[str, Any]:
+    """readOnlyHint from the capability declaration: effect read and no param that can write (an output-path,
+    write-flag or options param), so the hint holds for every argument (F9)."""
+    decl = etch_mcp_catalog.caps.TOOLS[tool["name"]]
+    if decl["effect"] == "read" and not any(etch_mcp_catalog._role(spec) in (*etch_mcp_catalog._WRITE_ROLES, "options",
+                                                                              "restricted-flag")
+                                            for spec in decl["params"].values()):
+        return {**tool, "annotations": {"readOnlyHint": True}}
+    return {**tool, "annotations": _ADD if tool["name"] in _ADDITIVE else _DESTRUCTIVE}
+
+
+def _all_tools() -> list[dict[str, Any]]:
+    meta = {tool["name"]: tool for tool in META_TOOLS}
+    listed = [_annotated(meta.get(tool["name"], tool)) for tool in TOOLS]
+    return listed + [_annotated(tool) for tool in META_TOOLS if tool["name"] not in {row["name"] for row in listed}]
+
+
+#: Every profile's hints come from the declarations (_annotated), never from hand-written literals (quality 5).
+PROFILES = {"hybrid": [_annotated(tool) for tool in HYBRID_TOOLS + META_TOOLS], "all": _all_tools()}
+INSTRUCTIONS = (
+    "etch drives Altium on a host. The direct tools cover daily work (etch_status first; pull/apply libraries, check, "
+    "render, find/show, plan/review) and return compact JSON with exit_code. For everything else use etch_search, "
+    "then etch_describe, then etch_exec_read (read-only, writes no file) or etch_exec (writes files or changes "
+    "documents; keep idempotency keys). A USER_STEP refusal (restricted access) means the user runs that step: "
+    "ask them to run the etch command the refusal names. A READ_ONLY refusal means the user set read-only access: "
+    "read, check and render only (renders go to etch's artifact folder). Design files change only through the daily "
+    "verbs. Local "
+    "paths must stay inside the project folder or the allowed roots.")
+
+def _etch_status(arguments: dict[str, Any]) -> dict[str, Any]:
+    from .dotnet_core import project_status
+    return project_status(arguments["input_path"], arguments.get("output_path"), cached_only=arguments.get("cached_only", False))
+
+def _etch_check(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
+    if arguments.get("design"):
+        from .design_surfaces import load as load_design, query as design_query, verify_report as verify_design
+        if arguments.get("verify"):
+            report = load_design(arguments["report_path"])
+            value = verify_design(report, verify_native=bool(arguments.get("verify_native")), verify_bundles=bool(arguments.get("verify_bundles")))
+            if arguments.get("previous_report_path"):
+                value["new_since"] = design_query("new-since", report, previous=load_design(arguments["previous_report_path"]))["rows"]
+            return value
+        if not arguments.get("path"):
+            raise ValueError("design-check etch_check requires path")
+        params = {"project_path": arguments["path"], "report_path": arguments["report_path"], **dict(arguments.get("options") or {})}
+        if arguments.get("drc"):
+            params["run_drc"] = True
+        return bridge.call("design.check", params)
+    from .schematic_state import DRC_NOT_IN_DOMAIN, load, new_since, verify_report
+    if arguments.get("drc"):
+        raise ValueError(DRC_NOT_IN_DOMAIN)
+    if arguments.get("verify"):
+        report = load(arguments["report_path"])
+        index = load(arguments["index_path"])
+        contract = load(arguments["contract_path"]) if arguments.get("contract_path") else None
+        value = verify_report(report, index, contract)
+        if arguments.get("previous_report_path"):
+            value["new_since"] = new_since(report, load(arguments["previous_report_path"]))
+            value["new_since_count"] = len(value["new_since"])
+        return value
+    if not arguments.get("path") or not arguments.get("index_path"):
+        raise ValueError("etch_check requires path and index_path unless verify")
+    params = {"path": arguments["path"], "index_path": arguments["index_path"], "report_path": arguments["report_path"]}
+    if arguments.get("contract_path"):
+        params["contract_path"] = arguments["contract_path"]
+    return bridge.call("schematic.check", params)
+
+
+def _etch_digest(arguments: dict[str, Any]) -> dict[str, Any]:
+    if arguments.get("design"):
+        from .design_surfaces import digest as design_digest, load as load_design
+        value = design_digest(load_design(arguments["report_path"]), budget_bytes=arguments.get("budget_bytes") or 65536)
+        if arguments.get("output_path"):
+            from .library_state import dump
+            dump(arguments["output_path"], value)
+        return value
+    from .library_state import dump
+    from .schematic_state import load
+    from .schematic_surfaces import digest
+    index = load(arguments["index_path"])
+    report = load(arguments["report_path"])
+    contract = load(arguments["contract_path"]) if arguments.get("contract_path") else None
+    bundles = [load(sheet["bundle_path"]) for sheet in index["sheets"]]
+    policy = json.loads(Path(arguments["policy_path"]).read_text(encoding="utf-8-sig")) if arguments.get("policy_path") else {}
+    from .schematic_surfaces import bind_native_captures
+    # Read-only MCP access transcodes nothing (no .svg is written beside the captures).
+    bind_native_captures(index, arguments.get("capture_directory"),
+                         transcode=etch_mcp_catalog.access_mode() != "read-only")
+    output = arguments.get("output_path")
+    value = digest(index, bundles, report, contract,
+                   budget_bytes=arguments.get("budget_bytes") or policy.get("digest_budget_bytes") or 65536,
+                   policy=policy, artifact_dir=Path(output).parent if output else None)
+    if arguments.get("output_path"):
+        dump(arguments["output_path"], value)
+    return value
+
+
+def _etch_query(arguments: dict[str, Any]) -> dict[str, Any]:
+    if arguments.get("design"):
+        from .design_surfaces import load as load_design, query as design_query
+        return design_query(arguments["kind"], load_design(arguments["report_path"]), name=arguments.get("name"), previous=load_design(arguments["previous_report_path"]) if arguments.get("previous_report_path") else None)
+    from .schematic_state import load
+    from .schematic_surfaces import query
+    index = load(arguments["index_path"])
+    report = load(arguments["report_path"])
+    contract = load(arguments["contract_path"]) if arguments.get("contract_path") else None
+    bundles = [load(sheet["bundle_path"]) for sheet in index["sheets"]]
+    previous = load(arguments["previous_report_path"]) if arguments.get("previous_report_path") else None
+    return query(arguments["kind"], index=index, bundles=bundles, report=report, contract=contract,
+                 name=arguments.get("name"), previous=previous)
+
+
+def _etch_design_review_queue(arguments: dict[str, Any]) -> dict[str, Any]:
+    from .design_surfaces import load as load_design, review_queue
+    return review_queue(load_design(arguments["report_path"]), [load_design(path) for path in arguments.get("render_result_paths") or []], arguments["output_path"], arguments["html_path"])
+
+
+def _etch_si_pi_manifest(arguments: dict[str, Any]) -> dict[str, Any]:
+    from .si_pi_dataset import build_manifest, write_manifest
+    value = build_manifest(arguments["carrier_receipt_path"], arguments["pcb_bundle_path"],
+                           arguments["selection_path"], arguments["ibis_registry_path"])
+    write_manifest(arguments["output_path"], value)
+    return value
+
+
+def _etch_pull(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
+    options = dict(arguments.get("options") or {})
+    lower = arguments["path"].lower()
+    if not lower.endswith((".pcblib", ".schlib")):
+        if arguments.get("background"):
+            raise ValueError("etch_pull background mode is the library session-end path only")
+        action = (
+            "design.pcb.pull" if lower.endswith(".pcbdoc") else
+            "design.mba.pull" if lower.endswith(".mbadoc") else
+            "design.outjob.pull" if lower.endswith(".outjob") else
+            "design.draftsman.pull" if lower.endswith(".pcbdwf") else
+            "design.workspace.pull" if lower.endswith(".dsnwrk") else None
+        )
+        if action is None:
+            raise ValueError(f"unsupported etch_pull path: {arguments['path']}")
+        return bridge.call(action, {
+            "path": arguments["path"], "output_directory": arguments["bundle_path"], **options,
+        })
+    if arguments.get("background"):
+        if not arguments.get("no_recycle"):
+            options["recycle_after"] = True
+        job = bridge.submit("library.refresh", {
+            "path": arguments["path"], "bundle_path": arguments["bundle_path"], **options,
+        })
+        job_id = job.get("id")
+        return {
+            "status": "accepted",
+            "job_id": job_id,
+            "background": True,
+            "recycle_after": not arguments.get("no_recycle"),
+            "path": arguments["path"],
+            "bundle_path": arguments["bundle_path"],
+            "resume_uri": f"{bridge.base_url.rstrip('/')}/v1/jobs/{job_id}",
+            "authority": (
+                "operator-triggered session-end pull; no watcher; "
+                "worker recycle scheduled after dispatcher idle"
+            ),
+        }
+    return bridge.refresh_library_state(arguments["path"], arguments["bundle_path"], **options)
+
+
+def _etch_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
+    options = dict(arguments.get("options") or {})
+    if arguments["path"].lower().endswith(".pcbdoc"):
+        return bridge.plan_design_pcb(arguments["path"], arguments["desired_bundle_path"], **options)
+    if arguments["path"].lower().endswith(".outjob"):
+        return bridge.plan_design_outjob(arguments["path"], arguments["desired_bundle_path"], **options)
+    if arguments["path"].lower().endswith(".pcbdwf"):
+        return bridge.plan_design_draftsman(arguments["path"], arguments["desired_bundle_path"], **options)
+    if arguments["path"].lower().endswith(".dsnwrk"):
+        return bridge.plan_design_workspace(arguments["path"], arguments["desired_bundle_path"], **options)
+    return bridge.plan_library_state(arguments["path"], arguments["desired_bundle_path"], **options)
+
+
+def _etch_apply(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
+    options = dict(arguments.get("options") or {})
+    options.pop("plan_path", None)
+    options["approval_path"] = arguments["approval_path"]
+    options["attribution_ledger_path"] = arguments["attribution_ledger_path"]
+    if arguments["path"].lower().endswith(".pcbdoc"):
+        return bridge.apply_design_pcb(arguments["path"], arguments["desired_bundle_path"], arguments["plan_path"], **options)
+    if arguments["path"].lower().endswith(".outjob"):
+        return bridge.apply_design_outjob(arguments["path"], arguments["desired_bundle_path"], arguments["plan_path"], **options)
+    if arguments["path"].lower().endswith(".pcbdwf"):
+        return bridge.apply_design_draftsman(arguments["path"], arguments["desired_bundle_path"], arguments["plan_path"], **options)
+    if arguments["path"].lower().endswith(".dsnwrk"):
+        return bridge.apply_design_workspace(arguments["path"], arguments["desired_bundle_path"], arguments["plan_path"], **options)
+    return bridge.apply_library_state(arguments["path"], arguments["desired_bundle_path"], arguments["plan_path"], **options)
+
+
+# --------------------------------------------------------------------------- daily tools
+# Thin adapters over the same etch_ops/etch_daily cores the `etch` CLI calls. Each returns a
+# compact JSON summary with the CLI's exit code as ``exit_code``; staging notes land in ``log``.
+
+_LIST_LIMIT = 50
+Log = Callable[[str], None]
+
+
+def _cap(value: dict[str, Any], key: str, limit: int = _LIST_LIMIT) -> None:
+    rows = list(value.get(key) or [])
+    value[key] = rows[:limit]
+    if len(rows) > limit:
+        value[f"{key}_truncated"] = len(rows) - limit
+
+
+def _strings(value: Any) -> list[str]:
+    return [value] if isinstance(value, str) else [str(item) for item in value or []]
+
+
+def _local(value: str | None) -> Path | None:
+    return Path(value).expanduser() if value else None
+
+
+def _stager(bridge: Any, log: Log, *, overwrite_host: bool = False) -> etch_daily.Stager:
+    return etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=overwrite_host, log=log)
+
+
+def _daily_apply(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    # F2 bypass: over MCP electrical-risk rows always stop for the user (never auto-approved).
+    arguments = etch_mcp_catalog.force_risk_approval(arguments)
+    seen: dict[str, Any] = {}
+    value, _, code = etch_ops.apply_library(
+        bridge, arguments["library"], arguments["desired"], options=arguments.get("options"),
+        dry_run=bool(arguments.get("dry_run")), require_risk_approval=not arguments.get("dry_run"),   # dry run never converges
+        overwrite_host=bool(arguments.get("overwrite_host")), assets=_local(arguments.get("assets")), log=log,
+        on_plan=lambda summary, strict: seen.update(summary=summary, strict=strict))
+    summary = seen.get("summary")
+    if summary is not None:
+        value["changes"] = [{key: operation[key] for key in ("action", "address", "from_address") if operation.get(key)}
+                            for operation in summary["changes"]]
+        value["risks"] = summary["approvals"]
+        value["risk_policy"] = ("dry run: nothing approved or written" if arguments.get("dry_run")
+                                else "blocking (MCP never approves electrical-risk rows)")
+        value["blockers"] = [{key: operation.get(key) for key in ("action", "address", "reason")}
+                             for operation in summary["hard_blockers"]]
+        for key in ("changes", "risks", "blockers"):
+            _cap(value, key)
+    value["exit_code"] = code
+    return etch_mcp_catalog.risk_stop(value, arguments["library"], arguments["desired"])
+
+
+def _daily_pull(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    library = arguments["library"]
+    if not etch_daily.is_client_file(library):
+        raise ValueError(f"not a local library file: {library} (for a host path pass path + bundle_path)")
+    local = Path(library).expanduser()
+    bundle = _local(arguments.get("bundle")) or local.with_name(local.stem + ".observed.json")
+    stager = _stager(bridge, log, overwrite_host=bool(arguments.get("overwrite_host")))
+    return {**etch_daily.pull_library(stager, local, bundle), "exit_code": 0}
+
+
+def _daily_fetch(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    value = etch_daily.fetch_library(_stager(bridge, log), Path(arguments["library"]).expanduser(),
+                                     overwrite_local=bool(arguments.get("overwrite_local")))
+    return {**value, "exit_code": 0}
+
+
+def _daily_sheets(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    mode = arguments.get("mode") or ("apply" if arguments.get("apply") else "plan")
+    if mode in ("keep", "restore"):
+        pages = _strings(arguments.get("pages"))
+        if not pages:
+            raise ValueError("keep/restore need pages (page keys such as DIGITAL)")
+        handler = etch_ops.sheets_keep if mode == "keep" else etch_ops.sheets_restore
+        value = handler(bridge, _stager(bridge, log), pages, project=arguments["project"],
+                        target=arguments.get("target") or "Top.SchDoc")
+        return {**value, "exit_code": 0}
+    for key in ("book", "library", "library_hashes", "template"):
+        if not arguments.get(key):
+            raise ValueError(f"{mode} needs {key}")
+    arguments = {**arguments, "apply": mode == "apply"}
+    summary = etch_ops.sheets(bridge, _stager(bridge, log), arguments["book"], project=arguments["project"],
+                              target=arguments.get("target") or "Top.SchDoc", library=arguments["library"],
+                              library_hashes=arguments["library_hashes"], template=arguments["template"],
+                              apply=bool(arguments.get("apply")), log=log)
+    return {**summary, "exit_code": 3 if summary["blockers"] else 0}
+
+
+def _daily_project_pull(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    value = etch_daily.pull_project(_stager(bridge, log), Path(arguments["project"]).expanduser(),
+                                    overwrite_local=bool(arguments.get("overwrite_local")))
+    return {**value, "exit_code": 0}
+
+
+def _daily_project_complete(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    value = etch_ops.project_complete(bridge, _stager(bridge, log), Path(arguments["board"]).expanduser(),
+                                      pcb_template=arguments.get("pcb_template"),
+                                      outjob_template=arguments.get("outjob_template"), log=log)
+    return {**value, "exit_code": 0}
+
+
+def _daily_check(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    project = arguments["project"]
+    etch_ops.require_resolvable(project)
+    summary = etch_ops.check(bridge, _stager(bridge, log), project, drc=bool(arguments.get("drc")),
+                             pcbs=_strings(arguments.get("pcb")) or None)
+    value = {**summary, "message_count": len(summary["messages"]), "exit_code": 0 if summary["passed"] else 3}
+    _cap(value, "messages", int(arguments.get("limit") or 40))
+    return value
+
+
+def _daily_sync(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    project = arguments["project"]
+    etch_ops.require_resolvable(project)
+    summary = etch_ops.sync(bridge, _stager(bridge, log), project, drc=bool(arguments.get("drc")),
+                            apply_eco=bool(arguments.get("apply_eco")), outputs_package=arguments.get("outputs"),
+                            destination=_local(arguments.get("out")), log=log,
+                            allow_project_changes=bool(arguments.get("allow_project_changes")))
+    return {**summary, "exit_code": 0 if summary["passed"] else 3}
+
+
+def _daily_doctor(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    checks = etch_ops.doctor(lambda: bridge)
+    return {"checks": checks, "exit_code": 1 if any(check["status"] == "fail" for check in checks) else 0}
+
+
+def _daily_clean(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    summary = etch_ops.clean(bridge, _stager(bridge, log), older_than_days=float(arguments.get("older_than_days", 14.0)),
+                             yes=bool(arguments.get("yes")), force=bool(arguments.get("force")))
+    return {**summary, "exit_code": 0}
+
+
+def _daily_board(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    project = arguments["project"]
+    etch_ops.require_resolvable(project)
+    setup = Path(arguments["file"]).expanduser() if arguments.get("file") else None
+    if arguments["mode"] == "pull":
+        return {**etch_board.pull(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"), out=setup), "exit_code": 0}
+    summary = etch_board.apply(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"), setup=setup,
+                               dry_run=bool(arguments.get("dry_run")), log=log)
+    return {**summary, "exit_code": 0}
+
+
+def _daily_mcad(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    project = arguments["project"]
+    etch_ops.require_resolvable(project)
+    if arguments["mode"] == "export":
+        out = Path(arguments["out"]).expanduser() if arguments.get("out") else None
+        return {**etch_mcad.export(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"), destination=out,
+                                   step=arguments.get("step", True), log=log), "exit_code": 0}
+    if not arguments.get("exchange"):
+        raise ValueError("mode=import needs exchange (the org.etch.mcad-exchange JSON)")
+    only = tuple(_strings(arguments.get("only"))) or etch_mcad.SECTIONS
+    summary = etch_mcad.import_(bridge, _stager(bridge, log), project, Path(arguments["exchange"]).expanduser(),
+                                pcb=arguments.get("pcb"), sections=only, dry_run=bool(arguments.get("dry_run")), log=log)
+    return {**summary, "exit_code": 0}
+
+
+def _snapshot_handle(arguments: dict[str, Any]) -> str | None:
+    return str(arguments.get("snapshot") or "").strip() or etch_snapshot.handle_from(None)
+
+
+def _snapshot_export(arguments: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The stored export of the snapshot handle (argument or ETCH_SNAPSHOT) and the reply extras."""
+    read = etch_snapshot.read_export(etch_daily.load_settings(), _snapshot_handle(arguments), operand=arguments.get("project"))
+    return read.document, {"snapshot": read.handle, "warnings": read.warnings, "exit_code": read.exit_code}
+
+
+def _design_document(bridge: Any, arguments: dict[str, Any], log: Log, *, use_cache: bool = True) -> tuple[dict, dict]:
+    """The export for view/islands: a snapshot (offline), a saved .json (offline) or a live/cached export."""
+    if _snapshot_handle(arguments):
+        return _snapshot_export(arguments)
+    project = arguments.get("project")
+    if not project:
+        raise ValueError("name project (.PrjPcb or saved export .json) or snapshot")
+    if str(project).lower().endswith(".json"):
+        return json.loads(Path(project).expanduser().read_text(encoding="utf-8")), {"exit_code": 0}
+    etch_ops.require_resolvable(project)
+    return etch_ops.export(bridge, _stager(bridge, log), project, use_cache=use_cache), {"exit_code": 0}
+
+
+def _daily_view(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    document, extras = _design_document(bridge, arguments, log)
+    filters = etch_views.Filters(sheet=arguments.get("sheet"), net=arguments.get("net"), part=arguments.get("part"),
+                                 fitted_only=bool(arguments.get("fitted_only")))
+    text = etch_views.render(document, arguments["kind"], target=arguments.get("target"), within=arguments.get("within"),
+                             filters=filters, fmt=arguments.get("format") or "text")
+    warnings = list(extras.pop("warnings", [])) + etch_ops.partial_warnings(document)
+    return {"text": text, **({"warnings": warnings} if warnings else {}), **extras}
+
+
+def _daily_export(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    if _snapshot_handle(arguments):
+        document, extras = _snapshot_export(arguments)
+    else:
+        project = arguments.get("project")
+        if not project:
+            raise ValueError("name project (.PrjPcb) or snapshot")
+        etch_ops.require_resolvable(project)
+        document, extras = etch_ops.export(bridge, _stager(bridge, log), project), {"exit_code": 0}
+    if arguments.get("out"):
+        Path(arguments["out"]).expanduser().write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    sections = _strings(arguments.get("sections"))
+    # partial/failed_scopes always survive the sections filter: a filtered partial export must not read as complete.
+    value = {key: item for key, item in document.items()
+             if not sections or key in sections or key in ("schema", "version", "content_sha256", "partial", "failed_scopes")}
+    return {**value, **extras}
+
+
+def _daily_islands(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    document, extras = _design_document(bridge, arguments, log, use_cache=not arguments.get("no_cache"))
+    # Inline ``rules`` replace a ``rules_path`` entry with the same pattern; precedence between different patterns is
+    # etch_islands.classify_parts (exact designator > most specific glob; equally specific conflicts raise).
+    rules = etch_islands.load_rules(arguments.get("rules_path")) + \
+        [(str(key), str(value).strip().lower()) for key, value in (arguments.get("rules") or {}).items()]
+    report = etch_islands.analyse(document, r_bridge=etch_islands.parse_threshold(arguments.get("r_bridge") or "1M"),
+                                  rules=rules, main=arguments.get("main"))
+    sections = _strings(arguments.get("sections"))
+    # warnings and ground-merge review rows (hidden merges across a barrier) survive every sections filter.
+    value = {key: item for key, item in report.items()
+             if not sections or key in sections or key in ("schema", "version", "main_island", "partial", "failed_scopes",
+                                                            "warnings")}
+    if sections and "review" not in sections:
+        value["review"] = [row for row in report["review"] if row.get("ground_merge")]
+    if extras.get("warnings"):
+        value["warnings"] = list(value.get("warnings") or []) + extras["warnings"]
+    return {**value, "text": etch_islands.format_text(report), "snapshot": extras.get("snapshot"),
+            "exit_code": extras["exit_code"]}
+
+
+def _trace_args(arguments: dict[str, Any]) -> dict:
+    return {"through": _strings(arguments.get("through")), "stop": _strings(arguments.get("stop")),
+            "stop_kinds": _strings(arguments.get("stop_kinds")), "max_fanout": int(arguments.get("max_fanout") or 0)}
+
+
+def _daily_trace(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    document, extras = _design_document(bridge, arguments, log, use_cache=not arguments.get("no_cache"))
+    report = etch_circuit.trace(document, nets=_strings(arguments.get("nets")),
+                                parts=_strings(arguments.get("parts")), depth=int(arguments.get("depth", 2)),
+                                **_trace_args(arguments))
+    return {**report, "text": etch_circuit.format_trace(report), **extras}
+
+
+#: Long warnings in full once per MCP server process, then as a short code (etch_describe_warning expands it).
+WARNING_SESSION = etch_warnings.Session()
+
+
+def _state_dir() -> Path | None:
+    try:
+        return etch_daily.load_settings().state_dir
+    except (ValueError, OSError):
+        return None
+
+
+def _daily_describe_warning(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    text = etch_warnings.describe(str(arguments.get("code") or ""), _state_dir(), session=WARNING_SESSION)
+    if text is None:
+        raise ValueError(f"no warning {arguments.get('code')!r} seen by this server or recorded on this machine")
+    return {"code": arguments["code"], "text": text, "exit_code": 0}
+
+
+def _daily_spatial(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    query = arguments["query"]
+    if query not in etch_spatial.QUERIES:
+        raise ValueError(f"query must be one of {', '.join(etch_spatial.QUERIES)}")
+    result, provenance = etch_spatial.load_geometry(str(arguments["source"]), bridge_factory=(lambda: bridge) if bridge else None,
+                                                    no_cache=bool(arguments.get("no_cache")), log=log)
+    params = {key: value for key, value in arguments.items() if key not in (
+        "query", "source", "layers", "no_cache", "design", "snapshot", "verbose", "rules", "rules_path", "r_bridge")}
+    params["layer"] = arguments.get("layers")
+    specs = [str(t) for key in ("source_nets", "target_nets") for t in _strings(arguments.get(key))]
+    verbose = bool(arguments.get("verbose"))
+    if any(t.partition(":")[0].lower() in etch_spatial.SELECTOR_KINDS for spec in specs for t in spec.split(",")):
+        from types import SimpleNamespace
+        params["design_document"] = etch_spatial.load_design(
+            arguments.get("design"), SimpleNamespace(snapshot_handle=arguments.get("snapshot")),
+            r_bridge=arguments.get("r_bridge"), rules=arguments.get("rules"), rules_path=arguments.get("rules_path"))
+    value, code = etch_spatial.answer(result, provenance, query, params)
+    if query != "geometry":
+        value["warnings"] = etch_spatial._compact_warnings(value, result, verbose=verbose, session=WARNING_SESSION)
+        design = params.get("design_document")
+        if value.get("design_warnings") and design is not None:     # MCP: never lost on stderr
+            value["warnings"] = etch_warnings.compact(value.pop("design_warnings"), scope=design.source.split()[-1],
+                                                      state_dir=_state_dir(), verbose=verbose,
+                                                      session=WARNING_SESSION) + value["warnings"]
+    text = None if query == "geometry" else "\n".join(etch_spatial.format_text(value))
+    return {**value, **({"text": text} if text else {}), "exit_code": code}
+
+
+def _daily_spice(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    etch_circuit.canonical_dialect(arguments.get("dialect"))
+    document, extras = _design_document(bridge, arguments, log, use_cache=not arguments.get("no_cache"))
+    result = etch_circuit.spice(document, parts=_strings(arguments.get("parts")),
+                                nets=_strings(arguments.get("nets")), sheets=_strings(arguments.get("sheets")),
+                                depth=int(arguments.get("depth", 1)), ground=_strings(arguments.get("ground")),
+                                name=arguments.get("name") or "ETCH_SELECTION", dialect=arguments.get("dialect") or "ltspice", ports=_strings(arguments.get("ports")),
+                                close=_strings(arguments.get("close")),
+                                leak=float(arguments["leak"]) if arguments.get("leak") is not None else None,
+                                **_trace_args(arguments))
+    failed = result["incomplete"] and not arguments.get("allow_incomplete")
+    return {**result, **extras, "exit_code": etch_circuit.INCOMPLETE_EXIT if failed else extras.get("exit_code", 0)}
+
+
+def _daily_diff(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    project = arguments["project"]
+    etch_ops.require_resolvable(project)
+    changes = etch_ops.diff(bridge, _stager(bridge, log), project, before=arguments.get("from") or "HEAD",
+                            after=arguments.get("to"), log=log, allow_partial=bool(arguments.get("allow_partial")))
+    return {**changes, "exit_code": 0}
+
+
+def _daily_eco(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    project = arguments["project"]
+    etch_ops.require_resolvable(project)
+    apply = bool(arguments.get("apply"))
+    summary = etch_ops.eco(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"), apply=apply,
+                           only=_strings(arguments.get("only")) or None,
+                           deny_kinds=_strings(arguments.get("deny_kinds")) or None, to=arguments.get("to") or "pcb", log=log)
+    blocked = bool(summary["blockers"]) or (apply and summary["selected"] and not summary["applied"])
+    value = {**summary, "operation_count": len(summary["operations"]), "exit_code": 3 if blocked else 0}
+    _cap(value, "operations", int(arguments.get("limit") or 60))
+    return value
+
+
+def _render_document(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    """A SchDoc/PcbDoc/PrjPcb through the same core as `etch render <document>`; PNGs land in a local folder."""
+    from . import etch_render_doc
+    document = arguments["document"]
+    if not etch_render_doc.is_document(document):
+        raise ValueError(f"document must be a .SchDoc, .PcbDoc or .PrjPcb: {document} (libraries: pass library)")
+    etch_ops.require_resolvable(document)
+    parts = [item.strip() for raw in _strings(arguments.get("part")) for item in raw.split(",") if item.strip()]
+    manifest = etch_render_doc.render_documents(
+        bridge, document, arguments.get("output_directory"), size=etch_render_doc.parse_size(arguments.get("size")),
+        layers=etch_render_doc.parse_layers(_strings(arguments.get("layers"))), parts=parts,
+        margin=float(arguments.get("margin", 3.0)), net=arguments.get("net"),
+        region=etch_render_doc.parse_region(arguments.get("region")), region_absolute=bool(arguments.get("region_absolute")),
+        all_sheets=bool(arguments.get("all_sheets")), pdf=bool(arguments.get("pdf")), force=bool(arguments.get("force")),
+        overwrite_host=bool(arguments.get("overwrite_host")), log=log)
+    files = [{"document": item["document"], "file": entry["file"]} for item in manifest["documents"] for entry in item["files"]]
+    value = {"target": document, "local_output_directory": manifest["output_directory"],
+             "manifest": str(Path(manifest["output_directory"]) / "manifest.json"), "file_count": len(files), "files": files}
+    for key in ("pdf", "skipped_documents"):
+        if manifest.get(key):
+            value[key] = manifest[key]
+    highlights = [{"document": item["document"], **item["highlight"]} for item in manifest["documents"]
+                  if item.get("highlight")]
+    if highlights:                      # --net: matches and whether the native highlight was proven cleared
+        value["highlights"] = highlights
+    _cap(value, "files")
+    return {**value, "exit_code": 0}
+
+
+def _daily_render(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    if arguments.get("document"):
+        return _render_document(bridge, arguments, log)
+    library = arguments["library"]
+    etch_ops.require_resolvable(library)
+    result, code = etch_ops.render(
+        bridge, library, arguments.get("output_directory"), only=_strings(arguments.get("only")),
+        options=arguments.get("options"), strict=bool(arguments.get("strict")),
+        overwrite_host=bool(arguments.get("overwrite_host")), log=log)
+    value = {key: result[key] for key in ("status", "kind", "path", "capture_count", "downloaded_count",
+                                          "local_output_directory") if key in result}
+    value["captures"] = [{"name": capture.get("name"), "view": capture.get("view"), "layer": capture.get("layer"),
+                          "file": capture.get("local_path") or capture.get("path")}
+                         for capture in result.get("captures") or []]
+    _cap(value, "captures")
+    quality = dict(result.get("quality") or {})
+    if "findings" in quality:
+        _cap(quality, "findings")
+    value.update(quality=quality, exit_code=code)
+    return value
+
+
+def _daily_ipc(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    inputs = _strings(arguments["inputs"])
+    if not inputs:
+        raise ValueError("etch_ipc needs at least one input file")
+    for item in inputs:
+        etch_ops.require_resolvable(item)
+    destination = _local(arguments.get("out")) or Path("etch-ipc") / Path(inputs[0].replace("\\", "/")).stem
+    value = etch_ops.ipc(bridge, _stager(bridge, log), inputs, destination=destination,
+                         per_footprint=bool(arguments.get("per_footprint")), no_3d=bool(arguments.get("no_3d")),
+                         probe=bool(arguments.get("probe")), log=log)
+    _cap(value, "libraries")
+    return {**value, "exit_code": 0}
+
+
+def _daily_outputs(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    project = arguments["project"]
+    etch_ops.require_resolvable(project)
+    destination = _local(arguments.get("out")) or Path("etch-outputs") / Path(project.replace("\\", "/")).stem
+    if arguments.get("package"):
+        value = etch_ops.output_package(bridge, _stager(bridge, log), project, arguments["package"],
+                                        destination=destination, log=log,
+                                        allow_project_changes=bool(arguments.get("allow_project_changes")),
+                                        templates=arguments.get("templates"))
+        return {**value, "exit_code": 0 if value["passed"] else 3}
+    outjob = arguments.get("outjob")
+    if not outjob:
+        raise ValueError("etch_outputs needs package or outjob")
+    if "/" in outjob or "\\" in outjob:
+        etch_ops.require_resolvable(outjob)
+    value = etch_ops.outputs(bridge, _stager(bridge, log), project, outjob, medium=arguments.get("medium"),
+                             kind=arguments.get("kind") or "folder", destination=destination)
+    value["file_count"] = len(value.get("files") or [])
+    _cap(value, "files")
+    return {**value, "exit_code": 0}
+
+
+def _daily_selftest(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    # The per-step lines the CLI prints repeat ``steps``; keep them out of ``log``.
+    value = etch_ops.selftest(bridge, etch_daily.load_settings(), lambda line: None)
+    return {**value, "exit_code": 0 if value["passed"] else 1}
+
+
+def _daily_dialog(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    action = arguments.get("action") or "status"
+    if action not in ("status", "dismiss", "clear"):
+        raise ValueError("etch_dialog action is status, dismiss or clear")
+    return {**etch_ops.dialog(bridge, action), "exit_code": 0}
+
+
+def _daily_find(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    from . import etch_live
+    return etch_live.find(bridge, arguments["document"], arguments["expression"], limit=arguments.get("limit"))
+
+
+def _daily_show(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    from . import etch_live
+    target = etch_live.show_target(arguments["document"], **{key: arguments.get(key) for key in
+                                                            ("net", "designator", "pad", "pin", "uid", "kind", "violation", "record")})
+    return etch_live.show(bridge, arguments["document"], target, keep_open=bool(arguments.get("keep_open")))
+
+
+def _daily_selection(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    from . import etch_live
+    if arguments.get("validate"):
+        return etch_live.validate(bridge, snapshot_id=arguments.get("snapshot_id"), objects=arguments.get("objects"))
+    if arguments.get("objects") is not None:
+        raise ValueError("objects belong to validate=true")
+    return etch_live.selection(bridge, snapshot_id=arguments.get("snapshot_id"), page=arguments.get("page"),
+                               page_size=arguments.get("page_size"))
+
+
+def _daily_open(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    from . import etch_live
+    if arguments.get("close"):
+        return etch_live.close_project(bridge, arguments["project"])
+    return etch_live.open_project(bridge, arguments["project"], compile=arguments.get("compile", True))
+
+
+def _daily_call(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    # The escape hatch returns the full job, exactly as `etch call` prints it.
+    etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", str(arguments["action"]), arguments.get("params") or {}))
+    return bridge.call_job(arguments["action"], arguments.get("params"), idempotency_key=arguments.get("idempotency_key"))
+
+
+def _daily_status(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    if arguments.get("output_path") or arguments.get("cached_only"):
+        raise ValueError("output_path and cached_only belong to the offline report: pass input_path")
+    value = dict(bridge.sync_status())
+    value["document_count"] = len(value.get("documents") or [])
+    _cap(value, "documents", 100)
+    return {**value, "exit_code": 0}
+
+
+#: tool -> (daily-mode predicate over the arguments, adapter). Other argument shapes fall
+#: through to the pre-daily handlers unchanged.
+DAILY_ROUTES: dict[str, tuple[Callable[[dict[str, Any]], bool], Callable[[Any, dict[str, Any], Log], dict[str, Any]]]] = {
+    "etch_apply": (lambda arguments: "library" in arguments, _daily_apply),
+    "etch_pull": (lambda arguments: "library" in arguments, _daily_pull),
+    "etch_fetch": (lambda arguments: True, _daily_fetch),
+    "etch_sheets": (lambda arguments: True, _daily_sheets),
+    "etch_project_pull": (lambda arguments: True, _daily_project_pull),
+    "etch_project_complete": (lambda arguments: True, _daily_project_complete),
+    "etch_sync": (lambda arguments: True, _daily_sync),
+    "etch_doctor": (lambda arguments: True, _daily_doctor),
+    "etch_clean": (lambda arguments: True, _daily_clean),
+    "etch_eco": (lambda arguments: True, _daily_eco),
+    "etch_board": (lambda arguments: True, _daily_board),
+    "etch_mcad": (lambda arguments: True, _daily_mcad),
+    "etch_export": (lambda arguments: True, _daily_export),
+    "etch_islands": (lambda arguments: True, _daily_islands),
+    "etch_view": (lambda arguments: True, _daily_view),
+    "etch_trace": (lambda arguments: True, _daily_trace),
+    "etch_spatial": (lambda arguments: True, _daily_spatial),
+    "etch_spice": (lambda arguments: True, _daily_spice),
+    "etch_describe_warning": (lambda arguments: True, _daily_describe_warning),
+    "etch_diff": (lambda arguments: True, _daily_diff),
+    "etch_check": (lambda arguments: "project" in arguments, _daily_check),
+    "etch_render": (lambda arguments: "library" in arguments or "document" in arguments, _daily_render),
+    "etch_ipc": (lambda arguments: True, _daily_ipc),
+    "etch_outputs": (lambda arguments: True, _daily_outputs),
+    "etch_selftest": (lambda arguments: True, _daily_selftest),
+    "etch_dialog": (lambda arguments: True, _daily_dialog),
+    "etch_status": (lambda arguments: not arguments.get("input_path"), _daily_status),
+    "etch_find": (lambda arguments: True, _daily_find),
+    "etch_show": (lambda arguments: True, _daily_show),
+    "etch_selection": (lambda arguments: True, _daily_selection),
+    "etch_open": (lambda arguments: True, _daily_open),
+    "etch_call": (lambda arguments: True, _daily_call),
+}
+
+
+#: Daily tools that read a snapshot offline when a handle is given: no host client is built for them.
+SNAPSHOT_READERS = {_daily_view, _daily_export, _daily_islands, _daily_trace, _daily_spice}
+
+
+def _daily_error(exc: BaseException, bridge: Any) -> dict[str, Any]:
+    if isinstance(exc, ManagedBridgeError):
+        payload = exc.payload if isinstance(exc.payload, dict) else {"error": exc.payload}
+        value: dict[str, Any] = {"status": exc.status, **payload}
+    else:
+        code = getattr(exc, "code", None)
+        value = {"error": {"code": code if isinstance(code, str) and code else type(exc).__name__.upper(), "message": str(exc)}}
+    url = getattr(bridge, "base_url", None)
+    hint = etch_daily.error_hint(exc, url=url if isinstance(url, str) else etch_daily.DEFAULT_URL,
+                                 timeout=getattr(bridge, "timeout_s", 30) if bridge is not None else 30)
+    if hint:
+        value["hint"] = hint
+    value["exit_code"] = 124 if isinstance(exc, JobWaitTimeout) else 2
+    return value
+
+
+def daily_bridge_factory(url: str, *, url_explicit: bool, token_file: str | None) -> Callable[[], ManagedBridge]:
+    """The CLI's configured client (etch config, signing, CA, idempotency, unbounded healthy waits), built on first use."""
+    def build() -> ManagedBridge:
+        namespace = argparse.Namespace(url=url, url_explicit=url_explicit, token_file=token_file,
+                                       config=env_get("ETCH_SERVER_CONFIG"),
+                                       timeout=float(env_get("ETCH_TIMEOUT", "30")))
+        return etch_daily.configured_bridge(namespace, wait_timeout_s=None)
+    return build
+
+
+RESOURCES = [
+    {"uri": "etch://capabilities", "name": "capabilities", "title": "Altium native capabilities", "mimeType": "application/json"},
+    {"uri": "etch://activity", "name": "activity", "title": "Live Altium activity", "mimeType": "application/json"},
+    {"uri": "etch://recovery", "name": "recovery", "title": "Altium recovery state", "mimeType": "application/json"},
+]
+
+
+class _LiveGuard:
+    """Wraps the raw bridge: while ETCH_SNAPSHOT is set every member is a function that refuses
+    (SNAPSHOT_UNSUPPORTED) without touching the client and nothing can be set on it, so nothing reaches
+    the host. The daily client is not wrapped: daily tools refuse explicitly before it is built or used
+    (McpServer.daily_bridge and _call_daily), so no live path relies on this wrapper alone."""
+
+    def __init__(self, bridge: Any):
+        self.__dict__["_bridge"] = bridge
+
+    def __getattr__(self, name: str) -> Any:
+        if etch_snapshot.handle_from(None):
+            def refused(*_args: Any, **_kwargs: Any) -> Any:
+                etch_snapshot.refuse_live(None, f"the MCP tool behind {name}")
+            return refused
+        return getattr(self._bridge, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        etch_snapshot.refuse_live(None, f"setting {name} on the host client")
+        setattr(self._bridge, name, value)
+
+
+def _refusal_result(code: str, message: str, command: str | None = None) -> dict[str, Any]:
+    """The one wire shape of a refusal on every route: the code in error.code (never repeated in the message);
+    USER_STEP exits 3 and names the command the user runs, every other refusal exits 2."""
+    value: dict[str, Any] = {"error": {"code": code, "message": message}, "exit_code": 3 if code == "USER_STEP" else 2}
+    if command:
+        value["command"] = command
+    return _text_result(value, failed=True)
+
+
+def _refused(refusal: Any) -> dict[str, Any]:
+    """An authorize() Refusal or a PolicyRefusal as a tool error (one shape, see _refusal_result)."""
+    message = refusal.message if isinstance(refusal, etch_mcp_catalog.Refusal) else refusal.text
+    return _refusal_result(refusal.code, message, refusal.command)
+
+
+def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One copy of the result: compact JSON text (rendered by every client; no duplicate structuredContent)."""
+    result: dict[str, Any] = {"content": [{"type": "text", "text": json.dumps(value, separators=(",", ":"), default=str,
+                                                                           ensure_ascii=False)}, *(images or [])]}
+    if failed:
+        result["isError"] = True
+    return result
+
+
+#: Wall-clock cap for one client verb run by etch_exec (ETCH_MCP_EXEC_TIMEOUT seconds; host jobs that outlive
+#: it keep running and can be followed with `etch job <id> --wait`).
+EXEC_TIMEOUT_S = 3600.0
+
+
+#: True while etch_exec_read runs a verb: the child may write nothing beside the user's files (READ_ONLY_RUN_ENV).
+_READ_ONLY_RUN = contextvars.ContextVar("etch_read_only_run", default=False)
+
+
+def run_cli(argv: list[str], *, timeout_s: float | None = None) -> tuple[int, str, str]:
+    """Run one `etch` command in a child process (own stdio: nothing reaches the MCP stream; no stdin)."""
+    import subprocess
+    env = dict(os.environ)
+    package_parent = str(Path(__file__).resolve().parents[1])
+    env["PYTHONPATH"] = os.pathsep.join(item for item in (package_parent, env.get("PYTHONPATH")) if item)
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["ETCH_ERRORS"] = "json"                         # the envelope, whatever the user's shell sets
+    env[etch_mcp_catalog.CONFINE_ENV] = "1"            # helpers that find extra local files confine them (assets)
+    env[etch_mcp_catalog.READ_ONLY_RUN_ENV] = "1" if _READ_ONLY_RUN.get() else ""   # etch_exec_read: no writes beside user files
+    if timeout_s is None:
+        try:
+            timeout_s = float(env_get("ETCH_MCP_EXEC_TIMEOUT", "") or EXEC_TIMEOUT_S)
+        except ValueError:
+            timeout_s = EXEC_TIMEOUT_S
+    try:
+        process = subprocess.run([sys.executable, "-m", "etch_for_altium.etch_cli", *argv], stdin=subprocess.DEVNULL,
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+                                 timeout=timeout_s)
+    except subprocess.TimeoutExpired as exc:
+        def text(data: Any) -> str:
+            return data.decode("utf-8", "replace") if isinstance(data, bytes) else (data or "")
+        error = {"error": {"code": "EXEC_TIMEOUT", "message": f"etch {' '.join(argv[:3])} still running after "
+                           f"{timeout_s:.0f} s (ETCH_MCP_EXEC_TIMEOUT); a host job keeps running: follow it with "
+                           f"`etch job <id> --wait` or etch_exec name=job"}}
+        return 124, text(exc.stdout), text(exc.stderr).rstrip("\n") + "\n" + json.dumps(error) + "\n"
+    return process.returncode, process.stdout, process.stderr
+
+
+def _split_stderr(text: str) -> tuple[list[str], dict[str, Any] | None]:
+    """CLI stderr -> (log lines, the JSON error object the CLI printed or an argparse usage error)."""
+    lines = text.splitlines()
+    for index in range(len(lines) - 1, -1, -1):
+        if lines[index].lstrip().startswith("{"):
+            try:
+                error = json.loads("\n".join(lines[index:]))
+            except ValueError:
+                continue
+            if isinstance(error, dict) and "error" in error:
+                return lines[:index], error
+    usage = [line for line in lines if line.startswith(("usage:", "etch ")) or line.startswith(" ")]
+    message = next((line for line in reversed(lines) if ": error: " in line), None)
+    if message is not None:
+        return [line for line in lines if line not in usage and line != message], {
+            "error": {"code": "USAGE", "message": message.split(": error: ", 1)[1]}}
+    return lines, None
+
+
+def _cli_result(code: int, out: str, err: str) -> dict[str, Any]:
+    text = out.strip()
+    try:
+        parsed = json.loads(text) if text else None
+    except ValueError:
+        parsed = None
+    value: dict[str, Any] = (parsed if isinstance(parsed, dict) else {"result": parsed} if parsed is not None
+                             else {"text": text} if text else {})
+    log, error = _split_stderr(err)
+    if error is not None:
+        value.setdefault("error", error["error"])
+        for key in ("hint",):
+            if error.get(key):
+                value.setdefault(key, error[key])
+    if any(line.strip() for line in log):
+        value["log"] = [line.removeprefix("etch: ") for line in log if line.strip()][-_LIST_LIMIT:]
+    value["exit_code"] = code
+    return value
+
+
+IMAGE_LIMIT = 4
+IMAGE_BYTES = 1_000_000
+IMAGE_EDGE = 1568
+
+
+def _image_content(path: Path) -> dict[str, Any] | None:
+    """A PNG as MCP image content, downscaled (Pillow) when over IMAGE_BYTES; None when it cannot fit."""
+    import base64
+    import io
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) > IMAGE_BYTES:
+        try:
+            from PIL import Image
+            image = Image.open(io.BytesIO(data))
+            image.thumbnail((IMAGE_EDGE, IMAGE_EDGE))
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG", optimize=True)
+            data = buffer.getvalue()
+        except Exception:   # noqa: BLE001  (no Pillow / unreadable image: leave the image out, keep the path)
+            return None
+        if len(data) > IMAGE_BYTES:
+            return None
+    return {"type": "image", "data": base64.b64encode(data).decode("ascii"), "mimeType": "image/png"}
+
+
+def _preview_images(value: dict[str, Any]) -> list[dict[str, Any]]:
+    """model preview: the contact sheet(s), else each candidate's captures, as image content (size-capped)."""
+    paths = [str(path) for path in value.get("contact_sheets") or []]
+    if not paths:
+        paths = [str(path) for row in value.get("previews") or [] for path in (row.get("captures") or {}).values()]
+    images, omitted = [], []
+    for path in paths:
+        image = _image_content(Path(path)) if len(images) < IMAGE_LIMIT else None
+        (images.append(image) if image is not None else omitted.append(path))
+    if omitted:
+        value["images_omitted"] = omitted
+    return images
+
+
+class McpServer:
+    def __init__(self, bridge: ManagedBridge, daily_bridge_factory: Callable[[], Any] | None = None, *,
+                 profile: str = "hybrid", cli_args: list[str] | None = None):
+        if profile not in PROFILES:
+            raise ValueError(f"MCP profile must be one of {', '.join(PROFILES)}")
+        self.bridge = _LiveGuard(bridge)
+        self._daily_bridge_factory = daily_bridge_factory
+        self._daily_bridge: Any = None
+        self.profile = profile
+        #: Global `etch` options the server was started with (--url/--token-file) for client verbs.
+        self.cli_args = list(cli_args or [])
+
+    @property
+    def daily_bridge(self) -> Any:
+        """The daily tools' client; built lazily so host-only tools work without host credentials."""
+        if self._daily_bridge is None:
+            etch_snapshot.refuse_live(None, "building the daily host client")
+            self._daily_bridge = self._daily_bridge_factory() if self._daily_bridge_factory else self.bridge
+        return self._daily_bridge
+
+    def handle(self, message: dict[str, Any]) -> dict[str, Any] | None:
+        if message.get("jsonrpc") != "2.0":
+            return self._error(message.get("id"), -32600, "Invalid JSON-RPC request")
+        method = message.get("method")
+        if method in {"notifications/initialized", "notifications/cancelled"}:
+            return None
+        if "id" not in message:
+            return None
+        request_id = message["id"]
+        try:
+            if method == "initialize":
+                requested=(message.get("params") or {}).get("protocolVersion")
+                version=requested if requested in {"2025-11-25", "2025-06-18"} else PROTOCOL_VERSION
+                result={"protocolVersion": version, "capabilities": {"tools": {"listChanged": False}, "resources": {"subscribe": False, "listChanged": False}}, "serverInfo": {"name": "etch", "title": "etch", "version": SERVER_VERSION}, "instructions": INSTRUCTIONS}
+            elif method == "ping": result={}
+            elif method == "tools/list": result={"tools": self.listed_tools()}
+            elif method == "tools/call": result=self._call_tool(message.get("params") or {})
+            elif method == "resources/list": result={"resources": RESOURCES}
+            elif method == "resources/read": result=self._read_resource(message.get("params") or {})
+            elif method == "prompts/list": result={"prompts": []}
+            else: return self._error(request_id, -32601, f"Method not found: {method}")
+            return {"jsonrpc": "2.0", "id": request_id, "result": result}
+        except etch_snapshot.SnapshotError as exc:
+            return self._error(request_id, -32000, f"{exc.code}: {exc}")
+        except (KeyError, TypeError, ValueError) as exc:
+            return self._error(request_id, -32602, f"Invalid params: {exc}")
+        except Exception as exc:
+            return self._error(request_id, -32603, str(exc))
+
+    def listed_tools(self) -> list[dict[str, Any]]:
+        """The profile's tools; read-only access hides every tool whose declared effect writes (S8-R5)."""
+        tools = PROFILES[self.profile]
+        if etch_mcp_catalog.access_mode() != "read-only":
+            return tools
+        return [tool for tool in tools if etch_mcp_catalog.caps.TOOLS[tool["name"]]["effect"] in ("read", "write-artifact")]
+
+    def _call_tool(self, params: dict[str, Any], *, internal: bool = False) -> dict[str, Any]:
+        name=params.get("name");arguments=params.get("arguments") or {}
+        if not internal and name in {tool["name"] for tool in PROFILES[self.profile]} \
+                and name not in {tool["name"] for tool in self.listed_tools()}:
+            return _refused(etch_mcp_catalog.Refusal("READ_ONLY", f"{name} can change documents, files or host state; "
+                                                     "MCP access is read-only (the user's setting: `etch mcp access`)"))
+        if not internal and name not in {tool["name"] for tool in PROFILES[self.profile]}:
+            # Unlisted names are reached through etch_exec (same policy checks), never by a direct call.
+            raise KeyError(f"unknown tool {name}" + (" (hybrid profile: find it with etch_search and run it with "
+                                                     "etch_exec)" if self.profile == "hybrid" else ""))
+        if name in ("etch_exec_read", "etch_exec", "etch_search", "etch_describe"):
+            try:
+                if name in ("etch_exec_read", "etch_exec"):
+                    return self._exec(arguments, read_only=name == "etch_exec_read")
+                if name == "etch_search":
+                    return _text_result(etch_mcp_catalog.search(
+                        PROFILES["all"], arguments.get("query"), read_only=arguments.get("read_only"),
+                        kind=arguments.get("kind"), limit=int(30 if arguments.get("limit") is None else arguments["limit"])))
+                target = arguments.get("name") or arguments.get("action")
+                if not target:
+                    raise ValueError("etch_describe needs name")
+                return _text_result(etch_mcp_catalog.describe(str(target), PROFILES["all"]))
+            except etch_mcp_catalog.PolicyRefusal as exc:
+                return _refused(exc)
+            except (KeyError, TypeError, ValueError) as exc:
+                message = str(exc.args[0]) if exc.args else str(exc)
+                return _text_result({"error": {"code": "INVALID_PARAMS", "message": message}, "exit_code": 2}, failed=True)
+        if not isinstance(arguments, dict):
+            raise ValueError("arguments must be an object")
+        tool = next((tool for tool in PROFILES["all" if internal else self.profile] if tool["name"] == name), None)
+        unknown = sorted(set(arguments) - set(((tool or {}).get("inputSchema") or {}).get("properties") or {}))
+        if tool is not None and unknown:   # the listed schema of this profile is the tool's declared surface
+            read = " is read-only and" if (tool.get("annotations") or {}).get("readOnlyHint") else ""
+            return _refused(etch_mcp_catalog.Refusal("UNDECLARED", f"{name}{read} takes only its listed arguments; "
+                                                     f"not: {', '.join(unknown)}"))
+        decision = etch_mcp_catalog.authorize(etch_mcp_catalog.Call("tool", str(name), arguments))
+        if isinstance(decision, etch_mcp_catalog.Refusal):
+            return _refused(decision)
+        arguments = decision.params      # risk-row rule (restricted) or read-only artifact folder applied
+        route=DAILY_ROUTES.get(name)
+        if route is not None and route[0](arguments):
+            return self._call_daily(route[1], arguments)
+        def compile_release():
+            from .library_release import compile_manifest
+            from .library_state import dump
+            result=compile_manifest(json.loads(Path(arguments["draft"]).read_text(encoding="utf-8-sig")));dump(arguments["output"],result);return result
+        def apply_release():
+            from .library_release import execute
+            from .library_state import load
+            return execute(load(arguments["manifest"]),self.bridge.call_job,journal_path=Path(arguments["journal"]))
+        handlers: dict[str, Callable[[], Any]]={
+            "etch_health": self.bridge.health,
+            "etch_status": lambda: _etch_status(arguments),
+            "etch_convergence_plan": lambda: self.bridge.call("project.convergence.plan", {key: value for key, value in arguments.items() if value is not None}),
+            "etch_convergence_apply": lambda: self.bridge.call("project.convergence.apply", {key: value for key, value in arguments.items() if value is not None}),
+            "etch_capabilities": self.bridge.capabilities,
+            "etch_activity": self.bridge.activity,
+            "etch_wait_idle": lambda: self.bridge.wait_idle(timeout_ms=arguments.get("timeout_ms",30000),stable_ms=arguments.get("stable_ms",250)),
+            "etch_recovery": self.bridge.recovery,
+            "etch_submit": lambda: self.bridge.submit(arguments["action"],arguments.get("params"),idempotency_key=arguments.get("idempotency_key")),
+            "etch_job": lambda: self.bridge.get_job(arguments["job_id"]),
+            "etch_cancel": lambda: self.bridge.cancel_job(arguments["job_id"]),
+            "etch_replay": lambda: self._guarded_replay(arguments),
+            "etch_artifacts": lambda: self.bridge.job_artifacts(arguments["job_id"]),
+            "etch_download_artifact": lambda: self.bridge.download_job_artifact(arguments["job_id"],arguments["artifact_id"],Path(arguments["destination"])),
+            "etch_upload_artifact": lambda: self.bridge.upload_artifact(Path(arguments["source"]),arguments["native_path"],overwrite=arguments.get("overwrite",False),expected_current_sha256=arguments.get("expected_current_sha256")),
+            "etch_stage_library_bundle": lambda: self.bridge.stage_library_bundle(Path(arguments["bundle"]),arguments["native_bundle_path"],arguments["native_asset_directory"],asset_directory=Path(arguments["asset_directory"]) if arguments.get("asset_directory") else None,overwrite=arguments.get("overwrite",False)),
+            "etch_capture_ui": lambda: self.bridge.capture_ui(Path(arguments["destination"]),target=arguments.get("target","window"),width=arguments.get("width",1920),height=arguments.get("height",1200)),
+            "etch_render": lambda: self.bridge.render_library(arguments["path"],arguments["output_directory"],**arguments.get("options",{})),
+            "etch_pull": lambda: _etch_pull(self.bridge, arguments),
+            "etch_check": lambda: _etch_check(self.bridge, arguments),
+            "etch_digest": lambda: _etch_digest(arguments),
+            "etch_query": lambda: _etch_query(arguments),
+            "etch_actions": lambda: etch_actions.listing(arguments.get("filter"), family=arguments.get("family"), read_only=bool(arguments.get("read_only"))),
+            "etch_design_review_queue": lambda: _etch_design_review_queue(arguments),
+            "etch_cross_probe": lambda: self.bridge.call("design.cross_probe.inspect", {key: value for key, value in arguments.items() if value is not None}),
+            "etch_swap_optimize_probe": lambda: self.bridge.call("design.swap_optimizer.probe", arguments),
+            "etch_pin_swap_option_set": lambda: self.bridge.call("design.pin_swap_option.set", arguments),
+            "etch_upgrade_gate_fingerprint": lambda: self.bridge.call("system.upgrade_gate.fingerprint", arguments),
+            "etch_upgrade_gate_status": lambda: self.bridge.call("system.upgrade_gate.status", {}),
+            "etch_upgrade_gate_run": lambda: self.bridge.call("system.upgrade_gate.run", arguments),
+            "etch_process_policy_inspect": lambda: self.bridge.call("system.process_policy.inspect", arguments),
+            "etch_si_pi_manifest": lambda: _etch_si_pi_manifest(arguments),
+            "etch_import": lambda: self.bridge.import_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["state_path"],arguments["adoption_report_path"],**arguments.get("options",{})),
+            "etch_adopt": lambda: self.bridge.import_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["state_path"],arguments["adoption_report_path"],**arguments.get("options",{})),
+            "etch_plan": lambda: _etch_plan(self.bridge, arguments),
+            "etch_review": lambda: self.bridge.review_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["plan_path"],arguments["review_path"],arguments["output_directory"],**arguments.get("options",{})),
+            "etch_review_plan": lambda: self.bridge.call("plan.review", {"plan_path": arguments["plan_path"], "review_path": arguments["review_path"]}),
+            "etch_approve": lambda: self.bridge.call("plan.approve", {key: value for key, value in arguments.items() if value is not None}),
+            "etch_attribution": lambda: self.bridge.call("plan.attribution.query", {"receipt_path": arguments["receipt_path"]}),
+            "etch_reject": lambda: self.bridge.call("plan.reject", {key: value for key, value in arguments.items() if value is not None}),
+            "etch_apply": lambda: _etch_apply(self.bridge, arguments),
+            "etch_converge": lambda: self.bridge.converge_library_state(arguments["path"],arguments["desired_bundle_path"],**arguments.get("options",{})),
+            "etch_recover": lambda: self.bridge.recover_library_state(arguments["path"],mode=arguments.get("mode","inspect")),
+            "etch_capture_generator": lambda: self.bridge.capture_library_generator(arguments["path"],arguments["bundle_path"],arguments["inputs"],**arguments.get("options",{})),
+            "etch_release": compile_release,
+            "etch_apply_release": apply_release,
+        }
+        if name not in handlers:
+            raise KeyError(f"unknown tool {name}")
+        try:
+            return _text_result(handlers[name]())
+        except etch_mcp_catalog.PolicyRefusal as exc:
+            return _refused(exc)
+        except ManagedBridgeError as exc:
+            return _text_result({"status": exc.status, **exc.payload}, failed=True)
+
+    def _guarded_replay(self, arguments: dict[str, Any]) -> Any:
+        """A replay re-runs the journal's action: the same authorize as submitting it."""
+        job = self.bridge.get_job(arguments["job_id"]) or {}
+        etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", str(job.get("action")), job.get("params") or {}))
+        return self.bridge.replay_job(arguments["job_id"], idempotency_key=arguments["idempotency_key"])
+
+    def _exec(self, arguments: dict[str, Any], *, read_only: bool) -> dict[str, Any]:
+        """etch_exec_read / etch_exec: authorize the name first (test.host -> TEST_ONLY, unknown -> UNDECLARED,
+        non-object params -> INVALID, all with the guard's own codes), then look it up and run it on its own path."""
+        name = str(arguments.get("name") or "")
+        params = arguments.get("params")
+        params = {} if params is None else params
+        kind = etch_mcp_catalog.kind_of(name)
+        if kind is None and not name.startswith("test.host."):
+            etch_mcp_catalog.lookup(name, PROFILES["all"])          # UNDECLARED, with close names as hints
+        decision = etch_mcp_catalog.authorize(etch_mcp_catalog.Call(kind or "action", name, params),
+                                              read_only_route=read_only)
+        if isinstance(decision, etch_mcp_catalog.Refusal):
+            return _refused(decision)
+        params = decision.params
+        entry = etch_mcp_catalog.lookup(name, PROFILES["all"])
+        key = arguments.get("idempotency_key")
+        if entry["kind"] == "action":
+            return self._call_daily(_daily_call, {"action": name, "params": params, "idempotency_key": key})
+        if key:
+            raise ValueError("idempotency_key applies to native actions; verbs and raw tools key their own jobs")
+        if entry["kind"] == "tool":
+            return self._call_tool({"name": name, "arguments": params}, internal=True)
+        argv = [*self.cli_args, *etch_mcp_catalog.command_words(name), *etch_mcp_catalog.verb_argv(name, params)]
+        token = _READ_ONLY_RUN.set(read_only)
+        try:
+            code, out, err = run_cli(argv)
+        finally:
+            _READ_ONLY_RUN.reset(token)
+        value = _cli_result(code, out, err)
+        if name == "apply" and isinstance(value, dict):
+            value = etch_mcp_catalog.risk_stop(value, params.get("path"),
+                                               params.get("desired_positional") or params.get("desired"))
+        images = _preview_images(value) if name == "model preview" and code == 0 else []
+        return _text_result(value, failed=code not in (0, 1, 3), images=images)
+
+    def _call_daily(self, handler: Callable[[Any, dict[str, Any], Log], dict[str, Any]],
+                    arguments: dict[str, Any]) -> dict[str, Any]:
+        log: list[str] = []
+        bridge = None
+        try:
+            if handler is _daily_describe_warning or (handler in SNAPSHOT_READERS and _snapshot_handle(arguments)) or (
+                    handler is _daily_spatial and str(arguments.get("source") or "").lower().endswith(".json")):
+                value, failed = handler(None, arguments, log.append), False   # offline: no host client is built
+            else:
+                etch_snapshot.refuse_live(None, f"the MCP tool {getattr(handler, '__name__', 'tool')}")
+                bridge = self.daily_bridge
+                if isinstance(getattr(bridge, "job_warnings", None), list):
+                    bridge.job_warnings.clear()
+                value, failed = handler(bridge, arguments, log.append), False
+        except (ManagedBridgeError, ValueError, RuntimeError, OSError) as exc:
+            value, failed = _daily_error(exc, bridge), True
+        if log:
+            value["log"] = log[-_LIST_LIMIT:]
+        warnings = getattr(bridge, "job_warnings", None)
+        if isinstance(warnings, list) and warnings and isinstance(value, dict):
+            # Host job warnings extend the tool's own warnings (snapshot/partial-export notes), never replace them.
+            own = list(value.get("warnings") or [])
+            value["warnings"] = own + [warning for warning in warnings if warning not in own]
+        return _text_result(value, failed=failed)
+
+    def _read_resource(self, params: dict[str, Any]) -> dict[str, Any]:
+        uri=params["uri"]
+        readers={"etch://capabilities":self.bridge.capabilities,"etch://activity":self.bridge.activity,"etch://recovery":self.bridge.recovery}
+        if uri not in readers: raise KeyError(f"unknown resource {uri}")
+        text=json.dumps(readers[uri](),indent=2,default=str)
+        return {"contents": [{"uri": uri, "mimeType": "application/json", "text": text}]}
+
+    @staticmethod
+    def _error(request_id: Any, code: int, message: str) -> dict[str, Any]:
+        return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
+
+
+#: Token of the raw client when no credentials are configured: host-only tools (offline etch_status, the
+#: catalog) keep working; native calls fail authentication.
+OFFLINE_TOKEN = "etch-status-offline-no-native-token"
+
+
+def raw_bridge(url: str, *, url_explicit: bool, token_file: str | None) -> ManagedBridge:
+    """The raw tools' client, configured exactly like the daily one (etch config or ETCH_*: url, token, signing
+    secret, CA, instance; local mode: the plugin's server.json) in local AND remote mode, but with the raw
+    tools' semantics: no automatic idempotency keys, full polls, the legacy wait. Without credentials it is
+    an unauthenticated client so host-only tools still work."""
+    try:
+        timeout = float(env_get("ETCH_TIMEOUT", "240"))
+    except ValueError:
+        timeout = 240.0
+    namespace = argparse.Namespace(url=url, url_explicit=url_explicit, token_file=token_file,
+                                   config=env_get("ETCH_SERVER_CONFIG"), timeout=timeout)
+    try:
+        return etch_daily.configured_bridge(namespace, auto_idempotency=False, compact_poll=False,
+                                            dialog_handler=None, wait_timeout_s=LEGACY_WAIT)
+    except Exception:   # noqa: BLE001  (any config problem: start offline; the daily tools report it per call)
+        return ManagedBridge(namespace.url, OFFLINE_TOKEN, timeout, env_get("ETCH_HMAC_SECRET") or None,
+                             ca_file=env_get("ETCH_CA_FILE") or None)
+
+
+def profile_from(argv_flag: bool) -> str:
+    return "all" if argv_flag or (env_get("ETCH_MCP_PROFILE", "") or "").strip().lower() == "all" else "hybrid"
+
+
+def main(argv: list[str] | None = None) -> int:
+    from .etch_platform import configure_stdio
+    configure_stdio((sys.stdin, sys.stdout), protocol=True)
+    configure_stdio((sys.stderr,))
+    parser=argparse.ArgumentParser(prog="etch-mcp")
+    parser.add_argument("--url",default=env_get("ETCH_URL","http://127.0.0.1:8766"))
+    parser.add_argument("--token-file",default=env_get("ETCH_TOKEN_FILE"))
+    parser.add_argument("--all-tools",action="store_true",
+                        help="list the full legacy tool set instead of the hybrid surface (also ETCH_MCP_PROFILE=all)")
+    effective_argv=list(argv) if argv is not None else sys.argv[1:]
+    args=parser.parse_args(effective_argv)
+    os.environ[etch_mcp_catalog.CONFINE_ENV]="1"      # in-process daily routes confine extra local files too
+    url_given=any(item == "--url" or item.startswith("--url=") for item in effective_argv)
+    url_explicit=url_given or env_has("ETCH_URL")
+    bridge=raw_bridge(args.url, url_explicit=url_explicit, token_file=args.token_file)
+    cli_args=(["--url", args.url] if url_given else []) + (
+        ["--token-file", args.token_file] if args.token_file and not env_has("ETCH_TOKEN_FILE") else [])
+    server=McpServer(bridge, daily_bridge_factory(args.url, url_explicit=url_explicit, token_file=args.token_file),
+                     profile=profile_from(args.all_tools), cli_args=cli_args)
+    for line in sys.stdin:
+        try:message=json.loads(line);response=server.handle(message)
+        except Exception as exc:response={"jsonrpc":"2.0","id":None,"error":{"code":-32700,"message":f"Parse error: {exc}"}}
+        if response is not None:
+            sys.stdout.write(json.dumps(response,separators=(",",":"),default=str)+"\n");sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

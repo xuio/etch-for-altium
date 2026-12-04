@@ -1,0 +1,52 @@
+"""Source assertions for the shared C6 object record (ObjectRecords.cs)."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+POC = ROOT / "native/managed-plugin/src/Etch.Plugin"
+
+
+def test_record_and_locator_fields_are_the_documented_contract():
+    source = (POC / "ObjectRecords.cs").read_text()
+    assert 'Schema = "org.etch.object-record"' in source and 'Version = "1.1.0"' in source
+    assert "record Locator(string document_path, string document_sha256, string identity, string? unique_id, string? guid, string? dimension_guid, string fingerprint_sha256)" in source
+    assert ("record Record(string document, string kind, int object_id, string? unique_id, string? designator, string? physical_designator, Owner? owner, string? pad,\n"
+            "        string? net, string? layer, double[]? bounds_mm, Locator locator, object? mapping, string[] unavailable_fields)") in source
+
+
+def test_locator_identity_follows_the_s4_save_reopen_results():
+    source = (POC / "ObjectRecords.cs").read_text()
+    pcb = source[source.index("internal static Record Pcb("):source.index("private static object Geometry(")]
+    assert 'dimensionChild ? dimensionGuid is null ? "fingerprint_only" : "dimension_parent"' in pcb
+    assert '(component is not null || pad is not null || room) && uniqueId is not null ? "unique_id"' in pcb
+    assert 'guid is not null ? "guid"' in pcb
+    sch = source[source.index("internal static Record Sch("):]
+    assert 'uniqueId is null ? "fingerprint_only" : "unique_id"' in sch
+
+
+def test_records_use_native_units_and_null_not_zero_bounds():
+    source = (POC / "ObjectRecords.cs").read_text()
+    assert "bounds.Select(NativeUnits.CoordToMillimeters)" in source
+    worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text()
+    assert "ObjectRecords.cs" in worker and "Altium.Sch.DataModel.dll" in worker
+    poc = (POC / "Etch.Plugin.csproj").read_text()
+    assert "Altium.Sch.DataModel.dll" in poc
+
+
+def test_drc_violation_primitives_carry_bounds_and_show_helper_can_keep_tabs():
+    pcb = (POC / "PcbActions.cs").read_text()
+    identity = pcb[pcb.index("private static object PrimitiveIdentity("):]
+    assert "bounds_mm = bounds," in identity and "if (rule is null)" in identity
+    workspace = (POC / "WorkspaceActions.cs").read_text()
+    assert "OpenShownDocument(IClient client, string kind, string path, bool hideOthers = true)" in workspace
+    assert "if (hideOthers && currentOwner is not null && !currentOwner.GetModified() &&" in workspace
+    assert "internal static void RequireCurrentView(IClient client, string path)" in workspace
+
+
+def test_pcb_component_records_carry_the_physical_designator_outside_the_fingerprint():
+    source = (POC / "ObjectRecords.cs").read_text()
+    pcb = source[source.index("internal static Record Pcb("):source.index("private static object Geometry(")]
+    assert "PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text()" in pcb
+    fingerprint = pcb[pcb.index("var fingerprint = "):]
+    assert "physicalDesignator" not in fingerprint[:fingerprint.index(";")]
+    sch = source[source.index("internal static Record Sch("):]
+    assert 'new Record("sch", kind, id, uniqueId, designator, null, owner,' in sch

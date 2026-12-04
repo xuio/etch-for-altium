@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/render-pcbdoc.schema.json",
+  "title": "Native Altium PcbDoc editor capture",
+  "type": "object",
+  "required": ["path"],
+  "additionalProperties": false,
+  "properties": {
+    "path": {"type": "string", "pattern": "\\.[Pp][Cc][Bb][Dd][Oo][Cc]$"},
+    "views": {"type": "array", "uniqueItems": true, "items": {"enum": ["2d", "top", "bottom", "front", "back", "left", "right", "isometric"]}},
+    "layers": {"type": "array", "uniqueItems": true, "items": {"enum": ["Top Layer", "Bottom Layer", "Multi-Layer", "Top Overlay", "Bottom Overlay", "Top Paste", "Bottom Paste", "Top Solder", "Bottom Solder", "Mechanical 9", "Mechanical 11", "Mechanical 13", "Mechanical 15", "Mechanical 16"]}},
+    "orthographic": {"type": "boolean", "default": true}
+  }
+}

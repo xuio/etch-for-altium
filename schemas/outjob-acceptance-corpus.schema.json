@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/outjob-acceptance-corpus.schema.json",
+  "type": "object",
+  "required": ["schema", "version", "passed", "required_case_count", "cases", "content_sha256"],
+  "properties": {
+    "schema": {"const": "org.etch.outjob-acceptance-corpus"},
+    "version": {"const": "1.0.0"},
+    "passed": {"type": "boolean"},
+    "required_case_count": {"type": "integer", "minimum": 1},
+    "cases": {"type": "array", "items": {"type": "object", "required": ["case_id", "family", "container", "passed", "errors"]}},
+    "content_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "additionalProperties": true
+}

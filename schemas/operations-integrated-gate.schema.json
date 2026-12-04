@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/operations-integrated-gate.schema.json",
+  "title": "etch integrated Operations gate evidence manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "candidate_root", "source_commit", "worker", "artifacts", "assertions", "bindings", "candidate_files", "production_files", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.operations-integrated-gate"},
+    "version": {"const": "1.0.0"},
+    "candidate_root": {"type": "string", "minLength": 4},
+    "source_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "worker": {"type": "object"},
+    "artifacts": {
+      "type": "array", "minItems": 15, "maxItems": 15,
+      "items": {"type": "object", "additionalProperties": false, "required": ["role", "path", "sha256"], "properties": {
+        "role": {"type": "string"}, "path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+      }}
+    },
+    "assertions": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["artifact_role", "pointer", "equals"], "properties": {
+      "artifact_role": {"type": "string"}, "pointer": {"type": "string"}, "equals": {}
+    }}},
+    "bindings": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["left_role", "left_pointer", "right_role", "right_pointer"], "properties": {
+      "left_role": {"type": "string"}, "left_pointer": {"type": "string"}, "right_role": {"type": "string"}, "right_pointer": {"type": "string"}
+    }}},
+    "candidate_files": {"$ref": "#/$defs/filePairs"},
+    "production_files": {"$ref": "#/$defs/filePairs"},
+    "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "$defs": {"filePairs": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["path", "before_sha256", "after_sha256"], "properties": {
+    "path": {"type": "string"}, "before_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}, "after_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  }}}}
+}

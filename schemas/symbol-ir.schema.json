@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/symbol-ir-0.1.0.schema.json",
+  "title": "Canonical schematic symbol IR",
+  "type": "object",
+  "required": ["schema", "version", "id", "name", "description", "designator_prefix", "symbol_kind", "units", "parts", "pins", "graphics", "parameters", "citations", "provenance", "rules", "invariants"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "org.etch.symbol"}, "version": {"const": "0.1.0"},
+    "id": {"$ref": "#/$defs/id"}, "name": {"type": "string", "minLength": 1},
+    "description": {"type": "string"}, "designator_prefix": {"type": "string", "pattern": "^[A-Z]+$"},
+    "symbol_kind": {"enum": ["chip", "connector", "passive-glyph"]}, "units": {"const": "mil"},
+    "parts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/part"}},
+    "pins": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/pin"}},
+    "graphics": {"type": "array", "items": {"type": "object", "required": ["id", "type", "part_id"], "properties": {"id": {"$ref": "#/$defs/id"}, "type": {"enum": ["rectangle", "line", "arc", "text"]}, "part_id": {"type": "integer", "minimum": 1}}, "additionalProperties": true}},
+    "parameters": {"type": "object"}, "citations": {"type": "array", "items": {"type": "object"}},
+    "provenance": {"type": "array", "items": {"type": "object"}}, "rules": {"type": "object"},
+    "invariants": {"type": "object"}, "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,127}$"},
+    "xy": {"type": "array", "prefixItems": [{"type": "integer", "multipleOf": 100}, {"type": "integer", "multipleOf": 100}], "items": false},
+    "part": {"type": "object", "required": ["id", "part_id", "name", "kind", "body_bounds_mil"], "properties": {"id": {"$ref": "#/$defs/id"}, "part_id": {"type": "integer", "minimum": 1}, "name": {"type": "string"}, "kind": {"enum": ["signal", "power"]}, "body_bounds_mil": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}, {"type": "integer"}, {"type": "integer"}], "items": false}, "atomic_height_exception": {"type": "string"}}, "additionalProperties": false},
+    "pin": {"type": "object", "required": ["id", "designator", "name", "original_name", "part_id", "at_mil", "side", "length_mil", "electrical_type", "hidden"], "properties": {"id": {"$ref": "#/$defs/id"}, "designator": {"type": "string", "minLength": 1}, "name": {"type": "string", "pattern": "^[^a-z]*$"}, "original_name": {"type": "string", "minLength": 1}, "part_id": {"type": "integer", "minimum": 1}, "at_mil": {"$ref": "#/$defs/xy"}, "side": {"enum": ["left", "right"]}, "length_mil": {"enum": [100, 200, 300]}, "electrical_type": {"enum": ["input", "output", "bidirectional", "passive", "power", "open-collector", "open-emitter", "hi-z", "unspecified"]}, "hidden": {"type": "boolean"}, "interface": {"type": ["string", "null"]}, "signal_role": {"type": ["string", "null"]}, "power_domain": {"type": ["string", "null"]}, "rail_id": {"type": "string"}, "pair_id": {"type": "string"}, "polarity": {"enum": ["p", "n"]}, "functional_group": {"enum": ["clock", "special", "address", "data"]}, "swap_id_part": {"type": ["string", "null"]}, "swap_id_pin": {"type": ["string", "null"]}, "swap_id_part_pin": {"type": ["string", "null"]}, "swap_id_pair": {"type": ["string", "null"]}}, "additionalProperties": false}
+  }
+}

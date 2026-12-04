@@ -1,0 +1,17 @@
+{
+  "name": "etch",
+  "displayName": "etch for Altium Designer",
+  "version": "1.8.0",
+  "description": "Let your agent work in Altium Designer: the etch MCP server plus four skills (daily use, library parts, 3D model alignment, design review). Needs the etch-for-altium wheel installed so etch-mcp is on PATH.",
+  "author": {"name": "etch contributors"},
+  "homepage": "https://github.com/xuio/etch-for-altium",
+  "repository": "https://github.com/xuio/etch-for-altium",
+  "license": "MIT-0",
+  "keywords": ["altium", "altium-designer", "pcb", "eda", "mcp"],
+  "skills": ["./src/etch_for_altium/skills/"],
+  "mcpServers": {
+    "etch": {
+      "command": "etch-mcp"
+    }
+  }
+}

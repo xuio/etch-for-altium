@@ -1,0 +1,1590 @@
+{
+  "schema": "org.etch.native-source-rules",
+  "version": 1,
+  "about": "Lesson-carrying lint rules over the native plugin and host scripts, checked by tests/test_native_source_rules.py (see its docstring for normalization and kinds). files/exclude are globs relative to native/managed-plugin/; a glob starting with windows/ is relative to the tool's windows/ directory. Every rule states the AD26/native lesson in reason; a pattern whose lesson cannot be stated is a pin and does not belong here. symbol names the fully qualified API a forbid rule bans (Phase 1c generates BannedSymbols.txt from it; only a rule without scope/exclude whose files cover a whole assembly can become a global ban, the rest stay scoped lint).",
+  "rules": [
+    {
+      "id": "units-no-edp-mil-conversions",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "patterns": [
+        "EDP.Utils.MilsToCoord",
+        "EDP.Utils.CoordToMils"
+      ],
+      "symbol": [
+        "EDP.Utils.MilsToCoord",
+        "EDP.Utils.CoordToMils"
+      ],
+      "reason": "AD26 EDP.Utils conversions round; native units are nanometre-exact only through NativeUnits, which converts via millimetres from a scale derived once over a large exact span. Mil helpers bypass that and lose nanometres.",
+      "source": "affedf0b5 feat(altium): harden managed AD26 automation"
+    },
+    {
+      "id": "units-edp-conversion-only-in-native-units",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "exclude": [
+        "src/Etch.Plugin/NativeUnits.cs"
+      ],
+      "patterns": [
+        "EDP.Utils.MMsToCoord",
+        "EDP.Utils.CoordToMMs"
+      ],
+      "symbol": [
+        "EDP.Utils.MMsToCoord",
+        "EDP.Utils.CoordToMMs"
+      ],
+      "reason": "AD26 rounds small CoordToMMs results, so every coordinate conversion must go through NativeUnits (range-checked, scale derived from a large exact span) instead of calling EDP.Utils directly.",
+      "source": "affedf0b5 feat(altium): harden managed AD26 automation"
+    },
+    {
+      "id": "units-scale-not-derived-from-small-sample",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/NativeUnits.cs"
+      ],
+      "patterns": [
+        "EDP\\.Utils\\.CoordToMMs\\(1\\)"
+      ],
+      "reason": "AD26 rounds CoordToMMs for small inputs; deriving the millimetre-per-coordinate scale from one coordinate yields a wrong scale for every later conversion.",
+      "source": "affedf0b5 feat(altium): harden managed AD26 automation"
+    },
+    {
+      "id": "units-no-inline-inch-factor",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/*.cs"
+      ],
+      "exclude": [
+        "src/Etch.Plugin/NativeUnits.cs"
+      ],
+      "patterns": [
+        "[*/]2\\.54(?!\\d)"
+      ],
+      "reason": "Ad-hoc 2.54 factors reintroduce per-call rounding between Altium coordinates and nanometres; the plugin converts only through NativeUnits so all actions agree bit-for-bit.",
+      "source": "test_managed_contract.py::test_managed_native_units_are_centralized_and_exact"
+    },
+    {
+      "id": "pcb-board-shape-outline-rebuild-order",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/PcbActions.cs"
+      ],
+      "scope": "ApplyBoardShape",
+      "patterns": [
+        "SetState_Segments",
+        "\\.UpdateBoardOutline\\(\\)",
+        "\\.RebuildRegion\\("
+      ],
+      "reason": "AD26 derives the board region from the outline: segments must be written first, then IPCB_Board.UpdateBoardOutline, then IPCB_BoardOutline.RebuildRegion; any other order saves a stale derived outline region.",
+      "source": "0b7d6d607 fix(etch): close native pcb and outjob gates"
+    },
+    {
+      "id": "cam-verification-typed-only-no-screen-state",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/Cam*.cs"
+      ],
+      "patterns": [
+        "GetPixel",
+        "BitBlt",
+        "PrintWindow",
+        "GetDisplayCoords",
+        "GetLogicalCoords",
+        "QueryViewData_BoundBox",
+        "GetWindowRect",
+        "ViewExtents",
+        "ShowDocument",
+        "\\.Focus\\("
+      ],
+      "symbol": [
+        "DXP.IServerDocument.Focus",
+        "DXP.IClientHelper.ShowDocument"
+      ],
+      "reason": "CAM verification is typed inspection only: AD26 CAM bitmap selection needs screen-coordinate input, so pixel reads, window rects, view/display coordinate conversions, ShowDocument and Focus would make the fail-closed gate depend on DPI, window layout and foreground state.",
+      "source": "test_cam_verification.py::test_cam_dialog_lane_has_no_forbidden_global_or_pixel_automation"
+    },
+    {
+      "id": "codec-index-walk-no-name-lookup",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/*StateActions.cs"
+      ],
+      "patterns": [
+        "GetComponentByName"
+      ],
+      "symbol": [
+        "PCB.IPCB_LibraryHelper.GetComponentByName"
+      ],
+      "reason": "Per-name lookups rescan the native library on every call: 128 GetComponentByName calls made PcbLib observe take 337.6 s against 46.3 s for one GetComponent(index) walk (inspect 284.7 s to 3.0 s, private memory 5.69 to 1.19 GiB), so every mirror/state codec is index-walk-first.",
+      "source": "docs/archive/ETCH-DOMAIN-2-PLAN.md campaign lessons; docs/archive/ETCH-PERFORMANCE-PLAN.md wave 2"
+    },
+    {
+      "id": "dialog-ipc-batch-expectation-armed-before-launch",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/IpcFootprintActions.cs"
+      ],
+      "scope": "Batch",
+      "patterns": [
+        "ArmBatchDialogExpectation\\(",
+        "launcher\\.PostMessage\\("
+      ],
+      "reason": "The IPC footprint batch generator opens a blocking dialog; its session-scoped expectation must be armed before the batch command is posted, otherwise the dialog monitor sees an unknown dialog and hard-stops the dispatcher instead of delegating it to its exact action session.",
+      "source": "6cfc9ed9c fix(altium): govern native IPC batch dialog"
+    },
+    {
+      "id": "dialog-monitor-never-blocks-on-hung-window",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/DialogPolicyMonitor.cs"
+      ],
+      "patterns": [
+        "SendMessage"
+      ],
+      "reason": "The dialog monitor talks to windows whose UI thread may be hung behind a modal; a plain SendMessage blocks the monitor thread forever so the dispatcher never receives its hard-stop, which is why every message goes through SendMessageTimeout with SMTO_ABORTIFHUNG.",
+      "source": "a1c2cdaf0 feat(altium): govern blocking dialog recovery"
+    },
+    {
+      "id": "dialog-no-global-or-focus-dependent-input",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "exclude": [
+        "src/Etch.Plugin/AnnotationSwapActions.cs",
+        "src/Etch.Plugin/RenderActions.cs"
+      ],
+      "patterns": [
+        "SendInput",
+        "SetForegroundWindow",
+        "mouse_event",
+        "keybd_event",
+        "SetCursorPos",
+        "SendKeys",
+        "Clipboard"
+      ],
+      "symbol": [
+        "System.Windows.Forms.SendKeys",
+        "System.Windows.Forms.Clipboard"
+      ],
+      "reason": "Automation must never depend on the global input queue, the foreground window or the clipboard: synthesized keys and mouse input and SetForegroundWindow go to whatever window has focus on the host (an operator app or another Altium dialog), and the clipboard is shared with the operator. Only the guarded pin-swap driver and the render main-window restore are exempt.",
+      "source": "test_dialog_policy.py::test_dialog_policy_monitor_has_no_global_or_focus_dependent_input"
+    },
+    {
+      "id": "dialog-rule-check-toggle-readback-before-ok",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/LibraryRuleCheckActions.cs"
+      ],
+      "scope": "DriveRuleCheckDialog",
+      "patterns": [
+        "\\.Toggle\\(\\)",
+        "ToggleState!=ToggleState\\.On\\)throw",
+        "Invoke\\(root,\"OK\"\\)"
+      ],
+      "reason": "A UIA Toggle on AD26's component rule-check checkboxes is not guaranteed to take effect, so every required rule is toggled and read back On (failing closed) before OK is invoked; pressing OK first runs the check with a silently disabled rule and reports a falsely clean library.",
+      "source": "test_dialog_policy.py::test_component_rule_check_drives_and_reads_back_the_complete_native_rule_set"
+    },
+    {
+      "id": "dialog-swap-optimizer-probe-no-ui-invocation",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/SwapOptimizerActions.cs"
+      ],
+      "scope": "Probe",
+      "patterns": [
+        "SendMessage\\(",
+        "PostMessage\\(",
+        "ShowDocument\\(",
+        "\\.Focus\\("
+      ],
+      "symbol": [
+        "DXP.IProcessLauncher.SendMessage",
+        "DXP.IProcessLauncher.PostMessage",
+        "DXP.IClientHelper.ShowDocument",
+        "DXP.IServerDocument.Focus"
+      ],
+      "reason": "The swap-optimizer probe is read-only discovery; sending a process command, window message or focus change would launch AD26's modal PinSwapper UI and block the main-thread dispatcher.",
+      "source": "test_managed_contract.py::test_swap_optimizer_probe_fingerprints_native_ui_wall_without_invocation"
+    },
+    {
+      "id": "dialog-unknown-text-denylist-before-safe-ack",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/DialogPolicyMonitor.cs"
+      ],
+      "scope": "Handle",
+      "patterns": [
+        "textRule\\.Denied",
+        "textRule\\.SafeAck",
+        "Block\\(\"DIALOG_POLICY_UNKNOWN\""
+      ],
+      "reason": "A dialog without an exact approved fingerprint is checked against the hard text denylist before any safe-ack text rule, and anything left over is blocked for the operator; evaluating safe-ack first could click through a state-critical data-loss dialog, and an unknown dialog is never acknowledged.",
+      "source": "ecef99de4 altium: govern candidate library dialog acknowledgements"
+    },
+    {
+      "id": "dispatch-journal-before-terminal-status",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/MainThreadDispatcher.cs"
+      ],
+      "scope": "DrainOne",
+      "patterns": [
+        "JobJournal\\.Persist\\(job,outcome\\);",
+        "job\\.Status=outcome;"
+      ],
+      "reason": "The durable job journal must record the terminal outcome before the in-memory status flips; otherwise a client can observe success, an Altium crash leaves the journal at running, and recovery offers a replay that re-applies an already committed mutation.",
+      "source": "test_managed_contract.py::test_host_jobs_are_journaled_recoverable_and_explicitly_replayable"
+    },
+    {
+      "id": "dispatch-native-ready-before-dequeue",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/MainThreadDispatcher.cs"
+      ],
+      "scope": "DrainOne",
+      "patterns": [
+        "!NativeDispatchReady\\)return",
+        "_queue\\.TryDequeue\\("
+      ],
+      "reason": "Jobs may be dequeued only while AD26 is dispatch-ready (fresh UI heartbeat, process depth 0, no popup, no dialog hard stop); dispatching into the object model during a running native command or under a modal popup re-enters Altium and hangs or corrupts the open document.",
+      "source": "b757ad5c4 feat(altium): productionize native review and incremental compile"
+    },
+    {
+      "id": "dispatch-unpromoted-actions-refused-at-enqueue",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/MainThreadDispatcher.cs"
+      ],
+      "scope": "Enqueue",
+      "patterns": [
+        "Maturity\\.StartsWith\\(\"available\"",
+        "AllowsCanaryAction\\("
+      ],
+      "reason": "Enqueue is the only gate between HTTP clients and the AD26 main thread: an action whose native canary has not been promoted must be refused unless the operator allowlisted it in server config, otherwise unproven native paths run against live documents.",
+      "source": "test_model_placement_solver_native_core.py::test_native_solve_is_read_only_canary_and_calibration_bound (test retired 2026-09-27 with the M11-M13 solver; rule stays as a generic dispatch gate)"
+    },
+    {
+      "id": "dispatch-watchdog-never-replays",
+      "kind": "forbid",
+      "files": [
+        "windows/run-managed-altium-watchdog.ps1"
+      ],
+      "patterns": [
+        "(?i)replay"
+      ],
+      "reason": "After an Altium crash the watchdog restarts the host and reads /v1/recovery only; automatically replaying interrupted jobs would re-execute mutations whose native effect may already be saved, so replay stays an explicit operator action.",
+      "source": "test_managed_contract.py::test_managed_launcher_has_bounded_crash_watchdog"
+    },
+    {
+      "id": "dist-install-release-refuses-while-altium-runs",
+      "kind": "order",
+      "files": [
+        "windows/install-release.ps1"
+      ],
+      "patterns": [
+        "Get-Process -Name X2",
+        "Copy-Item -LiteralPath \\$payload"
+      ],
+      "reason": "A running Altium (X2) holds the loaded plugin assemblies open; copying a release over them fails midway or leaves a mixed-version install that the next AD26 start loads, so the installer must refuse before copying the payload.",
+      "source": "63d94d4ce Package and harden Altium automation"
+    },
+    {
+      "id": "dist-offline-install-verifies-then-installs-without-index",
+      "kind": "order",
+      "files": [
+        "windows/install-offline-workstation.ps1"
+      ],
+      "patterns": [
+        "Get-FileHash -Algorithm SHA256",
+        "-m pip install(?: --?[\\w-]+)* --no-index"
+      ],
+      "reason": "The isolated workstation has no network: bundle files must be hash-verified against the manifest before pip runs, and pip must use --no-index, otherwise it hangs or fails reaching PyPI or installs packages that are not the verified bundled wheels.",
+      "source": "f0ad7ec5a Optimize and package isolated workstation deployment"
+    },
+    {
+      "id": "dist-process-dispatch-only-through-policy",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "exclude": [
+        "src/Etch.Plugin/NativeProcessPolicy.cs"
+      ],
+      "patterns": [
+        "\\.SendMessage\\("
+      ],
+      "symbol": [
+        "DXP.IProcessLauncher.SendMessage"
+      ],
+      "reason": "Altium process commands must pass NativeProcessPolicy's allowlist; a direct IProcessLauncher.SendMessage can start interactive commands such as PCB:ManualRoute or SCH:PlaceWire that open modal UI and block the main-thread dispatcher.",
+      "source": "test_managed_contract.py::test_conformance_policy_guards_interactive_processes_replication_moves_and_storage_keys"
+    },
+    {
+      "id": "dist-provider-json-options-explicit-type-resolver",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.ProviderData/*.cs"
+      ],
+      "patterns": [
+        "JsonSerializerOptions \\w+=new\\((?![^;]*TypeInfoResolver)",
+        "new JsonSerializerOptions(?![^;]*TypeInfoResolver)"
+      ],
+      "reason": "Programmatically created JsonValue<T> nodes are only serializable after the options become read-only when the options carry an explicit TypeInfoResolver; without it provider JSON throws InvalidOperationException on some supported .NET runtimes while parsed-node tests still pass.",
+      "source": "42d9b0246 fix(altium): make provider JSON runtime-portable"
+    },
+    {
+      "id": "dist-release-packages-every-runtime-assembly",
+      "kind": "require",
+      "files": [
+        "windows/package-release.ps1"
+      ],
+      "patterns": [
+        "'Etch\\.Plugin\\.dll'",
+        "'Etch\\.Worker\\.dll'",
+        "'Etch\\.ProviderData\\.dll'"
+      ],
+      "reason": "AD26 loads the extension, the reloadable worker and the provider-data assembly from the installed release; a package missing any of them installs cleanly and then fails inside Altium with a missing-assembly load error on the first action.",
+      "source": "test_distribution.py::test_release_packager_carries_every_runtime_assembly"
+    },
+    {
+      "id": "dist-run-tests-utf8-and-source-rooted-pythonpath",
+      "kind": "require",
+      "files": [
+        "windows/run-tests.ps1"
+      ],
+      "patterns": [
+        "\\$env:PYTHONUTF8 ?= ?'1'",
+        "\\$env:PYTHONIOENCODING ?= ?'utf-8'",
+        "\\$env:PYTHONPATH ?= ?\\( ?Join-Path \\$SourceRoot 'src' ?\\)"
+      ],
+      "reason": "Windows Python defaults to the ANSI code page, so the host test run fails with UnicodeDecodeError/UnicodeEncodeError on UTF-8 fixtures and receipts unless UTF-8 mode is forced; a PYTHONPATH not rooted at SourceRoot imports a different checkout or nothing when launched from another directory.",
+      "source": "test_distribution.py::test_windows_test_launcher_is_independent_of_calling_directory"
+    },
+    {
+      "id": "doc-dispatcher-job-lifecycle-envelope-order",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/MainThreadDispatcher.cs"
+      ],
+      "scope": "DrainOne",
+      "patterns": [
+        "DocumentLifecycleSession\\.Begin\\(",
+        "EtchSelfWriteGuard\\.BeginSelfSave\\(\\)",
+        "ReloadableWorkerHost\\.Execute\\(",
+        "lifecycle\\?\\.Finish\\(",
+        "DocumentLifecycleSession\\.End\\("
+      ],
+      "reason": "Every native job is enveloped in order: the document census is taken before the worker runs (otherwise job-opened documents look operator-owned and are never closed), mutating jobs hold the self-write lease while they save (otherwise the user-save sync hook re-ingests etch's own writes as operator edits), and Finish/End run after execution to close job-owned documents.",
+      "source": "test_document_lifecycle.py::test_resource_budget_is_reported_before_dispatch_and_reconciled_afterward; test_operations_sync.py::test_mutations_are_centrally_self_write_guarded_and_pcb_pull_is_view_independent"
+    },
+    {
+      "id": "doc-eco-apply-marks-modified-before-save",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/PcbEcoActions.cs"
+      ],
+      "scope": "ApplyCompiledAll",
+      "patterns": [
+        "\\.SetModified\\(true\\)",
+        "\\.DoSafeFileSave\\(\"\"\\)"
+      ],
+      "reason": "Native ECO execution through the ChangeManager may leave the PcbDoc unflagged, and AD26 DoSafeFileSave skips an unmodified document, so the synced PCB must be marked modified before the save or the ECO is lost at the following close/reopen.",
+      "source": "ce3b693cb feat(etch): close native annotation and swap-id milestone (reason inferred from code order/test intent, not host-observed; prune candidate)"
+    },
+    {
+      "id": "doc-hide-only-unmodified-owner",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/WorkspaceActions.cs"
+      ],
+      "scope": "OpenShownDocument",
+      "patterns": [
+        "if\\([^;]*!currentOwner\\.GetModified\\(\\)[^;]*\\)IClientHelper\\.HideDocument\\(client,currentOwner\\)"
+      ],
+      "reason": "Activating a document hides the stale owner of the current view; hiding an owner with unsaved edits makes AD26 raise its save-changes prompt on the unattended main thread or lose the operator's edits, so only an unmodified owner may be hidden.",
+      "source": "607c8956b feat(altium): converge declared component placement"
+    },
+    {
+      "id": "doc-lease-scaffold-paths-before-native-open",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/ProjectScaffoldActions.cs"
+      ],
+      "scope": "Apply",
+      "patterns": [
+        "AutomationModule\\.LeaseDocumentPaths\\(\\[projectPath\\]\\)",
+        "AutomationModule\\.LeaseDocumentPaths\\(\\[path\\]\\)",
+        "PrepareEmptySheet\\(",
+        "WorkspaceActions\\.ResolveProject\\("
+      ],
+      "reason": "Documents must be leased to the job lifecycle before an Altium engine opens them: the scaffold opens each created sheet and then the created project natively, and any path not leased first is flagged UNEXPECTED_DOCUMENT_OPENED and fails the scaffold.",
+      "source": "test_document_lifecycle.py::test_scaffold_leases_exact_created_project_and_sheets_before_native_open"
+    },
+    {
+      "id": "doc-lease-sheet-before-schematic-refresh-observe",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/SchematicStateActions.cs"
+      ],
+      "scope": "RefreshProject",
+      "patterns": [
+        "AutomationModule\\.LeaseDocumentPaths\\(\\[sheetPath\\]\\)",
+        "ObserveSheetCached\\("
+      ],
+      "reason": "Documents must be leased to the job lifecycle before an Altium engine opens them: observing a project sheet opens it natively, and a sheet not leased first is flagged UNEXPECTED_DOCUMENT_OPENED and fails the refresh.",
+      "source": "fc752358d fix(altium): lease project sheets before native use"
+    },
+    {
+      "id": "doc-lease-sheets-before-schematic-check-compile",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/SchematicStateActions.cs"
+      ],
+      "scope": "Check",
+      "patterns": [
+        "AutomationModule\\.LeaseDocumentPaths\\(",
+        "\\.DM_Compile\\(\\)"
+      ],
+      "reason": "Documents must be leased to the job lifecycle before an Altium engine opens them: compiling the project opens every sheet, and any sheet not leased first is flagged UNEXPECTED_DOCUMENT_OPENED and fails the check.",
+      "source": "fc752358d fix(altium): lease project sheets before native use"
+    },
+    {
+      "id": "doc-lease-sources-before-connectivity-compile",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/ConnectivityActions.cs"
+      ],
+      "scope": "InspectSchematic",
+      "patterns": [
+        "SchematicDocumentSources\\(project\\)",
+        "AutomationModule\\.LeaseDocumentPaths\\(",
+        "\\.DM_Compile\\(\\)"
+      ],
+      "reason": "Documents must be leased to the job lifecycle before an Altium engine opens them: the lifecycle fails the job on any undeclared document it finds open (UNEXPECTED_DOCUMENT_OPENED), so compiling the project before leasing its schematic sources fails an otherwise correct inspection.",
+      "source": "c5556a172 fix(altium): compile connectivity inspections independently"
+    },
+    {
+      "id": "doc-lease-sources-before-sync-compare",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/PcbEcoActions.cs"
+      ],
+      "scope": "SyncCheckCore",
+      "patterns": [
+        "SchematicDocumentSources\\(project\\)",
+        "AutomationModule\\.LeaseDocumentPaths\\(",
+        "PreviewCore\\("
+      ],
+      "reason": "Documents must be leased to the job lifecycle before an Altium engine opens them: the native schematic/PCB comparison opens every schematic source, and sources not leased first are flagged UNEXPECTED_DOCUMENT_OPENED and fail the sync check.",
+      "source": "eb9cc7763 fix(etch): lease native sync source documents"
+    },
+    {
+      "id": "doc-lifecycle-census-walks-every-server-module",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/DocumentLifecycle.cs"
+      ],
+      "scope": "NativeDocuments",
+      "patterns": [
+        "\\.GetCount\\(\\)",
+        "\\.GetServerModule\\(",
+        "\\.GetDocumentCount\\(\\)",
+        "\\.GetDocuments\\("
+      ],
+      "reason": "The job document census must enumerate every IClient server module and every document each module holds; a census of one editor kind or of the workspace project misses documents a native job opened in another server, so they are never closed and escape unexpected-document detection.",
+      "source": "8e4a7679b altium: add native document lifecycle governance"
+    },
+    {
+      "id": "doc-lifecycle-never-closes-modified-documents",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/DocumentLifecycle.cs"
+      ],
+      "scope": "Finish",
+      "patterns": [
+        "if\\(state\\.Modified\\)",
+        "Close\\(state\\.Path\\)"
+      ],
+      "reason": "Deterministic close must skip documents with unsaved edits: a modified job-owned or unexpected document is reported and left open, because closing it in AD26 either raises a save/discard dialog on the main thread or silently discards the edits.",
+      "source": "8e4a7679b altium: add native document lifecycle governance"
+    },
+    {
+      "id": "doc-user-save-hook-never-saves",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/EtchLibrarySync.cs"
+      ],
+      "patterns": [
+        "DoSafeFileSave"
+      ],
+      "symbol": [
+        "DXP.IServerDocument.DoSafeFileSave"
+      ],
+      "reason": "EtchLibrarySync runs inside the operator's own save: calling DoSafeFileSave from the hook re-enters the save notification and persists state the operator did not choose to save; managed writes are saved only by mutating actions under the self-write guard.",
+      "source": "47640eb2a feat(etch): define managed document save contract"
+    },
+    {
+      "id": "export-on-save-never-blocks-or-prompts",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/EtchLibrarySync.cs",
+        "src/Etch.Plugin/EtchStatusPanel.cs"
+      ],
+      "patterns": [
+        "Thread\\.Sleep\\(",
+        "MessageBox",
+        "\\.ShowDialog\\(",
+        "Utils\\.Show[A-Za-z]*\\("
+      ],
+      "reason": "Export-on-save runs on every operator save: a blocking sleep starves the thread pool or the UI thread and a dialog interrupts the operator, so failures go to the panel, status error state and receipts and waits use async delays.",
+      "source": "S8-H7 export-on-save"
+    },
+    {
+      "id": "evidence-replay-checkout-disables-lfs-filter",
+      "kind": "require",
+      "files": [
+        "src/Etch.ProviderData/EvidenceCore.cs"
+      ],
+      "scope": "Replay",
+      "patterns": [
+        "\"filter\\.lfs\\.process=\"",
+        "\"filter\\.lfs\\.required=false\"",
+        "GIT_LFS_SKIP_SMUDGE"
+      ],
+      "reason": "Fresh-clone evidence replay must disable the git-lfs filter process on checkout: an installed git-lfs otherwise holds the checkout blocked in its long-lived filter process (or fetches payloads over the network), so the replay hangs or stops being offline.",
+      "source": "9addd67e7 altium: keep evidence replay checkout offline"
+    },
+    {
+      "id": "io-text-writes-bom-free",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "patterns": [
+        "UTF8Encoding\\((?:encoderShouldEmitUTF8Identifier:)?true",
+        "(?:WriteAllText|WriteAllLines|AppendAllText|AppendAllLines|StreamWriter)\\([^;]*?\\bEncoding\\.UTF8(?![.\\w])"
+      ],
+      "reason": "Receipts, bundles and plans are hash-bound and read by Python; a UTF-8 BOM changes the file sha256 and makes Python json.loads raise Unexpected UTF-8 BOM, so text writes use new UTF8Encoding(false).",
+      "source": "test_managed_contract.py::test_component_templates_and_library_schema_migrations_are_hash_bound_and_lossless"
+    },
+    {
+      "id": "json-artifact-counter-accepts-every-integral-width",
+      "kind": "require",
+      "files": [
+        "src/Etch.ProviderData/ArtifactStoreCore.cs"
+      ],
+      "scope": "RequiredLong",
+      "patterns": [
+        "TryGetValue<long>",
+        "TryGetValue<int>"
+      ],
+      "reason": "In-memory JsonValue nodes keep their CLR type, so a counter created from an int fails TryGetValue<long>; reading one width only rejects valid in-process artifact references as ARTIFACT_REFERENCE_INVALID while parsed files still pass.",
+      "source": "1755e7706 feat(etch): content-address review artifacts"
+    },
+    {
+      "id": "lib-calibration-probe-guarded-outjob-transaction",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/LibraryModelActions.cs"
+      ],
+      "scope": "BoardExportProbe",
+      "patterns": [
+        "RequireCalibrationCandidatePath\\(boardPath\\)",
+        "File\\.ReadAllBytes\\(outjobPath\\)",
+        "ClearBoardDesignContent\\(",
+        "DM_Generate_OutputFilesTo\\(",
+        "File\\.WriteAllBytes\\(outjobPath,outjobBytesBefore\\)"
+      ],
+      "reason": "The board-carrier probe deletes all design content of the board it opens and native output generation rewrites the OutJob: the candidate-directory guard must run before clearing, and the OutJob bytes must be captured before and restored after generation, or a mis-pointed probe destroys a real board or leaves the OutJob altered.",
+      "source": "test_model_transform_calibration.py::test_native_calibration_surface_is_candidate_only_and_uses_both_outputers"
+    },
+    {
+      "id": "lib-model-state-before-body-sync-before-standoff",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/LibraryModelActions.cs",
+        "src/Etch.Plugin/LibraryMutationActions.cs"
+      ],
+      "patterns": [
+        "model\\.SetState\\(",
+        "\\.SetState_FromModel\\(\\)",
+        "\\.SetStandoffHeight\\("
+      ],
+      "reason": "AD26 component bodies copy their placement from the body-owned IPCB_Model in SetState_FromModel: the model state must be written first and the standoff after the sync, otherwise the saved body keeps a stale 3D transform or loses its standoff.",
+      "source": "958f13105 feat(altium): validate and align embedded 3d models"
+    },
+    {
+      "id": "lib-observe-no-ole-stream-parsing",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/*.cs",
+        "src/Etch.Worker/*.cs"
+      ],
+      "patterns": [
+        "OleCompoundFile",
+        "LibraryStreamIndex",
+        "PcbLibModelStreams"
+      ],
+      "symbol": [
+        "Etch.ProviderData.OleCompoundFile",
+        "Etch.ProviderData.LibraryStreamIndex",
+        "Etch.ProviderData.PcbLibModelStreams"
+      ],
+      "reason": "A one-footprint PcbLib apply is an AD26 format resave, so compound-file stream byte-scoping cannot isolate what changed and produced stale incremental observes; production observe serves the whole-file SHA cache or patches from native apply readback instead.",
+      "source": "546911ef5 Retire OLE incrementality: observe is a receipt ladder."
+    },
+    {
+      "id": "lib-pcblib-apply-focus-free",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/LibraryMutationActions.cs"
+      ],
+      "scope": "Apply",
+      "patterns": [
+        "OpenDocument",
+        "ShowDocument",
+        "\\.Focus\\(\\)"
+      ],
+      "symbol": [
+        "DXP.IClientHelper.OpenDocument",
+        "DXP.IClientHelper.ShowDocument",
+        "DXP.IServerDocument.Focus"
+      ],
+      "reason": "PcbLib apply loads via LoadPCBLibraryFromFile and saves through the library loader/saver; opening, showing or focusing a document window makes the write depend on UI focus and can target whichever PCB document is active instead of the requested path.",
+      "source": "test_managed_contract.py::test_managed_pcblib_apply_uses_focus_free_native_save_and_phase_receipts"
+    },
+    {
+      "id": "lib-pcblib-inspect-focus-free",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/LibraryActions.cs"
+      ],
+      "scope": "InspectPcbLib",
+      "patterns": [
+        "OpenDocument",
+        "ShowDocument",
+        "\\.Focus\\(\\)"
+      ],
+      "symbol": [
+        "DXP.IClientHelper.OpenDocument",
+        "DXP.IClientHelper.ShowDocument",
+        "DXP.IServerDocument.Focus"
+      ],
+      "reason": "PcbLib inspection loads the library through the PCB server (LoadPCBLibraryFromFile); opening, showing or focusing a document window depends on UI focus, fails while Altium is backgrounded and changes the operator's active document.",
+      "source": "test_managed_contract.py::test_managed_pcblib_inspection_uses_focus_free_native_server_load"
+    },
+    {
+      "id": "lib-schlib-inspect-not-focus-bound",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/LibraryActions.cs"
+      ],
+      "scope": "Inspect",
+      "patterns": [
+        "RequireFocusedDocument",
+        "\\.Focus\\(\\)"
+      ],
+      "symbol": [
+        "DXP.IServerDocument.Focus"
+      ],
+      "reason": "Library inspection opens and reads the SchLib by path; making it depend on UI focus would inspect whichever document the operator last activated and report it as the requested library.",
+      "source": "test_managed_contract.py::test_schlib_inspection_is_path_bound_while_native_rendering_is_focus_bound"
+    },
+    {
+      "id": "path-job-artifacts-authorized",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/JobArtifacts.cs"
+      ],
+      "patterns": [
+        "Authorize\\(artifact\\.Path\\)",
+        "\\.RequireAllowedPath\\(path\\)"
+      ],
+      "reason": "Job artifacts are served over HTTP by path; every resolved artifact must pass the server path allowlist (or the job's internal artifact root), otherwise a job result naming any file lets a client download arbitrary files from the host.",
+      "source": "test_managed_contract.py::test_jobs_expose_only_opaque_hash_bound_artifacts"
+    },
+    {
+      "id": "path-scaffold-never-overwrites",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/ProjectScaffoldActions.cs"
+      ],
+      "patterns": [
+        "File\\.Copy\\([^;]*,true\\)"
+      ],
+      "reason": "Project scaffolding copies Altium-authored templates into the destination; an overwriting File.Copy would silently replace an existing user project document, so every template copy uses overwrite false and fails on collision.",
+      "source": "test_managed_contract.py::test_project_scaffold_is_hash_bound_template_copy"
+    },
+    {
+      "id": "pcb-component-anchor-written-after-side-and-rotation",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/DesignPcbStateActions.cs"
+      ],
+      "scope": "ApplyComponents",
+      "patterns": [
+        "\\.BeginModify\\(\\)",
+        "\\.SetState_Rotation\\(",
+        "\\.SetState_FlippedOnLayer\\(",
+        "\\.SetState_XLocation\\(",
+        "\\.SetState_YLocation\\(",
+        "\\.EndModify\\(\\)"
+      ],
+      "reason": "AD26 side and rotation setters rebuild the component transform and quantize its anchor, so rotation and FlippedOnLayer are written first and the declared X/Y anchor last, all inside BeginModify/EndModify; writing the anchor earlier saves a component that is off its declared position.",
+      "source": "607c8956b feat(altium): converge declared component placement"
+    },
+    {
+      "id": "pcb-component-rebuild-only-on-link-change",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/ConnectivityActions.cs"
+      ],
+      "patterns": [
+        "(?<!if\\(linkChanged\\))component\\.Rebuild\\(\\)"
+      ],
+      "reason": "Rebuilding an AD26 PCB component detaches its pads; connectivity edits such as pin or part swap enablement must not rebuild, so Rebuild runs only when a source_* link field changed.",
+      "source": "test_managed_contract.py::test_pin_swap_enablement_does_not_rebuild_and_detach_component_pads (reason inferred from code order/test intent, not host-observed; prune candidate)"
+    },
+    {
+      "id": "pcb-derived-pour-state-never-written",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "patterns": [
+        "SetState_Poured",
+        "SetState_CopperPourValid"
+      ],
+      "symbol": [
+        "PCB.IPCB_Polygon.SetState_Poured",
+        "PCB.IPCB_Polygon.SetState_CopperPourValid"
+      ],
+      "reason": "Pour results are derived state: writing Poured or CopperPourValid marks copper as current without a native repour, so the saved PcbDoc carries stale copper that DRC and CAM trust; polygon apply marks CopperPourInvalid and repours instead.",
+      "source": "test_domain3_pcb_mirror.py::test_polygon_intent_retains_identity_and_pour_result_is_derived"
+    },
+    {
+      "id": "pcb-drc-clear-transient-violations-first",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/PcbActions.cs"
+      ],
+      "scope": "RunDrc",
+      "patterns": [
+        "ClearTransientViolations\\(",
+        "\\.RunBatchDesignRuleCheck\\("
+      ],
+      "reason": "RunBatchDesignRuleCheck appends to the board's transient violation collection; without clearing prior markers first, a clean rerun keeps reporting violations for objects that no longer have an opposing primitive.",
+      "source": "fdc030889 feat(altium): converge deterministic PCB grouping"
+    },
+    {
+      "id": "pcb-drc-polygon-preflight-before-batch-drc",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/PcbActions.cs"
+      ],
+      "scope": "RunDrc",
+      "patterns": [
+        "PcbPolygonNative\\.IsShelved",
+        "\\.GetState_Poured\\(\\)",
+        "\\.RunBatchDesignRuleCheck\\("
+      ],
+      "reason": "AD26 IPCB_Board.RunBatchDesignRuleCheck opens a modal repour prompt when any polygon is shelved or modified-but-unpoured, blocking the main-thread dispatcher; the shelved/poured preflight must fail closed before the native DRC call.",
+      "source": "711c89b9e altium: close domain 3 polygon manager gate"
+    },
+    {
+      "id": "pcb-eco-no-dialog-create",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "patterns": [
+        "Action_CreateECOs"
+      ],
+      "symbol": [
+        "Altium.WorkspaceManager.Differences.IDifferenceManager.Action_CreateECOs"
+      ],
+      "reason": "IDifferenceManager.Action_CreateECOs opens Altium's modal Engineering Change Order dialog, which blocks the unattended main thread and needed a window-message driver to close; ECOs are applied with Action_PerformECOs(true), which runs without a dialog.",
+      "source": "ac28072da feat(etch): apply native ECO plans without UI"
+    },
+    {
+      "id": "pcb-grid-no-read-after-delete",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "patterns": [
+        "DeleteGrid\\((\\w+)\\);[^;]*(?<!\\w)\\1\\."
+      ],
+      "reason": "IPCB_GridManager.DeleteGrid destroys the native grid object; reading the deleted grid afterwards (for example its name for the receipt) dereferences a destroyed AD26 object, so the name is captured before the delete.",
+      "source": "39d77dce9 altium: add end-to-end golden and CAD discovery"
+    },
+    {
+      "id": "pcb-no-focused-board-lookup",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "exclude": [
+        "src/Etch.Plugin/PadOwnershipProbeActions.cs"
+      ],
+      "patterns": [
+        "GetCurrentPCBBoard"
+      ],
+      "symbol": [
+        "PCB.IPCB_ServerInterfaceHelper.GetCurrentPCBBoard"
+      ],
+      "reason": "GetCurrentPCBBoard returns whichever PcbDoc has UI focus rather than the requested path, so an action would silently read or mutate the wrong board; boards are resolved with GetPCBBoardByPath.",
+      "source": "9d0e5bd9a fix(altium): audit managed automation fail-closed behavior"
+    },
+    {
+      "id": "pcb-placement-validation-captures-before-drc",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/PcbComponentStateActions.cs"
+      ],
+      "scope": "ValidatePlacement",
+      "patterns": [
+        "PcbActions\\.ResetErrorMarkers\\(",
+        "RenderActions\\.RenderDocument\\(",
+        "force=true",
+        "PcbActions\\.RunDrc\\("
+      ],
+      "reason": "Native DRC leaves violation markers in the graphical view, so placement validation resets markers and takes forced (never cached) captures of the declared state before running the authoritative native DRC; the reverse order bakes DRC overlays into the visual evidence and a cached capture can show a stale placement.",
+      "source": "test_domain3_pcb_mirror.py::test_declared_component_placement_validation_requires_native_drc_and_fresh_captures"
+    },
+    {
+      "id": "pcb-read-only-observers-never-mutate-save-or-focus",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/PcbMirrorActions.cs",
+        "src/Etch.Plugin/PcbCensusActions.cs",
+        "src/Etch.Plugin/PcbRoomStateActions.cs",
+        "src/Etch.Plugin/PcbComponentStateActions.cs"
+      ],
+      "patterns": [
+        "DoSafeFileSave",
+        "\\.Focus\\(",
+        "\\.SetState_(?!FilterAll\\()"
+      ],
+      "symbol": [
+        "DXP.IServerDocument.DoSafeFileSave",
+        "DXP.IServerDocument.Focus"
+      ],
+      "reason": "PCB pull, census and room/component inspectors observe boards the operator may be editing: an IPCB setter or DoSafeFileSave writes into or persists the operator's board (tripping the READ_ONLY_*_MUTATED_DOCUMENT hash guard at best), and IServerDocument.Focus switches the active editor so results depend on view state. Only iterator filter setup is allowed.",
+      "source": "test_domain3_pcb_mirror.py::test_room_inspector_is_typed_read_only_and_uses_canonical_addressing; test_domain3_pcb_census.py::test_native_census_is_one_pass_read_only_and_keeps_hard_boundaries"
+    },
+    {
+      "id": "pcb-room-apply-never-moves-components",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/DesignPcbStateActions.cs"
+      ],
+      "scope": "ApplyRooms",
+      "patterns": [
+        "IPCB_Component",
+        "ArrangeComponents",
+        "SetState_Rotation",
+        "SetState_FlippedOnLayer"
+      ],
+      "symbol": [
+        "PCB.IPCB_Component.SetState_Rotation",
+        "PCB.IPCB_Component.SetState_FlippedOnLayer"
+      ],
+      "reason": "Rooms are placement constraints, not placement owners: a room apply that touches IPCB_Component or runs Arrange Components moves parts the plan declared unchanged, so a room edit silently changes placement outside the reviewed diff; component moves go only through ApplyComponents.",
+      "source": "test_domain3_pcb_mirror.py::test_room_uses_component_class_and_never_owns_component_placement"
+    },
+    {
+      "id": "pcb-room-component-apply-keeps-nets",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/RoomActions.cs"
+      ],
+      "scope": "ApplyComponent",
+      "patterns": [
+        "\\.Rebuild\\(\\)",
+        "\\.SetState_XLocation\\(",
+        "\\.SetState_YLocation\\("
+      ],
+      "symbol": [
+        "PCB.IPCB_Component.Rebuild",
+        "PCB.IPCB_Group.SetState_XLocation",
+        "PCB.IPCB_Group.SetState_YLocation"
+      ],
+      "reason": "A component-only room apply must keep the placed component's pads on their compiled nets; rebuilding the component or repositioning it through group X/Y setters detaches pad connectivity, so existing components move only with IPCB_Primitive.MoveToXY.",
+      "source": "test_managed_contract.py::test_room_component_only_apply_does_not_revalidate_or_detach_compiled_nets"
+    },
+    {
+      "id": "pcb-room-connectivity-only-on-topology-change",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/RoomActions.cs"
+      ],
+      "scope": "Apply",
+      "patterns": [
+        "if\\(topologyChanged\\)\\{[^{}]*\\.ConnectivelyValidateNets\\(\\)"
+      ],
+      "reason": "IPCB_Board.ConnectivelyValidateNets re-derives connectivity and detaches compiled nets from pads when nothing topological changed; room apply may call it only after it created or removed routed primitives (topologyChanged).",
+      "source": "1376ec940 fix(etch): converge managed pcb placement state"
+    },
+    {
+      "id": "pcb-rooms-deleted-before-classes-classes-before-rooms",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/DesignPcbStateActions.cs"
+      ],
+      "scope": "Apply",
+      "patterns": [
+        "DeleteRooms\\(board",
+        "DeleteClasses\\(board",
+        "ApplyClasses\\(board",
+        "ApplyRooms\\(board"
+      ],
+      "reason": "A room's confinement rule is scoped InComponentClass('name'): rooms must be deleted before the classes they reference and classes created before the rooms that use them, otherwise class deletion fails CLASS_DELETE_STILL_REFERENCED or a room is written with a scope naming a class that does not exist yet.",
+      "source": "aa0da983c feat(altium): converge native room state"
+    },
+    {
+      "id": "pcb-rule-readback-comment-null-normalized",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/PcbRuleActions.cs"
+      ],
+      "scope": "Matches",
+      "patterns": [
+        "GetState_Comment\\(\\)(?!\\?\\?\"\")"
+      ],
+      "reason": "AD26 returns null from IPCB_Rule.GetState_Comment for an empty comment; a readback that compares the raw value reports a false mismatch for every rule written with an empty comment and fails the rule apply.",
+      "source": "39d77dce9 altium: add end-to-end golden and CAD discovery"
+    },
+    {
+      "id": "pcb-snapshot-compiled-never-recompiles",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/ProjectSnapshotActions.cs"
+      ],
+      "scope": "SnapshotCompiled",
+      "patterns": [
+        "DM_Compile",
+        "ResolveProject"
+      ],
+      "symbol": [
+        "EDP.IProject.DM_Compile"
+      ],
+      "reason": "SnapshotCompiled consumes the caller's single compiled project; resolving or compiling again costs a full AD26 compile per review and can hand gates a different compiled state than the one the review hashed, breaking the one-compile shared-snapshot contract.",
+      "source": "test_project_review_pipeline.py::test_already_compiled_paths_do_not_compile_or_resolve_again"
+    },
+    {
+      "id": "pcb-state-stack-before-stack-dependent-profiles",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/DesignPcbStateActions.cs"
+      ],
+      "scope": "Apply",
+      "patterns": [
+        "ApplyStackTopology\\(board,",
+        "ApplyViaProfiles\\(board,",
+        "ApplyImpedanceProfiles\\(board,"
+      ],
+      "reason": "Via and impedance profiles reference layers of the AD26 layer stack; applying them before the stack topology converges binds them to the old stack, so they point at removed or renumbered layers after the stack change.",
+      "source": "39ec1a807 feat(altium): converge PCB stackup state (reason inferred from code order/test intent, not host-observed; prune candidate)"
+    },
+    {
+      "id": "pcb-sync-check-compiled-never-recompiles",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/PcbEcoActions.cs"
+      ],
+      "scope": "SyncCheckCompiled",
+      "patterns": [
+        "DM_Compile",
+        "ResolveProject"
+      ],
+      "symbol": [
+        "EDP.IProject.DM_Compile"
+      ],
+      "reason": "SyncCheckCompiled consumes the caller's single compiled project; resolving or compiling again costs a full AD26 compile per review and can make the sync gate compare a different compiled state than the one the review hashed.",
+      "source": "test_project_review_pipeline.py::test_already_compiled_paths_do_not_compile_or_resolve_again"
+    },
+    {
+      "id": "pcb-sync-check-never-performs-ecos",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/PcbEcoActions.cs"
+      ],
+      "scope": "SyncCheckCore",
+      "patterns": [
+        "Action_CreateECOs",
+        "Action_PerformECOs",
+        "ExecuteSelectedDifferences\\(",
+        "\\.ExecuteChanges\\("
+      ],
+      "symbol": [
+        "Altium.WorkspaceManager.Differences.IDifferenceManager.Action_CreateECOs",
+        "Altium.WorkspaceManager.Differences.IDifferenceManager.Action_PerformECOs"
+      ],
+      "reason": "design.sync.check is a compare-only read; creating or performing ECOs inside it would rewrite the project's schematic and PCB documents and can open AD26's ECO dialog during a read-only inspection.",
+      "source": "2d65ed6d9 feat(altium): add native inspect-only design sync"
+    },
+    {
+      "id": "plugin-never-starts-processes",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/*.cs",
+        "src/Etch.Worker/*.cs"
+      ],
+      "exclude": [
+        "src/Etch.Plugin/DialogRecovery.cs"
+      ],
+      "patterns": [
+        "ProcessStartInfo",
+        "\\bProcess\\.Start\\("
+      ],
+      "symbol": [
+        "System.Diagnostics.Process.Start",
+        "System.Diagnostics.ProcessStartInfo"
+      ],
+      "reason": "The in-Altium plugin exposes typed native actions only and never a generic process or shell endpoint: an HTTP client must not be able to run arbitrary commands on the host, and VCS actions drive Altium's installed Git provider instead of shelling out to git against documents Altium holds open.",
+      "source": "README vcs.* section; replaces test_project_environment_messages_grids_and_git_are_typed_native_surfaces; sole exception (owner 2026-12-04): DialogRecovery.cs starts the plugin's own shipped dismiss script (fixed powershell.exe, no client input on the command line) for system.dialog.dismiss"
+    },
+    {
+      "id": "render-3d-switch-at-zero-animation",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/RenderActions.cs"
+      ],
+      "scope": "EnsurePcb3D",
+      "patterns": [
+        "SetPrefAnimationSpeed\\(0\\)",
+        "\"PCB:SwitchTo3D\"",
+        "SetPrefAnimationSpeed\\(previousSpeed\\)"
+      ],
+      "reason": "AD26 animates the 2D-to-3D view switch; switching with a nonzero animation speed lets captures record mid-transition frames, so the speed is zeroed before PCB:SwitchTo3D and the operator preference restored afterwards.",
+      "source": "9f1f5c9a9 feat(altium): add native text-preserving SVG renders"
+    },
+    {
+      "id": "render-board-3d-bounds-walk-component-groups",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/RenderActions.cs"
+      ],
+      "scope": "ReadBoardBounds3D",
+      "patterns": [
+        "TObjectId\\.eComponentObject",
+        "GroupIterator_Create\\(",
+        "TObjectId\\.eComponentBodyObject"
+      ],
+      "reason": "In a PcbDoc AD26 board iterators do not yield component-owned 3D bodies; 3D framing must walk each component group for bodies, otherwise side views treat a populated board as zero-height and crop components.",
+      "source": "f42262288 altium: add real-project review benchmark"
+    },
+    {
+      "id": "render-capture-cache-hit-binds-source-worker-generator",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/RenderActions.cs"
+      ],
+      "scope": "TryCachedSchDocCapture",
+      "patterns": [
+        ",sourceSha256,StringComparison",
+        "WorkerSha256\\.Value",
+        "RendererFingerprint\\("
+      ],
+      "reason": "A cached native SchDoc capture may be reused only when source hash, worker build and renderer fingerprint all match; otherwise a plugin or renderer change keeps serving captures the current native painter would not produce.",
+      "source": "test_throughput_m4.py::test_m4_cache_is_bound_to_content_worker_and_generator"
+    },
+    {
+      "id": "render-deselect-component-before-capture",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/RenderActions.cs"
+      ],
+      "patterns": [
+        "component\\.SetState_Selected\\(false\\)"
+      ],
+      "reason": "The current PcbLib component is editor-selected; leaving it selected paints AD26's selection frame into RenderToDC and corrupts the captured geometry bounds for asymmetric footprints.",
+      "source": "10afbacc0 fix(altium): exclude selection chrome from library renders"
+    },
+    {
+      "id": "render-no-animated-reset-camera",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "patterns": [
+        "\"PCB:ResetCamera\""
+      ],
+      "reason": "PCB:ResetCamera runs an animated camera transition in AD26, so a capture taken after it records an intermediate view; render cameras are set through direct native camera state instead.",
+      "source": "9f1f5c9a9 feat(altium): add native text-preserving SVG renders"
+    },
+    {
+      "id": "render-observe-cache-hit-binds-source-worker-generator",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/SchematicStateActions.cs"
+      ],
+      "scope": "TryCachedObservation",
+      "patterns": [
+        "!=sourceSha256",
+        "WorkerSha256\\.Value",
+        "ObserveGeneratorIdentity"
+      ],
+      "reason": "An incremental observe-cache hit must match the source hash, the worker build and the observe codec identity; a hit keyed on the source alone serves bundles produced by an older plugin or codec after a rebuild, so later gates compare stale observations.",
+      "source": "test_throughput_m4.py::test_m4_cache_is_bound_to_content_worker_and_generator"
+    },
+    {
+      "id": "sch-arc-angle-readback-string-parser",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/SchLibMutationActions.cs"
+      ],
+      "patterns": [
+        "JsonFields\\.Double\\(expected,\"(?:start|end)_angle_deg\""
+      ],
+      "reason": "The native codec emits schematic arc angles as round-trip decimal strings; reading them back with the strict JSON-number JsonFields.Double rejects valid readback, so readback must use the same string-or-number parser as the write path.",
+      "source": "ae0906e46 feat(altium): preserve native schematic font semantics"
+    },
+    {
+      "id": "sch-book-harness-definitions-before-first-compile",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/SheetDrawingBookActions.cs"
+      ],
+      "scope": "Apply",
+      "patterns": [
+        "GenerateHarnessDefinitionsFromNativeConnectors\\(",
+        "\\.DM_RefreshHarnessDefinitions\\(\\)",
+        "WorkspaceActions\\.Compile\\("
+      ],
+      "reason": "A new sheet book must register its native .Harness definition before the first netlist compile; otherwise AD26 gives unlabeled harness-entry wires temporary NetR*_2 names and the netlist comparison rejects a book that a cold compile would resolve.",
+      "source": "2fcc31a32 altium: implement candidate first-book apply transaction; replaces test_candidate_book_plan_and_apply_routes_remain_fail_closed"
+    },
+    {
+      "id": "sch-close-sheet-skips-modified-documents",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/SchematicStateActions.cs"
+      ],
+      "scope": "CloseSheet",
+      "patterns": [
+        "\\.GetModified\\(\\)",
+        "CloseDocument\\("
+      ],
+      "reason": "Refresh closes schematic sheets it opened; closing a sheet with unsaved edits makes AD26 raise the save-changes dialog on the main thread or discards the operator's edits, so CloseSheet must check GetModified before CloseDocument.",
+      "source": "test_throughput_m1.py::test_refresh_retains_only_documents_it_opened_and_profiles_both_paths"
+    },
+    {
+      "id": "sch-compile-transient-clear-modified-only-after-proof",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/WorkspaceActions.cs"
+      ],
+      "scope": "VerifyCompileTransient",
+      "patterns": [
+        "PermittedCompileParameterChange\\(",
+        "ExactSha256\\(guard\\.Path\\)",
+        "\\.SetModified\\(false\\)"
+      ],
+      "reason": "AD26 compile marks an open candidate SchDoc modified through volatile parameter updates; the modified flag may be cleared only after proving every primitive change is a permitted compile parameter and the disk bytes are unchanged, otherwise SetModified(false) silently discards real unsaved edits at the next close.",
+      "source": "ba416d792 Checkpoint native sheet-book operator fixture and guarded compile"
+    },
+    {
+      "id": "sch-component-placement-native-order",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/SchematicActions.cs"
+      ],
+      "scope": "ApplyOperation",
+      "patterns": [
+        "ISch_BasicContainerHelper\\.Replicate\\(\\(SCH\\.ISch_BasicContainer\\)source\\)",
+        "\\.RegisterSchObjectInContainer\\(primitive\\)",
+        "ReplicateMissingSymbolChildren\\(",
+        "ApplyComponentTransform\\(",
+        "\\.MoveToXY\\("
+      ],
+      "reason": "AD26 factory copies do not translate component children, registration can drop SchLib children and rebuilds the child transform cache, so placement must replicate, register, rehydrate children, then mirror/rotate, then MoveToXY; otherwise pins stay on the wrong frame or unmirrored.",
+      "source": "5a7470592 fix(etch): close capstone schematic provider gaps"
+    },
+    {
+      "id": "sch-logical-connectivity-no-crossing-junctions",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/LogicalConnectivityActions.cs"
+      ],
+      "patterns": [
+        "eJunction",
+        "-junc\""
+      ],
+      "reason": "Etch joins wires only T/Y-style and plain crossings must stay unjoined; a synthesized junction where two wires cross makes AD26 merge both crossing nets into one.",
+      "source": "5a7470592 fix(etch): close capstone schematic provider gaps"
+    },
+    {
+      "id": "sch-pin-bind-no-hidden-net-name",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/LogicalConnectivityActions.cs",
+        "src/Etch.Plugin/PinTerminalActions.cs",
+        "src/Etch.Plugin/PinTerminalSources.cs",
+        "src/Etch.Plugin/SymbolPlacementActions.cs"
+      ],
+      "patterns": [
+        "SetState_HiddenNetName",
+        "SetState_IsHidden"
+      ],
+      "symbol": [
+        "SCH.ISch_Pin.SetState_HiddenNetName",
+        "SCH.ISch_Pin.SetState_IsHidden"
+      ],
+      "reason": "HiddenNetName on visible pins does not change AD26 compile, and hiding the pins makes the compiler dump them onto an unrelated net (observed: AUDIO_L), a silent electrical lie; pin binding must never name or hide placed pins.",
+      "source": "4e2c69e81 Record the HiddenNetName footgun and fail-close M6 pin-bind until Altium exposes a sheet-space terminal."
+    },
+    {
+      "id": "sch-signal-harness-native-interface",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/SchematicActions.cs",
+        "src/Etch.Plugin/SchematicStateActions.cs"
+      ],
+      "patterns": [
+        "is not SCHInterfaces\\.ISchSignalHarness signal"
+      ],
+      "each_file": true,
+      "reason": "AD26 exposes signal harnesses only through SCHInterfaces.ISchSignalHarness, not the generic ISch_Polygon COM interface; reading or writing them as polygons fails the cast or drops harness vertices, so both the writer and the mirror resolve the native signal-harness interface.",
+      "source": "b9f2ffa7a Use native signal-harness interfaces in sheet book codec"
+    },
+    {
+      "id": "sch-vertex-index-one-based",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "patterns": [
+        "Enumerable\\.Range\\(0,[\\w.]*GetState_VerticesCount\\(\\)\\)",
+        "for\\(var (\\w+)=0;\\1<=?[\\w.]*GetState_VerticesCount\\(\\);",
+        "SetState_Vertex\\((?:\\w+,)?index,"
+      ],
+      "reason": "AD26 schematic polygon, polyline and signal-harness vertices are indexed 1..GetState_VerticesCount; 0-based reads or writes shift every vertex and silently drop or corrupt the first point.",
+      "source": "affedf0b5 feat(altium): harden managed AD26 automation"
+    },
+    {
+      "id": "thread-no-parallel-altium-access",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/*.cs",
+        "src/Etch.Worker/*.cs"
+      ],
+      "patterns": [
+        "Parallel.For",
+        "Parallel.ForEach",
+        "Parallel.Invoke",
+        "Task.WhenAll"
+      ],
+      "symbol": [
+        "System.Threading.Tasks.Parallel.For",
+        "System.Threading.Tasks.Parallel.ForEach",
+        "System.Threading.Tasks.Parallel.Invoke",
+        "System.Threading.Tasks.Task.WhenAll"
+      ],
+      "reason": "The AD26 object model is single-threaded and may only be touched from the main-thread dispatcher; parallel loops or concurrent task fan-out call it from thread-pool threads and crash or corrupt Altium, so library batches run strictly serially.",
+      "source": "test_managed_contract.py::test_library_state_cache_is_content_addressed_and_never_parallelizes_altium"
+    },
+    {
+      "id": "txn-approval-required-before-write-committed-after",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/LibraryStateActions.cs",
+        "src/Etch.Plugin/DesignPcbStateActions.cs",
+        "src/Etch.Plugin/OutJobStateActions.cs",
+        "src/Etch.Plugin/DraftsmanStateActions.cs",
+        "src/Etch.Plugin/WorkspaceStateActions.cs",
+        "src/Etch.Plugin/ProjectConvergenceActions.cs",
+        "src/Etch.Plugin/ProjectOptionsActions.cs"
+      ],
+      "patterns": [
+        "ApprovalAttributionActions\\.Require\\(",
+        "ApprovalAttributionActions\\.Attach\\(",
+        "ApprovalAttributionActions\\.Commit\\("
+      ],
+      "reason": "Every managed apply verifies its approval with Require (exact plan/policy/provider binding, tier, allowlisted principal, not replayed) before the native write, then attaches it to the receipt and commits the single-use ledger entry; skipping Require mutates without approval, and a missing or early Commit lets the approval be replayed or burned for a write that never landed.",
+      "source": "test_operations_sync.py::test_m7_attribution_is_pinned_single_use_and_retained_by_every_managed_apply"
+    },
+    {
+      "id": "txn-library-state-provider-lock",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/LibraryStateActions.cs",
+        "src/Etch.Plugin/ProviderStateLock.cs"
+      ],
+      "patterns": [
+        "ProviderStateLock\\.Acquire\\(path,\"library\\.state\\.plan\"\\)",
+        "ProviderStateLock\\.Acquire\\(path,requirePlan\\?\"library\\.state\\.apply\":\"library\\.converge\"\\)",
+        "FileShare\\.None"
+      ],
+      "reason": "Library state plan, apply and converge must hold the machine-wide provider lock, an exclusive FileShare.None handle; without it two etch sessions can plan and write the same library concurrently and interleave native saves, publishing a state that matches neither plan.",
+      "source": "test_managed_contract.py::test_library_state_cache_is_content_addressed_and_never_parallelizes_altium"
+    },
+    {
+      "id": "txn-outjob-run-restores-native-state",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/OutJobActions.cs"
+      ],
+      "scope": "Run",
+      "patterns": [
+        "if\\(document\\.GetModified\\(\\)\\)throw",
+        "nativeBytesBeforeRun=File\\.ReadAllBytes\\(path\\)",
+        "\\.SetTargetOutputMediumName\\(medium\\)",
+        "\\.SetTargetOutputMediumName\\(targetMediumBeforeRun\\)",
+        "File\\.WriteAllBytes\\(path,nativeBytesBeforeRun\\)"
+      ],
+      "reason": "Running an OutJob in AD26 rewrites the .OutJob's selected output medium, variant scope and project binding; generation must refuse unsaved edits, snapshot the native bytes, then restore the medium and finally the original bytes, or the operator's OutJob is silently changed.",
+      "source": "69953d6b0 feat(altium): complete native project automation"
+    },
+    {
+      "id": "txn-pcb-convergence-plan-ignores-approval-ledger",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/DesignPcbStateActions.cs"
+      ],
+      "scope": "Apply",
+      "patterns": [
+        "Build\\(input,useApprovalLedger:false\\)"
+      ],
+      "reason": "The approval ledger binds the pre-mutation observed root, which necessarily changes after save/reopen/re-export, so the convergence proof must build the second plan without the ledger and require zero operations and blockers; building it with the ledger rejects every successful apply as stale or lets old approvals mask second-plan blockers.",
+      "source": "39ec1a807 feat(altium): converge PCB stackup state"
+    },
+    {
+      "id": "txn-project-options-candidate-backup-readback-rollback",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/ProjectOptionsActions.cs"
+      ],
+      "scope": "Apply",
+      "patterns": [
+        "RequireCandidate\\(projectPath\\)",
+        "ProviderStateLock\\.Acquire\\(",
+        "ApprovalAttributionActions\\.Require\\(",
+        "File\\.Copy\\(projectPath,backup",
+        "ApplyNative\\(",
+        "SemanticDiff\\(",
+        "ApprovalAttributionActions\\.Commit\\(",
+        "Rollback\\(projectPath,backup"
+      ],
+      "reason": "Project-options apply is a candidate-only transaction: refuse non-candidate projects, lock provider state, verify approval, take a byte backup before the native write, read back and diff after it, commit the approval only after convergence, and restore the backup on failure; any other order can leave a production or half-written PrjPcb with no restore point.",
+      "source": "3753ded9f altium: manage project semantic options"
+    },
+    {
+      "id": "txn-upgrade-gate-before-lease-and-writer",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/MainThreadDispatcher.cs"
+      ],
+      "scope": "DrainOne",
+      "patterns": [
+        "if\\(capability\\.Mutating\\)UpgradeGateState\\.RequireCurrent\\(",
+        "DocumentLease\\.Acquire\\(",
+        "Etch\\.NativeWriter\\.\"\\+ServerConfig\\.InstanceId"
+      ],
+      "reason": "After an AD26 or plugin upgrade the native surface is unverified; a mutating job must fail at the upgrade gate before it takes a document lease or the native writer mutex, or it writes documents through an unfingerprinted provider.",
+      "source": "0d538d88a feat(etch): gate mutations on exact provider surface"
+    },
+    {
+      "id": "worker-host-shares-framework-json",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/ReloadableWorkerHost.cs"
+      ],
+      "scope": "Load",
+      "patterns": [
+        "System\\.Text\\.(?:Json|Encodings)"
+      ],
+      "reason": "The collectible worker context must resolve System.Text.Json and System.Text.Encodings.Web from the stable host; loading private copies gives JsonElement and JsonNode two type identities, so JSON values crossing the host/worker boundary fail casts after a hot reload.",
+      "source": "39d77dce9 altium: add end-to-end golden and CAD discovery"
+    },
+    {
+      "id": "worker-invoke-registered-under-gate",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/ReloadableWorkerHost.cs"
+      ],
+      "scope": "Execute",
+      "patterns": [
+        "lock\\(Gate\\)",
+        "_inflightInvocations\\+\\+",
+        "worker\\.Invoke\\("
+      ],
+      "reason": "Execute must capture the active worker generation and count the in-flight invocation under Gate before invoking it; the hot-reload WORKER_BUSY check relies on that count, and an uncounted call lets a reload retire the collectible context while an action is still running inside AD26.",
+      "source": "test_managed_contract.py::test_activity_api_remains_observable_during_main_thread_work"
+    },
+    {
+      "id": "worker-retired-context-never-unloaded",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/ReloadableWorkerHost.cs"
+      ],
+      "scope": "PrepareRetire",
+      "patterns": [
+        "\\.Unload\\(\\)"
+      ],
+      "symbol": [
+        "System.Runtime.Loader.AssemblyLoadContext.Unload"
+      ],
+      "reason": "AD26 SDK objects outlive the worker entry point that obtained them; forcing AssemblyLoadContext.Unload on a retired worker generation caused a reproducible coreclr access violation in X2, so retired contexts are retained, counted and bounded, and exhaustion requires a clean Altium restart.",
+      "source": "5c7247439 Add bounded Altium hot worker activation; docs/RELIABILITY.md hot reload"
+    },
+    {
+      "id": "ws-server-command-lookup-guarded",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/WorkspaceActions.cs"
+      ],
+      "scope": "InspectServerCommands",
+      "patterns": [
+        "SERVER_REGISTRY_NAME_NOT_ALLOWED",
+        "SERVER_REGISTRY_WARMUP",
+        "GetServerRecordByName"
+      ],
+      "reason": "AD26's native server registry is not safe to dereference for arbitrary names or shortly after process start (host access violation); the lookup must first reject non-allowlisted names and refuse until the warmup deadline has passed.",
+      "source": "4dfabc8ad feat(altium): harden managed clients and recovery"
+    },
+    {
+      "id": "ws-server-probe-no-registry-enumeration",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/WorkspaceActions.cs"
+      ],
+      "scope": "InspectServers",
+      "patterns": [
+        "GetServerRecordByName",
+        "GetServerRecordCount",
+        "GetServerRecord",
+        "GetCommandCount"
+      ],
+      "symbol": [
+        "DXP.IClientHelper.GetServerRecordByName",
+        "DXP.IClientHelper.GetServerRecordCount",
+        "DXP.IClientHelper.GetServerRecord",
+        "DXP.IServerRecord.GetCommandCount"
+      ],
+      "reason": "AD26 raised reproducible host access violations when the cold-start server compatibility probe enumerated or looked up native server records; InspectServers reports module presence only and leaves registry reads to the guarded system.server_commands action.",
+      "source": "4dfabc8ad feat(altium): harden managed clients and recovery"
+    },
+    {
+      "id": "transport-utf8-without-bom",
+      "kind": "require",
+      "files": [
+        "windows/invoke-managed-action.ps1"
+      ],
+      "patterns": [
+        "\\$OutputEncoding ?= ?\\[Text\\.UTF8Encoding\\]::new\\(\\$false\\)"
+      ],
+      "reason": "Windows PowerShell's default output encoding is not UTF-8, and a BOM corrupts the first byte of JSON that the Mac client or other scripts parse; the transport must emit UTF-8 without BOM.",
+      "source": "restored from test_managed_contract.py pins removed in Phase 1b (owner review 2026-09-26)"
+    },
+    {
+      "id": "transport-base-uri-from-listener-config",
+      "kind": "require",
+      "files": [
+        "windows/invoke-managed-action.ps1"
+      ],
+      "patterns": [
+        "\\$config\\.prefixes\\[0\\]"
+      ],
+      "reason": "The listener address comes from server.json (loopback or host-only TLS); a hardcoded http://127.0.0.1 default silently talks to the wrong or no listener after reconfiguration.",
+      "source": "restored from test_managed_contract.py pins removed in Phase 1b (owner review 2026-09-26)"
+    },
+    {
+      "id": "transport-polls-compact-job",
+      "kind": "require",
+      "files": [
+        "windows/invoke-managed-action.ps1"
+      ],
+      "patterns": [
+        "\\?compact=true"
+      ],
+      "reason": "Polling the full job document every few milliseconds re-serializes large results and messages on the Altium UI process; waits must poll the compact job view.",
+      "source": "restored from test_managed_contract.py pins removed in Phase 1b (owner review 2026-09-26)"
+    },
+    {
+      "id": "show-document-through-foreground-lease",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "exclude": [
+        "src/Etch.Plugin/ForegroundLease.cs"
+      ],
+      "patterns": [
+        "IClientHelper\\.ShowDocument\\("
+      ],
+      "reason": "Every etch instance shares one interactive desktop; IClient.ShowDocument fails with E_UNEXPECTED while another Altium process owns the foreground. Show views only through ForegroundLease, which serializes view jobs across instances.",
+      "source": "named-instance host proof 2026-10-01 (concurrent canaries)"
+    },
+    {
+      "id": "outjob-ipc2581-plane-guard-before-generation",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/OutJobActions.cs"
+      ],
+      "scope": "Run",
+      "patterns": [
+        "RequireIpc2581PlaneSafety\\(",
+        "DM_Generate_OutputFilesTo\\("
+      ],
+      "reason": "AD26 IPC-2581 export writes negative (internal plane) clearances as POSITIVE copper; Gerber X2 and ODB++ are correct. The plane-safety guard must refuse the whole medium before any generator runs (dossier 38, test-machine plane-polarity evidence).",
+      "source": "altium-internals research 2026-09 (integrated by PR A, 2026-10-01)"
+    },
+    {
+      "id": "multiboard-save-via-document-not-serializer",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/MultiBoardActions.cs",
+        "src/Etch.Plugin/MultiBoardAssemblyActions.cs"
+      ],
+      "patterns": [
+        "\"SaveDocument\"",
+        "DataModelSerializer"
+      ],
+      "reason": "MbsDoc/MbaDoc persistence belongs to the target document's own FileSave (IServerDocument.DoSafeFileSave). The private SystemDesigner/MBA serializers plus temp-file copy bypassed Altium's save lifecycle (dossier 01).",
+      "source": "altium-internals research 2026-09 (integrated by PR A, 2026-10-01)"
+    },
+    {
+      "id": "no-workspace-server-capability-probes",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "patterns": [
+        "CanSaveToServer"
+      ],
+      "reason": "AD26 IWSM_Project.CanSaveToServer can open the Enterprise sign-in form even for a local project. etch never touches sign-in/Workspace surfaces; local saves go through the file-backed server document.",
+      "source": "altium-internals research 2026-09 (integrated by PR A, 2026-10-01)"
+    },
+    {
+      "id": "variant-alternate-calculation-uses-full-component",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/VariantMirrorActions.cs"
+      ],
+      "patterns": [
+        "IComponentVariationHelper\\.DM_CalculatedAlternatePart"
+      ],
+      "reason": "Flattened Parts are eIdPart wrappers that pass `is IComponent` but throw 'Interface not supported' on a persisted alternate; DM_CalculatedAlternatePart needs the rich full component resolved by exact variation UID (H4).",
+      "source": "altium-internals research 2026-09 (integrated by PR A, 2026-10-01)"
+    },
+    {
+      "id": "variant-pull-blocks-unmirrored-group-graph",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/VariantMirrorActions.cs"
+      ],
+      "patterns": [
+        "\"VARIANT_GROUP_GRAPH_NOT_MIRRORED\""
+      ],
+      "reason": "Variant Manager Groups persist natively but the mirror projection omits them; pull must not report complete coverage (or approve writes that erase the group graph) while groups exist (H4).",
+      "source": "altium-internals research 2026-09 (integrated by PR A, 2026-10-01)"
+    }
+  ]
+}

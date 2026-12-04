@@ -1,0 +1,32 @@
+{
+  "schema": "org.etch.operations-history-fixture-plan",
+  "version": "1.0.0",
+  "target_path": "C:\\Candidates\\OperationsHistory\\Audio.SchDoc",
+  "native_sha256": "sha256:6d3af651899ea3eaebdae21ddc55c0c6c83373afbf5cafaf1a432f744ea6a67b",
+  "policy_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "provider_fingerprint": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+  "operations": [
+    {
+      "address": "schematic.net[AUDIO_IN]",
+      "action": "update",
+      "risk": "low",
+      "affected_nets": [
+        "AUDIO_IN",
+        "AUDIO_INPUT"
+      ],
+      "changes": [
+        {
+          "path": "/fixture",
+          "before": "before",
+          "after": "after"
+        }
+      ]
+    }
+  ],
+  "blockers": [],
+  "summary": {
+    "operation_count": 1,
+    "required_tier": "low"
+  },
+  "content_hash": "sha256:6ea97990ac626f8f7d53e7c3c76c96f39dc040331a980c7d801b2c2d3855dbdc"
+}

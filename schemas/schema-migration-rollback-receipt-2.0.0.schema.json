@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://example.invalid/altium-automation/schema-migration-rollback-receipt-2.0.0.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "version", "status", "apply_receipt_hash", "plan_hash", "destination_path", "removed_migrated_sha256", "restored_sha256", "restored_previous_destination", "rolled_back_utc", "content_hash"],
+  "properties": {"schema": {"const": "org.etch.schema-migration-rollback-receipt"}, "version": {"const": "2.0.0"}, "status": {"const": "rolled-back"}, "apply_receipt_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "plan_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "destination_path": {"type": "string"}, "removed_migrated_sha256": {"pattern": "^sha256:[0-9a-f]{64}$"}, "restored_sha256": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"}, "restored_previous_destination": {"type": "boolean"}, "rolled_back_utc": {"type": "string"}, "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}}
+}

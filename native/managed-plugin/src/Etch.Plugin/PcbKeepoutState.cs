@@ -1,0 +1,130 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Etch.ProviderData;
+
+namespace Etch.Plugin;
+
+/// <summary>Typed native keepout projection and mutation. Effects remain Altium/DRC-owned.</summary>
+internal static class PcbKeepoutState
+{
+    private const string Prefix = "etch:pcb/keepout/";
+    private static readonly HashSet<int> Families =
+    [
+        (int)PCB.TObjectId.eTrackObject, (int)PCB.TObjectId.eArcObject,
+        (int)PCB.TObjectId.eFillObject, (int)PCB.TObjectId.eRegionObject
+    ];
+
+    internal static bool IsKeepout(PCB.IPCB_Primitive value)
+        => Families.Contains(value.Internal_GetState_ObjectID())
+           && (value.GetState_IsKeepout() || value.Internal_GetState_Layer() == (int)PCB.TV6_Layer.eV6_KeepOutLayer);
+
+    internal static JsonObject Snapshot(PCB.IPCB_Board board, PCB.IPCB_Primitive value)
+    {
+        var detail = JsonSerializer.SerializeToNode(RoomActions.PrimitiveDetail(board, value), JsonOptions.Default)!.AsObject();
+        var family = value.Internal_GetState_ObjectID() switch
+        {
+            (int)PCB.TObjectId.eTrackObject => "track",
+            (int)PCB.TObjectId.eArcObject => "arc",
+            (int)PCB.TObjectId.eFillObject => "fill",
+            (int)PCB.TObjectId.eRegionObject => "region",
+            _ => throw new ApiException(409, "KEEPOUT_FAMILY_UNSUPPORTED", value.Internal_GetState_ObjectID().ToString())
+        };
+        var layerId = value.Internal_GetState_Layer();
+        var onKeepoutLayer = layerId == (int)PCB.TV6_Layer.eV6_KeepOutLayer;
+        var flagged = value.GetState_IsKeepout();
+        // AD normalizes IsKeepout=true for Keep-Out-layer primitives. The layer
+        // is authoritative there; the flag only carries meaning off that layer.
+        var sourceMode = onKeepoutLayer ? "keepout-layer" : "is-keepout";
+        var geometry = detail["geometry"]!.DeepClone().AsObject();
+        geometry.Remove("keepout");
+        return new JsonObject
+        {
+            ["unique_id"] = value.GetState_UniqueId() ?? "",
+            ["family"] = family,
+            ["ownership_index"] = value.GetState_UnionIndex(),
+            ["source_mode"] = sourceMode,
+            ["keepout_class"] = family == "region" ? "placement" : "routing",
+            ["layer_id"] = layerId,
+            ["layer_name"] = detail["layer"]?.DeepClone(),
+            ["locked"] = !value.GetState_Moveable(),
+            ["geometry"] = geometry
+        };
+    }
+
+    internal static void Validate(JsonObject[] resources)
+    {
+        foreach (var resource in resources)
+        {
+            var address = Required(resource, "address");
+            if (!address.StartsWith("pcb/keepout/", StringComparison.Ordinal))
+                throw new ApiException(422, "KEEPOUT_ADDRESS_INVALID", address);
+            var spec = resource["spec"] as JsonObject ?? throw new ApiException(422, "KEEPOUT_SPEC_INVALID", address);
+            var family = Required(spec, "family");
+            if (family is not ("track" or "arc" or "fill" or "region"))
+                throw new ApiException(422, "KEEPOUT_FAMILY_INVALID", family);
+            var source = Required(spec, "source_mode");
+            if (source is not ("keepout-layer" or "is-keepout" or "keepout-layer+flag"))
+                throw new ApiException(422, "KEEPOUT_SOURCE_MODE_INVALID", source);
+            var keepoutClass = Required(spec, "keepout_class");
+            if (keepoutClass != (family == "region" ? "placement" : "routing"))
+                throw new ApiException(422, "KEEPOUT_CLASS_INVALID", keepoutClass);
+            _ = RequiredInt(spec, "layer_id");
+            _ = Required(spec, "layer_name");
+            _ = spec["locked"]?.GetValue<bool>() ?? throw new ApiException(422, "KEEPOUT_LOCKED_INVALID", address);
+            var geometry = spec["geometry"] as JsonObject ?? throw new ApiException(422, "KEEPOUT_GEOMETRY_INVALID", address);
+            var props = Properties(spec, geometry);
+            _ = JsonSerializer.SerializeToElement(props, JsonOptions.Default);
+        }
+    }
+
+    internal static void Apply(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, Action setter)
+    {
+        var desired = resources.ToDictionary(resource => Prefix + Required(resource, "address")["pcb/keepout/".Length..], StringComparer.Ordinal);
+        // Keepouts are an explicit replace collection. Adoption therefore starts
+        // from the complete observed collection and replaces it atomically; this
+        // is the only safe way to retire pre-provider primitives that have no UID.
+        var existing = PcbRuleActions.Objects(board).Where(IsKeepout).ToArray();
+        foreach (var stale in existing)
+        {
+            board.RemovePCBObject(stale);
+            setter();
+        }
+        foreach (var (uniqueId, resource) in desired.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            var spec = resource["spec"]!.AsObject();
+            var geometry = spec["geometry"]!.AsObject();
+            var props = Properties(spec, geometry);
+            var address = Required(resource, "address");
+            var created = RoomActions.CreateGeometry(server, board, Required(spec, "family"), Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
+                JsonSerializer.SerializeToElement(props, JsonOptions.Default), new Dictionary<string, PCB.IPCB_Net>(StringComparer.OrdinalIgnoreCase));
+            created.SetState_UnionIndex(PcbMirrorCodec.KeepoutOwnershipIndex(address));
+            var mode = Required(spec, "source_mode");
+            created.SetState_IsKeepout(mode is "is-keepout" or "keepout-layer+flag");
+            board.AddPCBObject(created);
+            setter();
+        }
+    }
+
+    private static JsonObject Properties(JsonObject spec, JsonObject geometry)
+    {
+        var props = geometry.DeepClone().AsObject();
+        props["layer"] = spec["layer_name"]?.DeepClone();
+        props["locked"] = spec["locked"]?.DeepClone();
+        if (Required(spec, "family") == "region")
+        {
+            var contours = geometry["contours"]?.AsArray() ?? throw new ApiException(422, "KEEPOUT_REGION_CONTOURS_REQUIRED", "");
+            var outer = contours.OfType<JsonObject>().SingleOrDefault(row => row["hole"]?.GetValue<bool>() == false)
+                ?? throw new ApiException(422, "KEEPOUT_REGION_OUTER_REQUIRED", "");
+            props.Remove("contours");
+            props["points_nm"] = outer["points_nm"]?.DeepClone();
+            props["holes_nm"] = new JsonArray(contours.OfType<JsonObject>().Where(row => row["hole"]?.GetValue<bool>() == true)
+                .Select(row => row["points_nm"]?.DeepClone()).ToArray());
+        }
+        return props;
+    }
+
+    private static string Required(JsonObject value, string name) => value[name]?.GetValue<string>() is string result && result.Length > 0
+        ? result : throw new ApiException(422, "KEEPOUT_FIELD_REQUIRED", name);
+    private static int RequiredInt(JsonObject value, string name) => value[name]?.GetValue<int>() is int result
+        ? result : throw new ApiException(422, "KEEPOUT_INTEGER_REQUIRED", name);
+}

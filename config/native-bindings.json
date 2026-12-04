@@ -1,0 +1,1161 @@
+{
+  "schema": "org.etch.altium-native-bindings",
+  "version": "1.0.0",
+  "stability_classes": {
+    "S1": "DLL export resolved by exact name",
+    "S2": "IDispatch member resolved by GetIDsOfNames",
+    "S3": ".NET type and method resolved at runtime by exact name and signature",
+    "S4": "Build-specific vtable slot or native struct layout",
+    "S5": "Build-specific byte-pattern scan"
+  },
+  "builds": {
+    "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa": {
+      "altium_version": "26.10.1.5",
+      "modules": {
+        "Altium.Edp.Interfaces.dll": "fdac9dd7c5e82bef00051467151e7736a94cd330ed0bc7ad8ecd8be994382b6f",
+        "SiSupport.dll": "b2e715576eff1a64f93ca0ebe1fdccd940d429c056d4917306316202f271a60b",
+        "SI_Analyser.dll": "57fd0a0df2d5aac4c8098fa3522a84fbd753d4dd4a589b0ec4947ea9fabccdd4",
+        "Altium.Sch.Interfaces.dll": "bf9e8e50b49384344c5b1dd622ef46050f21e43e374186e17716c41bce22af8a"
+      },
+      "operations": {
+        "pcb.native_board_address": {
+          "module": "Altium.Edp.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "RT_PCB.IPCB_Primitive",
+            "method": "I_ObjectAddress",
+            "returns": "System.IntPtr",
+            "parameters": [],
+            "interface_iid": "FCBF4527-C49F-4E82-815C-FE4D45DB88E3"
+          },
+          "calling_convention": "named runtime managed IUnknown method; installed interface marshalling",
+          "string_marshalling": "none",
+          "interface_marshalling": "borrowed live board; returned native object address is not an IUnknown pointer",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.implementation_write_model_name": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelImplementation",
+            "method": "SetModelName",
+            "returns": "System.Void",
+            "parameters": [
+              "System.String"
+            ],
+            "disp_id": 509927
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR component name from proven parser",
+          "interface_marshalling": "owned IBIS helper dispatch; retain until export/readback and release once",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.implementation_write_file": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelImplementation",
+            "method": "SetDataFileLocation",
+            "returns": "System.Void",
+            "parameters": [
+              "System.String"
+            ],
+            "disp_id": 509929
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR allowlisted local .ibs path",
+          "interface_marshalling": "owned IBIS helper dispatch; retain until export/readback and release once",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.implementation_write_library_mode": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelImplementation",
+            "method": "SetUseComponentLibrary",
+            "returns": "System.Void",
+            "parameters": [
+              "System.Boolean"
+            ],
+            "disp_id": 509930
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "owned IBIS helper dispatch; retain until export/readback and release once",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.implementation_write_strength": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelImplementation",
+            "method": "SetModelDriveStrength",
+            "returns": "System.Void",
+            "parameters": [
+              "System.Int32"
+            ],
+            "disp_id": 509931
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none; Strong=0 Typical=1 Weak=2",
+          "interface_marshalling": "owned IBIS helper dispatch; retain until export/readback and release once",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.implementation_write_selector": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelImplementation",
+            "method": "SetSelectedModelByModelSelectorName",
+            "returns": "System.Void",
+            "parameters": [
+              "System.String",
+              "System.String"
+            ],
+            "disp_id": 509935
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR selector and permitted buffer; Invoke arguments reversed by Automation",
+          "interface_marshalling": "owned IBIS helper dispatch; retain until export/readback and release once",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.implementation_export": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelImplementation",
+            "method": "Export_ToImplementation",
+            "returns": "System.Void",
+            "parameters": [
+              "System.Object"
+            ],
+            "disp_id": 509933
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR fields copied by native writer",
+          "interface_marshalling": "owned IBIS helper plus public SCH.ISch_Implementation created by AddSchImplementation; retain both until export returns; save/reopen and owner-index-only normalization proven",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.implementation_import": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelImplementation",
+            "method": "Import_FromImplementation",
+            "returns": "System.Void",
+            "parameters": [
+              "System.Object"
+            ],
+            "disp_id": 509932
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "native source fields copied into owned helper; BSTR getters copied to managed values",
+          "interface_marshalling": "owned fresh helper and public loaded SCH.ISch_Implementation; retain source until import returns; no source write; scalar known answers and exact source model/link/parameter UID close/reopen proved by 41a901d6",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.pins_interface": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisComponent",
+            "method": "Internal_GetPins",
+            "returns": "System.Object",
+            "parameters": [],
+            "disp_id": 509821
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "verified child dispatch; retain component/list/parser until pin-list release",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.pin_item": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisPinList",
+            "method": "Internal_GetPin",
+            "returns": "System.Object",
+            "parameters": [
+              "System.Int32"
+            ],
+            "disp_id": 509505
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "verified indexed dispatch; bounded positive pin count required",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.pin_name": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisPin",
+            "method": "GetPinName",
+            "returns": "System.String",
+            "parameters": [],
+            "disp_id": 509496
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR result copied to managed string",
+          "interface_marshalling": "verified pin dispatch; retain all parents",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.pin_signal": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisPin",
+            "method": "GetSignalName",
+            "returns": "System.String",
+            "parameters": [],
+            "disp_id": 509497
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR result copied to managed string",
+          "interface_marshalling": "verified pin dispatch; retain all parents",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.pin_model": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisPin",
+            "method": "GetModelName",
+            "returns": "System.String",
+            "parameters": [],
+            "disp_id": 509498
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR result copied to managed string",
+          "interface_marshalling": "verified pin dispatch; retain all parents",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.selector_models_interface": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelSelector",
+            "method": "Internal_GetModelList",
+            "returns": "System.Object",
+            "parameters": [],
+            "disp_id": 509813
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "verified child dispatch; retain selector/list/parser",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.selector_model_item": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelSelectorModelList",
+            "method": "Internal_GetModelSelectorModel",
+            "returns": "System.Object",
+            "parameters": [
+              "System.Int32"
+            ],
+            "disp_id": 509810
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "verified indexed dispatch; bounded positive member count required",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.selector_model_name": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelSelectorModel",
+            "method": "GetModelName",
+            "returns": "System.String",
+            "parameters": [],
+            "disp_id": 509808
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR result copied to managed string",
+          "interface_marshalling": "verified member dispatch; retain all parents",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.models_interface": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisFile",
+            "method": "Internal_GetModelList",
+            "returns": "System.Object",
+            "parameters": [],
+            "disp_id": 509903
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "verified VT_DISPATCH model list; child-before-parser release",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.model_item": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelList",
+            "method": "Internal_GetModel",
+            "returns": "System.Object",
+            "parameters": [
+              "System.Int32"
+            ],
+            "disp_id": 509807
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "indexed verified model facade; require index below bounded list count",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.model_name": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModel",
+            "method": "GetModelName",
+            "returns": "System.String",
+            "parameters": [],
+            "disp_id": 509748
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR result copied to managed string",
+          "interface_marshalling": "verified model facade while parent list/parser remains alive",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.selectors_interface": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisFile",
+            "method": "Internal_GetModelSelectorList",
+            "returns": "System.Object",
+            "parameters": [],
+            "disp_id": 509909
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "verified VT_DISPATCH selector list; child-before-parser release",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.selector_item": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelSelectorList",
+            "method": "Internal_GetModelSelector",
+            "returns": "System.Object",
+            "parameters": [
+              "System.Int32"
+            ],
+            "disp_id": 509815
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "indexed verified selector facade; require index below bounded list count",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.selector_name": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelSelector",
+            "method": "GetModelSelectorName",
+            "returns": "System.String",
+            "parameters": [],
+            "disp_id": 509812
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR result copied to managed string",
+          "interface_marshalling": "verified selector facade while parent list/parser remains alive",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.components_interface": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisFile",
+            "method": "Internal_GetComponentList",
+            "returns": "System.Object",
+            "parameters": [],
+            "disp_id": 509902
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "VT_DISPATCH child facade; QI standard IDispatch; retain parent file/parser until child release",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.object_list_count": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisObjectList",
+            "method": "GetCount",
+            "returns": "System.Int32",
+            "parameters": [],
+            "disp_id": 509477
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "verified child list facade, Int32 result bounded 0..4096; not IIbisStrings count",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.component_item": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisComponentList",
+            "method": "Internal_GetComponent",
+            "returns": "System.Object",
+            "parameters": [
+              "System.Int32"
+            ],
+            "disp_id": 509838
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "verified item facade; require 0 <= index < count; release item before list and parser",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.component_name": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisComponent",
+            "method": "GetComponentName",
+            "returns": "System.String",
+            "parameters": [],
+            "disp_id": 509817
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "Automation BSTR copied to managed string",
+          "interface_marshalling": "verified component item while list/parser alive; return string only",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.file_create": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelManager",
+            "method": "Internal_CreateIbisFile",
+            "returns": "System.Object",
+            "parameters": [
+              "System.String"
+            ],
+            "disp_id": 509936
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR scratch .ibs path",
+          "interface_marshalling": "owned file/parser facade; retain until every child interface is released",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.file_load": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisFile",
+            "method": "LoadFile",
+            "returns": "System.Boolean",
+            "parameters": [],
+            "disp_id": 509912
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "owned file facade; no live children during LoadFile",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.errors_interface": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisFile",
+            "method": "Internal_GetErrors",
+            "returns": "System.Object",
+            "parameters": [],
+            "disp_id": 509900
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "VT_DISPATCH result; require COM object plus standard IDispatch QI; child borrows parser data and must be released before file",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.errors_count": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisStrings",
+            "method": "GetCount",
+            "returns": "System.Int32",
+            "parameters": [],
+            "disp_id": 509478
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "verified errors dispatch facade while parent parser remains alive; bounded Int32 result",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.service_present": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "DXP.ISupportService",
+            "method": "SupportsService",
+            "returns": "System.Boolean",
+            "parameters": [
+              "System.String"
+            ],
+            "disp_id": 1023
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR service name IbisModelManager",
+          "interface_marshalling": "GetServerModuleByName(SiSupport) dispatch; borrowed server object; temporary IDispatch reference released",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.implementation_create": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelManager",
+            "method": "Internal_CreateIbisImplementation",
+            "returns": "System.Object",
+            "parameters": [],
+            "disp_id": 509937
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "returned empty implementation IDispatch is caller-released; no document attachment",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.implementation_read": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "methods": [
+              {
+                "type": "SCH.IIbisModelImplementation",
+                "method": "GetModelName",
+                "result_field": "model_name",
+                "returns": "System.String",
+                "parameters": [],
+                "disp_id": 509921
+              },
+              {
+                "type": "SCH.IIbisModelImplementation",
+                "method": "GetDescription",
+                "result_field": "description",
+                "returns": "System.String",
+                "parameters": [],
+                "disp_id": 509922
+              },
+              {
+                "type": "SCH.IIbisModelImplementation",
+                "method": "GetDataFileLocation",
+                "result_field": "data_file_location",
+                "returns": "System.String",
+                "parameters": [],
+                "disp_id": 509923
+              },
+              {
+                "type": "SCH.IIbisModelImplementation",
+                "method": "GetUseComponentLibrary",
+                "result_field": "use_component_library",
+                "returns": "System.Boolean",
+                "parameters": [],
+                "disp_id": 509924
+              },
+              {
+                "type": "SCH.IIbisModelImplementation",
+                "method": "Internal_GetModelDriveStrength",
+                "result_field": "drive_strength",
+                "returns": "System.Int32",
+                "parameters": [],
+                "disp_id": 509926
+              }
+            ]
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "Automation BSTR results copied into managed strings",
+          "interface_marshalling": "owned empty implementation dispatch; no raw native casts",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.ibis.implementation_write_description": {
+          "module": "SiSupport.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.IIbisModelImplementation",
+            "method": "SetDescription",
+            "returns": "System.Void",
+            "parameters": [
+              "System.String"
+            ],
+            "disp_id": 509928
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR",
+          "interface_marshalling": "owned empty implementation only; export into schematic is not proven by this binding",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.analyser.create": {
+          "module": "SI_Analyser.dll",
+          "module_locator": {
+            "server": "SignalIntegrity",
+            "sibling": "SI_Analyser.dll"
+          },
+          "class": "S1",
+          "resolution": {
+            "export": "CreateSignalIntegrityAnalyser"
+          },
+          "calling_convention": "Winapi",
+          "string_marshalling": "none",
+          "interface_marshalling": "EDP.IProject IUnknown input; IDispatch output; caller releases",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.analyser.free": {
+          "module": "SI_Analyser.dll",
+          "module_locator": {
+            "server": "SignalIntegrity",
+            "sibling": "SI_Analyser.dll"
+          },
+          "class": "S1",
+          "resolution": {
+            "export": "FreeSignalIntegrityAnalyser"
+          },
+          "calling_convention": "Winapi",
+          "string_marshalling": "none",
+          "interface_marshalling": "IDispatch by reference; export releases and nulls",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.analyser.initialise": {
+          "module": "Altium.Sch.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.ISignalIntegrityAnalyser",
+            "method": "Initialise",
+            "returns": "System.Boolean",
+            "parameters": [],
+            "disp_id": 508351
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR",
+          "interface_marshalling": "Automation VARIANT; caller owns returned interface references",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.analyser.identify": {
+          "module": "Altium.Sch.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "methods": [
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "GetDocumentFileName",
+                "returns": "System.String",
+                "parameters": [],
+                "disp_id": 508358
+              },
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "GetPCBBoardHandle",
+                "returns": "System.Int32",
+                "parameters": [],
+                "disp_id": 508357
+              }
+            ]
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR",
+          "interface_marshalling": "Automation VARIANT",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.analyser.refresh": {
+          "module": "Altium.Sch.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.ISignalIntegrityAnalyser",
+            "method": "Refresh",
+            "returns": "System.Void",
+            "parameters": [],
+            "disp_id": 508352
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "Automation VARIANT",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.setup.temp_mapping": {
+          "module": "Altium.Sch.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "methods": [
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "AddTempComponentMapping",
+                "returns": "System.Void",
+                "parameters": [
+                  "System.String",
+                  "System.String"
+                ],
+                "disp_id": 508359
+              },
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "ClearTempComponentMappings",
+                "returns": "System.Void",
+                "parameters": [],
+                "disp_id": 508360
+              }
+            ]
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR",
+          "interface_marshalling": "Automation VARIANT",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.analyser.run_screening": {
+          "module": "Altium.Sch.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.ISignalIntegrityAnalyser",
+            "method": "GenerateScreeningData",
+            "returns": "System.Void",
+            "parameters": [
+              "System.String"
+            ],
+            "disp_id": 508353
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR",
+          "interface_marshalling": "Automation VARIANT",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.results.count": {
+          "module": "Altium.Sch.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.ISignalIntegrityAnalyser",
+            "method": "GetResultCount",
+            "returns": "System.Int32",
+            "parameters": [],
+            "disp_id": 508355
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR",
+          "interface_marshalling": "Automation VARIANT",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.results.get": {
+          "module": "Altium.Sch.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "type": "SCH.ISignalIntegrityAnalyser",
+            "method": "Internal_GetResultSet",
+            "returns": "System.Object",
+            "parameters": [
+              "System.Int32"
+            ],
+            "disp_id": 508356
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR",
+          "interface_marshalling": "returned IDispatch is caller-released",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.results.read_metrics": {
+          "module": "Altium.Sch.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "methods": [
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "ContainsNetName",
+                "returns": "System.Boolean",
+                "parameters": [
+                  "System.String"
+                ],
+                "disp_id": 508306
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetAverageImpedance",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508324
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetMinimumImpedance",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508325
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetMaximumImpedance",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508326
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetBaseValue",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508328
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetTopValue",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508327
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetFlightTimeRising",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508334
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetFlightTimeFalling",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508336
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetSlopeRising",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508333
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetSlopeFalling",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508335
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetMaxOvershootRising",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508329
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetMaxOvershootFalling",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508331
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetMaxUndershootRising",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508330
+              },
+              {
+                "type": "SCH.ISignalIntegrityResultSet",
+                "method": "GetMaxUndershootFalling",
+                "returns": "System.Double",
+                "parameters": [],
+                "disp_id": 508332
+              }
+            ]
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR",
+          "interface_marshalling": "Automation VARIANT",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.coupled.find": {
+          "module": "Altium.Sch.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "methods": [
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "ClearCoupledCheck",
+                "returns": "System.Void",
+                "parameters": [],
+                "disp_id": 508375
+              },
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "AddNetForCoupledCheck",
+                "returns": "System.Void",
+                "parameters": [
+                  "System.String"
+                ],
+                "disp_id": 508372
+              },
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "FindCoupledNets",
+                "returns": "System.Int32",
+                "parameters": [],
+                "disp_id": 508373
+              },
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "GetCoupledNet",
+                "returns": "System.String",
+                "parameters": [
+                  "System.Int32"
+                ],
+                "disp_id": 508374
+              }
+            ]
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR",
+          "interface_marshalling": "Automation VARIANT",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.crosstalk.run": {
+          "module": "Altium.Sch.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "methods": [
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "ClearCrosstalk",
+                "returns": "System.Void",
+                "parameters": [],
+                "disp_id": 508370
+              },
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "AddToCrosstalk",
+                "returns": "System.Void",
+                "parameters": [
+                  "System.Object"
+                ],
+                "disp_id": 508369
+              },
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "RunCrosstalk",
+                "returns": "System.Boolean",
+                "parameters": [
+                  "System.String",
+                  "System.Int32",
+                  "System.Double",
+                  "System.Double",
+                  "System.Double",
+                  "System.Double"
+                ],
+                "disp_id": 508371
+              }
+            ]
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "BSTR",
+          "interface_marshalling": "Automation VARIANT",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        },
+        "si.report.get": {
+          "module": "Altium.Sch.Interfaces.dll",
+          "class": "S3",
+          "resolution": {
+            "methods": [
+              {
+                "type": "SCH.ISignalIntegrityAnalyser",
+                "method": "Internal_GetSignalIntegrityReport",
+                "returns": "System.Object",
+                "parameters": [],
+                "disp_id": 508511
+              },
+              {
+                "type": "SCH.ISignalIntegrityReport",
+                "method": "CheckComponentMappings",
+                "returns": "System.Boolean",
+                "parameters": [],
+                "disp_id": 508510
+              },
+              {
+                "type": "SCH.ISignalIntegrityReport",
+                "method": "CheckPartModels",
+                "returns": "System.Boolean",
+                "parameters": [],
+                "disp_id": 508509
+              },
+              {
+                "type": "SCH.ISignalIntegrityReport",
+                "method": "CheckPlaneLayers",
+                "returns": "System.Boolean",
+                "parameters": [],
+                "disp_id": 508508
+              },
+              {
+                "type": "SCH.ISignalIntegrityReport",
+                "method": "CheckSupplyNets",
+                "returns": "System.Boolean",
+                "parameters": [],
+                "disp_id": 508507
+              },
+              {
+                "type": "SCH.ISignalIntegrityReport",
+                "method": "PerformSetupReport",
+                "returns": "System.Boolean",
+                "parameters": [
+                  "System.Boolean"
+                ],
+                "disp_id": 508506
+              }
+            ]
+          },
+          "calling_convention": "IDispatch.Invoke",
+          "string_marshalling": "none",
+          "interface_marshalling": "returned IDispatch is caller-released",
+          "known_good_builds": [
+            "sha256:196df6258deb1c7e846c1c83ada23cd93b9ded99493ccd3e9674d9fdd7a6b2fa"
+          ],
+          "classification": "CORE"
+        }
+      }
+    }
+  }
+}

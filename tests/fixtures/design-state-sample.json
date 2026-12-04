@@ -1,0 +1,697 @@
+{
+ "state": {
+  "project_path": "C:\\AltiumAutomation\\work\\_local\\6dea44dbc738\\NODEMCU_ESP12.PrjPCB",
+  "scope_values": {
+   "bom-variants": {
+    "parts": [
+     {
+      "description": "Capacitor, SM Tantalum; Body 3.5 x 2.8 mm (LxW typ)",
+      "designator": "C1",
+      "fitted": true,
+      "footprint": "SMT_C_Tantalum_B",
+      "libraryReference": "SMT_C_Tantalum_B",
+      "parameters": {
+       "Comment": "100uF TAJB107M006RNJ",
+       "Component Kind": "Standard",
+       "Description": "Capacitor, SM Tantalum; Body 3.5 x 2.8 mm (LxW typ)",
+       "Footprint": "SMT_C_Tantalum_B",
+       "Ibis Model": "",
+       "Library Name": "Vowstar_Basic_Device.IntLib",
+       "Library Reference": "SMT_C_Tantalum_B",
+       "PCB3D": "",
+       "Pin Info": "",
+       "Signal Integrity": "",
+       "Simulation": ""
+      },
+      "sourceLibrary": "Vowstar_Basic_Device.IntLib"
+     },
+     {
+      "description": "Surface mount capacitor 0402",
+      "designator": "C2",
+      "fitted": true,
+      "footprint": "SMT_C_0402",
+      "libraryReference": "SMT_C_0402",
+      "parameters": {
+       "Comment": "470pF",
+       "Component Kind": "Standard",
+       "Description": "Surface mount capacitor 0402",
+       "Footprint": "SMT_C_0402",
+       "Ibis Model": "",
+       "Library Name": "Vowstar_Basic_Device.IntLib",
+       "Library Reference": "SMT_C_0402",
+       "PCB3D": "",
+       "Pin Info": "",
+       "Signal Integrity": "",
+       "Simulation": ""
+      },
+      "sourceLibrary": "Vowstar_Basic_Device.IntLib"
+     },
+     {
+      "description": "Surface mount capacitor 0402",
+      "designator": "C4",
+      "fitted": true,
+      "footprint": "SMT_C_0402",
+      "libraryReference": "SMT_C_0402",
+      "parameters": {
+       "Comment": "22pF",
+       "Component Kind": "Standard",
+       "Description": "Surface mount capacitor 0402",
+       "Footprint": "SMT_C_0402",
+       "Ibis Model": "",
+       "Library Name": "Vowstar_Basic_Device.IntLib",
+       "Library Reference": "SMT_C_0402",
+       "PCB3D": "",
+       "Pin Info": "",
+       "Signal Integrity": "",
+       "Simulation": ""
+      },
+      "sourceLibrary": "Vowstar_Basic_Device.IntLib"
+     },
+     {
+      "description": "Surface mount resistor 0402",
+      "designator": "R1",
+      "fitted": true,
+      "footprint": "SMT_R_0402",
+      "libraryReference": "SMT_R_0402",
+      "parameters": {
+       "Comment": "470",
+       "Component Kind": "Standard",
+       "Description": "Surface mount resistor 0402",
+       "Footprint": "SMT_R_0402",
+       "Ibis Model": "",
+       "Library Name": "Vowstar_Basic_Device.IntLib",
+       "Library Reference": "SMT_R_0402",
+       "PCB3D": "",
+       "Pin Info": "",
+       "Signal Integrity": "",
+       "Simulation": ""
+      },
+      "sourceLibrary": "Vowstar_Basic_Device.IntLib"
+     },
+     {
+      "description": "CH340G USB to serial (UART) bridge",
+      "designator": "U2",
+      "fitted": true,
+      "footprint": "SOP-16",
+      "libraryReference": "CH340G",
+      "parameters": {
+       "Comment": "CH340G",
+       "Component Kind": "Standard",
+       "Description": "CH340G USB to serial (UART) bridge",
+       "Footprint": "SOP-16",
+       "Ibis Model": "",
+       "Library Name": "Vowstar_IC_General.IntLib",
+       "Library Reference": "CH340G",
+       "PCB3D": "",
+       "Pin Info": "",
+       "Signal Integrity": "",
+       "Simulation": ""
+      },
+      "sourceLibrary": "Vowstar_IC_General.IntLib"
+     },
+     {
+      "description": "Passive crystal",
+      "designator": "X1",
+      "fitted": true,
+      "footprint": "SMT_XTAL_2520",
+      "libraryReference": "SMT_XTAL_PASSIVE",
+      "parameters": {
+       "Comment": "12MHz(2520/3225)",
+       "Component Kind": "Standard",
+       "Description": "Passive crystal",
+       "Footprint": "SMT_XTAL_2520",
+       "Ibis Model": "",
+       "Library Name": "Vowstar_Basic_Device.IntLib",
+       "Library Reference": "SMT_XTAL_PASSIVE",
+       "PCB3D": "",
+       "Pin Info": "",
+       "Signal Integrity": "",
+       "Simulation": ""
+      },
+      "sourceLibrary": "Vowstar_Basic_Device.IntLib"
+     }
+    ]
+   },
+   "pcb-geometry-placement:C:\\x\\B.PcbDoc": {
+    "advanced": {
+     "components": [
+      {
+       "default_model": null,
+       "designator": "C1",
+       "flipped": false,
+       "height_mm": 2.10000088,
+       "model_hash": "7a410aafebc182d2fe3c13e104cdd179"
+      },
+      {
+       "default_model": null,
+       "designator": "C2",
+       "flipped": false,
+       "height_mm": 0.29999939999999997,
+       "model_hash": "45c5125fe95e7d20a790e94d34042a95"
+      },
+      {
+       "default_model": null,
+       "designator": "C4",
+       "flipped": false,
+       "height_mm": 0.29999939999999997,
+       "model_hash": "e6e9673fbf688aaccd548b8e16f5884e"
+      },
+      {
+       "default_model": null,
+       "designator": "R1",
+       "flipped": false,
+       "height_mm": 0.29999939999999997,
+       "model_hash": "0790dcb58ed2952eae33717aa14dfc68"
+      },
+      {
+       "default_model": null,
+       "designator": "U2",
+       "flipped": false,
+       "height_mm": 1.7499990399999998,
+       "model_hash": "1d57326e1c9506f6ad41a625ad9f7b2d"
+      },
+      {
+       "default_model": null,
+       "designator": "X1",
+       "flipped": false,
+       "height_mm": 1.0000005399999998,
+       "model_hash": "b1a947e3fb61cd15c8894c57c05c0191"
+      }
+     ],
+     "differential_pairs": [
+      {
+       "name": "D",
+       "negative_net": "D_N",
+       "negative_routed_length_mm": 19.13446008,
+       "positive_net": "D_P",
+       "positive_routed_length_mm": 19.15242296
+      }
+     ],
+     "xsignal_classes": []
+    },
+    "board": {
+     "board_dimensions": {
+      "height_internal": 18502780,
+      "height_mm": 46.9970612,
+      "width_internal": 12080300,
+      "width_mm": 30.683961999999998
+     },
+     "board_file_name": "C:\\x\\B.PcbDoc",
+     "board_outline": {
+      "arcs": [
+       {
+        "center_x_internal": 24799606,
+        "center_x_mm": 62.990999239999994,
+        "center_y_internal": 38233268,
+        "center_y_mm": 97.11250072,
+        "end_angle_deg": 180,
+        "radius_internal": 40150,
+        "radius_mm": 0.10198099999999999,
+        "start_angle_deg": 164.440950843097,
+        "vertex_x_internal": 24759456,
+        "vertex_x_mm": 62.88901824,
+        "vertex_y_internal": 38233268,
+        "vertex_y_mm": 97.11250072
+       }
+      ],
+      "tracks": [
+       {
+        "x1_internal": 24760927,
+        "x1_mm": 62.892754579999995,
+        "x2_internal": 24760927,
+        "x2_mm": 62.892754579999995,
+        "y1_internal": 38244037,
+        "y1_mm": 97.13985398,
+        "y2_internal": 38244038,
+        "y2_mm": 97.13985652
+       },
+       {
+        "x1_internal": 24918730,
+        "x1_mm": 63.293574199999995,
+        "x2_internal": 24918731,
+        "x2_mm": 63.29357674,
+        "y1_internal": 38631659,
+        "y1_mm": 98.12441385999999,
+        "y2_internal": 38631658,
+        "y2_mm": 98.12441132
+       }
+      ]
+     },
+     "impedance_profiles": [],
+     "layers": [
+      {
+       "copper_thickness_internal": 14000,
+       "copper_thickness_mm": 0.035559999999999994,
+       "dielectric": {
+        "dielectric_constant": 4.8,
+        "height_internal": 126000,
+        "height_mm": 0.32004,
+        "loss_tangent": 0,
+        "material": "FR-4",
+        "type": 0
+       },
+       "index": 0,
+       "layer_id": 1,
+       "name": "Top Layer"
+      },
+      {
+       "copper_thickness_internal": 14000,
+       "copper_thickness_mm": 0.035559999999999994,
+       "dielectric": {
+        "dielectric_constant": 4.8,
+        "height_internal": 126000,
+        "height_mm": 0.32004,
+        "loss_tangent": 0,
+        "material": "FR-4",
+        "type": 0
+       },
+       "index": 1,
+       "layer_id": 32,
+       "name": "Bottom Layer"
+      }
+     ],
+     "rules": [
+      {
+       "enabled": true,
+       "impedance": null,
+       "name": "AssemblyTestpoint",
+       "priority": 1,
+       "rule_kind": 57,
+       "scope1": "All",
+       "scope2": "All"
+      },
+      {
+       "enabled": true,
+       "impedance": null,
+       "name": "AssemblyTestPointUsage",
+       "priority": 1,
+       "rule_kind": 58,
+       "scope1": "All",
+       "scope2": "All"
+      },
+      {
+       "enabled": true,
+       "impedance": null,
+       "name": "Clearance",
+       "priority": 2,
+       "rule_kind": 0,
+       "scope1": "All",
+       "scope2": "All"
+      }
+     ]
+    },
+    "connectivity": {
+     "classes": [
+      {
+       "member_kind": 0,
+       "members": [],
+       "name": "All Nets"
+      },
+      {
+       "member_kind": 1,
+       "members": [
+        "C1",
+        "D1",
+        "J1",
+        "J2",
+        "LED1",
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "R8",
+        "S1",
+        "S3",
+        "U1",
+        "U2",
+        "U3",
+        "X1",
+        "U4",
+        "C6",
+        "C10",
+        "R9",
+        "C7",
+        "C11",
+        "R10",
+        "C4",
+        "C8",
+        "R11",
+        "C5",
+        "C9",
+        "R12",
+        "R13",
+        "R14",
+        "VT1",
+        "VT2",
+        "R7",
+        "C2",
+        "R15"
+       ],
+       "name": "NODEMCU_ESP12"
+      }
+     ]
+    },
+    "rooms": {
+     "components": [
+      {
+       "bottom_side": false,
+       "designator": "C1",
+       "locked": true,
+       "rotation_deg": 270,
+       "x_nm": 70610999,
+       "y_nm": 73744501
+      },
+      {
+       "bottom_side": false,
+       "designator": "C2",
+       "locked": true,
+       "rotation_deg": 90,
+       "x_nm": 68248799,
+       "y_nm": 94902701
+      },
+      {
+       "bottom_side": false,
+       "designator": "R1",
+       "locked": true,
+       "rotation_deg": 0,
+       "x_nm": 67080399,
+       "y_nm": 57539301
+      },
+      {
+       "bottom_side": false,
+       "designator": "C4",
+       "locked": true,
+       "rotation_deg": 90,
+       "x_nm": 76198999,
+       "y_nm": 75776501
+      },
+      {
+       "bottom_side": false,
+       "designator": "U2",
+       "locked": true,
+       "rotation_deg": 270,
+       "x_nm": 82294999,
+       "y_nm": 70442501
+      },
+      {
+       "bottom_side": false,
+       "designator": "X1",
+       "locked": true,
+       "rotation_deg": 0,
+       "x_nm": 78484999,
+       "y_nm": 76005101
+      }
+     ]
+    }
+   },
+   "project": {
+    "documents": [],
+    "project_parameters": {
+     "variables": [
+      {
+       "name": "Revision",
+       "value": "A"
+      }
+     ]
+    },
+    "variants": {
+     "variants": []
+    }
+   },
+   "schematic-connectivity": {
+    "connectivity": {
+     "component_classes": [],
+     "net_classes": [],
+     "nets": [
+      {
+       "name": "XO",
+       "pins": [
+        {
+         "designator": "C4",
+         "pin": "1",
+         "pin_name": "1"
+        },
+        {
+         "designator": "U2",
+         "pin": "8",
+         "pin_name": "XO"
+        },
+        {
+         "designator": "X1",
+         "pin": "1",
+         "pin_name": "IN/OUT"
+        }
+       ]
+      },
+      {
+       "name": "GND",
+       "pins": [
+        {
+         "designator": "C1",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "C2",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "C4",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "C5",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "C6",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "C7",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "C8",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "C9",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "C10",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "C11",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "J1",
+         "pin": "2",
+         "pin_name": "PIN2"
+        },
+        {
+         "designator": "J1",
+         "pin": "6",
+         "pin_name": "PIN6"
+        },
+        {
+         "designator": "J1",
+         "pin": "8",
+         "pin_name": "PIN8"
+        },
+        {
+         "designator": "J2",
+         "pin": "2",
+         "pin_name": "PIN2"
+        },
+        {
+         "designator": "J2",
+         "pin": "9",
+         "pin_name": "PIN9"
+        },
+        {
+         "designator": "R6",
+         "pin": "1",
+         "pin_name": "1"
+        },
+        {
+         "designator": "R11",
+         "pin": "1",
+         "pin_name": "1"
+        },
+        {
+         "designator": "S1",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "S3",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "U1",
+         "pin": "9",
+         "pin_name": "GND"
+        },
+        {
+         "designator": "U2",
+         "pin": "1",
+         "pin_name": "GND"
+        },
+        {
+         "designator": "U3",
+         "pin": "5",
+         "pin_name": "GND"
+        },
+        {
+         "designator": "U3",
+         "pin": "6",
+         "pin_name": "MH1"
+        },
+        {
+         "designator": "U3",
+         "pin": "7",
+         "pin_name": "MH2"
+        },
+        {
+         "designator": "U3",
+         "pin": "8",
+         "pin_name": "MH3"
+        },
+        {
+         "designator": "U3",
+         "pin": "9",
+         "pin_name": "MH4"
+        },
+        {
+         "designator": "U4",
+         "pin": "2",
+         "pin_name": "GND"
+        },
+        {
+         "designator": "X1",
+         "pin": "2",
+         "pin_name": "GND"
+        },
+        {
+         "designator": "X1",
+         "pin": "4",
+         "pin_name": "GND"
+        }
+       ]
+      },
+      {
+       "name": "ADC",
+       "pins": [
+        {
+         "designator": "J1",
+         "pin": "14",
+         "pin_name": "PIN14"
+        },
+        {
+         "designator": "R9",
+         "pin": "1",
+         "pin_name": "1"
+        },
+        {
+         "designator": "R11",
+         "pin": "2",
+         "pin_name": "2"
+        },
+        {
+         "designator": "U1",
+         "pin": "2",
+         "pin_name": "ADC/TOUT"
+        }
+       ]
+      }
+     ],
+     "parts": [
+      {
+       "designator": "C1",
+       "footprint": "SMT_C_Tantalum_B",
+       "library_reference": "SMT_C_Tantalum_B",
+       "pin_count": 2,
+       "source_library": "Vowstar_Basic_Device.IntLib"
+      },
+      {
+       "designator": "C2",
+       "footprint": "SMT_C_0402",
+       "library_reference": "SMT_C_0402",
+       "pin_count": 2,
+       "source_library": "Vowstar_Basic_Device.IntLib"
+      },
+      {
+       "designator": "C4",
+       "footprint": "SMT_C_0402",
+       "library_reference": "SMT_C_0402",
+       "pin_count": 2,
+       "source_library": "Vowstar_Basic_Device.IntLib"
+      },
+      {
+       "designator": "R1",
+       "footprint": "SMT_R_0402",
+       "library_reference": "SMT_R_0402",
+       "pin_count": 2,
+       "source_library": "Vowstar_Basic_Device.IntLib"
+      },
+      {
+       "designator": "U2",
+       "footprint": "SOP-16",
+       "library_reference": "CH340G",
+       "pin_count": 16,
+       "source_library": "Vowstar_IC_General.IntLib"
+      },
+      {
+       "designator": "X1",
+       "footprint": "SMT_XTAL_2520",
+       "library_reference": "SMT_XTAL_PASSIVE",
+       "pin_count": 4,
+       "source_library": "Vowstar_Basic_Device.IntLib"
+      }
+     ]
+    }
+   },
+   "stackup-drill-impedance:C:\\x\\B.PcbDoc": {
+    "drill_pairs": {
+     "count": 1,
+     "pairs": [
+      {
+       "index": 0,
+       "inverted": false,
+       "isBackdrill": false,
+       "kind": "regular",
+       "plotDrillDrawing": false,
+       "plotDrillGuide": false,
+       "startLayer": "Top Layer",
+       "startLayerAddress": "pcb/layer-stack/physical/layer/1",
+       "startLayerId": 1,
+       "stopLayer": "Bottom Layer",
+       "stopLayerAddress": "pcb/layer-stack/physical/layer/32",
+       "stopLayerId": 32,
+       "substackIds": [
+        "{29E74612-8912-43F6-83DD-CDEDE1232D15}"
+       ]
+      }
+     ],
+     "path": "C:\\AltiumAutomation\\work\\_local\\6dea44dbc738\\NODEMCU_ESP12.PcbDoc"
+    }
+   }
+  }
+ }
+}

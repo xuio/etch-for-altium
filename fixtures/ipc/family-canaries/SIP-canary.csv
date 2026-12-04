@@ -1,0 +1,3 @@
+SIP,Package Specifications,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,,,,,,
+FootprintName,FootprintDescription,PinCount,Pitch,Pitch1,Emin,Emax,Dmin,Dmax,L1min,L1max,Pmin,Pmax,Qmin,Qmax,Amin,Amax,Bmin,Bmax,cmin,cmax,B1min,B1max,Hmin,Hmax,H2min,H2max,Nmin,Nmax,Omin,Omax,AbsentPins,DrawingNote,DrillSize,X,Y,C,P,Q,StandoffHeight,MaxHeight,A,B,R1,R2,V1,V2
+CANARY_SIP,GENERIC AD26 SIP automation canary; not for production use,4,2.54,2.54,6.0,6.5,10.0,10.5,3.0,3.5,,,,,3.5,4.0,0.4,0.5,0.2,0.3,,,1.0,1.2,1.0,1.2,1.0,16,,,,,0.8,1.5,1.5,7.62,,,0.2,4.0,7.0,11.0,10.5,7.0,12.0,8.0

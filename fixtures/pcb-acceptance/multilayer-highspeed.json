@@ -1,0 +1,18 @@
+{
+  "schema": "org.etch.desired-state",
+  "version": "1.0.0",
+  "document_kind": "pcbdoc",
+  "units": "nm",
+  "angle_units": "udeg",
+  "resources": [
+    {"address":"board.root","type":"board","properties":{"stable_id":"board:highspeed"}},
+    {"address":"board.outline","type":"board-outline","parent":"board.root","properties":{"stable_id":"outline:main","vertices_nm":[[0,0],[80000000,0],[80000000,50000000],[0,50000000],[0,0]]}},
+    {"address":"board.stack","type":"layer-stack","parent":"board.root","properties":{"stable_id":"stack:primary","finished_thickness_nm":1600000}},
+    {"address":"board.net.usbp","type":"net","parent":"board.root","properties":{"stable_id":"net:USB_P","name":"USB_P"}},
+    {"address":"board.net.usbn","type":"net","parent":"board.root","properties":{"stable_id":"net:USB_N","name":"USB_N"}},
+    {"address":"board.pair.usb","type":"differential-pair","parent":"board.root","properties":{"stable_id":"pair:USB","positive_net":"USB_P","negative_net":"USB_N"}},
+    {"address":"board.rule.usb","type":"rule","parent":"board.root","properties":{"stable_id":"rule:USB","kind":"differential-pair","scope":"InDifferentialPair('USB')"}},
+    {"address":"board.xsignal.usb","type":"xsignal","parent":"board.root","properties":{"stable_id":"xsignal:USB","name":"USB_PATH"}},
+    {"address":"board.route-policy.usb","type":"routing-policy","parent":"board.root","properties":{"stable_id":"routing:USB","pair":"USB","target_impedance_mohm":90000}}
+  ]
+}

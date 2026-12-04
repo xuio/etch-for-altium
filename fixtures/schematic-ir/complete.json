@@ -1,0 +1,21 @@
+{
+  "schema": "org.etch.desired-state",
+  "version": "1.0.0",
+  "document_kind": "schdoc",
+  "source": {"path": "Main.SchDoc"},
+  "resources": [
+    {"address":"component.u1","type":"component","properties":{"stable_id":"cmp:u1","library_reference":"U-RK806-1","designator":"U1","at_nm":[0,0],"rotation_udeg":0,"parameters":{"MPN":"RK806-1"}},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"pin.u1.1","type":"pin","parent":"component.u1","properties":{"stable_id":"pin:u1:1","designator":"1","connects":["component.u1"]},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"wire.vin","type":"wire","properties":{"stable_id":"wire:vin","vertices_nm":[[0,0],[2540000,0],[2540000,2540000]],"connects":["pin.u1.1","label.vin"],"style":{"width_nm":254000}},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"label.vin","type":"net-label","properties":{"stable_id":"label:vin","text":"VIN","at_nm":[2540000,2540000],"connects":["wire.vin"]},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"junction.vin","type":"junction","properties":{"stable_id":"junction:vin","at_nm":[2540000,0],"connects":["wire.vin"]},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"bus.control","type":"bus","properties":{"stable_id":"bus:control","vertices_nm":[[0,5080000],[5080000,5080000]],"connects":[],"style":{"width_nm":508000}},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"bus-entry.control0","type":"bus-entry","properties":{"stable_id":"bus-entry:control0","at_nm":[2540000,5080000],"connects":["bus.control"]},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"harness.audio","type":"harness","properties":{"stable_id":"harness:audio","vertices_nm":[[0,7620000],[5080000,7620000]],"connects":[]},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"sheet.audio","type":"sheet-symbol","properties":{"stable_id":"sheet:audio","file_name":"Audio.SchDoc","at_nm":[10160000,0],"connects":[]},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"sheet-entry.audio-in","type":"sheet-entry","parent":"sheet.audio","properties":{"stable_id":"sheet-entry:audio-in","name":"AUDIO_IN","connects":["sheet.audio"]},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"text.note","type":"text","properties":{"stable_id":"text:note","text":"Power sequencing","at_nm":[0,10160000],"style":{"font":"Arial","height_nm":2540000,"color":"#0000FF"}},"ownership":{"mode":"observe"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"image.logo","type":"image","properties":{"stable_id":"image:logo","at_nm":[5080000,10160000],"asset":{"path":"assets/logo.png","sha256":"sha256:0000000000000000000000000000000000000000000000000000000000000000"},"style":{"width_nm":5080000,"height_nm":2540000}},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}},
+    {"address":"mask.debug","type":"compile-mask","properties":{"stable_id":"mask:debug","bounds_nm":[0,0,5080000,5080000]},"ownership":{"mode":"managed"},"lifecycle":{"prevent_destroy":true,"ignore_changes":[]}}
+  ]
+}

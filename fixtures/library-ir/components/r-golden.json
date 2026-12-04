@@ -1,0 +1,57 @@
+{
+  "category": "resistor",
+  "content_hash": "sha256:e13a8b7c56edac945f4918acaede472f13a894e565dd7214cb86693711e530cf",
+  "description": "Reference-style resistor",
+  "designator_prefix": "R",
+  "footprints": [
+    {
+      "content_hash": "sha256:ace688f9bc405e8926e0a120256ea2a44218ad5a5859281cd3583136d3673f17",
+      "default": true,
+      "id": "default",
+      "name": "C-0201-IR-GOLDEN",
+      "path": "footprint-ir/chip-0201.json"
+    }
+  ],
+  "id": "r-golden",
+  "lifecycle": "acceptance-fixture",
+  "manufacturer": "GENERIC",
+  "mpn": "GOLDEN-R",
+  "name": "R-GOLDEN",
+  "parameters": {
+    "display_tolerance": false,
+    "tolerance": "1%",
+    "value": "1K"
+  },
+  "pin_map": [
+    {
+      "footprint_pad": "1",
+      "symbol_pin": "1"
+    },
+    {
+      "footprint_pad": "2",
+      "symbol_pin": "2"
+    }
+  ],
+  "production_approved": false,
+  "provenance": {
+    "classification": "GENERIC",
+    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+  },
+  "schema": "org.etch.component",
+  "sourcing": [
+    {
+      "channel": "jlc-global",
+      "checked_date": "2026-08-12",
+      "id": "jlc-global-fixture",
+      "status": "qualified",
+      "supplier": "DigiKey",
+      "supplier_sku": "FIXTURE-ONLY",
+      "url": "https://example.invalid/fixture"
+    }
+  ],
+  "symbol": {
+    "content_hash": "sha256:c084ecf5ef0553f5fe1d35d03af59dea3f362d3a9f987c1096894fb9b10f5679",
+    "path": "library-ir/symbols/r-golden.json"
+  },
+  "version": "0.1.0"
+}

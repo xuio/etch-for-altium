@@ -1,0 +1,386 @@
+{
+  "components": {
+    "schemas": {
+      "JobRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "altium.selection.get",
+              "altium.selection.validate",
+              "altium.settings.apply",
+              "altium.settings.get",
+              "bom.apply",
+              "bom.diff",
+              "bom.export",
+              "bom.inspect",
+              "bom.plan",
+              "bom.validate",
+              "bulk.execute",
+              "cam.verify.capture",
+              "cam.verify.dialog_probe",
+              "cam.verify.inspect",
+              "change_set.apply",
+              "change_set.plan",
+              "design.annotation_swap.apply",
+              "design.annotation_swap.inspect",
+              "design.annotation_swap.plan",
+              "design.annotation_swap.trial",
+              "design.check",
+              "design.cross_probe.inspect",
+              "design.draftsman.apply",
+              "design.draftsman.capture",
+              "design.draftsman.initialize",
+              "design.draftsman.plan",
+              "design.draftsman.pull",
+              "design.draftsman.query",
+              "design.mba.pull",
+              "design.outjob.apply",
+              "design.outjob.plan",
+              "design.outjob.pull",
+              "design.pad_ownership.probe",
+              "design.pcb.apply",
+              "design.pcb.census",
+              "design.pcb.plan",
+              "design.pcb.pull",
+              "design.pin_swap_option.set",
+              "design.show",
+              "design.state.apply",
+              "design.state.diff",
+              "design.state.inspect",
+              "design.state.plan",
+              "design.swap_optimizer.probe",
+              "design.swap_optimizer.run",
+              "design.sync.check",
+              "design.variant.apply",
+              "design.variant.delete",
+              "design.variant.delete_plan",
+              "design.variant.plan",
+              "design.variant.pull",
+              "design.variant.query",
+              "design.workspace.apply",
+              "design.workspace.plan",
+              "design.workspace.pull",
+              "design.workspace.query",
+              "diagnostic.resolve",
+              "draftsman.apply",
+              "draftsman.export_pdf",
+              "draftsman.initialize",
+              "draftsman.inspect",
+              "harness.apply",
+              "harness.inspect",
+              "ipc_footprint.batch",
+              "ipc_footprint.control_profile",
+              "ipc_footprint.discover",
+              "ipc_footprint.finalize_focused",
+              "ipc_footprint.launcher_probe",
+              "ipc_footprint.options",
+              "ipc_footprint.single_probe",
+              "ipc_footprint.status",
+              "library.apply",
+              "library.component_rule_check",
+              "library.converge",
+              "library.generator.capture",
+              "library.import",
+              "library.initialize",
+              "library.inspect",
+              "library.model_transform.apply",
+              "library.model_transform.board_export_probe",
+              "library.model_transform.export_probe",
+              "library.model_transform.inspect",
+              "library.model_transform.preview",
+              "library.package.compile",
+              "library.pad_mask.probe",
+              "library.plan",
+              "library.recover",
+              "library.refresh",
+              "library.release.prepare",
+              "library.release.publish",
+              "library.schdoc_symbols.inspect",
+              "library.schema.apply",
+              "library.schema.plan",
+              "library.state.apply",
+              "library.state.canonicalize",
+              "library.state.lock.inspect",
+              "library.state.plan",
+              "library.state.review",
+              "library.template.apply",
+              "library.template.plan",
+              "library.template.validate",
+              "library.transfer.apply",
+              "library.transfer.plan",
+              "logical.connectivity.apply",
+              "logical.connectivity.plan",
+              "multiboard.apply",
+              "multiboard.assembly.apply",
+              "multiboard.assembly.initialize",
+              "multiboard.assembly.inspect",
+              "multiboard.assembly.mating_candidates",
+              "multiboard.assembly.plan",
+              "multiboard.assembly.validate",
+              "multiboard.assembly.waivers.apply",
+              "multiboard.author",
+              "multiboard.inspect",
+              "multiboard.native_types",
+              "multiboard.reconcile",
+              "outjob.activebom.create",
+              "outjob.apply",
+              "outjob.attach",
+              "outjob.compatibility_probe",
+              "outjob.discover",
+              "outjob.inspect",
+              "outjob.run",
+              "outjob.validate",
+              "pcb.advanced.inspect",
+              "pcb.board_setup.inspect",
+              "pcb.board_shape.apply",
+              "pcb.collision.check",
+              "pcb.component_links.apply",
+              "pcb.component_links.inspect",
+              "pcb.component_links.plan",
+              "pcb.component_primitives.inspect",
+              "pcb.components.inspect",
+              "pcb.components.validate_placement",
+              "pcb.connectivity.apply",
+              "pcb.connectivity.inspect",
+              "pcb.connectivity.plan",
+              "pcb.construction.apply",
+              "pcb.copper.inspect",
+              "pcb.cutouts.apply",
+              "pcb.drc",
+              "pcb.drill_pairs.apply",
+              "pcb.drill_pairs.inspect",
+              "pcb.eco.describe",
+              "pcb.eco.plan",
+              "pcb.eco.preview",
+              "pcb.eco_from_schematic",
+              "pcb.exchange.discover",
+              "pcb.export",
+              "pcb.geometry.distance",
+              "pcb.grids.apply",
+              "pcb.grids.inspect",
+              "pcb.impedance.apply",
+              "pcb.import",
+              "pcb.initialize",
+              "pcb.inspect",
+              "pcb.maintenance.run",
+              "pcb.mcad.apply",
+              "pcb.mcad.export_step",
+              "pcb.mcad.inspect",
+              "pcb.mechanical.validate",
+              "pcb.planes.apply",
+              "pcb.planes.inspect",
+              "pcb.query",
+              "pcb.room.apply",
+              "pcb.room.inspect",
+              "pcb.room.verify",
+              "pcb.rooms.inspect",
+              "pcb.routing.constraints.apply",
+              "pcb.routing.inspect",
+              "pcb.routing.topology.apply",
+              "pcb.routing.topology.inspect",
+              "pcb.rules.apply",
+              "pcb.rules.import",
+              "pcb.stackup.apply",
+              "pcb.teardrops.apply",
+              "pcb.teardrops.inspect",
+              "pcb.testpoints.allocate",
+              "pcb.testpoints.inspect",
+              "pcb.testpoints.validate",
+              "plan.approve",
+              "plan.attribution.query",
+              "plan.reject",
+              "plan.review",
+              "project.compile",
+              "project.compile.explain",
+              "project.compile_diagnostics",
+              "project.compile_incremental",
+              "project.convergence.apply",
+              "project.convergence.plan",
+              "project.documents.add",
+              "project.inspect",
+              "project.options.apply",
+              "project.options.plan",
+              "project.options.pull",
+              "project.parameters.apply",
+              "project.parameters.inspect",
+              "project.review",
+              "project.save_probe",
+              "project.scaffold.apply",
+              "project.scaffold.plan",
+              "project.semantic_diff",
+              "project.snapshot",
+              "release.run",
+              "render.document",
+              "render.library",
+              "render.schdoc.vector.probe",
+              "sch.query",
+              "schema.inspect",
+              "schema.migration.apply",
+              "schema.migration.compatibility",
+              "schema.migration.preview",
+              "schema.migration.rollback",
+              "schematic.apply",
+              "schematic.block.apply",
+              "schematic.block.inspect",
+              "schematic.check",
+              "schematic.component_links.apply",
+              "schematic.component_links.inspect",
+              "schematic.component_links.plan",
+              "schematic.connectivity.inspect",
+              "schematic.document.set-sheet",
+              "schematic.inspect",
+              "schematic.pin.terminal.dm.hunt",
+              "schematic.pin.terminal.hunt",
+              "schematic.pin.terminal.svg.hunt",
+              "schematic.plan",
+              "schematic.project.refresh",
+              "schematic.refresh",
+              "schematic.sheet_book.accept",
+              "schematic.sheet_book.apply",
+              "schematic.sheet_book.plan",
+              "schematic.sheet_plan.apply",
+              "schematic.sheet_plan.plan",
+              "schematic.sheet_plan.pull",
+              "schematic.sheet_plan.validate",
+              "schematic.state.plan",
+              "schematic.topology.inspect",
+              "si_pi.carriers.capture",
+              "state.moves.capabilities",
+              "state.moves.commit",
+              "state.moves.plan",
+              "state.moves.verify",
+              "symbol.placement.apply",
+              "symbol.placement.plan",
+              "sync.document.contract",
+              "sync.mutation_guard.probe",
+              "sync.self_write_guard.probe",
+              "system.fault_canary",
+              "system.messages_canary",
+              "system.native_bindings.status",
+              "system.occ_probe",
+              "system.ping",
+              "system.process_policy.inspect",
+              "system.server_commands",
+              "system.servers",
+              "system.upgrade_gate.accept_canary",
+              "system.upgrade_gate.fingerprint",
+              "system.upgrade_gate.run",
+              "system.upgrade_gate.status",
+              "system.worker.reload",
+              "system.worker.status",
+              "variant.apply",
+              "variant.inspect",
+              "vcs.commit",
+              "vcs.initialize",
+              "vcs.inspect",
+              "vcs.push",
+              "vcs.revert",
+              "vcs.stage",
+              "vcs.update",
+              "visual.inspect",
+              "work.inventory",
+              "work.remove",
+              "workspace.close_document",
+              "workspace.close_documents",
+              "workspace.close_project",
+              "workspace.inspect",
+              "workspace.messages",
+              "workspace.messages.clear",
+              "workspace.open_project",
+              "workspace.save_manually_edited_sheet",
+              "workspace.show_document"
+            ],
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "action",
+          "params"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Altium Automation API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/activity": {
+      "get": {
+        "operationId": "activity",
+        "responses": {
+          "200": {
+            "description": "Native activity"
+          }
+        }
+      }
+    },
+    "/v1/capabilities": {
+      "get": {
+        "operationId": "capabilities",
+        "responses": {
+          "200": {
+            "description": "Capabilities"
+          }
+        }
+      }
+    },
+    "/v1/health": {
+      "get": {
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Health"
+          }
+        }
+      }
+    },
+    "/v1/jobs": {
+      "post": {
+        "operationId": "submitJob",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Queued job"
+          }
+        }
+      }
+    },
+    "/v1/jobs/{job_id}": {
+      "get": {
+        "operationId": "getJob",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Job state"
+          }
+        }
+      }
+    }
+  }
+}

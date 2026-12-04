@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/pcb-route-geometry-2.0.0.schema.json",
+  "title": "Atomic observed route geometry for one electrical connection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "address", "connection_address", "ownership", "segments"],
+  "$defs": {
+    "point": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "items": false},
+    "segment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "layer", "net_address"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1}, "kind": {"enum": ["track", "arc", "via"]}, "layer": {"type": "string"}, "net_address": {"type": "string"},
+        "start_nm": {"$ref": "#/$defs/point"}, "end_nm": {"$ref": "#/$defs/point"}, "center_nm": {"$ref": "#/$defs/point"}, "at_nm": {"$ref": "#/$defs/point"},
+        "radius_nm": {"type": "integer", "minimum": 0}, "start_angle_udeg": {"type": "integer"}, "end_angle_udeg": {"type": "integer"}, "width_nm": {"type": "integer", "minimum": 0},
+        "diameter_nm": {"type": "integer", "minimum": 0}, "hole_diameter_nm": {"type": "integer", "minimum": 0}, "start_layer": {"type": "string"}, "stop_layer": {"type": "string"},
+        "profile_address": {"type": ["string", "null"]}, "union_id": {"type": ["string", "null"]}, "altium": {"type": "object"}
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"const": "track"}}}, "then": {"required": ["start_nm", "end_nm", "width_nm"]}},
+        {"if": {"properties": {"kind": {"const": "arc"}}}, "then": {"required": ["center_nm", "radius_nm", "start_angle_udeg", "end_angle_udeg", "width_nm"]}},
+        {"if": {"properties": {"kind": {"const": "via"}}}, "then": {"required": ["at_nm", "diameter_nm", "hole_diameter_nm", "start_layer", "stop_layer"]}}
+      ]
+    }
+  },
+  "properties": {
+    "schema": {"const": "org.etch.pcb-route-geometry"}, "version": {"const": "2.0.0"}, "address": {"type": "string", "minLength": 1}, "connection_address": {"type": "string", "minLength": 1},
+    "ownership": {"enum": ["observe", "imported", "managed"]}, "segments": {"type": "array", "items": {"$ref": "#/$defs/segment"}},
+    "derived_tuning": {"type": ["object", "null"]}, "altium": {"type": "object"}
+  }
+}

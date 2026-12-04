@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/design-content-2.0.0.schema.json",
+  "title": "etch IR v2 content reference and fixed-radix Merkle node",
+  "$defs": {
+    "qualified_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "content_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hash", "media_type", "bytes"],
+      "properties": {
+        "hash": {"$ref": "#/$defs/qualified_hash"},
+        "media_type": {"type": "string", "pattern": "^application/vnd\\.etch\\.[a-z0-9.+-]+$"},
+        "bytes": {"type": "integer", "minimum": 0}
+      }
+    },
+    "leaf_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "key_hash", "object"],
+      "properties": {
+        "address": {"type": "string", "minLength": 1},
+        "key_hash": {"$ref": "#/$defs/qualified_hash"},
+        "object": {"$ref": "#/$defs/content_ref"}
+      }
+    },
+    "merkle_node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "version", "kind", "prefix"],
+      "properties": {
+        "schema": {"const": "org.etch.merkle-node"},
+        "version": {"const": "2.0.0"},
+        "kind": {"enum": ["leaf", "internal"]},
+        "prefix": {"type": "string", "pattern": "^[0-9a-f]{0,64}$"},
+        "entries": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/leaf_entry"}},
+        "children": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 16,
+          "propertyNames": {"pattern": "^[0-9a-f]$"},
+          "additionalProperties": {"$ref": "#/$defs/content_ref"}
+        }
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"const": "leaf"}}}, "then": {"required": ["entries"], "not": {"required": ["children"]}}},
+        {"if": {"properties": {"kind": {"const": "internal"}}}, "then": {"required": ["children"], "not": {"required": ["entries"]}}}
+      ]
+    }
+  },
+  "$ref": "#/$defs/merkle_node"
+}

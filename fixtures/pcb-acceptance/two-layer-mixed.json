@@ -1,0 +1,19 @@
+{
+  "schema": "org.etch.desired-state",
+  "version": "1.0.0",
+  "document_kind": "pcbdoc",
+  "units": "nm",
+  "angle_units": "udeg",
+  "resources": [
+    {"address":"board.root","type":"board","properties":{"stable_id":"board:two-layer"}},
+    {"address":"board.outline","type":"board-outline","parent":"board.root","properties":{"stable_id":"outline:main","vertices_nm":[[0,0],[50000000,0],[50000000,30000000],[0,30000000],[0,0]]}},
+    {"address":"board.stack","type":"layer-stack","parent":"board.root","properties":{"stable_id":"stack:primary","finished_thickness_nm":1600000}},
+    {"address":"board.stack.top","type":"stack-layer","parent":"board.stack","properties":{"stable_id":"layer:top","name":"Top Layer","kind":"signal","thickness_nm":35000}},
+    {"address":"board.stack.bottom","type":"stack-layer","parent":"board.stack","properties":{"stable_id":"layer:bottom","name":"Bottom Layer","kind":"signal","thickness_nm":35000}},
+    {"address":"board.net.gnd","type":"net","parent":"board.root","properties":{"stable_id":"net:GND","name":"GND"}},
+    {"address":"board.component.u1","type":"component","parent":"board.root","properties":{"stable_id":"component:U1","designator":"U1","footprint":"QFN-48","at_nm":[15000000,15000000],"rotation_udeg":90000000}},
+    {"address":"board.component.j1","type":"component","parent":"board.root","properties":{"stable_id":"component:J1","designator":"J1","footprint":"THT-HEADER","at_nm":[40000000,15000000],"rotation_udeg":0}},
+    {"address":"board.via.gnd1","type":"via","parent":"board.root","properties":{"stable_id":"via:GND1","at_nm":[25000000,15000000],"diameter_nm":600000,"hole_diameter_nm":300000,"layer":"Multi-Layer"}},
+    {"address":"board.polygon.gnd","type":"polygon","parent":"board.root","properties":{"stable_id":"polygon:GND","layer":"Top Layer","net":"GND","vertices_nm":[[1000000,1000000],[49000000,1000000],[49000000,29000000],[1000000,29000000],[1000000,1000000]]}}
+  ]
+}

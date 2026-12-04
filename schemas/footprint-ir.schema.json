@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/footprint-ir.schema.json",
+  "title": "etch footprint ECAD IR",
+  "type": "object",
+  "required": ["schema", "version", "id", "name", "units", "angle_units", "origin_nm", "coordinate_system", "citations", "provenance", "assets", "padstacks", "primitives", "bodies", "rules", "invariants"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "org.etch.footprint"},
+    "version": {"const": "0.2.0"},
+    "id": {"$ref": "#/$defs/id"},
+    "name": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "units": {"const": "nm"},
+    "angle_units": {"const": "udeg"},
+    "origin_nm": {"$ref": "#/$defs/xy"},
+    "coordinate_system": {
+      "type": "object",
+      "required": ["x_positive", "y_positive", "rotation_positive", "component_side"],
+      "additionalProperties": false,
+      "properties": {
+        "x_positive": {"const": "right"},
+        "y_positive": {"const": "up"},
+        "rotation_positive": {"const": "counterclockwise"},
+        "component_side": {"const": "top"}
+      }
+    },
+    "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "citations": {"type": "array", "items": {"$ref": "#/$defs/citation"}},
+    "provenance": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/provenance"}},
+    "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}},
+    "padstacks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/padstack"}},
+    "primitives": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/primitive"}},
+    "bodies": {"type": "array", "items": {"$ref": "#/$defs/body"}},
+    "rules": {
+      "type": "object",
+      "required": ["min_silkscreen_to_copper_nm"],
+      "additionalProperties": false,
+      "properties": {"min_silkscreen_to_copper_nm": {"type": "integer", "minimum": 0}}
+    },
+    "invariants": {
+      "type": "object",
+      "required": ["expected_pad_count", "pin1_designator"],
+      "additionalProperties": false,
+      "properties": {
+        "expected_pad_count": {"type": "integer", "minimum": 1},
+        "pin1_designator": {"type": "string", "minLength": 1},
+        "body_bounds_nm": {"$ref": "#/$defs/bounds"},
+        "courtyard_bounds_nm": {"$ref": "#/$defs/bounds"}
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,127}$"},
+    "xy": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "items": false},
+    "xyz": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}, {"type": "integer"}], "items": false},
+    "bounds": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}, {"type": "integer"}, {"type": "integer"}], "items": false},
+    "citation": {
+      "type": "object", "required": ["id", "title", "source_uri", "retrieved_utc"], "additionalProperties": false,
+      "properties": {"id": {"$ref": "#/$defs/id"}, "title": {"type": "string", "minLength": 1}, "source_uri": {"type": "string", "minLength": 1}, "document_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "pages": {"type": "string"}, "retrieved_utc": {"type": "string", "format": "date-time"}}
+    },
+    "provenance": {
+      "type": "object", "required": ["id", "classification", "scope", "citation_ids"], "additionalProperties": false,
+      "properties": {"id": {"$ref": "#/$defs/id"}, "classification": {"enum": ["datasheet", "vendor", "ipc", "house", "generic", "inferred"]}, "scope": {"type": "string", "minLength": 1}, "citation_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}, "note": {"type": "string"}}
+    },
+    "asset": {
+      "type": "object", "required": ["id", "kind", "path", "sha256", "source_uri", "license"], "additionalProperties": false,
+      "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"enum": ["step", "datasheet", "drawing", "other"]}, "path": {"type": "string", "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "source_uri": {"type": "string", "minLength": 1}, "license": {"type": "string", "minLength": 1}}
+    },
+    "shape": {
+      "oneOf": [
+        {"type": "object", "required": ["kind", "diameter_nm"], "additionalProperties": false, "properties": {"kind": {"const": "circle"}, "diameter_nm": {"type": "integer", "exclusiveMinimum": 0}}},
+        {"type": "object", "required": ["kind", "size_nm"], "additionalProperties": false, "properties": {"kind": {"enum": ["rect", "oval", "octagon"]}, "size_nm": {"$ref": "#/$defs/positive-xy"}}},
+        {"type": "object", "required": ["kind", "size_nm", "corner_radius_nm"], "additionalProperties": false, "properties": {"kind": {"const": "roundrect"}, "size_nm": {"$ref": "#/$defs/positive-xy"}, "corner_radius_nm": {"type": "integer", "minimum": 0}}}
+      ]
+    },
+    "positive-xy": {"type": "array", "prefixItems": [{"type": "integer", "exclusiveMinimum": 0}, {"type": "integer", "exclusiveMinimum": 0}], "items": false},
+    "expansion": {"type": "object", "required": ["mode", "value_nm"], "additionalProperties": false, "properties": {"mode": {"enum": ["manual", "rule", "none"]}, "value_nm": {"type": "integer"}}},
+    "native-value": {
+      "oneOf": [
+        {"type": ["integer", "string", "boolean", "null"]},
+        {"type": "array", "items": {"$ref": "#/$defs/native-value"}},
+        {"type": "object", "additionalProperties": {"$ref": "#/$defs/native-value"}}
+      ]
+    },
+    "altium-extension": {
+      "type": "object", "required": ["object_kind", "properties"], "additionalProperties": false,
+      "properties": {
+        "object_kind": {"type": "string", "minLength": 1},
+        "minimum_version": {"type": "string"},
+        "round_trip_required": {"type": "boolean"},
+        "properties": {"type": "object", "additionalProperties": {"$ref": "#/$defs/native-value"}}
+      }
+    },
+    "padstack": {
+      "type": "object", "required": ["id", "copper", "solder_mask", "paste_mask"], "additionalProperties": false,
+      "properties": {"id": {"$ref": "#/$defs/id"}, "copper": {"$ref": "#/$defs/shape"}, "drill": {"type": ["object", "null"], "required": ["diameter_nm", "plated"], "additionalProperties": false, "properties": {"diameter_nm": {"type": "integer", "exclusiveMinimum": 0}, "plated": {"type": "boolean"}, "shape": {"enum": ["round", "square", "slot"]}, "slot_size_nm": {"$ref": "#/$defs/positive-xy"}, "rotation_udeg": {"type": "integer"}}}, "solder_mask": {"$ref": "#/$defs/expansion"}, "paste_mask": {"$ref": "#/$defs/expansion"}, "altium": {"$ref": "#/$defs/altium-extension"}}
+    },
+    "primitive": {
+      "oneOf": [
+        {"type": "object", "required": ["id", "type", "designator", "padstack_id", "at_nm", "rotation_udeg", "layer"], "additionalProperties": false, "properties": {"id": {"$ref": "#/$defs/id"}, "type": {"const": "pad"}, "designator": {"type": "string", "minLength": 1}, "padstack_id": {"$ref": "#/$defs/id"}, "at_nm": {"$ref": "#/$defs/xy"}, "rotation_udeg": {"type": "integer"}, "layer": {"enum": ["copper.top", "copper.bottom", "copper.multilayer"]}, "locked": {"type": "boolean"}, "keepout": {"type": "boolean"}, "altium": {"$ref": "#/$defs/altium-extension"}}},
+        {"type": "object", "required": ["id", "type", "start_nm", "end_nm", "width_nm", "layer"], "additionalProperties": false, "properties": {"id": {"$ref": "#/$defs/id"}, "type": {"const": "line"}, "start_nm": {"$ref": "#/$defs/xy"}, "end_nm": {"$ref": "#/$defs/xy"}, "width_nm": {"type": "integer", "exclusiveMinimum": 0}, "rotation_udeg": {"type": "integer"}, "layer": {"type": "string"}, "start_cap": {"enum": ["round", "square"]}, "end_cap": {"enum": ["round", "square"]}, "locked": {"type": "boolean"}, "keepout": {"type": "boolean"}, "altium": {"$ref": "#/$defs/altium-extension"}}},
+        {"type": "object", "required": ["id", "type", "center_nm", "radius_nm", "start_udeg", "sweep_udeg", "width_nm", "layer"], "additionalProperties": false, "properties": {"id": {"$ref": "#/$defs/id"}, "type": {"const": "arc"}, "center_nm": {"$ref": "#/$defs/xy"}, "radius_nm": {"type": "integer", "exclusiveMinimum": 0}, "start_udeg": {"type": "integer"}, "sweep_udeg": {"type": "integer"}, "width_nm": {"type": "integer", "exclusiveMinimum": 0}, "rotation_udeg": {"type": "integer"}, "layer": {"type": "string"}, "locked": {"type": "boolean"}, "keepout": {"type": "boolean"}, "altium": {"$ref": "#/$defs/altium-extension"}}},
+        {"type": "object", "required": ["id", "type", "vertices_nm", "layer"], "additionalProperties": false, "properties": {"id": {"$ref": "#/$defs/id"}, "type": {"const": "region"}, "vertices_nm": {"type": "array", "minItems": 3, "items": {"$ref": "#/$defs/xy"}}, "holes_nm": {"type": "array", "items": {"type": "array", "minItems": 3, "items": {"$ref": "#/$defs/xy"}}}, "rotation_udeg": {"type": "integer"}, "layer": {"type": "string"}, "locked": {"type": "boolean"}, "keepout": {"type": "boolean"}, "altium": {"$ref": "#/$defs/altium-extension"}}},
+        {"type": "object", "required": ["id", "type", "corner1_nm", "corner2_nm", "rotation_udeg", "layer"], "additionalProperties": false, "properties": {"id": {"$ref": "#/$defs/id"}, "type": {"const": "fill"}, "corner1_nm": {"$ref": "#/$defs/xy"}, "corner2_nm": {"$ref": "#/$defs/xy"}, "rotation_udeg": {"type": "integer"}, "layer": {"type": "string"}, "locked": {"type": "boolean"}, "keepout": {"type": "boolean"}, "altium": {"$ref": "#/$defs/altium-extension"}}},
+        {"type": "object", "required": ["id", "type", "text", "at_nm", "height_nm", "stroke_nm", "rotation_udeg", "layer"], "additionalProperties": false, "properties": {"id": {"$ref": "#/$defs/id"}, "type": {"const": "text"}, "text": {"type": "string"}, "at_nm": {"$ref": "#/$defs/xy"}, "height_nm": {"type": "integer", "exclusiveMinimum": 0}, "stroke_nm": {"type": "integer", "exclusiveMinimum": 0}, "rotation_udeg": {"type": "integer"}, "layer": {"type": "string"}, "font": {"type": "string"}, "mirrored": {"type": "boolean"}, "bold": {"type": "boolean"}, "italic": {"type": "boolean"}, "justification": {"type": "string"}, "inverted": {"type": "boolean"}, "locked": {"type": "boolean"}, "keepout": {"type": "boolean"}, "altium": {"$ref": "#/$defs/altium-extension"}}}
+      ]
+    },
+    "body": {
+      "type": "object", "required": ["id", "asset_id", "at_nm", "rotation_udeg", "color_rgba"], "additionalProperties": false,
+      "properties": {"id": {"$ref": "#/$defs/id"}, "asset_id": {"$ref": "#/$defs/id"}, "at_nm": {"$ref": "#/$defs/xyz"}, "rotation_udeg": {"$ref": "#/$defs/xyz"}, "color_rgba": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 0, "maximum": 255}, {"type": "integer", "minimum": 0, "maximum": 255}, {"type": "integer", "minimum": 0, "maximum": 255}, {"type": "integer", "minimum": 0, "maximum": 255}], "items": false}, "standoff_height_nm": {"type": "integer"}, "overall_height_nm": {"type": "integer", "minimum": 0}, "opacity_ppm": {"type": "integer", "minimum": 0, "maximum": 1000000}, "embedded": {"type": "boolean"}, "altium": {"$ref": "#/$defs/altium-extension"}}
+    }
+  }
+}

@@ -1,0 +1,204 @@
+"""OPEN-CLOSE-RECON and SCH-REFRESH-TITLE: the job lifecycle's close rules.
+
+- workspace.close_project names the member documents it closed (resource_actuals.document_paths), so the lifecycle
+  sees an intentional release instead of OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED, and refuses before closing anything
+  when a member is modified.
+- A job document that Altium marked modified by the open call itself is closed WITHOUT saving only when
+  DocumentLifecycleCore.OpenedModifiedRefusal allows it; every other modified job document still fails the job with
+  MODIFIED_JOB_DOCUMENT_NOT_CLOSED.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from monorepo_files import require
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / "native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll"
+PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
+A, B = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+F, G = "48:sha256:" + "f" * 64, "49:sha256:" + "e" * 64
+
+
+def body(source: str, signature: str) -> str:
+    start = source.index(signature)
+    depth = 0
+    for index in range(source.index("{", start), len(source)):
+        depth += {"{": 1, "}": -1}.get(source[index], 0)
+        if depth == 0:
+            return source[start:index + 1]
+    raise AssertionError(signature)
+
+
+def verdict(tmp_path: Path, **values) -> dict:
+    if not CLI.exists():
+        pytest.skip("ProviderDataCli not built")
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps(values), encoding="utf-8")
+    return json.loads(subprocess.check_output(["dotnet", str(CLI), "lifecycle-opened-modified", "--input", str(path)], text=True))
+
+
+@pytest.mark.parametrize(("values", "refusal"), [
+    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": A, "fingerprint_at_open": F, "fingerprint_now": F}, None),
+    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": A.upper().replace("SHA256", "sha256"), "fingerprint_at_open": F, "fingerprint_now": F}, None),
+    ({"open_at_job_start": True, "action_mutating": False, "hash_at_open": A, "hash_now": A}, "open-at-job-start"),
+    ({"open_at_job_start": False, "action_mutating": True, "hash_at_open": A, "hash_now": A}, "mutating-action"),
+    ({"open_at_job_start": False, "action_mutating": None, "hash_at_open": A, "hash_now": A}, "action-not-in-catalogue"),
+    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": None, "hash_now": A}, "not-modified-at-open"),
+    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": B}, "file-hash-changed"),
+    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": None}, "file-hash-changed"),
+    # Review M1: an in-memory change during the job (operator input through the message pump) refuses the discard.
+    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": A, "fingerprint_at_open": F, "fingerprint_now": G}, "in-memory-changed"),
+    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": A, "fingerprint_at_open": None, "fingerprint_now": F}, "in-memory-unverifiable"),
+    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": A, "fingerprint_at_open": F, "fingerprint_now": None}, "in-memory-unverifiable"),
+])
+def test_opened_modified_rule_is_fail_closed(tmp_path: Path, values: dict, refusal: str | None) -> None:
+    result = verdict(tmp_path, **values)
+    assert result["refusal"] == refusal
+    assert result["close_without_saving"] is (refusal is None)
+    assert result["ownership"] == ("job-owned-closed-opened-modified-unsaved" if refusal is None else None)
+
+
+def test_lifecycle_discards_only_after_the_rule_and_never_saves() -> None:
+    source = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
+    finish = source[source.index("foreach (var state in beforeClose.Values.Where(value => !_initial.ContainsKey(value.Key))"):]
+    # The rule runs first; a refusal falls through to the unchanged MODIFIED_JOB_DOCUMENT_NOT_CLOSED branch.
+    rule = finish.index("DocumentLifecycleCore.OpenedModifiedRefusal(false, ReloadableWorkerHost.FindCapability(_job.Action)?.Mutating")
+    assert "recorded.Sha256BeforeOpen, DocumentLifecycleCore.TryFileSha256(state.Path), recorded.FingerprintAtOpen, OpenedModifiedDocuments.InMemoryFingerprint(state.Path))" in finish
+    discard = finish.index("refusal is null && DiscardOpenedModified(state.Path)")
+    guard = finish.index('Finding(owned ? "MODIFIED_JOB_DOCUMENT_NOT_CLOSED" : "UNEXPECTED_MODIFIED_DOCUMENT", state.Path)')
+    assert rule < discard < guard
+    helper = body(source, "private bool DiscardOpenedModified(string path)")
+    assert "SetModified(false)" in helper and "CloseDocument" in helper
+    # Review L2: a failed close restores the flag.
+    assert helper.index("CloseDocument") < helper.index("still.SetModified(true)")
+    assert "ExactSha256" not in source  # review L1: no throwing hash inside Finish
+    assert not re.search(r"Save|DoFileSave|DoSafeFileSave", helper)
+    assert '{ "opened_modified_unsaved_closed_count", openedModifiedDiscarded }' in source
+    assert '{ "opened_modified_refusals", openedModifiedRefusals }' in source  # advisory only, not in the hashed payload
+    # Only paths the worker recorded at its own open count; the initial (operator) documents never reach this branch.
+    assert 'actual?[OpenedModifiedDocuments.ResultKey] is JsonArray opened' in source
+
+
+def test_worker_records_opened_modified_at_the_open_site_only() -> None:
+    guard = (PLUGIN / "ReadOnlyDocumentGuard.cs").read_text(encoding="utf-8")
+    opener = body(guard, "internal static IServerDocument? Open(IClient client, string kind, string path)")
+    # Already-open documents are returned untouched; the hash is taken before the open; nothing resets a flag.
+    assert opener.index("GetDocumentByPath(client, path) is { } existing") < opener.index("TryFileSha256(path)") < opener.index("IClientHelper.OpenDocument(client, kind, path)") < opener.index("InMemoryFingerprint(path)")
+    assert "SetModified" not in guard
+    actions = (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
+    assert "return OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));" in actions
+    observe = body((PLUGIN / "SchematicStateActions.cs").read_text(encoding="utf-8"), "private static Observation ObserveSheet(IClient client, string path)")
+    assert 'OpenedModifiedDocuments.Open(client, "SCH", path)' in observe
+    capture = body((PLUGIN / "RenderActions.cs").read_text(encoding="utf-8"), "internal static IReadOnlyList<SchDocCapture> CaptureSchDocSheets(")
+    assert 'OpenedModifiedDocuments.Open(client, "SCH", sheet.Path)' in capture
+
+
+def test_close_project_reports_its_closed_members_and_refuses_modified_ones() -> None:
+    source = (PLUGIN / "WorkspaceActions.cs").read_text(encoding="utf-8")
+    action = body(source, "internal static object CloseProject(IClient? client, JsonElement parameters)")
+    assert action.index('"UNSAVED_DOCUMENT_CHANGES"') < action.index("workspace.DM_CloseProject(path)")
+    assert "document_paths = closed" in action
+    assert "internal static object CloseProject(JsonElement parameters) => CloseProject(null, parameters);" in source
+    assert '"workspace.close_project" => WorkspaceActions.CloseProject(client, parameters),' in (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
+    lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
+    assert '"workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path))' in lifecycle
+
+
+def test_public_build_has_no_test_diagnostics() -> None:
+    public = (PLUGIN / "TestHostApprovalPublic.cs").read_text(encoding="utf-8")
+    stub = body(public, "internal static class TestHostDiagnostics")
+    assert "Capabilities => [];" in stub and "=> null;" in stub and "test." not in stub
+    catalog = (PLUGIN / "CapabilityCatalog.cs").read_text(encoding="utf-8")
+    assert "ReOverlay.Present ? All.Concat(TestHostDiagnostics.Capabilities).ToArray()" in catalog
+    assert '"test.host.' not in catalog
+
+
+def test_overlay_test_diagnostics_are_gated_like_the_approval_channel() -> None:
+    overlay = require(ROOT.parent / "etch-re-overlay/plugin/TestHostApproval.cs").read_text(encoding="utf-8")
+    assert overlay.startswith("#if ETCH_TEST_HOST_APPROVALS")
+    diagnostics = body(overlay, "internal static class TestHostDiagnostics")
+    # Same gate as the approval channel (the host flag is read in exactly one place, TestHostApproval.Gate).
+    assert "private static void Gate(JsonElement parameters) => TestHostApproval.Gate(parameters);" in diagnostics
+    for method in ("private static object ShowModal(JsonElement parameters)", "private static object OpenAndMarkModified(DXP.IClient client, JsonElement parameters)"):
+        part = body(diagnostics, method)
+        assert part.index("Gate(parameters") < (part.index("MessageBoxW(") if "MessageBoxW(" in part else part.index("OpenDocument("))
+    # The only save is the export-on-save proof action: Altium's own document save, gated, after the job, canary SchDoc.
+    deferred = body(diagnostics, "private static object ScheduleDeferredSave(DXP.IClient client, JsonElement parameters)")
+    assert deferred.index("Gate(parameters") < deferred.index("DoSafeFileSave(") and '.EndsWith(".SchDoc"' in deferred
+    assert "Save" not in diagnostics.replace(deferred, "").replace("DeferredSave", "").replace("deferred_save", "")
+
+
+def run_cli(tmp_path: Path, command: str, payload: dict | None = None, *extra: str) -> dict:
+    if not CLI.exists():
+        pytest.skip("ProviderDataCli not built")
+    args = ["dotnet", str(CLI), command, *extra]
+    if payload is not None:
+        path = tmp_path / "input.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        args += ["--input", str(path)]
+    return json.loads(subprocess.check_output(args, text=True))
+
+
+def test_unreadable_file_hash_is_null_and_refuses(tmp_path: Path) -> None:
+    # Review L1: a missing or unreadable file never throws inside Finish; it refuses with file-hash-changed.
+    missing = run_cli(tmp_path, "lifecycle-try-hash", None, "--path", str(tmp_path / "gone.SchDoc"))
+    assert missing == {"sha256": None, "refusal": "file-hash-changed"}
+    locked = tmp_path / "locked.SchDoc"
+    locked.write_bytes(b"x")
+    locked.chmod(0)
+    try:
+        result = run_cli(tmp_path, "lifecycle-try-hash", None, "--path", str(locked))
+    finally:
+        locked.chmod(0o600)
+    import os
+    if os.geteuid() != 0:
+        assert result == {"sha256": None, "refusal": "file-hash-changed"}
+    readable = run_cli(tmp_path, "lifecycle-try-hash", None, "--path", str(locked))
+    assert readable["sha256"].startswith("sha256:") and readable["refusal"] == "file-hash-changed"  # differs from the fake recorded hash
+
+
+def test_close_project_refuses_a_modified_project_document(tmp_path: Path) -> None:
+    # Review M2: the .PrjPcb is not a logical document; its own modified flag refuses the close.
+    project = "C:\\w\\p.PrjPcb"
+    members = [{"path": "C:\\w\\a.SchDoc", "modified": False}, {"path": "C:\\w\\b.PcbDoc", "modified": False}]
+    assert run_cli(tmp_path, "project-close-modified", {"project_path": project, "project_modified": True, "members": members}) == {"modified": [project], "may_close": False}
+    assert run_cli(tmp_path, "project-close-modified", {"project_path": project, "project_modified": False, "members": members}) == {"modified": [], "may_close": True}
+    members[1]["modified"] = True
+    assert run_cli(tmp_path, "project-close-modified", {"project_path": project, "project_modified": True, "members": members})["modified"] == ["C:\\w\\b.PcbDoc", project]
+    action = body((PLUGIN / "WorkspaceActions.cs").read_text(encoding="utf-8"), "internal static object CloseProject(IClient? client, JsonElement parameters)")
+    assert "IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true" in action
+    assert action.index("DocumentLifecycleCore.ProjectCloseModified(path, projectModified, memberStates)") < action.index("workspace.DM_CloseProject(path)")
+
+
+def test_test_only_actions_are_admitted_but_never_promoted(tmp_path: Path) -> None:
+    # Review H1: the upgrade gate's expected action/family sets come from promoted maturities only.
+    rows = [{"action": "a.real", "maturity": "available"}, {"action": "a.hw", "maturity": "available-hardware"},
+            {"action": "test.host.modal", "maturity": "available-test-only"}, {"action": "a.canary", "maturity": "canary-required"}]
+    result = run_cli(tmp_path, "capability-promoted", {"actions": rows})
+    assert result["promoted"] == ["a.real", "a.hw"]
+    assert result["admitted"] == ["a.real", "a.hw", "test.host.modal"]
+    gate = (PLUGIN / "UpgradeGateActions.cs").read_text(encoding="utf-8")
+    assert gate.count("CapabilityMaturityCore.Promoted(value.Maturity)") == 2 and 'StartsWith("available"' not in gate
+    overlay = ROOT.parent / "etch-re-overlay/plugin/TestHostApproval.cs"
+    if overlay.exists():
+        assert overlay.read_text(encoding="utf-8").count("CapabilityMaturityCore.TestOnly") == 3
+
+
+def test_attach_never_trusts_an_action_supplied_record() -> None:
+    # Review L3: resource_actuals.opened_modified_documents is overwritten from the worker record or removed.
+    guard = (PLUGIN / "ReadOnlyDocumentGuard.cs").read_text(encoding="utf-8")
+    attach = body(guard, "internal static object Attach(object result, IReadOnlyDictionary<string, Entry>? recorded)")
+    assert "actuals.Remove(ResultKey);" in attach and "actuals[ResultKey] = new JsonArray(recorded!" in attach
+    assert "if (!hasRecord)\n                return result!;" in attach
+    # Typed results cannot inject it: the key and its constant appear in no other plugin source.
+    for path in PLUGIN.glob("*.cs"):
+        if path.name not in ("ReadOnlyDocumentGuard.cs", "DocumentLifecycle.cs"):
+            text = path.read_text(encoding="utf-8")
+            assert "opened_modified_documents" not in text and "OpenedModifiedDocuments.ResultKey" not in text, path.name
+    assert "opened_modified_documents" not in (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")

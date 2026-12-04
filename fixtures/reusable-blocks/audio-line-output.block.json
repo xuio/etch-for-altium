@@ -1,0 +1,25 @@
+{
+  "schema": "org.etch.schematic-block",
+  "version": "1.0.0",
+  "block_id": "audio-line-output",
+  "block_version": "1.0.0",
+  "description": "Two-component reusable audio output stage",
+  "source": {"schdoc": "blocks/AudioLineOutput.SchDoc"},
+  "ports": [
+    {"id": "input", "name": "AUDIO_IN", "direction": "input"},
+    {"id": "output", "name": "LINE_OUT", "direction": "output"},
+    {"id": "ground", "name": "GND", "direction": "power"}
+  ],
+  "parameters": [
+    {"id": "gain", "name": "GAIN", "default": "2"}
+  ],
+  "components": [
+    {"id": "amp", "local_designator": "U1", "library_reference": "U-AUDIO-AMP"},
+    {"id": "feedback", "local_designator": "R1", "library_reference": "R-0402-10k-1p"}
+  ],
+  "local_nets": [
+    {"id": "fb", "scope": "local"},
+    {"id": "out", "scope": "port", "port_id": "output"},
+    {"id": "gnd", "scope": "global", "native_name": "GND"}
+  ]
+}

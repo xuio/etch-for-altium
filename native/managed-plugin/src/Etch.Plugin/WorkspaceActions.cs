@@ -1,0 +1,1179 @@
+using System.Text.Json;
+using System.IO;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Etch.ProviderData;
+using EDP;
+using DXP;
+
+namespace Etch.Plugin;
+
+internal static class WorkspaceActions
+{
+    internal static object SaveManuallyEditedSheet(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "workspace.save_manually_edited_sheet params", "path", "expected_disk_sha256");
+        var supplied = JsonFields.String(parameters, "path");
+        var expected = JsonFields.String(parameters, "expected_disk_sha256");
+        if (string.IsNullOrWhiteSpace(supplied) || string.IsNullOrWhiteSpace(expected))
+            throw new ApiException(400, "SAVE_GUARD_REQUIRED", "An exact candidate path and expected on-disk SHA-256 are required.");
+        var path = ServerConfig.Load().RequireAllowedPath(supplied);
+        var directory = Path.GetDirectoryName(path) ?? "";
+        if (!string.Equals(Path.GetFileName(directory), "sheet-v2-harness-draw-order-20260924", StringComparison.OrdinalIgnoreCase) ||
+           !string.Equals(Path.GetFileName(Path.GetDirectoryName(directory)), "canaries", StringComparison.OrdinalIgnoreCase) ||
+           !(string.Equals(Path.GetFileName(path), "Top.SchDoc", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(Path.GetFileName(path), "Digital.SchDoc", StringComparison.OrdinalIgnoreCase)))
+            throw new ApiException(403, "MANUAL_SHEET_RESCUE_SCOPE", "Only the two named candidate sheet-book documents may be saved by this rescue action.");
+        if (!File.Exists(path))
+            throw new ApiException(404, "FILE_NOT_FOUND", path);
+        var before = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+        if (!string.Equals(before, expected, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "NATIVE_STATE_STALE", "The candidate sheet changed on disk.", new
+            {
+                expected,
+                actual = before
+            });
+        var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(409, "SHEET_NOT_OPEN", "Refusing to open a disk copy in place of the operator's live edits.");
+        if (!document.GetModified())
+            return new
+            {
+                status = "already-saved",
+                path,
+                sha256 = before,
+                document_modified = false
+            };
+        var backup = Path.Combine(directory, "manual-save-backups", Path.GetFileName(path) + "." + DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
+        Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+        File.Copy(path, backup, false);
+        using (EtchSelfWriteGuard.BeginSelfSave())
+        {
+            if (!document.DoSafeFileSave(""))
+                throw new ApiException(422, "NATIVE_SHEET_SAVE_REJECTED", "Altium refused to save the live modified document; it remains open.", new
+                {
+                    path,
+                    backup
+                });
+        }
+        EtchSelfWriteGuard.Note(path);
+        var after = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+        if (document.GetModified())
+            throw new ApiException(422, "NATIVE_SHEET_STILL_MODIFIED", "Altium saved but still marks the live sheet modified.", new
+            {
+                path,
+                backup,
+                before,
+                after
+            });
+        return new
+        {
+            status = "saved",
+            path,
+            before_sha256 = before,
+            after_sha256 = after,
+            backup_path = backup,
+            document_modified = false,
+            authority = "open IServerDocument.DoSafeFileSave with exact pre-save disk hash and byte-exact backup"
+        };
+    }
+    private static readonly DateTimeOffset NativeServerRegistryNotBeforeUtc = new DateTimeOffset(Process.GetCurrentProcess().StartTime.ToUniversalTime()).AddSeconds(120);
+    private static readonly HashSet<string> NativeServerCommandAllowlist = new(["Client", "PCB", "SCH", "WorkspaceManager", "MultiBoardAssembly", "CAMtastic"], StringComparer.OrdinalIgnoreCase);
+    internal static object CloseDocument(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "workspace.close_document params", "path");
+        if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("path", out var value) || value.ValueKind != JsonValueKind.String)
+            throw new ApiException(400, "PATH_REQUIRED", "workspace.close_document requires params.path.");
+        var path = ServerConfig.Load().RequireAllowedPath(value.GetString() ?? "");
+        var document = IClientHelper.GetDocumentByPath(client, path);
+        if (document is null)
+            return new
+            {
+                status = "already-closed",
+                path,
+                resource_actuals = new
+                {
+                    document_paths = Array.Empty<string>()
+                }
+            };
+        IClientHelper.CloseDocument(client, document);
+        if (IClientHelper.GetDocumentByPath(client, path) is not null)
+            throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
+        return new
+        {
+            status = "closed",
+            path,
+            resource_actuals = new
+            {
+                document_paths = new[] { path }
+            }
+        };
+    }
+
+    internal static object ShowDocument(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "workspace.show_document params", "path", "kind");
+        var supplied = JsonFields.String(parameters, "path");
+        if (string.IsNullOrWhiteSpace(supplied))
+            throw new ApiException(400, "PATH_REQUIRED", "workspace.show_document requires params.path.");
+        var path = ServerConfig.Load().RequireAllowedPath(supplied);
+        if (!File.Exists(path))
+            throw new ApiException(404, "FILE_NOT_FOUND", path);
+        var kind = JsonFields.String(parameters, "kind") ?? DocumentKind(path);
+        var document = OpenShownDocument(client, kind, path);
+        var current = CurrentViewDocumentPath(client);
+        if (string.IsNullOrWhiteSpace(current) || !string.Equals(Path.GetFullPath(current), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(422, "DOCUMENT_FOCUS_MISMATCH", path, new
+            {
+                current_view_document = current
+            });
+        return new
+        {
+            status = "shown",
+            path,
+            kind,
+            current_view_document = current,
+            authority = "explicit operator-visibility action through IClient.ShowDocument and typed current-view owner readback; never used by state-critical operations"
+        };
+    }
+
+    /// <summary>
+    /// Open a project the way an operator does and keep it open after the job: shown in the
+    /// Projects panel, its schematic and PCB documents loaded, optionally compiled. Like
+    /// workspace.show_document this is an explicit operator-visibility action; the project and its
+    /// documents are retained as native dependencies, so later jobs see them as operator-inherited
+    /// (for example altium.selection.get mapping schematic components to PCB footprints).
+    /// </summary>
+    internal static object OpenProject(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "workspace.open_project params", "project_path", "compile");
+        var path = ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "project_path") ?? throw new ApiException(400, "PROJECT_PATH_REQUIRED", "workspace.open_project requires project_path."));
+        if (!File.Exists(path))
+            throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", path);
+        var workspace = (IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available."));
+        var wasOpen = Enumerable.Range(0, workspace.DM_ProjectCount()).Select(index => IWorkspaceHelper.DM_Projects(workspace, index))
+            .Any(project => project is not null && string.Equals(project.DM_ProjectFullPath(), path, StringComparison.OrdinalIgnoreCase));
+        var opened = workspace.DM_OpenProject(path, true) ?? throw new ApiException(422, "PROJECT_SHOWN_OPEN_FAILED", path);
+        var documents = new List<object>();
+        var retained = new List<string> { path };
+        var sheets = new List<string>();
+        for (var index = 0; index < opened.DM_LogicalDocumentCount(); index++)
+        {
+            var document = IProjectHelper.DM_LogicalDocuments(opened, index);
+            if (document is null)
+                continue;
+            var kind = document.DM_DocumentKind();
+            var documentPath = document.DM_FullPath();
+            if (!kind.Equals("SCH", StringComparison.OrdinalIgnoreCase) && !kind.Equals("PCB", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!document.DM_DocumentIsLoaded() && !document.DM_LoadDocument())
+                throw new ApiException(422, "PROJECT_DOCUMENT_LOAD_FAILED", documentPath);
+            retained.Add(documentPath);
+            if (kind.Equals("SCH", StringComparison.OrdinalIgnoreCase))
+                sheets.Add(documentPath);
+            documents.Add(new { path = documentPath, kind, loaded = document.DM_DocumentIsLoaded() });
+        }
+        bool? compiled = null;
+        object[] compileTransient = [];
+        string[] modifiedBeforeCompile = [];
+        if (JsonFields.Bool(parameters, "compile", true))
+        {
+            // DM_Compile leaves a transient dirty flag on clean sheets (host 2026-10-04: an "Unsaved
+            // Changes" prompt at shutdown). Clear it exactly as project.compile does: only when the
+            // disk bytes are unchanged and only volatile compile parameters moved. Sheets the
+            // operator had already modified are reported and left alone.
+            modifiedBeforeCompile = sheets.Where(sheet => IClientHelper.GetDocumentByPath(client, sheet)?.GetModified() == true).ToArray();
+            var guards = sheets.Except(modifiedBeforeCompile, StringComparer.OrdinalIgnoreCase).Select(sheet => CaptureCompileSource(client, sheet, false)).ToArray();
+            compiled = opened.DM_Compile();
+            compileTransient = guards.Select(guard => VerifyCompileTransient(client, guard)).ToArray();
+        }
+        AutomationModule.RetainNativeDependencyPaths([.. retained]);
+        return new
+        {
+            status = "open",
+            project_path = path,
+            was_open = wasOpen,
+            compiled,
+            needs_compile = opened.DM_NeedsCompile(),
+            documents,
+            compile_transient_cleanup = compileTransient,
+            modified_before_compile = modifiedBeforeCompile,
+            retained = retained.Count,
+            authority = "IWorkspace.DM_OpenProject(shown) + IDocument.DM_LoadDocument + optional IProject.DM_Compile (transient sheet dirty flag cleared as project.compile does); project and documents retained by the job lifecycle as native dependencies"
+        };
+    }
+
+    /// <summary>Open (if needed), show and focus a document. <paramref name="hideOthers"/>: hide the
+    /// current clean document first (render/state jobs); read-only operator-facing actions
+    /// (<c>design.show</c>, queries) pass false so the operator's tabs stay as they are.</summary>
+    internal static IServerDocument OpenShownDocument(IClient client, string kind, string path, bool hideOthers = true)
+    {
+        var nativeKind = client.GetDocumentKindFromDocumentPath(path);
+        if (!string.IsNullOrWhiteSpace(nativeKind))
+            kind = nativeKind;
+        var currentView = IClientHelper.GetCurrentView(client);
+        var currentOwner = currentView is null ? null : IServerDocumentViewHelper.GetOwnerDocument(currentView);
+        if (hideOthers && currentOwner is not null && !currentOwner.GetModified() &&
+            !string.Equals(currentOwner.GetFileName(), path, StringComparison.OrdinalIgnoreCase))
+            IClientHelper.HideDocument(client, currentOwner);
+        var document = IClientHelper.GetDocumentByPath(client, path);
+        client.BeginDocumentLoad();
+        try
+        {
+            document ??= IClientHelper.OpenDocumentShowOrHide(client, kind, path, true)
+                ?? throw new ApiException(422, "DOCUMENT_OPEN_FAILED", path, new
+                {
+                    kind
+                });
+            document.SetIsShown(true);
+            ForegroundLease.ShowDocument(client, document);
+        }
+        finally { client.EndDocumentLoad(true); }
+        if (document.GetCount() > 0)
+        {
+            var view = IServerDocumentHelper.GetView(document, 0);
+            if (view is not null)
+                IClientHelper.SetCurrentView(client, view);
+        }
+        document.Focus();
+        System.Windows.Forms.Application.DoEvents();
+        return document;
+    }
+
+    /// <summary>Fail with DOCUMENT_FOCUS_MISMATCH unless the current view belongs to <paramref name="path"/>.</summary>
+    internal static void RequireCurrentView(IClient client, string path)
+    {
+        var current = CurrentViewDocumentPath(client);
+        if (string.IsNullOrWhiteSpace(current) || !string.Equals(Path.GetFullPath(current), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(422, "DOCUMENT_FOCUS_MISMATCH", path, new
+            {
+                current_view_document = current
+            });
+    }
+
+    internal static string? CurrentViewDocumentPath(IClient client)
+    {
+        var view = IClientHelper.GetCurrentView(client);
+        var owner = view is null ? null : IServerDocumentViewHelper.GetOwnerDocument(view);
+        return owner?.GetFileName();
+    }
+
+    private static string DocumentKind(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".schdoc" => "SCH",
+        ".schlib" => "SCHLIB",
+        ".pcbdoc" => "PCB",
+        ".pcblib" => "PCBLIB",
+        ".outjob" => "OUTPUTJOB",
+        _ => throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path)
+    };
+
+    internal static object CloseDocuments(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "workspace.close_documents params", "paths", "include_loaded_project_documents", "include_focused_document", "force_modified");
+        var requested = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (parameters.TryGetProperty("paths", out var paths))
+        {
+            if (paths.ValueKind != JsonValueKind.Array)
+                throw new ApiException(400, "PATHS_ARRAY_REQUIRED", "paths must be an array.");
+            foreach (var value in paths.EnumerateArray())
+            {
+                if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+                    throw new ApiException(400, "PATH_REQUIRED", "paths entries must be strings.");
+                requested.Add(ServerConfig.Load().RequireAllowedPath(value.GetString()!));
+            }
+        }
+        var workspace = GetWorkspace();
+        if (JsonFields.Bool(parameters, "include_loaded_project_documents", true))
+            for (var projectIndex = 0; projectIndex < workspace.DM_ProjectCount(); projectIndex++)
+            {
+                var project = IWorkspaceHelper.DM_Projects(workspace, projectIndex);
+                if (project is null)
+                    continue;
+                for (var documentIndex = 0; documentIndex < project.DM_LogicalDocumentCount(); documentIndex++)
+                {
+                    var logical = IProjectHelper.DM_LogicalDocuments(project, documentIndex);
+                    if (logical is null || !logical.DM_DocumentIsLoaded())
+                        continue;
+                    if (!string.IsNullOrWhiteSpace(logical.DM_FullPath()))
+                        requested.Add(logical.DM_FullPath());
+                }
+            }
+        if (JsonFields.Bool(parameters, "include_focused_document", true) && IWorkspaceHelper.DM_FocusedDocument(workspace) is { } focused)
+            if (!string.IsNullOrWhiteSpace(focused.DM_FullPath()))
+                requested.Add(focused.DM_FullPath());
+        var closed = new List<string>();
+        var skippedModified = new List<string>();
+        var alreadyClosed = new List<string>();
+        foreach (var path in requested.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
+        {
+            var document = IClientHelper.GetDocumentByPath(client, path);
+            if (document is null)
+            {
+                alreadyClosed.Add(path);
+                continue;
+            }
+            if (document.GetModified() && !JsonFields.Bool(parameters, "force_modified", false))
+            {
+                skippedModified.Add(path);
+                continue;
+            }
+            IClientHelper.CloseDocument(client, document);
+            if (IClientHelper.GetDocumentByPath(client, path) is not null)
+                throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
+            closed.Add(path);
+        }
+        return new
+        {
+            status = "completed",
+            requested_count = requested.Count,
+            closed_count = closed.Count,
+            closed,
+            skipped_modified = skippedModified,
+            already_closed = alreadyClosed,
+            resource_actuals = new
+            {
+                document_paths = closed.ToArray()
+            },
+            authority = "typed Altium workspace logical-document inventory and IClient.CloseDocument; modified documents are preserved by default"
+        };
+    }
+
+    /// <summary>workspace.close_project. With a client (the action route) the closed member documents are reported as
+    /// resource_actuals so the lifecycle treats them as an intentional release, and a modified member refuses first.</summary>
+    internal static object CloseProject(IClient? client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "workspace.close_project params", "project_path");
+        var supplied = JsonFields.String(parameters, "project_path");
+        if (string.IsNullOrWhiteSpace(supplied))
+            throw new ApiException(400, "PROJECT_PATH_REQUIRED", "workspace.close_project requires project_path.");
+        var path = ServerConfig.Load().RequireAllowedPath(supplied);
+        var workspace = GetWorkspace();
+        IProject? loaded = null;
+        for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+        {
+            var project = IWorkspaceHelper.DM_Projects(workspace, index);
+            if (project is not null && string.Equals(project.DM_ProjectFullPath(), path, StringComparison.OrdinalIgnoreCase))
+            {
+                loaded = project;
+                break;
+            }
+        }
+        if (loaded is null)
+            return new
+            {
+                status = "already-closed",
+                project_path = path,
+                authority = "typed IWorkspace project inventory"
+            };
+        // The project's loaded documents close with it. Name them, so the job lifecycle sees an intentional
+        // release instead of operator documents that closed unexpectedly (OPEN-CLOSE-RECON). A modified member
+        // would raise Altium's save prompt (or lose edits), so refuse before closing anything.
+        var members = new List<string>();
+        var memberStates = new List<(string Path, bool Modified)>();
+        for (var documentIndex = 0; client is not null && documentIndex < loaded.DM_LogicalDocumentCount(); documentIndex++)
+        {
+            var logical = IProjectHelper.DM_LogicalDocuments(loaded, documentIndex);
+            var memberPath = logical?.DM_FullPath();
+            if (string.IsNullOrWhiteSpace(memberPath) || IClientHelper.GetDocumentByPath(client, memberPath) is not { } open)
+                continue;
+            members.Add(memberPath);
+            memberStates.Add((memberPath, open.GetModified()));
+        }
+        // The project document itself is not a logical document: a modified .PrjPcb refuses too (review M2).
+        var projectModified = client is not null && IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true;
+        var modified = DocumentLifecycleCore.ProjectCloseModified(path, projectModified, memberStates);
+        if (modified.Length > 0)
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "The project has modified open documents; save or close them first. Nothing was closed.", new
+            {
+                project_path = path,
+                modified
+            });
+        workspace.DM_CloseProject(path);
+        for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+        {
+            var project = IWorkspaceHelper.DM_Projects(workspace, index);
+            if (project is not null && string.Equals(project.DM_ProjectFullPath(), path, StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(422, "PROJECT_CLOSE_FAILED", path);
+        }
+        var closed = members.Where(member => IClientHelper.GetDocumentByPath(client!, member) is null).OrderBy(member => member, StringComparer.OrdinalIgnoreCase).ToArray();
+        return new
+        {
+            status = "closed",
+            project_path = path,
+            closed_document_count = closed.Length,
+            resource_actuals = new
+            {
+                document_paths = closed
+            },
+            authority = "typed IWorkspace.DM_CloseProject with immediate native project-inventory readback; closed member documents reported as an intentional release"
+        };
+    }
+
+    /// <summary>Internal callers (rollback, re-resolve) keep the historical behaviour: no member report, no modified refusal.</summary>
+    internal static object CloseProject(JsonElement parameters) => CloseProject(null, parameters);
+
+    internal static object InspectServerCommands(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "system.server_commands params", "server_name");
+        if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("server_name", out var value) || value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+            throw new ApiException(400, "SERVER_NAME_REQUIRED", "system.server_commands requires params.server_name.");
+        var requested = value.GetString()!;
+        if (!NativeServerCommandAllowlist.Contains(requested))
+            throw new ApiException(403, "SERVER_REGISTRY_NAME_NOT_ALLOWED", "Native server-command lookup is restricted to the canary-validated built-in server allowlist.", new
+            {
+                requested,
+                allowed = NativeServerCommandAllowlist.OrderBy(item => item, StringComparer.OrdinalIgnoreCase).ToArray()
+            });
+        var remaining = NativeServerRegistryNotBeforeUtc - DateTimeOffset.UtcNow;
+        if (remaining > TimeSpan.Zero)
+            throw new ApiException(503, "SERVER_REGISTRY_WARMUP", "Altium's native server registry is not safe to dereference during cold initialization.", new
+            {
+                retry_after_seconds = (int)Math.Ceiling(remaining.TotalSeconds),
+                not_before_utc = NativeServerRegistryNotBeforeUtc
+            });
+        var server = IClientHelper.GetServerRecordByName(client, requested)
+            ?? throw new ApiException(404, "SERVER_NOT_FOUND", requested);
+        var commands = new List<object>();
+        for (var index = 0; index < server.GetCommandCount(); index++)
+        {
+            var command = IServerRecordHelper.GetCommand(server, index);
+            if (command is null)
+                continue;
+            var commandParameters = new List<object>();
+            for (var parameterIndex = 0; parameterIndex < command.GetParameterCount(); parameterIndex++)
+            {
+                var parameter = command.GetParameter(parameterIndex);
+                if (parameter is not null)
+                    commandParameters.Add(new
+                    {
+                        index = parameterIndex,
+                        value = parameter.ToString()
+                    });
+            }
+            commands.Add(new
+            {
+                index,
+                name = command.GetOriginalId(),
+                summary = command.GetLongSummary(),
+                parameters = commandParameters
+            });
+        }
+        return new
+        {
+            server = server.GetName(),
+            version = server.GetVersion(),
+            executable = server.GetExePath(),
+            command_count = commands.Count,
+            commands,
+            authority = "AD26 IClient.GetServerRecordByName/IServerRecord typed registration readback"
+        };
+    }
+
+    internal static object InspectServers(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "system.servers params", "names");
+        var names = new List<string>();
+        if (parameters.TryGetProperty("names", out var requested))
+        {
+            if (requested.ValueKind != JsonValueKind.Array)
+                throw new ApiException(400, "SERVER_NAMES_ARRAY_REQUIRED", "names must be an array.");
+            foreach (var value in requested.EnumerateArray())
+            {
+                if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+                    throw new ApiException(400, "SERVER_NAME_REQUIRED", "names entries must be non-empty strings.");
+                names.Add(value.GetString()!);
+            }
+        }
+        else
+            names.AddRange(["Client", "PCB", "SCH", "WorkspaceManager", "MultiBoardAssembly", "CAMtastic"]);
+        if (names.Count is 0 or > 64)
+            throw new ApiException(400, "INVALID_SERVER_NAME_COUNT", "names must contain 1..64 entries.");
+        var system = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)!, "System");
+        var modules = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Client", Environment.ProcessPath! }, { "PCB", Path.Combine(system, "ADVPCB.DLL") }, { "SCH", Path.Combine(system, "AdvSch.dll") }, { "WorkspaceManager", Path.Combine(system, "WorkspaceManager.DLL") }, { "MultiBoardAssembly", Path.Combine(system, "MultiBoardAssembly.dll") }, { "CAMtastic", Path.Combine(system, "CAMTASTIC.DLL") } };
+        var servers = new List<object>();
+        var unavailable = new List<string>();
+        foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!modules.TryGetValue(name, out var path))
+            {
+                unavailable.Add(name);
+                continue;
+            }
+            if (!File.Exists(path))
+            {
+                unavailable.Add(name);
+                continue;
+            }
+            servers.Add(new
+            {
+                name,
+                available = true,
+                module_path = path
+            });
+        }
+        return new
+        {
+            requested_count = names.Count,
+            count = servers.Count,
+            servers,
+            unavailable,
+            authority = "cold-start-safe installed Altium server-module verification; native server-registry enumeration and lookup are excluded after reproducible host access violations; system.server_commands remains the explicit post-initialization native detail path"
+        };
+    }
+
+    private static IWorkspace GetWorkspace()
+    {
+        var dxpWorkspace = DXP.GlobalVars.DXPWorkSpace;
+        if (dxpWorkspace is null)
+            throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available.");
+        return (IWorkspace)(object)dxpWorkspace;
+    }
+
+    internal static IProject ResolveProject(JsonElement parameters)
+    {
+        var workspace = GetWorkspace();
+        if (parameters.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "INVALID_PARAMS", "Project parameters must be an object.");
+        var requested = JsonFields.String(parameters, "project_path");
+        if (!string.IsNullOrWhiteSpace(requested))
+            requested = ServerConfig.Load().RequireAllowedPath(requested);
+        if (!string.IsNullOrWhiteSpace(requested))
+            for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+            {
+                var candidate = IWorkspaceHelper.DM_Projects(workspace, index);
+                if (candidate is not null && string.Equals(candidate.DM_ProjectFullPath(), requested, StringComparison.OrdinalIgnoreCase))
+                    return candidate;
+            }
+        if (!string.IsNullOrWhiteSpace(requested))
+        {
+            if (!File.Exists(requested))
+                throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", requested);
+            var loaded = IWorkspaceHelper.DM_LoadProjectHidden(workspace, requested);
+            if (loaded is not null)
+                return loaded;
+            throw new ApiException(422, "PROJECT_LOAD_FAILED", requested);
+        }
+        return IWorkspaceHelper.DM_FocusedProject(workspace)
+            ?? throw new ApiException(404, "PROJECT_NOT_FOUND", "No matching or focused project is available.");
+    }
+
+    internal static object Inspect()
+    {
+        var dxpWorkspace = DXP.GlobalVars.DXPWorkSpace;
+        if (dxpWorkspace is null)
+            throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available.");
+        var workspace = (IWorkspace)(object)dxpWorkspace;
+        var projects = new List<object>();
+        for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+        {
+            var project = IWorkspaceHelper.DM_Projects(workspace, index);
+            if (project is null)
+                continue;
+            var documents = new List<object>();
+            var variants = new List<object>();
+            for (var variantIndex = 0; variantIndex < project.DM_ProjectVariantCount(); variantIndex++)
+            {
+                var variant = IProjectHelper.DM_ProjectVariants(project, variantIndex);
+                if (variant is null)
+                    continue;
+                variants.Add(new
+                {
+                    name = variant.DM_Description(),
+                    internal_name = variant.DM_Name(),
+                    unique_id = variant.DM_UniqueId(),
+                    variation_count = variant.DM_VariationCount(),
+                    overwrites_pcb_footprint = variant.DM_OverwritePCBFootprint()
+                });
+            }
+            for (var docIndex = 0; docIndex < project.DM_LogicalDocumentCount(); docIndex++)
+            {
+                var document = IProjectHelper.DM_LogicalDocuments(project, docIndex);
+                if (document is null)
+                    continue;
+                documents.Add(new
+                {
+                    path = document.DM_FullPath(),
+                    file_name = document.DM_FileName(),
+                    kind = document.DM_DocumentKind(),
+                    loaded = document.DM_DocumentIsLoaded(),
+                    primary_implementation = document.DM_IsPrimaryImplementationDocument(),
+                    component_count = document.DM_ComponentCount(),
+                    net_count = document.DM_NetCount(),
+                    port_count = document.DM_PortCount(),
+                    harness_connector_count = document.DM_HarnessConnectorCount()
+                });
+            }
+            projects.Add(new
+            {
+                path = project.DM_ProjectFullPath(),
+                file_name = project.DM_ProjectFileName(),
+                needs_compile = project.DM_NeedsCompile(),
+                compiling = project.DM_InCompilation(),
+                variant_count = project.DM_ProjectVariantCount(),
+                violation_count = project.DM_ViolationCount(),
+                variants,
+                documents
+            });
+        }
+        var focusedProject = IWorkspaceHelper.DM_FocusedProject(workspace);
+        var focusedDocument = IWorkspaceHelper.DM_FocusedDocument(workspace);
+        return new
+        {
+            project_count = workspace.DM_ProjectCount(),
+            focused_project = focusedProject?.DM_ProjectFullPath(),
+            focused_document = focusedDocument?.DM_FullPath(),
+            projects
+        };
+    }
+
+    private sealed record CompileSourceGuard(string Path, string DiskSha256, JsonArray Primitives, bool OpenBeforeCompile, bool ModifiedBeforeNativeCompile);
+
+    private static bool IsCandidateSchDoc(string path) =>
+        ServerConfig.IsCandidateOrDaily(path) && path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase);
+
+    private static string ExactSha256(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return "sha256:" + Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+
+    private static JsonArray NativeCompilePrimitives(IClient client, string path)
+    {
+        // Paged: a sheet with more primitives than one inspection page (about 8k on a large
+        // board) is still one complete census; anything short of that is still refused.
+        var census = SchematicActions.InspectAllPrimitives(client, path);
+        if (!census.Complete)
+            throw new ApiException(422, "COMPILE_TRANSIENT_INSPECTION_INCOMPLETE", "Candidate compile cleanup requires a complete native primitive census.", new
+            {
+                path,
+                total = census.Total,
+                captured = census.Captured,
+                reason = census.Reason
+            });
+        return census.Primitives!;
+    }
+
+    private static CompileSourceGuard CaptureCompileSource(IClient client, string path, bool openBeforeCompile)
+    {
+        var document = IClientHelper.GetDocumentByPath(client, path)
+            ?? throw new ApiException(422, "COMPILE_SOURCE_NOT_OPEN", "The candidate source is not present in the native document registry: " + path);
+        if (openBeforeCompile && document.GetModified())
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "An already-open candidate sheet is modified before compile; no transient cleanup is permitted.", new
+            {
+                path
+            });
+        var hash = ExactSha256(path);
+        var modified = document.GetModified();
+        return new(path, hash, NativeCompilePrimitives(client, path), openBeforeCompile, modified);
+    }
+
+    private static object VerifyCompileTransient(IClient client, CompileSourceGuard guard)
+    {
+        var document = IClientHelper.GetDocumentByPath(client, guard.Path)
+            ?? throw new ApiException(422, "COMPILE_SOURCE_DISAPPEARED", guard.Path);
+        var after = NativeCompilePrimitives(client, guard.Path);
+        if (after.Count != guard.Primitives.Count)
+            throw new ApiException(422, "COMPILE_TRANSIENT_NATIVE_DRIFT", "Native compile changed the candidate primitive census; modified state will not be cleared.", new
+            {
+                guard.Path,
+                before = guard.Primitives.Count,
+                after = after.Count
+            });
+        var permitted = new List<object>();
+        for (var index = 0; index < after.Count; index++)
+        {
+            var beforeObject = guard.Primitives[index] as JsonObject;
+            var afterObject = after[index] as JsonObject;
+            if (JsonNode.DeepEquals(beforeObject, afterObject))
+                continue;
+            if (beforeObject is null || afterObject is null || !PermittedCompileParameterChange(beforeObject, afterObject))
+                throw new ApiException(422, "COMPILE_TRANSIENT_NATIVE_DRIFT", "Native compile changed a non-volatile candidate primitive; modified state will not be cleared.", new
+                {
+                    guard.Path,
+                    index,
+                    before = beforeObject,
+                    after = afterObject
+                });
+            permitted.Add(new
+            {
+                unique_id = beforeObject["unique_id"]?.GetValue<string>(),
+                before = beforeObject["identifier"]?.GetValue<string>(),
+                after = afterObject["identifier"]?.GetValue<string>()
+            });
+        }
+        var afterHash = ExactSha256(guard.Path);
+        if (!string.Equals(afterHash, guard.DiskSha256, StringComparison.Ordinal))
+            throw new ApiException(409, "COMPILE_SOURCE_DISK_CHANGED", "Candidate source bytes changed during read-only native compilation; modified state will not be cleared.", new
+            {
+                guard.Path,
+                before = guard.DiskSha256,
+                after = afterHash
+            });
+        var wasModified = document.GetModified();
+        if (wasModified)
+        {
+            document.SetModified(false);
+            if (document.GetModified())
+                throw new ApiException(422, "COMPILE_TRANSIENT_DIRTY_REMAINS", guard.Path);
+        }
+        return new
+        {
+            path = guard.Path,
+            disk_sha256 = afterHash,
+            opened_before_compile = guard.OpenBeforeCompile,
+            modified_after_load = guard.ModifiedBeforeNativeCompile,
+            modified_after_native_compile = wasModified,
+            cleared_transient_modified = wasModified,
+            permitted_generated_parameter_changes = permitted,
+            native_primitive_count = after.Count,
+            authority = "candidate-only newly job-owned SchDoc; exact disk hash and full native primitive comparison; no initially open document is eligible"
+        };
+    }
+
+    private static bool PermittedCompileParameterChange(JsonObject before, JsonObject after)
+    {
+        if (before["object_id"]?.GetValue<int>() != 27 || after["object_id"]?.GetValue<int>() != 27 ||
+            !JsonNode.DeepEquals(before["unique_id"], after["unique_id"]))
+            return false;
+        var oldValue = before["identifier"]?.GetValue<string>();
+        var newValue = after["identifier"]?.GetValue<string>();
+        if (before["description"]?.GetValue<string>() != "Parameter " + (oldValue ?? "") ||
+            after["description"]?.GetValue<string>() != "Parameter " + (newValue ?? ""))
+            return false;
+        var oldShape = (JsonObject)before.DeepClone();
+        var newShape = (JsonObject)after.DeepClone();
+        oldShape.Remove("identifier");
+        oldShape.Remove("description");
+        newShape.Remove("identifier");
+        newShape.Remove("description");
+        if (!JsonNode.DeepEquals(oldShape, newShape))
+            return false;
+        var clockPattern = @"^\d{1,2}:\d{2}:\d{2} (AM|PM)$";
+        return oldValue is not null && newValue is not null &&
+            Regex.IsMatch(oldValue, clockPattern, RegexOptions.CultureInvariant) && Regex.IsMatch(newValue, clockPattern, RegexOptions.CultureInvariant)
+            || oldValue == "Free Documents" && string.IsNullOrEmpty(newValue);
+    }
+
+    internal static object Compile(IClient client, JsonElement parameters, bool includeDiagnostics)
+    {
+        JsonFields.Only(parameters, includeDiagnostics ? "project.compile_diagnostics params" : "project.compile params",
+            includeDiagnostics ? ["project_path", "page_offset", "page_limit", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"] : ["project_path", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"]);
+        if (parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("max_diagnostics", out _))
+            throw new ApiException(400, "INSPECTION_PARAMETER_RENAMED", "Use page_offset and page_limit instead of max_diagnostics.");
+        var page = InspectionArtifacts.Page(parameters, 500, 5000);
+        var dxpWorkspace = DXP.GlobalVars.DXPWorkSpace;
+        if (dxpWorkspace is null)
+            throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available.");
+        var workspace = (IWorkspace)(object)dxpWorkspace;
+        if (parameters.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "INVALID_PARAMS", "Compile parameters must be an object.");
+        var requestedPath = JsonFields.String(parameters, "project_path");
+        if (!string.IsNullOrWhiteSpace(requestedPath))
+            requestedPath = ServerConfig.Load().RequireAllowedPath(requestedPath);
+        var loadMode = JsonFields.String(parameters, "load_mode") ?? "hidden";
+        if (loadMode is not ("hidden" or "registered" or "loaded" or "shown" or "shown_loaded"))
+            throw new ApiException(400, "PROJECT_LOAD_MODE_INVALID", "load_mode must be hidden, registered, loaded, shown or shown_loaded.");
+        if (loadMode != "hidden" && string.IsNullOrWhiteSpace(requestedPath))
+            throw new ApiException(400, "PROJECT_PATH_REQUIRED", "Non-hidden load_mode requires project_path.");
+        var includeConnectivity = JsonFields.Bool(parameters, "include_connectivity", false);
+        var includeHarnessDefinitions = JsonFields.Bool(parameters, "include_harness_definitions", false);
+        if ((includeConnectivity || includeHarnessDefinitions) && (loadMode != "shown_loaded" || !JsonFields.Bool(parameters, "require_nonvacuous", false)))
+            throw new ApiException(400, "COMPILED_CONNECTIVITY_PRECONDITION", "Compiled connectivity and harness-definition capture require shown_loaded and require_nonvacuous so the returned graph cannot be an unobserved hidden-project compile.");
+        IProject? project = null;
+        if (!string.IsNullOrWhiteSpace(requestedPath))
+            for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+            {
+                var candidate = IWorkspaceHelper.DM_Projects(workspace, index);
+                if (candidate is not null && string.Equals(candidate.DM_ProjectFullPath(), requestedPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    project = candidate;
+                    break;
+                }
+            }
+        if (project is null && !string.IsNullOrWhiteSpace(requestedPath))
+        {
+            if (!File.Exists(requestedPath))
+                throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", requestedPath);
+            project = loadMode == "hidden"
+                ? IWorkspaceHelper.DM_LoadProjectHidden(workspace, requestedPath)
+                : workspace.DM_OpenProject(requestedPath, loadMode is "shown" or "shown_loaded");
+            if (project is null)
+                throw new ApiException(422, "PROJECT_LOAD_FAILED", requestedPath);
+        }
+        else if (project is not null && !string.IsNullOrWhiteSpace(requestedPath) && (loadMode is "shown" or "shown_loaded"))
+        {
+            // Scaffolding can leave a registered *hidden* project in the
+            // workspace. Reusing that handle and merely DM_LoadDocument-ing
+            // its SchDocs produced a vacuous compiler graph in the v2 probe.
+            // Explicitly enter Altium's shown-project path even when a hidden
+            // registration already exists, then compile this returned handle.
+            project = workspace.DM_OpenProject(requestedPath, true)
+                ?? throw new ApiException(422, "PROJECT_SHOWN_OPEN_FAILED", requestedPath);
+        }
+        if (string.IsNullOrWhiteSpace(requestedPath))
+            project ??= IWorkspaceHelper.DM_FocusedProject(workspace);
+        if (project is null)
+            throw new ApiException(404, "PROJECT_NOT_FOUND", "No matching or focused project is available.");
+        var candidateSourceOpenedAtCompile = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        if (loadMode is "loaded" or "shown_loaded")
+            for (var index = 0; index < project.DM_LogicalDocumentCount(); index++)
+            {
+                var source = IProjectHelper.DM_LogicalDocuments(project, index);
+                if (source is null || !source.DM_DocumentKind().Equals("SCH", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var sourcePath = source.DM_FullPath();
+                AutomationModule.LeaseDocumentPaths([sourcePath]);
+                if (IsCandidateSchDoc(sourcePath) && !AutomationModule.WasDocumentOpenAtInvocation(sourcePath))
+                    candidateSourceOpenedAtCompile[sourcePath] = IClientHelper.GetDocumentByPath(client, sourcePath) is not null;
+                if (!source.DM_DocumentIsLoaded() && !source.DM_LoadDocument())
+                    throw new ApiException(422, "PROJECT_SOURCE_LOAD_FAILED", source.DM_FullPath());
+            }
+        var compileSourceGuards = candidateSourceOpenedAtCompile.Select(pair => CaptureCompileSource(client, pair.Key, pair.Value)).ToArray();
+        project.DM_ClearViolations();
+        var messages = IWorkspaceHelper.DM_MessagesManager(workspace);
+        messages?.ClearMessages();
+        var started = DateTimeOffset.UtcNow;
+        var success = project.DM_Compile();
+        var compileTransientCleanup = compileSourceGuards.Select(guard => VerifyCompileTransient(client, guard)).ToArray();
+        object? nativeCensus = null;
+        var censusValid = true;
+        if (loadMode != "hidden")
+        {
+            var sourceDocuments = new List<object>();
+            var sourceComponentCount = 0;
+            var sourceNetCount = 0;
+            var sourceLoadedCount = 0;
+            for (var index = 0; index < project.DM_LogicalDocumentCount(); index++)
+            {
+                var source = IProjectHelper.DM_LogicalDocuments(project, index);
+                if (source is null || !source.DM_DocumentKind().Equals("SCH", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var count = source.DM_ComponentCount();
+                var nets = source.DM_NetCount();
+                var loaded = source.DM_DocumentIsLoaded();
+                sourceComponentCount += count;
+                sourceNetCount += nets;
+                if (loaded)
+                    sourceLoadedCount++;
+                sourceDocuments.Add(new
+                {
+                    path = source.DM_FullPath(),
+                    loaded,
+                    component_count = count,
+                    net_count = nets,
+                    port_count = source.DM_PortCount(),
+                    harness_connector_count = source.DM_HarnessConnectorCount()
+                });
+            }
+            var flattened = IProjectHelper.DM_DocumentFlattened(project);
+            var compiledPartCount = flattened?.DM_PartCount() ?? 0;
+            var compiledNetCount = flattened?.DM_NetCount() ?? 0;
+            censusValid = (sourceComponentCount == 0 || compiledPartCount > 0) &&
+                          (sourceNetCount == 0 || compiledNetCount > 0);
+            nativeCensus = new
+            {
+                source_document_count = sourceDocuments.Count,
+                source_loaded_count = sourceLoadedCount,
+                source_component_count = sourceComponentCount,
+                source_net_count = sourceNetCount,
+                source_documents = sourceDocuments,
+                flattened_available = flattened is not null,
+                compiled_part_count = compiledPartCount,
+                compiled_net_count = compiledNetCount,
+                nonvacuous = censusValid
+            };
+        }
+        if (JsonFields.Bool(parameters, "require_nonvacuous", false) && (loadMode == "hidden" || !censusValid))
+            throw new ApiException(422, "PROJECT_COMPILE_CENSUS_MISMATCH",
+                "The native source documents were not represented in the same-invocation flattened project graph.", nativeCensus);
+        if ((includeConnectivity || includeHarnessDefinitions) && !success)
+            throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Native compilation failed before same-project connectivity could be captured.", new
+            {
+                violation_count = project.DM_ViolationCount()
+            });
+        // Keep the exact caller-owned IProject. Resolving by path in a second
+        // action can select a newly loaded hidden project and silently return
+        // zero nets even though this shown/loaded compile was nonvacuous.
+        var connectivity = includeConnectivity ? ConnectivityActions.BuildCompiledSchematic(project, compiled: true) : null;
+        var harnessDefinitions = includeHarnessDefinitions ? BuildHarnessInspection(project, null) : null;
+        var violations = new List<object>();
+        var compilerMessages = new List<object>();
+        var violationTotal = project.DM_ViolationCount();
+        var messageTotal = messages?.MessagesCount() ?? 0;
+        if (includeDiagnostics)
+        {
+            for (var index = page.Offset; index < violationTotal && violations.Count < page.Limit; index++)
+            {
+                var violation = IProjectHelper.DM_Violations(project, index);
+                if (violation is not null)
+                    violations.Add(new
+                    {
+                        index,
+                        error_kind = (int)violation.Internal_DM_ErrorKind(),
+                        error_level = (int)violation.Internal_DM_ErrorLevel(),
+                        compilation_stage = (int)violation.Internal_DM_CompilationStage(),
+                        descriptor = violation.DM_DescriptorString(),
+                        detail = violation.DM_DetailString(),
+                        suppressed = violation.DM_IsSuppressed(),
+                        related_object_count = violation.DM_RelatedObjectCount()
+                    });
+            }
+            if (messages is not null)
+                for (var index = page.Offset; index < messageTotal && compilerMessages.Count < page.Limit; index++)
+                {
+                    var message = DXP.IDXPMessagesManagerHelper.Messages(messages, index);
+                    if (message is null)
+                        continue;
+                    compilerMessages.Add(new
+                    {
+                        index,
+                        message_class = message.GetMsgClass(),
+                        text = message.GetText(),
+                        source = message.GetSource(),
+                        document = message.GetDocument(),
+                        image_index = message.GetImageIndex(),
+                        callback_process = message.GetCallBackProcess(),
+                        callback_parameters = message.GetCallBackParameters()
+                    });
+                }
+        }
+        var result = new
+        {
+            project = project.DM_ProjectFullPath(),
+            load_mode = loadMode,
+            native_census = nativeCensus,
+            connectivity,
+            harness_definitions = harnessDefinitions,
+            candidate_compile_transient_cleanup = compileTransientCleanup,
+            success,
+            started_utc = started,
+            completed_utc = DateTimeOffset.UtcNow,
+            violation_count = violationTotal,
+            message_count = messageTotal,
+            diagnostics_page = includeDiagnostics ? new
+            {
+                offset = page.Offset,
+                limit = page.Limit,
+                violations_returned = violations.Count,
+                violations_next_offset = page.Offset + violations.Count < violationTotal ? page.Offset + violations.Count : (int?)null,
+                messages_returned = compilerMessages.Count,
+                messages_next_offset = page.Offset + compilerMessages.Count < messageTotal ? page.Offset + compilerMessages.Count : (int?)null
+            } : null,
+            violations = includeDiagnostics ? violations : null,
+            messages = includeDiagnostics ? compilerMessages : null
+        };
+        return InspectionArtifacts.Complete(parameters, result);
+    }
+
+    internal static object InspectMessages(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "workspace.messages params", "message_class", "document", "text_contains", "severity", "errors_only", "page_offset", "page_limit", "artifact_path");
+        var page = InspectionArtifacts.Page(parameters, 500, 5000);
+        var workspace = GetWorkspace();
+        var manager = IWorkspaceHelper.DM_MessagesManager(workspace) ?? throw new ApiException(503, "MESSAGES_MANAGER_UNAVAILABLE", "Altium Messages manager is unavailable.");
+        var messageClass = JsonFields.String(parameters, "message_class");
+        var document = JsonFields.String(parameters, "document");
+        if (document is not null)
+            document = ServerConfig.Load().RequireAllowedPath(document);
+        var contains = JsonFields.String(parameters, "text_contains");
+        var severity = JsonFields.String(parameters, "severity")?.ToLowerInvariant();
+        var errorsOnly = JsonFields.Bool(parameters, "errors_only", false);
+        if (errorsOnly && severity is not null)
+            throw new ApiException(400, "MESSAGE_FILTER_CONFLICT", "Use either errors_only or severity.");
+        if (severity is not null && severity is not ("error" or "warning" or "info" or "unknown"))
+            throw new ApiException(400, "MESSAGE_SEVERITY_INVALID", severity);
+        var matches = new List<object>();
+        var matched = 0;
+        for (var index = 0; index < manager.MessagesCount(); index++)
+        {
+            var message = IDXPMessagesManagerHelper.Messages(manager, index);
+            if (message is null)
+                continue;
+            var parsedSeverity = AltiumMessageCapture.Severity(message.GetMsgClass() ?? "", message.GetText() ?? "", message.GetImageIndex());
+            if (messageClass is not null && !message.GetMsgClass().Equals(messageClass, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (document is not null && !Path.GetFullPath(message.GetDocument() ?? "").Equals(Path.GetFullPath(document), StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (contains is not null && !(message.GetText() ?? "").Contains(contains, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (errorsOnly && parsedSeverity.Value != "error" || severity is not null && parsedSeverity.Value != severity)
+                continue;
+            if (matched++ < page.Offset)
+                continue;
+            if (matches.Count >= page.Limit)
+                continue;
+            matches.Add(new
+            {
+                index,
+                severity = parsedSeverity.Value,
+                severity_source = parsedSeverity.Source,
+                message_class = message.GetMsgClass(),
+                text = message.GetText(),
+                source = message.GetSource(),
+                document = message.GetDocument(),
+                image_index = message.GetImageIndex(),
+                callback_process = message.GetCallBackProcess(),
+                callback_parameters = message.GetCallBackParameters(),
+                parsed_callback_parameters = AltiumMessageCapture.ParseParameters(message.GetCallBackParameters() ?? "")
+            });
+        }
+        var result = new
+        {
+            status = "succeeded",
+            total_count = manager.MessagesCount(),
+            matched_count = matched,
+            max_error_level = (int)IDXPMessagesManagerHelper.GetMaxErrorLevel(manager),
+            page = new
+            {
+                offset = page.Offset,
+                limit = page.Limit,
+                returned = matches.Count,
+                next_offset = page.Offset + matches.Count < matched ? page.Offset + matches.Count : (int?)null
+            },
+            messages = matches,
+            authority = "AD26 typed IDXPMessagesManager panel readback"
+        };
+        return InspectionArtifacts.Complete(parameters, result);
+    }
+
+    internal static object ClearMessages(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "workspace.messages.clear params");
+        var workspace = GetWorkspace();
+        var manager = IWorkspaceHelper.DM_MessagesManager(workspace) ?? throw new ApiException(503, "MESSAGES_MANAGER_UNAVAILABLE", "Altium Messages manager is unavailable.");
+        var before = manager.MessagesCount();
+        manager.ClearMessages();
+        var after = manager.MessagesCount();
+        if (after != 0)
+            throw new ApiException(422, "MESSAGES_CLEAR_INCOMPLETE", "Native Messages manager retained entries after ClearMessages.", new
+            {
+                before,
+                after
+            });
+        return new
+        {
+            status = "cleared",
+            before_count = before,
+            after_count = after,
+            authority = "typed IDXPMessagesManager.ClearMessages with immediate native count readback"
+        };
+    }
+
+    internal static object MessagesCanary(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "system.messages_canary params", "count");
+        var count = JsonFields.Int(parameters, "count", 100);
+        if (count < 17 || count > 256)
+            throw new ApiException(400, "INVALID_MESSAGE_CANARY_COUNT", "count must be between 17 and 256.");
+        var manager = IWorkspaceHelper.DM_MessagesManager(GetWorkspace()) ?? throw new ApiException(503, "MESSAGES_MANAGER_UNAVAILABLE", "Altium Messages manager is unavailable.");
+        manager.ClearMessages();
+        for (var index = 0; index < count; index++)
+            manager.AddMessage("[Info]", $"Automation bounded-message canary {index + 1}/{count}", "etch", "", "", "", -1, false, "", "");
+        return new
+        {
+            status = "emitted",
+            count,
+            native_count = manager.MessagesCount(),
+            authority = "typed IDXPMessagesManager.ClearMessages/AddMessage; synthetic release canary rows"
+        };
+    }
+
+    internal static object InspectVariants(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "variant.inspect params", "project_path");
+        var project = ResolveProject(parameters);
+        var variants = new List<object>();
+        for (var index = 0; index < project.DM_ProjectVariantCount(); index++)
+        {
+            var variant = IProjectHelper.DM_ProjectVariants(project, index);
+            if (variant is null)
+                continue;
+            variants.Add(new
+            {
+                name = variant.DM_Description(),
+                internal_name = variant.DM_Name(),
+                unique_id = variant.DM_UniqueId(),
+                variation_count = variant.DM_VariationCount(),
+                overwrites_pcb_footprint = variant.DM_OverwritePCBFootprint()
+            });
+        }
+        return new
+        {
+            project = project.DM_ProjectFullPath(),
+            count = variants.Count,
+            variants
+        };
+    }
+
+    internal static object InspectHarnesses(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "harness.inspect params", "project_path");
+        var project = ResolveProject(parameters);
+        // Loading a PrjMbd can materialize its MbsDoc as a native server
+        // document even though this action is read-only. Declare the project
+        // and all resolved logical documents so lifecycle reconciliation can
+        // close action-owned opens instead of reporting them as leaks.
+        AutomationModule.LeaseDocumentPaths(Enumerable.Range(0, project.DM_LogicalDocumentCount())
+            .Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
+            .Where(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path!))
+            .Select(path => path!)
+            .Append(project.DM_ProjectFullPath())
+            .ToArray());
+        return BuildHarnessInspection(project, null);
+    }
+
+    /// <summary>Projects harness state from an existing project and optional caller-owned logical-document pass.</summary>
+    internal static object BuildHarnessInspection(IProject project, IReadOnlyList<IDocument>? logicalDocuments)
+    {
+        var documents = new List<object>();
+        var source = logicalDocuments ?? Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)).Where(value => value is not null).Cast<IDocument>().ToArray();
+        foreach (var document in source)
+        {
+            if (document.DM_HarnessConnectorCount() == 0 && document.DM_HarnessNetCount() == 0)
+                continue;
+            documents.Add(new
+            {
+                path = document.DM_FullPath(),
+                kind = document.DM_DocumentKind(),
+                harness_connector_count = document.DM_HarnessConnectorCount(),
+                harness_net_count = document.DM_HarnessNetCount()
+            });
+        }
+        var definitions = new List<object>();
+        string? definitionError = null;
+        try
+        {
+            var native = (RT_Workspace.IBoardProject)(object)project;
+            var list = native.DM_GetHarnessDefinitionList();
+            if (list is not null)
+            {
+                list.DM_LoadHarnessDefinitions();
+                for (var index = 0; index < list.DM_GetState_HarnessDefinitionCount(); index++)
+                {
+                    var definition = list.DM_GetState_HarnessDefinition_ByIndex(index);
+                    if (definition is null)
+                        continue;
+                    var entries = Enumerable.Range(0, definition.DM_GetState_EntryCount()).Select(definition.DM_GetState_Entry).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal).ToArray();
+                    definitions.Add(new
+                    {
+                        harness_id = definition.DM_GetState_HarnessID(),
+                        entries
+                    });
+                }
+            }
+        }
+        catch (Exception error) { definitionError = error.GetType().Name + ": " + error.Message; }
+        return new
+        {
+            project = project.DM_ProjectFullPath(),
+            document_count = documents.Count,
+            documents = documents.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray(),
+            definition_count = definitions.Count,
+            definitions = definitions.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray(),
+            definitions_available = definitionError is null,
+            definition_error = definitionError,
+            authority = "AD26 EDP logical-document harness counts plus RT_Workspace IBoardProject/IHarnessDefinitionList typed definitions"
+        };
+    }
+}

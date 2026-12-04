@@ -1,0 +1,1488 @@
+"""Capability declarations for every name an MCP route can reach (S8-R5): native actions, client verbs and the
+hand-written ``etch_*`` MCP tools. This table is the only input of the MCP guard (``etch_mcp_catalog.authorize``):
+a name or a param that is not declared here is refused in every access mode (fail closed).
+
+Each entry declares:
+
+- ``effect``: ``read`` (inspects, checks, lists; may write a report/artifact only through an ``output-path``
+  param), ``write-artifact`` (writes only etch's own outputs: renders, screenshots, downloaded job artifacts),
+  ``write-design`` (changes design, project or library documents, or writes into the user's folders),
+  ``write-host`` (host, editor or config state), ``approve`` (approve, reject or another sealed decision) or
+  ``destructive`` (removes or cleans).
+- ``params``: one role per param (see :data:`ROLES`).
+- ``restricted``: the user step (a key of ``etch_mcp_catalog.STEPS``) when the name is person-only in restricted
+  mode. When the entry also has a ``restricted-flag`` param, the step applies only when that flag is set.
+- ``artifact``: for ``write-artifact`` entries, the output param that read-only mode points at etch's own
+  artifact folder.
+- ``risk_rows``: daily library convergence; restricted mode forces ``require_risk_approval`` and refuses the
+  options that would approve electrical-risk rows.
+
+Native action entries are merged into ``generated/actions.json`` by ``scripts/generate_api_surface.py`` (the
+plugin, docs and the runtime read them there). ``tests/test_mcp_capabilities.py`` fails when an action, verb or
+tool, or any of its params, has no declaration, and a lint fails when a role is implausible for the param name
+(``*_path`` is a path role, ``fault_*``/``test_*`` is ``test-only``).
+
+- ``opens_host_project``: params whose host-side ``.PrjPcb`` value makes etch open that project in Altium (refused
+  in read-only mode).
+- ``forwards``: (tools) the native action the tool passes its params to (options merged); the action is authorized
+  too, so a tool never reaches more than the action allows (read-only: no host output).
+- ``reaches``: (verbs, tools) rows ``[action, *conditions]`` naming the native actions the wrapper runs on the host;
+  conditions ``if:<param>``, ``unless:<param>``, ``if:<param>=<value>``, and the marker ``writes`` (the wrapper
+  hands the action a host output). When a row holds, the wrapper inherits the action's person-only step
+  (restricted) and its host writes (read-only, etch_exec_read). ``tests/test_etch_s8_r8.py`` maps every wrapper
+  function that calls a person-only or host-writing action to the names that must declare it.
+
+A param spec is a role string, or ``{"role": ..., "pointers": [...]}`` when the file it names carries more paths
+(any path role may carry pointers; ``embedded-paths`` always does), or ``{"role": "restricted-flag", "step": ...}``
+for a flag that is its own user step. Pointer flags: ``no-design`` (refuse a design file), ``if:<param>`` (only
+when that param is set), ``skip-host`` (a Windows drive path is a host path, guarded by the plugin).
+
+Read-only rule for authors: a ``read`` entry writes nothing unless the caller sets an ``output-path`` or a
+``write-flag``. An action that writes on the host by default (a default report, bundle or capture folder) or
+always (closes or opens a project, recycles the worker) is ``write-host``, never ``read``.
+
+This module is pure data: no imports from the package.
+"""
+
+from __future__ import annotations
+
+#: Effects, mildest first.
+EFFECTS = ("read", "write-artifact", "write-design", "write-host", "approve", "destructive")
+#: Param roles.
+ROLES = {
+    "input-path": "a file or folder the call reads (client-local for verbs and tools: confined to the roots)",
+    "output-path": "a file or folder the call writes (confined; never an Altium design file; read-only mode: only "
+                   "inside etch's artifact folder)",
+    "design-doc": "the design document the call reads or works on (an Altium design file is fine here unless the "
+                  "effect is destructive)",
+    "host-path": "a path on the Altium host (the plugin's allowedRoots guard it)",
+    "host-output-path": "a path on the Altium host the call writes (never an Altium design file)",
+    "handle": "an opaque id, hash or handle (not a path)",
+    "value": "plain data (not a path)",
+    "path-or-value": "a name, or a file when the value looks like a path (confined then)",
+    "nested-actions": "rows of {action, params}: each row is authorized like a call of its own (two levels at most)",
+    "nested-action": "the action this raw tool submits (authorized with the sibling action-params)",
+    "action-params": "the params of the nested-action",
+    "embedded-paths": "a JSON file whose contents name more paths (JSON pointers in the declaration), confined too",
+    "options": "a JSON object, JSON string or JSON file of further params, walked with the declared roles",
+    "restricted-flag": "a flag that makes the call a user step in restricted mode (its own ``step`` or the entry's "
+                       "``restricted``); refused in read-only mode",
+    "replace-flag": "a flag that replaces an existing file wholesale: true is refused in every mode",
+    "write-flag": "a flag that makes a read call write, delete or change local or host state (recycle the worker, "
+                  "close the project): refused in read-only mode and on etch_exec_read",
+    "test-only": "fault injection: refused in every mode",
+}
+
+
+def _d(effect: str, params: dict | None = None, **extra: object) -> dict:
+    return {"effect": effect, "params": dict(params or {}), **extra}
+
+
+#: Native actions (generated/actions.json), keyed by action name.
+ACTIONS: dict[str, dict] = {
+    'altium.selection.get': _d('read', {"page": "value", "page_size": "value", "snapshot_id": "handle"}),
+    'altium.selection.validate': _d('read', {"objects": "value", "snapshot_id": "handle"}),
+    'altium.settings.apply': _d('write-host', {"changes": "value"}),
+    'altium.settings.get': _d('read', {"engine_only": "value"}),
+    'bom.apply': _d('write-design', {
+        "expected_plan_hash": "handle", "expected_project_sha256": "handle", "project_path": "design-doc",
+        "updates": "value", "variant_name": "value", "variant_updates": "value",
+    }),
+    'bom.diff': _d('read', {"after_path": "input-path", "artifact_path": "output-path", "before_path": "input-path"}),
+    'bom.export': _d('read', {
+        "format": "value", "grouped": "value", "include_parameters": "value", "jlc": "value",
+        "outjob_path": "design-doc", "output_directory": "output-path", "output_kind": "value",
+        "output_medium": "value", "output_path": "output-path", "project_path": "design-doc",
+        "variant_name": "value",
+    }),
+    'bom.inspect': _d('read', {
+        "artifact_path": "output-path", "grouped": "value", "include_parameters": "value",
+        "project_path": "design-doc", "variant_name": "value",
+    }),
+    'bom.plan': _d('read', {
+        "expected_project_sha256": "handle", "project_path": "design-doc", "updates": "value",
+        "variant_name": "value", "variant_updates": "value",
+    }),
+    'bom.validate': _d('read', {
+        "artifact_path": "output-path", "bom_path": "input-path", "column_map": "value", "project_path": "design-doc",
+        "require_footprint": "value", "require_library_identity": "value", "variant_name": "value",
+    }),
+    'bulk.execute': _d('write-design', {"continue_on_error": "value", "operations": "nested-actions"}),
+    'cam.verify.capture': _d('read', {
+        "artifact_path": "output-path", "expected_sha256": "handle", "path": "design-doc",
+    }),
+    'cam.verify.dialog_probe': _d('read', {"expected_sha256": "handle", "path": "design-doc", "timeout_ms": "value"}),
+    'cam.verify.inspect': _d('read', {
+        "artifact_path": "output-path", "expected_sha256": "handle", "path": "design-doc",
+    }),
+    'change_set.apply': _d('write-design', {"change_set": "nested-actions", "expected_plan_hash": "handle"}),
+    'change_set.plan': _d('read', {"change_set": "nested-actions"}),
+    'design.annotation_swap.apply': _d('write-design', {
+        "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
+        "drc_report_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
+        "journal_path": "output-path", "pcb_path": "design-doc", "plan_path": "output-path",
+        "project_path": "design-doc", "receipt_path": "output-path", "save_route": "value",
+        "sync_artifact_path": "output-path", "sync_report_path": "output-path", "test_operator": "test-only",
+    }),
+    'design.annotation_swap.inspect': _d('read', {
+        "artifact_path": "output-path", "pcb_path": "design-doc", "project_path": "design-doc",
+    }),
+    'design.annotation_swap.plan': _d('read', {
+        "artifact_path": "output-path", "expected_netlist_delta": "value", "expected_pcb_sha256": "handle",
+        "expected_project_sha256": "handle", "operations": "value", "pcb_path": "design-doc",
+        "plan_path": "output-path", "project_path": "design-doc", "schematic_update_method": "value",
+    }),
+    'design.annotation_swap.trial': _d('write-design', {
+        "artifact_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
+        "pcb_path": "design-doc", "plan_path": "output-path", "project_path": "design-doc",
+    }),
+    'design.check': _d('read', {
+        "drc_report_path": "output-path", "eco_report_path": "output-path", "mba_bundle_path": "output-path",
+        "mba_path": "input-path", "pcb_bundle_paths": "output-path", "pcb_path": "design-doc",
+        "project_path": "design-doc", "report_path": "output-path", "run_drc": "value", "run_eco": "value",
+        "run_mba_validation": "value",
+    }),
+    'design.cross_probe.inspect': _d('read', {
+        "artifact_path": "output-path", "capture_directory": "output-path", "difference_id": "handle",
+        "height": "value", "pcb_path": "design-doc", "project_path": "design-doc",
+        "sync_artifact_path": "output-path", "width": "value",
+    }),
+    'design.draftsman.apply': _d('write-design', {
+        "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
+        "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
+        "journal_path": "output-path", "observed_bundle_path": "output-path", "path": "design-doc",
+        "pdf_path": "output-path", "plan_path": "output-path", "receipt_path": "output-path",
+    }),
+    'design.draftsman.capture': _d('read', {
+        "force": "value", "height": "value", "manifest_path": "input-path", "objects_path": "input-path",
+        "output_directory": "output-path", "page_address": "value", "path": "design-doc", "width": "value",
+    }),
+    'design.draftsman.initialize': _d('write-design', {
+        "items": "value", "observed_bundle_path": "output-path", "path": "design-doc", "pcb_path": "design-doc",
+        "pdf_path": "output-path", "project_path": "design-doc", "receipt_path": "output-path",
+        "template_path": "design-doc",
+    }),
+    'design.draftsman.plan': _d('read', {
+        "artifact_path": "output-path", "desired_bundle_path": "output-path", "observed_bundle_path": "output-path",
+        "path": "design-doc", "plan_path": "output-path",
+    }),
+    'design.draftsman.pull': _d('read', {
+        "force_refresh": "value", "output_directory": "output-path", "path": "design-doc", "policy_hash": "handle",
+        "snapshot_path": "output-path",
+    }),
+    'design.draftsman.query': _d('read', {
+        "artifact_path": "output-path", "dirty_addresses": "value", "manifest_path": "input-path",
+        "objects_path": "input-path",
+    }),
+    'design.mba.pull': _d('read', {
+        "bindings_path": "input-path", "force_refresh": "value", "output_directory": "output-path",
+        "path": "design-doc", "snapshot_path": "output-path",
+    }),
+    'design.outjob.apply': _d('write-design', {
+        "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
+        "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
+        "journal_path": "output-path", "observed_bundle_path": "output-path", "path": "design-doc",
+        "plan_path": "output-path", "project_path": "design-doc", "receipt_path": "output-path",
+    }),
+    'design.outjob.plan': _d('read', {
+        "artifact_path": "output-path", "desired_bundle_path": "output-path", "observed_bundle_path": "output-path",
+        "path": "design-doc", "plan_path": "output-path",
+    }),
+    'design.outjob.pull': _d('read', {
+        "force_refresh": "value", "output_directory": "output-path", "path": "design-doc", "policy_hash": "handle",
+        "project_path": "design-doc", "snapshot_path": "output-path",
+    }),
+    'design.pad_ownership.probe': _d('read', {
+        "artifact_path": "output-path", "component_designator": "value", "pcb_path": "design-doc",
+    }),
+    'design.pcb.apply': _d('write-design', {
+        "approval_ledger_path": "output-path", "approval_path": "output-path", "approval_request_path": "output-path",
+        "artifact_path": "output-path", "attribution_ledger_path": "output-path",
+        "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
+        "journal_path": "output-path", "migration_registry_fingerprint": "handle",
+        "observed_bundle_path": "output-path", "path": "design-doc", "plan_path": "output-path",
+        "receipt_path": "output-path",
+    }),
+    'design.pcb.census': _d('read', {
+        "artifact_path": "output-path", "path": "design-doc", "property_sample_limit": "value",
+        "sample_limit": "value",
+    }),
+    'design.pcb.plan': _d('read', {
+        "approval_ledger_path": "output-path", "approval_request_path": "output-path", "artifact_path": "output-path",
+        "desired_bundle_path": "output-path", "migration_registry_fingerprint": "handle",
+        "observed_bundle_path": "output-path", "path": "design-doc", "plan_path": "output-path",
+    }),
+    'design.pcb.pull': _d('read', {
+        "force_refresh": "value", "identity_seed_bundle_path": "output-path", "output_directory": "output-path",
+        "path": "design-doc", "policy_hash": "handle", "snapshot_path": "output-path",
+    }),
+    'design.pin_swap_option.set': _d('write-design', {
+        "artifact_path": "output-path", "checked": "value", "component_designators": "value",
+        "pcb_path": "design-doc", "preference_dialog_phase": "value", "preference_dialog_probe": "value",
+        "preference_result_path": "output-path", "project_path": "design-doc", "source_unique_ids": "handle",
+    }),
+    'design.show': _d('write-host', {
+        "document_path": "design-doc", "retain_document_path": "design-doc", "selection": "value", "target": "value",
+    }),
+    'design.state.apply': _d('write-design', {
+        "change_set": "nested-actions", "desired_state_path": "output-path", "expected_plan_hash": "handle",
+        "project_path": "design-doc",
+    }),
+    'design.state.diff': _d('read', {
+        "after_path": "input-path", "artifact_path": "output-path", "before_path": "input-path",
+    }),
+    'design.state.inspect': _d('read', {
+        "artifact_path": "output-path", "compile": "value", "include_library_primitives": "value",
+        "library_paths": "design-doc", "multiboard_paths": "input-path", "project_path": "design-doc",
+        "scopes": "value",
+    }),
+    'design.state.plan': _d('read', {
+        "change_set": "nested-actions", "desired_state_path": "input-path", "project_path": "design-doc",
+    }),
+    'design.swap_optimizer.probe': _d('read', {
+        "artifact_path": "output-path", "pcb_path": "design-doc", "project_path": "design-doc",
+    }),
+    'design.swap_optimizer.run': _d('write-design', {
+        "artifact_path": "output-path", "discovery_only": "value", "fault_after": "test-only",
+        "journal_path": "output-path", "pcb_path": "design-doc", "project_path": "design-doc",
+        "receipt_path": "output-path", "scope": "value",
+    }),
+    'design.sync.check': _d('read', {
+        "artifact_path": "output-path", "cache_directory": "output-path", "expected_pcb_sha256": "handle",
+        "expected_project_sha256": "handle", "force_cold_compare": "value", "pcb_path": "design-doc",
+        "project_path": "design-doc", "report_path": "output-path",
+    }),
+    'design.variant.apply': _d('write-design', {
+        "approval_ledger_path": "output-path", "approval_path": "output-path", "approval_request_path": "output-path",
+        "artifact_path": "output-path", "attribution_ledger_path": "output-path",
+        "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
+        "journal_path": "output-path", "observed_bundle_path": "output-path", "plan_path": "output-path",
+        "project_path": "design-doc", "receipt_path": "output-path",
+    }),
+    'design.variant.delete': _d('destructive', {
+        "approval_ledger_path": "output-path", "approval_path": "output-path", "approval_request_path": "output-path",
+        "artifact_path": "output-path", "attribution_ledger_path": "output-path", "expected_plan_hash": "handle",
+        "expected_project_sha256": "handle", "fault_after": "test-only", "navigation_right_keys": "value",
+        "plan_path": "output-path", "project_path": "design-doc", "variant_uid": "handle",
+    }),
+    'design.variant.delete_plan': _d('read', {
+        "approval_ledger_path": "output-path", "approval_request_path": "output-path",
+        "approval_subject_path": "output-path", "artifact_path": "output-path", "expected_project_sha256": "handle",
+        "plan_path": "output-path", "project_path": "design-doc", "variant_uid": "handle",
+    }),
+    'design.variant.plan': _d('read', {
+        "approval_ledger_path": "output-path", "approval_request_path": "output-path",
+        "approval_subject_path": "output-path", "artifact_path": "output-path", "desired_bundle_path": "output-path",
+        "observed_bundle_path": "output-path", "plan_path": "output-path", "project_path": "design-doc",
+    }),
+    'design.variant.pull': _d('read', {
+        "force_refresh": "value", "output_directory": "output-path", "policy_hash": "handle",
+        "project_path": "design-doc", "snapshot_path": "output-path",
+    }),
+    'design.variant.query': _d('read', {
+        "artifact_path": "output-path", "manifest_path": "input-path", "object_root": "value",
+        "variant_names": "value",
+    }),
+    'design.workspace.apply': _d('write-design', {
+        "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
+        "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
+        "journal_path": "output-path", "observed_bundle_path": "output-path", "path": "design-doc",
+        "plan_path": "output-path", "receipt_path": "output-path",
+    }),
+    'design.workspace.plan': _d('read', {
+        "artifact_path": "output-path", "desired_bundle_path": "output-path", "observed_bundle_path": "output-path",
+        "path": "design-doc", "plan_path": "output-path",
+    }),
+    'design.workspace.pull': _d('read', {
+        "force_refresh": "value", "output_directory": "output-path", "path": "design-doc", "policy_hash": "handle",
+        "snapshot_path": "output-path",
+    }),
+    'design.workspace.query': _d('read', {
+        "artifact_path": "output-path", "manifest_path": "input-path", "objects_path": "input-path",
+    }),
+    'diagnostic.resolve': _d('read', {"artifact_path": "output-path", "message_index": "value", "severity": "value"}),
+    'draftsman.apply': _d('write-design', {}),
+    'draftsman.export_pdf': _d('read', {}),
+    'draftsman.initialize': _d('write-design', {}),
+    'draftsman.inspect': _d('read', {}),
+    'harness.apply': _d('write-design', {
+        "allow_delete": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+    }),
+    'harness.inspect': _d('read', {"project_path": "design-doc"}),
+    'ipc_footprint.batch': _d('write-design', {
+        "generate_report": "value", "input_files": "design-doc", "no_3d_model": "value",
+        "output_directory": "output-path", "output_mode": "value", "probe_only": "value",
+        "produce_step_model": "value", "strategy": "value", "timeout_seconds": "value",
+    }),
+    'ipc_footprint.control_profile': _d('read', {}),
+    'ipc_footprint.discover': _d('read', {}),
+    'ipc_footprint.finalize_focused': _d('write-design', {"output_path": "output-path"}),
+    'ipc_footprint.launcher_probe': _d('read', {}),
+    'ipc_footprint.options': _d('read', {}),
+    'ipc_footprint.single_probe': _d('write-host', {
+        "advance_to_finish": "value", "expand_density": "value", "package_type": "value", "press_finish": "value",
+        "target_page": "value", "timeout_seconds": "value",
+    }),
+    'ipc_footprint.status': _d('read', {"session_id": "handle"}),
+    'library.apply': _d('write-design', {
+        "allow_delete": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+    }),
+    'library.component_rule_check': _d('read', {"mode": "value", "path": "design-doc"}),
+    'library.converge': _d('write-design', {
+        "allow_delete": "value", "approval_output_path": "output-path", "approval_path": "output-path",
+        "approvals": "value", "approvals_path": "output-path", "approve_electrical_risks": "value",
+        "artifact_path": "output-path", "asset_directory": "output-path", "attribution_ledger_path": "output-path",
+        "desired_bundle_path": "output-path", "layer_profile": "value", "path": "design-doc",
+        "plan_path": "output-path", "prior_state_path": "output-path", "receipt_path": "output-path",
+        "require_layer_profile": "value", "state_path": "output-path", "summary_path": "output-path",
+    }, restricted='apply'),
+    'library.generator.capture': _d('read', {
+        "artifact_path": "output-path", "asset_directory": "output-path", "bundle_path": "output-path",
+        "capability_fingerprint": "handle", "generator": "value", "inputs": "value", "layer_profile": "value",
+        "path": "design-doc", "require_layer_profile": "value",
+    }),
+    'library.import': _d('read', {
+        "adoption_report_path": "output-path", "artifact_path": "output-path", "asset_directory": "output-path",
+        "desired_bundle_path": "output-path", "layer_profile": "value", "ownership": "value",
+        "ownership_overrides": "value", "path": "design-doc", "require_layer_profile": "value",
+        "state_path": "output-path",
+    }),
+    'library.initialize': _d('write-design', {
+        "overwrite": "replace-flag", "path": "design-doc", "template_path": "design-doc",
+    }),
+    'library.inspect': _d('read', {
+        "artifact_path": "output-path", "component": "value", "footprint": "value", "include_primitives": "value",
+        "page_limit": "value", "page_offset": "value", "path": "design-doc",
+    }),
+    'library.model_transform.apply': _d('write-design', {
+        "expected_sha256": "handle", "items": "value", "path": "design-doc", "preview_id": "handle",
+        "preview_receipt_path": "output-path",
+    }, restricted='model apply'),
+    'library.model_transform.board_export_probe': _d('read', {
+        "artifact_path": "output-path", "board_expected_sha256": "handle", "board_path": "input-path",
+        "body_unique_id": "handle", "clear_existing_board": "value", "component": "value",
+        "component_placement": "value", "desired_transform": "value", "expected_current_transform": "value",
+        "expected_sha256": "handle", "ipc2581_output_directory": "output-path", "outjob_expected_sha256": "handle",
+        "outjob_path": "design-doc", "output_path": "output-path", "path": "design-doc", "project_path": "design-doc",
+    }),
+    'library.model_transform.export_probe': _d('read', {
+        "artifact_path": "output-path", "body_unique_id": "handle", "component": "value",
+        "expected_current_transform": "value", "expected_sha256": "handle", "mode": "value",
+        "output_path": "output-path", "path": "design-doc",
+    }),
+    'library.model_transform.inspect': _d('read', {
+        "artifact_path": "output-path", "components": "value", "disable_raw_step_cache": "value",
+        "export_models": "value", "include_pads": "value", "output_directory": "output-path", "path": "design-doc",
+    }),
+    'library.model_transform.preview': _d('read', {
+        "body_unique_id": "handle", "component": "value", "expected_sha256": "handle", "freeze_screen": "value",
+        "height": "value", "output_directory": "output-path", "path": "design-doc", "seat": "value",
+        "transforms": "value", "views": "value", "width": "value", "zooms": "value",
+    }),
+    'library.package.compile': _d('write-design', {"output_path": "output-path", "project_path": "design-doc"}),
+    'library.pad_mask.probe': _d('read', {"source_path": "design-doc"}),
+    'library.plan': _d('read', {
+        "allow_delete": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+    }),
+    'library.recover': _d('write-design', {"mode": "value", "path": "design-doc"}),
+    'library.refresh': _d('read', {
+        "allow_cache": "value", "artifact_path": "output-path", "asset_directory": "output-path",
+        "bundle_path": "output-path", "disable_incremental_pull": "value", "disable_raw_step_cache": "value",
+        "layer_profile": "value", "path": "design-doc", "publication_library_key": "handle",
+        "publication_registry_path": "output-path", "recycle_after": "write-flag", "require_complete": "value",
+        "require_layer_profile": "value",
+    }),
+    'library.release.prepare': _d('write-design', {
+        "artifact_path": "output-path", "entries": "value", "journal_path": "output-path", "release_id": "handle",
+    }),
+    'library.release.publish': _d('write-design', {
+        "artifact_path": "output-path", "entries": "value", "journal_path": "output-path", "release_id": "handle",
+    }, restricted='release apply'),
+    'library.schdoc_symbols.inspect': _d('read', {
+        "desired_bundle_path": "output-path", "exclude_candidate_names": "value", "library_name": "value",
+        "normalize_instances": "value", "output_path": "output-path", "ownership": "value", "paths": "design-doc",
+    }),
+    'library.schema.apply': _d('write-design', {
+        "destination_path": "output-path", "expected_destination_sha256": "handle",
+        "expected_plan_hash": "handle", "expected_receipt_sha256": "handle", "expected_source_sha256": "handle",
+        "receipt_path": "output-path", "source_path": "design-doc", "target_version": "value",
+    }),
+    'library.schema.plan': _d('read', {
+        "expected_plan_output_sha256": "handle", "plan_path": "output-path", "source_path": "design-doc",
+        "target_version": "value",
+    }),
+    'library.state.apply': _d('write-design', {
+        "allow_delete": "value", "approval_output_path": "output-path", "approval_path": "output-path",
+        "approvals": "value", "approvals_path": "output-path", "approve_electrical_risks": "value",
+        "artifact_path": "output-path", "asset_directory": "output-path", "attribution_ledger_path": "output-path",
+        "desired_bundle_path": "output-path", "layer_profile": "value", "path": "design-doc",
+        "plan_path": "output-path", "prior_state_path": "output-path", "receipt_path": "output-path",
+        "require_layer_profile": "value", "state_path": "output-path", "summary_path": "output-path",
+    }),
+    'library.state.canonicalize': _d('read', {
+        "artifact_path": "output-path", "input_path": "input-path", "output_path": "output-path",
+    }),
+    'library.state.lock.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'library.state.plan': _d('write-host', {
+        "allow_delete": "value", "approval_output_path": "output-path", "approvals": "value",
+        "approvals_path": "input-path", "artifact_path": "output-path", "asset_directory": "output-path",
+        "desired_bundle_path": "output-path", "layer_profile": "value", "path": "design-doc",
+        "plan_path": "output-path", "prior_state_path": "input-path", "require_layer_profile": "value",
+        "response_mode": "value", "summary_path": "output-path",
+    }),
+    'library.state.review': _d('write-host', {
+        "allow_delete": "value", "approvals": "value", "artifact_path": "output-path",
+        "asset_directory": "output-path", "desired_bundle_path": "output-path", "force": "value", "formats": "value",
+        "height": "value", "layer_profile": "value", "layers": "value", "output_directory": "output-path",
+        "path": "design-doc", "plan_path": "input-path", "prior_state_path": "input-path",
+        "require_layer_profile": "value", "review_path": "output-path", "views": "value", "width": "value",
+    }),
+    'library.template.apply': _d('write-design', {
+        "expected_output_sha256": "handle", "expected_plan_hash": "handle", "instance_path": "design-doc",
+        "output_path": "output-path",
+    }),
+    'library.template.plan': _d('read', {"instance_path": "design-doc", "observed_path": "input-path"}),
+    'library.template.validate': _d('read', {"path": "design-doc"}),
+    'library.transfer.apply': _d('write-design', {
+        "collision_policy": "value", "components": "value", "destination_path": "output-path",
+        "expected_destination_sha256": "handle", "expected_source_sha256": "handle", "source_path": "design-doc",
+    }),
+    'library.transfer.plan': _d('read', {
+        "collision_policy": "value", "components": "value", "destination_path": "output-path",
+        "expected_destination_sha256": "handle", "expected_source_sha256": "handle", "source_path": "design-doc",
+    }),
+    'logical.connectivity.apply': _d('write-design', {
+        "approvals": "value", "desired": "value", "desired_path": "output-path", "expected_desired_hash": "handle",
+        "expected_project_options_hash": "handle", "placement": "value", "placement_path": "output-path",
+        "project_path": "design-doc",
+    }),
+    'logical.connectivity.plan': _d('read', {
+        "approvals": "value", "desired": "value", "desired_path": "input-path", "observed": "value",
+        "project_path": "design-doc",
+    }),
+    'multiboard.apply': _d('write-design', {
+        "expected_connection_count": "value", "expected_module_count": "value", "expected_sha256": "handle",
+        "path": "design-doc", "replace": "value", "template_path": "design-doc",
+    }),
+    'multiboard.assembly.apply': _d('write-design', {
+        "expected_plan_hash": "handle", "expected_sha256": "handle", "fault_after": "test-only", "mate_creates": "value",
+        "mate_removals": "value", "mate_updates": "value", "part_transforms": "value", "path": "design-doc",
+        "step_parts": "value",
+    }),
+    'multiboard.assembly.initialize': _d('write-design', {
+        "empty_template_path": "design-doc", "path": "design-doc", "pcb_paths": "design-doc",
+    }),
+    'multiboard.assembly.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'multiboard.assembly.mating_candidates': _d('read', {
+        "part_ids": "handle", "path": "design-doc", "ray_radius": "value",
+    }),
+    'multiboard.assembly.plan': _d('read', {
+        "expected_sha256": "handle", "mate_creates": "value", "mate_removals": "value", "mate_updates": "value",
+        "part_transforms": "value", "path": "design-doc", "step_parts": "value",
+    }),
+    'multiboard.assembly.validate': _d('read', {
+        "artifact_path": "output-path", "clearance_mm": "value", "cross_board_check": "value",
+        "expected_engine": "value", "frame_tolerance_mm": "value", "max_components": "value",
+        "native_cross_check": "value", "path": "design-doc", "scratch_directory": "output-path",
+        "waiver_path": "input-path",
+    }),
+    'multiboard.assembly.waivers.apply': _d('write-design', {
+        "expected_sha256": "handle", "path": "design-doc", "waiver_path": "output-path", "waivers": "value",
+    }),
+    'multiboard.author': _d('write-design', {}),
+    'multiboard.inspect': _d('read', {
+        "artifact_path": "output-path", "include_native_contract": "value", "path": "design-doc",
+    }),
+    'multiboard.native_types': _d('read', {}),
+    'multiboard.reconcile': _d('write-design', {}),
+    'outjob.activebom.create': _d('write-design', {
+        "bom_path": "output-path", "expected_project_sha256": "handle", "project_path": "design-doc",
+    }),
+    'outjob.apply': _d('write-design', {
+        "expected_sha256": "handle", "output_path": "output-path", "outputs": "value", "path": "design-doc",
+        "project_path": "design-doc", "target_medium": "value",
+    }),
+    'outjob.attach': _d('write-design', {
+        "expected_project_sha256": "handle", "path": "design-doc", "project_path": "design-doc",
+    }),
+    'outjob.compatibility_probe': _d('read', {
+        "artifact_path": "output-path", "path": "design-doc", "project_path": "design-doc",
+    }),
+    'outjob.discover': _d('read', {"generator_names": "value", "project_path": "design-doc"}),
+    'outjob.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc", "project_path": "design-doc"}),
+    'outjob.run': _d('write-artifact', {
+        "open_output": "value", "output_directory": "output-path", "output_kind": "value",
+        "output_medium": "value", "overwrite_existing": "value", "path": "design-doc", "pdf_page": "value",
+        "project_path": "design-doc", "variant_name": "value",
+    }),
+    'outjob.validate': _d('read', {"artifact_path": "output-path", "path": "design-doc", "project_path": "design-doc"}),
+    'pcb.advanced.inspect': _d('read', {
+        "artifact_path": "output-path", "differential_constraints": "value", "net_constraints": "value",
+        "path": "design-doc", "project_path": "design-doc", "sample_limit": "value",
+    }),
+    'pcb.board_setup.inspect': _d('read', {"path": "design-doc"}),
+    'pcb.board_shape.apply': _d('write-design', {
+        "allow_content_outside_board": "value", "allow_large_board": "value", "expected_native_hash": "handle",
+        "path": "design-doc", "vertices_nm": "value",
+    }),
+    'pcb.collision.check': _d('read', {
+        "artifact_path": "output-path", "max_pairs": "value", "pairs": "value", "path": "design-doc",
+        "scope": "value",
+    }),
+    'pcb.component_links.apply': _d('write-design', {
+        "expected_plan_hash": "handle", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+    }),
+    'pcb.component_links.inspect': _d('read', {
+        "artifact_path": "output-path", "include_internal_units": "value", "path": "design-doc",
+    }),
+    'pcb.component_links.plan': _d('read', {"expected_sha256": "handle", "operations": "value", "path": "design-doc"}),
+    'pcb.component_primitives.inspect': _d('read', {
+        "artifact_path": "output-path", "designators": "value", "model_output_directory": "output-path",
+        "path": "design-doc",
+    }),
+    'pcb.components.inspect': _d('read', {
+        "artifact_path": "output-path", "designators": "value", "path": "design-doc",
+    }),
+    'pcb.components.validate_placement': _d('write-design', {
+        "artifact_path": "output-path", "capture_output_directory": "output-path", "designators": "value",
+        "drc_report_path": "output-path", "height": "value", "path": "design-doc", "views": "value", "width": "value",
+    }),
+    'pcb.connectivity.apply': _d('write-design', {
+        "expected_plan_hash": "handle", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+    }),
+    'pcb.connectivity.inspect': _d('read', {
+        "artifact_path": "output-path", "include_internal_units": "value", "path": "design-doc",
+    }),
+    'pcb.connectivity.plan': _d('read', {"expected_sha256": "handle", "operations": "value", "path": "design-doc"}),
+    'pcb.construction.apply': _d('write-design', {
+        "bending_lines": "value", "expected_sha256": "handle", "pad_stacks": "value", "path": "design-doc",
+        "polygons": "value", "replace_bending_lines": "value", "repour": "value", "rigid_flex_advanced": "value",
+        "via_stacks": "value",
+    }),
+    'pcb.copper.inspect': _d('read', {
+        "artifact_path": "output-path", "designators": "value", "frame": "value", "include": "value",
+        "layers": "value", "limit": "value", "max_contour_points": "value", "nets": "value", "path": "design-doc",
+        "region_mm": "value", "simplify_mm": "value",
+    }),
+    'pcb.cutouts.apply': _d('write-design', {
+        "allow_locked_components": "value", "allow_replace_owned": "value", "expected_sha256": "handle",
+        "path": "design-doc", "plan": "value",
+    }),
+    'pcb.drc': _d('write-host', {
+        "collision_check": "value", "collision_max_violations": "value", "collision_rule_policy": "value",
+        "path": "design-doc", "report_path": "output-path",
+    }),
+    'pcb.drill_pairs.apply': _d('write-design', {
+        "allow_replace": "value", "expected_sha256": "handle", "mode": "value", "pairs": "value",
+        "path": "design-doc",
+    }),
+    'pcb.drill_pairs.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    # Without report_path the native compare writes its report under the plugin's config root (eco-reports).
+    'pcb.eco.describe': _d('write-host', {
+        "expected_pcb_sha256": "handle", "expected_project_sha256": "handle", "pcb_path": "design-doc",
+        "project_path": "design-doc", "report_path": "output-path",
+    }),
+    'pcb.eco.plan': _d('read', {
+        "artifact_path": "output-path", "denied_difference_kinds": "value", "expected_pcb_sha256": "handle",
+        "expected_project_sha256": "handle", "pcb_path": "design-doc", "plan_path": "output-path", "policy": "value",
+        "project_path": "design-doc", "report_path": "output-path", "selected_difference_ids": "handle",
+    }),
+    'pcb.eco.preview': _d('write-host', {
+        "expected_pcb_sha256": "handle", "expected_project_sha256": "handle", "pcb_path": "design-doc",
+        "project_path": "design-doc", "report_path": "output-path",
+    }),
+    'pcb.eco_from_schematic': _d('write-design', {
+        "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
+        "denied_difference_kinds": "value", "expected_pcb_sha256": "handle", "expected_plan_hash": "handle",
+        "expected_project_sha256": "handle", "fault_after": "test-only", "journal_path": "output-path",
+        "pcb_path": "design-doc", "plan_now": "value", "plan_path": "output-path", "policy": "value",
+        "project_path": "design-doc", "receipt_path": "output-path", "report_path": "output-path",
+        "second_report_path": "output-path", "selected_difference_ids": "handle",
+    }),
+    'pcb.exchange.discover': _d('read', {"probe_paths": "input-path"}),
+    'pcb.export': _d('read', {
+        "format": "value", "outjob_path": "design-doc", "output_directory": "output-path",
+        "output_kind": "value", "output_medium": "value", "project_path": "design-doc",
+        "variant_name": "value",
+    }),
+    'pcb.geometry.distance': _d('read', {
+        "first": "value", "path": "design-doc", "rule_check": "value", "second": "value",
+    }),
+    'pcb.grids.apply': _d('write-design', {
+        "component_grid_nm": "value", "custom_grids": "value", "expected_sha256": "handle", "path": "design-doc",
+        "remove_custom_grids": "value", "snap_grid_nm": "value", "track_grid_nm": "value", "units": "value",
+        "via_grid_nm": "value", "visible_grid_nm": "value",
+    }),
+    'pcb.grids.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.impedance.apply': _d('write-design', {
+        "expected_native_hash": "handle", "path": "design-doc", "profiles": "value",
+    }),
+    'pcb.import': _d('write-design', {
+        "command_parameters": "value", "curve_tolerance_nm": "value", "default_line_width_nm": "value",
+        "expected_sha256": "handle", "format": "value", "layer_map": "value", "offset_nm": "value", "origin": "value",
+        "path": "design-doc", "point_diameter_nm": "value", "source_path": "design-doc", "units": "value",
+        "unmapped_layer_policy": "value", "unsupported_entity_policy": "value",
+    }),
+    'pcb.initialize': _d('write-design', {
+        "allow_content_outside_board": "value", "output_path": "output-path", "overwrite": "replace-flag",
+        "template_path": "design-doc", "vertices_nm": "value",
+    }),
+    'pcb.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.maintenance.run': _d('write-design', {
+        "expected_sha256": "handle", "operation": "value", "path": "design-doc", "selected_unique_ids": "handle",
+    }),
+    'pcb.mcad.apply': _d('write-design', {
+        "cutouts": "value", "expected_sha256": "handle", "height_zones": "value", "holes": "value",
+        "keepouts": "value", "outline": "value", "path": "design-doc",
+    }),
+    'pcb.mcad.export_step': _d('read', {
+        "outjob_path": "design-doc", "output_directory": "output-path", "overrides": "value",
+        "project_path": "design-doc",
+    }),
+    'pcb.mcad.inspect': _d('read', {"include_vias": "value", "path": "design-doc"}),
+    'pcb.mechanical.validate': _d('read', {
+        "artifact_path": "output-path", "path": "design-doc", "report_path": "output-path",
+        "require_clearance_rules": "value", "require_height_rules": "value", "require_models": "value",
+    }),
+    'pcb.planes.apply': _d('write-design', {
+        "expected_sha256": "handle", "internal_planes": "value", "managed_prefix": "value", "path": "design-doc",
+        "split_planes": "value", "teardrops": "value",
+    }),
+    'pcb.planes.inspect': _d('read', {"artifact_path": "output-path", "managed_prefix": "value", "path": "design-doc"}),
+    'pcb.query': _d('read', {"expression": "value", "limit": "value", "path": "design-doc"}),
+    'pcb.room.apply': _d('write-design', {
+        "allow_locked_components": "value", "allow_replace_owned": "value", "expected_sha256": "handle",
+        "path": "design-doc", "plan": "value",
+    }),
+    'pcb.room.inspect': _d('read', {
+        "artifact_path": "output-path", "include_components": "value", "include_geometry": "value",
+        "managed_addresses": "value", "managed_prefix": "value", "path": "design-doc",
+    }),
+    'pcb.room.verify': _d('read', {"artifact_path": "output-path", "path": "design-doc", "plan": "value"}),
+    'pcb.rooms.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.routing.constraints.apply': _d('write-design', {
+        "allow_replace": "value", "expected_sha256": "handle", "path": "design-doc", "remove": "value",
+        "rules": "value",
+    }),
+    'pcb.routing.inspect': _d('read', {
+        "artifact_path": "output-path", "differential_constraints": "value", "net_constraints": "value",
+        "path": "design-doc", "project_path": "design-doc", "sample_limit": "value",
+    }),
+    'pcb.routing.topology.apply': _d('write-design', {
+        "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc", "reconnect": "value",
+        "routes": "value",
+    }),
+    'pcb.routing.topology.inspect': _d('read', {
+        "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",
+    }),
+    'pcb.rules.apply': _d('write-design', {
+        "allow_replace": "value", "expected_sha256": "handle", "path": "design-doc", "remove": "value",
+        "rules": "value",
+    }),
+    'pcb.rules.import': _d('write-design', {
+        "artifact_path": "output-path", "expected_rule_names": "value", "expected_rules_file_sha256": "handle",
+        "expected_sha256": "handle", "mode": "value", "path": "design-doc", "rules_file": "output-path",
+    }),
+    'pcb.stackup.apply': _d('write-design', {"expected_sha256": "handle", "layers": "value", "path": "design-doc"}),
+    'pcb.teardrops.apply': _d('write-design', {
+        "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc", "teardrops": "value",
+    }),
+    'pcb.teardrops.inspect': _d('read', {
+        "artifact_path": "output-path", "managed_prefix": "value", "path": "design-doc",
+    }),
+    'pcb.testpoints.allocate': _d('write-design', {
+        "allow_component_pads": "value", "assembly": "value", "expected_sha256": "handle",
+        "minimum_diameter_nm": "value", "net_names": "value", "path": "design-doc", "side": "value",
+    }),
+    'pcb.testpoints.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.testpoints.validate': _d('read', {
+        "artifact_path": "output-path", "assembly": "value", "drc_report_path": "output-path",
+        "minimum_diameter_nm": "value", "net_names": "value", "path": "design-doc", "require_style_rule": "value",
+        "require_usage_rule": "value",
+    }),
+    'plan.approve': _d('approve', {
+        "approval_path": "output-path", "artifact_path": "output-path", "assertion_path": "output-path",
+        "directive_ref": "value", "plan_path": "output-path", "review_path": "output-path", "test_operator": "test-only",
+        "tier": "value",
+    }, restricted='approve'),
+    'plan.attribution.query': _d('read', {"artifact_path": "output-path", "receipt_path": "output-path"}),
+    'plan.reject': _d('approve', {
+        "artifact_path": "output-path", "channel": "value", "directive_ref": "value", "plan_path": "output-path",
+        "principal": "value", "reason": "value", "rejection_path": "output-path", "review_path": "output-path",
+    }, restricted='reject'),
+    'plan.review': _d('read', {
+        "artifact_path": "output-path", "plan_path": "input-path", "review_path": "output-path",
+    }),
+    'project.compile': _d('read', {
+        "artifact_path": "output-path", "include_connectivity": "value", "include_harness_definitions": "value",
+        "load_mode": "value", "max_diagnostics": "value", "page_limit": "value", "page_offset": "value",
+        "project_path": "design-doc", "require_nonvacuous": "value",
+    }),
+    'project.compile.explain': _d('read', {
+        "artifact_path": "output-path", "previous_snapshot_path": "input-path", "project_path": "design-doc",
+        "verify_full": "value",
+    }),
+    'project.compile_diagnostics': _d('read', {
+        "artifact_path": "output-path", "include_connectivity": "value", "include_harness_definitions": "value",
+        "load_mode": "value", "max_diagnostics": "value", "page_limit": "value", "page_offset": "value",
+        "project_path": "design-doc", "require_nonvacuous": "value",
+    }),
+    'project.compile_incremental': _d('read', {
+        "artifact_path": "output-path", "previous_snapshot_path": "input-path", "project_path": "design-doc",
+        "verify_full": "value",
+    }),
+    'project.convergence.apply': _d('write-design', {
+        "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
+        "expected_plan_hash": "handle", "fault_before_member": "test-only", "plan_path": "output-path",
+        "receipt_path": "output-path", "request_path": "output-path", "rollback_on_failure": "value",
+    }, restricted='convergence apply'),
+    'project.convergence.plan': _d('read', {
+        "artifact_path": "output-path", "plan_path": "output-path", "receipt_path": "output-path",
+        "request_path": "input-path",
+    }),
+    'project.documents.add': _d('write-design', {
+        "expected_project_sha256": "handle", "paths": "design-doc", "project_path": "design-doc",
+    }),
+    'project.inspect': _d('read', {}),
+    'project.options.apply': _d('write-design', {
+        "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
+        "desired_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
+        "journal_path": "output-path", "plan_path": "output-path", "project_path": "design-doc",
+        "receipt_path": "output-path",
+    }),
+    'project.options.plan': _d('read', {
+        "artifact_path": "output-path", "desired_path": "input-path", "plan_path": "output-path",
+        "project_path": "design-doc",
+    }),
+    'project.options.pull': _d('read', {"artifact_path": "output-path", "project_path": "design-doc"}),
+    'project.parameters.apply': _d('write-design', {
+        "expected_sha256": "handle", "project_path": "design-doc", "remove": "value", "variables": "value",
+    }),
+    'project.parameters.inspect': _d('read', {"artifact_path": "output-path", "project_path": "design-doc"}),
+    'project.review': _d('read', {
+        "artifact_store_directory": "output-path", "baseline_ms": "value", "baseline_receipt_hash": "handle",
+        "design_report_path": "output-path", "drc_report_path": "output-path", "expected_document_count": "value",
+        "force": "value", "height": "value", "pcb_path": "design-doc", "performance_classification": "value",
+        "project_path": "design-doc", "report_path": "output-path", "retain_document_path": "design-doc",
+        "review_html_path": "output-path", "review_queue_path": "output-path",
+        "semantic_artifact_path": "output-path", "sync_artifact_path": "output-path",
+        "sync_report_path": "output-path", "views": "value", "visual_directory": "output-path",
+        "visual_manifest_path": "input-path", "width": "value",
+    }),
+    'project.save_probe': _d('write-design', {"project_path": "design-doc", "routes": "value"}),
+    'project.scaffold.apply': _d('write-design', {
+        "desired": "value", "desired_path": "output-path", "destination": "output-path",
+        "expected_desired_hash": "handle", "policy": "value",
+    }),
+    'project.scaffold.plan': _d('read', {
+        "desired": "value", "desired_path": "input-path", "destination": "output-path", "observed": "value",
+        "policy": "value",
+    }),
+    'project.semantic_diff': _d('read', {
+        "after_path": "input-path", "artifact_path": "output-path", "before_path": "input-path",
+    }),
+    'project.snapshot': _d('read', {"artifact_path": "output-path", "compile": "value", "project_path": "design-doc"}),
+    'release.run': _d('write-artifact', {
+        "artifact_path": "output-path", "document_paths": "design-doc", "expected_paths": "design-doc",
+        "expected_products": "value", "library_paths": "design-doc", "output_directory": "output-path",
+        "output_kind": "value", "output_medium": "value", "path": "design-doc", "plan_hash": "handle",
+        "project_path": "design-doc", "run_id": "handle", "variant_name": "value",
+    }),
+    'render.document': _d('read', {
+        "camera": "value", "force": "value", "height": "value", "highlight": "value", "layers": "value",
+        "output_directory": "output-path", "path": "design-doc", "pcb_region_frame": "value",
+        "pcb_region_nm": "value", "resource_id": "handle", "resource_sha256": "handle", "resource_type": "value",
+        "sch_region_mils": "value", "selected_unique_ids": "handle", "views": "value", "width": "value",
+    }),
+    'render.library': _d('read', {
+        "components": "value", "force": "value", "formats": "value", "height": "value", "layers": "value",
+        "output_directory": "output-path", "path": "design-doc", "views": "value", "width": "value",
+    }),
+    'render.schdoc.vector.probe': _d('read', {}),
+    'sch.query': _d('read', {"expression": "value", "limit": "value", "path": "design-doc"}),
+    'schema.inspect': _d('read', {"path": "design-doc"}),
+    'schema.migration.apply': _d('write-design', {
+        "compatibility_path": "output-path", "destination_path": "output-path",
+        "expected_compatibility_hash": "handle", "expected_destination_sha256": "handle",
+        "expected_plan_hash": "handle", "expected_receipt_sha256": "handle", "expected_source_sha256": "handle",
+        "fault_after_write": "test-only", "plan_path": "output-path", "receipt_path": "output-path",
+        "source_path": "design-doc",
+    }),
+    'schema.migration.compatibility': _d('read', {
+        "expected_output_sha256": "handle", "output_path": "output-path", "plan_path": "input-path",
+        "source_path": "design-doc",
+    }),
+    'schema.migration.preview': _d('read', {
+        "expected_plan_output_sha256": "handle", "plan_path": "output-path", "source_path": "design-doc",
+        "target_version": "value",
+    }),
+    'schema.migration.rollback': _d('write-design', {
+        "expected_destination_sha256": "handle", "expected_receipt_hash": "handle",
+        "expected_rollback_receipt_sha256": "handle", "receipt_path": "output-path",
+        "rollback_receipt_path": "output-path",
+    }),
+    'schematic.apply': _d('write-design', {
+        "allow_delete": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+    }),
+    'schematic.block.apply': _d('write-design', {
+        "allow_delete": "value", "allow_update": "value", "delete_stable_ids": "handle", "expected_sha256": "handle",
+        "instances": "value", "path": "design-doc",
+    }),
+    'schematic.block.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'schematic.check': _d('write-host', {
+        "artifact_path": "output-path", "capture_directory": "output-path", "close_project_after": "write-flag",
+        "contract_path": "input-path", "index_path": "input-path", "path": "design-doc", "report_path": "output-path",
+        "retain_documents_after": "value",
+    }),
+    'schematic.component_links.apply': _d('write-design', {
+        "expected_plan_hash": "handle", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+    }),
+    'schematic.component_links.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'schematic.component_links.plan': _d('read', {
+        "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+    }),
+    'schematic.connectivity.inspect': _d('read', {
+        "artifact_path": "output-path", "compile": "value", "project_path": "design-doc",
+    }),
+    'schematic.document.set-sheet': _d('write-design', {
+        "custom_height_nm": "value", "custom_width_nm": "value", "expected_sha256": "handle", "orientation": "value",
+        "path": "design-doc", "style": "value", "use_custom": "value",
+    }),
+    'schematic.inspect': _d('read', {
+        "artifact_path": "output-path", "include_native_parameters": "value", "include_primitives": "value",
+        "max_primitives": "value", "page_limit": "value", "page_offset": "value", "path": "design-doc",
+    }),
+    'schematic.pin.terminal.dm.hunt': _d('read', {"project_path": "design-doc"}),
+    'schematic.pin.terminal.hunt': _d('read', {"path": "design-doc", "project_path": "design-doc"}),
+    'schematic.pin.terminal.svg.hunt': _d('read', {"artifact_directory": "output-path", "project_path": "design-doc"}),
+    'schematic.plan': _d('read', {
+        "allow_delete": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+    }),
+    'schematic.project.refresh': _d('write-host', {
+        "artifact_path": "output-path", "bundle_directory": "output-path", "capture_directory": "output-path",
+        "force_refresh": "value", "index_path": "input-path", "path": "design-doc", "require_complete": "value",
+        "retain_documents_through_capture": "value",
+    }),
+    'schematic.refresh': _d('write-host', {
+        "artifact_path": "output-path", "bundle_path": "output-path", "capture": "value",
+        "capture_directory": "output-path", "force_refresh": "value", "path": "design-doc",
+        "require_complete": "value",
+    }),
+    'schematic.sheet_book.accept': _d('approve', {
+        "expected_state_sha256": "handle", "pages": "value", "project": "value", "project_path": "design-doc",
+        "state_path": "output-path", "target_path": "design-doc",
+    }, restricted='sheet-book-accept'),
+    'schematic.sheet_book.apply': _d('write-design', {
+        "expected_plan_hash": "handle", "fault_after_page": "test-only", "library_hashes_path": "output-path",
+        "library_key": "handle", "library_path": "design-doc", "plan_artifact_path": "output-path",
+        "plan_path": "output-path", "project_path": "design-doc", "receipt_path": "output-path",
+        "schlib_bundle_path": "output-path", "state_path": "output-path", "target_path": "design-doc",
+        "template_path": "design-doc",
+    }),
+    'schematic.sheet_book.plan': _d('read', {
+        "library_hashes_path": "input-path", "library_key": "handle", "library_path": "design-doc",
+        "plan_artifact_path": "output-path", "plan_path": "input-path", "project_path": "design-doc",
+        "schlib_bundle_path": "output-path", "state_path": "input-path", "target_path": "design-doc",
+        "template_path": "design-doc",
+    }),
+    'schematic.sheet_plan.apply': _d('write-design', {
+        "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
+        "capture_directory": "output-path", "expected_plan_hash": "handle", "library_hashes_path": "output-path",
+        "library_key": "handle", "library_path": "design-doc", "netlist_path": "output-path",
+        "operator_approval": "value", "plan_artifact_path": "output-path", "plan_path": "output-path",
+        "project_path": "design-doc", "receipt_path": "output-path", "schlib_bundle_path": "output-path",
+        "state_path": "output-path", "target_path": "design-doc", "template_path": "design-doc",
+    }),
+    'schematic.sheet_plan.plan': _d('read', {
+        "artifact_path": "output-path", "library_hashes_path": "input-path", "library_key": "handle",
+        "library_path": "design-doc", "plan_artifact_path": "output-path", "plan_path": "input-path",
+        "project_path": "design-doc", "schlib_bundle_path": "output-path", "state_path": "input-path",
+        "target_path": "design-doc",
+    }),
+    'schematic.sheet_plan.pull': _d('read', {
+        "artifact_path": "output-path", "output_path": "output-path", "state_path": "input-path",
+        "target_path": "design-doc",
+    }),
+    'schematic.sheet_plan.validate': _d('read', {
+        "artifact_path": "output-path", "library_hashes_path": "input-path", "library_key": "handle",
+        "plan_path": "input-path", "schlib_bundle_path": "output-path",
+    }),
+    'schematic.state.plan': _d('read', {
+        "artifact_path": "output-path", "desired_bundle_path": "output-path", "observed_bundle_path": "output-path",
+        "path": "design-doc", "plan_path": "output-path",
+    }),
+    'schematic.topology.inspect': _d('read', {
+        "artifact_path": "output-path", "compile": "value", "project_path": "design-doc",
+    }),
+    'si_pi.carriers.capture': _d('write-artifact', {
+        "artifact_path": "output-path", "carriers": "value", "expected_outjob_sha256": "handle",
+        "expected_pcb_manifest_hash": "handle", "expected_pcb_sha256": "handle", "expected_project_sha256": "handle",
+        "outjob_path": "design-doc", "output_directory": "output-path", "pcb_bundle_directory": "output-path",
+        "pcb_path": "design-doc", "policy_hash": "handle", "project_path": "design-doc",
+        "receipt_path": "output-path", "variant_name": "value",
+    }),
+    'state.moves.capabilities': _d('read', {}),
+    'state.moves.commit': _d('write-design', {
+        "output_path": "output-path", "plan_path": "output-path", "state_path": "output-path",
+        "verification_path": "output-path",
+    }),
+    'state.moves.plan': _d('read', {
+        "desired_catalog_path": "input-path", "moves_path": "input-path", "observed_catalog_path": "input-path",
+        "output_path": "output-path",
+    }),
+    'state.moves.verify': _d('read', {
+        "observed_after_path": "input-path", "output_path": "output-path", "plan_path": "input-path",
+    }),
+    'symbol.placement.apply': _d('write-design', {
+        "desired": "value", "desired_path": "output-path", "expected_desired_hash": "handle",
+        "expected_library_hash": "handle", "library_path": "design-doc", "placement": "value",
+        "placement_path": "output-path", "project_path": "design-doc",
+    }),
+    'symbol.placement.plan': _d('read', {
+        "catalog": "value", "desired": "value", "desired_path": "input-path", "library_path": "design-doc",
+        "observed": "value",
+    }),
+    'sync.document.contract': _d('read', {"path": "design-doc"}),
+    'sync.mutation_guard.probe': _d('write-design', {"path": "design-doc"}),
+    'sync.self_write_guard.probe': _d('read', {"path": "design-doc"}),
+    'system.fault_canary': _d('write-host', {}),
+    'system.messages_canary': _d('write-host', {"count": "value"}),
+    'system.native_bindings.status': _d('read', {"artifact_path": "output-path", "operations": "value"}),
+    'system.occ_probe': _d('read', {
+        "artifact_path": "output-path", "probe": "value", "scratch_directory": "output-path",
+        "step_path": "input-path",
+    }),
+    'system.ping': _d('read', {}),
+    'system.process_policy.inspect': _d('read', {
+        "artifact_path": "output-path", "probe_action": "value", "probe_compile_stage": "value",
+        "probe_pin_frame": "value", "probe_process": "value", "probe_storage_key": "handle",
+    }),
+    'system.server_commands': _d('read', {"server_name": "value"}),
+    'system.servers': _d('read', {"names": "value"}),
+    'system.upgrade_gate.accept_canary': _d('approve', {"receipt": "output-path"}, restricted='accept-canary'),
+    'system.upgrade_gate.fingerprint': _d('read', {"artifact_path": "output-path"}),
+    'system.upgrade_gate.run': _d('write-host', {
+        "artifact_path": "output-path", "baseline_path": "design-doc", "behavioral_receipt_path": "output-path",
+        "fixture_path": "design-doc", "pcb_path": "design-doc", "pcblib_path": "design-doc",
+        "project_path": "design-doc", "schlib_path": "design-doc",
+    }),
+    'system.upgrade_gate.status': _d('read', {}),
+    'system.worker.reload': _d('write-host', {}),
+    'system.worker.status': _d('read', {}),
+    'variant.apply': _d('write-design', {
+        "allow_replace": "value", "expected_sha256": "handle", "project_path": "design-doc", "variants": "value",
+    }),
+    'variant.inspect': _d('read', {"project_path": "design-doc"}),
+    'vcs.commit': _d('write-design', {
+        "files": "design-doc", "message": "value", "project_path": "design-doc", "stage": "value",
+    }),
+    'vcs.initialize': _d('write-design', {
+        "files": "design-doc", "initial_commit_message": "value", "project_path": "design-doc",
+        "repository_path": "design-doc",
+    }),
+    'vcs.inspect': _d('read', {"artifact_path": "output-path", "files": "design-doc", "project_path": "design-doc"}),
+    'vcs.push': _d('write-host', {"project_path": "design-doc"}),
+    'vcs.revert': _d('write-design', {"files": "design-doc", "project_path": "design-doc"}),
+    'vcs.stage': _d('write-design', {"comment": "value", "files": "design-doc", "project_path": "design-doc"}),
+    'vcs.update': _d('write-design', {"files": "design-doc", "project_path": "design-doc", "recurse": "value"}),
+    'visual.inspect': _d('read', {
+        "components": "value", "force": "value", "height": "value", "layers": "value", "manifest_path": "output-path",
+        "output_directory": "output-path", "path": "design-doc", "resource_id": "handle", "resource_sha256": "handle",
+        "resource_type": "value", "selected_unique_ids": "handle", "semantic_artifact_path": "output-path",
+        "symbols": "value", "target_label": "value", "views": "value", "width": "value",
+    }),
+    'work.inventory': _d('read', {}),
+    'work.remove': _d('destructive', {"paths": "design-doc"}, restricted='clean'),
+    'workspace.close_document': _d('write-host', {"path": "design-doc"}),
+    'workspace.close_documents': _d('write-host', {
+        "force_modified": "value", "include_focused_document": "value", "include_loaded_project_documents": "value",
+        "paths": "design-doc",
+    }),
+    'workspace.close_project': _d('write-host', {"project_path": "design-doc"}),
+    'workspace.inspect': _d('read', {}),
+    'workspace.messages': _d('read', {
+        "artifact_path": "output-path", "document": "value", "errors_only": "value", "message_class": "value",
+        "page_limit": "value", "page_offset": "value", "severity": "value", "text_contains": "value",
+    }),
+    'workspace.messages.clear': _d('write-host', {}),
+    'workspace.open_project': _d('write-host', {"compile": "value", "project_path": "design-doc"}),
+    'workspace.save_manually_edited_sheet': _d('write-design', {
+        "expected_disk_sha256": "handle", "path": "design-doc",
+    }),
+    'workspace.show_document': _d('write-host', {"kind": "value", "path": "design-doc"}),
+}
+
+
+#: Client verbs reachable through etch_exec, keyed by verb (argparse dests).
+VERBS: dict[str, dict] = {
+    'status': _d('read', {}),
+    'drift': _d('read', {"cached_only": "value", "input": {"role": "embedded-paths", "pointers": [["/resources/*/native_path", "cwd"], ["/resources/*/mirror_path", "cwd"], ["/resources/*/freshness_path", "cwd"], ["/resources/*/plan_path", "cwd"], ["/resources/*/last_apply_path", "cwd"], ["/resources/*/last_approval_path", "cwd"], ["/sync/*/artifact_path", "cwd"], ["/caches/*/status_path", "cwd"], ["/calibrations/*/status_path", "cwd"]]}, "output": "output-path"}),
+    'doctor': _d('read', {}),
+    'pull': _d('write-design', {
+        "background": "value", "bundle": "output-path", "no_recycle": "value", "options": "options",
+        "options_file": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
+    }),
+    'fetch': _d('write-design', {"overwrite_local": "value", "path": "input-path"}),
+    'apply': _d('write-design', {
+        "assets": "input-path",
+        "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_positional": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
+        "dry_run": "value", "full": "value",
+        "no_restamp": "value", "options": "options", "options_file": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
+        "path": "input-path", "release": "value", "require_risk_approval": "value",
+    }, risk_rows=True),
+    'sync': _d('write-design', {
+        "allow_project_changes": "value", "apply_eco": "value", "drc": "value", "out": "output-path",
+        "outputs": "value", "project": "input-path",
+    }),
+    'check': _d('read', {
+        "drc": "write-flag", "limit": "value", "path": "input-path", "pcb": "value",
+    }, reaches=[["pcb.drc", "if:drc"]]),
+    'evidence check': _d('read', {
+        "contract": "input-path", "design": "value", "drc": "value", "index": "input-path",
+        "options": "options", "options_file": "options", "path": "input-path",
+        "previous": "input-path", "report": {"role": "output-path", "pointers": [["/project_path", "cwd", "if:verify_native"], ["/pcb_path", "cwd", "if:verify_native"], ["/child_pcb_bundles/*/path", "cwd", "if:verify_bundles"]]}, "verify": "value", "verify_bundles": "value",
+        "verify_native": "value",
+    }, reaches=[["design.check", "writes", "if:design", "unless:verify"],
+                ["schematic.check", "unless:design", "unless:verify"]]),
+    'render': _d('write-artifact', {
+        "all_sheets": "value", "force": "value", "layers": "value", "margin": "value", "net": "value",
+        "only": "value", "options": "options", "options_file": "options", "output_directory": "output-path",
+        "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "part": "value", "path": "input-path", "pdf": "value", "region": "value",
+        "region_absolute": "value", "release": "value", "size": "value", "strict": "value",
+    }, artifact='output_directory', opens_host_project=('path',)),
+    'eco': _d('write-design', {
+        "apply": "value", "deny_kind": "value", "limit": "value", "only": "value", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
+        "pcb": "value", "project": "input-path", "to": "value",
+    }),
+    'diff': _d('read', {
+        "after": "value", "allow_partial": "value", "before": "value", "limit": "value", "project": "input-path",
+    }),
+    'export': _d('read', {
+        "no_cache": "value", "out": "output-path", "project": "input-path", "snapshot_handle": "value",
+    }),
+    'view': _d('read', {
+        "fitted_only": "value", "kind": "value", "net_glob": "value", "no_cache": "value",
+        "operands": "input-path", "part_glob": "value", "sheet": "value", "snapshot_handle": "value",
+        "view_format": "value", "within": "value",
+    }),
+    'board pull': _d('write-design', {
+        "file": "output-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "pcb": "value", "project": "input-path",
+    }),
+    'board apply': _d('write-design', {
+        "dry_run": "value", "file": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "pcb": "value", "project": "input-path",
+    }),
+    'mcad export': _d('write-design', {
+        "no_step": "value", "out": "output-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "pcb": "value", "project": "input-path",
+        "vias": "value",
+    }),
+    'mcad import': _d('write-design', {
+        "dry_run": "value", "exchange": "input-path", "only": "value", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "pcb": "value",
+        "project": "input-path",
+    }),
+    'sheets plan': _d('write-design', {
+        "items": "input-path", "library": "input-path", "library_hashes": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
+        "project": "input-path", "target": "value", "template": "input-path",
+    }),
+    'sheets apply': _d('write-design', {
+        "items": "input-path", "library": "input-path", "library_hashes": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
+        "project": "input-path", "target": "value", "template": "input-path",
+    }),
+    'sheets keep': _d('write-design', {
+        "items": "input-path", "library": "input-path", "library_hashes": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
+        "project": "input-path", "target": "value", "template": "input-path",
+    }, reaches=[["schematic.sheet_book.accept"]]),
+    'sheets restore': _d('write-design', {
+        "items": "input-path", "library": "input-path", "library_hashes": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
+        "project": "input-path", "target": "value", "template": "input-path",
+    }),
+    'project pull': _d('write-design', {
+        "outjob_template": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "overwrite_local": "value",
+        "pcb_template": "input-path", "project": "input-path",
+    }),
+    'project complete': _d('write-design', {
+        "outjob_template": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "overwrite_local": "value",
+        "pcb_template": "input-path", "project": {"role": "embedded-paths", "pointers": [["/project", "file"], ["/pcb/template", "cwd"], ["/outjob/template", "cwd"]]},
+    }, reaches=[["schematic.sheet_book.accept"]]),
+    'outputs': _d('write-design', {
+        "allow_project_changes": "value", "kind": "value", "medium": "value", "out": "output-path",
+        "outjob": "input-path", "package": "value", "project": "input-path", "templates": "input-path",
+    }),
+    'ipc': _d('write-design', {
+        "inputs": "input-path", "no_3d": "value", "out": "output-path", "per_footprint": "value", "probe": "value",
+    }),
+    'clean': _d('destructive', {
+        "force": "restricted-flag", "older_than": "value", "yes": "value",
+    }, restricted='clean-force'),
+    'snapshot': _d('read', {
+        "keep": "value", "list": "value", "project": "input-path", "prune": "write-flag", "refresh": "value",
+        "scope": "value", "show_handle": "value",
+    }),
+    'selftest': _d('write-host', {}),
+    'upgrade check': _d('write-host', {}, reaches=[["system.upgrade_gate.accept_canary"]]),
+    'job': _d('write-host', {"cancel": "value", "id": "handle", "wait": "value"}),
+    'settings get': _d('read', {"engine": "value", "keys": "value"}),
+    'settings set': _d('write-host', {"assignments": "value", "dry_run": "value"}),
+    'dialog status': _d('read', {}),
+    'dialog dismiss': _d('write-host', {}),
+    'dialog clear': _d('write-host', {}),
+    'islands': _d('read', {
+        "main": "value", "no_cache": "value", "project": "input-path", "r_bridge": "value",
+        "rules": "input-path", "snapshot_handle": "value",
+    }),
+    'trace': _d('read', {
+        "depth": "value", "max_fanout": "value", "net": "value", "no_cache": "value", "part": "value",
+        "project": "input-path", "snapshot_handle": "value", "stop": "value", "stop_kinds": "value",
+        "through": "value",
+    }),
+    'spice': _d('read', {
+        "allow_incomplete": "value", "close": "value", "depth": "value", "dialect": "value", "ground": "value",
+        "leak": "value", "max_fanout": "value", "name": "value", "nets": "value", "no_cache": "value",
+        "out": "output-path", "parts": "value", "port": "value", "project": "input-path", "sheet": "value",
+        "snapshot_handle": "value", "stop": "value", "stop_kinds": "value", "through": "value",
+    }),
+    'pcb copper-at': _d('read', {
+        "input": "input-path", "layer": "value", "net": "value", "pad": "value", "project": "input-path",
+    }),
+    'pcb geometry': _d('read', {"no_cache": "value", "source": "input-path"}),
+    'pcb under': _d('read', {
+        "layer": "value", "margin": "value", "no_cache": "value", "part": "value", "source": "input-path",
+    }),
+    'pcb gaps': _d('read', {
+        "kinds": "value", "layer": "value", "net": "value", "no_cache": "value", "plan_view": "value",
+        "source": "input-path", "within": "value",
+    }),
+    'pcb net': _d('read', {"net": "value", "no_cache": "value", "source": "input-path"}),
+    'pcb clearance': _d('read', {
+        "design": "input-path", "layer": "value", "no_cache": "value", "r_bridge": "value",
+        "rules": "input-path", "source": "input-path", "source_nets": "value", "target_nets": "value",
+    }),
+    'pcb distance': _d('read', {"from_pad": "value", "no_cache": "value", "source": "input-path", "to_pad": "value"}),
+    'pcb pair': _d('read', {
+        "coupled_within": "value", "layer": "value", "nets": "value", "no_cache": "value",
+        "source": "input-path",
+    }),
+    'pcb reference': _d('read', {
+        "net": "value", "no_cache": "value", "reference_nets": "value", "source": "input-path",
+    }),
+    'digest': _d('read', {
+        "budget": "value", "capture_dir": "input-path", "contract": "input-path", "design": "value",
+        "index": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"], ["/capture_directory", "cwd"]]}, "output": "output-path", "policy_file": "input-path", "report": "input-path",
+    }),
+    'query': _d('read', {
+        "contract": "input-path", "design": "value", "index": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"]]}, "kind": "value",
+        "mirror_join": "value", "name": "value", "previous": "input-path", "report": "input-path",
+    }),
+    'review-queue': _d('read', {
+        "html": "output-path", "output": "output-path", "render_result": {"role": "embedded-paths", "pointers": [["/captures/*/path", "cwd"]]}, "report": "input-path",
+    }),
+    'ops si-pi-manifest': _d('read', {
+        "carrier_receipt": "input-path",
+        "ibis_registry": {"role": "embedded-paths", "pointers": [["/models/*/path", "file"]]},
+        "output": "output-path", "pcb_bundle": "input-path", "selection": "input-path",
+    }),
+    'find': _d('read', {"document": "input-path", "expression": "value", "limit": "value", "snapshot_handle": "value"}),
+    'selection': _d('read', {
+        "page": "value", "page_size": "value", "selection_id": "handle", "snapshot_handle": "value",
+        "validate": "path-or-value",
+    }),
+    'show': _d('write-host', {
+        "designator": "value", "document": "input-path", "drc_result": "input-path", "index": "input-path",
+        "keep_open": "value", "kind": "value", "net": "value", "pad": "value", "pin": "value", "record": "input-path",
+        "uid": "handle",
+    }),
+    'open': _d('write-host', {"close": "value", "no_compile": "value", "project": "input-path"}),
+    'model inspect': _d('read', {
+        "body": "value", "coarse": "value", "footprint": "value", "grid": "value", "library": "input-path",
+        "plan": "input-path", "preview_id": "handle", "receipt": "input-path", "seat": "value", "set": "value",
+        "views": "value", "zoom": "value",
+    }),
+    'model preview': _d('write-host', {
+        "body": "value", "coarse": "value", "footprint": "value", "grid": "value", "library": "input-path",
+        "plan": "input-path", "preview_id": "handle", "receipt": "input-path", "seat": "value", "set": "value",
+        "views": "value", "zoom": "value",
+    }),
+    'model apply': _d('write-design', {
+        "body": "value", "coarse": "value", "footprint": "value", "grid": "value", "library": "input-path",
+        "plan": {"role": "embedded-paths", "pointers": [["/*/receipt", "cwd", "skip-host"]]}, "preview_id": "handle", "receipt": "output-path", "seat": "value", "set": "value",
+        "views": "value", "zoom": "value",
+    }, restricted='model apply'),
+    'actions': _d('read', {"family": "value", "filter": "value", "read_only": "value"}),
+    'describe': _d('read', {"action": "value"}),
+    'describe-warning': _d('read', {"code": "value"}),
+    'release plan': _d('write-design', {
+        "assets": "input-path", "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_positional": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
+        "no_restamp": "value",
+        "options": "options", "options_file": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
+        "release": "value",
+    }),
+    'release review': _d('write-design', {
+        "desired": "input-path", "options": "options", "options_file": "options", "output": "output-path",
+        "path": "input-path", "plan": "input-path", "review": "output-path",
+    }),
+    'release review-plan': _d('write-design', {"plan": "input-path", "review": "output-path"}),
+    'release approve': _d('approve', {
+        "approval": "output-path", "assertion": "input-path", "directive_ref": "value", "plan": "input-path",
+        "review": "output-path", "tier": "value",
+    }, restricted='approve'),
+    'release reject': _d('approve', {
+        "channel": "value", "directive_ref": "value", "plan": "input-path", "principal": "value", "reason": "value",
+        "rejection": "output-path", "review": "output-path",
+    }, restricted='reject'),
+    'release attribution': _d('read', {"receipt": "input-path"}),
+    'import': _d('write-design', {
+        "adoption_report": "output-path", "desired": "input-path", "options": "options", "options_file": "options",
+        "path": "input-path", "state": "input-path",
+    }),
+    'release verify': _d('read', {"bundle": "input-path"}),
+    'evidence sync-verify': _d('read', {"artifact": "input-path"}),
+    'evidence sync-replay': _d('read', {"artifact": "input-path", "output": "output-path"}),
+    'cross-probe': _d('write-design', {
+        "artifact": "output-path", "capture_directory": "output-path", "difference_id": "handle", "height": "value",
+        "pcb": "value", "project": "input-path", "sync_artifact": "output-path", "width": "value",
+    }),
+    'convergence plan': _d('write-design', {"plan": "input-path", "receipt": "output-path", "request": "input-path"}),
+    'convergence apply': _d('write-design', {
+        "approval": "output-path", "attribution_ledger": "output-path", "expected_plan_hash": "handle",
+        "plan": "input-path", "receipt": "output-path", "request": "input-path", "rollback_on_failure": "value",
+    }, restricted='convergence apply'),
+    'release apply': _d('write-design', {
+        "approval": "output-path", "attribution_ledger": "output-path",
+        "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_positional": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
+        "options": "options", "options_file": "options", "path": "input-path", "plan": "input-path",
+    }),
+    'release batch compile': _d('write-design', {
+
+        "draft": {"role": "embedded-paths", "pointers": [["/libraries/*/desired_bundle_host_path", "cwd"], ["/libraries/*/desired_bundle_path", "cwd"]]},
+        "output": "output-path",
+    }),
+    'release batch apply': _d('write-design', {
+        "journal": "output-path", "manifest": "input-path",
+    }, restricted='release apply'),
+}
+
+
+#: Hand-written MCP tools (both profiles), keyed by tool name.
+TOOLS: dict[str, dict] = {
+    'etch_apply': _d('write-design', {
+        "approval_path": "input-path", "assets": "input-path", "attribution_ledger_path": "output-path",
+        "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_bundle_path": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
+        "dry_run": "value", "library": "input-path",
+        "options": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path", "plan_path": "input-path",
+        "require_risk_approval": "value",
+    }, risk_rows=True),
+    'etch_pull': _d('write-design', {
+        "background": "value", "bundle": "output-path", "bundle_path": "output-path", "library": "input-path",
+        "no_recycle": "value", "options": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
+    }),
+    'etch_fetch': _d('write-design', {"library": "input-path", "overwrite_local": "value"}),
+    'etch_sheets': _d('write-design', {
+        "apply": "value", "book": "input-path", "library": "input-path", "library_hashes": "input-path",
+        "mode": "value", "pages": "value", "project": "input-path", "target": "value", "template": "input-path",
+    }, reaches=[["schematic.sheet_book.accept", "if:mode=keep"]]),
+    'etch_project_pull': _d('write-design', {"overwrite_local": "value", "project": "input-path"}),
+    'etch_project_complete': _d('write-design', {
+
+        "board": {"role": "embedded-paths", "pointers": [["/project", "file"], ["/pcb/template", "cwd"], ["/outjob/template", "cwd"]]},
+        "outjob_template": "input-path", "pcb_template": "input-path",
+    }, reaches=[["schematic.sheet_book.accept"]]),
+    'etch_sync': _d('write-design', {
+        "allow_project_changes": "value", "apply_eco": "value", "drc": "value", "out": "output-path",
+        "outputs": "value", "project": "input-path",
+    }),
+    'etch_doctor': _d('read', {}),
+    'etch_clean': _d('destructive', {
+        "force": "restricted-flag", "older_than_days": "value", "yes": "value",
+    }, restricted='clean-force'),
+    'etch_board': _d('write-design', {
+        "dry_run": "value", "file": "output-path", "mode": "value", "pcb": "value", "project": "input-path",
+    }),
+    'etch_mcad': _d('write-design', {
+        "dry_run": "value", "exchange": "input-path", "mode": "value", "only": "value", "out": "output-path",
+        "pcb": "value", "project": "input-path", "step": "value",
+    }),
+    'etch_export': _d('read', {
+        "out": "output-path", "project": "input-path", "sections": "value", "snapshot": "value",
+    }),
+    'etch_view': _d('read', {
+        "fitted_only": "value", "format": "value", "kind": "value", "net": "value", "part": "value",
+        "project": "input-path", "sheet": "value", "snapshot": "value", "target": "value", "within": "value",
+    }),
+    'etch_islands': _d('read', {
+        "main": "value", "no_cache": "value", "project": "input-path", "r_bridge": "value",
+        "rules": "input-path", "rules_path": "input-path", "sections": "value", "snapshot": "value",
+    }),
+    'etch_trace': _d('read', {
+        "depth": "value", "max_fanout": "value", "nets": "value", "no_cache": "value", "parts": "value",
+        "project": "input-path", "snapshot": "value", "stop": "value", "stop_kinds": "value", "through": "value",
+    }),
+    'etch_spatial': _d('read', {
+        "coupled_within": "value", "design": "input-path", "from_pad": "value", "kinds": "value", "layers": "value",
+        "margin": "value", "net": "value", "nets": "value", "no_cache": "value", "part": "value",
+        "plan_view": "value", "query": "value", "r_bridge": "value", "reference_nets": "value",
+        "rules": "input-path", "rules_path": "input-path", "snapshot": "value", "source": "input-path",
+        "source_nets": "value", "target_nets": "value", "to_pad": "value", "verbose": "value", "within": "value",
+    }),
+    'etch_spice': _d('read', {
+        "allow_incomplete": "value", "close": "value", "depth": "value", "dialect": "value", "ground": "value",
+        "leak": "value", "max_fanout": "value", "name": "value", "nets": "value", "no_cache": "value",
+        "parts": "value", "ports": "value", "project": "input-path", "sheets": "value", "snapshot": "value",
+        "stop": "value", "stop_kinds": "value", "through": "value",
+    }),
+    'etch_diff': _d('read', {"allow_partial": "value", "from": "value", "project": "input-path", "to": "value"}),
+    'etch_eco': _d('write-design', {
+        "apply": "value", "deny_kinds": "value", "limit": "value", "only": "value", "pcb": "value",
+        "project": "input-path", "to": "value",
+    }),
+    'etch_check': _d('read', {
+        "contract_path": "input-path", "design": "value", "drc": "write-flag", "index_path": "input-path",
+        "limit": "value", "options": "options", "path": "input-path", "pcb": "value",
+        "previous_report_path": "input-path", "project": "input-path", "report_path": {"role": "output-path", "pointers": [["/project_path", "cwd", "if:verify_native"], ["/pcb_path", "cwd", "if:verify_native"], ["/child_pcb_bundles/*/path", "cwd", "if:verify_bundles"]]},
+        "verify": "value", "verify_bundles": "value", "verify_native": "value",
+    # project=...: the daily compile check (compile is a read; staging writes only etch's own slot); drc runs pcb.drc.
+    }, reaches=[["design.check", "writes", "if:design", "unless:verify"], ["pcb.drc", "if:drc"],
+                ["schematic.check", "unless:design", "unless:verify", "unless:project"]]),
+    'etch_render': _d('write-artifact', {
+        "all_sheets": "value", "document": "input-path", "force": "value", "layers": "value", "library": "input-path",
+        "margin": "value", "net": "value", "only": "value", "options": "options", "output_directory": "output-path",
+        "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "part": "value", "path": "input-path", "pdf": "value", "region": "value",
+        "region_absolute": "value", "size": "value", "strict": "value",
+    }, artifact='output_directory', opens_host_project=('document', 'path')),
+    'etch_ipc': _d('write-design', {
+        "inputs": "input-path", "no_3d": "value", "out": "output-path", "per_footprint": "value", "probe": "value",
+    }),
+    'etch_outputs': _d('write-design', {
+        "allow_project_changes": "value", "kind": "value", "medium": "value", "out": "output-path",
+        "outjob": "input-path", "package": "value", "project": "input-path", "templates": "input-path",
+    }),
+    'etch_selftest': _d('write-host', {}),
+    'etch_dialog': _d('write-host', {"action": "value"}),
+    'etch_status': _d('read', {"cached_only": "value", "input_path": {"role": "embedded-paths", "pointers": [["/resources/*/native_path", "cwd"], ["/resources/*/mirror_path", "cwd"], ["/resources/*/freshness_path", "cwd"], ["/resources/*/plan_path", "cwd"], ["/resources/*/last_apply_path", "cwd"], ["/resources/*/last_approval_path", "cwd"], ["/sync/*/artifact_path", "cwd"], ["/caches/*/status_path", "cwd"], ["/calibrations/*/status_path", "cwd"]]}, "output_path": "output-path"}),
+    'etch_find': _d('read', {"document": "input-path", "expression": "value", "limit": "value"}),
+    'etch_show': _d('write-host', {
+        "designator": "value", "document": "input-path", "keep_open": "value", "kind": "value", "net": "value",
+        "pad": "value", "pin": "value", "record": "value", "uid": "handle", "violation": "value",
+    }),
+    'etch_selection': _d('read', {
+        "objects": "value", "page": "value", "page_size": "value", "snapshot_id": "handle", "validate": "value",
+    }),
+    'etch_open': _d('write-host', {"close": "value", "compile": "value", "project": "input-path"}),
+    'etch_call': _d('write-host', {"action": "nested-action", "idempotency_key": "handle", "params": "action-params"}),
+    'etch_describe_warning': _d('read', {"code": "value"}),
+    'etch_health': _d('read', {}),
+    'etch_convergence_plan': _d('read', {
+        "plan_path": "output-path", "receipt_path": "output-path", "request_path": "input-path",
+    }, forwards='project.convergence.plan'),
+    'etch_convergence_apply': _d('write-design', {
+        "approval_path": "input-path", "attribution_ledger_path": "output-path", "expected_plan_hash": "handle",
+        "plan_path": "input-path", "receipt_path": "output-path", "request_path": "input-path",
+        "rollback_on_failure": "value",
+    }, restricted='convergence apply', forwards='project.convergence.apply'),
+    'etch_actions': _d('read', {"family": "value", "filter": "value", "read_only": "value"}),
+    'etch_describe': _d('read', {"name": "value"}),
+    'etch_capabilities': _d('read', {}),
+    'etch_activity': _d('read', {}),
+    'etch_wait_idle': _d('read', {"stable_ms": "value", "timeout_ms": "value"}),
+    'etch_recovery': _d('read', {}),
+    'etch_submit': _d('write-host', {
+        "action": "nested-action", "idempotency_key": "handle", "params": "action-params",
+    }),
+    'etch_job': _d('read', {"job_id": "handle"}),
+    'etch_cancel': _d('write-host', {"job_id": "handle"}),
+    'etch_replay': _d('write-host', {"idempotency_key": "handle", "job_id": "handle"}),
+    'etch_artifacts': _d('read', {"job_id": "handle"}),
+    'etch_download_artifact': _d('write-artifact', {
+        "artifact_id": "handle", "destination": "output-path", "job_id": "handle",
+    }, artifact='destination'),
+    'etch_upload_artifact': _d('write-host', {
+        "expected_current_sha256": "handle", "native_path": "host-output-path", "overwrite": "restricted-flag",
+        "source": "input-path",
+    }, restricted='upload-overwrite'),
+    'etch_stage_library_bundle': _d('write-host', {
+        "asset_directory": "output-path",
+        "bundle": {"role": "embedded-paths", "pointers": [["/assets/*/path", "param:asset_directory", "no-design"]]},
+        "native_asset_directory": "host-output-path", "native_bundle_path": "host-output-path",
+        "overwrite": "restricted-flag",
+    }, restricted='upload-overwrite'),
+    'etch_capture_ui': _d('write-artifact', {
+        "destination": "output-path", "height": "value", "target": "value", "width": "value",
+    }, artifact='destination'),
+    'etch_digest': _d('read', {
+        "budget_bytes": "value", "capture_directory": "input-path", "contract_path": "input-path",
+        "design": "value", "index_path": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"], ["/capture_directory", "cwd"]]}, "output_path": "output-path", "policy_path": "input-path",
+        "report_path": "input-path",
+    }),
+    'etch_query': _d('read', {
+        "contract_path": "input-path", "design": "value", "index_path": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"]]}, "kind": "value",
+        "name": "value", "previous_report_path": "input-path", "report_path": "input-path",
+    }),
+    'etch_design_review_queue': _d('read', {
+        "html_path": "output-path", "output_path": "output-path", "render_result_paths": {"role": "embedded-paths", "pointers": [["/captures/*/path", "cwd"]]},
+        "report_path": "input-path",
+    }),
+    'etch_cross_probe': _d('read', {
+        "artifact_path": "output-path", "capture_directory": "output-path", "difference_id": "handle",
+        "height": "value", "pcb_path": "input-path", "project_path": "input-path",
+        "sync_artifact_path": "output-path", "width": "value",
+    }, forwards='design.cross_probe.inspect'),
+    'etch_swap_optimize_probe': _d('read', {
+        "artifact_path": "output-path", "pcb_path": "input-path", "project_path": "input-path",
+    }, forwards='design.swap_optimizer.probe'),
+    'etch_pin_swap_option_set': _d('write-design', {
+        "artifact_path": "output-path", "checked": "value", "pcb_path": "input-path",
+    }, forwards='design.pin_swap_option.set'),
+    'etch_upgrade_gate_fingerprint': _d('read', {"artifact_path": "output-path"}, forwards='system.upgrade_gate.fingerprint'),
+    'etch_upgrade_gate_status': _d('read', {}, forwards='system.upgrade_gate.status'),
+    'etch_upgrade_gate_run': _d('write-host', {
+        "artifact_path": "output-path", "baseline_path": "input-path", "behavioral_receipt_path": "input-path",
+        "fixture_path": "input-path", "pcb_path": "input-path", "pcblib_path": "input-path",
+        "project_path": "input-path", "schlib_path": "input-path",
+    }, forwards='system.upgrade_gate.run'),
+    'etch_process_policy_inspect': _d('read', {
+        "artifact_path": "output-path", "probe_action": "value", "probe_process": "value",
+    }, forwards='system.process_policy.inspect'),
+    'etch_si_pi_manifest': _d('read', {
+        "carrier_receipt_path": "input-path",
+        "ibis_registry_path": {"role": "embedded-paths", "pointers": [["/models/*/path", "file"]]},
+        "output_path": "output-path", "pcb_bundle_path": "input-path", "selection_path": "input-path",
+    }),
+    'etch_import': _d('read', {
+        "adoption_report_path": "output-path", "desired_bundle_path": "output-path", "options": "options",
+        "path": "input-path", "state_path": "output-path",
+    }, forwards='library.import'),
+    # A library plan refreshes the observed state: the plugin writes <lib>.assets\.provider-cache (and STEP exports)
+    # beside the library on the host, so read-only access refuses it (PcbDoc/OutJob plans are refused with it).
+    'etch_plan': _d('read', {"desired_bundle_path": "input-path", "options": "options", "path": "input-path"},
+                    reaches=[["library.state.plan", "writes"]]),
+    'etch_review': _d('read', {
+        "desired_bundle_path": "input-path", "options": "options", "output_directory": "output-path",
+        "path": "input-path", "plan_path": "input-path", "review_path": "output-path",
+    }, forwards='library.state.review'),
+    'etch_review_plan': _d('read', {"plan_path": "input-path", "review_path": "output-path"}, forwards='plan.review'),
+    'etch_approve': _d('approve', {
+        "approval_path": "output-path", "assertion_path": "input-path", "directive_ref": "value",
+        "plan_path": "input-path", "review_path": "input-path", "tier": "value",
+    }, restricted='approve', forwards='plan.approve'),
+    'etch_reject': _d('approve', {
+        "channel": "value", "directive_ref": "value", "plan_path": "input-path", "principal": "value",
+        "reason": "value", "rejection_path": "output-path", "review_path": "input-path",
+    }, restricted='reject', forwards='plan.reject'),
+    'etch_attribution': _d('read', {"receipt_path": "input-path"}, forwards='plan.attribution.query'),
+    'etch_converge': _d('write-design', {
+        "desired_bundle_path": "input-path", "options": "options", "path": "input-path",
+    }, restricted='apply'),
+    'etch_recover': _d('write-design', {"mode": "value", "path": "input-path"}),
+    'etch_capture_generator': _d('write-design', {
+        "bundle_path": "output-path", "inputs": "value", "options": "options", "path": "input-path",
+    }),
+    'etch_release': _d('read', {
+
+        "draft": {"role": "embedded-paths", "pointers": [["/libraries/*/desired_bundle_host_path", "cwd"], ["/libraries/*/desired_bundle_path", "cwd"]]},
+        "output": "output-path",
+    }),
+    'etch_apply_release': _d('write-design', {
+        "journal": "output-path", "manifest": "input-path",
+    }, restricted='release apply'),
+    'etch_search': _d('read', {"kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
+    'etch_exec_read': _d('read', {"name": "value", "params": "value"}),
+    'etch_exec': _d('write-design', {"idempotency_key": "handle", "name": "value", "params": "value"}),
+}

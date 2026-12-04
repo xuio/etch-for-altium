@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/connectivity-contract.schema.json",
+  "type": "object",
+  "required": ["schema", "version", "source_hash", "nets", "content_hash"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "org.etch.connectivity-contract"},
+    "version": {"const": "1.0.0"},
+    "source_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "nets": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["id", "members", "names"], "additionalProperties": false,
+        "properties": {
+          "id": {"pattern": "^net-[0-9a-f]{16}$"},
+          "members": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "minItems": 2},
+          "names": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+        }
+      }
+    }
+  }
+}

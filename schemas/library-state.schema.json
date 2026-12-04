@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/library-state.schema.json",
+  "title": "Persisted Altium library provider lineage",
+  "type": "object",
+  "required": ["schema", "version", "lineage", "serial", "library_kind", "source_observation_hash", "resources"],
+  "properties": {"schema": {"const": "org.etch.library-state"}, "version": {"const": "1.0.0"}, "lineage": {"type": "string"}, "serial": {"type": "integer", "minimum": 0}, "previous_state_hash": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"}, "library_kind": {"enum": ["PcbLib", "SchLib"]}, "source_snapshot": {"type": ["object", "null"]}, "source_observation_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "layer_profile": {"type": "object"}, "resources": {"type": "array"}, "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}},
+  "additionalProperties": false
+}

@@ -1,0 +1,68 @@
+namespace Etch;
+
+/// <summary>
+/// Well-known Windows locations of etch (etch_product.py and windows/*.ps1 carry the same values):
+/// %ProgramData%\Etch\Plugin (plugin config) and C:\Etch (work, canaries, candidates, release, evidence).
+/// </summary>
+public static class EtchPaths
+{
+    public const string AutomationRootNew = @"C:\Etch";
+
+    private static string CommonAppData => Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+
+    /// <summary>%ProgramData%\Etch: product root (provider assets live beside the plugin root).</summary>
+    public static string ProgramDataProductRoot => Path.Combine(CommonAppData, "Etch");
+
+    /// <summary>%ProgramData%\Etch\Plugin: plugin config root (server.json, instances\&lt;id&gt;\, worker\, locks).</summary>
+    public static string ProgramDataRoot => Path.Combine(CommonAppData, "Etch", "Plugin");
+
+    /// <summary>C:\Etch.</summary>
+    public static string AutomationRoot => AutomationRootNew;
+
+    /// <summary>A sub-path of <see cref="AutomationRoot"/>.</summary>
+    public static string Sub(params string[] parts) => Path.Combine([AutomationRoot, .. parts]);
+
+    private static string[] workRoots = [AutomationRootNew];
+
+    /// <summary>Work roots that canaries/candidates/governed roots are anchored at: C:\Etch first, then the
+    /// server.json "additionalWorkRoots" (set by ServerConfig.Load on every load).</summary>
+    public static IReadOnlyList<string> WorkRoots => Volatile.Read(ref workRoots);
+
+    /// <summary>Replaces the additional work roots (already validated with <see cref="IsValidWorkRoot"/>).</summary>
+    public static void SetAdditionalWorkRoots(IEnumerable<string>? roots)
+    {
+        var extra = (roots ?? []).Select(root => root.TrimEnd('\\'))
+            .Where(root => !root.Equals(AutomationRootNew, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        Volatile.Write(ref workRoots, [AutomationRootNew, .. extra]);
+    }
+
+    /// <summary>A work root must be a plain absolute local folder such as <c>D:\Work</c>: drive letter, colon,
+    /// backslash, at least one segment, no relative/empty/dot segments, no wildcards or forward slashes.</summary>
+    public static bool IsValidWorkRoot(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length < 4 || !char.IsAsciiLetter(value[0]) || value[1] != ':' || value[2] != '\\')
+            return false;
+        if (value.IndexOf(':', 2) >= 0 || value.IndexOfAny(['/', '*', '?', '"', '<', '>', '|', '\0']) >= 0)
+            return false;
+        return value[3..].TrimEnd('\\').Split('\\').All(segment => segment.Length > 0 && segment != "." && segment != ".." && !segment.EndsWith('.') && !segment.EndsWith(' '));
+    }
+
+    /// <summary>The work root a path lies under (C:\Etch when it lies under none).</summary>
+    public static string RootFor(string? path)
+    {
+        var value = (path ?? "").Replace('/', '\\');
+        return WorkRoots.FirstOrDefault(root => value.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)) ?? AutomationRootNew;
+    }
+
+    /// <summary>Whether a full path lies below <c>&lt;work root&gt;\&lt;segment&gt;\</c>. Anchored at a work root, like
+    /// TestHostApprovalCore.IsCanaryPath: a clone such as <c>D:\src\etch\canaries\x</c> is not a candidate.</summary>
+    public static bool HasRootSegment(string normalized, string segment)
+    {
+        var path = normalized.Replace('/', '\\');
+        return WorkRoots.Any(root => path.StartsWith(root + "\\" + segment + "\\", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Default release roots: C:\Etch\release.</summary>
+    public static string[] DefaultReleaseRoots => [AutomationRootNew + "\\release"];
+}

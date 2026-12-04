@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/multiboard-connectivity.schema.json",
+  "type": "object",
+  "required": ["schema", "version", "source_hash", "circuits", "connectors", "harnesses", "mates", "differential_pairs", "direct_connections", "content_hash"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "org.etch.multiboard-connectivity"},
+    "version": {"const": "1.0.0"},
+    "source_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "circuits": {"type": "array", "items": {"type": "object", "required": ["id", "members", "board_endpoints", "names"]}},
+    "connectors": {"type": "array", "items": {"type": "object"}},
+    "harnesses": {"type": "array", "items": {"type": "object"}},
+    "mates": {"type": "array", "items": {"type": "object", "required": ["harness_end", "harness", "connector", "part_number", "pin_map"]}},
+    "differential_pairs": {"type": "array", "items": {"type": "object"}},
+    "direct_connections": {"type": "array", "items": {"type": "object"}}
+  }
+}

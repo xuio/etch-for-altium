@@ -1,0 +1,376 @@
+{
+  "angle_units": "udeg",
+  "assets": [],
+  "bodies": [],
+  "citations": [
+    {
+      "id": "fixture-source",
+      "retrieved_utc": "2026-08-12T00:00:00Z",
+      "source_uri": "urn:etch:fixture:wlcsp20",
+      "title": "Synthetic format-validation fixture"
+    }
+  ],
+  "content_hash": "sha256:eee701c49ec55b31b025e68cac29fd8fcaf88887d79c94f1229a09a8c194bfef",
+  "coordinate_system": {
+    "component_side": "top",
+    "rotation_positive": "counterclockwise",
+    "x_positive": "right",
+    "y_positive": "up"
+  },
+  "description": "4 by 5 WLCSP array IR fixture",
+  "id": "wlcsp20",
+  "invariants": {
+    "body_bounds_nm": [
+      -800000,
+      -1000000,
+      800000,
+      1000000
+    ],
+    "courtyard_bounds_nm": [
+      -1200000,
+      -1400000,
+      1200000,
+      1400000
+    ],
+    "expected_pad_count": 20,
+    "pin1_designator": "1"
+  },
+  "name": "WLCSP20-IR-GOLDEN",
+  "origin_nm": [
+    0,
+    0
+  ],
+  "padstacks": [
+    {
+      "copper": {
+        "diameter_nm": 240000,
+        "kind": "circle"
+      },
+      "drill": null,
+      "id": "ball",
+      "paste_mask": {
+        "mode": "manual",
+        "value_nm": 0
+      },
+      "solder_mask": {
+        "mode": "manual",
+        "value_nm": 50000
+      }
+    }
+  ],
+  "primitives": [
+    {
+      "at_nm": [
+        -600000,
+        800000
+      ],
+      "designator": "1",
+      "id": "ball-01",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -200000,
+        800000
+      ],
+      "designator": "2",
+      "id": "ball-02",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        200000,
+        800000
+      ],
+      "designator": "3",
+      "id": "ball-03",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        600000,
+        800000
+      ],
+      "designator": "4",
+      "id": "ball-04",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -600000,
+        400000
+      ],
+      "designator": "5",
+      "id": "ball-05",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -200000,
+        400000
+      ],
+      "designator": "6",
+      "id": "ball-06",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        200000,
+        400000
+      ],
+      "designator": "7",
+      "id": "ball-07",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        600000,
+        400000
+      ],
+      "designator": "8",
+      "id": "ball-08",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -600000,
+        0
+      ],
+      "designator": "9",
+      "id": "ball-09",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -200000,
+        0
+      ],
+      "designator": "10",
+      "id": "ball-10",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        200000,
+        0
+      ],
+      "designator": "11",
+      "id": "ball-11",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        600000,
+        0
+      ],
+      "designator": "12",
+      "id": "ball-12",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -600000,
+        -400000
+      ],
+      "designator": "13",
+      "id": "ball-13",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -200000,
+        -400000
+      ],
+      "designator": "14",
+      "id": "ball-14",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        200000,
+        -400000
+      ],
+      "designator": "15",
+      "id": "ball-15",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        600000,
+        -400000
+      ],
+      "designator": "16",
+      "id": "ball-16",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -600000,
+        -800000
+      ],
+      "designator": "17",
+      "id": "ball-17",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -200000,
+        -800000
+      ],
+      "designator": "18",
+      "id": "ball-18",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        200000,
+        -800000
+      ],
+      "designator": "19",
+      "id": "ball-19",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        600000,
+        -800000
+      ],
+      "designator": "20",
+      "id": "ball-20",
+      "layer": "copper.top",
+      "padstack_id": "ball",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "end_nm": [
+        1200000,
+        -1400000
+      ],
+      "id": "courtyard-bottom",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -1200000,
+        -1400000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        -1200000,
+        1400000
+      ],
+      "id": "courtyard-left",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -1200000,
+        -1400000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        1200000,
+        1400000
+      ],
+      "id": "courtyard-right",
+      "layer": "courtyard.top",
+      "start_nm": [
+        1200000,
+        -1400000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        1200000,
+        1400000
+      ],
+      "id": "courtyard-top",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -1200000,
+        1400000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "fixture-source"
+      ],
+      "classification": "generic",
+      "id": "fixture-provenance",
+      "note": "Golden automation fixture only; not approved production land data.",
+      "scope": "All dimensions"
+    }
+  ],
+  "rules": {
+    "min_silkscreen_to_copper_nm": 150000
+  },
+  "schema": "org.etch.footprint",
+  "units": "nm",
+  "version": "0.2.0"
+}

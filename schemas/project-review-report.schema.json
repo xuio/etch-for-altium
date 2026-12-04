@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/project-review-report.schema.json",
+  "title": "Single-snapshot native project review report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "provider_fingerprint", "status", "bindings", "compiled_snapshot", "pipeline", "gates", "performance", "advisory", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.project-review-report"},
+    "version": {"const": "1.0.0"},
+    "provider_fingerprint": {"$ref": "#/$defs/hash"},
+    "status": {"enum": ["ready", "attention"]},
+    "bindings": {"type": "object"},
+    "compiled_snapshot": {"type": "object", "required": ["semantic_hash", "needs_compile_after"]},
+    "pipeline": {
+      "type": "object",
+      "required": ["project_resolution_count", "compile_count", "pcb_document_open_count", "pcb_document_already_open", "compiled_snapshot_reused", "compiled_snapshot_consumers", "source_unchanged"],
+      "properties": {
+        "project_resolution_count": {"const": 1},
+        "compile_count": {"const": 1},
+        "pcb_document_open_count": {"type": "integer", "minimum": 0, "maximum": 1},
+        "pcb_document_already_open": {"type": "boolean"},
+        "compiled_snapshot_reused": {"const": true},
+        "compiled_snapshot_consumers": {
+          "type": "array", "minItems": 5, "maxItems": 5, "uniqueItems": true,
+          "items": {"enum": ["messages", "sync", "drc", "captures", "review-queue"]}
+        },
+        "source_unchanged": {"const": true}
+      }
+    },
+    "gates": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"$ref": "#/$defs/gate"}},
+    "performance": {"type": "object", "required": ["classification", "measured_total_ms", "phase_timings_ms"]},
+    "advisory": {"type": "object"},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "gate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "execution_status", "result_status", "artifact_hash", "count"],
+      "properties": {
+        "name": {"enum": ["design-check", "messages", "sync", "drc", "captures", "review-queue"]},
+        "execution_status": {"const": "succeeded"},
+        "result_status": {"type": "string", "minLength": 1},
+        "artifact_hash": {"$ref": "#/$defs/hash"},
+        "count": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

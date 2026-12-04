@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/schematic-topology-1.0.0.schema.json",
+  "title": "Native Altium schematic bus and harness topology",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema", "version", "project_path", "documents", "harness_definitions", "compiled_harness_documents", "compiled_harness_nets", "topology_hash", "authority"],
+  "properties": {
+    "schema": {"const": "org.etch.schematic-topology"},
+    "version": {"const": "1.0.0"},
+    "project_path": {"type": "string", "minLength": 1},
+    "compiled": {"const": true},
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["path", "sha256", "buses", "bus_entries", "signal_harnesses", "harness_connectors"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "buses": {"type": "array"},
+          "bus_entries": {"type": "array"},
+          "signal_harnesses": {"type": "array"},
+          "harness_connectors": {"type": "array"}
+        }
+      }
+    },
+    "harness_definitions": {"type": "array"},
+    "compiled_harness_documents": {"type": "array"},
+    "compiled_harness_nets": {"type": "array"},
+    "topology_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "authority": {"type": "string", "minLength": 1}
+  }
+}

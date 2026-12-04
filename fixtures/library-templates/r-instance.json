@@ -1,0 +1,51 @@
+{
+  "schema": "org.etch.component-instance",
+  "version": "1.0.0",
+  "template": {
+    "path": "resistor.json",
+    "sha256": "6f530cd811de24d19ccf914a263b5034cc1c8632b699c7c023a0fa0f71d57ff4"
+  },
+  "values": {
+    "id": "r-template-canary",
+    "name": "R-TEMPLATE-CANARY",
+    "manufacturer": "GENERIC",
+    "mpn": "TEMPLATE-CANARY",
+    "symbol": {
+      "path": "library-ir/symbols/r-golden.json",
+      "content_hash": "sha256:c084ecf5ef0553f5fe1d35d03af59dea3f362d3a9f987c1096894fb9b10f5679"
+    },
+    "footprints": [
+      {
+        "id": "default",
+        "name": "C-0201-IR-GOLDEN",
+        "path": "footprint-ir/chip-0201.json",
+        "content_hash": "sha256:010b806e82327ff18616570530298a46a74671baf15d6de0caab4d0d056f12cd",
+        "default": true
+      }
+    ],
+    "pin_map": [
+      {
+        "symbol_pin": "1",
+        "footprint_pad": "1"
+      },
+      {
+        "symbol_pin": "2",
+        "footprint_pad": "2"
+      }
+    ],
+    "parameters": {
+      "value": "1KΩ"
+    },
+    "sourcing": [
+      {
+        "id": "jlc-global-fixture",
+        "channel": "jlc-global",
+        "supplier": "DigiKey",
+        "supplier_sku": "FIXTURE-ONLY",
+        "status": "qualified",
+        "checked_date": "2026-08-16",
+        "url": "https://example.invalid/fixture"
+      }
+    ]
+  }
+}

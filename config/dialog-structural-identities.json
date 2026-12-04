@@ -1,0 +1,910 @@
+{
+  "schema": "org.etch.dialog-structural-identities",
+  "version": "1.0.0",
+  "profiles": [
+    {
+      "aliases": [
+        "sha256:01a5620fbbae8cfe49dc09095ef700fb8fa5750d5b007a3420e9de2e0c24bffc"
+      ],
+      "class_name": "TAnnotationForm_2",
+      "normalized_title": "Board Level Annotate",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TPhysicalAnnotationFilterFrame\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TPhysicalAnnotationFrame_2\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Accept Changes (Create ECO)\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Close\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel/TPhysicalAnnotationFilterFrame/TXPExtPanel\",\"All \\u0026Off\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel/TPhysicalAnnotationFilterFrame/TXPExtPanel\",\"All \\u0026On\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel/TPhysicalAnnotationFrame_2/TXPExtPanel\",\"Annotate Options\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel/TPhysicalAnnotationFrame_2/TXPExtPanel\",\"Back Annotate\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel/TPhysicalAnnotationFrame_2/TXPExtPanel\",\"Reset All\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel/TPhysicalAnnotationFilterFrame\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel/TPhysicalAnnotationFrame_2\",\"\"]",
+        "[\"TXPSplitButton\",\"\",\"TXPExtPanel/TXPExtPanel/TPhysicalAnnotationFrame_2/TXPExtPanel\",\"\"]",
+        "[\"TXPTreeList\",\"\",\"TXPExtPanel/TXPExtPanel/TPhysicalAnnotationFilterFrame/TXPExtPanel\",\"\"]",
+        "[\"TdxTreeList\",\"\",\"TXPExtPanel/TXPExtPanel/TPhysicalAnnotationFrame_2/TXPExtPanel\",\"\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Btn_AllOff\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Btn_AllOn\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Btn_BackAnnotate\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Btn_Close\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Btn_CreateECO\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Btn_Option\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Btn_ResetAll\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Annotate\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Command\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Filter\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_GridComponentBorder\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_GridSheetBorder\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TXPSplitButton\",\"Btn_Annotate\"]",
+        "[\"stable-name\",\"TXPTreeList\",\"Grid_Sheet\"]",
+        "[\"stable-name\",\"TdxTreeList\",\"Grid_Component\"]"
+      ],
+      "sha256": "sha256:798f60f101b43d795804b5d431d37dd87830a80f7098956b006622caeb8ca196"
+    },
+    {
+      "aliases": [
+        "sha256:e279522ce7385b193c0f96144a7605086c22a5f5ff864a81712851383351a264"
+      ],
+      "class_name": "TVariantOptionForm",
+      "normalized_title": "Drawing Style",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TComponent3DPainterControl\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TExternalFormComponentRefCount/TComponentPainterForm\",\"\"]",
+        "[\"TComponentPainterControl\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TExternalFormComponentRefCount/TComponentPainterForm\",\"\"]",
+        "[\"TComponentPainterForm\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TExternalFormComponentRefCount\",\"\"]",
+        "[\"TExternalFormComponentRefCount\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TPanelPCBView3D\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TExternalFormComponentRefCount/TComponentPainterForm/TComponent3DPainterControl\",\"\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Cancel\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"OK\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"Change...\"]",
+        "[\"TXPButton\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TExternalFormComponentRefCount/TComponentPainterForm/TComponent3DPainterControl\",\"\"]",
+        "[\"TXPCheckBox\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPEdit\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPRadioButton\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"stable-name\",\"TExternalFormComponentRefCount\",\"ExternalForm.TExternalFormComponentRefCount\"]",
+        "[\"stable-name\",\"TPanelPCBView3D\",\"Adv3D_PCBViewForm3d.TPanelPCBView3D\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_Cancel\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_OK\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_PCBDrawingTextFont\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_SCHDrawingParamFont\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_SCHDrawingTextFont\"]",
+        "[\"stable-name\",\"TXPButton\",\"ButtonOptions\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_PCBDrawingDes\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_PCBDrawingGfx\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_PCBDrawingText\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_SCHDrawingGfx\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_SCHDrawingParamModifyText\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_SCHDrawingText\"]",
+        "[\"stable-name\",\"TXPEdit\",\"Edit_PCBDrawingText\"]",
+        "[\"stable-name\",\"TXPEdit\",\"Edit_SCHDrawingParamSuffix\"]",
+        "[\"stable-name\",\"TXPEdit\",\"Edit_SCHDrawingText\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Command\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Main\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_PCBCompPainter\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_PCBCompPainterBorder\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_PCBDrawingComp\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_PCBDrawingGfxColor\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_PCBDrawingOption\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_PCBDrawingOptionItem\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_PCBDrawingTextColor\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_SCHCompPainter\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_SCHCompPainterBorder\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_SCHDrawingComp\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_SCHDrawingOption\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_SCHDrawingOptionItem\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_SCHDrawingParamColor\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_SCHDrawingTextColor\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"Radio_PCBDrawingCross\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"Radio_PCBDrawingMeshBox\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"Radio_PCBHideComponent\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"Radio_PCBShowComponent\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"Radio_SCHDrawingCross\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"Radio_SCHDrawingGrayBox\"]"
+      ],
+      "sha256": "sha256:03142ce1371185c08f4feea4895e3cd346c1a3672041d362ffb848e01d991c1e"
+    },
+    {
+      "aliases": [
+        "sha256:871ce0bd8d358e25fc626029c140ab08d96ea87ba66f144ba557302ef3371b37"
+      ],
+      "class_name": "TVariantManagementForm",
+      "normalized_title": "Variant Management",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Cancel\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Delete Variant...\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Detailed Report...\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Drawing Style...\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Edit Variant...\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"OK\"]",
+        "[\"TXPCheckBox\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPSplitButton\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPTreeList\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_Cancel\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_Delete\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_Edit\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_OK\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_Report\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_VariantDrawing\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"CheckBox_ForceFit\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Border_Components\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Border_Parameters\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Background\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Bottom\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Components\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Parameters\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TXPSplitButton\",\"Button_Add\"]",
+        "[\"stable-name\",\"TXPTreeList\",\"Grid_Components\"]",
+        "[\"stable-name\",\"TXPTreeList\",\"Grid_Parameters\"]"
+      ],
+      "sha256": "sha256:2467310a23ec02982fb87f54db889b10f24248a6e9d5a00a02b251afe96483fc"
+    },
+    {
+      "aliases": [
+        "sha256:08324198bb970cd7b4a275cfa8bdffedb3b466c66b5f7aa6e006a5d58a5e9768"
+      ],
+      "class_name": "TThreeButtonDlg",
+      "normalized_title": "Errors or warnings found",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022C\\u0026ontinue\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\\u0026Cancel\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\\u0026Model Assignments...\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button1\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button2\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button3_Cancel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]"
+      ],
+      "sha256": "sha256:0e9bd025bb6c5f45163e5871ebb11e479a8eedff5efca0657aafc95ff93ad99f"
+    },
+    {
+      "aliases": [
+        "sha256:22ed1c8b35abaa7e5e52a3cd979f91bbc07e5cd2ca2c14de040f1a94f62528c8",
+        "sha256:3a76c2ae09fcf2a9ad15a235641e6eeee89137fa801dcd2ee989b41b099d9786",
+        "sha256:bc22e6f7e8bb36acd1dd4a00ac5a9f512bd0dee7ae4a2c21907fc0a471f22af5",
+        "sha256:087b90e54d450ed572e72b5523f9533f80d6fc1bb576f6e9e39cf3dcdec29cfd"
+      ],
+      "class_name": "TForm_DesignRules",
+      "normalized_title": "PCB Rules and Constraints Editor [mil]",
+      "title_pattern": "^PCB Rules and Constraints Editor \\[(?:mil|mm)\\]$",
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Apply\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Cancel\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022OK\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\\u0026Create Default Rules\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\\u0026Priorities...\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\\u0026Rule Wizard...\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\\u0026Switch to Document View\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPExtPanel\u0022,\u0022Move to\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPExtPanel\u0022,\u0022Report...\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPSearchEdit\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TdxTreeList\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_Apply\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_Cancel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_ConstraintManager\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_CreateDefault\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_DeleteRules\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_DuplicateRule\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_EditPriorities\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_MoveTo\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_OK\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_Report\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_RuleWizard\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022LeftPanel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022LeftPanelHolder\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Buttons\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_TreeList\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022RightPanel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022StatusBar\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPSearchEdit\u0022,\u0022SearchEdit\u0022]",
+        "[\u0022stable-name\u0022,\u0022TdxTreeList\u0022,\u0022RulesList\u0022]",
+        "[\u0022stable-name\u0022,\u0022TdxTreeList\u0022,\u0022RulesTree\u0022]"
+      ],
+      "sha256": "sha256:10757aef72306af9bf406f00a374cdeca06964fcbd0ffe31123242fbd7239065"
+    },
+    {
+      "aliases": [
+        "sha256:d3f36c70bb2f0cfbdc1930d271a1ad3db4d7bcac8333a12df8e2ace60eece66c"
+      ],
+      "class_name": "TSelectDesignRulesForm",
+      "normalized_title": "Select Design Rules",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Cancel\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Export\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TdxTreeList\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_Cancel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_OK\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Buttons\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022TeThemeTabControl1\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TdxTreeList\u0022,\u0022MainGrid\u0022]"
+      ],
+      "sha256": "sha256:1482cb52bca92abc1d46c146238d48db2926327bb5129bf1c825cb63c4757a00"
+    },
+    {
+      "aliases": [
+        "sha256:2c5777b1be3595b09fab5d819bc4ac53eacaca5d57b7d1b4c100937701729e17"
+      ],
+      "class_name": "TSelectDesignRulesForm",
+      "normalized_title": "Select Design Rules",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Cancel\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Import\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TdxTreeList\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_Cancel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Button_OK\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Buttons\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022TeThemeTabControl1\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TdxTreeList\u0022,\u0022MainGrid\u0022]"
+      ],
+      "sha256": "sha256:1aaedc520e1f7e6ca83af1e8342599257e4692d0ec238466efa9db8796faa267"
+    },
+    {
+      "aliases": [
+        "sha256:d89ecea6fed957b2d24345a1f998325a66ce0bf282289c1958d6c47717a7668a"
+      ],
+      "class_name": "TSelectDesignRulesForm",
+      "normalized_title": "Select Design Rules",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Cancel\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Import\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPImageComboBox\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TdxTreeList\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_Cancel\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_OK\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Buttons\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_TargetRuleSet\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"TeThemeTabControl1\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TXPImageComboBox\",\"ComboBox_RuleSets\"]",
+        "[\"stable-name\",\"TdxTreeList\",\"MainGrid\"]"
+      ],
+      "sha256": "sha256:e33d2bbe3460e7203ae0b441f7de66e6a4006ff07e9f485e0351e17e28582953"
+    },
+    {
+      "aliases": [
+        "sha256:a2ab543d9b90cdf74584d00e963a26e5acdc8f0c858772d42572dd2a044cb59b"
+      ],
+      "class_name": "TMessageForm",
+      "normalized_title": "Warning",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022OK\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022WinXPButtons.TXPBitBtn\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]"
+      ],
+      "sha256": "sha256:2d34217f8556be59cfa2fbb6357f70cdb6c95cddf1fecd35768c94a618e6c56d"
+    },
+    {
+      "aliases": [
+        "sha256:9e20283267620f9027fcc2ab1ab0e792f87476b9c9f3f1252bbffa7b073fb634"
+      ],
+      "class_name": "TFanoutPropertiesDlg",
+      "normalized_title": "Fanout Options",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022OK\u0022]",
+        "[\u0022TXPCheckBox\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPGroupBox\u0022,\u0022\u0022]",
+        "[\u0022TXPCheckBox\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPGroupBox/TXPGroupBox\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPGroupBox\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPGroupBox\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPGroupBox\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022OKBtn\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022cbxDiffPairFirst\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022cbxEscapeRoute\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022cbxFanoutOuter2Rows\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022cbxFanoutPadsWithoutNets\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022cbxUseBlindVias\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Warning\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022pnlBottom\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPGroupBox\u0022,\u0022gbEscapeRouteOptions\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPGroupBox\u0022,\u0022gbFanoutProperties\u0022]"
+      ],
+      "sha256": "sha256:30ad5166aa59b234852d35e39e8d6d79d221a295d33d267f88e1cc3eadab233f"
+    },
+    {
+      "aliases": [
+        "sha256:8aaa0d366df66f87efa35200b1eb32b5046c28afd65b1ba7af0ac1393253c8b2"
+      ],
+      "class_name": "TComponentRuleCheck",
+      "normalized_title": "Component Rule Check",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Cancel\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022OK\u0022]",
+        "[\u0022TXPCheckBox\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPCheckBox\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Cancel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022OK\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022CheckAllComponents\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022DuplicateFootprints\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022DuplicatePads\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022DuplicatePrimitives\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022MirroredComponent\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022MissingPadNames\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022OffsetComponentRef\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022ShortedCopper\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022UnconnectedCopper\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Duplicate\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022ExtPanel1\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022ExtPanel2\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022HeaderPanel1\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022HeaderPanel2\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Missing\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Bottom\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]"
+      ],
+      "sha256": "sha256:3cf8c7f454a1d29dae15f99fbaf0a71e52ce65e4912b9e630c86466c22c8e7dc"
+    },
+    {
+      "aliases": [
+        "sha256:f54db8d227ee6ba57473318125200bcc7029bfd5f59762def3d1d6013c90d31c"
+      ],
+      "class_name": "TMessageForm",
+      "normalized_title": "Error",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022OK\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022WinXPButtons.TXPBitBtn\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]"
+      ],
+      "sha256": "sha256:4e9d379a8f45a02b761127bda7c997a5b0a884010db76303476316109c16335a"
+    },
+    {
+      "aliases": [
+        "sha256:bd8c9268ebcb604f8896977769540570e37e855eca53355a47ab1f3dc9f9abc8"
+      ],
+      "class_name": "TdxBarSubMenuControl",
+      "normalized_title": "",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"menu-item\",\"TClientDxBarItemLink\",\"Add Rule\"]",
+        "[\"menu-item\",\"TClientDxBarItemLink\",\"Delete Rule...\"]",
+        "[\"menu-item\",\"TClientDxBarItemLink\",\"Duplicate Rule\"]",
+        "[\"menu-item\",\"TClientDxBarItemLink\",\"Export Rules...\"]",
+        "[\"menu-item\",\"TClientDxBarItemLink\",\"Import Rules...\"]",
+        "[\"menu-item\",\"TClientDxBarItemLink\",\"Move to\"]",
+        "[\"menu-item\",\"TClientDxBarItemLink\",\"Report...\"]"
+      ],
+      "sha256": "sha256:791562ce74e1073171061b4e587154c320e06e1ac7930ae0d05e18dedae77ed3"
+    },
+    {
+      "aliases": [
+        "sha256:5eb564a5312ef865730d274961336cf509018c7e15f4b8793a7cd778a5f9dbc5"
+      ],
+      "class_name": "TLibraryRuleCheckDialog",
+      "normalized_title": "Library Component Rule Check",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Cancel\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022OK\u0022]",
+        "[\u0022TXPCheckBox\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPGroupBox\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022TXPGroupBox\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Cancel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022OK\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022ComponentNames\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022DefaultDesignator\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022Description\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022Footprint\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022PinName\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022PinNumber\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022Pins\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022PinsInSequence\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Bottom\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPGroupBox\u0022,\u0022Duplicate\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPGroupBox\u0022,\u0022Missing\u0022]"
+      ],
+      "sha256": "sha256:793e0d245e20ba97a4864bb96aea4f69d4c6f060647f79669515a38d496a8db7"
+    },
+    {
+      "aliases": [
+        "sha256:2b52f82931dfd448b9c6eceddb0a85b5a0ab590f1d2d935028f1c0f4bfed4668"
+      ],
+      "class_name": "TMessageForm",
+      "normalized_title": "Results From Net/Pin Optimization",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022OK\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022WinXPButtons.TXPBitBtn\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]"
+      ],
+      "sha256": "sha256:88b68b1c552240219348127a1b6d92aa3889fc5b218081db15af3535bdda61fb"
+    },
+    {
+      "aliases": [
+        "sha256:6bac2d565315faaa4fdffb15c0dd4b3ac6742acd732d59a9ae6308245f843cea"
+      ],
+      "class_name": "TMessageForm",
+      "normalized_title": "Information",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022OK\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022WinXPButtons.TXPBitBtn\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]"
+      ],
+      "sha256": "sha256:8a8280d9fbac003c12df13b93c0a2dc393082880e170150c61e729c360cb29f8"
+    },
+    {
+      "aliases": [
+        "sha256:01028e6abc12eaca3202ba3f48b896dabe918e32a0b6a6e558cb7cfe8c4f5c27"
+      ],
+      "class_name": "TSetupOptionsDlg",
+      "normalized_title": "SI Setup Options",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TWinXPPageControl\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TWinXPTabSheet\u0022,\u0022\u0022,\u0022TXPExtPanel/TWinXPPageControl\u0022,\u0022\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Analyze Design\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Cancel\u0022]",
+        "[\u0022TXPCheckBox\u0022,\u0022\u0022,\u0022TXPExtPanel/TWinXPPageControl/TWinXPTabSheet\u0022,\u0022\u0022]",
+        "[\u0022TXPEdit\u0022,\u0022\u0022,\u0022TXPExtPanel/TWinXPPageControl/TWinXPTabSheet\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TWinXPPageControl\u0022,\u0022TeThemeTabControl1\u0022]",
+        "[\u0022stable-name\u0022,\u0022TWinXPTabSheet\u0022,\u0022TKsCustomTabSheet1\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022AnalyzeButton\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022CancelBtn\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022cbManhattanLength\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPEdit\u0022,\u0022ImpedanceTE\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPEdit\u0022,\u0022LengthTE\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Bottom\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]"
+      ],
+      "sha256": "sha256:914ef1829ecb87b0bad3568885aaaa9e077134ab9711451a7f79948e8486c4ff"
+    },
+    {
+      "aliases": [
+        "sha256:c00576757ae2c8181188d227ea19fb7a49db4741a0d0e5fb39358bb52993b169",
+        "sha256:f8265c98fdd894d810ea9f4084b17ac3b02a93995badaf70b004302891bdaa26",
+        "sha256:66ce7d859989fd48a73f69b25caa73e76997155a99777528a0be15ecdc46d7b3"
+      ],
+      "class_name": "#32770",
+      "normalized_title": "Import File",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022Address Band Root\u0022,\u002241477\u0022,\u0022WorkerW/ReBarWindow32\u0022,\u0022\u0022]",
+        "[\u0022Breadcrumb Parent\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32/Address Band Root/msctls_progress32\u0022,\u0022\u0022]",
+        "[\u0022Button\u0022,\u00221\u0022,\u0022\u0022,\u0022\\u0026Open\u0022]",
+        "[\u0022Button\u0022,\u00221038\u0022,\u0022\u0022,\u0022\\u0026Help\u0022]",
+        "[\u0022Button\u0022,\u00222\u0022,\u0022\u0022,\u0022Cancel\u0022]",
+        "[\u0022ComboBox\u0022,\u00221136\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022ComboBox\u0022,\u00221148\u0022,\u0022ComboBoxEx32\u0022,\u0022\u0022]",
+        "[\u0022ComboBox\u0022,\u002241477\u0022,\u0022WorkerW/ReBarWindow32/Address Band Root/msctls_progress32/ComboBoxEx32\u0022,\u0022\u0022]",
+        "[\u0022ComboBoxEx32\u0022,\u00221148\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022ComboBoxEx32\u0022,\u002241477\u0022,\u0022WorkerW/ReBarWindow32/Address Band Root/msctls_progress32\u0022,\u0022\u0022]",
+        "[\u0022CtrlNotifySink\u0022,\u0022\u0022,\u0022DUIViewWndClassName/DirectUIHWND\u0022,\u0022\u0022]",
+        "[\u0022CtrlNotifySink\u0022,\u0022\u0022,\u0022DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/SHELLDLL_DefView/DirectUIHWND\u0022,\u0022\u0022]",
+        "[\u0022DUIViewWndClassName\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022DirectUIHWND\u0022,\u0022\u0022,\u0022DUIViewWndClassName\u0022,\u0022\u0022]",
+        "[\u0022DirectUIHWND\u0022,\u0022\u0022,\u0022DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/SHELLDLL_DefView\u0022,\u0022\u0022]",
+        "[\u0022DirectUIHWND\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32/UniversalSearchBand/Search Box/SearchEditBoxWrapperClass\u0022,\u0022\u0022]",
+        "[\u0022Edit\u0022,\u00221148\u0022,\u0022ComboBoxEx32/ComboBox\u0022,\u0022\u0022]",
+        "[\u0022Edit\u0022,\u002241477\u0022,\u0022WorkerW/ReBarWindow32/Address Band Root/msctls_progress32/ComboBoxEx32/ComboBox\u0022,\u0022\u0022]",
+        "[\u0022ListBox\u0022,\u00221120\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022NamespaceTreeControl\u0022,\u0022\u0022,\u0022DUIViewWndClassName/DirectUIHWND/CtrlNotifySink\u0022,\u0022\u0022]",
+        "[\u0022ReBarWindow32\u0022,\u002240965\u0022,\u0022WorkerW\u0022,\u0022\u0022]",
+        "[\u0022SHELLDLL_DefView\u0022,\u00221121\u0022,\u0022DUIViewWndClassName/DirectUIHWND/CtrlNotifySink\u0022,\u0022\u0022]",
+        "[\u0022Search Box\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32/UniversalSearchBand\u0022,\u0022\u0022]",
+        "[\u0022SearchEditBoxWrapperClass\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32/UniversalSearchBand/Search Box\u0022,\u0022\u0022]",
+        "[\u0022SeparatorBand\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32\u0022,\u0022\u0022]",
+        "[\u0022Shell Preview Extension Host\u0022,\u0022\u0022,\u0022DUIViewWndClassName/DirectUIHWND/CtrlNotifySink\u0022,\u0022\u0022]",
+        "[\u0022Static\u0022,\u0022\u0022,\u0022DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/NamespaceTreeControl\u0022,\u0022\u0022]",
+        "[\u0022Static\u0022,\u00221089\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022Static\u0022,\u00221090\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022Static\u0022,\u00221091\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022Static\u0022,\u00221092\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022Static\u0022,\u00221093\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022Static\u0022,\u00221095\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022SysTreeView32\u0022,\u0022100\u0022,\u0022DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/NamespaceTreeControl\u0022,\u0022\u0022]",
+        "[\u0022ToolbarWindow32\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32/Address Band Root/msctls_progress32\u0022,\u0022\u0022]",
+        "[\u0022ToolbarWindow32\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32/TravelBand\u0022,\u0022\u0022]",
+        "[\u0022ToolbarWindow32\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32/UpBand\u0022,\u0022\u0022]",
+        "[\u0022ToolbarWindow32\u0022,\u00221001\u0022,\u0022WorkerW/ReBarWindow32/Address Band Root/msctls_progress32/Breadcrumb Parent\u0022,\u0022\u0022]",
+        "[\u0022TravelBand\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32\u0022,\u0022\u0022]",
+        "[\u0022UniversalSearchBand\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32\u0022,\u0022\u0022]",
+        "[\u0022UpBand\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32\u0022,\u0022\u0022]",
+        "[\u0022WorkerW\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022msctls_progress32\u0022,\u0022\u0022,\u0022WorkerW/ReBarWindow32/Address Band Root\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022Button\u0022,\u00221\u0022]",
+        "[\u0022stable-name\u0022,\u0022Button\u0022,\u00222\u0022]",
+        "[\u0022stable-name\u0022,\u0022ComboBox\u0022,\u00221136\u0022]",
+        "[\u0022stable-name\u0022,\u0022ComboBox\u0022,\u00221148\u0022]",
+        "[\u0022stable-name\u0022,\u0022ComboLBox\u0022,\u0022ListBox\u0022]",
+        "[\u0022stable-name\u0022,\u0022Edit\u0022,\u00221148\u0022]",
+        "[\u0022stable-name\u0022,\u0022ReBarWindow32\u0022,\u002240965\u0022]",
+        "[\u0022stable-name\u0022,\u0022Static\u0022,\u00221090\u0022]",
+        "[\u0022stable-name\u0022,\u0022SysTreeView32\u0022,\u0022100\u0022]",
+        "[\u0022stable-name\u0022,\u0022ToolbarWindow32\u0022,\u00221001\u0022]"
+      ],
+      "sha256": "sha256:bd561e4c98bdb66b3a69f3148f35885f8dba4b836ba9c4c534351f2a54f15ff0"
+    },
+    {
+      "aliases": [
+        "sha256:1c31c9d8f806cd63988a6c7e1b1dc757064cfb4756081b17f384a9871d90d735"
+      ],
+      "class_name": "#32770",
+      "normalized_title": "Import File",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"Address Band Root\",\"41477\",\"WorkerW/ReBarWindow32\",\"\"]",
+        "[\"Breadcrumb Parent\",\"\",\"WorkerW/ReBarWindow32/Address Band Root/msctls_progress32\",\"\"]",
+        "[\"Button\",\"1\",\"\",\"\\u0026Open\"]",
+        "[\"Button\",\"1038\",\"\",\"\\u0026Help\"]",
+        "[\"Button\",\"2\",\"\",\"Cancel\"]",
+        "[\"ComboBox\",\"1136\",\"\",\"\"]",
+        "[\"ComboBox\",\"1148\",\"ComboBoxEx32\",\"\"]",
+        "[\"ComboBox\",\"41477\",\"WorkerW/ReBarWindow32/Address Band Root/msctls_progress32/ComboBoxEx32\",\"\"]",
+        "[\"ComboBoxEx32\",\"1148\",\"\",\"\"]",
+        "[\"ComboBoxEx32\",\"41477\",\"WorkerW/ReBarWindow32/Address Band Root/msctls_progress32\",\"\"]",
+        "[\"CtrlNotifySink\",\"\",\"DUIViewWndClassName/DirectUIHWND\",\"\"]",
+        "[\"CtrlNotifySink\",\"\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/SHELLDLL_DefView/DirectUIHWND\",\"\"]",
+        "[\"DUIViewWndClassName\",\"\",\"\",\"\"]",
+        "[\"DirectUIHWND\",\"\",\"DUIViewWndClassName\",\"\"]",
+        "[\"DirectUIHWND\",\"\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/SHELLDLL_DefView\",\"\"]",
+        "[\"DirectUIHWND\",\"\",\"WorkerW/ReBarWindow32/UniversalSearchBand/Search Box/SearchEditBoxWrapperClass\",\"\"]",
+        "[\"Edit\",\"1148\",\"ComboBoxEx32/ComboBox\",\"\"]",
+        "[\"Edit\",\"41477\",\"WorkerW/ReBarWindow32/Address Band Root/msctls_progress32/ComboBoxEx32/ComboBox\",\"\"]",
+        "[\"ListBox\",\"1120\",\"\",\"\"]",
+        "[\"NamespaceTreeControl\",\"\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink\",\"\"]",
+        "[\"ReBarWindow32\",\"40965\",\"WorkerW\",\"\"]",
+        "[\"SHELLDLL_DefView\",\"1121\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink\",\"\"]",
+        "[\"Search Box\",\"\",\"WorkerW/ReBarWindow32/UniversalSearchBand\",\"\"]",
+        "[\"SearchEditBoxWrapperClass\",\"\",\"WorkerW/ReBarWindow32/UniversalSearchBand/Search Box\",\"\"]",
+        "[\"SeparatorBand\",\"\",\"WorkerW/ReBarWindow32\",\"\"]",
+        "[\"Shell Preview Extension Host\",\"\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink\",\"\"]",
+        "[\"Static\",\"\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/NamespaceTreeControl\",\"\"]",
+        "[\"Static\",\"1089\",\"\",\"\"]",
+        "[\"Static\",\"1090\",\"\",\"\"]",
+        "[\"Static\",\"1091\",\"\",\"\"]",
+        "[\"Static\",\"1092\",\"\",\"\"]",
+        "[\"Static\",\"1093\",\"\",\"\"]",
+        "[\"Static\",\"1095\",\"\",\"\"]",
+        "[\"SysTreeView32\",\"100\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/NamespaceTreeControl\",\"\"]",
+        "[\"ToolbarWindow32\",\"\",\"WorkerW/ReBarWindow32/Address Band Root/msctls_progress32\",\"\"]",
+        "[\"ToolbarWindow32\",\"\",\"WorkerW/ReBarWindow32/TravelBand\",\"\"]",
+        "[\"ToolbarWindow32\",\"\",\"WorkerW/ReBarWindow32/UpBand\",\"\"]",
+        "[\"ToolbarWindow32\",\"1001\",\"WorkerW/ReBarWindow32/Address Band Root/msctls_progress32/Breadcrumb Parent\",\"\"]",
+        "[\"TravelBand\",\"\",\"WorkerW/ReBarWindow32\",\"\"]",
+        "[\"UniversalSearchBand\",\"\",\"WorkerW/ReBarWindow32\",\"\"]",
+        "[\"UpBand\",\"\",\"WorkerW/ReBarWindow32\",\"\"]",
+        "[\"WorkerW\",\"\",\"\",\"\"]",
+        "[\"msctls_progress32\",\"\",\"WorkerW/ReBarWindow32/Address Band Root\",\"\"]",
+        "[\"stable-name\",\"Address Band Root\",\"41477\"]",
+        "[\"stable-name\",\"Button\",\"1\"]",
+        "[\"stable-name\",\"Button\",\"2\"]",
+        "[\"stable-name\",\"ComboBox\",\"1136\"]",
+        "[\"stable-name\",\"ComboBox\",\"1148\"]",
+        "[\"stable-name\",\"ComboBoxEx32\",\"1148\"]",
+        "[\"stable-name\",\"ComboLBox\",\"ListBox\"]",
+        "[\"stable-name\",\"Edit\",\"1148\"]",
+        "[\"stable-name\",\"ReBarWindow32\",\"40965\"]",
+        "[\"stable-name\",\"Static\",\"1090\"]",
+        "[\"stable-name\",\"SysTreeView32\",\"100\"]",
+        "[\"stable-name\",\"ToolbarWindow32\",\"1001\"]"
+      ],
+      "sha256": "sha256:1b53f2f741e702a9ffdcfcc4b9d9e7b0cd515bb06ba2031b17980d0cede18bac"
+    },
+    {
+      "aliases": [
+        "sha256:26b0d99190452162bbfe59452d6e38d9e53a003aeaaed4df4e74d6eaa75194b2"
+      ],
+      "class_name": "TLibraryRuleCheckDialog",
+      "normalized_title": "",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Cancel\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022OK\u0022]",
+        "[\u0022TXPCheckBox\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPGroupBox\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022TXPGroupBox\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022Cancel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022OK\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022ComponentNames\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022DefaultDesignator\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022Description\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022Footprint\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022PinName\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022PinNumber\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022Pins\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPCheckBox\u0022,\u0022PinsInSequence\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Bottom\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPGroupBox\u0022,\u0022Duplicate\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPGroupBox\u0022,\u0022Missing\u0022]"
+      ],
+      "sha256": "sha256:e382e8df60bd5b00473971443708ef55da5050d5f46ab23d8f0989980abf8298"
+    },
+    {
+      "aliases": [
+        "sha256:07b8828091a24f5523f12dabf2d273df6408d21f4326ff0c1535e0f8c0b79b9f"
+      ],
+      "class_name": "TThemedTaskDialog",
+      "normalized_title": "Rule Set Already Exists",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TVistaSpeedButton\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Add and replace matching rules\u0022]",
+        "[\u0022TVistaSpeedButton\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Add to existing rules\u0022]",
+        "[\u0022TVistaSpeedButton\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Replace all\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TVistaSpeedButton\u0022,\u0022VistaControls.TVistaSpeedButton\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]"
+      ],
+      "sha256": "sha256:e4a49f281711583bc8299f4f0f397531da46a035ef67e26702d9696b3ab5f835"
+    },
+    {
+      "aliases": [
+        "sha256:32baa63599f90115da94cd98f6e7a78a898941019f63f528e5207e1a13ee9ecc",
+        "sha256:6a2f58ddf9c9dc5419b15e5910a6728c2c5771d0bfd6d234ef7fa9df16f11679"
+      ],
+      "class_name": "TSetupHelperDlg",
+      "normalized_title": "Signal Integrity Model Assignments for \u003Cboard\u003E.PcbDoc",
+      "title_pattern": "^Signal Integrity Model Assignments for [^\\\\/:]\u002B\\.PcbDoc$",
+      "skeleton": [
+        "[\u0022TComponentPainterControl\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPExtPanel/TPanel/TExternalFormComponent/TComponentPainterForm\u0022,\u0022\u0022]",
+        "[\u0022TComponentPainterForm\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPExtPanel/TPanel/TExternalFormComponent\u0022,\u0022\u0022]",
+        "[\u0022TExternalFormComponent\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPExtPanel/TPanel\u0022,\u0022\u0022]",
+        "[\u0022TPanel\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Analyze Design...\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Cancel\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022Update Models in Schematic\u0022]",
+        "[\u0022TXPEdit\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022TdxDBGrid\u0022,\u0022\u0022,\u0022TXPExtPanel/TXPExtPanel\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022CancelButton\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022RunAnalysesButton\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022UpdateSchematicButton\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPEdit\u0022,\u0022CommentEdit\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPEdit\u0022,\u0022DescriptionEdit\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPEdit\u0022,\u0022LibraryReferenceEdit\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022FootprintDisplayPanel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022PanelFrame_Footprint\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022PanelFrame_Information\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022PanelFrame_Models\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022PanelFrame_Symbol\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Bottom\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Component\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Information\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Spacer1\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022Panel_Spacer2\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]",
+        "[\u0022stable-name\u0022,\u0022TdxDBGrid\u0022,\u0022ModelsGrid\u0022]"
+      ],
+      "sha256": "sha256:efb58600fcc1c056888d852f6e74475fcfeb18cec86146cd3a4c88117c76524f"
+    },
+    {
+      "aliases": [
+        "sha256:02dce137f9e3bca7574c17ea4cde7018a7975148da13c5200375e8f3d23bac45"
+      ],
+      "class_name": "TMessageForm",
+      "normalized_title": "Confirm Iterative Optimizer?",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\\u0026No\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\\u0026Yes\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022WinXPButtons.TXPBitBtn\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]"
+      ],
+      "sha256": "sha256:fa0cdc28b2704a15097d9e6760f7ef521c0af950197978ee8ce0bcad0ef13369"
+    },
+    {
+      "aliases": [
+        "sha256:cc8051b908bfc22a1b652cb5c851150ec70ca909c86a6c0c3608a03c337be0eb"
+      ],
+      "class_name": "TForm_FootprintWizardBatch",
+      "normalized_title": "IPC\u00ae Footprints Batch generator",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Close\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel\",\"Add Files\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel\",\"Remove Files\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel\",\"Start\"]",
+        "[\"TXPCheckBox\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPDirectoryEdit\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPProgressBar\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPRadioButton\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPSplitButton\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TdxTreeList\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_AddFiles\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_Close\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_RemoveFiles\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_StartStop\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"CheckBox_GenerateSTEPModel\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"CheckBox_OpenGeneratedPcbLibs\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"CheckBox_OpenReport\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"CheckBox_ReportEnabled\"]",
+        "[\"stable-name\",\"TXPDirectoryEdit\",\"DirectoryEdit_ModelFolder\"]",
+        "[\"stable-name\",\"TXPDirectoryEdit\",\"DirectoryEdit_OutputFolder\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Bottom\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_MainPanel\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TXPProgressBar\",\"ProgressBar_FileProgress\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"RadioButton_GenerateFootprintsInCurrentPcbLib\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"RadioButton_PcbLibPerInputFile\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"RadioButton_PcbLibPerPackage\"]",
+        "[\"stable-name\",\"TXPSplitButton\",\"Button_HelpOn\"]",
+        "[\"stable-name\",\"TXPSplitButton\",\"Button_OpenTemplate\"]",
+        "[\"stable-name\",\"TdxTreeList\",\"TreeList_PackageDataFiles\"]"
+      ],
+      "sha256": "sha256:4a157dba3f9c6e66a43cd1535a33469e30aff92c796833afdb83faa56b217ab6"
+    },
+    {
+      "aliases": [
+        "sha256:ab8f16759af342d8ff87f27b245ab9cd503d90f738db583b3f17f70548f37be9"
+      ],
+      "class_name": "#32770",
+      "normalized_title": "X2",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"Button\",\"1\",\"\",\"OK\"]",
+        "[\"Button\",\"2\",\"\",\"Cancel\"]",
+        "[\"Static\",\"20\",\"\",\"\"]",
+        "[\"Static\",\"65535\",\"\",\"\"]",
+        "[\"stable-name\",\"Button\",\"1\"]",
+        "[\"stable-name\",\"Button\",\"2\"]",
+        "[\"stable-name\",\"Static\",\"20\"]",
+        "[\"stable-name\",\"Static\",\"65535\"]"
+      ],
+      "sha256": "sha256:c1aba2eb7cff45473b5c1d554677a99ab3d0b13f4a0c936860ccd96a2ff6f953"
+    },
+    {
+      "aliases": [
+        "sha256:ea7b0a5a6ddbb8a75cf8adb8aaa24c9329a129afd0dbbbc47da5929516a74412"
+      ],
+      "class_name": "TEditProjectVariantForm",
+      "normalized_title": "Edit Project Variant",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TParameterListFrame\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Cancel\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"OK\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel/TParameterListFrame/TXPExtPanel\",\"Add...\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel/TParameterListFrame/TXPExtPanel\",\"Edit...\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel/TXPExtPanel/TParameterListFrame/TXPExtPanel\",\"Remove...\"]",
+        "[\"TXPCheckBox\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPEdit\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel/TParameterListFrame\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel/TParameterListFrame/TXPExtPanel\",\"\"]",
+        "[\"TXPTreeList\",\"\",\"TXPExtPanel/TXPExtPanel/TParameterListFrame/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_AddParameter\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_Cancel\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_EditParameter\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_OK\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_RemoveParameter\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_AllowFabrication\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_AllowVariationPasteMask\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_DoNotOverwritePCBFootprint\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_DoNotOverwriteSchematicSymbol\"]",
+        "[\"stable-name\",\"TXPEdit\",\"Edit_Description\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel1\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel2\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Buttons\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Common\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Params\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPExtPanel1\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TXPTreeList\",\"MainGrid\"]"
+      ],
+      "sha256": "sha256:75946feb2229734529fbdcbbe360fa88e2fe4cbe63d26243c32bb525c0bf3e67"
+    },
+    {
+      "aliases": [
+        "sha256:c2af8f43fe2091f30e5aef49380a9d6659300c865d372cc0904d76251297d0c5"
+      ],
+      "class_name": "TMessageForm",
+      "normalized_title": "Confirm Delete Variant",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026No\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Yes\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"WinXPButtons.TXPBitBtn\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]"
+      ],
+      "sha256": "sha256:1d34ab2513007fb96a98144796732ca1586b3a231cc52a3e45a9cc7b31dcf90a"
+    },
+    {
+      "aliases": [
+        "sha256:16cf7a2931fd12d56d2527d654161b81f853f6a85ff3108753bdfdf4b853df5f"
+      ],
+      "class_name": "HwndWrapper[DefaultDomain;;*]",
+      "normalized_title": "Unsaved Changes",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"wpf-button\",\"Button\",\"Cancel\"]",
+        "[\"wpf-button\",\"Button\",\"Don\\u2019t Save\"]",
+        "[\"wpf-button\",\"Button\",\"Save\"]",
+        "[\"wpf-name\",\"ControlType.Button\",\"Button\",\"PART_CloseButton\"]"
+      ],
+      "sha256": "sha256:954b86af4f3e084212acdc4b2252ca02925572e073790550b411a6eed7db1183"
+    },
+    {
+      "aliases": [
+        "sha256:1578148bf2ea730f02d926b0e8f4ee12fc5ac173ccd4a60bf4e4d8cc8a946e42"
+      ],
+      "class_name": "HwndWrapper[DefaultDomain;;*]",
+      "normalized_title": "Confirm Save Locally for (2) Modified Documents",
+      "title_pattern": "^(?:Confirm Save Locally for \\(2\\)|Confirm Not Saving \\(2\\)) Modified Documents$",
+      "skeleton": [
+        "[\"wpf-button\",\"Button\",\"Cancel\"]",
+        "[\"wpf-button\",\"Button\",\"OK\"]",
+        "[\"wpf-button\",\"Button\",\"Save All\"]",
+        "[\"wpf-button\",\"Button\",\"Save None\"]",
+        "[\"wpf-name\",\"ControlType.Button\",\"Button\",\"PART_CloseButton\"]",
+        "[\"wpf-name\",\"ControlType.Header\",\"DataGridColumnHeadersPresenter\",\"PART_ColumnHeadersPresenter\"]",
+        "[\"wpf-name\",\"ControlType.Thumb\",\"Thumb\",\"PART_LeftHeaderGripper\"]",
+        "[\"wpf-name\",\"ControlType.Thumb\",\"Thumb\",\"PART_RightHeaderGripper\"]"
+      ],
+      "sha256": "sha256:ec9f8685b0a66b4cdd12378a92f6186310c2140c034d018ac37bf1c002885fda"
+    },
+    {
+      "aliases": [
+        "sha256:00cbe5b2af8c3d6d3237a9dc5c3ff5dc4bac920ff9b7ef2dbbf63ff60ce2b532"
+      ],
+      "class_name": "HwndWrapper[DefaultDomain;;*]",
+      "normalized_title": "Confirm Save Locally for (4) Modified Documents",
+      "title_pattern": "^(?:Confirm Save Locally for \\(4\\)|Confirm Not Saving \\(4\\)) Modified Documents$",
+      "skeleton": [
+        "[\"wpf-button\",\"Button\",\"Cancel\"]",
+        "[\"wpf-button\",\"Button\",\"OK\"]",
+        "[\"wpf-button\",\"Button\",\"Save All\"]",
+        "[\"wpf-button\",\"Button\",\"Save None\"]",
+        "[\"wpf-name\",\"ControlType.Button\",\"Button\",\"PART_CloseButton\"]",
+        "[\"wpf-name\",\"ControlType.Header\",\"DataGridColumnHeadersPresenter\",\"PART_ColumnHeadersPresenter\"]",
+        "[\"wpf-name\",\"ControlType.Thumb\",\"Thumb\",\"PART_LeftHeaderGripper\"]",
+        "[\"wpf-name\",\"ControlType.Thumb\",\"Thumb\",\"PART_RightHeaderGripper\"]"
+      ],
+      "sha256": "sha256:e014632877d7caaad55ae1c6f7b5050c852da5869c1e8ab01c3f8bd847787cf7"
+    }
+  ]
+}

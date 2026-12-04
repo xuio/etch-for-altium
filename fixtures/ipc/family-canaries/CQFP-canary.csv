@@ -1,0 +1,3 @@
+CQFP,Package Specifications,,,,,,,,,,,,,,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,,,,,,
+FootprintName,FootprintDescription,D1min,D1max,Pitch,Amin,Amax,A1min,A1max,A2min,A2max,Dmin,Dmax,Lmin,Lmax,Bmin,Bmax,cmin,cmax,PinCount,Pin1,D2min,D2max,E2min,E2max,DensityLevel,JTmin,JHmin,JSmin,DrawingNote,Z,G,X,Y,C,E2t,D2t,A,B,V1,V2,R1,R2,PadTrimming
+CANARY_CQFP,,8.0,8.5,0.8,,,,,1.0,1.2,,,,,0.4,0.5,,,32,C,,,,,L,,,,,,,,,,,,,,,,,,

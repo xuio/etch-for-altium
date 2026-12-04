@@ -1,0 +1,402 @@
+using System.Text.Json;
+using System.IO;
+using DXP;
+
+namespace Etch.Plugin;
+
+internal static class ManagedActions
+{
+    // AD26.10 starts the PCB server lazily (on the first PCB document); most actions read
+    // PCB.GlobalVars.PCBServer directly, so start it before dispatching.
+    internal static object Execute(IClient client, string action, JsonElement parameters)
+    {
+        // Overlay-only actions fail here, before any server start or document change (public build).
+        ReOverlay.RequireActions([action]);
+        OutputFolders.RefuseDesignOutputs(action, parameters);
+        if (PCB.GlobalVars.PCBServer is null)
+            client.StartServer("PCB");
+        return OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));
+    }
+
+    private static object Dispatch(IClient client, string action, JsonElement parameters) => action switch
+    {
+        "system.ping" => NoParams(parameters, "system.ping", () => new
+        {
+            status = "ok",
+            process_id = Environment.ProcessId,
+            process_name = Environment.ProcessPath is null ? "X2" : Path.GetFileNameWithoutExtension(Environment.ProcessPath),
+            ui_thread_id = Environment.CurrentManagedThreadId,
+            timestamp_utc = DateTimeOffset.UtcNow,
+            native_units = NativeUnits.Contract()
+        }),
+        "system.fault_canary" => NoParams(parameters, "system.fault_canary", () => throw new InvalidOperationException("Deliberate managed HTTP fault-containment canary.")),
+        "system.messages_canary" => WorkspaceActions.MessagesCanary(parameters),
+        "system.server_commands" => WorkspaceActions.InspectServerCommands(client, parameters),
+        "system.servers" => WorkspaceActions.InspectServers(client, parameters),
+        "system.occ_probe" => OccProbeActions.Probe(parameters),
+        "cam.verify.inspect" => CamVerificationActions.Inspect(client, parameters),
+        "cam.verify.capture" => CamVerificationActions.Capture(client, parameters),
+        "cam.verify.dialog_probe" => CamVerificationActions.ProbeDialog(client, parameters),
+        "sync.document.contract" => DocumentSyncActions.Contract(parameters),
+        "sync.self_write_guard.probe" => DocumentSyncActions.ProbeSelfWrite(parameters),
+        "sync.mutation_guard.probe" => DocumentSyncActions.ProbeMutationGuard(parameters),
+        "plan.review" => PlanLifecycleActions.Review(parameters),
+        "plan.approve" => PlanLifecycleActions.Approve(parameters),
+        "plan.reject" => PlanLifecycleActions.Reject(parameters),
+        "plan.attribution.query" => ApprovalAttributionActions.Query(parameters),
+        "state.moves.capabilities" => DeclaredMoveActions.Capabilities(parameters),
+        "state.moves.plan" => DeclaredMoveActions.Plan(parameters),
+        "state.moves.verify" => DeclaredMoveActions.Verify(parameters),
+        "state.moves.commit" => DeclaredMoveActions.Commit(parameters),
+        "workspace.inspect" => NoParams(parameters, "workspace.inspect", WorkspaceActions.Inspect),
+        "workspace.show_document" => WorkspaceActions.ShowDocument(client, parameters),
+        "workspace.open_project" => WorkspaceActions.OpenProject(client, parameters),
+        "pcb.geometry.distance" => GeometryDistanceActions.Distance(client, parameters),
+        "pcb.collision.check" => PcbCollisionActions.Check(client, parameters),
+        "design.show" => ShowActions.Show(client, parameters),
+        "pcb.query" => QueryActions.Pcb(client, parameters),
+        "sch.query" => QueryActions.Sch(client, parameters),
+        "altium.selection.get" => SelectionActions.Get(client, parameters),
+        "altium.selection.validate" => SelectionActions.Validate(client, parameters),
+        "workspace.save_manually_edited_sheet" => WorkspaceActions.SaveManuallyEditedSheet(client, parameters),
+        "workspace.close_document" => WorkspaceActions.CloseDocument(client, parameters),
+        "workspace.close_documents" => WorkspaceActions.CloseDocuments(client, parameters),
+        "workspace.close_project" => WorkspaceActions.CloseProject(client, parameters),
+        "design.workspace.pull" => WorkspaceMirrorActions.Pull(parameters),
+        "design.workspace.query" => WorkspaceMirrorActions.Query(parameters),
+        "design.workspace.plan" => WorkspaceStateActions.Plan(parameters),
+        "design.workspace.apply" => WorkspaceStateActions.Apply(client, parameters),
+        "project.inspect" => NoParams(parameters, "project.inspect", WorkspaceActions.Inspect),
+        "project.options.pull" => ProjectOptionsActions.Pull(parameters),
+        "project.options.plan" => ProjectOptionsActions.Plan(parameters),
+        "project.options.apply" => ProjectOptionsActions.Apply(parameters),
+        "variant.inspect" => WorkspaceActions.InspectVariants(parameters),
+        "design.variant.pull" => VariantMirrorActions.Pull(client, parameters),
+        "design.variant.query" => VariantMirrorActions.Query(parameters),
+        "design.variant.plan" => VariantStateActions.Plan(parameters),
+        "design.variant.apply" => VariantStateActions.Apply(client, parameters),
+        "design.variant.delete" => VariantDeleteActions.Delete(client, parameters),
+        "design.variant.delete_plan" => VariantDeleteActions.Plan(client, parameters),
+        "variant.apply" => VariantActions.Apply(parameters),
+        "bom.inspect" => BomActions.Inspect(parameters),
+        "bom.diff" => BomActions.Diff(parameters),
+        "bom.plan" => BomActions.Plan(client, parameters),
+        "bom.apply" => BomActions.Apply(client, parameters),
+        "bom.export" => BomActions.Export(client, parameters),
+        "bom.validate" => BomValidationActions.Validate(parameters),
+        "harness.inspect" => WorkspaceActions.InspectHarnesses(parameters),
+        "multiboard.inspect" => MultiBoardActions.Inspect(client, parameters),
+        "multiboard.native_types" => ReOverlay.Action("multiboard.native_types", client, parameters),
+        "project.save_probe" => ProjectSave.Probe(client, parameters),
+        "multiboard.apply" => MultiBoardActions.Apply(client, parameters),
+        "multiboard.reconcile" => ReOverlay.Action("multiboard.reconcile", client, parameters),
+        "multiboard.author" => ReOverlay.Action("multiboard.author", client, parameters),
+        "multiboard.assembly.inspect" => MultiBoardAssemblyActions.Inspect(client, parameters),
+        "multiboard.assembly.initialize" => MultiBoardAssemblyActions.Initialize(client, parameters),
+        "multiboard.assembly.mating_candidates" => MultiBoardAssemblyActions.MatingCandidates(client, parameters),
+        "multiboard.assembly.validate" => MultiBoardAssemblyActions.Validate(client, parameters),
+        "multiboard.assembly.waivers.apply" => MultiBoardAssemblyActions.ApplyWaivers(parameters),
+        "multiboard.assembly.plan" => MultiBoardAssemblyActions.Plan(parameters),
+        "multiboard.assembly.apply" => MultiBoardAssemblyActions.Apply(client, parameters),
+        "design.mba.pull" => MbaMirrorActions.Pull(client, parameters),
+        "design.check" => DesignCheckActions.Check(client, parameters),
+        "project.review" => ProjectReviewActions.Run(client, parameters),
+        "library.inspect" => LibraryActions.Inspect(client, parameters),
+        "library.schdoc_symbols.inspect" => LibraryActions.InspectSchDocSymbols(client, parameters),
+        "library.model_transform.inspect" => LibraryModelActions.Inspect(client, parameters),
+        "library.model_transform.export_probe" => LibraryModelActions.ExportProbe(client, parameters),
+        "library.model_transform.board_export_probe" => LibraryModelActions.BoardExportProbe(client, parameters),
+        "library.model_transform.preview" => LibraryModelActions.Preview(client, parameters),
+        "library.model_transform.apply" => LibraryModelActions.ApplyPreviewed(client, parameters),
+        "library.initialize" => LibraryMutationActions.Initialize(client, parameters),
+        "library.pad_mask.probe" => LibraryMutationActions.ProbePadMask(client, parameters),
+        "library.plan" => LibraryMutationActions.Plan(parameters),
+        "library.apply" => LibraryMutationActions.Apply(client, parameters),
+        "library.refresh" => LibraryStateActions.Refresh(client, parameters),
+        "library.import" => LibraryStateActions.Import(client, parameters),
+        "library.state.plan" => LibraryStateActions.Plan(client, parameters),
+        "library.state.canonicalize" => LibraryStateActions.Canonicalize(parameters),
+        "library.release.prepare" => LibraryReleaseActions.Prepare(client, parameters),
+        "library.release.publish" => LibraryReleaseActions.Publish(client, parameters),
+        "library.state.lock.inspect" => ProviderStateLock.InspectAction(parameters),
+        "library.state.review" => LibraryStateActions.Review(client, parameters),
+        "library.state.apply" => LibraryStateActions.Apply(client, parameters),
+        "library.converge" => LibraryStateActions.Converge(client, parameters),
+        "library.recover" => LibraryStateActions.Recover(client, parameters),
+        "library.generator.capture" => LibraryStateActions.CaptureGenerator(client, parameters),
+        "library.transfer.plan" => LibraryTransferActions.Plan(client, parameters),
+        "library.transfer.apply" => LibraryTransferActions.Apply(client, parameters),
+        "library.package.compile" => LibraryPackageActions.Compile(parameters),
+        "library.component_rule_check" => LibraryRuleCheckActions.Run(client, parameters),
+        "library.template.validate" => LibrarySchemaActions.ValidateTemplate(parameters),
+        "library.template.plan" => LibrarySchemaActions.PlanTemplate(parameters),
+        "library.template.apply" => LibrarySchemaActions.ApplyTemplate(parameters),
+        "library.schema.plan" => LibrarySchemaActions.PlanMigration(parameters),
+        "library.schema.apply" => LibrarySchemaActions.ApplyMigration(parameters),
+        "schema.inspect" => SchemaMigrationActions.Inspect(parameters),
+        "schema.migration.preview" => SchemaMigrationActions.Preview(parameters),
+        "schema.migration.compatibility" => SchemaMigrationActions.Compatibility(parameters),
+        "schema.migration.apply" => SchemaMigrationActions.Apply(parameters),
+        "schema.migration.rollback" => SchemaMigrationActions.Rollback(parameters),
+        "render.library" => RenderActions.RenderLibrary(client, parameters),
+        "render.document" => RenderActions.RenderDocument(client, parameters),
+        "render.schdoc.vector.probe" => ReOverlay.Action("render.schdoc.vector.probe", client, parameters),
+        "visual.inspect" => VisualInspectionActions.Inspect(client, parameters),
+        "outjob.discover" => OutJobActions.Discover(parameters),
+        "outjob.inspect" => OutJobActions.Inspect(client, parameters),
+        "outjob.validate" => OutJobActions.Validate(client, parameters),
+        "outjob.compatibility_probe" => OutJobActions.CompatibilityProbe(client, parameters),
+        "outjob.activebom.create" => OutJobActions.CreateActiveBom(client, parameters),
+        "outjob.attach" => OutJobActions.Attach(client, parameters),
+        "project.documents.add" => OutJobActions.AddDocuments(client, parameters),
+        "work.inventory" => WorkActions.Inventory(client, parameters),
+        "work.remove" => WorkActions.Remove(client, parameters),
+        "design.outjob.pull" => OutJobMirrorActions.Pull(client, parameters),
+        "design.outjob.plan" => OutJobStateActions.Plan(parameters),
+        "design.outjob.apply" => OutJobStateActions.Apply(client, parameters),
+        "outjob.apply" => OutJobActions.Apply(client, parameters),
+        "outjob.run" => OutJobActions.Run(client, parameters),
+        "si_pi.carriers.capture" => SiPiCarrierActions.Capture(client, parameters),
+        "release.run" => ReleaseActions.Run(client, parameters),
+        "draftsman.inspect" => ReOverlay.Action("draftsman.inspect", client, parameters),
+        "draftsman.initialize" => ReOverlay.Action("draftsman.initialize", client, parameters),
+        "draftsman.apply" => ReOverlay.Action("draftsman.apply", client, parameters),
+        "draftsman.export_pdf" => ReOverlay.Action("draftsman.export_pdf", client, parameters),
+        "design.draftsman.pull" => DraftsmanMirrorActions.Pull(client, parameters),
+        "design.draftsman.query" => DraftsmanMirrorActions.Query(parameters),
+        "design.draftsman.capture" => DraftsmanMirrorActions.Capture(client, parameters),
+        "design.draftsman.initialize" => DraftsmanStateActions.Initialize(client, parameters),
+        "design.draftsman.plan" => DraftsmanStateActions.Plan(parameters),
+        "design.draftsman.apply" => DraftsmanStateActions.Apply(client, parameters),
+        "schematic.refresh" => SchematicStateActions.Refresh(client, parameters),
+        "schematic.project.refresh" => SchematicStateActions.RefreshProject(client, parameters),
+        "schematic.state.plan" => SchematicStateActions.Plan(parameters),
+        "schematic.check" => SchematicStateActions.Check(client, parameters),
+        "schematic.inspect" => SchematicActions.Inspect(client, parameters),
+        "schematic.plan" => SchematicActions.Plan(parameters),
+        "schematic.apply" => SchematicActions.Apply(client, parameters),
+        "schematic.sheet_plan.validate" => SheetDrawingPlanActions.Validate(parameters),
+        "schematic.sheet_plan.plan" => SheetDrawingPlanActions.Plan(parameters),
+        "schematic.sheet_book.plan" => SheetDrawingBookActions.Plan(parameters),
+        "schematic.sheet_book.apply" => SheetDrawingBookActions.Apply(client, parameters),
+        "schematic.sheet_book.accept" => SheetDrawingBookActions.Accept(parameters),
+        "schematic.sheet_plan.apply" => SheetDrawingPlanActions.Apply(client, parameters),
+        "schematic.sheet_plan.pull" => SheetDrawingPlanActions.Pull(client, parameters),
+        "schematic.document.set-sheet" => SchematicDocumentActions.SetSheet(client, parameters),
+        "schematic.component_links.inspect" => SchematicComponentLinkActions.Inspect(client, parameters),
+        "schematic.component_links.plan" => SchematicComponentLinkActions.Plan(client, parameters),
+        "schematic.component_links.apply" => SchematicComponentLinkActions.Apply(client, parameters),
+        "schematic.connectivity.inspect" => ConnectivityActions.InspectSchematic(parameters),
+        "design.annotation_swap.inspect" => AnnotationSwapActions.Inspect(client, parameters),
+        "design.annotation_swap.plan" => AnnotationSwapActions.Plan(client, parameters),
+        "design.annotation_swap.apply" => AnnotationSwapActions.Apply(client, parameters),
+        "design.annotation_swap.trial" => AnnotationSwapActions.Trial(client, parameters),
+        "design.pad_ownership.probe" => PadOwnershipProbeActions.Probe(client, parameters),
+        "harness.apply" => SchematicActions.Apply(client, parameters),
+        "schematic.block.inspect" => ReusableBlockActions.Inspect(client, parameters),
+        "schematic.block.apply" => ReusableBlockActions.Apply(client, parameters),
+        "bulk.execute" => ExecuteBulk(client, parameters),
+        "change_set.plan" => ChangeSetActions.Plan(client, parameters),
+        "change_set.apply" => ChangeSetActions.Apply(client, parameters),
+        "ipc_footprint.discover" => NoParams(parameters, "ipc_footprint.discover", () => IpcFootprintActions.Discover(client)),
+        "ipc_footprint.options" => NoParams(parameters, "ipc_footprint.options", IpcFootprintActions.Options),
+        "ipc_footprint.control_profile" => NoParams(parameters, "ipc_footprint.control_profile", IpcControlProfile.Inspect),
+        "ipc_footprint.launcher_probe" => NoParams(parameters, "ipc_footprint.launcher_probe", () => IpcFootprintActions.LauncherProbe(client)),
+        "ipc_footprint.batch" => IpcFootprintActions.Batch(client, parameters),
+        "ipc_footprint.status" => IpcFootprintActions.Status(parameters),
+        "ipc_footprint.single_probe" => IpcFootprintActions.SingleProbe(client, parameters),
+        "ipc_footprint.finalize_focused" => IpcFootprintActions.FinalizeFocused(client, parameters),
+        "pcb.inspect" => PcbActions.Inspect(client, parameters),
+        "design.pcb.census" => PcbCensusActions.Inspect(client, parameters),
+        "design.pcb.pull" => PcbMirrorActions.Pull(client, parameters),
+        "design.pcb.plan" => DesignPcbStateActions.Plan(parameters),
+        "design.pcb.apply" => DesignPcbStateActions.Apply(client, parameters),
+        "pcb.grids.inspect" => PcbGridActions.Inspect(client, parameters),
+        "pcb.grids.apply" => PcbGridActions.Apply(client, parameters),
+        "pcb.advanced.inspect" => PcbAdvancedActions.Inspect(client, parameters),
+        "pcb.construction.apply" => PcbConstructionActions.Apply(client, parameters),
+        "pcb.maintenance.run" => PcbAdvancedActions.Maintain(client, parameters),
+        "pcb.routing.inspect" => PcbAdvancedActions.Inspect(client, parameters),
+        "pcb.routing.topology.inspect" => PcbTopologyActions.RoutingInspect(client, parameters),
+        "pcb.routing.topology.apply" => PcbTopologyActions.RoutingApply(client, parameters),
+        "pcb.planes.inspect" => PcbTopologyActions.PlanesInspect(client, parameters),
+        "pcb.planes.apply" => PcbTopologyActions.PlanesApply(client, parameters),
+        "pcb.teardrops.inspect" => PcbTopologyActions.TeardropsInspect(client, parameters),
+        "pcb.teardrops.apply" => PcbTopologyActions.TeardropsApply(client, parameters),
+        "pcb.testpoints.inspect" => PcbTopologyActions.TestpointsInspect(client, parameters),
+        "pcb.testpoints.allocate" => PcbTopologyActions.TestpointsAllocate(client, parameters),
+        "pcb.testpoints.validate" => PcbTopologyActions.TestpointsValidate(client, parameters),
+        "pcb.drill_pairs.inspect" => PcbDrillActions.Inspect(client, parameters),
+        "pcb.drill_pairs.apply" => PcbDrillActions.Apply(client, parameters),
+        "pcb.board_setup.inspect" => BoardSetupActions.Inspect(client, parameters),
+        "pcb.mcad.inspect" => McadActions.Inspect(client, parameters),
+        "pcb.mcad.apply" => McadActions.Apply(client, parameters),
+        "pcb.mcad.export_step" => McadActions.ExportStep(client, parameters),
+        "pcb.routing.constraints.apply" => PcbRuleActions.Apply(client, parameters),
+        "pcb.mechanical.validate" => PcbAdvancedActions.ValidateMechanical(client, parameters),
+        "pcb.eco.plan" => PcbEcoStateActions.Plan(client, parameters),
+        "pcb.eco.preview" => PcbEcoActions.Preview(client, parameters),
+        "pcb.eco.describe" => PcbEcoActions.Preview(client, parameters),
+        "design.sync.check" => PcbEcoActions.SyncCheck(client, parameters),
+        "pcb.eco_from_schematic" => PcbEcoStateActions.Apply(client, parameters),
+        "pcb.connectivity.inspect" => ConnectivityActions.InspectPcb(client, parameters),
+        "pcb.connectivity.plan" => ConnectivityActions.Plan(client, parameters),
+        "pcb.connectivity.apply" => ConnectivityActions.Apply(client, parameters),
+        "pcb.component_links.inspect" => ConnectivityActions.InspectPcb(client, parameters, linksOnly: true),
+        "pcb.component_links.plan" => ConnectivityActions.Plan(client, parameters, linksOnly: true),
+        "pcb.component_links.apply" => ConnectivityActions.Apply(client, parameters, linksOnly: true),
+        "pcb.initialize" => PcbActions.Initialize(client, parameters),
+        "pcb.drc" => PcbActions.RunDrc(client, parameters),
+        "pcb.impedance.apply" => PcbActions.ApplyImpedance(client, parameters),
+        "pcb.stackup.apply" => PcbStackupActions.Apply(client, parameters),
+        "pcb.rules.apply" => PcbRuleActions.Apply(client, parameters),
+        "pcb.rules.import" => PcbRuleImportActions.Import(client, parameters),
+        "pcb.board_shape.apply" => PcbActions.ApplyBoardShape(client, parameters),
+        "pcb.room.inspect" => RoomActions.Inspect(client, parameters),
+        "pcb.rooms.inspect" => PcbRoomStateActions.Inspect(client, parameters),
+        "pcb.components.inspect" => PcbComponentStateActions.Inspect(client, parameters),
+        "pcb.copper.inspect" => PcbCopperActions.Inspect(client, parameters),
+        "pcb.component_primitives.inspect" => PcbComponentStateActions.InspectPrimitives(client, parameters),
+        "pcb.components.validate_placement" => PcbComponentStateActions.ValidatePlacement(client, parameters),
+        "pcb.room.apply" => RoomActions.Apply(client, parameters),
+        "pcb.room.verify" => RoomActions.Verify(client, parameters),
+        "pcb.cutouts.apply" => RoomActions.ApplyCutouts(client, parameters),
+        "pcb.exchange.discover" => PcbExchangeActions.Discover(client, parameters),
+        "pcb.import" => PcbExchangeActions.Import(client, parameters),
+        "pcb.export" => PcbExchangeActions.Export(client, parameters),
+        "project.scaffold.plan" => ProjectScaffoldActions.Plan(parameters),
+        "project.scaffold.apply" => ProjectScaffoldActions.Apply(client, parameters),
+        "project.convergence.plan" => ProjectConvergenceActions.Plan(client, parameters),
+        "project.convergence.apply" => ProjectConvergenceActions.Apply(client, parameters),
+        "logical.connectivity.plan" => LogicalConnectivityActions.Plan(parameters),
+        "logical.connectivity.apply" => LogicalConnectivityActions.Apply(client, parameters),
+        "symbol.placement.plan" => SymbolPlacementActions.Plan(parameters),
+        "symbol.placement.apply" => SymbolPlacementActions.Apply(client, parameters),
+        "schematic.pin.terminal.hunt" => PinTerminalActions.Hunt(client, parameters),
+        "schematic.pin.terminal.dm.hunt" => PinTerminalActions.HuntCompiled(parameters),
+        "schematic.pin.terminal.svg.hunt" => PinTerminalActions.HuntSvg(client, parameters),
+        "project.compile" => WorkspaceActions.Compile(client, parameters, includeDiagnostics: false),
+        "project.compile_diagnostics" => WorkspaceActions.Compile(client, parameters, includeDiagnostics: true),
+        "project.snapshot" => ProjectSnapshotActions.Snapshot(client, parameters),
+        "project.semantic_diff" => ProjectSnapshotActions.Diff(parameters),
+        "project.compile_incremental" => ProjectSnapshotActions.CompileIncremental(client, parameters),
+        "project.compile.explain" => CompileExplainActions.Explain(client, parameters),
+        "design.state.inspect" => DesignStateActions.Inspect(client, parameters),
+        "design.state.diff" => DesignStateActions.Diff(parameters),
+        "design.state.plan" => DesignStateActions.Plan(client, parameters),
+        "design.state.apply" => DesignStateActions.Apply(client, parameters),
+        "schematic.topology.inspect" => SchematicTopologyActions.Inspect(client, parameters),
+        "project.parameters.inspect" => ProjectParameterActions.Inspect(parameters),
+        "project.parameters.apply" => ProjectParameterActions.Apply(client, parameters),
+        "workspace.messages" => WorkspaceActions.InspectMessages(parameters),
+        "workspace.messages.clear" => WorkspaceActions.ClearMessages(parameters),
+        "diagnostic.resolve" => DiagnosticActions.Resolve(client, parameters),
+        "design.cross_probe.inspect" => CrossProbeActions.Inspect(client, parameters),
+        "design.swap_optimizer.probe" => SwapOptimizerActions.Probe(client, parameters),
+        "design.swap_optimizer.run" => SwapOptimizerActions.Run(client, parameters),
+        "design.pin_swap_option.set" => SwapOptimizerActions.PinSwapOption(client, parameters),
+        "system.native_bindings.status" => NativeBindings.Status(client, parameters),
+        "altium.settings.get" => SettingsActions.Get(client, parameters),
+        "altium.settings.apply" => SettingsActions.Apply(client, parameters),
+        "system.upgrade_gate.fingerprint" => UpgradeGateState.FingerprintAction(parameters),
+        "system.upgrade_gate.status" => UpgradeGateState.Status(parameters),
+        "system.upgrade_gate.run" => UpgradeGateState.Run(client, parameters),
+        "system.upgrade_gate.accept_canary" => UpgradeGateState.AcceptCanary(parameters),
+        "system.process_policy.inspect" => NativeProcessPolicy.Inspect(client, parameters),
+        "vcs.inspect" => VcsActions.Inspect(client, parameters),
+        "vcs.initialize" => VcsActions.Initialize(client, parameters),
+        "vcs.stage" => VcsActions.Stage(client, parameters),
+        "vcs.commit" => VcsActions.Commit(client, parameters),
+        "vcs.update" => VcsActions.Update(client, parameters),
+        "vcs.revert" => VcsActions.Revert(client, parameters),
+        "vcs.push" => VcsActions.Push(client, parameters),
+        _ => TestHostDiagnostics.TryRun(client, action, parameters) ?? throw new ApiException(409, "CAPABILITY_NOT_PROMOTED", $"Action {action} has no promoted managed handler.")
+    };
+
+    private static object ExecuteBulk(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "bulk.execute params", "operations", "continue_on_error");
+        if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("operations", out var operations) || operations.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "OPERATIONS_REQUIRED", "bulk.execute requires params.operations array.");
+        var values = operations.EnumerateArray().ToArray();
+        if (values.Length == 0 || values.Length > 256)
+            throw new ApiException(400, "INVALID_OPERATION_COUNT", "bulk.execute requires 1..256 operations.");
+        var continueOnError = JsonFields.Bool(parameters, "continue_on_error", false);
+        // Capability pre-flight: an overlay-only step fails the whole request before the first step runs.
+        ReOverlay.RequireActions(values.Where(value => value.ValueKind == JsonValueKind.Object && value.TryGetProperty("action", out var name) && name.ValueKind == JsonValueKind.String)
+            .Select(value => value.GetProperty("action").GetString()!));
+        var results = new List<object>();
+        var failures = 0;
+        var total = System.Diagnostics.Stopwatch.StartNew();
+        for (var index = 0; index < values.Length; index++)
+        {
+            var operation = values[index];
+            if (operation.ValueKind != JsonValueKind.Object)
+                throw new ApiException(400, "INVALID_BULK_OPERATION", $"Operation {index} must be an object.");
+            JsonFields.Only(operation, $"bulk.execute operation {index}", "action", "params");
+            if (!operation.TryGetProperty("action", out var actionValue) || actionValue.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(actionValue.GetString()))
+                throw new ApiException(400, "INVALID_BULK_OPERATION", $"Operation {index} has no action.");
+            var action = actionValue.GetString()!;
+            if (action == "bulk.execute")
+                throw new ApiException(400, "NESTED_BULK_FORBIDDEN", "bulk.execute cannot contain itself.");
+            if (action is "ipc_footprint.batch" or "ipc_footprint.single_probe")
+                throw new ApiException(400, "ASYNC_ACTION_IN_BULK_FORBIDDEN", $"{action} owns Altium after returning a session id and cannot be safely composed inside bulk.execute.");
+            var capability = CapabilityCatalog.Find(action) ?? throw new ApiException(404, "UNKNOWN_ACTION", $"Unknown bulk action: {action}");
+            if (!capability.Maturity.StartsWith("available", StringComparison.Ordinal))
+                throw new ApiException(409, "CAPABILITY_NOT_PROMOTED", $"Bulk action {action} is not promoted.");
+            var itemParams = operation.TryGetProperty("params", out var paramsValue) ? paramsValue : EmptyObject;
+            if (itemParams.ValueKind != JsonValueKind.Object)
+                throw new ApiException(400, "INVALID_BULK_OPERATION", $"Operation {index} params must be an object.");
+            if ((action is "library.inspect" or "schematic.inspect" or "pcb.inspect" or "schematic.block.inspect" or "pcb.room.inspect") && !itemParams.TryGetProperty("artifact_path", out _))
+                throw new ApiException(400, "BULK_INSPECTION_REQUIRES_ARTIFACT", $"{action} inside bulk.execute requires an allowlisted artifact_path so primitive data is not retained in the bulk result.");
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var result = Execute(client, action, itemParams);
+                timer.Stop();
+                results.Add(new
+                {
+                    index,
+                    action,
+                    status = "succeeded",
+                    elapsed_ms = Math.Round(timer.Elapsed.TotalMilliseconds, 3),
+                    result
+                });
+            }
+            catch (Exception ex)
+            {
+                failures++;
+                timer.Stop();
+                var error = ex is ApiException api ? new ApiError(api.Code, api.Message, api.Details) : new ApiError("ALTIUM_OPERATION_FAILED", ex.Message);
+                results.Add(new
+                {
+                    index,
+                    action,
+                    status = "failed",
+                    elapsed_ms = Math.Round(timer.Elapsed.TotalMilliseconds, 3),
+                    error
+                });
+                if (!continueOnError)
+                    break;
+            }
+        }
+        total.Stop();
+        return new
+        {
+            status = failures == 0 && results.Count == values.Length ? "succeeded" : "partial",
+            requested = values.Length,
+            completed = results.Count,
+            failures,
+            elapsed_ms = Math.Round(total.Elapsed.TotalMilliseconds, 3),
+            results
+        };
+    }
+
+    private static object NoParams(JsonElement parameters, string action, Func<object> execute)
+    {
+        JsonFields.Only(parameters, $"{action} params");
+        return execute();
+    }
+
+    private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
+}

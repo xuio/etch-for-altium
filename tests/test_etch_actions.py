@@ -1,0 +1,264 @@
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+from etch_for_altium import etch_actions
+from etch_for_altium.etch_cli import main as etch_main
+
+ROOT = Path(__file__).parents[1]
+POC = ROOT / "native/managed-plugin/src/Etch.Plugin"
+
+
+def _module(name: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / f"scripts/{name}.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_action_params_manifest_is_current_and_covers_the_catalogue():
+    generator = _module("generate_api_surface")
+    rows = generator.actions(POC / "CapabilityCatalog.cs")
+    assert (ROOT / "generated/action-params.json").read_text() == generator.params_manifest(POC, rows)
+    hints = json.loads((ROOT / "generated/action-params.json").read_text())["actions"]
+    assert set(hints) == {row["action"] for row in rows}
+    # Only the worker actions dispatched in MainThreadDispatcher (outside ManagedActions.cs) lack params;
+    # any other action without params is a reader miss and must fail here.
+    assert {name for name, hint in hints.items() if "params" not in hint} == {"system.worker.status", "system.worker.reload"}
+    assert "path" in hints["schematic.document.set-sheet"]["params"]
+    # Codes thrown from shared ProviderData code are listed through SHARED_CODE_ERRORS (no stale action names).
+    shared = _module("action_params").SHARED_CODE_ERRORS
+    assert set(shared) <= set(hints)
+    assert hints["plan.approve"]["errors"]["PRINCIPAL_TIER_NOT_ALLOWLISTED"] == 403
+    assert hints["library.state.apply"]["errors"]["APPROVAL_DECISION_MAC_INVALID"] == 403
+    assert hints["library.state.apply"]["errors"]["APPROVAL_REPLAYED"] == 409
+
+
+def test_action_params_never_invent_a_default_from_another_field_name():
+    hints = json.loads((ROOT / "generated/action-params.json").read_text())["actions"]
+    bogus = [(name, field, spec["default"]) for name, hint in hints.items() for field, spec in hint.get("params", {}).items()
+             if isinstance(spec.get("default"), str) and spec["default"] in hint["params"]]
+    assert bogus == []
+
+
+def test_bom_export_and_plan_approve_required_follow_the_early_returns():
+    hints = json.loads((ROOT / "generated/action-params.json").read_text())["actions"]
+    bom = hints["bom.export"]["params"]
+    assert not bom["output_path"].get("required") and "pdf" in bom["output_path"]["required_unless"]
+    approve = hints["plan.approve"]["params"]
+    # The early return into TestHostApproval.Approve is, in the public tree, a stub that always throws
+    # (TestHostApprovalPublic.cs), so it never spares a field: both are plainly required.
+    assert approve["plan_path"]["required"] and approve["assertion_path"]["required"]
+    assert "required_unless" not in approve["assertion_path"]
+
+
+def test_extractor_handles_require_lists_early_returns_and_hyphenated_actions(tmp_path):
+    params = _module("action_params")
+    (tmp_path / "ManagedActions.cs").write_text(
+        'internal static class ManagedActions\n{\n    private static object Dispatch(string action, JsonElement parameters) => action switch\n    {\n'
+        '        "demo.set-thing" => DemoActions.Set(parameters),\n    };\n}\n')
+    (tmp_path / "Sub").mkdir()
+    (tmp_path / "Sub" / "DemoActions.cs").write_text('''internal static class DemoActions
+{
+    internal static object Set(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "demo params", "a", "b", "c", "mode", "test");
+        if (JsonFields.Bool(parameters, "test", false))
+            return Test(parameters);
+        var mode = JsonFields.String(parameters, "mode", "fast");
+        if (mode is "native")
+            return new { mode };
+        JsonFields.Require(parameters, "a", "b", "c");
+        return new { };
+    }
+
+    private static object Test(JsonElement parameters)
+    {
+        JsonFields.Require(parameters, "a");
+        return new { };
+    }
+}
+''')
+    hint = json.loads(params.params_manifest(tmp_path, [{"action": "demo.set-thing"}]))["actions"]["demo.set-thing"]
+    fields = hint["params"]
+    assert all("default" not in fields[name] for name in "abc")  # "b"/"c" are fields, not fallbacks of "a"
+    assert fields["mode"]["default"] == "fast"
+    assert fields["a"]["required_unless"] == 'mode is "native"'  # the test branch requires "a" too
+    assert fields["b"]["required_unless"] == 'JsonFields.Bool(parameters, "test", false) || mode is "native"'
+    assert not any(spec.get("required") for spec in fields.values())
+
+
+def test_extractor_reads_fields_types_defaults_required_enums_and_errors(tmp_path):
+    params = _module("action_params")
+    (tmp_path / "ManagedActions.cs").write_text(
+        'internal static class ManagedActions\n{\n    private static object Dispatch(string action, JsonElement parameters) => action switch\n    {\n'
+        '        "demo.read" => DemoActions.Read(client, parameters),\n'
+        '        "demo.none" => NoParams(parameters, "demo.none", () => new { }),\n    };\n}\n')
+    (tmp_path / "DemoActions.cs").write_text('''internal static class DemoActions
+{
+    private const int DefaultLimit = 50;
+
+    internal static object Read(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "demo.read params", "path", "mode", "limit", "flag", "extra");
+        var path = Request(parameters);
+        var mode = JsonFields.String(parameters, "mode");
+        if (mode is not ("fast" or "full"))
+            throw new ApiException(400, "MODE_INVALID", "mode");
+        var limit = JsonFields.Int(parameters, "limit", DefaultLimit);
+        var flag = JsonFields.Bool(parameters, "flag", false);
+        if (flag)
+        {
+            var extra = JsonFields.String(parameters, "extra") ?? throw new ApiException(400, "EXTRA_REQUIRED", "extra");
+        }
+        return new { path };
+    }
+
+    private static string Request(JsonElement parameters)
+    {
+        var path = JsonFields.String(parameters, "path")
+            ?? throw new ApiException(400, "PATH_REQUIRED", "path");
+        return path;
+    }
+}
+''')
+    rows = [{"action": "demo.read"}, {"action": "demo.none"}, {"action": "demo.missing"}]
+    hints = json.loads(params.params_manifest(tmp_path, rows))["actions"]
+    read = hints["demo.read"]
+    assert sorted(read["params"]) == ["extra", "flag", "limit", "mode", "path"]
+    assert read["params"]["path"] == {"required": True, "type": "string"}
+    assert read["params"]["mode"] == {"enum": ["fast", "full"], "type": "string"}
+    assert read["params"]["limit"] == {"default": 50, "type": "integer"}
+    assert read["params"]["flag"] == {"default": False, "type": "boolean"}
+    assert read["params"]["extra"] == {"type": "string"}  # required only on one branch
+    assert {"MODE_INVALID", "PATH_REQUIRED", "EXTRA_REQUIRED", "UNKNOWN_FIELD"} <= set(read["errors"])
+    assert hints["demo.none"]["params"] == {}
+    assert hints["demo.missing"] == {"derived": "no-dispatch"}
+
+
+def test_listing_is_grouped_filtered_and_lean():
+    full = etch_actions.listing()
+    assert full["count"] == len(etch_actions.catalogue())
+    text = "\n".join(etch_actions.listing_lines(full))
+    assert len(text.encode()) < 40_000
+    query = etch_actions.listing("query", read_only=True)
+    names = [row[0] for rows in query["families"].values() for row in rows]
+    assert "pcb.query" in names and all(row[1].startswith("r") for rows in query["families"].values() for row in rows)
+    assert etch_actions.listing(family="render")["families"].keys() == {"render"}
+
+
+def test_describe_pcb_query_and_unknown_action():
+    value = etch_actions.describe("pcb.query")
+    assert value["params"]["path"]["required"] and value["params"]["expression"]["required"]
+    assert value["params"]["limit"]["default"] == 200
+    assert "PCB_QUERY_INVALID" in value["errors"]
+    assert value["example"].startswith("etch call pcb.query --params '{")
+    with pytest.raises(ValueError, match="did you mean: pcb.query"):
+        etch_actions.describe("pcb.qury")
+
+
+def test_cli_actions_and_describe(capsys):
+    assert etch_main(["actions", "--family", "pcb", "query"]) == 0
+    out = capsys.readouterr().out
+    assert "pcb.query [r]" in out and "etch describe" in out
+    assert etch_main(["describe", "pcb.query", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["action"] == "pcb.query"
+    assert etch_main(["describe", "no.such.action"]) == 2
+    assert "UNKNOWN_ACTION" in capsys.readouterr().err
+
+
+def test_describe_states_the_catalogue_side_effect_guarantees():
+    from etch_for_altium import etch_actions
+    read = etch_actions.describe("pcb.components.inspect")
+    assert read["guarantees"]["modifies_documents"].startswith("no") and read["guarantees"]["changes_focus"].startswith("no")
+    show = etch_actions.describe("design.show")["guarantees"]["changes_focus"]
+    assert "focus" in show and not show.startswith("no")
+    assert etch_actions.describe("outjob.run")["guarantees"]["modifies_documents"].startswith("yes")
+    assert etch_actions.describe("pcb.query")["guarantees"]["changes_focus"] == "not declared by the catalogue"
+    assert any(line.startswith("modifies documents: ") for line in etch_actions.describe_lines(etch_actions.describe("pcb.query")))
+
+
+def test_f8_types_from_getter_return_types_and_element_use_and_hunt_helper_errors(tmp_path):
+    """Recheck F8 + DESCRIBE-HUNT-ERRORS: types come from the getter's declared C# return type (not a name table)
+    and from how a TryGetProperty value is read; error codes include helpers the handler calls with a re-built
+    element (two levels), but a bool predicate never types a field and the dispatcher is never followed."""
+    params = _module("action_params")
+    (tmp_path / "ManagedActions.cs").write_text(
+        'internal static class ManagedActions\n{\n    private static object Dispatch(string action, JsonElement parameters) => action switch\n    {\n'
+        '        "demo.hunt" => DemoActions.Hunt(parameters),\n        "demo.other" => DemoActions.Other(parameters),\n    };\n'
+        '    internal static object Run(string action) { throw new ApiException(500, "EVERYTHING", action); }\n}\n')
+    (tmp_path / "DemoActions.cs").write_text('''internal static class DemoActions
+{
+    internal static object Hunt(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "demo params", "project_path", "count", "names", "tolerance", "camera", "flag", "probe");
+        var path = Required(parameters, "project_path");
+        var count = Fetch(parameters, "count");
+        var names = Listed(parameters, "names");
+        var flag = Present(parameters, "probe");
+        if (parameters.TryGetProperty("tolerance", out var tolerance) && tolerance.GetDouble() > 1) { }
+        if (parameters.TryGetProperty("camera", out var camera) && camera.TryGetProperty("x", out _)) { }
+        if (parameters.TryGetProperty("flag", out var raw) && raw.ValueKind == JsonValueKind.True) { }
+        foreach (var sheet in Paths(JsonSerializer.SerializeToElement(new { project_path = path }))) { }
+        ManagedActions.Run("x");
+        Check(path);
+        return new { };
+    }
+
+    internal static object Other(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "other params", "probe");
+        if (parameters.TryGetProperty("probe", out var probe) && probe.GetString() == "x") { }
+        return new { };
+    }
+
+    private static void Check(string path) { throw new ApiException(400, "PRIVATE_STEP_ONLY", path); }
+
+    private static string Required(JsonElement element, string name) => element.GetProperty(name).GetString()!;
+    private static long Fetch(JsonElement element, string name) => element.GetProperty(name).GetInt64();
+    private static IReadOnlyList<string> Listed(JsonElement element, string name) => new List<string>();
+    private static bool Present(JsonElement element, string name) => element.TryGetProperty(name, out _);
+
+    private static IEnumerable<string> Paths(JsonElement parameters)
+    {
+        var project = WorkspaceActions.ResolveProject(parameters);
+        Validate(project);
+        throw new ApiException(404, "SHEET_NOT_FOUND", "x");
+    }
+
+    private static void Validate(object project)
+    {
+        throw new ApiException(400, "VALIDATOR_ONLY", "x");
+    }
+}
+
+internal static class WorkspaceActions
+{
+    internal static object ResolveProject(JsonElement parameters)
+    {
+        throw new ApiException(422, "PROJECT_LOAD_FAILED", "x");
+    }
+}
+''')
+    hint = json.loads(params.params_manifest(tmp_path, [{"action": "demo.hunt"}, {"action": "demo.other"}]))["actions"]["demo.hunt"]
+    types = {name: spec.get("type") for name, spec in hint["params"].items()}
+    assert types == {"project_path": "string", "count": "integer", "names": "string[]", "tolerance": "number",
+                     "camera": "object", "flag": "boolean", "probe": "string"}   # probe: Present() is a predicate;
+    #                                                                              the type comes from demo.other
+    # rebuilt-request helper (Paths) + allow-listed ResolveProject reach the caller; private steps/validators,
+    # helpers two levels down and the dispatcher are not listed per action
+    assert {"SHEET_NOT_FOUND", "PROJECT_LOAD_FAILED"} <= set(hint["errors"])
+    assert not {"EVERYTHING", "PRIVATE_STEP_ONLY", "VALIDATOR_ONLY"} & set(hint["errors"])
+
+
+def test_f8_live_catalogue_types_most_params_and_svg_hunt_lists_its_helper_errors():
+    hints = etch_actions.params()
+    fields = [spec for hint in hints.values() for spec in (hint.get("params") or {}).values()]
+    assert sum(1 for spec in fields if spec.get("type")) / len(fields) > 0.85
+    value = etch_actions.describe("schematic.pin.terminal.svg.hunt")
+    errors = set(value["errors"]) | {code for codes in (value.get("common_errors") or {}).values() for code in codes}
+    assert {"SHEET_NOT_FOUND", "SCHDOC_NOT_FOUND", "PROJECT_NOT_FOUND", "PROJECT_LOAD_FAILED"} <= errors
+    assert len(hints["design.pcb.apply"]["errors"]) < 40          # private apply steps are not listed per action

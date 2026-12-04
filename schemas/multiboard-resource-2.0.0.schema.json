@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/multiboard-resource-2.0.0.schema.json",
+  "title": "etch IR v2 semantic MbaDoc resource",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "version", "address", "resource_type", "ownership", "spec"],
+  "properties": {
+    "schema": {"const": "org.etch.multiboard-resource"}, "version": {"const": "2.0.0"}, "address": {"type": "string", "minLength": 1},
+    "resource_type": {"enum": ["board-instance", "connector-instance", "mated-pair", "transform", "mechanical-reference", "validation-result"]},
+    "ownership": {"enum": ["managed", "imported", "observe"]},
+    "spec": {"type": "object", "additionalProperties": false, "properties": {
+      "name": {"type": "string"}, "unique_id": {"type": "string"}, "board_manifest_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}, "project_contract_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+      "board_instance_address": {"type": "string"}, "component_address": {"type": "string"}, "connector_contract_address": {"type": "string"}, "item_a": {"type": "string"}, "item_b": {"type": "string"}, "mate_type": {"type": "string"},
+      "matrix_nm_udeg": {"type": "array", "minItems": 16, "maxItems": 16, "items": {"type": "integer"}}, "asset_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}, "validation_kind": {"type": "string"}, "rows": {"type": "array"}
+    }},
+    "altium": {"type": "object"}
+  }
+}

@@ -1,0 +1,684 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace Etch.ProviderData;
+
+/// <summary>Pure-.NET native-snapshot to canonical PcbDoc IR-v2 projection.</summary>
+public static class PcbMirrorCodec
+{
+    public const string SnapshotSchema = "org.etch.pcb-native-snapshot";
+    public static readonly string DefaultPolicyHash = DesignMerkle.QualifiedHash(new JsonObject
+    {
+        ["policy"] = "org.etch.pcb-observe-v1",
+        ["route_geometry"] = "observe",
+        ["component_xy"] = "observe",
+        ["rooms"] = "first-class-native-confinement-state",
+        ["mechanical_layers"] = "explicit-profile"
+    });
+    public static readonly string ProviderFingerprint = DesignMerkle.QualifiedHash(new JsonObject
+    {
+        ["codec"] = "org.etch.pcb-mirror-codec",
+        ["version"] = "2.5.3",
+        ["route_geometry"] = "observe-only-by-net",
+        ["component_xy"] = "observe-only",
+        ["identity"] = "mint-on-first-observation-correlate-from-prior",
+        ["layer_stack"] = "nanometres-and-plane-net-addresses",
+        ["native_classes"] = "explicit-net-component-differential-pair-managed-generated-observed; etch-unique-id-retains-address-across-name-change",
+        ["typed_rules"] = "supported-durable-native-constraints-exact",
+        ["via_profiles"] = "internal-pad-via-library-exact",
+        ["impedance_profiles"] = "master-stack-intent-exact-calculated-observed",
+        ["xsignals"] = "native-from-to-endpoint-intent; routed-and-tuning-geometry-observed",
+        ["rooms"] = "native-confinement-rule-identity-exact-storage-shape-layer-lock-membership-and-bound-rules; etch-unique-id-retains-address-across-name-change",
+        ["polygons"] = "native-outline-net-layer-settings-intent; poured-copper-derived",
+        ["document_resources"] = "typed-document-options-visible-layer-set-standard-and-user-grids-guides-and-layer-sets",
+        ["keepouts"] = "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class",
+        ["polygon_manager"] = "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived"
+    });
+
+    public sealed record Projection(JsonObject BundleInput, string[] DirtyAddresses, string[] ReusedAddresses, string[] RemovedAddresses);
+
+    public static Projection Project(JsonObject snapshot, JsonObject? priorCollections, string policyHash)
+    {
+        if (snapshot["schema"]?.GetValue<string>() != SnapshotSchema || snapshot["version"]?.GetValue<string>() != DesignMerkle.Version)
+            throw new InvalidDataException("Unsupported PcbDoc native snapshot.");
+        RequireHash(snapshot["native_sha256"]?.GetValue<string>(), "native snapshot hash");
+        RequireHash(policyHash, "policy hash");
+        var prior = (priorCollections ?? new JsonObject()).SelectMany(pair => pair.Value?.AsArray().OfType<JsonObject>() ?? [])
+            .Where(resource => resource["address"] is JsonValue).ToDictionary(resource => resource["address"]!.GetValue<string>(), resource => resource, StringComparer.Ordinal);
+        var priorComponent = IndexPrior(prior.Values, "component", resource => resource["spec"]?["source_link"]?["correlation_key"]?.GetValue<string>());
+        var priorNet = IndexPrior(prior.Values, "net", resource => EndpointKey(resource["spec"]?["endpoint_addresses"]?.AsArray().Select(item => item!.GetValue<string>()) ?? []));
+        var priorPolygon = IndexPrior(prior.Values, "polygon", resource => resource["spec"]?["name"]?.GetValue<string>());
+        var priorKeepout = IndexPrior(prior.Values, "keepout", resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>());
+        var priorClass = IndexPrior(prior.Values, "class", resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>());
+        var priorRoom = IndexPrior(prior.Values, "room", resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>());
+        var priorKeepoutOwnership = prior.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "keepout")
+            .GroupBy(resource => KeepoutOwnershipIndex(resource["address"]!.GetValue<string>()))
+            .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single()["address"]!.GetValue<string>());
+        var ambiguousPriorNetKeys = prior.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "net")
+            .Select(resource => EndpointKey(resource["spec"]?["endpoint_addresses"]?.AsArray().Select(item => item!.GetValue<string>()) ?? []))
+            .Where(key => key.Length > 0).GroupBy(key => key, StringComparer.Ordinal).Where(group => group.Count() > 1)
+            .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        var priorNetRows = prior.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "net")
+            .Select(resource => (Address: resource["address"]!.GetValue<string>(), Endpoints: resource["spec"]?["endpoint_addresses"]?.AsArray().Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? []))
+            .ToArray();
+        var blockers = new JsonArray();
+        var reviewed = new JsonArray();
+        var resources = new List<JsonObject>();
+        var componentAddresses = new Dictionary<string, string>(StringComparer.Ordinal);
+        var componentByDesignator = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        var documentSpec = snapshot["document_state"]?.DeepClone().AsObject()
+            ?? new JsonObject { ["units"] = "mm" };
+        documentSpec["name"] = snapshot["document_name"]?.DeepClone();
+        resources.Add(Resource("pcb/document/main", "document", "observe", documentSpec,
+            "IPCB_Board", new JsonObject { ["native_file_name"] = snapshot["document_name"]?.DeepClone(), ["scope"] = "document-persisted-only" }));
+        foreach (var grid in Items(snapshot, "user_grids").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+        {
+            var name = grid["name"]?.GetValue<string>() ?? "";
+            if (name.Length == 0)
+            {
+                AddBlocker(blockers, "PCB_GRID_NAME_EMPTY", "pcb/grid/unresolved", "A native user grid has no stable name.", "document-grid", grid);
+                continue;
+            }
+            resources.Add(Resource("pcb/grid/" + Escape(name), "grid", "observe", grid.DeepClone().AsObject(), "IPCB_PlacementGrid",
+                new JsonObject { ["identity"] = "case-insensitive native grid name", ["native_scope"] = "all-layers" }));
+        }
+        foreach (var guide in Items(snapshot, "guides").OrderBy(item => item.ToJsonString(), StringComparer.Ordinal))
+        {
+            var spec = guide.DeepClone().AsObject();
+            var address = Mint("pcb/guide/g-", DesignMerkle.QualifiedHash(spec));
+            resources.Add(Resource(address, "guide", "observe", spec, "IPCB_RealPlacementGuide",
+                new JsonObject { ["identity"] = "exact native guide semantics; coordinate edits are delete/create", ["native_name"] = "unavailable" }));
+        }
+        foreach (var layerSet in Items(snapshot, "layer_sets").OrderBy(item => item["position"]?.GetValue<int>() ?? int.MaxValue))
+        {
+            var name = layerSet["name"]?.GetValue<string>() ?? "";
+            if (name.Length == 0)
+            {
+                AddBlocker(blockers, "PCB_LAYER_SET_NAME_EMPTY", "pcb/layer-set/unresolved", "A native layer set has no stable name.", "layer-set", layerSet);
+                continue;
+            }
+            resources.Add(Resource("pcb/layer-set/" + Escape(name), "layer-set", "observe", layerSet.DeepClone().AsObject(), "IPCB_BoardLayerSet",
+                new JsonObject { ["identity"] = "case-insensitive native layer-set name", ["delete"] = "native-api-unavailable" }));
+        }
+        resources.Add(Resource("pcb/board-geometry/main", "board-geometry", "observe", new JsonObject
+        {
+            ["name"] = "board-outline",
+            ["outline"] = snapshot["outline"]?.DeepClone(),
+            ["cutouts"] = new JsonArray()
+        }, "IPCB_BoardOutline", new JsonObject()));
+
+        foreach (var component in Items(snapshot, "components").OrderBy(item => item["correlation_key"]?.GetValue<string>(), StringComparer.Ordinal))
+        {
+            var key = component["correlation_key"]?.GetValue<string>() ?? "";
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                AddBlocker(blockers, "COMPONENT_IDENTITY_UNAVAILABLE", "pcb/component/unresolved", "Component has no stable source correlation key.", "identity", component);
+                continue;
+            }
+            var address = priorComponent.GetValueOrDefault(key) ?? Mint("pcb/component/c-", key);
+            if (!componentAddresses.TryAdd(key, address))
+            {
+                AddBlocker(blockers, "COMPONENT_IDENTITY_AMBIGUOUS", address, "More than one native component has the same correlation key.", "identity", component);
+                continue;
+            }
+            var sourceLink = new JsonObject
+            {
+                ["correlation_key"] = key,
+                ["source_unique_id"] = component["source_unique_id"]?.DeepClone(),
+                ["source_hierarchical_path"] = component["source_hierarchical_path"]?.DeepClone(),
+                ["source_designator"] = component["source_designator"]?.DeepClone(),
+                ["source_library"] = component["source_library"]?.DeepClone(),
+                ["source_reference"] = component["source_reference"]?.DeepClone()
+            };
+            var componentResource = Resource(address, "component", "observe", new JsonObject
+            {
+                ["library_address"] = component["library_address"]?.DeepClone() ?? JsonValue.Create("observe:unknown"),
+                ["designator"] = component["designator"]?.DeepClone(),
+                ["comment"] = component["comment"]?.DeepClone(),
+                ["side"] = component["side"]?.DeepClone(),
+                ["at_nm"] = component["at_nm"]?.DeepClone(),
+                ["rotation_udeg"] = component["rotation_udeg"]?.DeepClone(),
+                ["locked"] = component["locked"]?.DeepClone(),
+                ["source_link"] = sourceLink
+            }, "IPCB_Component", new JsonObject { ["identity"] = "source correlation; volatile native UniqueID excluded" });
+            componentResource["ignore_changes"] = new JsonArray("/spec/room_address", "/spec/room_addresses");
+            resources.Add(componentResource);
+            var designator = component["designator"]?.GetValue<string>() ?? "";
+            if (designator.Length > 0 && !componentByDesignator.TryAdd(designator, address))
+                AddBlocker(blockers, "COMPONENT_DESIGNATOR_AMBIGUOUS", address, "More than one native component has the same designator.", "class-membership", component);
+            AddReviewed(reviewed, address, "COMPONENT_PLACEMENT_OBSERVED", "Component XY/rotation/side are mirrored for review and are not writable or adoptable.");
+        }
+
+        var netAddresses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var netEndpoints = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var currentEndpointKeys = new HashSet<string>(StringComparer.Ordinal);
+        var netRows = new List<(JsonObject Native, string Name, string[] Endpoints, string Address, bool Exact)>();
+        foreach (var net in Items(snapshot, "nets").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+        {
+            var name = net["name"]?.GetValue<string>() ?? "";
+            var endpoints = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var endpoint in Items(net, "endpoints"))
+            {
+                var componentKey = endpoint["component_key"]?.GetValue<string>() ?? "";
+                var pad = endpoint["pad"]?.GetValue<string>() ?? "";
+                if (componentAddresses.TryGetValue(componentKey, out var componentAddress) && pad.Length > 0)
+                    endpoints.Add(componentAddress + "/pad/" + Escape(pad));
+            }
+            var endpointKey = EndpointKey(endpoints);
+            if (endpointKey.Length == 0)
+                AddBlocker(blockers, "NET_ENDPOINT_MEMBERSHIP_EMPTY", Mint("pcb/net/unresolved-", name), "Net has no correlatable component-pad endpoints.", "identity", net);
+            var address = endpointKey.Length > 0 && priorNet.TryGetValue(endpointKey, out var retained) ? retained : Mint("pcb/net/n-", endpointKey.Length > 0 ? endpointKey : "unresolved:" + name);
+            if (endpointKey.Length > 0 && (ambiguousPriorNetKeys.Contains(endpointKey) || !currentEndpointKeys.Add(endpointKey)))
+            {
+                AddBlocker(blockers, "NET_IDENTITY_AMBIGUOUS", address, "Endpoint membership maps to more than one net identity.", "identity", net);
+                continue;
+            }
+            if (!netAddresses.TryAdd(name, address))
+            {
+                AddBlocker(blockers, "NET_NAME_AMBIGUOUS", address, "Native board contains duplicate net names.", "identity", net);
+                continue;
+            }
+            var endpointAddresses = endpoints.ToArray();
+            netEndpoints[address] = endpointAddresses;
+            netRows.Add((net, name, endpointAddresses, address, endpointKey.Length > 0 && priorNet.ContainsKey(endpointKey)));
+        }
+        foreach (var row in netRows)
+        {
+            var endpointSet = row.Endpoints.ToHashSet(StringComparer.Ordinal);
+            var predecessors = row.Exact ? [] : priorNetRows.Where(priorRow => priorRow.Endpoints.Overlaps(endpointSet)).Select(priorRow => priorRow.Address).Order(StringComparer.Ordinal).ToArray();
+            var splitPredecessors = predecessors.Where(predecessor => netRows.Count(candidate => !candidate.Exact && priorNetRows.First(priorRow => priorRow.Address == predecessor).Endpoints.Overlaps(candidate.Endpoints.ToHashSet(StringComparer.Ordinal))) > 1).ToArray();
+            resources.Add(Resource(row.Address, "net", "observe", new JsonObject
+            {
+                ["net_name"] = row.Name,
+                ["aliases"] = new JsonArray(),
+                ["endpoint_addresses"] = new JsonArray(row.Endpoints.Select(value => (JsonNode?)value).ToArray()),
+                ["predecessor_addresses"] = new JsonArray(predecessors.Select(value => (JsonNode?)value).ToArray()),
+                ["successor_addresses"] = new JsonArray()
+            }, "IPCB_Net", new JsonObject { ["correlation"] = "compiled endpoint membership; volatile native UniqueID excluded" }));
+            if (predecessors.Length > 1)
+                AddReviewed(reviewed, row.Address, "NET_MERGE_LINEAGE_OBSERVED", $"Net has {predecessors.Length} predecessor resources by endpoint overlap.");
+            if (splitPredecessors.Length > 0)
+                AddReviewed(reviewed, row.Address, "NET_SPLIT_LINEAGE_OBSERVED", $"Net is one of multiple successors of {string.Join(", ", splitPredecessors)}.");
+        }
+
+        var differentialPairByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in Items(snapshot, "differential_pairs").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+        {
+            var name = pair["name"]?.GetValue<string>() ?? "";
+            var positiveName = pair["positive_net_name"]?.GetValue<string>() ?? "";
+            var negativeName = pair["negative_net_name"]?.GetValue<string>() ?? "";
+            var positive = netAddresses.GetValueOrDefault(positiveName);
+            var negative = netAddresses.GetValueOrDefault(negativeName);
+            var address = Mint("pcb/differential-pair/dp-", (positive ?? positiveName) + "\n" + (negative ?? negativeName));
+            if (name.Length == 0 || positive is null || negative is null || !differentialPairByName.TryAdd(name, address))
+            {
+                AddBlocker(blockers, "DIFFERENTIAL_PAIR_IDENTITY_UNRESOLVED", address,
+                    "Differential pair requires a unique name and two stable net addresses.", "class-membership", pair);
+                continue;
+            }
+            resources.Add(Resource(address, "differential-pair", "observe", new JsonObject
+            {
+                ["name"] = name,
+                ["positive_net_address"] = positive,
+                ["negative_net_address"] = negative
+            }, "IPCB_DifferentialPair", new JsonObject { ["identity"] = "ordered stable positive/negative net addresses; native name is correlation" }));
+        }
+
+        var xsignalByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fromTo in Items(snapshot, "from_tos").OrderBy(item => item["unique_id"]?.GetValue<string>(), StringComparer.Ordinal))
+        {
+            var uniqueId = fromTo["unique_id"]?.GetValue<string>() ?? "";
+            var nativeFrom = fromTo["from"]?["native_name"]?.GetValue<string>() ?? "";
+            var nativeTo = fromTo["to"]?["native_name"]?.GetValue<string>() ?? "";
+            var name = uniqueId.Length > 0 ? uniqueId : nativeFrom + " -> " + nativeTo;
+            var netName = fromTo["net_name"]?.GetValue<string>() ?? "";
+            var netAddress = netAddresses.GetValueOrDefault(netName);
+            string? Endpoint(JsonObject? endpoint)
+            {
+                var componentKey = endpoint?["component_key"]?.GetValue<string>() ?? "";
+                var pad = endpoint?["pad"]?.GetValue<string>() ?? "";
+                return componentAddresses.GetValueOrDefault(componentKey) is string component && pad.Length > 0
+                    ? component + "/pad/" + Escape(pad) : null;
+            }
+            var from = Endpoint(fromTo["from"] as JsonObject);
+            var to = Endpoint(fromTo["to"] as JsonObject);
+            var address = Mint("pcb/xsignal/x-", (from ?? "") + "\n" + (to ?? ""));
+            if (nativeFrom.Length == 0 || nativeTo.Length == 0 || netAddress is null || from is null || to is null || !xsignalByName.TryAdd(name, address))
+            {
+                AddBlocker(blockers, "XSIGNAL_IDENTITY_UNRESOLVED", address,
+                    "Native From-To requires a unique name, stable net address and two stable component-pad endpoints.", "xsignal-intent", fromTo);
+                continue;
+            }
+            resources.Add(Resource(address, "xsignal", "observe", new JsonObject
+            {
+                ["name"] = name,
+                ["net_address"] = netAddress,
+                ["from_endpoint_address"] = from,
+                ["to_endpoint_address"] = to
+            }, "IPCB_FromTo", new JsonObject
+            {
+                ["native_from_pad"] = fromTo["from"]?["native_name"]?.DeepClone(),
+                ["native_to_pad"] = fromTo["to"]?["native_name"]?.DeepClone(),
+                ["routed_length_nm"] = fromTo["routed_length_nm"]?.DeepClone(),
+                ["tuning_geometry"] = "observe-only"
+            }));
+        }
+
+        var layerRows = new JsonArray();
+        foreach (var sourceLayer in Items(snapshot, "layers").OrderBy(item => item["index"]?.GetValue<int>() ?? int.MaxValue))
+        {
+            var layer = sourceLayer.DeepClone().AsObject();
+            var planeNetName = layer["plane_net_name"]?.GetValue<string>() ?? "";
+            layer.Remove("plane_net_name");
+            // Deterministic migration for evidence snapshots produced before
+            // M7 normalized the native census. Such snapshots remain useful
+            // for cross-checks but their defaulted dielectric data is not
+            // suitable for managed apply.
+            if (layer["copper_thickness_internal"]?.GetValue<long>() is long copperInternal)
+            {
+                var layerId = layer["layer_id"]?.GetValue<int>() ?? 0;
+                layer["copper_thickness_nm"] = (long)Math.Round(copperInternal * 2.54d);
+                layer.Remove("copper_thickness_internal");
+                layer["role"] = layerId is >= 39 and <= 54 ? "internal-plane" : "signal";
+                var material = layer["dielectric_material"]?.GetValue<string>() ?? "";
+                var dielectricInternal = layer["dielectric_height_internal"]?.GetValue<long>() ?? 0;
+                layer.Remove("dielectric_material");
+                layer.Remove("dielectric_height_internal");
+                layer["dielectric"] = new JsonObject
+                {
+                    ["material"] = material,
+                    ["height_nm"] = (long)Math.Round(dielectricInternal * 2.54d),
+                    ["dielectric_constant_ppm"] = 0,
+                    ["loss_tangent_ppb"] = 0,
+                    ["type"] = 0,
+                    ["is_stiffener"] = false
+                };
+            }
+            if (planeNetName.Length == 0)
+                layer["plane_net_address"] = null;
+            else if (netAddresses.TryGetValue(planeNetName, out var planeNetAddress))
+                layer["plane_net_address"] = planeNetAddress;
+            else
+            {
+                layer["plane_net_address"] = null;
+                AddBlocker(blockers, "PLANE_NET_UNRESOLVED", "pcb/layer-stack/physical",
+                    $"Internal plane '{layer["name"]?.GetValue<string>()}' references native net '{planeNetName}' without a stable IR address.",
+                    "plane-assignment", sourceLayer);
+            }
+            layerRows.Add(layer);
+        }
+        resources.Add(Resource("pcb/layer-stack/physical", "layer-stack", "observe", new JsonObject
+        {
+            ["name"] = "physical-stack",
+            ["region_id"] = "physical",
+            ["layers"] = layerRows
+        }, "IPCB_LayerStack_V7", new JsonObject
+        {
+            ["stack_region_count"] = 1,
+            ["mechanical_roles"] = "explicit-layer-profile-required",
+            ["plane_binding"] = "stable net address; native name is correlation-only"
+        }));
+
+        foreach (var profile in Items(snapshot, "via_profiles").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+        {
+            var name = profile["name"]?.GetValue<string>() ?? "";
+            var spec = profile.DeepClone().AsObject();
+            resources.Add(Resource(Mint("pcb/via-profile/", name), "via-profile", "observe", spec,
+                "IPCB_ViaTemplate", new JsonObject { ["identity"] = "internal pad/via library template name" }));
+        }
+        foreach (var profile in Items(snapshot, "impedance_profiles").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+        {
+            var name = profile["name"]?.GetValue<string>() ?? "";
+            var spec = profile.DeepClone().AsObject();
+            var calculated = spec["calculated"]?.DeepClone();
+            spec.Remove("calculated");
+            resources.Add(Resource(Mint("pcb/impedance-profile/", name), "impedance-profile", "observe", spec,
+                "IPCB_ImpedanceProfile", new JsonObject { ["identity"] = "master-stack profile name", ["calculated"] = calculated }));
+        }
+
+        var componentClassAddresses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var cls in Items(snapshot, "classes").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+        {
+            var name = cls["name"]?.GetValue<string>() ?? "";
+            var kind = cls["class_kind"]?.GetValue<string>() ?? "native";
+            var members = new JsonArray();
+            foreach (var member in cls["members"]?.AsArray().Select(item => item?.GetValue<string>() ?? "") ?? [])
+            {
+                var resolved = kind == "net" ? netAddresses.GetValueOrDefault(member)
+                    : kind == "component" ? componentByDesignator.GetValueOrDefault(member)
+                    : kind == "differential-pair" ? differentialPairByName.GetValueOrDefault(member)
+                    : kind == "xsignal" ? xsignalByName.GetValueOrDefault(member) : null;
+                if (resolved is null)
+                {
+                    if (kind is "net" or "component" or "differential-pair" or "xsignal")
+                        AddBlocker(blockers, "CLASS_MEMBER_UNRESOLVED", Mint("pcb/class/", kind + ":" + name), $"Class member '{member}' cannot be mapped to a stable {kind} resource address.", "class-membership", cls);
+                    else
+                        AddReviewed(reviewed, Mint("pcb/class/", kind + ":" + name), "NATIVE_CLASS_MEMBERSHIP_OBSERVED",
+                            $"Native {kind} class member '{member}' is retained by Altium but has no promoted stable-address projection.");
+                }
+                else
+                    members.Add(resolved);
+            }
+            var classUniqueId = cls["native_unique_id"]?.GetValue<string>() ?? "";
+            var classAddress = classUniqueId.Length > 0 && priorClass.TryGetValue(classUniqueId, out var retainedClass)
+                ? retainedClass : Mint("pcb/class/", kind + ":" + name);
+            var classOwnership = classUniqueId.StartsWith("etch:", StringComparison.Ordinal)
+                && (classUniqueId == "etch:" + classAddress || priorClass.GetValueOrDefault(classUniqueId) == classAddress) ? "managed" : "observe";
+            var classResource = Resource(classAddress, "class", classOwnership, new JsonObject
+            {
+                ["name"] = name,
+                ["class_kind"] = kind,
+                ["member_addresses"] = members,
+                ["generated"] = cls["generated"]?.DeepClone() ?? JsonValue.Create(false)
+            }, "IPCB_ObjectClass", new JsonObject
+            {
+                ["native_member_kind"] = cls["native_member_kind"]?.DeepClone(),
+                ["native_member_names"] = kind is "net" or "component" or "differential-pair" or "xsignal" ? null : cls["members"]?.DeepClone(),
+                ["native_unique_id"] = classUniqueId
+            });
+            classResource["ignore_changes"] = new JsonArray("/altium/properties/native_unique_id");
+            resources.Add(classResource);
+            if (kind == "component" && !componentClassAddresses.TryAdd(name, classAddress))
+                AddBlocker(blockers, "ROOM_COMPONENT_CLASS_AMBIGUOUS", classAddress, $"More than one component class is named '{name}'.", "room-assignment", cls);
+        }
+        var componentRooms = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var room in Items(snapshot, "rooms").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+        {
+            var name = room["name"]?.GetValue<string>() ?? "";
+            var className = room["component_class_name"]?.GetValue<string>() ?? "";
+            var roomUniqueId = room["native_unique_id"]?.GetValue<string>() ?? "";
+            var address = roomUniqueId.Length > 0 && priorRoom.TryGetValue(roomUniqueId, out var retainedRoom)
+                ? retainedRoom : Mint("pcb/room/", name);
+            if (name.Length == 0 || !componentClassAddresses.TryGetValue(className, out var classAddress))
+            {
+                AddBlocker(blockers, "ROOM_COMPONENT_CLASS_UNRESOLVED", address,
+                    "Native confinement room requires a unique name and an exact component-class scope.", "room-assignment", room);
+                continue;
+            }
+            var boundRuleAddresses = Items(snapshot, "rules")
+                .Where(rule => ReferencesRoom(rule["scope1"]?.GetValue<string>(), name) || ReferencesRoom(rule["scope2"]?.GetValue<string>(), name))
+                .Select(rule => Mint("pcb/rule/", (rule["native_kind"]?.ToJsonString() ?? "") + ":" + (rule["name"]?.GetValue<string>() ?? "")))
+                .Order(StringComparer.Ordinal).ToArray();
+            var classMembers = DesiredMembers(resources, classAddress);
+            foreach (var componentAddress in classMembers)
+            {
+                if (!componentRooms.TryGetValue(componentAddress, out var roomAddresses))
+                    componentRooms[componentAddress] = roomAddresses = [];
+                roomAddresses.Add(address);
+            }
+            var roomOwnership = roomUniqueId.StartsWith("etch:", StringComparison.Ordinal)
+                && (roomUniqueId == "etch:" + address || priorRoom.GetValueOrDefault(roomUniqueId) == address) ? "managed" : "observe";
+            var roomResource = Resource(address, "room", roomOwnership, new JsonObject
+            {
+                ["name"] = name,
+                ["component_class_address"] = classAddress,
+                ["boundary_nm"] = room["boundary_nm"]?.DeepClone(),
+                ["shape_kind"] = room["shape_kind"]?.DeepClone(),
+                ["rectangle_nm"] = room["rectangle_nm"]?.DeepClone(),
+                ["constraint_layer_id"] = room["constraint_layer_id"]?.DeepClone(),
+                ["constraint_layer_name"] = room["constraint_layer_name"]?.DeepClone(),
+                ["confinement_style"] = room["confinement_style"]?.DeepClone(),
+                ["lock_components"] = room["lock_components"]?.DeepClone(),
+                ["locked"] = room["lock_components"]?.DeepClone(),
+                ["membership_rule"] = new JsonObject { ["scope1"] = room["scope1"]?.DeepClone(), ["scope2"] = room["scope2"]?.DeepClone(), ["component_class_address"] = classAddress },
+                ["rule_addresses"] = new JsonArray(boundRuleAddresses.Select(value => (JsonNode?)value).ToArray()),
+                ["priority"] = room["priority"]?.DeepClone(),
+                ["enabled"] = room["enabled"]?.DeepClone()
+            }, "IPCB_ConfinementConstraint", new JsonObject
+            {
+                ["native_rule_kind"] = room["native_kind"]?.DeepClone(),
+                ["native_unique_id"] = room["native_unique_id"]?.DeepClone(),
+                ["scope_expression"] = room["scope1"]?.DeepClone(),
+                ["native_storage"] = room["native_storage"]?.DeepClone(),
+                ["component_placement"] = "observe-only"
+            });
+            roomResource["ignore_changes"] = new JsonArray(
+                "/altium/properties/native_unique_id", "/altium/properties/native_storage");
+            resources.Add(roomResource);
+        }
+        foreach (var resource in resources.Where(resource => resource["resource_type"]?.GetValue<string>() == "component"))
+        {
+            var address = resource["address"]!.GetValue<string>();
+            var roomAddresses = componentRooms.GetValueOrDefault(address) ?? [];
+            resource["spec"]!["room_addresses"] = new JsonArray(roomAddresses.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
+            resource["spec"]!["room_address"] = roomAddresses.Count == 1 ? roomAddresses[0] : null;
+        }
+        foreach (var rule in Items(snapshot, "rules").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+        {
+            var name = rule["name"]?.GetValue<string>() ?? "";
+            resources.Add(Resource(Mint("pcb/rule/", (rule["native_kind"]?.ToJsonString() ?? "") + ":" + name), "rule", "observe", new JsonObject
+            {
+                ["name"] = name,
+                ["rule_kind"] = rule["rule_kind"]?.DeepClone(),
+                ["priority"] = rule["priority"]?.DeepClone(),
+                ["enabled"] = rule["enabled"]?.DeepClone(),
+                ["scope1"] = rule["scope1"]?.DeepClone(),
+                ["scope2"] = rule["scope2"]?.DeepClone(),
+                ["constraints"] = rule["constraints"]?.DeepClone() ?? new JsonObject()
+            }, "IPCB_Rule", new JsonObject { ["native_kind"] = rule["native_kind"]?.DeepClone() }));
+        }
+        var polygonNameCounts = Items(snapshot, "polygons").GroupBy(item => item["name"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
+        var polygonManagerRows = new List<(string Address, int PourIndex, bool Shelved)>();
+        foreach (var polygon in Items(snapshot, "polygons").OrderBy(item => item["semantic_key"]?.GetValue<string>(), StringComparer.Ordinal))
+        {
+            var key = polygon["semantic_key"]?.GetValue<string>() ?? polygon.ToJsonString();
+            var netName = polygon["net_name"]?.GetValue<string>() ?? "";
+            var name = polygon["name"]?.GetValue<string>() ?? "";
+            var uniqueId = polygon["unique_id"]?.GetValue<string>() ?? "";
+            var managedAddress = uniqueId.StartsWith("etch:pcb/polygon/", StringComparison.Ordinal) ? uniqueId["etch:".Length..] : null;
+            var address = managedAddress ?? (polygonNameCounts.GetValueOrDefault(name) == 1 ? priorPolygon.GetValueOrDefault(name) : null) ?? Mint("pcb/polygon/", key);
+            var pourSettings = polygon["pour_settings"]?.DeepClone().AsObject() ?? new JsonObject();
+            var pourIndex = pourSettings["pour_index"]?.GetValue<int>() ?? 0;
+            pourSettings.Remove("pour_index");
+            var shelved = polygon["shelved"]?.GetValue<bool>() ?? false;
+            var resource = Resource(address, "polygon", "observe", new JsonObject
+            {
+                ["name"] = name,
+                ["layer_id"] = polygon["layer_id"]?.DeepClone(),
+                ["layer_name"] = polygon["layer_name"]?.DeepClone(),
+                ["net_address"] = netAddresses.GetValueOrDefault(netName) is string netAddress ? JsonValue.Create(netAddress) : null,
+                ["boundary"] = polygon["boundary"]?.DeepClone(),
+                ["pour_settings"] = pourSettings,
+                ["enabled"] = polygon["enabled"]?.DeepClone(),
+                ["locked"] = polygon["locked"]?.DeepClone()
+            }, "IPCB_Polygon", new JsonObject
+            {
+                ["identity"] = "unique native name correlated from prior observation",
+                ["derived_result"] = polygon["derived_result"]?.DeepClone()
+            });
+            resource["ignore_changes"] = new JsonArray("/altium/properties/derived_result");
+            resources.Add(resource);
+            polygonManagerRows.Add((address, pourIndex, shelved));
+        }
+        if (polygonManagerRows.Count > 0)
+        {
+            var ordered = polygonManagerRows.OrderBy(row => row.PourIndex).ThenBy(row => row.Address, StringComparer.Ordinal).ToArray();
+            resources.Add(Resource("pcb/polygon-manager/main", "polygon-manager", "observe", new JsonObject
+            {
+                ["order"] = new JsonArray(ordered.Select(row => (JsonNode?)row.Address).ToArray()),
+                ["shelved_polygon_addresses"] = new JsonArray(ordered.Where(row => row.Shelved).Select(row => (JsonNode?)row.Address).ToArray())
+            }, "IPCB_Polygon collection", new JsonObject
+            {
+                ["ordering_authority"] = "IPCB_Polygon.PourIndex ascending; numeric gaps are canonicalized away",
+                ["shelving_authority"] = "PCBInterfaces.IPCB_Polygon2 Shelve/UnShelve and GetState_Shelved; poured copper remains derived"
+            }));
+        }
+        foreach (var keepout in Items(snapshot, "keepouts").OrderBy(item => item.ToJsonString(), StringComparer.Ordinal))
+        {
+            var uniqueId = keepout["unique_id"]?.GetValue<string>() ?? "";
+            var ownershipIndex = keepout["ownership_index"]?.GetValue<int>() ?? 0;
+            var managedAddress = IsKeepoutOwnershipIndex(ownershipIndex) ? "pcb/keepout/u-" + ownershipIndex.ToString("x8") : priorKeepoutOwnership.GetValueOrDefault(ownershipIndex);
+            var address = managedAddress ?? (uniqueId.Length > 0 ? priorKeepout.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/keepout/k-", keepout.ToJsonString());
+            resources.Add(Resource(address, "keepout", "observe", new JsonObject
+            {
+                ["family"] = keepout["family"]?.DeepClone(),
+                ["source_mode"] = keepout["source_mode"]?.DeepClone(),
+                ["keepout_class"] = keepout["keepout_class"]?.DeepClone(),
+                ["layer_id"] = keepout["layer_id"]?.DeepClone(),
+                ["layer_name"] = keepout["layer_name"]?.DeepClone(),
+                ["locked"] = keepout["locked"]?.DeepClone(),
+                ["geometry"] = keepout["geometry"]?.DeepClone()
+            }, "IPCB_Primitive keepout", new JsonObject
+            {
+                ["identity"] = managedAddress is null ? "native UniqueID correlated from prior observation; semantic mint fallback" : "provider-owned durable UnionIndex correlated from prior state",
+                ["ownership_index"] = ownershipIndex,
+                ["native_unique_id"] = managedAddress is null ? uniqueId : null
+            }));
+        }
+        foreach (var route in Items(snapshot, "routes").OrderBy(item => item["net_name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+        {
+            var netName = route["net_name"]?.GetValue<string>() ?? "";
+            var netAddress = netAddresses.GetValueOrDefault(netName);
+            if (netAddress is null)
+            {
+                AddBlocker(blockers, "ROUTE_NET_UNRESOLVED", Mint("pcb/route/unresolved-", netName), "Route geometry cannot bind to a stable net address.", "identity", route);
+                continue;
+            }
+            var connectionAddress = "pcb/connection/" + netAddress["pcb/net/".Length..];
+            var routeAddress = "pcb/route/" + netAddress["pcb/net/".Length..];
+            var endpoints = netEndpoints.GetValueOrDefault(netAddress) ?? [];
+            if (endpoints.Length < 2)
+                AddReviewed(reviewed, connectionAddress, "ROUTE_CONNECTION_ENDPOINTS_INCOMPLETE_OBSERVED",
+                    "Routed net has fewer than two correlatable endpoints; its unpromoted route geometry remains observed without asserting a connection resource.");
+            else
+            {
+                resources.Add(Resource(connectionAddress, "connection", "observe", new JsonObject
+                {
+                    ["endpoint_a"] = endpoints[0],
+                    ["endpoint_b"] = endpoints[^1],
+                    ["branch_id"] = "native-net-route",
+                    ["route_geometry"] = null
+                }, "IPCB_Net route topology", new JsonObject { ["net_address"] = netAddress, ["endpoint_count"] = endpoints.Length }));
+                if (endpoints.Length > 2)
+                    AddReviewed(reviewed, connectionAddress, "BRANCHED_CONNECTION_OBSERVED", $"Native routed net has {endpoints.Length} endpoints; complete endpoint membership is authoritative on the net resource while branch/FromTo topology remains observe-only.");
+            }
+            var routeSegments = new JsonArray();
+            foreach (var sourceSegment in Items(route, "segments"))
+            {
+                var segment = sourceSegment.DeepClone().AsObject();
+                segment.Remove("net_name");
+                segment["net_address"] = netAddress;
+                routeSegments.Add(segment);
+            }
+            resources.Add(new JsonObject
+            {
+                ["schema"] = "org.etch.pcb-route-geometry",
+                ["version"] = DesignMerkle.Version,
+                ["address"] = routeAddress,
+                ["connection_address"] = connectionAddress,
+                ["ownership"] = "observe",
+                ["segments"] = routeSegments,
+                ["derived_tuning"] = null,
+                ["altium"] = new JsonObject { ["topology"] = "native observed by net; branch/FromTo ownership unresolved" }
+            });
+            AddReviewed(reviewed, routeAddress, "ROUTE_GEOMETRY_OBSERVED", "Native route geometry is queryable but never written or adopted.");
+        }
+
+        foreach (var item in snapshot["reviewed_observe_only"]?.AsArray().OfType<JsonObject>() ?? [])
+            reviewed.Add(item.DeepClone());
+        foreach (var item in snapshot["loss_blockers"]?.AsArray().OfType<JsonObject>() ?? [])
+            blockers.Add(item.DeepClone());
+        var collections = new JsonObject();
+        foreach (var group in resources.GroupBy(resource => Collection(resource), StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal))
+            collections[group.Key] = new JsonArray(group.OrderBy(resource => resource["address"]!.GetValue<string>(), StringComparer.Ordinal).Select(resource => (JsonNode?)resource).ToArray());
+        var loss = new JsonObject
+        {
+            ["schema"] = "org.etch.design-loss-report",
+            ["version"] = DesignMerkle.Version,
+            ["complete"] = blockers.Count == 0,
+            ["blockers"] = blockers,
+            ["reviewed_observe_only"] = reviewed
+        };
+        var input = new JsonObject
+        {
+            ["document_kind"] = "pcbdoc",
+            ["document_id"] = snapshot["document_id"]?.DeepClone(),
+            ["native"] = new JsonObject { ["path"] = snapshot["path"]?.DeepClone(), ["sha256"] = snapshot["native_sha256"]?.DeepClone(), ["provider_fingerprint"] = ProviderFingerprint },
+            ["policy_hash"] = policyHash,
+            ["collections"] = collections,
+            ["loss_report"] = loss,
+            ["assets"] = new JsonObject { ["schema"] = "org.etch.asset-index", ["version"] = DesignMerkle.Version, ["assets"] = new JsonArray() }
+        };
+        var current = resources.ToDictionary(resource => resource["address"]!.GetValue<string>(), resource => DesignMerkle.QualifiedHash(resource), StringComparer.Ordinal);
+        var priorHashes = prior.ToDictionary(pair => pair.Key, pair => DesignMerkle.QualifiedHash(pair.Value), StringComparer.Ordinal);
+        var dirty = current.Where(pair => priorHashes.GetValueOrDefault(pair.Key) != pair.Value).Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray();
+        var reused = current.Where(pair => priorHashes.GetValueOrDefault(pair.Key) == pair.Value).Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray();
+        var removed = priorHashes.Keys.Except(current.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        return new Projection(input, dirty, reused, removed);
+    }
+
+    private static Dictionary<string, string> IndexPrior(IEnumerable<JsonObject> resources, string type, Func<JsonObject, string?> key)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var resource in resources.Where(resource => resource["resource_type"]?.GetValue<string>() == type))
+        {
+            var value = key(resource);
+            if (string.IsNullOrWhiteSpace(value))
+                continue;
+            var address = resource["address"]!.GetValue<string>();
+            if (!result.TryAdd(value, address))
+                result.Remove(value);
+        }
+        return result;
+    }
+
+    private static string[] DesiredMembers(IEnumerable<JsonObject> resources, string classAddress) =>
+        resources.First(resource => resource["address"]?.GetValue<string>() == classAddress)["spec"]?["member_addresses"]?.AsArray()
+            .Select(value => value!.GetValue<string>()).ToArray() ?? [];
+
+    private static bool ReferencesRoom(string? scope, string name) =>
+        !string.IsNullOrWhiteSpace(scope) && scope.IndexOf("InRoom('" + name + "')", StringComparison.OrdinalIgnoreCase) >= 0;
+
+    private static IEnumerable<JsonObject> Items(JsonObject parent, string name) => (parent[name] as JsonArray)?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>();
+
+    private static JsonObject Resource(string address, string type, string ownership, JsonObject spec, string objectKind, JsonObject properties) => new()
+    {
+        ["schema"] = "org.etch.pcb-resource",
+        ["version"] = DesignMerkle.Version,
+        ["address"] = address,
+        ["resource_type"] = type,
+        ["ownership"] = ownership,
+        ["spec"] = spec,
+        ["altium"] = new JsonObject { ["object_kind"] = objectKind, ["round_trip_required"] = true, ["properties"] = properties }
+    };
+    private static string Collection(JsonObject resource)
+    {
+        if (resource["schema"]?.GetValue<string>() == "org.etch.pcb-route-geometry")
+            return "routes";
+        var type = resource["resource_type"]?.GetValue<string>() ?? "native";
+        return type == "class" ? "classes" : type == "polygon-manager" ? "polygons" : type + "s";
+    }
+    private static string Mint(string prefix, string seed) => prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed))).ToLowerInvariant()[..20];
+    public static int KeepoutOwnershipIndex(string address)
+    {
+        const string derived = "pcb/keepout/u-";
+        if (address.StartsWith(derived, StringComparison.Ordinal) && int.TryParse(address[derived.Length..], System.Globalization.NumberStyles.HexNumber, null, out var encoded)
+            && IsKeepoutOwnershipIndex(encoded))
+            return encoded;
+        var item = BitConverter.ToUInt16(SHA256.HashData(Encoding.UTF8.GetBytes("pcb-keepout-item:" + address)));
+        if (item == 0)
+            item = 1;
+        return unchecked((int)0x6B4F0000) | item;
+    }
+    private static bool IsKeepoutOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x6B4F0000);
+    private static string Escape(string value) => Uri.EscapeDataString(value.Normalize(NormalizationForm.FormC)).Replace("%", "~", StringComparison.Ordinal).ToLowerInvariant();
+    private static string EndpointKey(IEnumerable<string> values) => string.Join("\n", values.Order(StringComparer.Ordinal));
+    private static void AddBlocker(JsonArray blockers, string code, string address, string message, string capability, JsonNode native) => blockers.Add(new JsonObject
+    {
+        ["id"] = Mint("loss-", code + ":" + address),
+        ["code"] = code,
+        ["address"] = address,
+        ["message"] = message,
+        ["capability"] = capability,
+        ["native"] = native.DeepClone()
+    });
+    private static void AddReviewed(JsonArray reviewed, string address, string code, string review) => reviewed.Add(new JsonObject { ["address"] = address, ["code"] = code, ["review"] = review });
+    private static void RequireHash(string? value, string label)
+    {
+        if (value is null || value.Length != 71 || !value.StartsWith("sha256:", StringComparison.Ordinal) || !value[7..].All(char.IsAsciiHexDigit))
+            throw new InvalidDataException("Invalid " + label + ".");
+    }
+}

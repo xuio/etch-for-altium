@@ -1,0 +1,56 @@
+{
+  "schema": "org.etch.sheet-drawing-plan",
+  "version": "0.2.0",
+  "project": {
+    "project_ref": "V2-FIXTURE",
+    "page_key": "TOP",
+    "doc_name": "Top.SchDoc"
+  },
+  "sheet": { "format": "A3", "orientation": "landscape" },
+  "objects": [
+    {
+      "kind": "sheet_symbol", "id": "DIGITAL", "at": { "x": 0, "y": 0 },
+      "size": { "w": 4000000, "h": 4000000 }, "designator": "DIGITAL",
+      "file_name": "Digital.SchDoc", "child_sheet": "digital",
+      "entries": [
+        { "id": "DATA", "name": "DATA[0..1]", "side": "left", "offset": 1000000, "io_type": "bidirectional" },
+        { "id": "CTRL", "name": "CTRL", "side": "left", "offset": 2000000, "io_type": "unspecified", "harness_type": "CTRL" }
+      ]
+    }
+  ],
+  "children": [
+    {
+      "id": "digital", "page_key": "DIGITAL", "doc_name": "Digital.SchDoc",
+      "sheet": { "format": "A3", "orientation": "landscape" },
+      "objects": [
+        { "kind": "port", "id": "DATA-PORT", "name": "DATA[0..1]", "io_type": "bidirectional", "at": { "x": 0, "y": 0 }, "width": 1000000 },
+        { "kind": "port", "id": "CTRL-PORT", "name": "CTRL", "io_type": "unspecified", "at": { "x": 0, "y": 4000000 }, "width": 1000000, "harness_type": "CTRL" },
+        { "kind": "bus", "id": "DATA-BUS", "vertices": [{ "x": 0, "y": 1000000 }, { "x": 0, "y": 2000000 }] },
+        { "kind": "net_label", "id": "DATA-LABEL", "net": "DATA[0..1]", "target_kind": "bus", "at": { "x": 0, "y": 1000000 } },
+        { "kind": "wire", "id": "DATA0-WIRE", "vertices": [{ "x": 1000000, "y": 2000000 }, { "x": 2000000, "y": 2000000 }] },
+        { "kind": "wire", "id": "DATA1-WIRE", "vertices": [{ "x": 1000000, "y": 3000000 }, { "x": 2000000, "y": 3000000 }] },
+        { "kind": "bus_entry", "id": "DATA0-ENTRY", "bus_at": { "x": 0, "y": 1000000 }, "wire_at": { "x": 1000000, "y": 2000000 } },
+        { "kind": "bus_entry", "id": "DATA1-ENTRY", "bus_at": { "x": 0, "y": 2000000 }, "wire_at": { "x": 1000000, "y": 3000000 } },
+        { "kind": "harness_connector", "id": "CTRL-CONNECTOR", "name": "CTRL", "harness_type": "CTRL", "at": { "x": 4000000, "y": 1000000 }, "size": { "w": 2000000, "h": 2000000 }, "side": "left", "entries": [
+          { "id": "READY-ENTRY", "name": "READY", "offset": 0 },
+          { "id": "CLK-ENTRY", "name": "CLK", "offset": 1000000 }
+        ] },
+        { "kind": "signal_harness", "id": "CTRL-HARNESS", "harness_type": "CTRL", "vertices": [{ "x": 4000000, "y": 1000000 }, { "x": 5000000, "y": 1000000 }] },
+        { "kind": "symbol", "id": "FPGA", "lib_ref": "U-MPF100T-1FCG484E", "designator": "U1", "at": { "x": 8000000, "y": 8000000 }, "rotation": 0 }
+      ],
+      "provisional": [{ "id": "FPGA-BANK", "reason": "Bank pin assignment is TBD", "owner": "hardware", "replacement_key": "digital-fpga-bank", "object_ids": ["FPGA"] }]
+    }
+  ],
+  "apply_order": ["DIGITAL", "TOP"],
+  "harness_definitions": [{ "name": "CTRL", "file_name": "Digital.Harness", "entries": ["READY", "CLK"] }],
+  "expected_netlist": [
+    { "net": "DATA0", "members": ["sheet:DIGITAL::U1.A1"], "scope": "project", "expanded_from": "DATA[0..1]" },
+    { "net": "DATA1", "members": ["sheet:DIGITAL::U1.A2"], "scope": "project", "expanded_from": "DATA[0..1]" }
+  ],
+  "bindings": {
+    "schlib_content_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "prior_sheet_state": "new",
+    "prior_project_state": "new",
+    "prior_children": { "digital": "new" }
+  }
+}

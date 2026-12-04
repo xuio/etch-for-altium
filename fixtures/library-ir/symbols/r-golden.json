@@ -1,0 +1,134 @@
+{
+  "citations": [
+    {
+      "id": "house-rules",
+      "locator": "complete schematic symbol ruleset",
+      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    }
+  ],
+  "content_hash": "sha256:c084ecf5ef0553f5fe1d35d03af59dea3f362d3a9f987c1096894fb9b10f5679",
+  "description": "Reference-style resistor",
+  "designator_prefix": "R",
+  "graphics": [
+    {
+      "color": "#0000FF",
+      "id": "zigzag",
+      "line_width": "smallest",
+      "part_id": 1,
+      "points_mil": [
+        [
+          -200,
+          0
+        ],
+        [
+          -150,
+          80
+        ],
+        [
+          -50,
+          -80
+        ],
+        [
+          50,
+          80
+        ],
+        [
+          150,
+          -80
+        ],
+        [
+          200,
+          0
+        ]
+      ],
+      "type": "line"
+    }
+  ],
+  "id": "r-golden",
+  "invariants": {
+    "expected_part_count": 1,
+    "expected_pin_count": 2
+  },
+  "name": "R-GOLDEN",
+  "parameters": {
+    "FixtureClassification": "GENERIC",
+    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+  },
+  "parts": [
+    {
+      "body_bounds_mil": [
+        -300,
+        -100,
+        300,
+        100
+      ],
+      "id": "element",
+      "kind": "signal",
+      "name": "RESISTOR",
+      "part_id": 1
+    }
+  ],
+  "pins": [
+    {
+      "at_mil": [
+        -300,
+        0
+      ],
+      "designator": "1",
+      "electrical_type": "passive",
+      "hidden": false,
+      "id": "pin-1",
+      "interface": null,
+      "length_mil": 100,
+      "name": "1",
+      "original_name": "1",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "left",
+      "signal_role": null
+    },
+    {
+      "at_mil": [
+        300,
+        0
+      ],
+      "designator": "2",
+      "electrical_type": "passive",
+      "hidden": false,
+      "id": "pin-2",
+      "interface": null,
+      "length_mil": 100,
+      "name": "2",
+      "original_name": "2",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "right",
+      "signal_role": null
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "house-rules"
+      ],
+      "classification": "generic",
+      "id": "fixture",
+      "scope": "acceptance fixture only"
+    }
+  ],
+  "rules": {
+    "a3_envelope_mil": [
+      14500,
+      9500
+    ],
+    "body_fill_color": "#FFFFB0",
+    "body_line_color": "#800000",
+    "glyph_color": "#0000FF",
+    "grid_mil": 100,
+    "normal_fit_height_mil": 5400
+  },
+  "schema": "org.etch.symbol",
+  "symbol_kind": "passive-glyph",
+  "units": "mil",
+  "version": "0.1.0"
+}

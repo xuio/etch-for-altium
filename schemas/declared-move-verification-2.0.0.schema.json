@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/declared-move-verification-2.0.0.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "version", "status", "plan_hash", "observed_after_root", "provider_fingerprint", "checks", "errors", "empty_second_plan_required", "content_hash"],
+  "$defs": {"hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}},
+  "properties": {
+    "schema": {"const": "org.etch.declared-move-verification"}, "version": {"const": "2.0.0"}, "status": {"enum": ["passed", "failed"]},
+    "plan_hash": {"$ref": "#/$defs/hash"}, "observed_after_root": {"$ref": "#/$defs/hash"}, "provider_fingerprint": {"$ref": "#/$defs/hash"},
+    "checks": {"type": "array", "items": {"type": "object"}}, "errors": {"type": "array", "items": {"type": "object"}},
+    "empty_second_plan_required": {"const": true}, "content_hash": {"$ref": "#/$defs/hash"}
+  }
+}

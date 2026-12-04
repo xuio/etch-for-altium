@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/component-ir-0.1.0.schema.json",
+  "title": "Complete library component and BOM identity IR",
+  "type": "object",
+  "required": ["schema", "version", "id", "name", "description", "category", "manufacturer", "mpn", "designator_prefix", "symbol", "footprints", "pin_map", "parameters", "sourcing", "lifecycle", "production_approved", "provenance"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "org.etch.component"}, "version": {"const": "0.1.0"},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,127}$"}, "name": {"type": "string", "minLength": 1},
+    "description": {"type": "string"}, "category": {"type": "string"}, "manufacturer": {"type": "string", "minLength": 1},
+    "mpn": {"type": "string", "minLength": 1}, "designator_prefix": {"type": "string", "pattern": "^[A-Z]+$"},
+    "symbol": {"$ref": "#/$defs/ref"}, "footprints": {"type": "array", "minItems": 1, "items": {"allOf": [{"$ref": "#/$defs/ref"}, {"type": "object", "required": ["id", "name", "default"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "default": {"type": "boolean"}}}]}},
+    "pin_map": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["symbol_pin", "footprint_pad"], "additionalProperties": false, "properties": {"symbol_pin": {"type": "string"}, "footprint_pad": {"type": "string"}}}},
+    "parameters": {"type": "object"}, "sourcing": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "channel", "supplier", "supplier_sku", "status", "checked_date", "url"], "properties": {"id": {"type": "string"}, "channel": {"enum": ["jlc-direct", "jlc-global"]}, "supplier": {"type": "string"}, "supplier_sku": {"type": "string"}, "status": {"enum": ["available", "qualified", "unavailable", "unknown"]}, "checked_date": {"type": "string", "format": "date"}, "url": {"type": "string"}}, "additionalProperties": false}},
+    "lifecycle": {"type": "string"}, "production_approved": {"type": "boolean"}, "provenance": {"type": "object"},
+    "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "$defs": {"ref": {"type": "object", "required": ["path", "content_hash"], "properties": {"path": {"type": "string", "minLength": 1}, "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}, "additionalProperties": true}}
+}

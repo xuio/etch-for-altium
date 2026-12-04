@@ -1,0 +1,15 @@
+[
+  {
+    "instance_id": "line_out_a",
+    "mode": "repeated-channel",
+    "channel_index": 1,
+    "at_nm": [10000000, 10000000],
+    "parameters": {"GAIN": "2"}
+  },
+  {
+    "instance_id": "line_out_b",
+    "mode": "explicit-instance",
+    "at_nm": [10000000, 30000000],
+    "parameters": {"GAIN": "3"}
+  }
+]

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/schematic-block.schema.json",
+  "title": "Reusable hierarchical schematic block",
+  "type": "object",
+  "required": ["schema", "version", "block_id", "block_version", "source", "ports", "parameters", "components", "local_nets"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"const": "org.etch.schematic-block"},
+    "version": {"const": "1.0.0"},
+    "block_id": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,160}$"},
+    "block_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "source": {"type": "object", "required": ["schdoc"], "properties": {"schdoc": {"type": "string", "minLength": 1}}},
+    "ports": {"type": "array", "items": {"type": "object", "required": ["id", "name", "direction"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "direction": {"enum": ["input", "output", "bidirectional", "power", "passive"]}}}},
+    "parameters": {"type": "array", "items": {"type": "object", "required": ["id", "name", "default"]}},
+    "components": {"type": "array", "items": {"type": "object", "required": ["id", "local_designator"]}},
+    "local_nets": {"type": "array", "items": {"type": "object", "required": ["id", "scope"], "properties": {"scope": {"enum": ["local", "port", "global", "forbidden"]}}}}
+  }
+}

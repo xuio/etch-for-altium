@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/design-migration-receipt-2.0.0.schema.json",
+  "title": "Hash-bound receipt for an IR-v2 M9 lossless migration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "status", "dry_run", "native_mutation_performed", "address", "source_schema", "source_version", "source_semantic_hash", "wrapped_content_hash", "unwrapped_semantic_hash", "old_root", "new_root", "step_id", "registry_fingerprint", "semantic_diff_empty", "canonical_bytes_equal", "dropped_paths", "authority", "content_hash"],
+  "$defs": {"hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}},
+  "properties": {
+    "schema": {"const": "org.etch.design-migration-receipt"},
+    "version": {"const": "2.0.0"},
+    "status": {"const": "passed"},
+    "dry_run": {"const": true},
+    "native_mutation_performed": {"const": false},
+    "address": {"type": "string", "minLength": 1},
+    "source_schema": {"enum": ["org.etch.library-bundle", "org.etch.schematic-bundle"]},
+    "source_version": {"const": "1.0.0"},
+    "source_semantic_hash": {"$ref": "#/$defs/hash"},
+    "wrapped_content_hash": {"$ref": "#/$defs/hash"},
+    "unwrapped_semantic_hash": {"$ref": "#/$defs/hash"},
+    "old_root": {"$ref": "#/$defs/hash"},
+    "new_root": {"$ref": "#/$defs/hash"},
+    "step_id": {"enum": ["wrap-library-bundle-1.0.0-as-ir-v2-leaf", "wrap-schematic-bundle-1.0.0-as-ir-v2-leaf"]},
+    "registry_fingerprint": {"$ref": "#/$defs/hash"},
+    "semantic_diff_empty": {"const": true},
+    "canonical_bytes_equal": {"const": true},
+    "dropped_paths": {"type": "array", "maxItems": 0},
+    "authority": {"type": "string", "minLength": 1},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  }
+}

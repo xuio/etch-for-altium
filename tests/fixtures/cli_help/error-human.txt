@@ -1,0 +1,4 @@
+error PATH_NOT_ALLOWED: path outside the allowed roots
+  job id: job-7
+  (details: run again with --json)
+hint: allow the folder: `etch setup --add-root <dir>`

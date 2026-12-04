@@ -1,0 +1,252 @@
+from __future__ import annotations
+
+"""Independent Python cross-check for the native IR-v2 PcbDoc planner."""
+
+from copy import deepcopy
+import json
+from pathlib import Path
+from typing import Any
+
+from .design_merkle import VERSION, qualified_hash, read_collections, verify_bundle
+
+
+PLAN_SCHEMA = "org.etch.design-plan"
+APPROVAL_REQUEST_SCHEMA = "org.etch.design-approval-request"
+APPROVAL_LEDGER_SCHEMA = "org.etch.design-approval-ledger"
+PROMOTED = {"layer-stack", "rule", "class", "via-profile", "impedance-profile", "differential-pair", "xsignal", "room", "polygon", "polygon-manager", "keepout", "document", "grid", "guide", "layer-set"}
+PROMOTED_RULE_KINDS = {
+    "eRule_Clearance", "eRule_ParallelSegment", "eRule_MaxMinWidth", "eRule_DifferentialPairsRouting",
+    "eRule_MaxMinLength", "eRule_MatchedLengths", "eRule_DaisyChainStubLength", "eRule_PolygonConnectStyle",
+    "eRule_ShortCircuit", "eRule_ViasUnderSMD", "eRule_ComponentClearance", "eRule_MaxMinImpedance",
+    "eRule_MaxMinHoleSize", "eRule_TestPointStyle", "eRule_AssyTestPointStyle", "eRule_TestPointUsage",
+    "eRule_AssyTestPointUsage", "eRule_SMDToCorner", "eRule_SMDToPlane", "eRule_MaxMinHeight",
+}
+
+
+def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprint: str,
+                   granted_approvals: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    desired_manifest = _manifest(desired_root)
+    observed_manifest = _manifest(observed_root)
+    if desired_manifest.get("document_kind") != "pcbdoc" or observed_manifest.get("document_kind") != "pcbdoc":
+        raise ValueError("design PCB planning requires two pcbdoc manifests")
+    if desired_manifest["native"]["provider_fingerprint"] != observed_manifest["native"]["provider_fingerprint"]:
+        raise ValueError("desired and observed provider fingerprints differ")
+    if desired_manifest["policy_hash"] != observed_manifest["policy_hash"]:
+        raise ValueError("desired and observed policy hashes differ")
+    _require_hash(migration_fingerprint, "migration registry fingerprint")
+    _require_loss_complete(desired_root, "desired")
+    _require_loss_complete(observed_root, "observed")
+    desired = _index(read_collections(desired_root / "manifest.json", desired_root))
+    observed = _index(read_collections(observed_root / "manifest.json", observed_root))
+    granted = {_approval_key(row) for row in (granted_approvals or []) if _require_tuple(row)}
+    operations: list[dict[str, Any]] = []
+    blockers: list[dict[str, Any]] = []
+    approvals: list[dict[str, Any]] = []
+    for address in sorted(desired):
+        after = desired[address]
+        if after.get("ownership") != "managed":
+            continue
+        before = observed.get(address)
+        if (after.get("resource_type") == "polygon-manager" and before is None
+                and not after.get("spec", {}).get("order", [])):
+            continue
+        changes = _changes(before, after)
+        if not changes:
+            continue
+        before_hash = qualified_hash(before) if before is not None else None
+        after_hash = qualified_hash(after)
+        risk = _risk(after.get("resource_type", ""))
+        approval = _approval(address, risk, before_hash, after_hash)
+        approved = _approval_key(approval) in granted
+        resource_type = after.get("resource_type", "")
+        operation = {
+            "address": address,
+            "action": "create" if before is None else "update",
+            "before_hash": before_hash,
+            "after_hash": after_hash,
+            "risk": risk,
+            "required_approvals": [deepcopy(approval)],
+            "changes": changes,
+        }
+        operations.append(operation)
+        if approved:
+            approvals.append(deepcopy(approval))
+        promoted = _is_promoted(after, resource_type)
+        if not promoted or not approved:
+            blocker = deepcopy(operation)
+            blocker["action"] = "blocked"
+            blocker["reason"] = (f"writer not promoted for resource_type={resource_type}"
+                                 if not promoted else "exact approval tuple is absent")
+            blockers.append(blocker)
+    replace_collections = {resource.get("resource_type") for resource in desired.values()
+                           if resource.get("ownership") == "managed" and resource.get("resource_type") in {"grid", "guide", "layer-set", "keepout"}}
+    if any(resource.get("ownership") == "managed" and resource.get("resource_type") == "polygon-manager"
+           for resource in desired.values()):
+        replace_collections.add("polygon")
+    for address in sorted(observed):
+        before = observed[address]; resource_type = before.get("resource_type", "")
+        managed_polygon = resource_type == "polygon" and before.get("ownership") == "managed"
+        if (resource_type not in replace_collections and not managed_polygon) or address in desired:
+            continue
+        before_hash = qualified_hash(before); risk = _risk(resource_type)
+        approval = _approval(address, risk, before_hash, None); approved = _approval_key(approval) in granted
+        operation = {"address": address, "action": "delete", "before_hash": before_hash, "after_hash": None,
+                     "risk": risk, "required_approvals": [deepcopy(approval)],
+                     "changes": [{"path": "/spec", "before": deepcopy(before.get("spec")), "after": None}]}
+        operations.append(operation)
+        if approved:
+            approvals.append(deepcopy(approval))
+        else:
+            blocker = deepcopy(operation); blocker["action"] = "blocked"; blocker["reason"] = "exact approval tuple is absent"; blockers.append(blocker)
+    plan = {
+        "schema": PLAN_SCHEMA,
+        "version": VERSION,
+        "document_kind": "pcbdoc",
+        "desired_root": desired_manifest["content_hash"],
+        "observed_root": observed_manifest["content_hash"],
+        "native_sha256": observed_manifest["native"]["sha256"],
+        "policy_hash": desired_manifest["policy_hash"],
+        "provider_fingerprint": observed_manifest["native"]["provider_fingerprint"],
+        "migration_registry_fingerprint": migration_fingerprint,
+        "operations": operations,
+        "blockers": blockers,
+        "approvals": approvals,
+        "summary": {
+            "operation_count": len(operations),
+            "change_count": sum(len(row["changes"]) for row in operations),
+            "blocker_count": len(blockers),
+            "approval_count": len(approvals),
+            "affected_addresses": sorted(row["address"] for row in operations),
+        },
+    }
+    plan["content_hash"] = qualified_hash(plan)
+    return plan
+
+
+def approval_request(plan: dict[str, Any]) -> dict[str, Any]:
+    if plan.get("schema") != PLAN_SCHEMA or plan.get("version") != VERSION or plan.get("content_hash") != qualified_hash(plan):
+        raise ValueError("invalid design plan")
+    rows: dict[str, dict[str, Any]] = {}
+    for operation in plan.get("operations", []):
+        for approval in operation.get("required_approvals", []):
+            rows.setdefault(_approval_key(approval), deepcopy(approval))
+    result = {
+        "schema": APPROVAL_REQUEST_SCHEMA,
+        "version": VERSION,
+        "request_plan_hash": plan["content_hash"],
+        "approval_count": len(rows),
+        "approvals": [rows[key] for key in sorted(rows)],
+    }
+    result["content_hash"] = qualified_hash(result)
+    return result
+
+
+def approval_ledger(request: dict[str, Any], approved_by: str) -> dict[str, Any]:
+    if request.get("schema") != APPROVAL_REQUEST_SCHEMA or request.get("version") != VERSION:
+        raise ValueError("unsupported design approval request")
+    if request.get("content_hash") != qualified_hash(request):
+        raise ValueError("design approval request content_hash mismatch")
+    if not approved_by.strip():
+        raise ValueError("approved_by must not be empty")
+    result = {"schema": APPROVAL_LEDGER_SCHEMA, "version": VERSION, "request_hash": request["content_hash"],
+              "request_plan_hash": request["request_plan_hash"], "approved_by": approved_by,
+              "approvals": deepcopy(request["approvals"])}
+    result["content_hash"] = qualified_hash(result)
+    return result
+
+
+def _manifest(root: Path) -> dict[str, Any]:
+    verify_bundle(root / "manifest.json", root)
+    return json.loads((root / "manifest.json").read_bytes())
+
+
+def _read_root(root: Path, name: str) -> dict[str, Any]:
+    manifest = _manifest(root)
+    digest = manifest["roots"][name]["hash"].removeprefix("sha256:")
+    return json.loads((root / "objects" / "sha256" / digest[:2] / digest[2:]).read_bytes())
+
+
+def _require_loss_complete(root: Path, label: str) -> None:
+    loss = _read_root(root, "loss")
+    if loss.get("complete") is not True or loss.get("blockers"):
+        raise ValueError(f"the {label} PcbDoc bundle has a nonempty loss report and is observe-only")
+
+
+def _index(collections: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, Any]]:
+    result: dict[str, dict[str, Any]] = {}
+    for resource in (row for rows in collections.values() for row in rows):
+        if resource["address"] in result:
+            raise ValueError(f"duplicate design resource address: {resource['address']}")
+        result[resource["address"]] = resource
+    return result
+
+
+def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[str, Any]]:
+    ignored = set(after.get("ignore_changes", []))
+    changes: list[dict[str, Any]] = []
+    _walk("/spec", None if before is None else before.get("spec"), after.get("spec"), ignored, changes)
+    _walk("/altium", None if before is None else before.get("altium"), after.get("altium"), ignored, changes)
+    return changes
+
+
+def _walk(path: str, before: Any, after: Any, ignored: set[str], changes: list[dict[str, Any]]) -> None:
+    if any(path == value or path.startswith(value + "/") for value in ignored):
+        return
+    if before == after:
+        return
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key in sorted(set(before) | set(after)):
+            _walk(path + "/" + key.replace("~", "~0").replace("/", "~1"), before.get(key), after.get(key), ignored, changes)
+        return
+    if isinstance(before, list) and isinstance(after, list) and len(before) == len(after):
+        for index, (left, right) in enumerate(zip(before, after)):
+            _walk(path + f"/{index}", left, right, ignored, changes)
+        return
+    changes.append({"path": path, "before": deepcopy(before), "after": deepcopy(after)})
+
+
+def _approval(address: str, risk: str, before_hash: str | None, after_hash: str | None) -> dict[str, Any]:
+    result = {"address": address, "risk": risk, "before_hash": before_hash, "after_hash": after_hash}
+    result["tuple_hash"] = qualified_hash(result)
+    return result
+
+
+def _require_tuple(value: dict[str, Any]) -> bool:
+    copy = {key: item for key, item in value.items() if key != "tuple_hash"}
+    if value.get("tuple_hash") != qualified_hash(copy):
+        raise ValueError("approval tuple hash mismatch")
+    return True
+
+
+def _approval_key(value: dict[str, Any]) -> str:
+    return "\n".join((value["address"], value["risk"], value.get("before_hash") or "", value.get("after_hash") or "", value["tuple_hash"]))
+
+
+def _risk(resource_type: str) -> str:
+    if resource_type in {"layer-stack", "via-profile", "impedance-profile"}:
+        return "top"
+    if resource_type in {"rule", "class", "differential-pair", "xsignal", "polygon", "polygon-manager", "keepout"}:
+        return "electrical-risk"
+    if resource_type == "room":
+        return "layout-risk"
+    if resource_type in {"document", "grid", "guide", "layer-set"}:
+        return "low"
+    return "observe"
+
+
+def _is_promoted(resource: dict[str, Any], resource_type: str) -> bool:
+    if resource_type not in PROMOTED:
+        return False
+    spec = resource.get("spec", {})
+    if resource_type == "rule":
+        return spec.get("rule_kind") in PROMOTED_RULE_KINDS
+    if resource_type == "class":
+        return not spec.get("generated", False) and spec.get("class_kind") in {
+            "net", "component", "differential-pair", "xsignal",
+        }
+    return True
+
+
+def _require_hash(value: str, label: str) -> None:
+    if len(value) != 71 or not value.startswith("sha256:") or any(char not in "0123456789abcdef" for char in value[7:]):
+        raise ValueError(f"invalid {label}")

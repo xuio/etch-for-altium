@@ -1,0 +1,437 @@
+{
+  "schema": "org.etch.outjob-native-snapshot",
+  "version": "2.0.0",
+  "document_id": "outjob:Canary.OutJob",
+  "path": "C:\\AltiumAutomation\\canaries\\outjob-apply\\f90ce642d1d24b849c610676f09a7001\\Canary.OutJob",
+  "native_sha256": "sha256:90c83d787ec055fb4fd6ede7f766e241d8820257779e1fe640385c3feef52c2d",
+  "modified": false,
+  "job": {
+    "variant_scope": "eVariantScope_DefinedForEachOutput",
+    "variant_name": "[No Variations]",
+    "target_medium": "Folder Structure",
+    "silent_file_generation": false
+  },
+  "media": [
+    {
+      "name": "Print Job",
+      "type": "Print",
+      "output_path": null,
+      "ordinal": 0,
+      "targeted": false,
+      "parameters": {},
+      "settings": null
+    },
+    {
+      "name": "PDF",
+      "type": "PDF",
+      "output_path": "Project Outputs for Free Documents\\Bluetooth_Sentinel.pdf",
+      "ordinal": 1,
+      "targeted": false,
+      "parameters": {},
+      "settings": {
+        "output_base_path": "",
+        "release_managed": true,
+        "output_filename_special_string": "",
+        "output_filename": "Bluetooth_Sentinel.pdf",
+        "output_filename_multi": "",
+        "use_output_name_for_multi": false,
+        "open_output": true,
+        "outputer_selector": "ofsOutputType",
+        "outputer_prefix": "",
+        "outputer_value": "",
+        "media_selector": "ofsNone",
+        "media_value": "",
+        "separate_file_for_each_output": false
+      }
+    },
+    {
+      "name": "Folder Structure",
+      "type": "Generate Files",
+      "output_path": "Project Outputs for Free Documents",
+      "ordinal": 2,
+      "targeted": true,
+      "parameters": {},
+      "settings": {
+        "output_base_path": "",
+        "release_managed": true,
+        "output_filename_special_string": "",
+        "output_filename": "Canary",
+        "output_filename_multi": "",
+        "use_output_name_for_multi": true,
+        "open_output": true,
+        "outputer_selector": "ofsOutputType",
+        "outputer_prefix": "",
+        "outputer_value": "",
+        "media_selector": "ofsNone",
+        "media_value": "",
+        "separate_file_for_each_output": true
+      }
+    },
+    {
+      "name": "Video",
+      "type": "Multimedia",
+      "output_path": "Project Outputs for Free Documents.wmv",
+      "ordinal": 3,
+      "targeted": false,
+      "parameters": {},
+      "settings": {
+        "output_base_path": "",
+        "release_managed": true,
+        "output_filename_special_string": "",
+        "output_filename": "",
+        "output_filename_multi": "",
+        "use_output_name_for_multi": true,
+        "open_output": true,
+        "outputer_selector": "ofsOutputType",
+        "outputer_prefix": "",
+        "outputer_value": "",
+        "media_selector": "ofsNone",
+        "media_value": "",
+        "separate_file_for_each_output": false
+      }
+    }
+  ],
+  "outputers": [
+    {
+      "view_name": "Bill of Materials",
+      "generator_name": "BOM",
+      "document_path": "[Project]",
+      "document_kind": "Project",
+      "description": "Bill of Materials",
+      "supports_variants": true,
+      "variant_name": "",
+      "shared_configuration": "",
+      "explicit_target_file": "",
+      "category": "eOutput_Report",
+      "parameters": {
+        "Filter": {
+          "value": "545046300E5446696C74657257726170706572000D46696C7465722E416374697665090F46696C7465722E43726974657269610A04000000000000000000",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "General": {
+          "value": "OpenExported=True|AddToProject=False|ForceFit=False|NotFitted=False|Database=False|IncludePCBData=False|ShowExportOptions=True|TemplateFilename=|BatchMode=5|FormWidth=1185|FormHeight=665|SupplierProdQty=1|SupplierAutoQty=False|SupplierUseCachedPricing=False|SupplierCurrency=<none>",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "GroupOrder": {
+          "value": "LibRef=True",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "SortOrder": {
+          "value": "Designator=Up|Comment=Up|Footprint=Up",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "VisibleOrder": {
+          "value": "LibRef=100|Component Kind=100|Description=100|Comment=100|Quantity=100|Footprint=100|Designator=100",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        }
+      },
+      "media": [
+        {
+          "name": "Print Job",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": ""
+        },
+        {
+          "name": "PDF",
+          "enabled": true,
+          "print_order": 2,
+          "output_path": "Project Outputs for Free Documents\\Bluetooth_Sentinel.pdf"
+        },
+        {
+          "name": "Folder Structure",
+          "enabled": true,
+          "print_order": 4,
+          "output_path": "Project Outputs for Free Documents\\BOM"
+        },
+        {
+          "name": "Video",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": "Project Outputs for Free Documents.wmv"
+        }
+      ]
+    },
+    {
+      "view_name": "PCB 3D Print",
+      "generator_name": "PCB 3D Print",
+      "document_path": "[PCB Document]",
+      "document_kind": "PCB",
+      "description": "PCB 3D Print",
+      "supports_variants": true,
+      "variant_name": "",
+      "shared_configuration": "",
+      "explicit_target_file": "",
+      "category": "eOutput_Documentation",
+      "parameters": {
+        "OutputConfigurationParameter1": {
+          "value": "Record=Pcb3DPrintView|ResX=150|ResY=150|ViewX=12173261|ViewY=13475214|LookAtX=40286476|LookAtY=25332224|LookAtZ=-196447.03125|QuatX=-0.291343718767166|QuatY=-0.308464288711548|QuatZ=0.118618682026863|QuatW=0.897718250751495|Zoom=7.68076867490321E-5|UnitsPercent=True|UnitsDPI=True|LockResAspect=True|ViewConfigType=.config_3d|CustomCamera=False|ViewFromTop=True|ViewConfig=RECORD\\3Board\\2CFGALL.CONFIGURATIONKIND\\33\\2CFGALL.CONFIGURATIONDESC\\3Altium%203D%20NB%20Black%20Configuration\\2CFG3D.POSITIVETOPSOLDERMASK\\3TRUE\\2CFG3D.POSITIVEBOTTOMSOLDERMASK\\3TRUE\\2CFG3D.SHOWCOMPONENTBODIES\\3SYSTEM\\2CFG3D.SHOWCOMPONENTSTEPMODELS\\3SYSTEM\\2CFG3D.COMPONENTMODELPREFERENCE\\30\\2CFG3D.SHOWCOMPONENTSNAPMARKERS\\3TRUE\\2CFG3D.SHOWCOMPONENTAXES\\3TRUE\\2CFG3D.SHOWBOARDCORE\\3TRUE\\2CFG3D.SHOWBOARDPREPREG\\3TRUE\\2CFG3D.SHOWTOPSILKSCREEN\\3TRUE\\2CFG3D.SHOWBOTSILKSCREEN\\3TRUE\\2CFG3D.SHOWORIGINMARKER\\3TRUE\\2CFG3D.EYEDIST\\32000\\2CFG3D.SHOWCUTOUTS\\3TRUE\\2CFG3D.SHOWROUTETOOLPATH\\3TRUE\\2CFG3D.SHOWROOMS3D\\3FALSE\\2CFG3D.USESYSCOLORSFOR3D\\3FALSE\\2CFG3D.WORKSPACECOLOR\\311840160\\2CFG3D.BOARDCORECOLOR\\313491161\\2CFG3D.BOARDPREPREGCOLOR\\30\\2CFG3D.TOPSOLDERMASKCOLOR\\30\\2CFG3D.BOTSOLDERMASKCOLOR\\30\\2CFG3D.COPPERCOLOR\\33323360\\2CFG3D.TOPSILKSCREENCOLOR\\315461355\\2CFG3D.BOTSILKSCREENCOLOR\\315461355\\2CFG3D.WORKSPACELUMINANCEVARIATION\\330\\2CFG3D.WORKSPACECOLOROPACITY\\31.000000\\2CFG3D.BOARDCORECOLOROPACITY\\30.820000\\2CFG3D.BOARDPREPREGCOLOROPACITY\\30.500000\\2CFG3D.TOPSOLDERMASKCOLOROPACITY\\30.900000\\2CFG3D.BOTSOLDERMASKCOLOROPACITY\\30.900000\\2CFG3D.COPPERCOLOROPACITY\\31.000000\\2CFG3D.TOPSILKSCREENCOLOROPACITY\\31.000000\\2CFG3D.BOTSILKSCREENCOLOROPACITY\\31.000000\\2CFG3D.BOARDTHICKNESSSCALING\\31.000000\\2CFG3D.SHOWMECHANICALLAYERS\\3FALSE\\2CFG3D.MECHANICALLAYERSOPACITY\\31.000000",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        }
+      },
+      "media": [
+        {
+          "name": "Print Job",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": ""
+        },
+        {
+          "name": "PDF",
+          "enabled": true,
+          "print_order": 1,
+          "output_path": "Project Outputs for Free Documents\\Bluetooth_Sentinel.pdf"
+        },
+        {
+          "name": "Folder Structure",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": "Project Outputs for Free Documents\\PCB 3D Print"
+        },
+        {
+          "name": "Video",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": "Project Outputs for Free Documents.wmv"
+        }
+      ]
+    },
+    {
+      "view_name": "Generates pick and place files",
+      "generator_name": "Pick Place",
+      "document_path": "[PCB Document]",
+      "document_kind": "PCB",
+      "description": "Generates pick and place files",
+      "supports_variants": true,
+      "variant_name": "",
+      "shared_configuration": "",
+      "explicit_target_file": "",
+      "category": "eOutput_Assembly",
+      "parameters": {
+        "OutputConfigurationParameter1": {
+          "value": "Record=PickPlaceView|Units=Imperial|GenerateCSVFormat=False|GenerateTextFormat=True",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        }
+      },
+      "media": [
+        {
+          "name": "Print Job",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": ""
+        },
+        {
+          "name": "PDF",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": "Project Outputs for Free Documents\\Bluetooth_Sentinel.pdf"
+        },
+        {
+          "name": "Folder Structure",
+          "enabled": true,
+          "print_order": 2,
+          "output_path": "Project Outputs for Free Documents\\Pick Place"
+        },
+        {
+          "name": "Video",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": "Project Outputs for Free Documents.wmv"
+        }
+      ]
+    },
+    {
+      "view_name": "Test Point Report",
+      "generator_name": "Test Points",
+      "document_path": "[PCB Document]",
+      "document_kind": "PCB",
+      "description": "Test Point Report",
+      "supports_variants": true,
+      "variant_name": "",
+      "shared_configuration": "",
+      "explicit_target_file": "",
+      "category": "eOutput_Assembly",
+      "parameters": {
+        "OutputConfigurationParameter1": {
+          "value": "AssyAdjacencyDistance=250000|AssyGenerateCSVFormat=True|AssyGenerateIPCFormat=False|AssyGenerateSpreadSheetFormat=False|AssyGenerateTextFormat=False|AssyOriginPosition=Relative|AssyOutlineLayer=56|AssyOutputAdjancencies=False|AssyOutputBoardOutline=False|AssyOutputTraces=False|AssyReportBottomLayerTestpoints=True|AssyReportTopLayerTestpoints=True|AssyUnits=Imperial|Record=TestPointView",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        }
+      },
+      "media": [
+        {
+          "name": "Print Job",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": ""
+        },
+        {
+          "name": "PDF",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": "Project Outputs for Free Documents\\Bluetooth_Sentinel.pdf"
+        },
+        {
+          "name": "Folder Structure",
+          "enabled": true,
+          "print_order": 3,
+          "output_path": "Project Outputs for Free Documents\\Test Points"
+        },
+        {
+          "name": "Video",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": "Project Outputs for Free Documents.wmv"
+        }
+      ]
+    },
+    {
+      "view_name": "Gerber Files",
+      "generator_name": "Gerber",
+      "document_path": "[PCB Document]",
+      "document_kind": "PCB",
+      "description": "Gerber Files",
+      "supports_variants": true,
+      "variant_name": "",
+      "shared_configuration": "",
+      "explicit_target_file": "",
+      "category": "eOutput_Fabrication",
+      "parameters": {
+        "OutputConfigurationParameter1": {
+          "value": "AddToAllLayerClasses.Set= |AddToAllPlots.Set=SerializeLayerHash.Version~2,ClassName~TLayerToBoolean|CentrePlots=False|DrillDrawingSymbol=GraphicsSymbol|DrillDrawingSymbolSize=500000|EmbeddedApertures=True|FilmBorderSize=10000000|FilmXSize=200000000|FilmYSize=160000000|FlashAllFills=False|FlashPadShapes=True|G54OnApertureChange=False|GenerateDRCRulesFile=True|GenerateReliefShapes=True|GerberUnit=Imperial|IncludeUnconnectedMidLayerPads=False|LayerClassesMirror.Set= |LayerClassesPlot.Set= |LeadingAndTrailingZeroesMode=SuppressLeadingZeroes|MaxApertureSize=2500000|MinusApertureTolerance=50|Mirror.Set=SerializeLayerHash.Version~2,ClassName~TLayerToBoolean|MirrorDrillDrawingPlots=False|MirrorDrillGuidePlots=False|NumberOfDecimals=5|OptimizeChangeLocationCommands=True|OriginPosition=Absolute|Panelize=False|Plot.Set=SerializeLayerHash.Version~2,ClassName~TLayerToBoolean,16973830~1,16973832~1,16973834~1,16777217~1,16777218~1,16777219~1,16842751~1,16973835~1,16973833~1,16973831~1,16908289~1,16908295~1,16908301~1,16908303~1,16908304~1,16973837~1,16973848~1,16973849~1|PlotPositivePlaneLayers=False|PlotUsedDrillDrawingLayerPairs=False|PlotUsedDrillGuideLayerPairs=False|PlusApertureTolerance=50|Record=GerberView|SoftwareArcs=False|Sorted=False",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        }
+      },
+      "media": [
+        {
+          "name": "Print Job",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": ""
+        },
+        {
+          "name": "PDF",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": "Project Outputs for Free Documents\\Bluetooth_Sentinel.pdf"
+        },
+        {
+          "name": "Folder Structure",
+          "enabled": true,
+          "print_order": 1,
+          "output_path": "Project Outputs for Free Documents\\Gerber"
+        },
+        {
+          "name": "Video",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": "Project Outputs for Free Documents.wmv"
+        }
+      ]
+    },
+    {
+      "view_name": "PCB Prints",
+      "generator_name": "PCB Print",
+      "document_path": "[PCB Document]",
+      "document_kind": "PCB",
+      "description": "PCB Prints",
+      "supports_variants": true,
+      "variant_name": "",
+      "shared_configuration": "",
+      "explicit_target_file": "",
+      "category": "eOutput_Documentation",
+      "parameters": {
+        "OutputConfigurationParameter1": {
+          "value": "DesignatorDisplayMode=Physical|PrintArea=DesignExtent|PrintAreaLowerLeftCornerX=0|PrintAreaLowerLeftCornerY=0|PrintAreaUpperRightCornerX=0|PrintAreaUpperRightCornerY=0|Record=PcbPrintView",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "OutputConfigurationParameter2": {
+          "value": "IncludeBottomLayerComponents=False|IncludeMultiLayerComponents=True|IncludeTopLayerComponents=True|IncludeViewports=True|Index=0|Mirror=False|Name=Top LayerAssembly Drawing|PadNumberFontSize=14|Record=PcbPrintOut|ShowHoles=False|ShowPadNets=False|ShowPadNumbers=False|SubstituteFonts=False",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "OutputConfigurationParameter3": {
+          "value": "CArc=Full|CFill=Full|Comment=Full|Coordinate=Full|CPad=Full|CRegion=Full|CText=Full|CTrack=Full|CVia=Full|DDSymbolKind=0|DDSymbolSize=500000|DDSymbolSortKind=0|Designator=Full|Dimension=Full|DLayer1=TopLayer|DLayer2=BottomLayer|FArc=Hidden|FFill=Hidden|FPad=Hidden|FRegion=Hidden|FText=Hidden|FTrack=Hidden|FVia=Hidden|Layer=TopLayer|Polygon=Hidden|PrintOutIndex=0|Record=PcbPrintLayer",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "OutputConfigurationParameter4": {
+          "value": "CArc=Full|CFill=Full|Comment=Full|Coordinate=Full|CPad=Full|CRegion=Full|CText=Full|CTrack=Full|CVia=Full|DDSymbolKind=0|DDSymbolSize=500000|DDSymbolSortKind=0|Designator=Full|Dimension=Full|DLayer1=TopLayer|DLayer2=BottomLayer|FArc=Full|FFill=Full|FPad=Full|FRegion=Full|FText=Full|FTrack=Full|FVia=Full|Layer=TopOverlay|Polygon=Full|PrintOutIndex=0|Record=PcbPrintLayer",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "OutputConfigurationParameter5": {
+          "value": "CArc=Full|CFill=Full|Comment=Full|Coordinate=Full|CPad=Full|CRegion=Full|CText=Full|CTrack=Full|CVia=Full|DDSymbolKind=0|DDSymbolSize=500000|DDSymbolSortKind=0|Designator=Full|Dimension=Full|DLayer1=TopLayer|DLayer2=BottomLayer|FArc=Full|FFill=Full|FPad=Full|FRegion=Full|FText=Full|FTrack=Full|FVia=Hidden|Layer=MultiLayer|Polygon=Full|PrintOutIndex=0|Record=PcbPrintLayer",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "OutputConfigurationParameter6": {
+          "value": "CArc=Full|CFill=Full|Comment=Full|Coordinate=Full|CPad=Full|CRegion=Full|CText=Full|CTrack=Full|CVia=Full|DDSymbolKind=0|DDSymbolSize=500000|DDSymbolSortKind=0|Designator=Full|Dimension=Full|DLayer1=TopLayer|DLayer2=BottomLayer|FArc=Full|FFill=Full|FPad=Full|FRegion=Full|FText=Full|FTrack=Full|FVia=Full|Layer=KeepOutLayer|Polygon=Full|PrintOutIndex=0|Record=PcbPrintLayer",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "OutputConfigurationParameter7": {
+          "value": "IncludeBottomLayerComponents=True|IncludeMultiLayerComponents=True|IncludeTopLayerComponents=False|IncludeViewports=True|Index=1|Mirror=True|Name=Bottom LayerAssembly Drawing|PadNumberFontSize=14|Record=PcbPrintOut|ShowHoles=False|ShowPadNets=False|ShowPadNumbers=False|SubstituteFonts=False",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "OutputConfigurationParameter8": {
+          "value": "CArc=Full|CFill=Full|Comment=Full|Coordinate=Full|CPad=Full|CRegion=Full|CText=Full|CTrack=Full|CVia=Full|DDSymbolKind=0|DDSymbolSize=500000|DDSymbolSortKind=0|Designator=Full|Dimension=Full|DLayer1=TopLayer|DLayer2=BottomLayer|FArc=Hidden|FFill=Hidden|FPad=Hidden|FRegion=Hidden|FText=Hidden|FTrack=Hidden|FVia=Hidden|Layer=BottomLayer|Polygon=Hidden|PrintOutIndex=1|Record=PcbPrintLayer",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "OutputConfigurationParameter9": {
+          "value": "CArc=Full|CFill=Full|Comment=Full|Coordinate=Full|CPad=Full|CRegion=Full|CText=Full|CTrack=Full|CVia=Full|DDSymbolKind=0|DDSymbolSize=500000|DDSymbolSortKind=0|Designator=Full|Dimension=Full|DLayer1=TopLayer|DLayer2=BottomLayer|FArc=Full|FFill=Full|FPad=Full|FRegion=Full|FText=Full|FTrack=Full|FVia=Full|Layer=BottomOverlay|Polygon=Full|PrintOutIndex=1|Record=PcbPrintLayer",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "OutputConfigurationParameter10": {
+          "value": "CArc=Full|CFill=Full|Comment=Full|Coordinate=Full|CPad=Full|CRegion=Full|CText=Full|CTrack=Full|CVia=Full|DDSymbolKind=0|DDSymbolSize=500000|DDSymbolSortKind=0|Designator=Full|Dimension=Full|DLayer1=TopLayer|DLayer2=BottomLayer|FArc=Full|FFill=Full|FPad=Full|FRegion=Full|FText=Full|FTrack=Full|FVia=Hidden|Layer=MultiLayer|Polygon=Full|PrintOutIndex=1|Record=PcbPrintLayer",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        },
+        "OutputConfigurationParameter11": {
+          "value": "CArc=Full|CFill=Full|Comment=Full|Coordinate=Full|CPad=Full|CRegion=Full|CText=Full|CTrack=Full|CVia=Full|DDSymbolKind=0|DDSymbolSize=500000|DDSymbolSortKind=0|Designator=Full|Dimension=Full|DLayer1=TopLayer|DLayer2=BottomLayer|FArc=Full|FFill=Full|FPad=Full|FRegion=Full|FText=Full|FTrack=Full|FVia=Full|Layer=KeepOutLayer|Polygon=Full|PrintOutIndex=1|Record=PcbPrintLayer",
+          "raw_text": "",
+          "kind": "eParameterKind_String"
+        }
+      },
+      "media": [
+        {
+          "name": "Print Job",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": ""
+        },
+        {
+          "name": "PDF",
+          "enabled": true,
+          "print_order": 3,
+          "output_path": "Project Outputs for Free Documents\\Bluetooth_Sentinel.pdf"
+        },
+        {
+          "name": "Folder Structure",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": "Project Outputs for Free Documents\\PCB Print"
+        },
+        {
+          "name": "Video",
+          "enabled": false,
+          "print_order": 0,
+          "output_path": "Project Outputs for Free Documents.wmv"
+        }
+      ]
+    }
+  ],
+  "blockers": []
+}

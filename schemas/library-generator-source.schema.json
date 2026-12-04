@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/library-generator-source.schema.json",
+  "title": "Content-addressed native library generator data source",
+  "type": "object",
+  "required": ["schema", "version", "generator", "inputs", "capability_fingerprint", "baseline_bundle_hash", "deltas", "cache_key", "content_hash"],
+  "properties": {"schema": {"const": "org.etch.library-generator-source"}, "version": {"const": "1.0.0"}, "generator": {"type": "string"}, "inputs": {"type": "object"}, "capability_fingerprint": {"type": "string"}, "input_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "baseline_bundle_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "deltas": {"type": "array"}, "cache_key": {"pattern": "^sha256:[0-9a-f]{64}$"}, "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}},
+  "additionalProperties": false
+}

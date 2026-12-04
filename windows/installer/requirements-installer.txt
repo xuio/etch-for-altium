@@ -1,0 +1,7 @@
+# The runtime dependencies of etch that scripts/build-installer.ps1 bundles into the installer's Python.
+# Installed with `pip install --require-hashes --no-deps --only-binary=:all:` for CPython 3.12 x64; nothing is
+# resolved from PyPI by range. Versions: the ones etch is tested with. Hashes: the sha256 of the PyPI wheel for
+# cp312 win_amd64 (Pillow) and cp310-abi3 win_amd64 (resvg-py). scripts/check_installer_inputs.py refuses an entry
+# without an exact version and a hash, and a wheel dependency missing here.
+pillow==13.0.0 --hash=sha256:ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b
+resvg-py==0.5.0 --hash=sha256:1f6b8956c4143dbfe107bcd35799d0dfd778a40a8cd537893c0bf489898a6c3c

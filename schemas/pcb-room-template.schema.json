@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/pcb-room-template.schema.json",
+  "title": "Normalized reusable PCB room layout",
+  "type": "object",
+  "required": ["schema", "version", "layout_id", "block_id", "block_version", "anchor", "placements", "nets", "geometry"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"const": "org.etch.pcb-room-template"},
+    "version": {"const": "1.0.0"},
+    "layout_id": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,160}$"},
+    "block_id": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,160}$"},
+    "block_version": {"type": "string"},
+    "anchor": {"type": "object", "required": ["component_id"], "properties": {"component_id": {"type": "string"}}},
+    "placements": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["component_id", "at_nm"], "properties": {"at_nm": {"$ref": "#/$defs/point"}, "rotation_udeg": {"type": "integer"}, "side": {"enum": ["top", "bottom"]}}}},
+    "nets": {"type": "array", "items": {"type": "object", "required": ["id", "scope"], "properties": {"scope": {"enum": ["local", "port", "global", "forbidden"]}}}},
+    "geometry": {"type": "array", "items": {"type": "object", "required": ["id", "type", "properties"], "properties": {"type": {"enum": ["track", "arc", "via", "fill", "region", "polygon", "keepout", "rule-region", "text", "dimension", "testpoint"]}, "properties": {"type": "object"}}}}
+    ,"routing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "differential_pairs": {"$ref": "#/$defs/routingContracts"},
+        "xsignals": {"$ref": "#/$defs/routingContracts"},
+        "tuning_groups": {"$ref": "#/$defs/routingContracts"},
+        "protected_geometry_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
+      }
+    }
+  },
+  "$defs": {
+    "point": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "minItems": 2, "maxItems": 2},
+    "routingContracts": {"type": "array", "items": {"type": "object", "required": ["id", "geometry_ids"], "properties": {"id": {"type": "string"}, "geometry_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}, "target_length_nm": {"type": "integer", "minimum": 0}, "tolerance_nm": {"type": "integer", "minimum": 0}}}}
+  }
+}

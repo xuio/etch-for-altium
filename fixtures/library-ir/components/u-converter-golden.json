@@ -1,0 +1,65 @@
+{
+  "category": "converter",
+  "content_hash": "sha256:1de399c56a541c49397f40eba7ce143c5f55185a5e2b5639a4f47a59a228974b",
+  "description": "Converter flow: FB right below SW with one free row",
+  "designator_prefix": "U",
+  "footprints": [
+    {
+      "content_hash": "sha256:9e2a8835832a29aa21ec047f93e7dc60e5fdfa9de63e5afc8047471e36637435",
+      "default": true,
+      "id": "default",
+      "name": "QFN68-IR-GOLDEN",
+      "path": "footprint-ir/qfn68-ep.json"
+    }
+  ],
+  "id": "u-converter-golden",
+  "lifecycle": "acceptance-fixture",
+  "manufacturer": "GENERIC",
+  "mpn": "GOLDEN-SMPS",
+  "name": "U-CONVERTER-GOLDEN",
+  "parameters": {},
+  "pin_map": [
+    {
+      "footprint_pad": "69",
+      "symbol_pin": "1"
+    },
+    {
+      "footprint_pad": "1",
+      "symbol_pin": "2"
+    },
+    {
+      "footprint_pad": "2",
+      "symbol_pin": "3"
+    },
+    {
+      "footprint_pad": "3",
+      "symbol_pin": "4"
+    },
+    {
+      "footprint_pad": "4",
+      "symbol_pin": "5"
+    }
+  ],
+  "production_approved": false,
+  "provenance": {
+    "classification": "GENERIC",
+    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+  },
+  "schema": "org.etch.component",
+  "sourcing": [
+    {
+      "channel": "jlc-global",
+      "checked_date": "2026-08-12",
+      "id": "jlc-global-fixture",
+      "status": "qualified",
+      "supplier": "DigiKey",
+      "supplier_sku": "FIXTURE-ONLY",
+      "url": "https://example.invalid/fixture"
+    }
+  ],
+  "symbol": {
+    "content_hash": "sha256:7b140782fa640822264a2ddca3642ab58c09848a1bec1f2098e65303de08ef1c",
+    "path": "library-ir/symbols/u-converter-golden.json"
+  },
+  "version": "0.1.0"
+}

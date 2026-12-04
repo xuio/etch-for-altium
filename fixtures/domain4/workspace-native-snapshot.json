@@ -1,0 +1,14 @@
+{
+  "schema": "org.etch.workspace-native-snapshot",
+  "version": "2.0.0",
+  "document_id": "workspace:Candidate.DsnWrk",
+  "path": "C:\\Canaries\\Candidate.DsnWrk",
+  "native_sha256": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "workspace_version": "1.0",
+  "settings": {"ProjectGroup.Version": "1.0"},
+  "members": [
+    {"section": "Project1", "project_path": "C:\\Canaries\\Digital.PrjPcb", "order": 0, "enabled": true, "properties": {"ProjectPath": "C:\\Canaries\\Digital.PrjPcb"}},
+    {"section": "Project2", "project_path": "C:\\Canaries\\Front.PrjPcb", "order": 1, "enabled": true, "properties": {"ProjectPath": "C:\\Canaries\\Front.PrjPcb"}}
+  ],
+  "blockers": []
+}

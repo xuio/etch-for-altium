@@ -1,0 +1,111 @@
+# Creating a component library with etch
+
+This guide walks through one part, from datasheet to a footprint with a placed 3D model and a
+schematic symbol. Every step works by hand, and every step is also reachable over MCP: pull, apply,
+render and status are direct tools, while footprint generation (`ipc`) and the 3D alignment step
+(`model inspect`, `model preview`, `model apply`) run through `etch_exec` (see "With an LLM" at the end). Altium does the CAD work: footprints come from its
+IPC generator, pictures from its own renderer, and every write is read back from the saved file.
+
+Commands below use a local working folder `libs/work/`. Keep libraries you publish (your
+`release_paths`, [STANDALONE.md](STANDALONE.md)) separate: daily `etch apply` refuses them.
+
+## 1. Read the datasheet
+
+Collect the package dimensions the IPC generator needs: body length/width/height ranges, lead or
+terminal dimensions, pitch, pin count, pin 1 position, and the manufacturer's 3D model (STEP) if one
+exists. An LLM can extract these for you; check the numbers against the drawing before you go on.
+
+## 2. Write an IPC batch file
+
+etch drives Altium's IPC Compliant Footprint Generator in batch mode. The input is Altium's batch CSV
+(or XLSX): row 1 names the package family and column groups, row 2 the column names, then one row per
+footprint. For a chip resistor:
+
+```text
+Chip2PinSM,Package Specifications,...,Footprint Specifications
+FootprintName,FootprintDescription,Lmin,Lmax,Wmin,Wmax,Tmin,Tmax,...,DensityLevel,...
+```
+
+Working examples for 38 families (BGA, QFN, SOIC, SOT23, ...) are in `fixtures/ipc/family-canaries/`;
+copy the one for your family and edit the rows. `fixtures/ipc/ad26-template-schema.json` lists the
+columns per family as recorded from the generator's installed templates; the columns your Altium
+offers are the ones that count.
+
+## 3. Generate the footprint
+
+```sh
+etch ipc my-parts.csv                 # -> ./etch-ipc/my-parts/<input>.PcbLib
+etch ipc my-parts.csv --per-footprint # one PcbLib per footprint
+etch ipc my-parts.csv --no-3d         # skip the generated 3D body
+```
+
+The generator adds a simple 3D body by default; replace it with the manufacturer STEP in step 7 when
+you have one. Copy the result into `libs/work/` (or merge it into an existing working library).
+
+## 4. Look at it
+
+```sh
+etch render libs/work/my-parts.PcbLib --only R0402 --strict   # PNGs + manifest.json in ./etch-render/my-parts/
+etch model inspect libs/work/my-parts.PcbLib R0402            # pads, courtyard and 3D bodies as JSON
+```
+
+`--strict` fails (exit 3) on blank or edge-clipped captures. Check pad count and pitch, pin 1, the
+courtyard, silkscreen clear of copper, and the body outline against the datasheet.
+
+The repository also carries deeper footprint checks (courtyard encloses land and body, silk off
+copper, paste split, polarity mark, model height and standoff, duplicate primitives) in
+`scripts/validate-footprint-ir.py`. They read project policy files (approved footprint list,
+manufacturing and stencil policy), so they suit a library repository that keeps those files; there is
+no `etch` subcommand for them yet.
+
+## 5. Make the schematic symbol
+
+Symbols are edited as data and applied by Altium:
+
+```sh
+etch pull libs/work/my-parts.SchLib          # -> my-parts.observed.json (+ .assets/) next to the library
+# copy a similar symbol in the observed bundle, rename it, edit pins/graphics/parameters, save as desired.json
+etch apply libs/work/my-parts.SchLib desired.json --dry-run   # diff + electrical-risk table only
+etch apply libs/work/my-parts.SchLib desired.json             # converge, then the library is downloaded back
+etch render libs/work/my-parts.SchLib --only MYPART           # check the symbol picture
+```
+
+`--only` is required when rendering a SchLib. The bundle format is `org.etch.library-bundle`
+(`schemas/library-bundle.schema.json`, [LIBRARY-IR.md](LIBRARY-IR.md)).
+
+## 6. Change a footprint the same way
+
+`etch pull` / edit / `etch apply` works for PcbLibs too (parameters, primitives, model links). Apply is
+one native converge: electrical-risk rows (pin or net-relevant changes) are listed and approved for
+exactly that before/after hash; conflicts and protected deletions stop with exit 3. Add
+`--require-risk-approval` to make risks block instead. `etch status` shows the live sync state of the
+libraries open on the host.
+
+## 7. Add and align the 3D model
+
+Put the manufacturer STEP next to the bundle as an asset (`<bundle stem>.assets/`) and reference it from
+the footprint's body in the desired bundle, then `etch apply ... --assets <dir>`. Manufacturer models
+take precedence over generated ones ([ECAD-IR.md](ECAD-IR.md)).
+
+Then place the body on the pads with `etch model inspect | preview | apply`: you (or an LLM) look at
+Altium's own renders of candidate poses and apply the one that fits. See
+[MODEL-ALIGNMENT.md](MODEL-ALIGNMENT.md).
+
+## 8. Publish
+
+When the working library is done, copy it to where your projects use it. For an audited release (hash-
+bound plan, review, approval and attribution ledger) use `etch release plan` / `etch release review` / `etch release approve` /
+`etch release apply --plan P --approval A --attribution-ledger L`, or `etch apply --release`, which also makes
+render QA findings fatal. Details in [CLI-REFERENCE.md](CLI-REFERENCE.md) ("Transaction planning and publication").
+
+## With an LLM
+
+After `etch mcp install` your client has the `etch_pull`, `etch_apply`, `etch_render` and `etch_status`
+tools; footprint generation (`ipc`) and 3D alignment (`model preview`, which returns its contact sheet as
+an image, and `model apply`) run through `etch_exec`, and `etch_search` finds the other verbs. Claude Code also gets the **etch library** skill, which encodes this guide; for other
+clients install it with `etch skills install --dir <path>`. A good prompt names the
+part, attaches or links the datasheet and says which working library to use, for example:
+"Create a footprint and symbol for TPS62840 (datasheet attached) in libs/work/power.PcbLib and
+power.SchLib; show me the renders before applying anything."
+
+Review the dry-run diff and the renders before you let it apply.

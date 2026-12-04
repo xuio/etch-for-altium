@@ -1,0 +1,306 @@
+# ECAD IR and whole-library state
+
+The footprint IR is a deterministic authoring and interchange contract. It is
+not a substitute renderer or an alternate release authority. A generated
+library is releasable only after Altium opens, saves, reopens, enumerates,
+renders and compiles it successfully.
+
+## Coordinate contract
+
+- Linear values are signed integer nanometres (`nm`).
+- Angles are signed integer microdegrees (`udeg`).
+- Positive X is right, positive Y is up, positive rotation is
+  counter-clockwise, and geometry describes a top-side component.
+- The footprint origin is explicit. No importer may silently recenter it.
+- Conversion to Altium internal coordinates happens exactly once at the native
+  boundary with decimal half-up rounding.
+
+Floating point is forbidden. This prevents platform-dependent serialization,
+binary rounding and visually invisible hash churn.
+
+## Stable identity and canonical form
+
+Every asset, citation, provenance record, pad stack, primitive and 3D body has a
+stable lowercase ID. Canonicalization:
+
+1. normalizes strings to Unicode NFC;
+2. sorts object keys;
+3. sorts ID-addressed collections by ID;
+4. emits compact UTF-8 JSON for hashing; and
+5. excludes `content_hash` from its own SHA-256 calculation.
+
+Primitive IDs identify geometry across revisions. Pad designators identify
+electrical terminals and must be unique within one footprint.
+
+## Altium property completeness
+
+Every pad stack, placed primitive and 3D body may carry an `altium` extension:
+
+```json
+{
+  "object_kind": "IPCB_Pad",
+  "minimum_version": "26",
+  "round_trip_required": true,
+  "properties": {"PasteMaskExpansionMode": "manual", "JumperID": 0}
+}
+```
+
+This namespaced envelope is the lossless path for every Altium property,
+including properties introduced by later AD releases. Property values may be
+nested but must use deterministic JSON values: integer, string, boolean, null,
+array or object. Native coordinates and angles remain integer `nm` and `udeg`;
+floating point is forbidden. The complete extension participates in canonical
+hashes and semantic diffs.
+
+Portable, frequently validated properties stay typed in the core model. These
+include primitive rotation, locking and keepout state; line end caps; region
+holes; fills; text font/style/mirroring/justification; advanced drill geometry;
+and 3D body height, opacity and embedding state. The native envelope covers the
+long tail (pad-stack modes and per-layer shapes, mask/paste overrides, tenting,
+test-point and jumper flags, union/net-tie metadata, text/barcode details,
+region flags, and future AD object-interface properties).
+
+A writer or extractor must never ignore this envelope. It must either set and
+read back every property exactly or fail with an unsupported-property error.
+This preserves Altium as the source of truth without making the portable schema
+track every version-specific interface member.
+
+## Geometry model
+
+Pad stacks separate reusable copper/drill/mask/paste definitions from placed
+pads. Released shape vocabulary is circle, rectangle, rounded rectangle and
+oval. Primitives cover pads, lines, arcs, fills, polygonal regions (including
+interior holes) and text on
+domain-qualified layers such as `copper.top`, `silkscreen.top` and
+`courtyard.top`.
+
+`mask.*` and `paste.*` may be expressed as pad-stack expansions or explicit
+primitives when a package needs custom apertures. Importers must reject any
+construct they cannot reproduce exactly; approximation is never implicit.
+
+## 3D assets
+
+Assets are content-addressed and use bundle-relative POSIX paths. Each record
+contains SHA-256, source URI and license. A body binds an asset to an exact XYZ
+translation, XYZ microdegree rotation and RGBA color override. Importers must
+record the final native transform and render multiple orthographic views.
+
+Manufacturer STEP is preferred, followed by an Altium IPC-generated model.
+Unverified third-party models and silent extrusions are not acceptable release
+inputs.
+
+## Provenance
+
+Every footprint has one or more scoped provenance records classified as:
+
+- `datasheet` or `vendor` — authoritative package/land information;
+- `ipc` — a named IPC construction;
+- `house` — an intentional internal manufacturing rule;
+- `generic` — a declared standardized placeholder; or
+- `inferred` — an explicit, reviewable inference.
+
+Provenance refers to citation IDs. Source documents can be bundled as hashed
+assets. A dimension is never allowed to appear authoritative merely because it
+was serialized into the IR.
+
+## Validation and linting
+
+The dependency-free validator checks the published schema-critical contract,
+IDs/references, exact numeric types, pad count, pin-one presence, asset hashes,
+body transforms, courtyard/body/pad enclosure and geometric silkscreen-to-copper
+clearance (including full circular arcs). More exact Altium-native geometry
+checks remain mandatory after import.
+
+Commands:
+
+```text
+python -m etch_for_altium.ir_cli validate footprint.json [--asset-root bundle]
+python -m etch_for_altium.ir_cli canonicalize footprint.json [--output canonical.json]
+python -m etch_for_altium.ir_cli hash footprint.json
+python -m etch_for_altium.ir_cli diff before.json after.json
+python -m etch_for_altium.ir_cli migrate old.json --output current.json
+```
+
+`diff` compares scalar fields and ID-addressed collections, so a pad move is a
+change to one primitive rather than an opaque binary-file replacement.
+
+## Versioning and migration
+
+The `version` field describes the document schema. Readers accept only versions
+they understand; migration is explicit and produces a new canonical hash. The
+migration registry supports the development `0.0.1` form (`nanometer` and
+degree rotation), and upgrades 0.1.0 documents to 0.2.0 without inventing
+native properties. Lossy migration is forbidden.
+
+Board-scale IR v2 adds an M9 compatibility registry for existing whole-library
+and SchDoc state. `etch migrate --input V1_JSON --address STABLE_ADDRESS
+--output V2_JSON --receipt RECEIPT_JSON` wraps the entire canonical v1 document
+as one `org.etch.wrapped-v1-resource` content leaf. The source payload,
+including its legacy `content_hash`, is retained whole. The receipt binds old
+and new roots and proves that unwrapping reproduces the exact canonical source
+bytes. Compatibility leaves are observe-only; migration cannot silently make
+their contents managed or require a second semantic representation as truth.
+
+## Board-scale mirror discovery
+
+`design.pcb.census` is the read-only precursor to the PcbDoc IR-v2 mirror. It
+walks the native board exactly once, inventories every object family and its
+typed getter surface, and publishes identity, physical-layer, net, and route
+ownership evidence without saving the document. Unknown families fail closed.
+Altium violation objects are explicitly derived DRC/check state, not desired
+design resources.
+
+Close/reopen probes demonstrate that native `UniqueID` and handle values are
+not universal persistent identities, even when the PcbDoc bytes and all
+semantic fields are unchanged. A resource therefore keeps the stable address
+minted at first observation. Native IDs are correlation evidence; compiled
+endpoint membership correlates net renames, and split/merge uses explicit
+lineage. Coordinate or name proximity is never an identity fallback.
+
+Physical V7 stack layers have unambiguous native roles. Mechanical,
+documentation, assembly, and courtyard roles are not inferred from a layer
+number or name: the bundle's explicit `layer_profile` chooses them, and an
+ambiguous mapping blocks management.
+
+`design.pcb.pull` is the promoted read-only PcbDoc mirror. It opens a saved
+document through one serial board iterator and emits verified IR-v2 Merkle
+roots with per-resource loss, stable component/net correlation, explicit
+connection and route resources, dirty-address accounting, and a native-file
+hash cache hit that does not touch Altium. `etch pull Board.PcbDoc --bundle
+observed.bundle` is the operator surface. Route geometry and component XY are
+observed only: neither may be adopted or written. Incomplete or ambiguous
+topology remains queryable with an addressed blocker; the provider never
+invents an endpoint.
+
+Bundle comparison walks decoded manifest/design/trie nodes while checking each
+resource leaf's raw hash and byte count. Unchanged resource bodies are not
+decoded. Assets and loss roots remain fully decoded and recursively verified,
+and extra store objects fail closed. Python independently reconstructs the
+same manifest and semantic diff; it is a cross-check, not the performance
+path.
+
+`design.mba.pull` applies the same mirror-first cycle to a saved MbaDoc. A
+versioned child-binding document maps each native design file to a recursively
+verified PcbDoc manifest and an exact project connector-contract hash. Native
+board parts, rigid transforms, connector components and mated pairs then become
+addressed `org.etch.multiboard-resource` leaves. Mates resolve only through the
+bound child connector identity: a missing endpoint, duplicate pair, missing
+child, or ambiguous binding is an addressed loss blocker.
+
+Rigid transforms use a deterministic integer 4×4 encoding: rotational
+coefficients are q1e9 and native metric translations are nanometres. Native
+bounds remain derived validation/capture data and are not desired transform
+state. A binding-policy hash participates in the manifest, so changing a child
+manifest, connector contract or mapping invalidates the cache before any
+Altium read.
+
+## Whole-library state provider
+
+`org.etch.library-bundle` is the canonical desired/observed state for
+an entire PcbLib or SchLib. It is independent of the older single-footprint
+authoring document above. A bundle contains deterministic resource addresses,
+typed component specifications, a configurable layer-role profile,
+content-addressed assets, generator sources and an explicit loss report.
+
+The in-process managed provider owns the complete state cycle:
+
+1. `library.import` adopts an arbitrary native library without changing it. It
+   performs a fresh empty-loss refresh, extracts content-addressed assets,
+   verifies the native byte hash before and after, and publishes desired, state
+   and adoption-report documents. Default and per-address ownership may be
+   `managed`, `imported` or `observe`; incomplete exports publish only a blocked
+   adoption report.
+2. `library.refresh` opens the native library, inventories every component and
+   primitive, exports binary assets and writes a canonical bundle. An unknown or
+   non-writable native property is a loss blocker; incomplete exports cannot be
+   adopted as managed state.
+3. `library.state.plan` produces a semantic plan bound to desired, observed and
+   prior-state hashes. It first hashes the native library file. When that hash,
+   the layer profile, library name and provider codec fingerprint match a prior
+   successful refresh, it reads the content-hash-verified observed bundle and
+   does not touch the Altium object model. A cache miss performs one serial
+   native refresh and publishes that observed bundle for later plans. Deletion
+   is protected and simultaneous desired/native edits are conflicts. Resource
+   lifecycle defaults `prevent_destroy` to true. `ignore_changes` contains JSON
+   Pointers relative to `spec`; ignored values are replaced from observed state
+   during both comparison and mutation materialization, so an unrelated update
+   cannot overwrite them. Every operation carries canonical JSON-Pointer
+   `property_changes` with exact before/after values, risk classes and required
+   approvals. The summary contains deterministic before/after render target
+   sets; it never infers targets from presentation text.
+4. `library.state.review` recalculates and exact-hash-compares the saved plan
+   before doing any rendering. It invokes Altium's native library painter only
+   for affected resources that exist in the current pre-apply library, records
+   unavailable create-only targets explicitly, verifies the native file stayed
+   byte-identical, and writes a hash-bound review artifact. The host CLI can
+   turn the plan plus this artifact into a self-contained filterable HTML view.
+5. `library.state.apply` requires the reviewed plan hash. `library.converge`
+   performs plan and apply in one call when policy permits.
+6. Apply is backup-first and durable-journaled, then saves, closes, reopens and
+   re-exports before requiring the second plan to contain only no-ops. PcbLib
+   uses a local staging library and atomic publication. SchLib uses a
+   hash-bound in-place transaction because the schematic server aliases staged
+   copies by document identity; rollback restores and byte-verifies the backup
+   on every failed postcondition.
+7. State begins at serial 0 under a stable lineage UUID. A retained apply or
+   explicit state move increments the serial and binds `previous_state_hash`.
+   Receipts bind both native file hashes and the resulting state identity.
+   Identical reviewed-plan retries replay from the durable receipt without
+   touching Altium. State-critical native operations use process-independent
+   file-handle locks in ProgramData, keyed by normalized native path; durable
+   metadata remains inspectable after release without writing beside the library.
+8. The optional local Git state backend uses an isolated index and atomic
+   expected-HEAD `update-ref`, so concurrent or stale writers cannot silently
+   overwrite state and unrelated files cannot enter a state commit.
+
+Provider-local model paths, raw STEP transport hashes, Altium import-instance
+checksums and timestamps do not participate in semantic identity. Embedded
+models use the shared normalized STEP shape/product graph; raw bytes remain
+hash-verified during transport. STEP normalization is cached by raw SHA-256 in
+the versioned `step-semantic/v1` namespace. Observed-bundle caches are keyed by
+the native file SHA-256, library name, exact layer profile and explicit native
+observation-codec fingerprint. Mutation-only provider builds therefore retain
+valid observations; any exporter semantic change must bump that fingerprint.
+Neither cache has time-based expiry: changed bytes/profile/codec
+select a different key, and invalid or hash-stale entries are ignored. Primitive
+IR identities are deterministic content-occurrence IDs: a canonical semantic
+primitive hash plus an occurrence suffix for identical duplicates. Altium
+runtime UniqueIDs are diagnostic only because some factory objects discard or
+regenerate them on save. Inserting a distinct primitive therefore retains every
+existing identity; duplicate occurrences remain deterministic.
+
+Resource renames use top-level Terraform-style `moved` declarations containing
+explicit `from` and `to` addresses. The authoritative native planner emits one
+move while the source exists, treats the declaration as inert after the target
+has converged, and fails closed on missing sources, kind mismatches, collisions,
+or ambiguous mappings. A state-only move helper updates an address without
+touching Altium and refuses missing sources or occupied targets.
+
+Ownership is operational, not descriptive. `managed` resources may be created,
+updated, moved and—under lifecycle approval—destroyed. `imported` resources are
+recorded but preserved until explicitly promoted to managed. `observe`
+resources are likewise preserved while native drift remains visible in plans.
+A non-managed resource cannot be created or moved, and removing a non-managed
+resource from desired state never deletes its native counterpart.
+
+Electrically risky changes fail closed until the operator supplies the exact
+approval row emitted by the plan. Approval identity is the tuple of resource
+address, risk class, observed-spec hash and effective desired-spec hash. The
+v1 risk classes are pin numbers, pad designators, pin/pad maps, drill geometry,
+plating and layer roles. Stale approvals cannot match a changed plan and do not
+carry forward implicitly. After an approved apply advances prior state, the
+same desired state plans empty without recurring approval. Layer-role changes
+are explicit state-only operations when native geometry is otherwise unchanged.
+
+Native generators are data sources. `library.generator.capture` binds exact
+inputs and a runtime capability fingerprint to a baseline bundle; intentional
+downstream changes remain ordinary reviewable IR deltas. The host client can
+atomically stage a portable bundle and all assets, but Altium alone performs
+refresh, mutation and read-back authority.
+
+Whole-library operations are deterministic and resumable through native job and
+transaction journals. Altium object-model reads and writes always run through
+one serialized main-thread queue; only AD-free hashing, canonicalization,
+normalization and diff work may run on host workers. State and receipts live
+beside desired bundles in the project. The production guarantee is an empty loss report plus
+`diff(desired, re-exported) == empty`; renders remain human-review evidence.

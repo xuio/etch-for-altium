@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/operations-release-history-1.0.0.schema.json",
+  "title": "Altium-free release history with receipt-bound blame",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "version", "status", "before", "after", "semantic_diff",
+    "resource_history", "net_blame", "lineage", "native_captures",
+    "release_notes_markdown", "findings", "inventory_findings", "authority",
+    "content_hash"
+  ],
+  "properties": {
+    "schema": {"const": "org.etch.operations-release-history"},
+    "version": {"const": "1.0.0"},
+    "status": {"enum": ["clean", "blocked"]},
+    "before": {"type": "object"},
+    "after": {"type": "object"},
+    "semantic_diff": {
+      "type": "object",
+      "required": ["before_semantic_sha256", "after_semantic_sha256", "changed", "document_changes", "net_changes", "topology_changes", "summary"]
+    },
+    "resource_history": {"type": "array"},
+    "net_blame": {"type": "array"},
+    "lineage": {"type": "array"},
+    "native_captures": {"type": "array"},
+    "release_notes_markdown": {"type": "string"},
+    "findings": {"type": "array"},
+    "inventory_findings": {"type": "array"},
+    "authority": {"type": "string", "minLength": 1},
+    "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  }
+}

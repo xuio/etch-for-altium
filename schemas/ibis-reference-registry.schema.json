@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/ibis-reference-registry.schema.json",
+  "title": "etch IBIS reference registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "models", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.ibis-reference-registry"},
+    "version": {"const": "1.0.0"},
+    "models": {"type": "array", "items": {"$ref": "#/$defs/model"}},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "model": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "path", "sha256", "bytes", "provenance"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1}, "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/hash"}, "bytes": {"type": "integer", "minimum": 1},
+        "provenance": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

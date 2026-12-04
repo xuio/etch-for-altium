@@ -1,0 +1,96 @@
+{
+  "schema": "org.etch.sheet-drawing-plan",
+  "version": "0.2.0",
+  "project": {
+    "project_ref": "ETCH-V2-VISUAL-CANDIDATE",
+    "page_key": "TOP",
+    "doc_name": "Top.SchDoc"
+  },
+  "sheet": { "format": "A3", "orientation": "landscape" },
+  "objects": [
+    {
+      "kind": "text", "id": "TOP-HEADING", "value": "DIGITAL BUS AND CONTROL HARNESS",
+      "at": { "x": 25000000, "y": 68000000 }, "font_size_mil": 100
+    },
+    {
+      "kind": "sheet_symbol", "id": "DIGITAL", "at": { "x": 45000000, "y": 35000000 },
+      "size": { "w": 28000000, "h": 22000000 }, "designator": "DIGITAL",
+      "file_name": "Digital.SchDoc", "child_sheet": "digital",
+      "entries": [
+        { "id": "DATA", "name": "DATA[0..1]", "side": "left", "offset": 6000000, "io_type": "input" },
+        { "id": "CTRL", "name": "CTRL", "side": "right", "offset": 15000000, "io_type": "unspecified", "harness_type": "CTRL" }
+      ]
+    },
+    { "kind": "bus", "id": "TOP-DATA-BUS", "vertices": [
+      { "x": 45000000, "y": 51000000 }, { "x": 35000000, "y": 51000000 },
+      { "x": 30000000, "y": 51000000 }, { "x": 30000000, "y": 47000000 },
+      { "x": 30000000, "y": 39000000 }
+    ] },
+    { "kind": "net_label", "id": "TOP-DATA-RANGE", "net": "DATA[0..1]", "target_kind": "bus", "at": { "x": 35000000, "y": 51000000 } },
+    { "kind": "bus_entry", "id": "TOP-DATA0-ENTRY", "bus_at": { "x": 30000000, "y": 47000000 }, "wire_at": { "x": 31000000, "y": 48000000 } },
+    { "kind": "bus_entry", "id": "TOP-DATA1-ENTRY", "bus_at": { "x": 30000000, "y": 39000000 }, "wire_at": { "x": 31000000, "y": 40000000 } },
+    { "kind": "wire", "id": "TOP-DATA0-WIRE", "vertices": [
+      { "x": 31000000, "y": 48000000 }, { "x": 36000000, "y": 48000000 }, { "x": 39000000, "y": 48000000 }
+    ] },
+    { "kind": "wire", "id": "TOP-DATA1-WIRE", "vertices": [
+      { "x": 31000000, "y": 40000000 }, { "x": 36000000, "y": 40000000 }, { "x": 39000000, "y": 40000000 }
+    ] },
+    { "kind": "net_label", "id": "TOP-DATA0-LABEL", "net": "DATA0", "at": { "x": 36000000, "y": 48000000 } },
+    { "kind": "net_label", "id": "TOP-DATA1-LABEL", "net": "DATA1", "at": { "x": 36000000, "y": 40000000 } },
+    { "kind": "symbol", "id": "TOP-TP-DATA0", "lib_ref": "TP-TEST-POINT", "designator": "TP5", "at": { "x": 39000000, "y": 48000000 }, "rotation": 0 },
+    { "kind": "symbol", "id": "TOP-TP-DATA1", "lib_ref": "TP-TEST-POINT", "designator": "TP6", "at": { "x": 39000000, "y": 40000000 }, "rotation": 0 },
+    { "kind": "signal_harness", "id": "TOP-CTRL-HARNESS", "harness_type": "CTRL", "vertices": [
+      { "x": 73000000, "y": 42000000 }, { "x": 88000000, "y": 42000000 }
+    ] },
+    { "kind": "port", "id": "TOP-CTRL-PORT", "name": "CTRL", "io_type": "unspecified", "at": { "x": 88000000, "y": 42000000 }, "side": "right", "width": 6000000, "harness_type": "CTRL" }
+  ],
+  "children": [
+    {
+      "id": "digital", "page_key": "DIGITAL", "doc_name": "Digital.SchDoc",
+      "sheet": { "format": "A3", "orientation": "landscape" },
+      "objects": [
+        { "kind": "text", "id": "DIGITAL-HEADING", "value": "DATA BUS TO CONTROL HARNESS", "at": { "x": 38000000, "y": 88000000 }, "font_size_mil": 100 },
+        { "kind": "port", "id": "DATA-PORT", "name": "DATA[0..1]", "io_type": "input", "at": { "x": 20000000, "y": 68000000 }, "side": "left", "width": 6000000 },
+        { "kind": "bus", "id": "DATA-BUS", "vertices": [
+          { "x": 26000000, "y": 68000000 }, { "x": 35000000, "y": 68000000 },
+          { "x": 35000000, "y": 64000000 }, { "x": 35000000, "y": 56000000 }
+        ] },
+        { "kind": "net_label", "id": "DATA-RANGE", "net": "DATA[0..1]", "target_kind": "bus", "at": { "x": 29000000, "y": 68000000 } },
+        { "kind": "bus_entry", "id": "DATA0-ENTRY", "bus_at": { "x": 35000000, "y": 64000000 }, "wire_at": { "x": 36000000, "y": 65000000 } },
+        { "kind": "bus_entry", "id": "DATA1-ENTRY", "bus_at": { "x": 35000000, "y": 56000000 }, "wire_at": { "x": 36000000, "y": 57000000 } },
+        { "kind": "symbol", "id": "R-DATA0", "lib_ref": "R-0603-634R-0p1", "designator": "R1", "at": { "x": 55000000, "y": 65000000 }, "rotation": 0 },
+        { "kind": "symbol", "id": "R-DATA1", "lib_ref": "R-0603-634R-0p1", "designator": "R2", "at": { "x": 55000000, "y": 57000000 }, "rotation": 0 },
+        { "kind": "wire", "id": "DATA0-WIRE", "vertices": [ { "x": 36000000, "y": 65000000 }, { "x": 48000000, "y": 65000000 }, { "x": 55000000, "y": 65000000 } ] },
+        { "kind": "wire", "id": "DATA1-WIRE", "vertices": [ { "x": 36000000, "y": 57000000 }, { "x": 48000000, "y": 57000000 }, { "x": 55000000, "y": 57000000 } ] },
+        { "kind": "net_label", "id": "DATA0-LABEL", "net": "DATA0", "at": { "x": 43000000, "y": 65000000 } },
+        { "kind": "net_label", "id": "DATA1-LABEL", "net": "DATA1", "at": { "x": 43000000, "y": 57000000 } },
+        { "kind": "harness_connector", "id": "CTRL-CONNECTOR", "name": "CTRL", "harness_type": "CTRL", "at": { "x": 87000000, "y": 67000000 },
+          "size": { "w": 6000000, "h": 12000000 }, "side": "left", "entries": [
+            { "id": "READY-ENTRY", "name": "READY", "offset": 2000000 },
+            { "id": "CLK-ENTRY", "name": "CLK", "offset": 10000000 }
+          ]
+        },
+        { "kind": "wire", "id": "READY-WIRE", "vertices": [ { "x": 59000000, "y": 65000000 }, { "x": 70000000, "y": 65000000 }, { "x": 87000000, "y": 65000000 } ] },
+        { "kind": "wire", "id": "CLK-WIRE", "vertices": [ { "x": 59000000, "y": 57000000 }, { "x": 70000000, "y": 57000000 }, { "x": 87000000, "y": 57000000 } ] },
+        { "kind": "signal_harness", "id": "CTRL-HARNESS", "harness_type": "CTRL", "vertices": [ { "x": 93000000, "y": 61000000 }, { "x": 105000000, "y": 61000000 } ] },
+        { "kind": "port", "id": "CTRL-PORT", "name": "CTRL", "io_type": "unspecified", "at": { "x": 105000000, "y": 61000000 }, "side": "right", "width": 6000000, "harness_type": "CTRL" },
+        { "kind": "symbol", "id": "TP-DATA0", "lib_ref": "TP-TEST-POINT", "designator": "TP1", "at": { "x": 48000000, "y": 65000000 }, "rotation": 0 },
+        { "kind": "symbol", "id": "TP-DATA1", "lib_ref": "TP-TEST-POINT", "designator": "TP2", "at": { "x": 48000000, "y": 57000000 }, "rotation": 0 },
+        { "kind": "symbol", "id": "TP-READY", "lib_ref": "TP-TEST-POINT", "designator": "TP3", "at": { "x": 70000000, "y": 65000000 }, "rotation": 0 },
+        { "kind": "symbol", "id": "TP-CLK", "lib_ref": "TP-TEST-POINT", "designator": "TP4", "at": { "x": 70000000, "y": 57000000 }, "rotation": 0 }
+      ]
+    }
+  ],
+  "apply_order": [ "DIGITAL", "TOP" ],
+  "harness_definitions": [ { "name": "CTRL", "file_name": "Digital.Harness", "entries": [ "READY", "CLK" ] } ],
+  "expected_netlist": [
+    { "net": "DATA0", "members": [ "sheet:DIGITAL::R1.1", "sheet:DIGITAL::TP1.1", "sheet:TOP::TP5.1" ], "scope": "project", "expanded_from": "DATA[0..1]" },
+    { "net": "DATA1", "members": [ "sheet:DIGITAL::R2.1", "sheet:DIGITAL::TP2.1", "sheet:TOP::TP6.1" ], "scope": "project", "expanded_from": "DATA[0..1]" },
+    { "net": "CTRL.READY", "members": [ "sheet:DIGITAL::R1.2", "sheet:DIGITAL::TP3.1" ], "scope": "project" },
+    { "net": "CTRL.CLK", "members": [ "sheet:DIGITAL::R2.2", "sheet:DIGITAL::TP4.1" ], "scope": "project" }
+  ],
+  "bindings": {
+    "schlib_content_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "prior_sheet_state": "new", "prior_project_state": "new", "prior_children": { "digital": "new" }
+  }
+}

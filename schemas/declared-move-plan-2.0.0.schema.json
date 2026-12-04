@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/declared-move-plan-2.0.0.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "version", "observed_root", "desired_root", "declaration_hash", "provider_fingerprint", "operations", "blockers", "summary", "content_hash"],
+  "$defs": {"hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}},
+  "properties": {
+    "schema": {"const": "org.etch.declared-move-plan"}, "version": {"const": "2.0.0"},
+    "observed_root": {"$ref": "#/$defs/hash"}, "desired_root": {"$ref": "#/$defs/hash"}, "declaration_hash": {"$ref": "#/$defs/hash"}, "provider_fingerprint": {"$ref": "#/$defs/hash"},
+    "operations": {"type": "array", "items": {"type": "object"}}, "blockers": {"type": "array", "items": {"type": "object"}},
+    "summary": {"type": "object", "additionalProperties": false, "required": ["move_count", "blocker_count", "supported_kind_count"],
+      "properties": {"move_count": {"type": "integer", "minimum": 0}, "blocker_count": {"type": "integer", "minimum": 0}, "supported_kind_count": {"type": "integer", "minimum": 0}}},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  }
+}

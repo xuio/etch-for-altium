@@ -1,0 +1,12 @@
+{
+  "prefixes": ["http://127.0.0.1:8766/"],
+  "bearerToken": "replace-with-64-hex-character-random-token",
+  "maxQueueDepth": 128,
+  "maxRequestBytes": 1048576,
+  "allowedRoots": ["C:\\Etch"],
+  "allowedClientAddresses": ["127.0.0.1", "::1"],
+  "requireHttpsForRemote": true,
+  "requireSignedRequests": false,
+  "replayWindowSeconds": 60,
+  "requireIdempotencyForMutations": false
+}

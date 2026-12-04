@@ -1,0 +1,134 @@
+{
+  "angle_units": "udeg",
+  "assets": [],
+  "bodies": [],
+  "citations": [
+    {
+      "id": "fixture",
+      "retrieved_utc": "2026-08-12T00:00:00Z",
+      "source_uri": "urn:etch:fixture:writer-primitives",
+      "title": "Synthetic writer fixture"
+    }
+  ],
+  "content_hash": "sha256:50d27f6e3ddc20200c1c2d7e21e853890dc69e647f4576d9d3d36fa2e161988d",
+  "coordinate_system": {
+    "component_side": "top",
+    "rotation_positive": "counterclockwise",
+    "x_positive": "right",
+    "y_positive": "up"
+  },
+  "description": "Synthetic non-publishing AD26 writer matrix fixture",
+  "id": "writer-primitives",
+  "invariants": {
+    "body_bounds_nm": [
+      -1000000,
+      -800000,
+      2000000,
+      1700000
+    ],
+    "courtyard_bounds_nm": [
+      -1200000,
+      -1200000,
+      2100000,
+      1800000
+    ],
+    "expected_pad_count": 1,
+    "pin1_designator": "1"
+  },
+  "name": "WRITER-PRIMITIVES-CANARY",
+  "origin_nm": [
+    0,
+    0
+  ],
+  "padstacks": [
+    {
+      "copper": {
+        "kind": "rect",
+        "size_nm": [
+          400000,
+          300000
+        ]
+      },
+      "drill": null,
+      "id": "pad",
+      "paste_mask": {
+        "mode": "manual",
+        "value_nm": 0
+      },
+      "solder_mask": {
+        "mode": "manual",
+        "value_nm": 50000
+      }
+    }
+  ],
+  "primitives": [
+    {
+      "center_nm": [
+        1500000,
+        0
+      ],
+      "id": "arc-1",
+      "layer": "silkscreen.top",
+      "radius_nm": 400000,
+      "start_udeg": 0,
+      "sweep_udeg": 90000000,
+      "type": "arc",
+      "width_nm": 100000
+    },
+    {
+      "end_nm": [
+        1000000,
+        -1000000
+      ],
+      "id": "line-1",
+      "layer": "silkscreen.top",
+      "start_nm": [
+        -1000000,
+        -1000000
+      ],
+      "type": "line",
+      "width_nm": 100000
+    },
+    {
+      "at_nm": [
+        -500000,
+        0
+      ],
+      "designator": "1",
+      "id": "pad-1",
+      "layer": "copper.top",
+      "padstack_id": "pad",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        0,
+        1500000
+      ],
+      "height_nm": 500000,
+      "id": "text-1",
+      "layer": "silkscreen.top",
+      "rotation_udeg": 0,
+      "stroke_nm": 80000,
+      "text": "CANARY",
+      "type": "text"
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "fixture"
+      ],
+      "classification": "generic",
+      "id": "fixture-provenance",
+      "scope": "automation canary only"
+    }
+  ],
+  "rules": {
+    "min_silkscreen_to_copper_nm": 100000
+  },
+  "schema": "org.etch.footprint",
+  "units": "nm",
+  "version": "0.1.0"
+}

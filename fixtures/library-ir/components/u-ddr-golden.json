@@ -1,0 +1,117 @@
+{
+  "category": "memory",
+  "content_hash": "sha256:0e1428f72d170d0c0584b98a75a0ce90de1d569d393815f71228fe5e2964cbb3",
+  "description": "Multipart DDR with atomic A/B channels and balanced power",
+  "designator_prefix": "U",
+  "footprints": [
+    {
+      "content_hash": "sha256:d4cdd894f93108e6531276afc291291493f3d205382b5d5eaaee381cdede7f66",
+      "default": true,
+      "id": "default",
+      "name": "FCBGA1088-IR-GOLDEN",
+      "path": "footprint-ir/fcbga1088.json"
+    }
+  ],
+  "id": "u-ddr-golden",
+  "lifecycle": "acceptance-fixture",
+  "manufacturer": "GENERIC",
+  "mpn": "GOLDEN-DDR",
+  "name": "U-DDR-GOLDEN",
+  "parameters": {},
+  "pin_map": [
+    {
+      "footprint_pad": "A1",
+      "symbol_pin": "AA1"
+    },
+    {
+      "footprint_pad": "A2",
+      "symbol_pin": "AA2"
+    },
+    {
+      "footprint_pad": "A3",
+      "symbol_pin": "AA3"
+    },
+    {
+      "footprint_pad": "A4",
+      "symbol_pin": "AA4"
+    },
+    {
+      "footprint_pad": "A5",
+      "symbol_pin": "AA5"
+    },
+    {
+      "footprint_pad": "A6",
+      "symbol_pin": "AA6"
+    },
+    {
+      "footprint_pad": "A7",
+      "symbol_pin": "AA7"
+    },
+    {
+      "footprint_pad": "A8",
+      "symbol_pin": "AA21"
+    },
+    {
+      "footprint_pad": "A9",
+      "symbol_pin": "AA22"
+    },
+    {
+      "footprint_pad": "A10",
+      "symbol_pin": "AA23"
+    },
+    {
+      "footprint_pad": "A11",
+      "symbol_pin": "AA24"
+    },
+    {
+      "footprint_pad": "A12",
+      "symbol_pin": "AA25"
+    },
+    {
+      "footprint_pad": "A13",
+      "symbol_pin": "AA26"
+    },
+    {
+      "footprint_pad": "A14",
+      "symbol_pin": "AA27"
+    },
+    {
+      "footprint_pad": "A15",
+      "symbol_pin": "AB1"
+    },
+    {
+      "footprint_pad": "A16",
+      "symbol_pin": "AB2"
+    },
+    {
+      "footprint_pad": "A17",
+      "symbol_pin": "AB3"
+    },
+    {
+      "footprint_pad": "A18",
+      "symbol_pin": "AB4"
+    }
+  ],
+  "production_approved": false,
+  "provenance": {
+    "classification": "GENERIC",
+    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+  },
+  "schema": "org.etch.component",
+  "sourcing": [
+    {
+      "channel": "jlc-global",
+      "checked_date": "2026-08-12",
+      "id": "jlc-global-fixture",
+      "status": "qualified",
+      "supplier": "DigiKey",
+      "supplier_sku": "FIXTURE-ONLY",
+      "url": "https://example.invalid/fixture"
+    }
+  ],
+  "symbol": {
+    "content_hash": "sha256:59592f1c4b067c53c5e8a9ffa02f436594c5c2d6aee42548bd769f7818fc24d0",
+    "path": "library-ir/symbols/u-ddr-golden.json"
+  },
+  "version": "0.1.0"
+}

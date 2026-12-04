@@ -1,0 +1,1642 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.IO;
+using DXP;
+
+namespace Etch.Plugin;
+
+internal static class SchematicActions
+{
+    // Let AD derive harness-entry locations from owner geometry and side;
+    // readback plus cold compile still decide whether each side persists.
+    internal static object ProbePinFrame(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pin-frame probe", "path", "expected_sha256", "library_path", "library_sha256", "lib_reference", "at_internal");
+        var config = ServerConfig.Load();
+        var path = config.RequireAllowedPath(RequiredString(parameters, "path"));
+        var normalized = Path.GetFullPath(path).Replace('/', '\\');
+        if (!EtchPaths.HasRootSegment(normalized, "canaries") || config.IsProtectedPath(normalized))
+            throw new ApiException(403, "PIN_FRAME_CANDIDATE_REQUIRED", "The transient pin-frame probe is candidate-only.", new
+            {
+                path = normalized
+            });
+        var expected = RequiredString(parameters, "expected_sha256");
+        var before = HashFile(path);
+        if (before != expected)
+            throw new ApiException(409, "NATIVE_STATE_STALE", "Pin-frame probe source hash changed.", new
+            {
+                expected,
+                actual = before
+            });
+        var libraryPath = config.RequireAllowedPath(RequiredString(parameters, "library_path"));
+        var libraryExpected = RequiredString(parameters, "library_sha256");
+        var libraryActual = HashFile(libraryPath);
+        if (libraryActual != libraryExpected)
+            throw new ApiException(409, "LIBRARY_HASH_STALE", "Pin-frame probe library hash changed.", new
+            {
+                expected = libraryExpected,
+                actual = libraryActual
+            });
+        var point = Point(parameters, "at_internal");
+        var libraryReference = NativeStorageKeyPolicy.RequireSafe(RequiredString(parameters, "lib_reference"), "lib_reference");
+        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+        var modified = document.GetModified();
+        if (modified)
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Pin-frame probe requires an unmodified candidate SchDoc.", new
+            {
+                path
+            });
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+        var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
+        var stableId = "ETCH-PIN-FRAME-PROBE-" + Guid.NewGuid().ToString("N");
+        SCH.ISch_BasicContainer? created = null;
+        try
+        {
+            var properties = JsonSerializer.SerializeToElement(new
+            {
+                library_path = libraryPath,
+                library_sha256 = libraryActual,
+                lib_reference = libraryReference,
+                designator = "U?",
+                at_internal = new[] { point.X, point.Y }
+            }, JsonOptions.Default);
+            ValidateProperties("component", properties);
+            var index = Objects(schematic).Where(value => !string.IsNullOrWhiteSpace(value.GetState_UniqueId())).ToDictionary(value => value.GetState_UniqueId(), StringComparer.OrdinalIgnoreCase);
+            _ = ApplyOperation(client, server, schematic, new Operation("create", stableId, "component", properties), index);
+            created = index[stableId];
+            var component = (SCH.ISch_Component)created;
+            AssertPinsInsideOwnerBounds(component);
+            var bounds = SCH.ISch_GraphicalObjectHelper.BoundingRectangle((SCH.ISch_GraphicalObject)component);
+            var pins = ComponentChildren(component).Count(value => value.Internal_GetState_ObjectId() == (int)SCH.TObjectId.ePin);
+            return new
+            {
+                status = "passed",
+                path,
+                native_sha256 = before,
+                library_path = libraryPath,
+                library_sha256 = libraryActual,
+                lib_reference = libraryReference,
+                at_internal = new[] { point.X, point.Y },
+                pin_count = pins,
+                owner_bounds = new
+                {
+                    bounds.X1,
+                    bounds.Y1,
+                    bounds.X2,
+                    bounds.Y2
+                },
+                assertion = "post-registration MoveToXY pins lie inside native owner bounds"
+            };
+        }
+        finally
+        {
+            created ??= Objects(schematic).FirstOrDefault(value => string.Equals(value.GetState_UniqueId(), stableId, StringComparison.OrdinalIgnoreCase));
+            if (created is not null)
+                schematic.UnRegisterSchObjectFromContainer(created);
+            schematic.GraphicallyInvalidate();
+            document.SetModified(modified);
+            var after = HashFile(path);
+            if (after != before)
+                throw new ApiException(500, "PIN_FRAME_PROBE_MUTATED_NATIVE_FILE", "Transient pin-frame probe changed the candidate SchDoc bytes.", new
+                {
+                    before,
+                    after
+                });
+        }
+    }
+
+    internal static object Inspect(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "schematic.inspect params", "path", "include_primitives", "include_native_parameters", "page_offset", "page_limit", "artifact_path", "max_primitives");
+        if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("path", out var pathValue) || pathValue.ValueKind != JsonValueKind.String)
+            throw new ApiException(400, "PATH_REQUIRED", "schematic.inspect requires string params.path.");
+        var path = ServerConfig.Load().RequireAllowedPath(pathValue.GetString() ?? "");
+        if (!File.Exists(path))
+            throw new ApiException(404, "FILE_NOT_FOUND", path);
+        if (!path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "UNSUPPORTED_SCHEMATIC_KIND", path);
+        var include = JsonFields.Bool(parameters, "include_primitives", false);
+        var includeNative = JsonFields.Bool(parameters, "include_native_parameters", false);
+        if (includeNative && !EtchPaths.HasRootSegment(Path.GetFullPath(path), "canaries"))
+            throw new ApiException(403, "NATIVE_PARAMETERS_CANDIDATE_REQUIRED", "Native parameter export is restricted to candidate canaries.");
+        if (parameters.TryGetProperty("max_primitives", out _))
+            throw new ApiException(400, "INSPECTION_PARAMETER_RENAMED", "Use page_limit instead of max_primitives.");
+        var page = InspectionArtifacts.Page(parameters, 1000, 5000);
+        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+        var guard = ReadOnlyDocumentGuard.Begin(document, path, "schematic.inspect", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
+        {
+            var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+            var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
+            var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", path);
+            var counts = new Dictionary<int, int>();
+            var primitives = new List<object>();
+            var total = 0;
+            try
+            {
+                for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                {
+                    var id = value.Internal_GetState_ObjectId();
+                    counts[id] = counts.GetValueOrDefault(id) + 1;
+                    total++;
+                    if (include && total > page.Offset && primitives.Count < page.Limit)
+                        primitives.Add(PrimitiveDetail(value, includeNative));
+                }
+            }
+            finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
+            var result = new
+            {
+                path,
+                sha256 = HashFile(path),
+                document_modified_before_inspection = guard.InitiallyModified,
+                primitive_count = total,
+                primitive_counts = counts.OrderBy(pair => pair.Key).Select(pair => new { object_id = pair.Key, count = pair.Value }).ToArray(),
+                primitive_details_included = include,
+                primitive_page = include ? new
+                {
+                    offset = page.Offset,
+                    limit = page.Limit,
+                    returned = primitives.Count,
+                    total,
+                    next_offset = page.Offset + primitives.Count < total ? page.Offset + primitives.Count : (int?)null
+                } : null,
+                primitives,
+                authority = "ISch_Document typed container iteration"
+            };
+            return InspectionArtifacts.Complete(parameters, guard.Seal(result));
+        }
+    }
+
+    // Every primitive of one sheet, page by page (see PrimitiveCensus); a sheet with more rows than
+    // one inspection page is no longer an incomplete census.
+    internal static PrimitiveCensus.Outcome InspectAllPrimitives(IClient client, string path) =>
+        PrimitiveCensus.Collect((offset, limit) => JsonSerializer.SerializeToNode(Inspect(client, JsonSerializer.SerializeToElement(new
+        {
+            path,
+            include_primitives = true,
+            page_offset = offset,
+            page_limit = limit
+        }, JsonOptions.Default)), JsonOptions.Default)?.AsObject());
+
+    internal static object Plan(JsonElement parameters)
+    {
+        var request = Parse(parameters);
+        PreflightComponentLibraries(request);
+        var actual = HashFile(request.Path);
+        if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "NATIVE_STATE_STALE", "Schematic changed after inspection.", new
+            {
+                expected = request.ExpectedSha256,
+                actual
+            });
+        var operations = request.Operations.Select((operation, index) => new
+        {
+            index,
+            operation.Action,
+            operation.StableId,
+            operation.Kind,
+            destructive = operation.Action == "delete"
+        }).ToArray();
+        return new
+        {
+            status = "planned",
+            path = request.Path,
+            native_sha256 = actual,
+            operation_count = operations.Length,
+            operations,
+            preserves_unmanaged_resources = true,
+            requires_expected_sha256 = true,
+            authority = "hash-bound managed SchDoc stable-ID plan"
+        };
+    }
+
+    internal static object Apply(IClient client, JsonElement parameters)
+    {
+        var request = Parse(parameters);
+        PreflightComponentLibraries(request);
+        var actual = HashFile(request.Path);
+        if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "NATIVE_STATE_STALE", "Schematic changed after inspection.", new
+            {
+                expected = request.ExpectedSha256,
+                actual
+            });
+        if (request.Operations.Any(operation => operation.Action == "delete") && !request.AllowDelete)
+            throw new ApiException(409, "DELETE_NOT_CONFIRMED", "Delete operations require allow_delete=true.");
+        var preexistingDocument = IClientHelper.GetDocumentByPath(client, request.Path);
+        if (preexistingDocument is not null && preexistingDocument.GetModified())
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified SchDoc.", new
+            {
+                path = request.Path
+            });
+        var backupRoot = Path.Combine(Path.GetDirectoryName(request.Path)!, EtchSidecars.Backups);
+        Directory.CreateDirectory(backupRoot);
+        var backup = Path.Combine(backupRoot, Path.GetFileName(request.Path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
+        File.Copy(request.Path, backup, false);
+        var applied = new List<object>();
+        var phase = "open";
+        try
+        {
+            var openDocument = IClientHelper.GetDocumentByPath(client, request.Path);
+            var document = openDocument ?? IClientHelper.OpenDocument(client, "SCH", request.Path)
+                ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", request.Path);
+            var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+            var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, request.Path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", request.Path);
+            phase = "index-existing";
+            var byStableId = Objects(schematic).Where(value => !string.IsNullOrWhiteSpace(value.GetState_UniqueId())).ToDictionary(value => value.GetState_UniqueId(), StringComparer.OrdinalIgnoreCase);
+            phase = "apply-operations";
+            foreach (var operation in request.Operations)
+                applied.Add(ApplyOperation(client, server, schematic, operation, byStableId));
+            phase = "set-modified";
+            document.SetModified(true);
+            phase = "save";
+            document.DoSafeFileSave("");
+            phase = "close";
+            ClosePath(client, request.Path);
+            phase = "reopen";
+            var reopened = IClientHelper.OpenDocument(client, "SCH", request.Path) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", request.Path);
+            phase = "inspect-readback";
+            var readbackCensus = InspectAllPrimitives(client, request.Path);
+            if (!readbackCensus.Complete)
+                throw new ApiException(500, "SCHDOC_READBACK_INCOMPLETE", "The saved sheet could not be read back as one complete primitive census.", new
+                {
+                    path = request.Path,
+                    total = readbackCensus.Total,
+                    captured = readbackCensus.Captured,
+                    reason = readbackCensus.Reason
+                });
+            using var readbackJson = JsonDocument.Parse(readbackCensus.Primitives!.ToJsonString());
+            var readbackPrimitives = readbackJson.RootElement.EnumerateArray().Select(value => value.Clone()).ToArray();
+            var byId = readbackPrimitives.Where(value => !string.IsNullOrWhiteSpace(value.GetProperty("unique_id").GetString())).ToDictionary(value => value.GetProperty("unique_id").GetString()!, StringComparer.OrdinalIgnoreCase);
+            var matchedReadback = new List<JsonElement>();
+            phase = "validate-readback";
+            foreach (var operation in request.Operations)
+            {
+                byId.TryGetValue(operation.StableId, out var primitive);
+                // AD26 persists eNoERC geometry but clears its caller-supplied
+                // UniqueId on save. Resolve this native exception by its only
+                // durable semantic identity: primitive kind + exact location.
+                if (primitive.ValueKind == JsonValueKind.Undefined && operation.Action != "delete" && operation.Kind is "no-connect" or "no_erc")
+                    primitive = FindNoErcAt(readbackPrimitives, operation.Properties);
+                object? actualPrimitive = primitive.ValueKind == JsonValueKind.Undefined ? null : JsonNode.Parse(primitive.GetRawText());
+                bool valid;
+                try
+                {
+                    valid = operation.Action == "delete" ? primitive.ValueKind == JsonValueKind.Undefined : primitive.ValueKind != JsonValueKind.Undefined && SchematicPrimitiveMatches(operation, primitive);
+                }
+                catch (Exception error) { throw new ApiException(422, "SCHEMATIC_READBACK_UNREADABLE", operation.StableId, new { operation, actual = actualPrimitive, error_type = error.GetType().Name, error = error.Message }); }
+                if (!valid)
+                    throw new ApiException(422, "SCHEMATIC_READBACK_MISMATCH", operation.StableId, new
+                    {
+                        operation,
+                        actual = actualPrimitive
+                    });
+                if (operation.Action != "delete")
+                    matchedReadback.Add(primitive.Clone());
+            }
+            var focusedReadback = matchedReadback.ToArray();
+            return new
+            {
+                status = "applied",
+                path = request.Path,
+                backup,
+                input_sha256 = actual,
+                output_sha256 = HashFile(request.Path),
+                applied,
+                readback = new
+                {
+                    path = request.Path,
+                    primitive_count = readbackPrimitives.Length,
+                    matched_count = focusedReadback.Length,
+                    primitives = focusedReadback
+                },
+                preserves_unmanaged_resources = true,
+                authority = "AD26 typed SchObjectFactory/register transaction plus safe-save/close/reopen/read-back"
+            };
+        }
+        catch (Exception applyError)
+        {
+            try
+            {
+                ClosePath(client, request.Path);
+                File.Copy(backup, request.Path, true);
+                var restored = HashFile(request.Path);
+                if (!restored.Equals(actual, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("restored hash mismatch");
+            }
+            catch (Exception rollbackError)
+            {
+                throw new ApiException(500, "ROLLBACK_FAILED", "Schematic apply failed and rollback could not be verified.",
+                    new
+                    {
+                        backup,
+                        apply_error = applyError.Message,
+                        rollback_error = rollbackError.Message
+                    });
+            }
+            throw new ApiException(422, "SCHEMATIC_APPLY_ROLLED_BACK", "Schematic apply failed; the original file was restored.",
+                new
+                {
+                    phase,
+                    backup,
+                    error = applyError.Message,
+                    apply_code = (applyError as ApiException)?.Code,
+                    apply_details = (applyError as ApiException)?.Details
+                });
+        }
+    }
+
+    private static void PreflightComponentLibraries(Request request)
+    {
+        var bindings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var operation in request.Operations.Where(operation => operation.Kind == "component" && operation.Action != "delete"))
+        {
+            var path = ServerConfig.Load().RequireAllowedPath(RequiredString(operation.Properties, "library_path"));
+            var expected = operation.Properties.TryGetProperty("library_sha256", out _) ? RequiredString(operation.Properties, "library_sha256") : null;
+            if (bindings.TryGetValue(path, out var existing) && existing is not null && expected is not null && !string.Equals(existing, expected, StringComparison.Ordinal))
+                throw new ApiException(400, "CONFLICTING_LIBRARY_SHA256", "One schematic transaction carries conflicting hashes for the same SchLib.", new
+                {
+                    path,
+                    first = existing,
+                    second = expected
+                });
+            if (!bindings.ContainsKey(path) || bindings[path] is null)
+                bindings[path] = expected;
+        }
+        foreach (var binding in bindings.Where(pair => pair.Value is not null))
+        {
+            var path = binding.Key;
+            var expected = binding.Value!;
+            if (expected.Length != 64 || expected.Any(character => !Uri.IsHexDigit(character)) || expected.Any(char.IsUpper))
+                throw new ApiException(400, "INVALID_LIBRARY_SHA256", "library_sha256 must be 64 lowercase hexadecimal characters.", new
+                {
+                    path,
+                    expected
+                });
+            using var stream = File.OpenRead(path);
+            var actual = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(actual)))
+                throw new ApiException(409, "LIBRARY_HASH_STALE", "SchLib bytes changed after the sheet plan was bound.", new
+                {
+                    path,
+                    expected,
+                    actual
+                });
+        }
+    }
+
+    private static object ApplyOperation(IClient client, SCH.ISch_ServerInterface server, SCH.ISch_Document schematic, Operation operation, Dictionary<string, SCH.ISch_BasicContainer> byStableId)
+    {
+        byStableId.TryGetValue(operation.StableId, out var existing);
+        if (operation.Action == "create" && existing is not null)
+            throw new ApiException(409, "RESOURCE_EXISTS", operation.StableId);
+        if (operation.Action is "update" or "delete")
+        {
+            if (existing is null)
+                throw new ApiException(404, "RESOURCE_NOT_FOUND", operation.StableId);
+            if (existing.Internal_GetState_ObjectId() != (int)ObjectId(operation.Kind))
+                throw new ApiException(409, "RESOURCE_KIND_MISMATCH", operation.StableId, new
+                {
+                    requested = operation.Kind,
+                    actual_object_id = existing.Internal_GetState_ObjectId()
+                });
+            schematic.UnRegisterSchObjectFromContainer(existing);
+            byStableId.Remove(operation.StableId);
+            if (operation.Action == "delete")
+                return new
+                {
+                    operation.Action,
+                    operation.StableId,
+                    operation.Kind
+                };
+        }
+        var objectId = ObjectId(operation.Kind);
+        SCH.ISch_BasicContainer primitive;
+        SCH.ISch_Component? sourceComponent = null;
+        if (operation.Kind == "component")
+        {
+            var step = "resolve-library";
+            try
+            {
+                var libraryPath = ServerConfig.Load().RequireAllowedPath(RequiredString(operation.Properties, "library_path"));
+                var libraryReference = NativeStorageKeyPolicy.RequireSafe(RequiredString(operation.Properties, "lib_reference"), "lib_reference");
+                step = "open-library";
+                _ = IClientHelper.GetDocumentByPath(client, libraryPath) ?? IClientHelper.OpenDocument(client, "SCHLIB", libraryPath) ?? throw new ApiException(422, "SCHLIB_OPEN_FAILED", libraryPath);
+                step = "get-library";
+                var library = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, libraryPath) as SCH.ISch_Lib ?? throw new ApiException(422, "SCHLIB_NATIVE_UNAVAILABLE", libraryPath);
+                step = "get-source-component";
+                var source = SCH.ISch_LibHelper.GetState_SchComponentByLibRef(library, libraryReference) ?? throw new ApiException(404, "SCHLIB_COMPONENT_NOT_FOUND", libraryReference);
+                sourceComponent = source;
+                step = "replicate-component";
+                // A factory copy stamped Location without translating
+                // children, so R1's body stayed on the D1 frame. Replicate
+                // keeps the library parent/child frame; MoveToXY after
+                // register is what actually places the graphics.
+                var component = SCH.ISch_BasicContainerHelper.Replicate((SCH.ISch_BasicContainer)source) as SCH.ISch_Component ?? throw new ApiException(422, "SCHEMATIC_COMPONENT_CREATE_FAILED", operation.StableId);
+                primitive = component;
+            }
+            catch (Exception error) { throw new ApiException(422, "SCHEMATIC_COMPONENT_COPY_FAILED", operation.StableId, new { step, error = error.Message, error_type = error.GetType().FullName, hresult = error.HResult }); }
+        }
+        else
+            primitive = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, objectId, SCH.TObjectCreationMode.eCreate_Default) ?? throw new ApiException(422, "SCHEMATIC_PRIMITIVE_CREATE_FAILED", operation.Kind);
+        var finalizeStep = "set-unique-id";
+        SCH.ISch_BasicContainer? created;
+        try
+        {
+            primitive.SetState_UniqueId(operation.StableId);
+            finalizeStep = "apply-properties";
+            ApplyProperties(primitive, operation.Kind, operation.Properties);
+            finalizeStep = "register";
+            schematic.RegisterSchObjectInContainer(primitive);
+            if (operation.Kind == "component" && sourceComponent is not null)
+            {
+                // RegisterSchObjectInContainer can retain the replicated owner
+                // while dropping its ordinary SchLib children.  Rehydrate the
+                // native child set before any transform; the designator and
+                // Comment parameter are owner-attached fields that AD creates
+                // itself and must not be duplicated.
+                finalizeStep = "verify-component-children";
+                var expectedPins = ComponentChildCount(sourceComponent, true);
+                var actualPins = ComponentChildCount((SCH.ISch_Component)primitive, true);
+                if (!ComponentSymbolChildrenPresent(sourceComponent, (SCH.ISch_Component)primitive))
+                {
+                    finalizeStep = "rehydrate-component-children";
+                    ReplicateMissingSymbolChildren(sourceComponent, (SCH.ISch_Component)primitive);
+                    actualPins = ComponentChildCount((SCH.ISch_Component)primitive, true);
+                }
+                if (actualPins != expectedPins)
+                    throw new ApiException(422, "SCHEMATIC_COMPONENT_PIN_COPY_MISMATCH", operation.StableId, new
+                    {
+                        expected = expectedPins,
+                        actual = actualPins
+                    });
+            }
+            // AD assigns/rebuilds identity when an eNoERC enters the document
+            // container.  Reassert the managed ID after registration so the
+            // marker remains addressable after save/reopen, as we already do
+            // for ownership-sensitive SchLib primitives.
+            if (operation.Kind is "no-connect" or "no_erc")
+                primitive.SetState_UniqueId(operation.StableId);
+            finalizeStep = "finalize";
+            if (operation.Kind == "harness-connector")
+                FinalizeHarness((SCH.ISch_HarnessConnector)primitive, operation.Properties);
+            if (operation.Kind == "port")
+                RefreshPortAutoSize((SCH.ISch_Port)primitive, schematic);
+            if (operation.Kind == "component" && operation.Properties.TryGetProperty("at_internal", out var at))
+            {
+                // AD26 rebuilds a replicated component's child transform cache
+                // when it is registered. Applying mirror before registration
+                // leaves GetState_IsMirrored=true on the owner while its pins
+                // retain their unmirrored locations. Apply both transforms only
+                // after registration, then MoveToXY translates the transformed
+                // parent/child frame as one native object.
+                finalizeStep = "transform-component";
+                ApplyComponentTransform((SCH.ISch_Component)primitive, operation.Properties);
+                finalizeStep = "move-component";
+                var point = Point(at, 0);
+                ((SCHInterfaces.ISchComponent)primitive).MoveToXY(point.X, point.Y);
+                finalizeStep = "assert-component-pin-frame";
+                AssertPinsInsideOwnerBounds((SCH.ISch_Component)primitive);
+                finalizeStep = "finalize-component-text";
+                FinalizeComponent((SCH.ISch_Component)primitive, operation.Properties, point);
+                schematic.GraphicallyInvalidate();
+            }
+            finalizeStep = "register-readback";
+            created = primitive;
+            if (created is null || created.Internal_GetState_ObjectId() != (int)objectId)
+                throw new ApiException(422, "SCHEMATIC_REGISTER_READBACK_MISMATCH", operation.StableId);
+            byStableId[operation.StableId] = created;
+        }
+        catch (Exception error) when (operation.Kind == "component") { throw new ApiException(422, "SCHEMATIC_COMPONENT_FINALIZE_FAILED", operation.StableId, new { step = finalizeStep, error = error.Message, error_type = error.GetType().FullName, hresult = error.HResult }); }
+        return new
+        {
+            operation.Action,
+            operation.StableId,
+            operation.Kind,
+            object_id = (int)objectId
+        };
+    }
+
+    private static void FinalizeHarness(SCH.ISch_HarnessConnector harness, JsonElement properties)
+    {
+        var typed = (SCHInterfaces.ISchHarnessConnector)harness;
+        typed.SetState_HarnessType(RequiredString(properties, "name"));
+        var specs = RequiredArray(properties, "entries").ToDictionary(value => RequiredString(value, "stable_id"), StringComparer.Ordinal);
+        var group = (SCH.ISch_RectangularGroup)harness;
+        group.SetState_XSize(Int(properties, "width_internal", 1000));
+        group.SetState_YSize(Int(properties, "height_internal", 1000));
+        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(harness) ?? throw new ApiException(422, "HARNESS_ITERATOR_UNAVAILABLE", harness.GetState_UniqueId());
+        try
+        {
+            for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+            {
+                if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eHarnessEntry)
+                    continue;
+                var entry = (SCH.ISch_HarnessEntry)child;
+                if (!specs.TryGetValue(entry.GetState_UniqueId(), out var item))
+                    throw new ApiException(422, "HARNESS_ENTRY_OWNERSHIP_MISMATCH", entry.GetState_UniqueId());
+                var side = Int(item, "side", 0);
+                var distance = Int(item, "distance_from_top_internal", 0);
+                entry.SetState_Name(RequiredString(item, "name"));
+                entry.SetState_Side(side);
+                entry.SetState_DistanceFromTop(distance);
+                ((SCHInterfaces.ISchHarnessEntry)entry).SetLocationFromSideAndDistanceFromTop((SCHInterfaces.IRectangularEntryContainer)harness);
+                if (item.TryGetProperty("text_color", out _))
+                    entry.SetState_TextColor(Int(item, "text_color", 0));
+                if (item.TryGetProperty("override_display", out _))
+                    entry.SetState_OverrideDisplayString(RequiredString(item, "override_display"));
+            }
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(harness, ref owned); }
+        // AD26's factory seeds PRIMARYCONNECTIONPOSITION to 1 mm even after
+        // resizing the connector to 6 mm. That leaves the signal-harness
+        // contact inside the body rather than at its visible tip; compilation
+        // then gives entry wires temporary NetR* names. Set the native contact
+        // coordinate after registration, when the owner layout is final.
+        typed.SetState_PrimaryConnectionPosition(PrimaryConnectionPosition(properties));
+    }
+
+    private static int PrimaryConnectionPosition(JsonElement properties)
+    {
+        var width = Int(properties, "width_internal", 0);
+        var sides = RequiredArray(properties, "entries").Select(entry => Int(entry, "side", 0)).Distinct().ToArray();
+        if (sides.Length > 1)
+            throw new ApiException(400, "MIXED_HARNESS_ENTRY_SIDES", "One connector must have one entry side.");
+        var derived = sides.Length == 0 || sides[0] == 0 ? width : 0;
+        var position = Int(properties, "primary_connection_position_internal", derived);
+        if (position < 0 || position > width)
+            throw new ApiException(400, "INVALID_HARNESS_PRIMARY_CONNECTION_POSITION", "Primary contact must lie on the connector's width.");
+        return position;
+    }
+
+    private static void ApplyPort(SCH.ISch_Port port, JsonElement properties)
+    {
+        var name = RequiredString(properties, "name");
+        var autoSize = Bool(properties, "auto_size", true);
+        // AutoSize only computes after the name is set *with the flag already
+        // on*. Stamping Width/Height after that freezes the 1 mm seed and is
+        // why STAGING shipped crushed. When auto_size is on, Altium owns size.
+        port.SetState_AutoSize(autoSize);
+        port.SetState_Name(name);
+        if (properties.TryGetProperty("harness_type", out _))
+            SetHarnessType(port, RequiredString(properties, "harness_type"));
+        if (properties.TryGetProperty("io_type_name", out _))
+            SCH.ISch_PortHelper.SetState_IOType(port, (SCH.TPortIO)(RequiredString(properties, "io_type_name") switch
+            {
+                "output" => 1,
+                "input" => 2,
+                "bidirectional" => 3,
+                _ => 0
+            }));
+        if (properties.TryGetProperty("side", out _))
+            SCH.ISch_PortHelper.SetState_Alignment(port, (SCH.THorizontalAlign)(RequiredString(properties, "side") == "right" ? 2 : 0));
+        if (autoSize)
+            return;
+        port.SetState_Width(Int(properties, "width_internal", 100));
+        port.SetState_Height(Int(properties, "height_internal", 100));
+    }
+
+    private static void SetHarnessType(object primitive, string harnessType)
+    {
+        // This is an optional authoring field. An AD object that does not
+        // implement the typed holder must fail before a guessed serialization
+        // path can silently lose the contract.
+        if (primitive is not SCH.IHarnessTypeHolder holder)
+            throw new ApiException(409, "HARNESS_TYPE_SETTER_UNAVAILABLE", primitive.GetType().FullName ?? "unknown");
+        holder.SetState_HarnessType(harnessType);
+        holder.SetState_HarnessTypeInferred(false);
+    }
+
+    private static string? ReadHarnessType(object primitive) => (primitive as SCH.IHarnessTypeHolder)?.GetState_HarnessType();
+
+    private static void RefreshPortAutoSize(SCH.ISch_Port port, SCH.ISch_Document schematic)
+    {
+        if (!port.GetState_AutoSize())
+            return;
+        var name = port.GetState_Name();
+        port.SetState_Name(name);
+        schematic.GraphicallyInvalidate();
+    }
+
+    private static void ApplyProperties(SCH.ISch_BasicContainer primitive, string kind, JsonElement properties)
+    {
+        if (kind == "signal-harness")
+        {
+            if (primitive is not SCHInterfaces.IGraphicalObject signalGraphical)
+                throw new ApiException(409, "SIGNAL_HARNESS_GRAPHICAL_INTERFACE_UNAVAILABLE", "Native signal harness lacks the typed SCHInterfaces graphical interface.");
+            if (properties.TryGetProperty("color", out _))
+                signalGraphical.SetState_Color(unchecked((uint)JsonFields.Int(properties, "color")));
+            if (properties.TryGetProperty("area_color", out _))
+                signalGraphical.SetState_AreaColor(unchecked((uint)JsonFields.Int(properties, "area_color")));
+        }
+        else
+        {
+            var graphical = (SCH.ISch_GraphicalObject)primitive;
+            // Components use MoveToXY after register. SetState_Location alone
+            // updates the owner field and leaves children at the library origin.
+            if (kind != "component" && properties.TryGetProperty("at_internal", out var at))
+                graphical.SetState_Location(Point(at, 0));
+            if (properties.TryGetProperty("color", out _))
+                graphical.SetState_Color(JsonFields.Int(properties, "color"));
+            if (properties.TryGetProperty("area_color", out _))
+                graphical.SetState_AreaColor(JsonFields.Int(properties, "area_color"));
+        }
+        switch (kind)
+        {
+            case "wire":
+            case "bus":
+                var polygon = (SCH.ISch_Polygon)primitive;
+                var vertices = RequiredArray(properties, "vertices_internal");
+                if (vertices.Length < 2)
+                    throw new ApiException(400, "VERTICES_REQUIRED", kind);
+                polygon.SetState_VerticesCount(vertices.Length);
+                for (var index = 0; index < vertices.Length; index++)
+                    polygon.SetState_Vertex(index + 1, Point(vertices[index], 0));
+                polygon.SetState_LineWidth(Int(properties, "line_width", 0));
+                break;
+            case "line":
+            case "bus-entry":
+                var line = (SCH.ISch_Line)primitive;
+                line.SetState_Corner(Point(properties, "corner_internal"));
+                line.SetState_LineWidth(Int(properties, "line_width", 0));
+                break;
+            case "rectangle":
+            case "text":
+            case "image":
+                var rectangle = (SCH.ISch_Rectangle)primitive;
+                rectangle.SetState_Corner(Point(properties, "corner_internal"));
+                rectangle.SetState_LineWidth(Int(properties, "line_width", 0));
+                rectangle.SetState_IsSolid(Bool(properties, "solid", false));
+                rectangle.SetState_Transparent(Bool(properties, "transparent", false));
+                if (kind == "text")
+                {
+                    primitive.SetState_Text(RequiredString(properties, "text"));
+                    var frame = (SCH.ISch_TextFrame)primitive;
+                    frame.SetState_WordWrap(Bool(properties, "word_wrap", true));
+                    frame.SetState_ShowBorder(Bool(properties, "show_border", true));
+                }
+                else if (kind == "image")
+                {
+                    var image = (SCH.ISch_Image)primitive;
+                    var path = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "file_path"));
+                    if (!File.Exists(path))
+                        throw new ApiException(404, "IMAGE_NOT_FOUND", path);
+                    image.SetState_FileName(path);
+                    image.SetState_EmbedImage(true);
+                    image.SetState_KeepAspect(Bool(properties, "keep_aspect", true));
+                }
+                break;
+            case "junction":
+                if (properties.TryGetProperty("size", out _))
+                    ((SCH.ISch_Junction)primitive).SetState_Size(JsonFields.Int(properties, "size"));
+                break;
+            case "net-label":
+                primitive.SetState_Text(RequiredString(properties, "text"));
+                if (properties.TryGetProperty("rotation", out _))
+                    SCH.ISch_LabelHelper.SetState_Orientation((SCH.ISch_Label)primitive, (SCH.TRotationBy90)(Int(properties, "rotation", 0) / 90));
+                break;
+            case "power-port":
+                primitive.SetState_Text(RequiredString(properties, "name"));
+                var power = (SCH.ISch_PowerObject)primitive;
+                if (properties.TryGetProperty("rotation", out _))
+                    SCH.ISch_LabelHelper.SetState_Orientation((SCH.ISch_Label)power, (SCH.TRotationBy90)(Int(properties, "rotation", 0) / 90));
+                if (properties.TryGetProperty("style_name", out _))
+                    power.SetState_Style(RequiredString(properties, "style_name") switch
+                    {
+                        "arrow" => 1,
+                        "wave" => 2,
+                        "power_gnd" => 3,
+                        "signal_gnd" => 4,
+                        "earth" => 5,
+                        "circle" => 6,
+                        _ => 0
+                    });
+                if (properties.TryGetProperty("show_net_name", out _))
+                    power.SetState_ShowNetName(Bool(properties, "show_net_name", true));
+                break;
+            case "port":
+                ApplyPort((SCH.ISch_Port)primitive, properties);
+                break;
+            case "signal-harness":
+                // AD exposes signal harnesses through SCHInterfaces.ISchSignalHarness,
+                // not the generic Rt_Schematic.ISch_Polygon COM interface.
+                if (primitive is not SCHInterfaces.ISchSignalHarness signal)
+                    throw new ApiException(409, "SIGNAL_HARNESS_INTERFACE_UNAVAILABLE", "Native signal harness does not implement the typed SCHInterfaces interface.");
+                var signalVertices = RequiredArray(properties, "vertices_internal");
+                signal.SetState_VerticesCount(signalVertices.Length);
+                for (var index = 0; index < signalVertices.Length; index++)
+                {
+                    var vertex = Point(signalVertices[index], 0);
+                    signal.SetState_Vertex(index + 1, new rt_basic.TLocation { X = vertex.X, Y = vertex.Y });
+                }
+                signal.SetState_LineWidth((Rt_Schematic.TSize)Int(properties, "line_width", 0));
+                // The line inherits its type from the connected harness connector.
+                // AD does not expose a durable setter on this primitive.
+                break;
+            case "harness-connector":
+                var harness = (SCH.ISch_HarnessConnector)primitive;
+                var group = (SCH.ISch_RectangularGroup)primitive;
+                var type = SCH.ISch_HarnessConnectorHelper.GetState_SchHarnessConnectorType(harness);
+                type.SetState_Text(RequiredString(properties, "name"));
+                ((SCHInterfaces.ISchHarnessConnector)harness).SetState_HarnessType(RequiredString(properties, "name"));
+                var ownedEntries = new List<(SCH.ISch_HarnessEntry Entry, JsonElement Spec)>();
+                foreach (var item in RequiredArray(properties, "entries"))
+                {
+                    JsonFields.Only(item, "harness entry", "stable_id", "name", "side", "distance_from_top_internal", "text_color", "override_display");
+                    var entry = (SCH.ISch_HarnessEntry)(SCH.GlobalVars.SchServer is null ? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "") : SCH.ISch_ServerInterfaceHelper.SchObjectFactory(SCH.GlobalVars.SchServer, SCH.TObjectId.eHarnessEntry, SCH.TObjectCreationMode.eCreate_Default) ?? throw new ApiException(422, "HARNESS_ENTRY_CREATE_FAILED", ""));
+                    entry.SetState_UniqueId(RequiredString(item, "stable_id"));
+                    entry.SetState_Name(RequiredString(item, "name"));
+                    ((SCH.ISch_BasicContainer)harness).AddSchObject(entry);
+                    ownedEntries.Add((entry, item.Clone()));
+                }
+                // Adding an entry invokes AD26's connector-layout normalizer,
+                // which resets entry sides/display overrides and may resize the
+                // owner. Apply layout fields only after ownership is complete.
+                group.SetState_XSize(Int(properties, "width_internal", 1000));
+                group.SetState_YSize(Int(properties, "height_internal", 1000));
+                harness.SetState_LineWidth(Int(properties, "line_width", 0));
+                foreach (var owned in ownedEntries)
+                {
+                    var item = owned.Spec;
+                    var entry = owned.Entry;
+                    var side = Int(item, "side", 0);
+                    var distance = Int(item, "distance_from_top_internal", 0);
+                    entry.SetState_Name(RequiredString(item, "name"));
+                    // Ask AD to derive the owned graphical location from
+                    // side and distance; save/reopen rejects a lost side.
+                    SCH.ISch_HarnessEntryHelper.SetState_Side(entry, (SCH.TLeftRightSide)side);
+                    entry.SetState_DistanceFromTop(distance);
+                    ((SCHInterfaces.ISchHarnessEntry)entry).SetLocationFromSideAndDistanceFromTop((SCHInterfaces.IRectangularEntryContainer)harness);
+                    if (item.TryGetProperty("text_color", out _))
+                        SCH.ISch_HarnessEntryHelper.SetState_TextColor(entry, Int(item, "text_color", 0));
+                    if (item.TryGetProperty("override_display", out _))
+                        entry.SetState_OverrideDisplayString(RequiredString(item, "override_display"));
+                }
+                ((SCHInterfaces.ISchHarnessConnector)harness).SetState_PrimaryConnectionPosition(PrimaryConnectionPosition(properties));
+                break;
+            case "blanket":
+                var blanket = (SCH.ISch_Polygon)primitive;
+                var blanketVertices = RequiredArray(properties, "vertices_internal");
+                blanket.SetState_VerticesCount(blanketVertices.Length);
+                for (var index = 0; index < blanketVertices.Length; index++)
+                    blanket.SetState_Vertex(index + 1, Point(blanketVertices[index], 0));
+                blanket.SetState_LineWidth(Int(properties, "line_width", 0));
+                break;
+            case "parameter-set":
+            case "directive":
+                var parameterSet = (SCH.ISch_ParameterSet)primitive;
+                parameterSet.SetState_Name(JsonFields.String(properties, "name", "") ?? "");
+                parameterSet.SetState_Orientation(Int(properties, "orientation", 0));
+                parameterSet.SetState_Style(Int(properties, "style", 0));
+                foreach (var pair in StringMap(properties, "parameters"))
+                {
+                    var parameter = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(SCH.GlobalVars.SchServer!, SCH.TObjectId.eParameter, SCH.TObjectCreationMode.eCreate_Default) as SCH.ISch_Parameter
+                        ?? throw new ApiException(422, "PARAMETER_CREATE_FAILED", pair.Key);
+                    parameter.SetState_UniqueId(primitive.GetState_UniqueId() + ":parameter:" + pair.Key);
+                    parameter.SetState_Name(pair.Key);
+                    parameter.SetState_Text(pair.Value);
+                    parameter.SetState_ShowName(true);
+                    parameterSet.AddSchObject(parameter);
+                }
+                break;
+            case "no-connect":
+            case "no_erc":
+                break;
+            case "component":
+                var component = (SCH.ISch_Component)primitive;
+                var libraryPath = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path"));
+                component.SetState_LibraryPath(libraryPath);
+                component.SetState_SourceLibraryName(Path.GetFileName(libraryPath));
+                component.SetState_LibReference(RequiredString(properties, "lib_reference"));
+                SCH.ISch_ComponentHelper.GetState_SchDesignator(component).SetState_Text(RequiredString(properties, "designator"));
+                if (properties.TryGetProperty("part_id", out _))
+                    component.SetState_CurrentPartID(Int(properties, "part_id", 1));
+                // Orientation and mirror are intentionally deferred until the
+                // replicated component is registered; see ApplyComponentTransform.
+                if (properties.TryGetProperty("comment", out _))
+                    SCH.ISch_ComponentHelper.GetState_SchComment(component)?.SetState_Text(RequiredString(properties, "comment"));
+                break;
+            default:
+                throw new ApiException(400, "UNSUPPORTED_SCHEMATIC_PRIMITIVE", kind);
+        }
+    }
+
+    private static void ApplyComponentTransform(SCH.ISch_Component component, JsonElement properties)
+    {
+        // Mirror is a geometric operation, not merely an owner-state flag.
+        // ISch_GraphicalObject.Mirror updates the owned pins/graphics and the
+        // component's mirrored state together. The axis is the component's
+        // current reference location, before MoveToXY translates the result.
+        if (properties.TryGetProperty("mirrored", out _) && Bool(properties, "mirrored", false))
+        {
+            var graphical = (SCH.ISch_GraphicalObject)component;
+            var axis = SCH.ISch_GraphicalObjectHelper.GetState_Location(graphical);
+            SCH.ISch_GraphicalObjectHelper.Mirror(graphical, axis);
+            if (!component.GetState_IsMirrored())
+                throw new ApiException(422, "SCHEMATIC_COMPONENT_MIRROR_FAILED", component.GetState_UniqueId());
+        }
+        else if (properties.TryGetProperty("mirrored", out _))
+            component.SetState_IsMirrored(false);
+        // Etch semantics are X-flip first, then rotation.
+        if (properties.TryGetProperty("rotation", out _))
+            SCH.ISch_ComponentHelper.SetState_Orientation(component, (SCH.TRotationBy90)(Int(properties, "rotation", 0) / 90));
+    }
+
+    private static void AssertPinsInsideOwnerBounds(SCH.ISch_Component component)
+    {
+        var bounds = SCH.ISch_GraphicalObjectHelper.BoundingRectangle((SCH.ISch_GraphicalObject)component);
+        var minX = Math.Min(bounds.X1, bounds.X2);
+        var maxX = Math.Max(bounds.X1, bounds.X2);
+        var minY = Math.Min(bounds.Y1, bounds.Y2);
+        var maxY = Math.Max(bounds.Y1, bounds.Y2);
+        var pins = ComponentChildren(component).Where(value => value.Internal_GetState_ObjectId() == (int)SCH.TObjectId.ePin).Cast<SCH.ISch_Pin>().ToArray();
+        var outside = pins.Select(pin => new { pin, location = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)pin) })
+            .Where(value => value.location.X < minX || value.location.X > maxX || value.location.Y < minY || value.location.Y > maxY)
+            .Select(value => new { designator = value.pin.GetState_Designator(), name = value.pin.GetState_Name(), value.location }).ToArray();
+        if (pins.Length == 0 || outside.Length > 0)
+            throw new ApiException(422, "SCHEMATIC_COMPONENT_PIN_FRAME_INVALID",
+            "Fresh post-MoveToXY pin locations must lie inside the native owner bounding rectangle.",
+            new
+            {
+                component = component.GetState_UniqueId(),
+                pin_count = pins.Length,
+                bounds = new
+                {
+                    bounds.X1,
+                    bounds.Y1,
+                    bounds.X2,
+                    bounds.Y2
+                },
+                outside
+            });
+    }
+
+    private static object PrimitiveDetail(SCH.ISch_BasicContainer value, bool includeNative = false)
+    {
+        var id = value.Internal_GetState_ObjectId();
+        SCH.ISch_GraphicalObject? graphical = null;
+        DXP.Point? location = null;
+        int? color = null;
+        int? areaColor = null;
+        if (id == (int)SCH.TObjectId.eSignalHarness)
+        {
+            if (value is not SCHInterfaces.IGraphicalObject signalGraphical)
+                throw new ApiException(409, "SIGNAL_HARNESS_GRAPHICAL_INTERFACE_UNAVAILABLE", "Native signal harness lacks the typed SCHInterfaces graphical interface.");
+            var point = signalGraphical.GetState_Location();
+            location = new DXP.Point { X = point.X, Y = point.Y };
+            color = unchecked((int)signalGraphical.GetState_Color());
+            areaColor = unchecked((int)signalGraphical.GetState_AreaColor());
+        }
+        else
+            try
+            {
+                graphical = value as SCH.ISch_GraphicalObject;
+                if (graphical is not null)
+                {
+                    location = SCH.ISch_GraphicalObjectHelper.GetState_Location(graphical);
+                    color = (int)SCH.ISch_GraphicalObjectHelper.GetState_Color(graphical);
+                    areaColor = (int)SCH.ISch_GraphicalObjectHelper.GetState_AreaColor(graphical);
+                }
+            }
+            catch (Exception) { }
+        object specific = id switch
+        {
+            (int)SCH.TObjectId.eWire or (int)SCH.TObjectId.eBus => Polyline((SCH.ISch_Polygon)value),
+            (int)SCH.TObjectId.eBusEntry => BusEntryDetail((SCH.ISch_Line)value),
+            (int)SCH.TObjectId.eLine => new { kind = "line", corner = SCH.ISch_LineHelper.GetState_Corner((SCH.ISch_Line)value), line_width = (int)SCH.ISch_LineHelper.GetState_LineWidth((SCH.ISch_Line)value) },
+            (int)SCH.TObjectId.eRectangle => RectangleDetail("rectangle", (SCH.ISch_Rectangle)value),
+            (int)SCH.TObjectId.eTextFrame => new { kind = "text", text = value.GetState_Text(), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent(), word_wrap = ((SCH.ISch_TextFrame)value).GetState_WordWrap(), show_border = ((SCH.ISch_TextFrame)value).GetState_ShowBorder() },
+            (int)SCH.TObjectId.eImage => new { kind = "image", file_name = ((SCH.ISch_Image)value).GetState_FileName(), embedded = ((SCH.ISch_Image)value).GetState_EmbedImage(), keep_aspect = ((SCH.ISch_Image)value).GetState_KeepAspect(), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent() },
+            (int)SCH.TObjectId.eJunction => new { kind = "junction", size = SCH.ISch_JunctionHelper.GetState_Size((SCH.ISch_Junction)value) },
+            (int)SCH.TObjectId.eNetLabel => new { kind = "net-label", text = value.GetState_Text() },
+            (int)SCH.TObjectId.ePowerObject => new { kind = "power-port", name = value.GetState_Text() },
+            (int)SCH.TObjectId.ePort => new { kind = "port", name = ((SCH.ISch_Port)value).GetState_Name(), width_internal = ((SCH.ISch_Port)value).GetState_Width(), height_internal = ((SCH.ISch_Port)value).GetState_Height(), auto_size = ((SCH.ISch_Port)value).GetState_AutoSize(), harness_type = ReadHarnessType(value) },
+            (int)SCH.TObjectId.eSignalHarness => SignalHarnessDetail(value),
+            (int)SCH.TObjectId.eBlanket => Polyline((SCH.ISch_Polygon)value, "blanket"),
+            (int)SCH.TObjectId.eParameterSet => ParameterSetDetail((SCH.ISch_ParameterSet)value),
+            (int)SCH.TObjectId.eHarnessConnector => HarnessDetail((SCH.ISch_HarnessConnector)value, includeNative),
+            (int)SCH.TObjectId.eNoERC => new { kind = "no_erc" },
+            (int)SCH.TObjectId.eSchComponent => ComponentDetail((SCH.ISch_Component)value),
+            _ => new { kind = "other" }
+        };
+        var nativeParameters = includeNative && id is (int)SCH.TObjectId.eHarnessConnector or (int)SCH.TObjectId.eWire or (int)SCH.TObjectId.eSignalHarness
+            ? value.ExportToParameters() : null;
+        return new
+        {
+            object_id = id,
+            identifier = value.GetState_IdentifierString(),
+            description = value.GetState_DescriptionString(),
+            unique_id = value.GetState_UniqueId(),
+            location,
+            color,
+            area_color = areaColor,
+            specific,
+            native_parameters = nativeParameters
+        };
+    }
+
+    private static object Polyline(SCH.ISch_Polygon value, string? forcedKind = null) => new
+    {
+        kind = forcedKind ?? (value.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eBus ? "bus" : "wire"),
+        vertices = Enumerable.Range(1, value.GetState_VerticesCount()).Select(index => SCH.ISch_PolygonHelper.GetState_Vertex(value, index)).ToArray(),
+        line_width = (int)SCH.ISch_PolygonHelper.GetState_LineWidth(value)
+    };
+    private static object SignalHarnessDetail(SCH.ISch_BasicContainer value)
+    {
+        if (value is not SCHInterfaces.ISchSignalHarness signal)
+            throw new ApiException(409, "SIGNAL_HARNESS_INTERFACE_UNAVAILABLE", "Native signal harness does not implement the typed SCHInterfaces interface.");
+        return new
+        {
+            kind = "signal-harness",
+            vertices = Enumerable.Range(1, signal.GetState_VerticesCount()).Select(index => { var vertex = signal.GetState_Vertex(index); return new { X = vertex.X, Y = vertex.Y }; }).ToArray(),
+            line_width = (int)signal.GetState_LineWidth(),
+            harness_type = signal.GetState_HarnessType()
+        };
+    }
+    private static object BusEntryDetail(SCH.ISch_Line value) => new { kind = "bus-entry", corner = SCH.ISch_LineHelper.GetState_Corner(value), line_width = (int)SCH.ISch_LineHelper.GetState_LineWidth(value) };
+    private static object HarnessDetail(SCH.ISch_HarnessConnector value, bool includeNative)
+    {
+        var entries = new List<object>();
+        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(value) ?? throw new ApiException(422, "HARNESS_ITERATOR_UNAVAILABLE", value.GetState_UniqueId());
+        try
+        {
+            for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eHarnessEntry)
+                {
+                    var entry = (SCH.ISch_HarnessEntry)child;
+                    var location = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)entry);
+                    var owner = entry.Internal_GetState_SchOwnerHarnessConnector() as SCH.ISch_HarnessConnector;
+                    var graphical = (SCH.ISch_GraphicalObject)entry;
+                    entries.Add(new
+                    {
+                        stable_id = entry.GetState_UniqueId(),
+                        name = entry.GetState_Name(),
+                        location,
+                        side = (int)SCH.ISch_HarnessEntryHelper.GetState_Side(entry),
+                        distance_from_top_internal = entry.GetState_DistanceFromTop(),
+                        text_color = SCH.ISch_HarnessEntryHelper.GetState_TextColor(entry),
+                        override_display = entry.GetState_OverrideDisplayString(),
+                        native_owner_unique_id = owner?.GetState_UniqueId(),
+                        disabled = graphical.GetState_Disabled(),
+                        compilation_masked = graphical.GetState_CompilationMasked(),
+                        native_parameters = includeNative ? entry.ExportToParameters() : null
+                    });
+                }
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(value, ref owned); }
+        var group = (SCH.ISch_RectangularGroup)value;
+        var typed = (SCHInterfaces.ISchHarnessConnector)value;
+        var master = SCH.ISch_HarnessConnectorHelper.GetState_MasterEntryLocation(value);
+        return new
+        {
+            kind = "harness-connector",
+            name = SCH.ISch_HarnessConnectorHelper.GetState_SchHarnessConnectorType(value).GetState_Text(),
+            harness_type = typed.GetState_HarnessType(),
+            width_internal = group.GetState_XSize(),
+            height_internal = group.GetState_YSize(),
+            line_width = (int)SCH.ISch_HarnessConnectorHelper.GetState_LineWidth(value),
+            primary_connection_position_internal = typed.GetState_PrimaryConnectionPosition(),
+            connector_side = (int)typed.GetState_Side(),
+            master_entry_location = new
+            {
+                master.X,
+                master.Y
+            },
+            entries = entries.OrderBy(entry => JsonSerializer.Serialize(entry, JsonOptions.Default), StringComparer.Ordinal).ToArray()
+        };
+    }
+    private static object ParameterSetDetail(SCH.ISch_ParameterSet value)
+    {
+        var parameters = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(value) ?? throw new ApiException(422, "PARAMETER_SET_ITERATOR_UNAVAILABLE", value.GetState_UniqueId());
+        try
+        {
+            for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eParameter)
+                {
+                    var parameter = (SCH.ISch_Parameter)child;
+                    parameters[parameter.GetState_Name()] = parameter.GetState_Text();
+                }
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(value, ref owned); }
+        return new
+        {
+            kind = "parameter-set",
+            name = value.GetState_Name(),
+            orientation = value.Internal_GetState_Orientation(),
+            style = value.Internal_GetState_Style(),
+            parameters
+        };
+    }
+    private static object ComponentDetail(SCH.ISch_Component value)
+    {
+        string? Optional(Func<string?> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception) { return null; }
+        }
+        int? OptionalInt(Func<int> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception) { return null; }
+        }
+        bool? OptionalBool(Func<bool> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception) { return null; }
+        }
+        var designator = SCH.ISch_ComponentHelper.GetState_SchDesignator(value);
+        var comment = SCH.ISch_ComponentHelper.GetState_SchComment(value);
+        return new
+        {
+            kind = "component",
+            designator = Optional(() => designator?.GetState_Text()),
+            comment = Optional(() => comment?.GetState_Text()),
+            lib_reference = Optional(value.GetState_LibReference),
+            library_path = Optional(value.GetState_LibraryPath),
+            source_library_name = Optional(value.GetState_SourceLibraryName),
+            part_id = OptionalInt(value.GetState_CurrentPartID),
+            rotation = OptionalInt(() => (int)SCH.ISch_ComponentHelper.GetState_Orientation(value) * 90),
+            mirrored = OptionalBool(value.GetState_IsMirrored),
+            child_primitive_count = ComponentChildCount(value, false),
+            pin_count = ComponentChildCount(value, true),
+            symbol_child_counts = ComponentSymbolChildCounts(value),
+            designator_text = AttachedTextDetail(designator),
+            comment_text = AttachedTextDetail(comment)
+        };
+    }
+    private static SCH.ISch_BasicContainer[] ComponentChildren(SCH.ISch_Component value)
+    {
+        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(value) ?? throw new ApiException(422, "COMPONENT_ITERATOR_UNAVAILABLE", value.GetState_LibReference());
+        var children = new List<SCH.ISch_BasicContainer>();
+        try
+        {
+            for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                children.Add(child);
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(value, ref owned); }
+        return [.. children];
+    }
+    private static int ComponentChildCount(SCH.ISch_Component value, bool pinsOnly) => ComponentChildren(value).Count(child => !pinsOnly || child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.ePin);
+    private static SortedDictionary<int, int> ComponentSymbolChildCounts(SCH.ISch_Component value) => new(ComponentChildren(value).Where(IsReplicatedSymbolChild).GroupBy(child => child.Internal_GetState_ObjectId()).ToDictionary(group => group.Key, group => group.Count()));
+    private static bool ComponentSymbolChildrenPresent(SCH.ISch_Component source, SCH.ISch_Component target)
+    {
+        var expected = ComponentSymbolChildCounts(source);
+        var actual = ComponentSymbolChildCounts(target);
+        return expected.All(pair => actual.GetValueOrDefault(pair.Key) >= pair.Value);
+    }
+    private static void ReplicateMissingSymbolChildren(SCH.ISch_Component source, SCH.ISch_Component target)
+    {
+        var actual = ComponentSymbolChildCounts(target);
+        foreach (var group in ComponentChildren(source).Where(IsReplicatedSymbolChild).GroupBy(child => child.Internal_GetState_ObjectId()))
+            foreach (var child in group.Skip(actual.GetValueOrDefault(group.Key)))
+            {
+                var clone = SCH.ISch_BasicContainerHelper.Replicate(child) ?? throw new ApiException(422, "SCHEMATIC_COMPONENT_CHILD_CLONE_FAILED", child.GetState_UniqueId());
+                target.AddSchObject(clone);
+            }
+    }
+    private static bool IsReplicatedSymbolChild(SCH.ISch_BasicContainer child)
+    {
+        if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eDesignator)
+            return false;
+        return child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eParameter || child is not SCH.ISch_Parameter parameter || !parameter.GetState_Name().Equals("Comment", StringComparison.OrdinalIgnoreCase);
+    }
+    private static object? AttachedTextDetail(SCH.ISch_BasicContainer? value)
+    {
+        if (value is not SCH.ISch_GraphicalObject graphical)
+            return null;
+        var location = SCH.ISch_GraphicalObjectHelper.GetState_Location(graphical);
+        var hidden = value is SCH.ISch_ComplexText text && text.GetState_IsHidden();
+        var rotation = value is SCH.ISch_Label label ? label.Internal_GetState_Orientation() : 0;
+        return new
+        {
+            visible = !hidden,
+            at_internal = new[] { location.X, location.Y },
+            rotation = rotation * 90
+        };
+    }
+    private static void FinalizeComponent(SCH.ISch_Component component, JsonElement properties, DXP.Point origin)
+    {
+        ApplyAttachedText(SCH.ISch_ComponentHelper.GetState_SchDesignator(component), properties, "designator_text", origin, component);
+        ApplyAttachedText(SCH.ISch_ComponentHelper.GetState_SchComment(component), properties, "comment_text", origin, component);
+    }
+    private static void ApplyAttachedText(SCH.ISch_BasicContainer? value, JsonElement properties, string name, DXP.Point origin, SCH.ISch_Component component)
+    {
+        if (value is null || !properties.TryGetProperty(name, out var spec) || spec.ValueKind != JsonValueKind.Object)
+            return;
+        if (value is SCH.ISch_ComplexText text && spec.TryGetProperty("visible", out _))
+            text.SetState_IsHidden(!JsonFields.Bool(spec, "visible", true));
+        if (value is SCH.ISch_Label label && spec.TryGetProperty("rotation", out _))
+            SCH.ISch_LabelHelper.SetState_Orientation(label, (SCH.TRotationBy90)(Int(spec, "rotation", 0) / 90));
+        if (value is not SCH.ISch_GraphicalObject graphical || !spec.TryGetProperty("offset_internal", out var offset))
+            return;
+        var local = Point(offset, 0);
+        var x = component.GetState_IsMirrored() ? -local.X : local.X;
+        var y = local.Y;
+        var rotation = properties.TryGetProperty("rotation", out _) ? Int(properties, "rotation", 0) : 0;
+        var transformed = rotation switch
+        {
+            90 => (-y, x),
+            180 => (-x, -y),
+            270 => (y, -x),
+            _ => (x, y)
+        };
+        graphical.SetState_Location(new DXP.Point { X = origin.X + transformed.Item1, Y = origin.Y + transformed.Item2 });
+    }
+    private static object RectangleDetail(string kind, SCH.ISch_Rectangle value) => new { kind, corner = SCH.ISch_RectangleHelper.GetState_Corner(value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth(value), solid = value.GetState_IsSolid(), transparent = value.GetState_Transparent() };
+    private static SCH.ISch_BasicContainer[] Objects(SCH.ISch_Document schematic)
+    {
+        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", "");
+        var values = new List<SCH.ISch_BasicContainer>();
+        try
+        {
+            for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                values.Add(value);
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
+        return [.. values];
+    }
+    private static void ClosePath(IClient client, string path)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var open = IClientHelper.GetDocumentByPath(client, path);
+            if (open is null)
+                return;
+            IClientHelper.CloseDocument(client, open);
+            System.Threading.Thread.Sleep(50);
+        }
+        if (IClientHelper.GetDocumentByPath(client, path) is not null)
+            throw new ApiException(422, "SCHDOC_CLOSE_FAILED", path);
+    }
+    private static SCH.TObjectId ObjectId(string kind) => kind switch
+    {
+        "wire" => SCH.TObjectId.eWire,
+        "bus" => SCH.TObjectId.eBus,
+        "bus-entry" => SCH.TObjectId.eBusEntry,
+        "line" => SCH.TObjectId.eLine,
+        "rectangle" => SCH.TObjectId.eRectangle,
+        "text" => SCH.TObjectId.eTextFrame,
+        "image" => SCH.TObjectId.eImage,
+        "net-label" => SCH.TObjectId.eNetLabel,
+        "power-port" => SCH.TObjectId.ePowerObject,
+        "port" => SCH.TObjectId.ePort,
+        "no-connect" or "no_erc" => SCH.TObjectId.eNoERC,
+        "signal-harness" => SCH.TObjectId.eSignalHarness,
+        "harness-connector" => SCH.TObjectId.eHarnessConnector,
+        "blanket" => SCH.TObjectId.eBlanket,
+        "parameter-set" or "directive" => SCH.TObjectId.eParameterSet,
+        "component" => SCH.TObjectId.eSchComponent,
+        _ => throw new ApiException(400, "UNSUPPORTED_SCHEMATIC_PRIMITIVE", kind)
+    };
+    private static bool SchematicPrimitiveMatches(Operation operation, JsonElement actual)
+    {
+        var specific = actual.GetProperty("specific");
+        var properties = operation.Properties;
+        var actualKind = specific.GetProperty("kind").GetString();
+        if (!(operation.Kind == "directive" && actualKind == "parameter-set") && !(operation.Kind == "no-connect" && actualKind == "no_erc") && !string.Equals(actualKind, operation.Kind, StringComparison.OrdinalIgnoreCase))
+            return false;
+        static int Coordinate(JsonElement point, string lower, string upper) => point.TryGetProperty(lower, out var value) ? value.GetInt32() : point.GetProperty(upper).GetInt32();
+        static bool PointMatches(JsonElement expected, JsonElement point) => expected.ValueKind == JsonValueKind.Array && expected.GetArrayLength() == 2 &&
+            expected[0].GetInt32() == Coordinate(point, "x", "X") && expected[1].GetInt32() == Coordinate(point, "y", "Y");
+        bool IntMatches(string expectedName, string actualName) => !properties.TryGetProperty(expectedName, out var expected) || JsonFields.Int(properties, expectedName) == specific.GetProperty(actualName).GetInt32();
+        bool BoolMatches(string expectedName, string actualName, bool fallback) => !properties.TryGetProperty(expectedName, out _) || JsonFields.Bool(properties, expectedName, fallback) == specific.GetProperty(actualName).GetBoolean();
+        if (properties.TryGetProperty("at_internal", out var at) && (!actual.TryGetProperty("location", out var location) || location.ValueKind != JsonValueKind.Object || !PointMatches(at, location)))
+            return false;
+        if (properties.TryGetProperty("color", out _) && JsonFields.Int(properties, "color") != actual.GetProperty("color").GetInt32())
+            return false;
+        if (properties.TryGetProperty("area_color", out _) && JsonFields.Int(properties, "area_color") != actual.GetProperty("area_color").GetInt32())
+            return false;
+        switch (operation.Kind)
+        {
+            case "wire":
+            case "bus":
+            case "signal-harness":
+            case "blanket":
+                var expectedVertices = properties.GetProperty("vertices_internal").EnumerateArray().ToArray();
+                var actualVertices = specific.GetProperty("vertices").EnumerateArray().ToArray();
+                if (expectedVertices.Length != actualVertices.Length || expectedVertices.Where((vertex, index) => !PointMatches(vertex, actualVertices[index])).Any() || !IntMatches("line_width", "line_width"))
+                    return false;
+                if (operation.Kind == "signal-harness" && properties.TryGetProperty("harness_type", out _) && !string.Equals(RequiredString(properties, "harness_type"), specific.GetProperty("harness_type").GetString(), StringComparison.Ordinal))
+                    return false;
+                break;
+            case "parameter-set":
+            case "directive":
+                if (!string.Equals(JsonFields.String(properties, "name", "") ?? "", specific.GetProperty("name").GetString(), StringComparison.Ordinal) || !IntMatches("orientation", "orientation") || !IntMatches("style", "style"))
+                    return false;
+                var actualParameters = specific.GetProperty("parameters").EnumerateObject().ToDictionary(value => value.Name, value => value.Value.GetString() ?? "", StringComparer.Ordinal);
+                if (!StringMap(properties, "parameters").OrderBy(v => v.Key).SequenceEqual(actualParameters.OrderBy(v => v.Key)))
+                    return false;
+                break;
+            case "line":
+            case "bus-entry":
+            case "rectangle":
+            case "text":
+            case "image":
+                if (!PointMatches(properties.GetProperty("corner_internal"), specific.GetProperty("corner")) || !IntMatches("line_width", "line_width"))
+                    return false;
+                if (operation.Kind is "rectangle" or "text" or "image")
+                    if (!BoolMatches("solid", "solid", false) || !BoolMatches("transparent", "transparent", false))
+                        return false;
+                if (operation.Kind == "text" && (!string.Equals(RequiredString(properties, "text"), specific.GetProperty("text").GetString(), StringComparison.Ordinal) || !BoolMatches("word_wrap", "word_wrap", true) || !BoolMatches("show_border", "show_border", true)))
+                    return false;
+                if (operation.Kind == "image")
+                {
+                    var expectedPath = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "file_path"));
+                    if (!string.Equals(expectedPath, specific.GetProperty("file_name").GetString(), StringComparison.OrdinalIgnoreCase) || !specific.GetProperty("embedded").GetBoolean() || !BoolMatches("keep_aspect", "keep_aspect", true))
+                        return false;
+                }
+                break;
+            case "junction":
+                if (properties.TryGetProperty("size", out _) && !IntMatches("size", "size"))
+                    return false;
+                break;
+            case "net-label":
+                if (!string.Equals(RequiredString(properties, "text"), specific.GetProperty("text").GetString(), StringComparison.Ordinal))
+                    return false;
+                break;
+            case "power-port":
+                if (!string.Equals(RequiredString(properties, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal))
+                    return false;
+                break;
+            case "port":
+                if (!string.Equals(RequiredString(properties, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal) || !BoolMatches("auto_size", "auto_size", true))
+                    return false;
+                if (properties.TryGetProperty("harness_type", out _) && !string.Equals(RequiredString(properties, "harness_type"), specific.GetProperty("harness_type").GetString(), StringComparison.Ordinal))
+                    return false;
+                if (JsonFields.Bool(properties, "auto_size", true))
+                {
+                    // AutoSize owns width. The seed is a floor, not the shipped size;
+                    // a crushed 1 mm port is a readback miss.
+                    var seed = JsonFields.Int(properties, "width_internal", 1_000_000);
+                    if (specific.GetProperty("width_internal").GetInt32() <= seed)
+                        return false;
+                }
+                else if (!IntMatches("width_internal", "width_internal") || !IntMatches("height_internal", "height_internal"))
+                    return false;
+                break;
+            case "harness-connector":
+                // AD26 normalizes its derived primary connection position on
+                // serialization (for example, a 2 mm left-entry connector
+                // reopens at 1.8 mm). Only demand an exact value when the IR
+                // explicitly owns that optional field; the default is native-
+                // derived geometry and is deliberately not an equality check.
+                if (!string.Equals(RequiredString(properties, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal) || !string.Equals(RequiredString(properties, "name"), specific.GetProperty("harness_type").GetString(), StringComparison.Ordinal) || !IntMatches("width_internal", "width_internal") || !IntMatches("height_internal", "height_internal") || !IntMatches("line_width", "line_width") || properties.TryGetProperty("primary_connection_position_internal", out _) && specific.GetProperty("primary_connection_position_internal").GetInt32() != PrimaryConnectionPosition(properties))
+                    return false;
+                var expectedEntries = properties.GetProperty("entries").EnumerateArray().ToArray();
+                var actualEntries = specific.GetProperty("entries").EnumerateArray().ToArray();
+                if (expectedEntries.Length != actualEntries.Length)
+                    return false;
+                var actualById = actualEntries.ToDictionary(value => value.GetProperty("stable_id").GetString()!, StringComparer.Ordinal);
+                foreach (var expected in expectedEntries)
+                {
+                    if (!actualById.TryGetValue(RequiredString(expected, "stable_id"), out var entry) || entry.GetProperty("name").GetString() != RequiredString(expected, "name") || entry.GetProperty("side").GetInt32() != Int(expected, "side", 0) || entry.GetProperty("distance_from_top_internal").GetInt32() != Int(expected, "distance_from_top_internal", 0))
+                        return false;
+                    if (expected.TryGetProperty("text_color", out _) && entry.GetProperty("text_color").GetInt32() != Int(expected, "text_color", 0))
+                        return false;
+                    if (expected.TryGetProperty("override_display", out _) && !string.Equals(entry.GetProperty("override_display").GetString(), RequiredString(expected, "override_display"), StringComparison.Ordinal))
+                        return false;
+                }
+                break;
+            case "component":
+                if (specific.GetProperty("designator").GetString() != RequiredString(properties, "designator") || specific.GetProperty("lib_reference").GetString() != RequiredString(properties, "lib_reference") || !string.Equals(specific.GetProperty("library_path").GetString(), ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path")), StringComparison.OrdinalIgnoreCase) || properties.TryGetProperty("part_id", out _) && specific.GetProperty("part_id").GetInt32() != Int(properties, "part_id", 1) || properties.TryGetProperty("comment", out _) && specific.GetProperty("comment").GetString() != RequiredString(properties, "comment") || properties.TryGetProperty("rotation", out _) && specific.GetProperty("rotation").GetInt32() != Int(properties, "rotation", 0) || properties.TryGetProperty("mirrored", out _) && specific.GetProperty("mirrored").GetBoolean() != Bool(properties, "mirrored", false))
+                    return false;
+                var expectedComponent = LibraryComponent(properties);
+                if (specific.GetProperty("pin_count").GetInt32() != ComponentChildCount(expectedComponent, true))
+                    return false;
+                var actualCounts = specific.GetProperty("symbol_child_counts");
+                foreach (var pair in ComponentSymbolChildCounts(expectedComponent))
+                    if (!actualCounts.TryGetProperty(pair.Key.ToString(), out var count) || count.GetInt32() < pair.Value)
+                        return false;
+                break;
+        }
+        return true;
+    }
+    private static SCH.ISch_Component LibraryComponent(JsonElement properties)
+    {
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "");
+        var path = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path"));
+        var library = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) as SCH.ISch_Lib ?? throw new ApiException(422, "SCHLIB_NATIVE_UNAVAILABLE", path);
+        return SCH.ISch_LibHelper.GetState_SchComponentByLibRef(library, RequiredString(properties, "lib_reference")) ?? throw new ApiException(404, "SCHLIB_COMPONENT_NOT_FOUND", RequiredString(properties, "lib_reference"));
+    }
+
+    private static JsonElement FindNoErcAt(JsonElement[] primitives, JsonElement properties)
+    {
+        if (!properties.TryGetProperty("at_internal", out var expected) || expected.ValueKind != JsonValueKind.Array || expected.GetArrayLength() != 2)
+            return default;
+        var x = expected[0].GetInt32();
+        var y = expected[1].GetInt32();
+        var matches = new List<JsonElement>();
+        foreach (var primitive in primitives)
+        {
+            if (!primitive.TryGetProperty("specific", out var specific) || specific.GetProperty("kind").GetString() != "no_erc")
+                continue;
+            if (!primitive.TryGetProperty("location", out var location) || location.ValueKind != JsonValueKind.Object)
+                continue;
+            var actualX = location.TryGetProperty("x", out var lowerX) ? lowerX.GetInt32() : location.GetProperty("X").GetInt32();
+            var actualY = location.TryGetProperty("y", out var lowerY) ? lowerY.GetInt32() : location.GetProperty("Y").GetInt32();
+            if (actualX == x && actualY == y)
+                matches.Add(primitive);
+        }
+        if (matches.Count > 1)
+            throw new ApiException(409, "SCHEMATIC_SYNTHETIC_ID_AMBIGUOUS", $"no_erc@{x},{y}", new
+            {
+                match_count = matches.Count
+            });
+        return matches.Count == 1 ? matches[0] : default;
+    }
+    private static void ValidateProperties(string kind, JsonElement properties)
+    {
+        JsonFields.Only(properties, $"{kind} schematic properties", PropertyFields(kind));
+        if (properties.TryGetProperty("at_internal", out var at))
+            Point(at, 0);
+        if (properties.TryGetProperty("color", out _))
+            JsonFields.Int(properties, "color");
+        if (properties.TryGetProperty("area_color", out _))
+            JsonFields.Int(properties, "area_color");
+        if (properties.TryGetProperty("line_width", out _) && JsonFields.Int(properties, "line_width") < 0)
+            throw new ApiException(400, "INVALID_PRIMITIVE_DIMENSION", "line_width must be non-negative.");
+        switch (kind)
+        {
+            case "wire":
+            case "bus":
+                if (properties.TryGetProperty("at_internal", out _))
+                    throw new ApiException(400, "REDUNDANT_DERIVED_LOCATION", "wire/bus location is derived by Altium from vertices_internal; omit at_internal.");
+                var vertices = RequiredArray(properties, "vertices_internal");
+                if (vertices.Length < 2)
+                    throw new ApiException(400, "VERTICES_REQUIRED", kind);
+                DXP.Point? previous = null;
+                foreach (var vertex in vertices)
+                {
+                    var point = Point(vertex, 0);
+                    if (previous is not null && previous.X == point.X && previous.Y == point.Y)
+                        throw new ApiException(400, "ZERO_LENGTH_PRIMITIVE", $"{kind} contains duplicate consecutive vertices.");
+                    previous = point;
+                }
+                JsonFields.Int(properties, "line_width", 0);
+                break;
+            case "line":
+                Point(properties, "corner_internal");
+                JsonFields.Int(properties, "line_width", 0);
+                break;
+            case "bus-entry":
+                Point(properties, "at_internal");
+                Point(properties, "corner_internal");
+                JsonFields.Int(properties, "line_width", 0);
+                break;
+            case "rectangle":
+                Point(properties, "corner_internal");
+                JsonFields.Int(properties, "line_width", 0);
+                JsonFields.Bool(properties, "solid", false);
+                JsonFields.Bool(properties, "transparent", false);
+                break;
+            case "text":
+                Point(properties, "corner_internal");
+                JsonFields.Int(properties, "line_width", 0);
+                RequiredString(properties, "text");
+                JsonFields.Bool(properties, "solid", false);
+                JsonFields.Bool(properties, "transparent", false);
+                JsonFields.Bool(properties, "word_wrap", true);
+                JsonFields.Bool(properties, "show_border", true);
+                break;
+            case "image":
+                Point(properties, "corner_internal");
+                JsonFields.Int(properties, "line_width", 0);
+                JsonFields.Bool(properties, "solid", false);
+                JsonFields.Bool(properties, "transparent", false);
+                JsonFields.Bool(properties, "keep_aspect", true);
+                var image = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "file_path"));
+                if (!File.Exists(image))
+                    throw new ApiException(404, "IMAGE_NOT_FOUND", image);
+                break;
+            case "junction":
+                if (properties.TryGetProperty("size", out _))
+                {
+                    var size = JsonFields.Int(properties, "size");
+                    if (size <= 0)
+                        throw new ApiException(400, "INVALID_PRIMITIVE_DIMENSION", "junction size must be positive.");
+                }
+                break;
+            case "net-label":
+                RequiredString(properties, "text");
+                break;
+            case "power-port":
+                RequiredString(properties, "name");
+                break;
+            case "port":
+                RequiredString(properties, "name");
+                var width = JsonFields.Int(properties, "width_internal", 100);
+                var height = JsonFields.Int(properties, "height_internal", 100);
+                if (width <= 0 || height <= 0)
+                    throw new ApiException(400, "INVALID_PRIMITIVE_DIMENSION", "port width and height must be positive.");
+                JsonFields.Bool(properties, "auto_size", true);
+                if (properties.TryGetProperty("harness_type", out _))
+                    RequiredString(properties, "harness_type");
+                break;
+            case "signal-harness":
+                if (properties.TryGetProperty("at_internal", out _))
+                    throw new ApiException(400, "REDUNDANT_DERIVED_LOCATION", "signal harness location is derived from vertices_internal.");
+                var signalVertices = RequiredArray(properties, "vertices_internal");
+                if (signalVertices.Length < 2)
+                    throw new ApiException(400, "VERTICES_REQUIRED", kind);
+                foreach (var vertex in signalVertices)
+                    Point(vertex, 0);
+                JsonFields.Int(properties, "line_width", 0);
+                if (properties.TryGetProperty("harness_type", out _))
+                    throw new ApiException(409, "SIGNAL_HARNESS_TYPE_DERIVED", "The line's harness type is inherited from its connector; set it on the connector and verify after compile.");
+                break;
+            case "blanket":
+                if (properties.TryGetProperty("at_internal", out _))
+                    throw new ApiException(400, "REDUNDANT_DERIVED_LOCATION", "blanket location is derived from vertices_internal.");
+                var blanketVertices = RequiredArray(properties, "vertices_internal");
+                if (blanketVertices.Length < 3)
+                    throw new ApiException(400, "VERTICES_REQUIRED", "blanket requires at least three vertices");
+                foreach (var vertex in blanketVertices)
+                    Point(vertex, 0);
+                JsonFields.Int(properties, "line_width", 0);
+                break;
+            case "parameter-set":
+            case "directive":
+                JsonFields.String(properties, "name", "");
+                JsonFields.Int(properties, "orientation", 0);
+                JsonFields.Int(properties, "style", 0);
+                StringMap(properties, "parameters");
+                break;
+            case "harness-connector":
+                RequiredString(properties, "name");
+                if (Int(properties, "width_internal", 0) <= 0 || Int(properties, "height_internal", 0) <= 0)
+                    throw new ApiException(400, "INVALID_PRIMITIVE_DIMENSION", "harness connector dimensions must be positive.");
+                JsonFields.Int(properties, "line_width", 0);
+                var entries = RequiredArray(properties, "entries");
+                var ids = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var entry in entries)
+                {
+                    JsonFields.Only(entry, "harness entry", "stable_id", "name", "side", "distance_from_top_internal", "text_color", "override_display");
+                    var id = RequiredString(entry, "stable_id");
+                    if (!ids.Add(id))
+                        throw new ApiException(400, "DUPLICATE_RESOURCE", id);
+                    RequiredString(entry, "name");
+                    var side = Int(entry, "side", 0);
+                    if (side is not (0 or 1))
+                        throw new ApiException(400, "INVALID_HARNESS_ENTRY_SIDE", side.ToString());
+                    if (entry.TryGetProperty("override_display", out _))
+                        throw new ApiException(409, "HARNESS_OVERRIDE_DISPLAY_NOT_DURABLE_AD26", "AD26.8.1 discards harness-entry OverrideDisplayString during SchDoc serialization; use name.");
+                    Int(entry, "distance_from_top_internal", 0);
+                }
+                _ = PrimaryConnectionPosition(properties);
+                break;
+            case "no-connect":
+            case "no_erc":
+                break;
+            case "component":
+                var libraryPath = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path"));
+                if (!File.Exists(libraryPath) || !libraryPath.EndsWith(".SchLib", StringComparison.OrdinalIgnoreCase))
+                    throw new ApiException(404, "SCHLIB_NOT_FOUND", libraryPath);
+                if (properties.TryGetProperty("library_sha256", out _))
+                {
+                    var sha = RequiredString(properties, "library_sha256");
+                    if (sha.Length != 64 || sha.Any(character => !Uri.IsHexDigit(character)) || sha.Any(char.IsUpper))
+                        throw new ApiException(400, "INVALID_LIBRARY_SHA256", sha);
+                }
+                RequiredString(properties, "lib_reference");
+                RequiredString(properties, "designator");
+                if (properties.TryGetProperty("part_id", out _) && Int(properties, "part_id", 1) < 1)
+                    throw new ApiException(400, "INVALID_COMPONENT_PART_ID", "part_id must be positive.");
+                if (properties.TryGetProperty("rotation", out _) && Int(properties, "rotation", 0) is not (0 or 90 or 180 or 270))
+                    throw new ApiException(400, "INVALID_COMPONENT_ROTATION", "rotation must be 0, 90, 180 or 270.");
+                if (properties.TryGetProperty("mirrored", out _))
+                    JsonFields.Bool(properties, "mirrored", false);
+                if (properties.TryGetProperty("comment", out _))
+                    RequiredString(properties, "comment");
+                ValidateAttachedTextProperties(properties, "designator_text");
+                ValidateAttachedTextProperties(properties, "comment_text");
+                break;
+        }
+    }
+    private static Request Parse(JsonElement parameters)
+    {
+        if (parameters.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "INVALID_PARAMS", "schematic plan/apply requires an object.");
+        JsonFields.Only(parameters, "schematic plan/apply params", "path", "expected_sha256", "operations", "allow_delete");
+        var path = ServerConfig.Load().RequireAllowedPath(RequiredString(parameters, "path"));
+        if (!File.Exists(path))
+            throw new ApiException(404, "FILE_NOT_FOUND", path);
+        if (!path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "SCHEMATIC_KIND_NOT_PROMOTED", path);
+        var expected = RequiredString(parameters, "expected_sha256");
+        var operationsValue = RequiredArray(parameters, "operations");
+        if (operationsValue.Length == 0)
+            throw new ApiException(400, "OPERATIONS_REQUIRED", "operations must be non-empty.");
+        var operations = new List<Operation>();
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var value in operationsValue)
+        {
+            JsonFields.Only(value, "schematic operation", "action", "stable_id", "kind", "properties");
+            var action = RequiredString(value, "action").ToLowerInvariant();
+            if (action is not ("create" or "update" or "delete"))
+                throw new ApiException(400, "INVALID_OPERATION", action);
+            var stableId = RequiredString(value, "stable_id");
+            if (!ids.Add(stableId))
+                throw new ApiException(400, "DUPLICATE_RESOURCE", stableId);
+            var kind = RequiredString(value, "kind").ToLowerInvariant();
+            ObjectId(kind);
+            var properties = value.TryGetProperty("properties", out var props) ? props.ValueKind == JsonValueKind.Object ? props.Clone() : throw new ApiException(400, "INVALID_FIELD_TYPE", "properties must be an object.") : JsonDocument.Parse("{}").RootElement.Clone();
+            if (action == "delete" && value.TryGetProperty("properties", out _))
+                throw new ApiException(400, "DELETE_PAYLOAD_FORBIDDEN", "Delete operations do not accept properties.");
+            if (action != "delete")
+                ValidateProperties(kind, properties);
+            operations.Add(new(action, stableId, kind, properties));
+        }
+        return new(path, expected, [.. operations], JsonFields.Bool(parameters, "allow_delete", false));
+    }
+    private static string[] PropertyFields(string kind)
+    {
+        string[] common = ["at_internal", "color", "area_color"];
+        string[] specific = kind switch
+        {
+            "wire" or "bus" => ["vertices_internal", "line_width"],
+            "line" or "bus-entry" => ["corner_internal", "line_width"],
+            "rectangle" => ["corner_internal", "line_width", "solid", "transparent"],
+            "text" => ["corner_internal", "line_width", "text", "solid", "transparent", "word_wrap", "show_border"],
+            "image" => ["corner_internal", "line_width", "file_path", "solid", "transparent", "keep_aspect"],
+            "junction" => ["size"],
+            "net-label" => ["text", "rotation"],
+            "power-port" => ["name", "style_name", "rotation", "show_net_name"],
+            "port" => ["name", "width_internal", "height_internal", "auto_size", "io_type_name", "side", "harness_type"],
+            "signal-harness" => ["vertices_internal", "line_width", "harness_type"],
+            "blanket" => ["vertices_internal", "line_width"],
+            "parameter-set" or "directive" => ["name", "orientation", "style", "parameters"],
+            "harness-connector" => ["name", "width_internal", "height_internal", "line_width", "primary_connection_position_internal", "entries"],
+            "no-connect" or "no_erc" => [],
+            "component" => ["library_path", "library_sha256", "lib_reference", "designator", "part_id", "comment", "rotation", "mirrored", "designator_text", "comment_text"],
+            _ => throw new ApiException(400, "UNSUPPORTED_SCHEMATIC_PRIMITIVE", kind)
+        };
+        return common.Concat(specific).ToArray();
+    }
+    private static void ValidateAttachedTextProperties(JsonElement properties, string name)
+    {
+        if (!properties.TryGetProperty(name, out var value))
+            return;
+        if (value.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "INVALID_ATTACHED_TEXT", name);
+        JsonFields.Only(value, name, "visible", "offset_internal", "rotation");
+        if (value.TryGetProperty("visible", out _))
+            JsonFields.Bool(value, "visible", true);
+        if (value.TryGetProperty("offset_internal", out var offset))
+            Point(offset, 0);
+        if (value.TryGetProperty("rotation", out _) && Int(value, "rotation", 0) is not (0 or 90))
+            throw new ApiException(400, "INVALID_ATTACHED_TEXT_ROTATION", name);
+    }
+    private static DXP.Point Point(JsonElement parent, string name) => parent.TryGetProperty(name, out var value) ? Point(value, 0) : throw new ApiException(400, "FIELD_REQUIRED", name);
+    private static DXP.Point Point(JsonElement value, int _)
+    {
+        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2)
+            throw new ApiException(400, "INVALID_POINT", "Point must have two integer coordinates.");
+        if (!value[0].TryGetInt32(out var x) || !value[1].TryGetInt32(out var y))
+            throw new ApiException(400, "INVALID_POINT", "Point coordinates must be 32-bit integers.");
+        return new DXP.Point { X = x, Y = y };
+    }
+    private static JsonElement[] RequiredArray(JsonElement value, string name)
+    {
+        if (!value.TryGetProperty(name, out var item))
+            throw new ApiException(400, "FIELD_REQUIRED", name);
+        if (item.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "INVALID_FIELD_TYPE", $"{name} must be an array.");
+        return item.EnumerateArray().Select(entry => entry.Clone()).ToArray();
+    }
+    private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
+    private static int Int(JsonElement value, string name, int fallback) => JsonFields.Int(value, name, fallback);
+    private static bool Bool(JsonElement value, string name, bool fallback) => JsonFields.Bool(value, name, fallback);
+    private static SortedDictionary<string, string> StringMap(JsonElement value, string name)
+    {
+        var result = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        if (!value.TryGetProperty(name, out var map))
+            return result;
+        if (map.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "INVALID_FIELD_TYPE", name + " must be an object.");
+        foreach (var pair in map.EnumerateObject())
+        {
+            if (string.IsNullOrWhiteSpace(pair.Name) || pair.Value.ValueKind != JsonValueKind.String)
+                throw new ApiException(400, "INVALID_STRING_MAP", name);
+            result[pair.Name] = pair.Value.GetString() ?? "";
+        }
+        return result;
+    }
+    private sealed record Request(string Path, string ExpectedSha256, Operation[] Operations, bool AllowDelete);
+    private sealed record Operation(string Action, string StableId, string Kind, JsonElement Properties);
+    private static string HashFile(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+}

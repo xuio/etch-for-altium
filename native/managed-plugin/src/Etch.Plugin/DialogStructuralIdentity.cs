@@ -1,0 +1,266 @@
+using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Etch.Plugin;
+
+/// <summary>Pure, shared dialog structure matcher. Content is audit, never authority.</summary>
+internal static class DialogStructuralIdentity
+{
+    internal sealed record Profile(string ClassName, string NormalizedTitle, string? TitlePattern, string[] Skeleton)
+    {
+        internal string Sha256 => "sha256:" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { className = ClassName, title = NormalizedTitle, skeleton = Skeleton.Order(StringComparer.Ordinal).Distinct().ToArray() }))).ToLowerInvariant();
+    }
+
+    private static readonly Lazy<Dictionary<string, Profile>> Profiles = new(LoadProfiles);
+    private static readonly HashSet<string> Adornments = new(StringComparer.Ordinal) { "ScrollBar", "TThemedScrollBar", "tooltips_class32" };
+
+    // Checked against raw class/title BEFORE normalization, profile lookup or a lease.
+    internal static bool Denied(string className, string title) => Regex.IsMatch(className + "\n" + title,
+        @"license|licensing|sign[\s_-]*in|signin|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    // Native floating dock frames are not dialogs. Keep this exception narrower
+    // than the host monitor's existing TClientBarControl exclusion: never ignore
+    // a denied title, an unowned frame, or a frame with a disabled native owner.
+    internal static bool NonModalDockFrame(string className, string title, bool ownerSameProcess, bool ownerEnabled) =>
+        !Denied(className, title) && className == "TClientBarControl" && ownerSameProcess && ownerEnabled;
+
+    // DevExpress draws a popup menu's drop shadow as separate layered, child-less top-level
+    // windows. They are decoration, not dialogs, but only while a popup menu of this process is
+    // visible; anything else with that class is still classified (and fails closed) as usual.
+    internal static bool MenuShadow(string className, string title, bool layered, int childWindows, bool menuVisible) =>
+        !Denied(className, title) && className == "TdxBarShadowPart" && title.Length == 0 && layered && childWindows == 0 && menuVisible;
+
+    private static readonly Regex WpfHostClass = new(@"^HwndWrapper\[(?<domain>[^;\]]*);;[0-9A-Fa-f-]{36}\]$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    /// <summary>Window class with per-process parts removed: a WPF host window is
+    /// <c>HwndWrapper[&lt;domain&gt;;;&lt;guid&gt;]</c> with a new GUID in every Altium process.</summary>
+    internal static string CanonicalClass(string className)
+    {
+        var match = WpfHostClass.Match(className);
+        return match.Success ? $"HwndWrapper[{match.Groups["domain"].Value};;*]" : className;
+    }
+
+    internal static bool IsWpfWindow(string className) => CanonicalClass(className).StartsWith("HwndWrapper[", StringComparison.Ordinal);
+
+    /// <summary>Altium's popup menus (DevExpress bars: for example the Rules Editor tree's context menu,
+    /// and the multi-board assembly editor's menus). Their entries are UI Automation menu items without
+    /// child windows.</summary>
+    internal static bool IsMenuWindow(string className) => className is "TdxBarSubMenuControl" or "TxpBarSubMenuControl";
+
+    /// <summary>Element types a declared <c>MenuItemMouse</c> control may be: a menu item in a popup menu window.</summary>
+    internal static bool IsMenuItemTarget(string windowClass, string controlType) =>
+        controlType == "ControlType.MenuItem" && IsMenuWindow(windowClass);
+
+    /// <summary>Element types a declared <c>UiaInvoke</c> control may be: a button, or a menu item
+    /// in a popup menu window.</summary>
+    internal static bool IsUiaInvokeTarget(string windowClass, string controlType) =>
+        controlType == "ControlType.Button" || (controlType == "ControlType.MenuItem" && IsMenuWindow(windowClass));
+
+    internal static Profile Require(string alias)
+    {
+        if (!Profiles.Value.TryGetValue(alias, out var profile)) throw new InvalidDataException("DIALOG_STRUCTURE_PROFILE_MISSING: " + alias);
+        return profile;
+    }
+
+    internal static bool Matches(Profile expected, JsonElement content)
+    {
+        var className = Text(content, "className");
+        var title = Text(content, "title");
+        if (Denied(className, title) || CanonicalClass(className) != expected.ClassName) return false;
+        var normalized = NormalizeTitle(title, expected);
+        return normalized == expected.NormalizedTitle && Skeleton(content).SequenceEqual(expected.Skeleton.Order(StringComparer.Ordinal).Distinct());
+    }
+
+    internal static string? NormalizeTitle(string title, Profile profile)
+    {
+        if (profile.TitlePattern is null) return title;
+        // A per-dialog, fully anchored pattern is mandatory; no generic digit/file stripping.
+        if (!profile.TitlePattern.StartsWith('^') || !profile.TitlePattern.EndsWith('$')) throw new InvalidDataException("DIALOG_STRUCTURE_TITLE_PATTERN_UNBOUNDED");
+        return Regex.IsMatch(title, profile.TitlePattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)) ? profile.NormalizedTitle : null;
+    }
+
+    internal static Profile FromContent(JsonElement content, string? normalizedTitle = null, string? titlePattern = null) =>
+        new(CanonicalClass(Text(content, "className")), normalizedTitle ?? Text(content, "title"), titlePattern, Skeleton(content));
+
+    internal static string[] Skeleton(JsonElement content)
+    {
+        // HWND controls, not virtual UIA rows: no tree/list contents, edit values,
+        // selection/focus, styles/enabled state, geometry or painted label text.
+        // Paths are class ancestry, not sibling enumeration indices. Duplicate
+        // identical entries and scrollbar adornments are order/state irrelevant.
+        var controls = content.GetProperty("controls").EnumerateArray().ToArray();
+        var byPath = controls.ToDictionary(value => Text(value, "path"));
+        var rows = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var control in controls)
+        {
+            var kind = Text(control, "className");
+            if (Adornments.Contains(kind)) continue;
+            // Rules Editor creates/removes this category-specific helper when
+            // tree selection changes. It is not part of the persistent skeleton,
+            // and is never the declared control in our Rules Editor actions.
+            if (Text(content, "className") == "TForm_DesignRules" && kind == "TXPBitBtn" && Text(control, "text") == "Add Rule") continue;
+            var path = Text(control, "path");
+            var ancestors = new List<string>();
+            while (path.Contains('/'))
+            {
+                path = path[..path.LastIndexOf('/')];
+                if (!byPath.TryGetValue(path, out var ancestor)) throw new InvalidDataException("DIALOG_STRUCTURE_PARENT_PATH_MISSING");
+                var ancestorClass = Text(ancestor, "className");
+                if (!Adornments.Contains(ancestorClass)) ancestors.Insert(0, ancestorClass);
+            }
+            var id = control.TryGetProperty("controlId", out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number is > 0 and <= ushort.MaxValue ? number.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+            // Button captions are stable names, not their enabled/checked state.
+            // All other displayed text is excluded. Declared control is checked
+            // independently for exact class/caption immediately before activation.
+            var name = kind.Contains("Btn", StringComparison.Ordinal) || kind is "Button" or "TVistaSpeedButton" ? Text(control, "text") : "";
+            rows.Add(JsonSerializer.Serialize(new[] { kind, id, string.Join("/", ancestors), name }));
+        }
+        // Include available stable Delphi/Win32 component names. Virtual tree,
+        // list and grid rows are not controls and cannot supply identity. UIA
+        // ordering/paths and displayed names remain audit-only.
+        // A WPF host window has no child HWNDs: its stable structure is the WPF element tree's
+        // automation ids and button captions. Text, list/grid rows and edit values stay content.
+        // Only WPF windows get these rows, so Win32 dialog profiles are unchanged.
+        if (IsWpfWindow(Text(content, "className")) && content.TryGetProperty("automationElements", out var wpf))
+            foreach (var element in wpf.EnumerateArray())
+            {
+                if (Text(element, "frameworkId") != "WPF") continue;
+                var controlType = Text(element, "controlType");
+                if (controlType is "ControlType.Text" or "ControlType.ListItem" or "ControlType.DataItem" or "ControlType.TreeItem" or "ControlType.Document") continue;
+                var id = Text(element, "automationId");
+                if (id.Length != 0)
+                    rows.Add(JsonSerializer.Serialize(new[] { "wpf-name", controlType, Text(element, "className"), id }));
+                if (controlType == "ControlType.Button" && Text(element, "name").Length != 0)
+                    rows.Add(JsonSerializer.Serialize(new[] { "wpf-button", Text(element, "className"), Text(element, "name") }));
+            }
+        // A popup menu has no child windows: its structure is the complete set of its entries
+        // (class and caption), so a menu with any entry added, removed or renamed is a different
+        // menu. Only menu windows get these rows, so dialog profiles are unchanged.
+        if (IsMenuWindow(Text(content, "className")) && content.TryGetProperty("automationElements", out var menu))
+            foreach (var element in menu.EnumerateArray())
+                if (Text(element, "controlType") == "ControlType.MenuItem")
+                    rows.Add(JsonSerializer.Serialize(new[] { "menu-item", Text(element, "className"), Text(element, "name") }));
+        if (content.TryGetProperty("automationElements", out var automation))
+            foreach (var element in automation.EnumerateArray())
+            {
+                var kind = Text(element, "className");
+                var id = Text(element, "automationId");
+                if (Text(element, "frameworkId") != "Win32" || kind.Length == 0 || id.Length == 0 ||
+                    Adornments.Contains(kind) || Text(element, "controlType") is "ControlType.TreeItem" or "ControlType.ListItem" or "ControlType.DataItem") continue;
+                if (Text(content, "className") == "TForm_DesignRules" && kind == "TXPBitBtn" && id == "Button_AddRule") continue;
+                rows.Add(JsonSerializer.Serialize(new[] { "stable-name", kind, id }));
+            }
+        return rows.ToArray();
+    }
+
+    internal static JsonElement Encode(Profile profile) => JsonSerializer.SerializeToElement(new {
+        class_name = profile.ClassName, normalized_title = profile.NormalizedTitle, title_pattern = profile.TitlePattern,
+        skeleton = profile.Skeleton, sha256 = profile.Sha256
+    });
+
+    internal static Profile Decode(JsonElement value)
+    {
+        var profile = new Profile(Text(value, "class_name"), Text(value, "normalized_title"),
+            value.TryGetProperty("title_pattern", out var pattern) && pattern.ValueKind == JsonValueKind.String ? pattern.GetString() : null,
+            value.GetProperty("skeleton").EnumerateArray().Select(item => item.GetString() ?? throw new InvalidDataException("DIALOG_STRUCTURE_SKELETON_INVALID")).ToArray());
+        if (Denied(profile.ClassName, profile.NormalizedTitle) || profile.Skeleton.Length == 0 || profile.Skeleton.Distinct().Count() != profile.Skeleton.Length)
+            throw new InvalidDataException("DIALOG_STRUCTURE_PROFILE_INVALID");
+        if (value.TryGetProperty("sha256", out var hash) && hash.GetString() != profile.Sha256) throw new InvalidDataException("DIALOG_STRUCTURE_HASH_MISMATCH");
+        _ = NormalizeTitle(profile.NormalizedTitle, profile);
+        return profile;
+    }
+
+    private static Dictionary<string, Profile> LoadProfiles()
+    {
+        using var stream = typeof(DialogStructuralIdentity).Assembly.GetManifestResourceStream("Etch.DialogStructures.json")
+            ?? throw new InvalidDataException("DIALOG_STRUCTURE_MANIFEST_MISSING");
+        using var document = JsonDocument.Parse(stream);
+        if (Text(document.RootElement, "schema") != "org.etch.dialog-structural-identities" || Text(document.RootElement, "version") != "1.0.0") throw new InvalidDataException("DIALOG_STRUCTURE_MANIFEST_INVALID");
+        var profiles = new Dictionary<string, Profile>(StringComparer.Ordinal);
+        foreach (var entry in document.RootElement.GetProperty("profiles").EnumerateArray())
+        {
+            var profile = Decode(entry);
+            foreach (var alias in entry.GetProperty("aliases").EnumerateArray())
+                if (!profiles.TryAdd(alias.GetString()!, profile)) throw new InvalidDataException("DIALOG_STRUCTURE_ALIAS_DUPLICATE");
+        }
+        return profiles;
+    }
+
+    internal static string Text(JsonElement value, string key) => value.TryGetProperty(key, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() ?? "" : "";
+}
+
+/// <summary>Bounded drawing-race settle for a dialog whose class and normalized title are EXACTLY
+/// those of a profile declared by the running action, but whose structure has not finished drawing
+/// (for example a file dialog captured before Windows adds its address band). Pure: it only
+/// re-captures and re-classifies; it has no way to press, close or send input. A form that is not
+/// declared, or is denied, never settles; a structure that does not become a declared one within
+/// <see cref="Window"/> is left to the caller's unchanged fail-closed path.</summary>
+internal sealed class DialogDeclaredSettle
+{
+    internal static readonly TimeSpan Window = TimeSpan.FromMilliseconds(1500);
+    internal static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(100);
+    internal enum Outcome { Matched, NotDeclared, TimedOut, Denied, Gone }
+
+    private readonly DialogStructuralIdentity.Profile[] declared;
+    private readonly List<string> transient = new();
+    internal DialogDeclaredSettle(IEnumerable<DialogStructuralIdentity.Profile> declaredProfiles) => declared = declaredProfiles.ToArray();
+
+    /// <summary>When the first capture of a declared form that did not match was recorded.</summary>
+    internal DateTimeOffset? FirstUnmatchedUtc { get; private set; }
+    /// <summary>Structural sha256 of each distinct unmatched capture of a declared form (audit only).</summary>
+    internal string[] TransientStructureSha256 => transient.ToArray();
+
+    /// <summary>Exact class and normalized title of a declared profile; never a denied raw class/title.</summary>
+    internal bool DeclaredForm(JsonElement content)
+    {
+        var className = DialogStructuralIdentity.Text(content, "className");
+        var title = DialogStructuralIdentity.Text(content, "title");
+        if (DialogStructuralIdentity.Denied(className, title)) return false;
+        var canonical = DialogStructuralIdentity.CanonicalClass(className);
+        return declared.Any(profile => canonical == profile.ClassName && DialogStructuralIdentity.NormalizeTitle(title, profile) == profile.NormalizedTitle);
+    }
+
+    /// <summary>Record one capture that matched no declared structure. True while the bounded settle
+    /// may continue: the capture has a declared form and <paramref name="nowUtc"/> is still inside the
+    /// window that started at <paramref name="windowStartUtc"/>.</summary>
+    internal bool Unmatched(JsonElement content, DateTimeOffset nowUtc, DateTimeOffset windowStartUtc)
+    {
+        if (!DeclaredForm(content)) return false;
+        FirstUnmatchedUtc ??= nowUtc;
+        var structure = DialogStructuralIdentity.FromContent(content).Sha256;
+        if (!transient.Contains(structure)) transient.Add(structure);
+        return nowUtc < windowStartUtc + Window;
+    }
+
+    /// <summary>Milliseconds from the first unmatched declared-form capture to the match; null when the first capture matched.</summary>
+    internal int? SettleMs(DateTimeOffset matchedUtc) => FirstUnmatchedUtc is { } first ? (int)Math.Max(0, (matchedUtc - first).TotalMilliseconds) : null;
+
+    /// <summary>Settle a window whose <paramref name="initial"/> capture matched nothing: re-capture every
+    /// <see cref="Interval"/> for at most <see cref="Window"/> and stop at the first capture
+    /// <paramref name="matched"/> accepts. <paramref name="capture"/> returns null when the window is gone.
+    /// Nothing is pressed here; the caller handles a match normally or fails closed exactly as before.</summary>
+    internal static Outcome Run<T>(DialogDeclaredSettle state, T initial, Func<T?> capture, Func<T, JsonElement> content, Func<T, bool> matched,
+        Func<DateTimeOffset> clock, Action<TimeSpan> sleep, out T last) where T : class
+    {
+        last = initial;
+        var start = clock();
+        var element = content(initial);
+        if (DialogStructuralIdentity.Denied(DialogStructuralIdentity.Text(element, "className"), DialogStructuralIdentity.Text(element, "title"))) return Outcome.Denied;
+        if (!state.Unmatched(element, start, start)) return Outcome.NotDeclared;
+        while (true)
+        {
+            sleep(Interval);
+            if (capture() is not { } next) return Outcome.Gone;
+            last = next;
+            element = content(next);
+            if (DialogStructuralIdentity.Denied(DialogStructuralIdentity.Text(element, "className"), DialogStructuralIdentity.Text(element, "title"))) return Outcome.Denied;
+            if (matched(next)) return Outcome.Matched;
+            if (!state.Unmatched(element, clock(), start)) return state.DeclaredForm(element) ? Outcome.TimedOut : Outcome.NotDeclared;
+        }
+    }
+}

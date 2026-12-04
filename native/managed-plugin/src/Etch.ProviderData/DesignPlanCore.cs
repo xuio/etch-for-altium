@@ -1,0 +1,339 @@
+using System.Text.Json.Nodes;
+
+namespace Etch.ProviderData;
+
+/// <summary>Pure-.NET IR-v2 board plan, summary, and approval-tuple engine.</summary>
+public static class DesignPlanCore
+{
+    public const string PlanSchema = "org.etch.design-plan";
+    public const string ApprovalRequestSchema = "org.etch.design-approval-request";
+    public const string ApprovalLedgerSchema = "org.etch.design-approval-ledger";
+    private static readonly HashSet<string> Promoted = ["layer-stack", "rule", "class", "component", "via-profile", "impedance-profile", "differential-pair", "xsignal", "room", "polygon", "polygon-manager", "keepout", "document", "grid", "guide", "layer-set"];
+    private static readonly HashSet<string> PromotedRuleKinds =
+    [
+        "eRule_Clearance", "eRule_ParallelSegment", "eRule_MaxMinWidth", "eRule_DifferentialPairsRouting",
+        "eRule_MaxMinLength", "eRule_MatchedLengths", "eRule_DaisyChainStubLength", "eRule_PolygonConnectStyle",
+        "eRule_ShortCircuit", "eRule_ViasUnderSMD", "eRule_ComponentClearance", "eRule_MaxMinImpedance",
+        "eRule_MaxMinHoleSize", "eRule_TestPointStyle", "eRule_AssyTestPointStyle", "eRule_TestPointUsage",
+        "eRule_AssyTestPointUsage", "eRule_SMDToCorner", "eRule_SMDToPlane", "eRule_MaxMinHeight"
+    ];
+
+    public static JsonObject BuildPcbPlan(
+        string desiredManifestPath,
+        string desiredRoot,
+        string observedManifestPath,
+        string observedRoot,
+        string migrationRegistryFingerprint,
+        JsonArray? grantedApprovals = null)
+    {
+        var desiredManifest = ReadManifest(desiredManifestPath, desiredRoot, "desired");
+        var observedManifest = ReadManifest(observedManifestPath, observedRoot, "observed");
+        if (desiredManifest["document_kind"]?.GetValue<string>() != "pcbdoc" || observedManifest["document_kind"]?.GetValue<string>() != "pcbdoc")
+            throw new InvalidDataException("Design PCB planning requires two pcbdoc manifests.");
+        var desiredProvider = Required(desiredManifest["native"] as JsonObject, "provider_fingerprint");
+        var observedProvider = Required(observedManifest["native"] as JsonObject, "provider_fingerprint");
+        if (desiredProvider != observedProvider)
+            throw new InvalidDataException("Desired and observed provider fingerprints differ.");
+        var desiredPolicy = Required(desiredManifest, "policy_hash");
+        var observedPolicy = Required(observedManifest, "policy_hash");
+        if (desiredPolicy != observedPolicy)
+            throw new InvalidDataException("Desired and observed policy hashes differ.");
+        RequireHash(migrationRegistryFingerprint, "migration registry fingerprint");
+        RequireLossComplete(desiredManifestPath, desiredRoot, "desired");
+        RequireLossComplete(observedManifestPath, observedRoot, "observed");
+
+        var desired = Index(DesignMerkle.ReadCollections(desiredManifestPath, desiredRoot));
+        var observed = Index(DesignMerkle.ReadCollections(observedManifestPath, observedRoot));
+        var granted = ApprovalKeys(grantedApprovals ?? []);
+        var operations = new JsonArray();
+        var blockers = new JsonArray();
+        var approvals = new JsonArray();
+        foreach (var (address, after) in desired.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (after["ownership"]?.GetValue<string>() != "managed")
+                continue;
+            observed.TryGetValue(address, out var before);
+            if (after["resource_type"]?.GetValue<string>() == "polygon-manager" && before is null
+                && (after["spec"]?["order"] as JsonArray)?.Count == 0)
+                continue;
+            var changes = Changes(before, after);
+            if (changes.Count == 0)
+                continue;
+            var beforeHash = before is null ? null : DesignMerkle.QualifiedHash(before);
+            var afterHash = DesignMerkle.QualifiedHash(after);
+            var risk = Risk(after["resource_type"]?.GetValue<string>() ?? "");
+            var tuple = Approval(address, risk, beforeHash, afterHash);
+            var approved = granted.Contains(ApprovalKey(tuple));
+            var resourceType = after["resource_type"]?.GetValue<string>() ?? "";
+            var promoted = IsPromoted(after, resourceType) && !(resourceType == "component" && before is null);
+            var operation = new JsonObject
+            {
+                ["address"] = address,
+                ["action"] = before is null ? "create" : "update",
+                ["before_hash"] = beforeHash,
+                ["after_hash"] = afterHash,
+                ["risk"] = risk,
+                ["required_approvals"] = new JsonArray(tuple.DeepClone()),
+                ["changes"] = changes
+            };
+            operations.Add(operation);
+            if (approved)
+                approvals.Add(tuple.DeepClone());
+            if (!promoted || !approved)
+            {
+                var blocker = operation.DeepClone().AsObject();
+                blocker["action"] = "blocked";
+                blocker["reason"] = !promoted ? $"writer not promoted for resource_type={resourceType}" : "exact approval tuple is absent";
+                blockers.Add(blocker);
+            }
+        }
+        var replaceCollections = desired.Values.Where(resource => resource["ownership"]?.GetValue<string>() == "managed")
+            .Select(resource => resource["resource_type"]?.GetValue<string>() ?? "")
+            .Where(type => type is "grid" or "guide" or "layer-set" or "keepout").ToHashSet(StringComparer.Ordinal);
+        if (desired.Values.Any(resource => resource["ownership"]?.GetValue<string>() == "managed"
+            && resource["resource_type"]?.GetValue<string>() == "polygon-manager"))
+            replaceCollections.Add("polygon");
+        foreach (var (address, before) in observed.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            var resourceType = before["resource_type"]?.GetValue<string>() ?? "";
+            var managedOwned = before["ownership"]?.GetValue<string>() == "managed"
+                && resourceType is "polygon" or "room" or "class";
+            if ((!replaceCollections.Contains(resourceType) && !managedOwned) || desired.ContainsKey(address))
+                continue;
+            var beforeHash = DesignMerkle.QualifiedHash(before);
+            var risk = Risk(resourceType);
+            var tuple = Approval(address, risk, beforeHash, null);
+            var approved = granted.Contains(ApprovalKey(tuple));
+            var operation = new JsonObject
+            {
+                ["address"] = address,
+                ["action"] = "delete",
+                ["before_hash"] = beforeHash,
+                ["after_hash"] = null,
+                ["risk"] = risk,
+                ["required_approvals"] = new JsonArray(tuple.DeepClone()),
+                ["changes"] = new JsonArray(new JsonObject { ["path"] = "/spec", ["before"] = before["spec"]?.DeepClone(), ["after"] = null })
+            };
+            operations.Add(operation);
+            if (approved)
+                approvals.Add(tuple.DeepClone());
+            if (!approved)
+            {
+                var blocker = operation.DeepClone().AsObject();
+                blocker["action"] = "blocked";
+                blocker["reason"] = "exact approval tuple is absent";
+                blockers.Add(blocker);
+            }
+        }
+        var affected = operations.OfType<JsonObject>().Select(row => row["address"]!.GetValue<string>()).Order(StringComparer.Ordinal).ToArray();
+        var changeCount = operations.OfType<JsonObject>().Sum(row => row["changes"]?.AsArray().Count ?? 0);
+        var summary = new JsonObject
+        {
+            ["operation_count"] = operations.Count,
+            ["change_count"] = changeCount,
+            ["blocker_count"] = blockers.Count,
+            ["approval_count"] = approvals.Count,
+            ["affected_addresses"] = new JsonArray(affected.Select(value => (JsonNode?)value).ToArray())
+        };
+        var plan = new JsonObject
+        {
+            ["schema"] = PlanSchema,
+            ["version"] = DesignMerkle.Version,
+            ["document_kind"] = "pcbdoc",
+            ["desired_root"] = Required(desiredManifest, "content_hash"),
+            ["observed_root"] = Required(observedManifest, "content_hash"),
+            ["native_sha256"] = Required(observedManifest["native"] as JsonObject, "sha256"),
+            ["policy_hash"] = desiredPolicy,
+            ["provider_fingerprint"] = observedProvider,
+            ["migration_registry_fingerprint"] = migrationRegistryFingerprint,
+            ["operations"] = operations,
+            ["blockers"] = blockers,
+            ["approvals"] = approvals,
+            ["summary"] = summary
+        };
+        plan["content_hash"] = DesignMerkle.QualifiedHash(plan);
+        return plan;
+    }
+
+    public static JsonObject ApprovalRequest(JsonObject plan)
+    {
+        RequirePlan(plan);
+        var rows = new SortedDictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var operation in plan["operations"]?.AsArray().OfType<JsonObject>() ?? [])
+            foreach (var tuple in operation["required_approvals"]?.AsArray().OfType<JsonObject>() ?? [])
+                rows.TryAdd(ApprovalKey(tuple), tuple.DeepClone().AsObject());
+        var result = new JsonObject
+        {
+            ["schema"] = ApprovalRequestSchema,
+            ["version"] = DesignMerkle.Version,
+            ["request_plan_hash"] = plan["content_hash"]?.DeepClone(),
+            ["approval_count"] = rows.Count,
+            ["approvals"] = new JsonArray(rows.Values.Select(row => (JsonNode?)row).ToArray())
+        };
+        result["content_hash"] = DesignMerkle.QualifiedHash(result);
+        return result;
+    }
+
+    public static JsonObject ApprovalLedger(JsonObject request, string approvedBy)
+    {
+        if (request["schema"]?.GetValue<string>() != ApprovalRequestSchema || request["version"]?.GetValue<string>() != DesignMerkle.Version)
+            throw new InvalidDataException("Unsupported design approval request.");
+        if (request["content_hash"]?.GetValue<string>() != DesignMerkle.QualifiedHash(request))
+            throw new InvalidDataException("Design approval request content_hash mismatch.");
+        if (string.IsNullOrWhiteSpace(approvedBy))
+            throw new InvalidDataException("approved_by must not be empty.");
+        var result = new JsonObject
+        {
+            ["schema"] = ApprovalLedgerSchema,
+            ["version"] = DesignMerkle.Version,
+            ["request_hash"] = request["content_hash"]?.DeepClone(),
+            ["request_plan_hash"] = request["request_plan_hash"]?.DeepClone(),
+            ["approved_by"] = approvedBy.Normalize(),
+            ["approvals"] = request["approvals"]?.DeepClone() ?? new JsonArray()
+        };
+        result["content_hash"] = DesignMerkle.QualifiedHash(result);
+        return result;
+    }
+
+    /// <summary>
+    /// The design.pcb ledger file: a missing, unreadable or corrupt ledger and every ledger contract
+    /// failure refuse as 409 <c>APPROVAL_INPUT_INVALID</c> (file errors with details <c>{path}</c>); a
+    /// parseable non-object document keeps its existing 422 <c>JSON_DOCUMENT_INVALID</c>.
+    /// </summary>
+    public static JsonArray RequireApprovalLedgerFile(string path, JsonObject request)
+    {
+        var ledger = ApprovalInputs.Parse(path) as JsonObject ?? throw new ApprovalInputException(422, "JSON_DOCUMENT_INVALID", path);
+        return ApprovalInputs.Core(() => RequireApprovalLedger(ledger, request));
+    }
+
+    public static JsonArray RequireApprovalLedger(JsonObject ledger, JsonObject request)
+    {
+        if (ApprovalInputs.Text(ledger["schema"]) != ApprovalLedgerSchema || ApprovalInputs.Text(ledger["version"]) != DesignMerkle.Version)
+            throw new InvalidDataException("Unsupported design approval ledger.");
+        if (ApprovalInputs.Text(ledger["content_hash"]) != DesignMerkle.QualifiedHash(ledger))
+            throw new InvalidDataException("Design approval ledger content_hash mismatch.");
+        if (ApprovalInputs.Text(request["content_hash"]) != ApprovalInputs.Text(ledger["request_hash"])
+            || ApprovalInputs.Text(request["request_plan_hash"]) != ApprovalInputs.Text(ledger["request_plan_hash"]))
+            throw new InvalidDataException("Design approval ledger is not bound to this exact approval request and unapproved plan.");
+        if (string.IsNullOrWhiteSpace(ApprovalInputs.Text(ledger["approved_by"])))
+            throw new InvalidDataException("Design approval ledger has no approved_by identity.");
+        return ledger["approvals"] is JsonArray approvals ? approvals.DeepClone().AsArray() : throw new InvalidDataException("Design approval ledger has no approvals.");
+    }
+
+    public static void RequirePlan(JsonObject plan)
+    {
+        if (ApprovalInputs.Text(plan["schema"]) != PlanSchema || ApprovalInputs.Text(plan["version"]) != DesignMerkle.Version)
+            throw new InvalidDataException("Unsupported design plan.");
+        if (ApprovalInputs.Text(plan["content_hash"]) != DesignMerkle.QualifiedHash(plan))
+            throw new InvalidDataException("Design plan content_hash mismatch.");
+    }
+
+    private static JsonObject ReadManifest(string path, string root, string label)
+    {
+        _ = DesignMerkle.VerifyBundle(path, root);
+        var manifest = JsonNode.Parse(File.ReadAllBytes(path)) as JsonObject ?? throw new InvalidDataException($"Invalid {label} manifest.");
+        return manifest;
+    }
+
+    private static void RequireLossComplete(string manifestPath, string root, string label)
+    {
+        var loss = DesignMerkle.ReadRootDocument(manifestPath, root, "loss");
+        if (loss["complete"]?.GetValue<bool>() != true || (loss["blockers"]?.AsArray().Count ?? 0) != 0)
+            throw new InvalidDataException($"The {label} PcbDoc bundle has a nonempty loss report and is observe-only.");
+    }
+
+    private static Dictionary<string, JsonObject> Index(JsonObject collections)
+    {
+        var result = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var resource in collections.SelectMany(pair => pair.Value?.AsArray().OfType<JsonObject>() ?? []))
+        {
+            var address = Required(resource, "address");
+            if (!result.TryAdd(address, resource))
+                throw new InvalidDataException("Duplicate design resource address: " + address);
+        }
+        return result;
+    }
+
+    private static JsonArray Changes(JsonObject? before, JsonObject after)
+    {
+        var ignored = after["ignore_changes"]?.AsArray().Select(value => value!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
+        var changes = new JsonArray();
+        Walk("/spec", before?["spec"], after["spec"], ignored, changes);
+        Walk("/altium", before?["altium"], after["altium"], ignored, changes);
+        return changes;
+    }
+
+    private static void Walk(string path, JsonNode? before, JsonNode? after, HashSet<string> ignored, JsonArray changes)
+    {
+        if (ignored.Any(value => path == value || path.StartsWith(value + "/", StringComparison.Ordinal)))
+            return;
+        if (JsonNode.DeepEquals(before, after))
+            return;
+        if (before is JsonObject left && after is JsonObject right)
+        {
+            foreach (var key in left.Select(pair => pair.Key).Union(right.Select(pair => pair.Key), StringComparer.Ordinal).Order(StringComparer.Ordinal))
+                Walk(path + "/" + Escape(key), left[key], right[key], ignored, changes);
+            return;
+        }
+        if (before is JsonArray leftArray && after is JsonArray rightArray && leftArray.Count == rightArray.Count)
+        {
+            for (var index = 0; index < leftArray.Count; index++)
+                Walk(path + "/" + index, leftArray[index], rightArray[index], ignored, changes);
+            return;
+        }
+        changes.Add(new JsonObject { ["path"] = path, ["before"] = before?.DeepClone(), ["after"] = after?.DeepClone() });
+    }
+
+    private static JsonObject Approval(string address, string risk, string? beforeHash, string? afterHash)
+    {
+        var tuple = new JsonObject { ["address"] = address, ["risk"] = risk, ["before_hash"] = beforeHash, ["after_hash"] = afterHash };
+        tuple["tuple_hash"] = DesignMerkle.QualifiedHash(tuple);
+        return tuple;
+    }
+
+    private static bool IsPromoted(JsonObject resource, string resourceType)
+    {
+        if (!Promoted.Contains(resourceType))
+            return false;
+        var spec = resource["spec"] as JsonObject;
+        if (resourceType == "rule")
+            return spec is not null && PromotedRuleKinds.Contains(spec["rule_kind"]?.GetValue<string>() ?? "");
+        if (resourceType == "class")
+            return spec is not null && spec["generated"]?.GetValue<bool>() != true
+                && (spec["class_kind"]?.GetValue<string>() is "net" or "component" or "differential-pair" or "xsignal");
+        return true;
+    }
+
+    private static HashSet<string> ApprovalKeys(JsonArray approvals)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var tuple in approvals.OfType<JsonObject>())
+        {
+            var expected = ApprovalInputs.Text(tuple["tuple_hash"]);
+            var copy = tuple.DeepClone().AsObject();
+            copy.Remove("tuple_hash");
+            if (expected != DesignMerkle.QualifiedHash(copy))
+                throw new InvalidDataException("Approval tuple hash mismatch.");
+            result.Add(ApprovalKey(tuple));
+        }
+        return result;
+    }
+
+    private static string ApprovalKey(JsonObject tuple) => string.Join("\n", Required(tuple, "address"), Required(tuple, "risk"), Optional(tuple, "before_hash"), Optional(tuple, "after_hash"), Required(tuple, "tuple_hash"));
+    private static string Optional(JsonObject value, string key) => value[key] is null ? "" : ApprovalInputs.Text(value[key]) ?? throw new InvalidDataException(key + " must be a string or null.");
+    private static string Risk(string resourceType) => resourceType switch
+    {
+        "layer-stack" or "via-profile" or "impedance-profile" => "top",
+        "rule" or "class" or "differential-pair" or "xsignal" or "polygon" or "polygon-manager" or "keepout" => "electrical-risk",
+        "room" or "component" => "layout-risk",
+        "document" or "grid" or "guide" or "layer-set" => "low",
+        _ => "observe"
+    };
+    private static string Escape(string value) => value.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
+    private static string Required(JsonObject? value, string key) => ApprovalInputs.Text(value?[key]) is string text && text.Length > 0 ? text : throw new InvalidDataException("Missing " + key + ".");
+    private static void RequireHash(string value, string label)
+    {
+        if (value.Length != 71 || !value.StartsWith("sha256:", StringComparison.Ordinal) || !value[7..].All(char.IsAsciiHexDigit))
+            throw new InvalidDataException("Invalid " + label + ".");
+    }
+}

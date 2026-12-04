@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/library-layer-profile.schema.json",
+  "title": "Explicit semantic-to-native library layer mapping",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "id", "roles", "ambiguities"],
+  "properties": {
+    "schema": {"const": "org.etch.library-layer-profile"},
+    "version": {"const": "1.0.0"},
+    "id": {"type": "string", "minLength": 1},
+    "roles": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "ambiguities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "candidates", "selected", "rationale"],
+        "properties": {
+          "role": {"type": "string", "minLength": 1},
+          "candidates": {
+            "type": "array",
+            "minItems": 2,
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "selected": {"type": "string", "minLength": 1},
+          "rationale": {"type": "string", "minLength": 1},
+          "sources": {"type": "array", "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    }
+  }
+}

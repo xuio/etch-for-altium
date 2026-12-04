@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/library-bundle.schema.json",
+  "title": "Canonical whole-library desired or observed state",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "library_kind", "library_name", "coordinate_system", "layer_profile", "resources", "assets", "loss_report"],
+  "properties": {
+    "schema": {"const": "org.etch.library-bundle"},
+    "version": {"const": "1.0.0"},
+    "library_kind": {"enum": ["PcbLib", "SchLib"]},
+    "library_name": {"type": "string", "minLength": 1},
+    "coordinate_system": {"type": "object", "additionalProperties": false, "required": ["linear_unit", "angle_encoding", "native_tcoord_pm", "native_envelope_unit"], "properties": {"linear_unit": {"const": "pm"}, "angle_encoding": {"const": "round-trip-decimal-string"}, "native_tcoord_pm": {"const": 2540}, "native_envelope_unit": {"const": "tcoord"}}},
+    "layer_profile": {"$ref": "library-layer-profile.schema.json"},
+    "resources": {"type": "array", "items": {"$ref": "#/$defs/resource"}},
+    "moved": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["from", "to"], "properties": {"from": {"type": "string", "minLength": 1}, "to": {"type": "string", "minLength": 1}}}},
+    "assets": {"type": "array", "items": {"type": "object", "required": ["sha256", "path"], "properties": {"sha256": {"pattern": "^[0-9a-f]{64}$"}, "path": {"type": "string"}}, "additionalProperties": true}},
+    "loss_report": {"$ref": "library-loss-report.schema.json"},
+    "generator_sources": {"type": "array", "items": {"type": "object"}},
+    "source_snapshot": {"$ref": "#/$defs/sourceSnapshot"},
+    "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "$defs": {
+    "sourceSnapshot": {"oneOf": [
+      {"type": "object", "additionalProperties": false, "required": ["vcs", "commit", "source_root"], "properties": {"vcs": {"const": "git"}, "commit": {"pattern": "^[0-9a-f]{40}$"}, "source_root": {"type": "string", "minLength": 1}}},
+      {"type": "object", "additionalProperties": false, "required": ["kind", "native_sha256"], "properties": {"kind": {"const": "native-library-import"}, "native_sha256": {"pattern": "^[0-9a-f]{64}$"}}}
+    ]},
+    "lifecycle": {"type": "object", "additionalProperties": false, "properties": {"prevent_destroy": {"type": "boolean", "default": true}, "ignore_changes": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^/"}}}},
+    "resource": {"type": "object", "additionalProperties": false, "required": ["address", "kind", "name", "ownership", "spec"], "properties": {"address": {"type": "string", "minLength": 1}, "kind": {"enum": ["footprint", "symbol"]}, "name": {"type": "string", "minLength": 1}, "ownership": {"enum": ["managed", "imported", "observe"]}, "lifecycle": {"$ref": "#/$defs/lifecycle"}, "spec": {"type": "object"}}}
+  }
+}

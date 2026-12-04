@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/desired-state.schema.json",
+  "title": "ECAD desired-state resource graph",
+  "type": "object",
+  "required": ["schema", "version", "document_kind", "resources"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"enum": ["org.etch.desired-state", "org.etch.reconciliation-state"]},
+    "version": {"const": "1.0.0"},
+    "document_kind": {"enum": ["pcblib", "schlib", "schdoc", "pcbdoc", "mbsdoc"]},
+    "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "resources": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/resource"}
+    }
+  },
+  "$defs": {
+    "resource": {
+      "type": "object",
+      "required": ["address", "type", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "address": {"pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_.-]*)+$"},
+        "type": {"type": "string", "minLength": 1},
+        "parent": {"type": "string"},
+        "properties": {"type": "object"},
+        "depends_on": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "ownership": {
+          "type": "object", "additionalProperties": false,
+          "properties": {"mode": {"enum": ["managed", "imported", "observe"]}}
+        },
+        "lifecycle": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "prevent_destroy": {"type": "boolean"},
+            "ignore_changes": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+          }
+        }
+      }
+    }
+  }
+}

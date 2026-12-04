@@ -1,0 +1,2581 @@
+{
+  "schema": "org.etch.dialog-policy-registry",
+  "version": "1.0.0",
+  "operator_ruling": {
+    "approved_date": "2026-08-23",
+    "authority": "Operator ruling: unsolicited blocking dialogs via a governed dialog-policy registry",
+    "change_control": "operator-only"
+  },
+  "environment": {
+    "scope": "etch-candidate-host",
+    "candidate_only": true,
+    "production_content_allowed": false,
+    "allowed_roots": [
+      "C:\\Etch"
+    ]
+  },
+  "text_rules": {
+    "hard_denylist": [
+      {
+        "id": "state-critical-words",
+        "patterns": [
+          "\\bdelete\\b",
+          "\\bremove\\b",
+          "\\bconvert\\b",
+          "\\bupdate\\s+(?:the\\s+)?file\\b",
+          "\\boverwrite\\b",
+          "\\brecover(?:y|ed|ing)?\\b",
+          "\\bsave\\s+changes\\b"
+        ]
+      }
+    ],
+    "safe_ack": [
+      {
+        "id": "reference-schlib-empty-error-ack",
+        "fingerprint_sha256": [
+          "sha256:f54db8d227ee6ba57473318125200bcc7029bfd5f59762def3d1d6013c90d31c"
+        ],
+        "allow_empty": true,
+        "informational_patterns": [
+          "^(?:information|completed|succeeded|success)(?:[.:\\s]|$)"
+        ],
+        "required_actions": [
+          "library.import",
+          "library.refresh"
+        ],
+        "marker_path": "C:\\ProgramData\\Etch\\Plugin\\candidate-library-copy-dialog.active",
+        "timeout_ms": 2000,
+        "operator_approval": {
+          "approved_date": "2026-08-29",
+          "ruling": "Exact-fingerprint acknowledgement of the empty one-button reference SchLib error is approved only for a hash-bound disposable copy under the candidate root; the hard denylist takes precedence.",
+          "approved_by": "operator"
+        }
+      },
+      {
+        "id": "candidate-ipc2581-empty-error-ack",
+        "fingerprint_sha256": [
+          "sha256:f54db8d227ee6ba57473318125200bcc7029bfd5f59762def3d1d6013c90d31c"
+        ],
+        "allow_empty": true,
+        "informational_patterns": [
+          "^$"
+        ],
+        "required_actions": [
+          "library.model_transform.board_export_probe"
+        ],
+        "marker_path": "C:\\ProgramData\\Etch\\Plugin\\ipc2581-output-dialog.active",
+        "timeout_ms": 2000,
+        "operator_approval": {
+          "approved_date": "2026-08-29",
+          "ruling": "Candidate-only IPC-2581 native OutputBatch may acknowledge this exact empty one-button exporter error under goal:standing-autonomy-2026-08-26; the fresh-carrier gate remains authoritative and the hard denylist takes precedence.",
+          "approved_by": "operator"
+        }
+      }
+    ]
+  },
+  "policies": [
+    {
+      "id": "altium-crash-recovery-information-ack",
+      "category": "crash-recovery",
+      "fingerprint_sha256": "sha256:6bac2d565315faaa4fdffb15c0dd4b3ac6742acd732d59a9ae6308245f843cea",
+      "fingerprint": {
+        "class_name": "TMessageForm",
+        "title": "Information",
+        "control_id": 0,
+        "style": 2529689600,
+        "extended_style": 65793,
+        "automation_status": "ok",
+        "automation_elements": [
+          {
+            "path": "0",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "XPPanels.TXPExtPanel",
+            "automation_id": "XPPanels.TXPExtPanel",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "1",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "XPPanels.TXPExtPanel",
+            "automation_id": "XPPanels.TXPExtPanel",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "2",
+            "control_type": "ControlType.Button",
+            "class_name": "TXPBitBtn",
+            "name": "OK",
+            "automation_id": "WinXPButtons.TXPBitBtn",
+            "framework_id": "Win32"
+          }
+        ],
+        "controls": [
+          {
+            "path": "0",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "1",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "1/0",
+            "class_name": "TXPBitBtn",
+            "text": "OK",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          }
+        ]
+      },
+      "action": {
+        "kind": "invoke-button",
+        "control_path": "1/0",
+        "control_id": null,
+        "control_class": "TXPBitBtn",
+        "control_text": "OK",
+        "message": "BM_CLICK",
+        "fallback": "WM_CLOSE",
+        "timeout_ms": 2000
+      },
+      "context": {
+        "mode": "startup-crash",
+        "maximum_process_age_seconds": 180,
+        "require_dispatcher_idle": true,
+        "required_prior_watchdog_event": "unexpected-exit",
+        "watchdog_state_path": "C:\\Etch\\evidence\\managed-watchdog\\state.json",
+        "canary_active_marker": "C:\\ProgramData\\Etch\\Plugin\\dialog-policy-observation-canary.active",
+        "required_active_action": ""
+      },
+      "daily_threshold": 3,
+      "operator_approval": {
+        "approved_date": "2026-08-23",
+        "ruling": "Crash-recovery dialog: decline recovery/dismiss on the candidate-only etch host; recurring crashes remain visible and escalate at threshold.",
+        "approved_by": "operator"
+      },
+      "safety": {
+        "scope": "candidate-only",
+        "data_affecting": true,
+        "discarded_data": "Only recovery state from hash-bound, rebuildable etch candidate documents.",
+        "justification": "Candidates are disposable, applies are transactional, native hashes and git retain authority, and production content is prohibited. The generic one-button VCL shape is additionally gated to startup, idle dispatch, and exact watchdog unexpected-exit lineage.",
+        "production_behavior": "stop"
+      }
+    },
+    {
+      "id": "altium-physical-annotation-file-added-ack",
+      "category": "physical-annotation",
+      "fingerprint_sha256": "sha256:a2ab543d9b90cdf74584d00e963a26e5acdc8f0c858772d42572dd2a044cb59b",
+      "fingerprint": {
+        "class_name": "TMessageForm",
+        "title": "Warning",
+        "control_id": 0,
+        "style": 2529689600,
+        "extended_style": 65793,
+        "automation_status": "ok",
+        "automation_elements": [
+          {
+            "path": "0",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "XPPanels.TXPExtPanel",
+            "automation_id": "XPPanels.TXPExtPanel",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "1",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "XPPanels.TXPExtPanel",
+            "automation_id": "XPPanels.TXPExtPanel",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "2",
+            "control_type": "ControlType.Button",
+            "class_name": "TXPBitBtn",
+            "name": "OK",
+            "automation_id": "WinXPButtons.TXPBitBtn",
+            "framework_id": "Win32"
+          }
+        ],
+        "controls": [
+          {
+            "path": "0",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "1",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "1/0",
+            "class_name": "TXPBitBtn",
+            "text": "OK",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          }
+        ]
+      },
+      "action": {
+        "kind": "invoke-button",
+        "control_path": "1/0",
+        "control_id": null,
+        "control_class": "TXPBitBtn",
+        "control_text": "OK",
+        "message": "BM_CLICK",
+        "fallback": "WM_CLOSE",
+        "timeout_ms": 2000
+      },
+      "context": {
+        "mode": "active-action",
+        "maximum_process_age_seconds": 0,
+        "require_dispatcher_idle": false,
+        "required_prior_watchdog_event": "",
+        "watchdog_state_path": "",
+        "canary_active_marker": "C:\\ProgramData\\Etch\\Plugin\\physical-annotation-dialog.active",
+        "required_active_action": "design.annotation_swap.*"
+      },
+      "daily_threshold": 20,
+      "operator_approval": {
+        "approved_date": "2026-08-24",
+        "ruling": "Physical annotation is an explicit option and may acknowledge Altium's native Eco.Annotation creation warning through the governed in-process modal path when no non-modal route exists.",
+        "approved_by": "operator"
+      },
+      "safety": {
+        "scope": "candidate-only",
+        "data_affecting": false,
+        "discarded_data": "None; OK only acknowledges Altium's native addition of the transaction-tracked Eco.Annotation document.",
+        "justification": "The fingerprint is actionable only while the annotation/swap action family has armed a bounded expectation marker because a transaction-tracked .Annotation file exists or is being created. All paths are candidate-only and the annotation document is included in rollback.",
+        "production_behavior": "stop"
+      }
+    },
+    {
+      "id": "altium-swap-optimizer-results-ack",
+      "category": "swap-optimizer",
+      "fingerprint_sha256": "sha256:2b52f82931dfd448b9c6eceddb0a85b5a0ab590f1d2d935028f1c0f4bfed4668",
+      "fingerprint": {
+        "class_name": "TMessageForm",
+        "title": "Results From Net/Pin Optimization",
+        "control_id": 0,
+        "style": 2529689600,
+        "extended_style": 65793,
+        "automation_status": "ok",
+        "automation_elements": [
+          {
+            "path": "0",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "XPPanels.TXPExtPanel",
+            "automation_id": "XPPanels.TXPExtPanel",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "1",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "XPPanels.TXPExtPanel",
+            "automation_id": "XPPanels.TXPExtPanel",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "2",
+            "control_type": "ControlType.Button",
+            "class_name": "TXPBitBtn",
+            "name": "OK",
+            "automation_id": "WinXPButtons.TXPBitBtn",
+            "framework_id": "Win32"
+          }
+        ],
+        "controls": [
+          {
+            "path": "0",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "1",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "1/0",
+            "class_name": "TXPBitBtn",
+            "text": "OK",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          }
+        ]
+      },
+      "action": {
+        "kind": "invoke-button",
+        "control_path": "1/0",
+        "control_id": null,
+        "control_class": "TXPBitBtn",
+        "control_text": "OK",
+        "message": "BM_CLICK",
+        "fallback": "WM_CLOSE",
+        "timeout_ms": 2000
+      },
+      "context": {
+        "mode": "active-action",
+        "maximum_process_age_seconds": 0,
+        "require_dispatcher_idle": false,
+        "required_prior_watchdog_event": "",
+        "watchdog_state_path": "",
+        "canary_active_marker": "C:\\ProgramData\\Etch\\Plugin\\swap-optimizer-dialog.active",
+        "required_active_action": "design.swap_optimizer.run"
+      },
+      "daily_threshold": 20,
+      "operator_approval": {
+        "approved_date": "2026-08-25",
+        "ruling": "Automatic Net/Pin Optimizer result acknowledgement is allowed only inside the M-O1 candidate-only observe-and-ratify transaction; mutation remains provisional until exact post-outcome ratification.",
+        "approved_by": "operator"
+      },
+      "safety": {
+        "scope": "candidate-only",
+        "data_affecting": false,
+        "discarded_data": "None; OK only acknowledges the native optimizer result after the complete project pair has been byte-snapshotted.",
+        "justification": "The exact result-dialog fingerprint is actionable only while design.swap_optimizer.run has armed its bounded marker. Unknown dialogs stop and the candidate journal restores every source byte. This named exemption is not precedent for any other modal.",
+        "production_behavior": "stop"
+      }
+    },
+    {
+      "id": "altium-pin-swap-preferences-delegation",
+      "category": "pin-swap-preferences",
+      "fingerprint_sha256": "sha256:60387b0ecede2e941f9aaf2f22b255dc87958efe269275179a148b18faaf7f91",
+      "fingerprint": {
+        "class_name": "TAllOptionsForm",
+        "title": "Preferences",
+        "control_id": 0,
+        "style": 382468096,
+        "extended_style": 65792,
+        "automation_status": "ok",
+        "automation_elements": [
+          {
+            "path": "0",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "XPPanels.TXPExtPanel",
+            "automation_id": "XPPanels.TXPExtPanel",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "1",
+            "control_type": "ControlType.Pane",
+            "class_name": "TPreferencesFrame",
+            "name": "",
+            "automation_id": "",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "2",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "pnlCategoriesHolder",
+            "automation_id": "pnlCategoriesHolder",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "3",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "pnlCategories",
+            "automation_id": "pnlCategories",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "4",
+            "control_type": "ControlType.List",
+            "class_name": "TdxTreeList",
+            "name": "PagesTree",
+            "automation_id": "PagesTree",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "5",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "System",
+            "automation_id": "TreeNode System",
+            "framework_id": ""
+          },
+          {
+            "path": "6",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "General",
+            "automation_id": "TreeNode General",
+            "framework_id": ""
+          },
+          {
+            "path": "7",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "View",
+            "automation_id": "TreeNode View",
+            "framework_id": ""
+          },
+          {
+            "path": "8",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Account Management",
+            "automation_id": "TreeNode Account Management",
+            "framework_id": ""
+          },
+          {
+            "path": "9",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Transparency",
+            "automation_id": "TreeNode Transparency",
+            "framework_id": ""
+          },
+          {
+            "path": "10",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Navigation",
+            "automation_id": "TreeNode Navigation",
+            "framework_id": ""
+          },
+          {
+            "path": "11",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Design Insight",
+            "automation_id": "TreeNode Design Insight",
+            "framework_id": ""
+          },
+          {
+            "path": "12",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Projects Panel",
+            "automation_id": "TreeNode Projects Panel",
+            "framework_id": ""
+          },
+          {
+            "path": "13",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Default Locations",
+            "automation_id": "TreeNode Default Locations",
+            "framework_id": ""
+          },
+          {
+            "path": "14",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "File Types",
+            "automation_id": "TreeNode File Types",
+            "framework_id": ""
+          },
+          {
+            "path": "15",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "New Document Defaults",
+            "automation_id": "TreeNode New Document Defaults",
+            "framework_id": ""
+          },
+          {
+            "path": "16",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Printer Settings",
+            "automation_id": "TreeNode Printer Settings",
+            "framework_id": ""
+          },
+          {
+            "path": "17",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Mouse Wheel Configuration",
+            "automation_id": "TreeNode Mouse Wheel Configuration",
+            "framework_id": ""
+          },
+          {
+            "path": "18",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Installation",
+            "automation_id": "TreeNode Installation",
+            "framework_id": ""
+          },
+          {
+            "path": "19",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Product Improvement",
+            "automation_id": "TreeNode Product Improvement",
+            "framework_id": ""
+          },
+          {
+            "path": "20",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Network Activity",
+            "automation_id": "TreeNode Network Activity",
+            "framework_id": ""
+          },
+          {
+            "path": "21",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Data Management",
+            "automation_id": "TreeNode Data Management",
+            "framework_id": ""
+          },
+          {
+            "path": "22",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Version Control",
+            "automation_id": "TreeNode Version Control",
+            "framework_id": ""
+          },
+          {
+            "path": "23",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Design Repositories",
+            "automation_id": "TreeNode Design Repositories",
+            "framework_id": ""
+          },
+          {
+            "path": "24",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Servers",
+            "automation_id": "TreeNode Servers",
+            "framework_id": ""
+          },
+          {
+            "path": "25",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Publishing Destinations",
+            "automation_id": "TreeNode Publishing Destinations",
+            "framework_id": ""
+          },
+          {
+            "path": "26",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Backup",
+            "automation_id": "TreeNode Backup",
+            "framework_id": ""
+          },
+          {
+            "path": "27",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "File Locking",
+            "automation_id": "TreeNode File Locking",
+            "framework_id": ""
+          },
+          {
+            "path": "28",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Local History",
+            "automation_id": "TreeNode Local History",
+            "framework_id": ""
+          },
+          {
+            "path": "29",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Templates",
+            "automation_id": "TreeNode Templates",
+            "framework_id": ""
+          },
+          {
+            "path": "30",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "File-based Libraries",
+            "automation_id": "TreeNode File-based Libraries",
+            "framework_id": ""
+          },
+          {
+            "path": "31",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Device Sheets",
+            "automation_id": "TreeNode Device Sheets",
+            "framework_id": ""
+          },
+          {
+            "path": "32",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "SVN Libraries",
+            "automation_id": "TreeNode SVN Libraries",
+            "framework_id": ""
+          },
+          {
+            "path": "33",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Parts Providers",
+            "automation_id": "TreeNode Parts Providers",
+            "framework_id": ""
+          },
+          {
+            "path": "34",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Component Types",
+            "automation_id": "TreeNode Component Types",
+            "framework_id": ""
+          },
+          {
+            "path": "35",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Component Rule Checks",
+            "automation_id": "TreeNode Component Rule Checks",
+            "framework_id": ""
+          },
+          {
+            "path": "36",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Schematic",
+            "automation_id": "TreeNode Schematic",
+            "framework_id": ""
+          },
+          {
+            "path": "37",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "General",
+            "automation_id": "TreeNode General",
+            "framework_id": ""
+          },
+          {
+            "path": "38",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Graphical Editing",
+            "automation_id": "TreeNode Graphical Editing",
+            "framework_id": ""
+          },
+          {
+            "path": "39",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Compiler",
+            "automation_id": "TreeNode Compiler",
+            "framework_id": ""
+          },
+          {
+            "path": "40",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "AutoFocus",
+            "automation_id": "TreeNode AutoFocus",
+            "framework_id": ""
+          },
+          {
+            "path": "41",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Library AutoZoom",
+            "automation_id": "TreeNode Library AutoZoom",
+            "framework_id": ""
+          },
+          {
+            "path": "42",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Grids",
+            "automation_id": "TreeNode Grids",
+            "framework_id": ""
+          },
+          {
+            "path": "43",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Break Wire",
+            "automation_id": "TreeNode Break Wire",
+            "framework_id": ""
+          },
+          {
+            "path": "44",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Defaults",
+            "automation_id": "TreeNode Defaults",
+            "framework_id": ""
+          },
+          {
+            "path": "45",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "PCB Editor",
+            "automation_id": "TreeNode PCB Editor",
+            "framework_id": ""
+          },
+          {
+            "path": "46",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "General",
+            "automation_id": "TreeNode General",
+            "framework_id": ""
+          },
+          {
+            "path": "47",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Display",
+            "automation_id": "TreeNode Display",
+            "framework_id": ""
+          },
+          {
+            "path": "48",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Board Insight Display",
+            "automation_id": "TreeNode Board Insight Display",
+            "framework_id": ""
+          },
+          {
+            "path": "49",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Board Insight Modes",
+            "automation_id": "TreeNode Board Insight Modes",
+            "framework_id": ""
+          },
+          {
+            "path": "50",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Board Insight Color Overrides",
+            "automation_id": "TreeNode Board Insight Color Overrides",
+            "framework_id": ""
+          },
+          {
+            "path": "51",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "DRC Violations Display",
+            "automation_id": "TreeNode DRC Violations Display",
+            "framework_id": ""
+          },
+          {
+            "path": "52",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Interactive Routing",
+            "automation_id": "TreeNode Interactive Routing",
+            "framework_id": ""
+          },
+          {
+            "path": "53",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Gloss And Retrace",
+            "automation_id": "TreeNode Gloss And Retrace",
+            "framework_id": ""
+          },
+          {
+            "path": "54",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Defaults",
+            "automation_id": "TreeNode Defaults",
+            "framework_id": ""
+          },
+          {
+            "path": "55",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Reports",
+            "automation_id": "TreeNode Reports",
+            "framework_id": ""
+          },
+          {
+            "path": "56",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Layer Colors",
+            "automation_id": "TreeNode Layer Colors",
+            "framework_id": ""
+          },
+          {
+            "path": "57",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Models",
+            "automation_id": "TreeNode Models",
+            "framework_id": ""
+          },
+          {
+            "path": "58",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Text Editors",
+            "automation_id": "TreeNode Text Editors",
+            "framework_id": ""
+          },
+          {
+            "path": "59",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "General",
+            "automation_id": "TreeNode General",
+            "framework_id": ""
+          },
+          {
+            "path": "60",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Display",
+            "automation_id": "TreeNode Display",
+            "framework_id": ""
+          },
+          {
+            "path": "61",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Colors",
+            "automation_id": "TreeNode Colors",
+            "framework_id": ""
+          },
+          {
+            "path": "62",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Scripting System",
+            "automation_id": "TreeNode Scripting System",
+            "framework_id": ""
+          },
+          {
+            "path": "63",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Global Projects",
+            "automation_id": "TreeNode Global Projects",
+            "framework_id": ""
+          },
+          {
+            "path": "64",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Form Designer",
+            "automation_id": "TreeNode Form Designer",
+            "framework_id": ""
+          },
+          {
+            "path": "65",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "CAM Editor",
+            "automation_id": "TreeNode CAM Editor",
+            "framework_id": ""
+          },
+          {
+            "path": "66",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "General",
+            "automation_id": "TreeNode General",
+            "framework_id": ""
+          },
+          {
+            "path": "67",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "View / Language",
+            "automation_id": "TreeNode View / Language",
+            "framework_id": ""
+          },
+          {
+            "path": "68",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "DRC",
+            "automation_id": "TreeNode DRC",
+            "framework_id": ""
+          },
+          {
+            "path": "69",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Import / Export",
+            "automation_id": "TreeNode Import / Export",
+            "framework_id": ""
+          },
+          {
+            "path": "70",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Miscellaneous",
+            "automation_id": "TreeNode Miscellaneous",
+            "framework_id": ""
+          },
+          {
+            "path": "71",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Drawing Modes",
+            "automation_id": "TreeNode Drawing Modes",
+            "framework_id": ""
+          },
+          {
+            "path": "72",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Film Box",
+            "automation_id": "TreeNode Film Box",
+            "framework_id": ""
+          },
+          {
+            "path": "73",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Draw Dimension",
+            "automation_id": "TreeNode Draw Dimension",
+            "framework_id": ""
+          },
+          {
+            "path": "74",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Simulation",
+            "automation_id": "TreeNode Simulation",
+            "framework_id": ""
+          },
+          {
+            "path": "75",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "General",
+            "automation_id": "TreeNode General",
+            "framework_id": ""
+          },
+          {
+            "path": "76",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Mixed Sim",
+            "automation_id": "TreeNode Mixed Sim",
+            "framework_id": ""
+          },
+          {
+            "path": "77",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Draftsman",
+            "automation_id": "TreeNode Draftsman",
+            "framework_id": ""
+          },
+          {
+            "path": "78",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Defaults",
+            "automation_id": "TreeNode Defaults",
+            "framework_id": ""
+          },
+          {
+            "path": "79",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Multi-board Schematic",
+            "automation_id": "TreeNode Multi-board Schematic",
+            "framework_id": ""
+          },
+          {
+            "path": "80",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Defaults",
+            "automation_id": "TreeNode Defaults",
+            "framework_id": ""
+          },
+          {
+            "path": "81",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Multi-board Assembly",
+            "automation_id": "TreeNode Multi-board Assembly",
+            "framework_id": ""
+          },
+          {
+            "path": "82",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "General",
+            "automation_id": "TreeNode General",
+            "framework_id": ""
+          },
+          {
+            "path": "83",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "View Configuration",
+            "automation_id": "TreeNode View Configuration",
+            "framework_id": ""
+          },
+          {
+            "path": "84",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Harness Design",
+            "automation_id": "TreeNode Harness Design",
+            "framework_id": ""
+          },
+          {
+            "path": "85",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "General",
+            "automation_id": "TreeNode General",
+            "framework_id": ""
+          },
+          {
+            "path": "86",
+            "control_type": "ControlType.ListItem",
+            "class_name": "TdxTreeListTextNode",
+            "name": "Defaults",
+            "automation_id": "TreeNode Defaults",
+            "framework_id": ""
+          },
+          {
+            "path": "87",
+            "control_type": "ControlType.Edit",
+            "class_name": "TXPSearchEdit",
+            "name": "SearchEdit",
+            "automation_id": "SearchEdit",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "88",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "pnlPageHolder",
+            "automation_id": "pnlPageHolder",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "89",
+            "control_type": "ControlType.Pane",
+            "class_name": "TServerExternalFormComponentRefCount",
+            "name": "SysPrefsForm_General",
+            "automation_id": "ExternalForm.TServerExternalFormComponentRefCount",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "90",
+            "control_type": "ControlType.Pane",
+            "class_name": "TSysPrefsForm_General",
+            "name": "SysPrefsForm_General",
+            "automation_id": "SysPrefsForm_General",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "91",
+            "control_type": "ControlType.Pane",
+            "class_name": "TcxScrollBox",
+            "name": "cxScrollBox.TcxScrollBox",
+            "automation_id": "cxScrollBox.TcxScrollBox",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "92",
+            "control_type": "ControlType.RadioButton",
+            "class_name": "TXPRadioButton",
+            "name": "Display localized hints only",
+            "automation_id": "rbLocalizedHints",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "93",
+            "control_type": "ControlType.Button",
+            "class_name": "TXPBitBtn",
+            "name": "Advanced...",
+            "automation_id": "btnAdvancedInternalOptions",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "94",
+            "control_type": "ControlType.CheckBox",
+            "class_name": "TXPCheckBox",
+            "name": "Localized menus",
+            "automation_id": "cbLocalizedMenus",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "95",
+            "control_type": "ControlType.RadioButton",
+            "class_name": "TXPRadioButton",
+            "name": "Display localized dialogs",
+            "automation_id": "rbLocalizedDialogs",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "96",
+            "control_type": "ControlType.CheckBox",
+            "class_name": "TXPCheckBox",
+            "name": "Use localized resources",
+            "automation_id": "cbUseSystemLocaleLanguage",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "97",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "pnlLocalization",
+            "automation_id": "pnlLocalization",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "98",
+            "control_type": "ControlType.RadioButton",
+            "class_name": "TXPRadioButton",
+            "name": "Always",
+            "automation_id": "Check_Always",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "99",
+            "control_type": "ControlType.CheckBox",
+            "class_name": "TXPCheckBox",
+            "name": "Only If Document Is Modified",
+            "automation_id": "Check_IfModified",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "100",
+            "control_type": "ControlType.RadioButton",
+            "class_name": "TXPRadioButton",
+            "name": "Ask User",
+            "automation_id": "Check_AskFirst",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "101",
+            "control_type": "ControlType.RadioButton",
+            "class_name": "TXPRadioButton",
+            "name": "Never",
+            "automation_id": "Check_Never",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "102",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "pnlReloadModified",
+            "automation_id": "pnlReloadModified",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "103",
+            "control_type": "ControlType.CheckBox",
+            "class_name": "TXPCheckBox",
+            "name": "Use Left/Right selection",
+            "automation_id": "Check_UseLeftRightSelection",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "104",
+            "control_type": "ControlType.CheckBox",
+            "class_name": "TXPCheckBox",
+            "name": "Monitor clipboard content within this application only",
+            "automation_id": "Check_MonitorClipboardForDXPOnly",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "105",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "pnlGeneral",
+            "automation_id": "pnlGeneral",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "106",
+            "control_type": "ControlType.CheckBox",
+            "class_name": "TXPCheckBox",
+            "name": "Show startup screen",
+            "automation_id": "Check_ShowStartup",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "107",
+            "control_type": "ControlType.CheckBox",
+            "class_name": "TXPCheckBox",
+            "name": "Open Home page on start",
+            "automation_id": "Check_OpenTasks",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "108",
+            "control_type": "ControlType.CheckBox",
+            "class_name": "TXPCheckBox",
+            "name": "Reopen Last Project Group",
+            "automation_id": "Check_ReopenWorkspace",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "109",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "pnlStartup",
+            "automation_id": "pnlStartup",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "110",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "pnlPageTop",
+            "automation_id": "pnlPageTop",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "111",
+            "control_type": "ControlType.Pane",
+            "class_name": "TXPExtPanel",
+            "name": "ButtonsPanel",
+            "automation_id": "ButtonsPanel",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "112",
+            "control_type": "ControlType.Button",
+            "class_name": "TXPSplitButton",
+            "name": "Load...",
+            "automation_id": "Btn_Load",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "113",
+            "control_type": "ControlType.Button",
+            "class_name": "TXPSplitButton",
+            "name": "Save...",
+            "automation_id": "Btn_Save",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "114",
+            "control_type": "ControlType.Button",
+            "class_name": "TXPSplitButton",
+            "name": "Import From...",
+            "automation_id": "BtnImport",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "115",
+            "control_type": "ControlType.Button",
+            "class_name": "TXPSplitButton",
+            "name": "Set To Defaults",
+            "automation_id": "btnDefault",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "116",
+            "control_type": "ControlType.Button",
+            "class_name": "TXPBitBtn",
+            "name": "Apply",
+            "automation_id": "btnApply",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "117",
+            "control_type": "ControlType.Button",
+            "class_name": "TXPBitBtn",
+            "name": "Cancel",
+            "automation_id": "btnCancel",
+            "framework_id": "Win32"
+          },
+          {
+            "path": "118",
+            "control_type": "ControlType.Button",
+            "class_name": "TXPBitBtn",
+            "name": "OK",
+            "automation_id": "btnOK",
+            "framework_id": "Win32"
+          }
+        ],
+        "controls": [
+          {
+            "path": "0",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0",
+            "class_name": "TPreferencesFrame",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0/0",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0/0/0",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0/0/0/0",
+            "class_name": "TdxTreeList",
+            "text": "",
+            "control_id": null,
+            "style": 1442906112,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/0/0/0/0",
+            "class_name": "TThemedScrollBar",
+            "text": "",
+            "control_id": null,
+            "style": 1140850688,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/0/0/0/1",
+            "class_name": "TThemedScrollBar",
+            "text": "",
+            "control_id": null,
+            "style": 1140850688,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/0/1",
+            "class_name": "TXPSearchEdit",
+            "text": "",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0/1/0",
+            "class_name": "TServerExternalFormComponentRefCount",
+            "text": "SysPrefsForm_General",
+            "control_id": null,
+            "style": 1442906112,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0/1/0/0",
+            "class_name": "TSysPrefsForm_General",
+            "text": "SysPrefsForm_General",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0/1/0/0/0",
+            "class_name": "TcxScrollBox",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0/1/0/0/0/0",
+            "class_name": "TXPRadioButton",
+            "text": "Display localized hints only",
+            "control_id": null,
+            "style": 1543503872,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/1",
+            "class_name": "TXPBitBtn",
+            "text": "Advanced...",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/2",
+            "class_name": "TXPCheckBox",
+            "text": "Localized menus",
+            "control_id": null,
+            "style": 1543569408,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/3",
+            "class_name": "TXPRadioButton",
+            "text": "Display localized dialogs",
+            "control_id": null,
+            "style": 1543569408,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/4",
+            "class_name": "TXPCheckBox",
+            "text": "&Use localized resources",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/5",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0/1/0/0/0/6",
+            "class_name": "TXPRadioButton",
+            "text": "Always",
+            "control_id": null,
+            "style": 1409286144,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/7",
+            "class_name": "TXPCheckBox",
+            "text": "Only If Document Is Modified",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/8",
+            "class_name": "TXPRadioButton",
+            "text": "Ask User",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/9",
+            "class_name": "TXPRadioButton",
+            "text": "Never",
+            "control_id": null,
+            "style": 1409286144,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/10",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0/1/0/0/0/11",
+            "class_name": "TXPCheckBox",
+            "text": "Use Left/Right selection",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/12",
+            "class_name": "TXPCheckBox",
+            "text": "Monitor clipboard content within this application only",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/13",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0/1/0/0/0/14",
+            "class_name": "TXPCheckBox",
+            "text": "Show startup screen",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/15",
+            "class_name": "TXPCheckBox",
+            "text": "Open Home page on start",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/16",
+            "class_name": "TXPCheckBox",
+            "text": "Reopen Last Project Group",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "0/0/1/0/0/0/17",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "0/0/1/1",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "1",
+            "class_name": "TXPExtPanel",
+            "text": "",
+            "control_id": null,
+            "style": 1442840576,
+            "extended_style": 65536
+          },
+          {
+            "path": "1/0",
+            "class_name": "TXPSplitButton",
+            "text": "Load...",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "1/1",
+            "class_name": "TXPSplitButton",
+            "text": "Save...",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "1/2",
+            "class_name": "TXPSplitButton",
+            "text": "Import From...",
+            "control_id": null,
+            "style": 1543569408,
+            "extended_style": 0
+          },
+          {
+            "path": "1/3",
+            "class_name": "TXPSplitButton",
+            "text": "Set To Defaults",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "1/4",
+            "class_name": "TXPBitBtn",
+            "text": "Apply",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "1/5",
+            "class_name": "TXPBitBtn",
+            "text": "Cancel",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          },
+          {
+            "path": "1/6",
+            "class_name": "TXPBitBtn",
+            "text": "OK",
+            "control_id": null,
+            "style": 1409351680,
+            "extended_style": 0
+          }
+        ]
+      },
+      "action": {
+        "kind": "delegate-active-action",
+        "control_path": "1/5",
+        "control_id": null,
+        "control_class": "TXPBitBtn",
+        "control_text": "Cancel",
+        "message": "BM_CLICK",
+        "fallback": "WM_CLOSE",
+        "timeout_ms": 3000
+      },
+      "context": {
+        "mode": "armed-action",
+        "maximum_process_age_seconds": 0,
+        "require_dispatcher_idle": false,
+        "required_prior_watchdog_event": "",
+        "watchdog_state_path": "",
+        "canary_active_marker": "C:\\ProgramData\\Etch\\Plugin\\pin-swap-preferences.active",
+        "required_active_action": "design.pin_swap_option.set"
+      },
+      "daily_threshold": 40,
+      "operator_approval": {
+        "approved_date": "2026-08-26",
+        "ruling": "Standing candidate-host autonomy: delegate the exact Preferences dialog to the bounded pin-swap option action; the action must use exact UIA identities, read back state, and dismiss or fail closed.",
+        "approved_by": "operator"
+      },
+      "safety": {
+        "scope": "candidate-only",
+        "data_affecting": true,
+        "discarded_data": "Only the declared candidate-host Interactive Routing pin-swapping preference is changed; Cancel/WM_CLOSE restores or abandons uncommitted dialog state.",
+        "justification": "M-W6 requires Altium native UI-equivalent behavior when no typed preference setter exists. The exact process-owned Preferences fingerprint is actionable only while the candidate-only option transaction marker is armed.",
+        "production_behavior": "stop"
+      }
+    },
+    {
+    "id": "altium-component-rule-check-run",
+    "category": "library-component-rule-check",
+    "fingerprint_sha256": "sha256:8aaa0d366df66f87efa35200b1eb32b5046c28afd65b1ba7af0ac1393253c8b2",
+    "fingerprint": {
+          "class_name": "TComponentRuleCheck",
+          "title": "Component Rule Check",
+          "control_id": 0,
+          "style": 2529689600,
+          "extended_style": 65793,
+          "automation_status": "ok",
+          "automation_elements": [
+                {
+                      "path": "0",
+                      "control_type": "ControlType.Pane",
+                      "class_name": "TXPExtPanel",
+                      "name": "XPPanels.TXPExtPanel",
+                      "automation_id": "XPPanels.TXPExtPanel",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "1",
+                      "control_type": "ControlType.Pane",
+                      "class_name": "TXPExtPanel",
+                      "name": "Missing",
+                      "automation_id": "Missing",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "2",
+                      "control_type": "ControlType.Pane",
+                      "class_name": "TXPExtPanel",
+                      "name": "ExtPanel2",
+                      "automation_id": "ExtPanel2",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "3",
+                      "control_type": "ControlType.CheckBox",
+                      "class_name": "TXPCheckBox",
+                      "name": "Check All Components",
+                      "automation_id": "CheckAllComponents",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "4",
+                      "control_type": "ControlType.CheckBox",
+                      "class_name": "TXPCheckBox",
+                      "name": "Shorted Copper",
+                      "automation_id": "ShortedCopper",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "5",
+                      "control_type": "ControlType.CheckBox",
+                      "class_name": "TXPCheckBox",
+                      "name": "Unconnected Copper",
+                      "automation_id": "UnconnectedCopper",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "6",
+                      "control_type": "ControlType.Pane",
+                      "class_name": "TXPExtPanel",
+                      "name": "ExtPanel1",
+                      "automation_id": "ExtPanel1",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "7",
+                      "control_type": "ControlType.CheckBox",
+                      "class_name": "TXPCheckBox",
+                      "name": "Missing Pad Names",
+                      "automation_id": "MissingPadNames",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "8",
+                      "control_type": "ControlType.CheckBox",
+                      "class_name": "TXPCheckBox",
+                      "name": "Mirrored Component",
+                      "automation_id": "MirroredComponent",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "9",
+                      "control_type": "ControlType.CheckBox",
+                      "class_name": "TXPCheckBox",
+                      "name": "Offset Component Reference",
+                      "automation_id": "OffsetComponentRef",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "10",
+                      "control_type": "ControlType.Pane",
+                      "class_name": "TXPExtPanel",
+                      "name": "HeaderPanel2",
+                      "automation_id": "HeaderPanel2",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "11",
+                      "control_type": "ControlType.Pane",
+                      "class_name": "TXPExtPanel",
+                      "name": "Duplicate",
+                      "automation_id": "Duplicate",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "12",
+                      "control_type": "ControlType.CheckBox",
+                      "class_name": "TXPCheckBox",
+                      "name": "Primitives",
+                      "automation_id": "DuplicatePrimitives",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "13",
+                      "control_type": "ControlType.CheckBox",
+                      "class_name": "TXPCheckBox",
+                      "name": "Pads",
+                      "automation_id": "DuplicatePads",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "14",
+                      "control_type": "ControlType.CheckBox",
+                      "class_name": "TXPCheckBox",
+                      "name": "Footprints",
+                      "automation_id": "DuplicateFootprints",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "15",
+                      "control_type": "ControlType.Pane",
+                      "class_name": "TXPExtPanel",
+                      "name": "HeaderPanel1",
+                      "automation_id": "HeaderPanel1",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "16",
+                      "control_type": "ControlType.Pane",
+                      "class_name": "TXPExtPanel",
+                      "name": "Panel_Bottom",
+                      "automation_id": "Panel_Bottom",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "17",
+                      "control_type": "ControlType.Button",
+                      "class_name": "TXPBitBtn",
+                      "name": "Cancel",
+                      "automation_id": "Cancel",
+                      "framework_id": "Win32"
+                },
+                {
+                      "path": "18",
+                      "control_type": "ControlType.Button",
+                      "class_name": "TXPBitBtn",
+                      "name": "OK",
+                      "automation_id": "OK",
+                      "framework_id": "Win32"
+                }
+          ],
+          "controls": [
+                {
+                      "path": "0",
+                      "class_name": "TXPExtPanel",
+                      "text": "",
+                      "control_id": null,
+                      "style": 1442840576,
+                      "extended_style": 65536
+                },
+                {
+                      "path": "0/0",
+                      "class_name": "TXPExtPanel",
+                      "text": "",
+                      "control_id": null,
+                      "style": 1442840576,
+                      "extended_style": 65536
+                },
+                {
+                      "path": "0/0/0",
+                      "class_name": "TXPExtPanel",
+                      "text": "",
+                      "control_id": null,
+                      "style": 1442840576,
+                      "extended_style": 65536
+                },
+                {
+                      "path": "0/0/0/0",
+                      "class_name": "TXPCheckBox",
+                      "text": "Check All Components",
+                      "control_id": null,
+                      "style": 1409351680,
+                      "extended_style": 0
+                },
+                {
+                      "path": "0/0/0/1",
+                      "class_name": "TXPCheckBox",
+                      "text": "Shorted Copper",
+                      "control_id": null,
+                      "style": 1409351680,
+                      "extended_style": 0
+                },
+                {
+                      "path": "0/0/0/2",
+                      "class_name": "TXPCheckBox",
+                      "text": "Unconnected Copper",
+                      "control_id": null,
+                      "style": 1409351680,
+                      "extended_style": 0
+                },
+                {
+                      "path": "0/0/1",
+                      "class_name": "TXPExtPanel",
+                      "text": "",
+                      "control_id": null,
+                      "style": 1442840576,
+                      "extended_style": 65536
+                },
+                {
+                      "path": "0/0/1/0",
+                      "class_name": "TXPCheckBox",
+                      "text": "Missing Pad Names",
+                      "control_id": null,
+                      "style": 1409351680,
+                      "extended_style": 0
+                },
+                {
+                      "path": "0/0/1/1",
+                      "class_name": "TXPCheckBox",
+                      "text": "Mirrored Component",
+                      "control_id": null,
+                      "style": 1409351680,
+                      "extended_style": 0
+                },
+                {
+                      "path": "0/0/1/2",
+                      "class_name": "TXPCheckBox",
+                      "text": "Offset Component Reference",
+                      "control_id": null,
+                      "style": 1409351680,
+                      "extended_style": 0
+                },
+                {
+                      "path": "0/0/2",
+                      "class_name": "TXPExtPanel",
+                      "text": "",
+                      "control_id": null,
+                      "style": 1442840576,
+                      "extended_style": 65536
+                },
+                {
+                      "path": "0/1",
+                      "class_name": "TXPExtPanel",
+                      "text": "",
+                      "control_id": null,
+                      "style": 1442840576,
+                      "extended_style": 65536
+                },
+                {
+                      "path": "0/1/0",
+                      "class_name": "TXPCheckBox",
+                      "text": "Primitives",
+                      "control_id": null,
+                      "style": 1409351680,
+                      "extended_style": 0
+                },
+                {
+                      "path": "0/1/1",
+                      "class_name": "TXPCheckBox",
+                      "text": "Pads",
+                      "control_id": null,
+                      "style": 1409351680,
+                      "extended_style": 0
+                },
+                {
+                      "path": "0/1/2",
+                      "class_name": "TXPCheckBox",
+                      "text": "Footprints",
+                      "control_id": null,
+                      "style": 1409351680,
+                      "extended_style": 0
+                },
+                {
+                      "path": "0/1/3",
+                      "class_name": "TXPExtPanel",
+                      "text": "",
+                      "control_id": null,
+                      "style": 1442840576,
+                      "extended_style": 65536
+                },
+                {
+                      "path": "1",
+                      "class_name": "TXPExtPanel",
+                      "text": "",
+                      "control_id": null,
+                      "style": 1442840576,
+                      "extended_style": 65536
+                },
+                {
+                      "path": "1/0",
+                      "class_name": "TXPBitBtn",
+                      "text": "Cancel",
+                      "control_id": null,
+                      "style": 1409351680,
+                      "extended_style": 0
+                },
+                {
+                      "path": "1/1",
+                      "class_name": "TXPBitBtn",
+                      "text": "OK",
+                      "control_id": null,
+                      "style": 1409351680,
+                      "extended_style": 0
+                }
+          ]
+    },
+    "action": {
+          "kind": "delegate-active-action",
+          "control_path": "1/1",
+          "control_id": null,
+          "control_class": "TXPBitBtn",
+          "control_text": "OK",
+          "message": "BM_CLICK",
+          "fallback": "WM_CLOSE",
+          "timeout_ms": 3000
+    },
+    "context": {
+          "mode": "active-action",
+          "maximum_process_age_seconds": 0,
+          "require_dispatcher_idle": false,
+          "required_prior_watchdog_event": "",
+          "watchdog_state_path": "",
+          "canary_active_marker": "C:\\ProgramData\\Etch\\Plugin\\component-rule-check-dialog.active",
+          "required_active_action": "library.component_rule_check"
+    },
+    "daily_threshold": 20,
+    "operator_approval": {
+          "approved_date": "2026-08-26",
+          "ruling": "Standing candidate-host autonomy: accept the exact native Component Rule Check configuration dialog only while the hash-bound candidate rule-check action is armed; run the checked native rules and retain the fresh .ERR artifact as authority.",
+          "approved_by": "operator"
+    },
+    "safety": {
+          "scope": "candidate-only",
+          "data_affecting": false,
+          "discarded_data": "None; OK starts Altium native Component Rule Check with its displayed checked configuration.",
+          "justification": "The exact process-owned fingerprint is actionable only while library.component_rule_check has armed a bounded marker for an allowed candidate path. Unknown shapes stop, WM_CLOSE recovers failures, and production content is prohibited.",
+          "production_behavior": "stop"
+    }
+    },
+    {
+        "id": "altium-schlib-component-rule-check-run",
+        "category": "library-component-rule-check",
+        "fingerprint_sha256": "sha256:26b0d99190452162bbfe59452d6e38d9e53a003aeaaed4df4e74d6eaa75194b2",
+        "fingerprint": {
+            "class_name": "TLibraryRuleCheckDialog",
+            "title": "",
+            "control_id": 0,
+            "style": 2529689600,
+            "extended_style": 65793,
+            "automation_status": "ok",
+            "automation_elements": [
+                {
+                    "path": "0",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPExtPanel",
+                    "name": "XPPanels.TXPExtPanel",
+                    "automation_id": "XPPanels.TXPExtPanel",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "1",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPGroupBox",
+                    "name": " Missing ",
+                    "automation_id": "Missing",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "2",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Missing Pins in Sequence",
+                    "automation_id": "PinsInSequence",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "3",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Pin Name",
+                    "automation_id": "PinName",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "4",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Description",
+                    "automation_id": "Description",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "5",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Footprint",
+                    "automation_id": "Footprint",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "6",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Default Designator",
+                    "automation_id": "DefaultDesignator",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "7",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Pin Number",
+                    "automation_id": "PinNumber",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "8",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPGroupBox",
+                    "name": " Duplicate ",
+                    "automation_id": "Duplicate",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "9",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Component Names",
+                    "automation_id": "ComponentNames",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "10",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Pins",
+                    "automation_id": "Pins",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "11",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPExtPanel",
+                    "name": "Panel_Bottom",
+                    "automation_id": "Panel_Bottom",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "12",
+                    "control_type": "ControlType.Button",
+                    "class_name": "TXPBitBtn",
+                    "name": "Cancel",
+                    "automation_id": "Cancel",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "13",
+                    "control_type": "ControlType.Button",
+                    "class_name": "TXPBitBtn",
+                    "name": "OK",
+                    "automation_id": "OK",
+                    "framework_id": "Win32"
+                }
+            ],
+            "controls": [
+                {
+                    "path": "0",
+                    "class_name": "TXPExtPanel",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/0",
+                    "class_name": "TXPGroupBox",
+                    "text": " Missing ",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/0/0",
+                    "class_name": "TXPCheckBox",
+                    "text": "Missing Pins in Sequence",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/1",
+                    "class_name": "TXPCheckBox",
+                    "text": "Pin Name",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/2",
+                    "class_name": "TXPCheckBox",
+                    "text": "Description",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/3",
+                    "class_name": "TXPCheckBox",
+                    "text": "Footprint",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/4",
+                    "class_name": "TXPCheckBox",
+                    "text": "Default Designator",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/5",
+                    "class_name": "TXPCheckBox",
+                    "text": "Pin Number",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/1",
+                    "class_name": "TXPGroupBox",
+                    "text": " Duplicate ",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/1/0",
+                    "class_name": "TXPCheckBox",
+                    "text": "Component Names",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/1/1",
+                    "class_name": "TXPCheckBox",
+                    "text": "Pins",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "1",
+                    "class_name": "TXPExtPanel",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "1/0",
+                    "class_name": "TXPBitBtn",
+                    "text": "Cancel",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "1/1",
+                    "class_name": "TXPBitBtn",
+                    "text": "OK",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                }
+            ]
+        },
+        "action": {
+            "kind": "delegate-active-action",
+            "control_path": "1/1",
+            "control_id": null,
+            "control_class": "TXPBitBtn",
+            "control_text": "OK",
+            "message": "BM_CLICK",
+            "fallback": "WM_CLOSE",
+            "timeout_ms": 3000
+        },
+        "context": {
+            "mode": "active-action",
+            "maximum_process_age_seconds": 0,
+            "require_dispatcher_idle": false,
+            "required_prior_watchdog_event": "",
+            "watchdog_state_path": "",
+            "canary_active_marker": "C:\\ProgramData\\Etch\\Plugin\\component-rule-check-dialog.active",
+            "required_active_action": "library.component_rule_check"
+        },
+        "daily_threshold": 20,
+        "operator_approval": {
+            "approved_date": "2026-08-26",
+            "ruling": "Standing candidate-host autonomy: delegate the exact native SchLib Component Rule Check dialog to the bounded action for visual capture, complete option selection/readback, and native execution.",
+            "approved_by": "operator"
+        },
+        "safety": {
+            "scope": "candidate-only",
+            "data_affecting": false,
+            "discarded_data": "None; probe uses Cancel, while run selects the declared native checks and starts Altium rule checking.",
+            "justification": "The exact process-owned SchLib fingerprint is actionable only while library.component_rule_check has armed a bounded candidate marker. Visual capture is dialog-scoped; unknown shapes stop and production content is prohibited.",
+            "production_behavior": "stop"
+        }
+    },
+    {
+        "id": "altium-schlib-component-rule-check-stable",
+        "category": "library-component-rule-check",
+        "fingerprint_sha256": "sha256:5eb564a5312ef865730d274961336cf509018c7e15f4b8793a7cd778a5f9dbc5",
+        "fingerprint": {
+            "class_name": "TLibraryRuleCheckDialog",
+            "title": "Library Component Rule Check",
+            "control_id": 0,
+            "style": 2529689600,
+            "extended_style": 65793,
+            "automation_status": "ok",
+            "automation_elements": [
+                {
+                    "path": "0",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPExtPanel",
+                    "name": "XPPanels.TXPExtPanel",
+                    "automation_id": "XPPanels.TXPExtPanel",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "1",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPGroupBox",
+                    "name": " Missing ",
+                    "automation_id": "Missing",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "2",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Missing Pins in Sequence",
+                    "automation_id": "PinsInSequence",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "3",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Pin Name",
+                    "automation_id": "PinName",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "4",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Description",
+                    "automation_id": "Description",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "5",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Footprint",
+                    "automation_id": "Footprint",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "6",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Default Designator",
+                    "automation_id": "DefaultDesignator",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "7",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Pin Number",
+                    "automation_id": "PinNumber",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "8",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPGroupBox",
+                    "name": " Duplicate ",
+                    "automation_id": "Duplicate",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "9",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Component Names",
+                    "automation_id": "ComponentNames",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "10",
+                    "control_type": "ControlType.CheckBox",
+                    "class_name": "TXPCheckBox",
+                    "name": "Pins",
+                    "automation_id": "Pins",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "11",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPExtPanel",
+                    "name": "Panel_Bottom",
+                    "automation_id": "Panel_Bottom",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "12",
+                    "control_type": "ControlType.Button",
+                    "class_name": "TXPBitBtn",
+                    "name": "Cancel",
+                    "automation_id": "Cancel",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "13",
+                    "control_type": "ControlType.Button",
+                    "class_name": "TXPBitBtn",
+                    "name": "OK",
+                    "automation_id": "OK",
+                    "framework_id": "Win32"
+                }
+            ],
+            "controls": [
+                {
+                    "path": "0",
+                    "class_name": "TXPExtPanel",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/0",
+                    "class_name": "TXPGroupBox",
+                    "text": " Missing ",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/0/0",
+                    "class_name": "TXPCheckBox",
+                    "text": "Missing Pins in Sequence",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/1",
+                    "class_name": "TXPCheckBox",
+                    "text": "Pin Name",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/2",
+                    "class_name": "TXPCheckBox",
+                    "text": "Description",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/3",
+                    "class_name": "TXPCheckBox",
+                    "text": "Footprint",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/4",
+                    "class_name": "TXPCheckBox",
+                    "text": "Default Designator",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/5",
+                    "class_name": "TXPCheckBox",
+                    "text": "Pin Number",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/1",
+                    "class_name": "TXPGroupBox",
+                    "text": " Duplicate ",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/1/0",
+                    "class_name": "TXPCheckBox",
+                    "text": "Component Names",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/1/1",
+                    "class_name": "TXPCheckBox",
+                    "text": "Pins",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "1",
+                    "class_name": "TXPExtPanel",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "1/0",
+                    "class_name": "TXPBitBtn",
+                    "text": "Cancel",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                },
+                {
+                    "path": "1/1",
+                    "class_name": "TXPBitBtn",
+                    "text": "OK",
+                    "control_id": null,
+                    "style": 1409351680,
+                    "extended_style": 0
+                }
+            ]
+        },
+        "action": {
+            "kind": "delegate-active-action",
+            "control_path": "1/1",
+            "control_id": null,
+            "control_class": "TXPBitBtn",
+            "control_text": "OK",
+            "message": "BM_CLICK",
+            "fallback": "WM_CLOSE",
+            "timeout_ms": 3000
+        },
+        "context": {
+            "mode": "active-action",
+            "maximum_process_age_seconds": 0,
+            "require_dispatcher_idle": false,
+            "required_prior_watchdog_event": "",
+            "watchdog_state_path": "",
+            "canary_active_marker": "C:\\ProgramData\\Etch\\Plugin\\component-rule-check-dialog.active",
+            "required_active_action": "library.component_rule_check"
+        },
+        "daily_threshold": 20,
+        "operator_approval": {
+            "approved_date": "2026-08-26",
+            "ruling": "Standing candidate-host autonomy: delegate the stabilized titled SchLib Component Rule Check dialog to the bounded action for dialog-scoped visual capture, complete option selection/readback, and native execution.",
+            "approved_by": "operator"
+        },
+        "safety": {
+            "scope": "candidate-only",
+            "data_affecting": false,
+            "discarded_data": "None; probe uses Cancel, while run selects the declared native checks and starts Altium rule checking.",
+            "justification": "The stable exact titled fingerprint is actionable only during the armed candidate rule-check action. The driver captures only this HWND before interaction; unknown shapes stop and production content is prohibited.",
+            "production_behavior": "stop"
+        }
+    }
+  ]
+}

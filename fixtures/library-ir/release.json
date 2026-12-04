@@ -1,0 +1,58 @@
+{
+  "components": [
+    {
+      "content_hash": "sha256:b708f34a6d772447f3302af46fed31fb8f0d853f39f37a06a31b6c713e949f65",
+      "id": "c-polarized-golden",
+      "path": "library-ir/components/c-polarized-golden.json"
+    },
+    {
+      "content_hash": "sha256:ff99296ce954782190fb13757a05ab9de3bafd6db2835a3593880b9c7c1ce77d",
+      "id": "j-connector-golden",
+      "path": "library-ir/components/j-connector-golden.json"
+    },
+    {
+      "content_hash": "sha256:e13a8b7c56edac945f4918acaede472f13a894e565dd7214cb86693711e530cf",
+      "id": "r-golden",
+      "path": "library-ir/components/r-golden.json"
+    },
+    {
+      "content_hash": "sha256:1de399c56a541c49397f40eba7ce143c5f55185a5e2b5639a4f47a59a228974b",
+      "id": "u-converter-golden",
+      "path": "library-ir/components/u-converter-golden.json"
+    },
+    {
+      "content_hash": "sha256:0e1428f72d170d0c0584b98a75a0ce90de1d569d393815f71228fe5e2964cbb3",
+      "id": "u-ddr-golden",
+      "path": "library-ir/components/u-ddr-golden.json"
+    },
+    {
+      "content_hash": "sha256:70b98cbc6d0cb2b82bb449a255e02577506047632fc92d1fc88130c895b60643",
+      "id": "u-qfn-golden",
+      "path": "library-ir/components/u-qfn-golden.json"
+    },
+    {
+      "content_hash": "sha256:2715f1aacd5be5875e18242091a42b5d17f1ba3e54b2bc0896a96bd8de831f08",
+      "id": "u-soc-golden",
+      "path": "library-ir/components/u-soc-golden.json"
+    }
+  ],
+  "content_hash": "sha256:3a313bb3fa61476f301d72bca3d07c9414adbaaeb875962b3a9ca1f724cede1f",
+  "gates": [
+    "ir-validate",
+    "native-inspect",
+    "render-all-parts",
+    "compile-intlib"
+  ],
+  "id": "golden-library",
+  "name": "Golden library IR acceptance release",
+  "outputs": {
+    "intlib": "golden.IntLib",
+    "libpkg": "golden.LibPkg",
+    "pcblib": "golden.PcbLib",
+    "schlib": "golden.SchLib"
+  },
+  "production_approved": false,
+  "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json",
+  "schema": "org.etch.library-release",
+  "version": "0.1.0"
+}

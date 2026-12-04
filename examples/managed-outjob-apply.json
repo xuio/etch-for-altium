@@ -1,0 +1,11 @@
+{
+  "project_path": "C:\\project\\Board.PrjPcb",
+  "path": "C:\\project\\Fabrication.OutJob",
+  "expected_sha256": "<sha256>",
+  "target_medium": "Folder Structure",
+  "output_path": "Project Outputs\\Fabrication",
+  "outputs": [
+    {"view_name": "Gerber Files", "enabled": true, "print_order": 1},
+    {"view_name": "NC Drill Files", "enabled": true, "print_order": 2}
+  ]
+}

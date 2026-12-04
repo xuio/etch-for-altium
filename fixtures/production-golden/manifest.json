@@ -1,0 +1,26 @@
+{
+  "schema": "org.etch.production-golden",
+  "version": "1.0.0",
+  "description": "Two independently compiled copies of a real AD26 project, bound by the multi-board connector/harness fixture.",
+  "multiboard_fixture": "../multiboard-ir/two-board-harness.json",
+  "required_cases": [
+    "two child PrjPcb projects",
+    "repeatable board instance identity",
+    "direct module-port connection",
+    "keyed four-position connectors with declared unused positions",
+    "two-conductor differential harness",
+    "child contract hash and endpoint binding",
+    "native SchDoc inspect, staged apply, close/reopen and compile gates"
+  ],
+  "production_pass_requires": [
+    "zero native SchDoc completeness blockers",
+    "all requested SchDoc writer families promoted",
+    "exact child and system connectivity verification",
+    "both copied projects compile without native errors"
+  ],
+  "separate_project_output_acceptance": [
+    "BOM, netlist, ERC, DRC and PDF semantic validators are fail-closed and unit-tested",
+    "native promotion requires a representative project OutJob for each output family",
+    "the installed AD26 Bluetooth Sentinel BOM and PDF examples are intentionally rejected because they have missing-template and invalid-page-setting errors"
+  ]
+}

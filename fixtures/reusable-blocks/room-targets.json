@@ -1,0 +1,16 @@
+[
+  {
+    "instance_id": "line_out_a",
+    "origin_nm": [50000000, 30000000],
+    "rotation_udeg": 0,
+    "mirror": false,
+    "net_map": {"fb": "LINE_OUT_A_FB", "out": "LINE_OUT_A"}
+  },
+  {
+    "instance_id": "line_out_b",
+    "origin_nm": [80000000, 30000000],
+    "rotation_udeg": 90000000,
+    "mirror": true,
+    "net_map": {"fb": "LINE_OUT_B_FB", "out": "LINE_OUT_B"}
+  }
+]

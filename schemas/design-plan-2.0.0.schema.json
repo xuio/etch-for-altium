@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/design-plan-2.0.0.schema.json",
+  "title": "Hash-bound board-scale IR v2 plan",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "version", "document_kind", "desired_root", "observed_root", "native_sha256", "policy_hash", "provider_fingerprint", "migration_registry_fingerprint", "operations", "blockers", "approvals", "summary", "content_hash"],
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "approval": {"type": "object", "additionalProperties": false, "required": ["address", "risk", "before_hash", "after_hash", "tuple_hash"], "properties": {
+      "address": {"type": "string"}, "risk": {"enum": ["observe", "low-risk", "layout-risk", "electrical-risk", "top"]},
+      "before_hash": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]}, "after_hash": {"$ref": "#/$defs/hash"}, "tuple_hash": {"$ref": "#/$defs/hash"}
+    }},
+    "change": {"type": "object", "additionalProperties": false, "required": ["path", "before", "after"], "properties": {"path": {"type": "string", "pattern": "^/"}, "before": {}, "after": {}}},
+    "operation": {"type": "object", "additionalProperties": false, "required": ["address", "action", "before_hash", "after_hash", "risk", "required_approvals", "changes"], "properties": {
+      "address": {"type": "string"}, "action": {"enum": ["create", "update", "move", "delete", "no-op", "preserve", "derived-drift", "blocked", "conflict"]}, "before_hash": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]}, "after_hash": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+      "risk": {"enum": ["observe", "low-risk", "layout-risk", "electrical-risk", "top"]}, "required_approvals": {"type": "array", "items": {"$ref": "#/$defs/approval"}}, "changes": {"type": "array", "items": {"$ref": "#/$defs/change"}}, "lineage": {"type": "object"}, "reason": {"type": "string"}
+    }}
+  },
+  "properties": {
+    "schema": {"const": "org.etch.design-plan"}, "version": {"const": "2.0.0"}, "document_kind": {"enum": ["pcbdoc", "mbadoc"]},
+    "desired_root": {"$ref": "#/$defs/hash"}, "observed_root": {"$ref": "#/$defs/hash"}, "native_sha256": {"$ref": "#/$defs/hash"}, "policy_hash": {"$ref": "#/$defs/hash"}, "provider_fingerprint": {"$ref": "#/$defs/hash"}, "migration_registry_fingerprint": {"$ref": "#/$defs/hash"},
+    "operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}}, "blockers": {"type": "array", "items": {"$ref": "#/$defs/operation"}}, "approvals": {"type": "array", "items": {"$ref": "#/$defs/approval"}},
+    "summary": {"type": "object", "additionalProperties": false, "required": ["operation_count", "change_count", "blocker_count", "approval_count", "affected_addresses"], "properties": {"operation_count": {"type": "integer", "minimum": 0}, "change_count": {"type": "integer", "minimum": 0}, "blocker_count": {"type": "integer", "minimum": 0}, "approval_count": {"type": "integer", "minimum": 0}, "affected_addresses": {"type": "array", "items": {"type": "string"}}}},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "content_hash": "sha256:f1b23ffa911617233dd2d3da786731634444f8870af14feb20a0551a2f0743cb",
+  "provider_fingerprint": "sha256:bfc9ba8b9c31877e9af37f5731782dfa8f87c2c33751b7f016c72f11fd3139ca",
+  "resources": [
+    {
+      "address": "output-generator/fixture-5",
+      "native_name": "OLD_5",
+      "resource_kind": "output-generator",
+      "semantic_payload_hash": "sha256:041e0cfc153993153016cd56b3b34eb8ad5fc29eef16ba40f38ee01e0579410d",
+      "stable_identity": "native:output-generator:fixture-5"
+    },
+    {
+      "address": "sheet/fixture-8",
+      "native_name": "OLD_8",
+      "resource_kind": "sheet",
+      "semantic_payload_hash": "sha256:041e0cfc153993153016cd56b3b34eb8ad5fc29eef16ba40f38ee01e0579410d",
+      "stable_identity": "native:sheet:fixture-8"
+    }
+  ],
+  "schema": "org.etch.resource-catalog",
+  "version": "2.0.0"
+}

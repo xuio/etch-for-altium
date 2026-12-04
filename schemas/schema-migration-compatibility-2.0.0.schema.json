@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://example.invalid/altium-automation/schema-migration-compatibility-2.0.0.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "version", "status", "plan_hash", "source_semantic_hash", "migrated_semantic_hash", "migration_ids", "proof", "write_performed", "content_hash"],
+  "properties": {"schema": {"const": "org.etch.schema-migration-compatibility"}, "version": {"const": "2.0.0"}, "status": {"const": "compatible"},
+    "plan_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "source_semantic_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "migrated_semantic_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "migration_ids": {"type": "array", "items": {"type": "string"}}, "proof": {"type": "object"}, "write_performed": {"const": false}, "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}}
+}

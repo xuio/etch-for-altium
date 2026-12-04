@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/library-schema-migration-receipt-1.0.0.schema.json",
+  "title": "Durable lossless library/provider-state migration receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "status", "source_path", "destination_path", "source_sha256", "destination_sha256", "source_schema", "source_version", "target_version", "migration_provider_version", "registry_fingerprint", "plan_hash", "chain", "loss_proof", "destination", "applied_utc", "authority", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.library-schema-migration-receipt"},
+    "version": {"const": "1.0.0"},
+    "status": {"const": "applied"},
+    "source_path": {"type": "string", "minLength": 1},
+    "destination_path": {"type": "string", "minLength": 1},
+    "source_sha256": {"pattern": "^[0-9a-f]{64}$"},
+    "destination_sha256": {"pattern": "^[0-9a-f]{64}$"},
+    "source_schema": {"enum": [
+      "org.etch.component", "org.etch.symbol", "org.etch.library-release", "org.etch.library-bundle", "org.etch.library-state"
+    ]},
+    "source_version": {"type": "string", "minLength": 1},
+    "target_version": {"enum": ["0.1.0", "1.0.0"]},
+    "migration_provider_version": {"const": "1.0.0"},
+    "registry_fingerprint": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "plan_hash": {"pattern": "^[0-9a-f]{64}$"},
+    "chain": {"type": "array", "items": {"type": "object", "required": ["id", "schema", "from_version", "to_version", "renames"]}},
+    "loss_proof": {"type": "object", "required": ["complete", "source_leaf_count", "target_leaf_count", "projected_source_hash", "target_payload_hash", "dropped_paths", "unknown_fields_rejected"], "properties": {"complete": {"const": true}, "source_leaf_count": {"type": "integer"}, "target_leaf_count": {"type": "integer"}, "projected_source_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "target_payload_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "dropped_paths": {"type": "array", "maxItems": 0}, "unknown_fields_rejected": {"const": true}}},
+    "destination": {"type": "object"},
+    "applied_utc": {"type": "string", "format": "date-time"},
+    "authority": {"type": "string", "minLength": 1},
+    "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}
+  }
+}

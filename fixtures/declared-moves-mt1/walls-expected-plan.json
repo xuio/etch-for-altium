@@ -1,0 +1,31 @@
+{
+  "blockers": [
+    {
+      "code": "NATIVE_GENERATOR_IDENTITY_IMMOVABLE",
+      "detail": "native generator tuple and medium membership form identity; no exact rename setter",
+      "from_address": "output-generator/fixture-5",
+      "id": "move-output-generator",
+      "to_address": "output-generator/fixture-renamed-5"
+    },
+    {
+      "code": "NATIVE_PATH_IDENTITY_IMMOVABLE",
+      "detail": "native document path is the document identity",
+      "from_address": "sheet/fixture-8",
+      "id": "move-sheet",
+      "to_address": "sheet/fixture-renamed-8"
+    }
+  ],
+  "content_hash": "sha256:1ac81f5412bc1c7d8ef5c6180da3698b8cb05c0b7b508340639ddecc45daa426",
+  "declaration_hash": "sha256:51c4aa23038b54c447cd371451a23ef52b14d12f7b8ae800d4d6c6fbab140176",
+  "desired_root": "sha256:0913dd29c06e93a60266bf1b6f5a77f67ce0dcdf1e9beaf1ef3bd8c260480693",
+  "observed_root": "sha256:f1b23ffa911617233dd2d3da786731634444f8870af14feb20a0551a2f0743cb",
+  "operations": [],
+  "provider_fingerprint": "sha256:bfc9ba8b9c31877e9af37f5731782dfa8f87c2c33751b7f016c72f11fd3139ca",
+  "schema": "org.etch.declared-move-plan",
+  "summary": {
+    "blocker_count": 2,
+    "move_count": 0,
+    "supported_kind_count": 0
+  },
+  "version": "2.0.0"
+}

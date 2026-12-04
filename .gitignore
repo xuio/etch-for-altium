@@ -1,0 +1,16 @@
+# Native Provider v1 runtime observations, generated bundles, and local probes.
+.provider-v1-work/
+
+# Host receipts and operator plans are not tracked (2026-09-26). They live on the host under
+# C:\Etch\evidence; earlier ones are in git history and the evidence archive.
+# Test inputs that were receipts live in tests/fixtures/receipts/.
+docs/evidence/
+docs/operator-plans/
+
+# Python package builds (uv build / python -m build).
+build/
+dist/
+*.egg-info/
+
+# Release plugin zip digest: stamped into the wheel by the release workflow (scripts/stamp_release_pin.py), never committed.
+src/etch_for_altium/release-pin.json

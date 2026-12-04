@@ -1,0 +1,22 @@
+{
+  "path": "C:\\Etch\\work\\Manufacturing.template.OutJob",
+  "destination": "C:\\Etch\\work\\Manufacturing.configured.OutJob",
+  "profile": {
+    "container": "Folder Structure",
+    "enabled_outputs": ["gerber-x2", "nc-drill", "odb++", "ipc-2581", "pick-place", "test-point", "bom"],
+    "units": "Metric",
+    "origin": "Absolute",
+    "output_path": "Project Outputs\\Fabrication",
+    "outputs": {
+      "gerber-x2": {
+        "decimals": 5,
+        "zero_suppression": "leading",
+        "embedded_apertures": true,
+        "generate_drc_rules": true,
+        "software_arcs": false
+      },
+      "pick-place": {"csv": true, "text": true},
+      "test-point": {"csv": true, "ipc": true, "spreadsheet": false, "text": false}
+    }
+  }
+}

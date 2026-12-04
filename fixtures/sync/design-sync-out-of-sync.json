@@ -1,0 +1,98 @@
+{
+  "schema": "org.etch.design-sync-result",
+  "version": "1.0.0",
+  "status": "out-of-sync",
+  "in_sync": false,
+  "difference_count": 3,
+  "canonical": {
+    "schema": "org.etch.design-sync-semantic",
+    "version": "1.0.0",
+    "source_hashes": {
+      "project_sha256": "sha256:1ca36617c491ae7a303d41b0ad47b5188c6ab3dc8d1aa9b02a50bb2548357118",
+      "pcb_sha256": "sha256:8ee4c42dcfa4155217cb3f2590dd36f4416d2ee3e9298b5dbfb22dfe4c60086a",
+      "schematic_documents_sha256": [
+        "sha256:c35e0a4ae99530d9d8b85ee529d06cf4b598c3d2ee474913961d3549808f16e1"
+      ],
+      "project_options_hash": "sha256:dc81c7b0812b7695734045dd227386083576d442d60005742b75b943a0aa55fe"
+    },
+    "comparison_policy": {
+      "direction": "schematic-to-pcb",
+      "mode": "compare-only",
+      "native_compare_mode": "eCompareOnly",
+      "target": "pcb"
+    },
+    "provider_fingerprint": "sha256:25b1fe476f34cf51689256a9e73e35f9e0b72fc5ebda0732330c9c4b9ae78f96",
+    "differences": [
+      {
+        "difference_id": "180e6e8012404fa5ae8ee474d44139c6e0aea33f69933acb7d0cd20400717ed6",
+        "kind": "eDifference_ExtraComponentClass",
+        "fields": {
+          "object_kind": "eIdDifference",
+          "descriptor": "Extra Component Classes",
+          "values": {},
+          "valid_update_source": false,
+          "valid_update_target": true
+        }
+      },
+      {
+        "difference_id": "5c617831971cb01ae2d4ab987df1ab36dcdeb3a07996de68a176d472f7fa4723",
+        "kind": "eDifference_ExtraRoomDefinition",
+        "fields": {
+          "object_kind": "eIdDifference",
+          "descriptor": "Extra Room Definitions",
+          "values": {},
+          "valid_update_source": false,
+          "valid_update_target": true
+        }
+      },
+      {
+        "difference_id": "faf7b2687f53a111071adfe76832b3248704f3d24f7d470f77ccd83818917682",
+        "kind": "eDifference_ExtraComponent",
+        "fields": {
+          "object_kind": "eIdDifference",
+          "descriptor": "Extra Components",
+          "values": {},
+          "valid_update_source": false,
+          "valid_update_target": true
+        }
+      }
+    ]
+  },
+  "content_hash": "sha256:7ff6c335b3755b7fd6c22aa0ba1e57f1eb64b6572b9cae06576019e3d74743cc",
+  "advisory": {
+    "project_path": "C:\\AltiumAutomation\\canaries\\eco-boundary\\8010fbe1f85541e4b0faf5f051957422\\Eco.PrjPcb",
+    "pcb_path": "C:\\AltiumAutomation\\canaries\\eco-boundary\\8010fbe1f85541e4b0faf5f051957422\\Eco.PcbDoc",
+    "legacy_preview_hash": "sha256:46a3e5356cffe24d9d607c38abf0725be5e16312f71f072ffc42a67ef5243f4e",
+    "native_differences": [
+      {
+        "index": 0,
+        "difference_id": "faf7b2687f53a111071adfe76832b3248704f3d24f7d470f77ccd83818917682",
+        "kind": "eDifference_ExtraComponent",
+        "object_address": "36478080"
+      },
+      {
+        "index": 1,
+        "difference_id": "180e6e8012404fa5ae8ee474d44139c6e0aea33f69933acb7d0cd20400717ed6",
+        "kind": "eDifference_ExtraComponentClass",
+        "object_address": "59867264"
+      },
+      {
+        "index": 2,
+        "difference_id": "5c617831971cb01ae2d4ab987df1ab36dcdeb3a07996de68a176d472f7fa4723",
+        "kind": "eDifference_ExtraRoomDefinition",
+        "object_address": "1934471"
+      }
+    ],
+    "native_report": {
+      "path": "C:\\AltiumAutomation\\canaries\\eco-boundary\\8010fbe1f85541e4b0faf5f051957422\\sync-check-ms2-v2-report.txt",
+      "exists": true,
+      "bytes": 805,
+      "sha256": "sha256:c520076f9e3470372b5daa96437c71918de9c69fca84cefde34ca94f3acdbdec"
+    },
+    "source_unchanged": true,
+    "modal_dialog_opened": false,
+    "focus_required": false,
+    "eco_created": false,
+    "eco_performed": false
+  }
+}

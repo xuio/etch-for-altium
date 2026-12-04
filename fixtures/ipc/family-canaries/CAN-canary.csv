@@ -1,0 +1,3 @@
+CAN,Package Specifications,,,,,,,,,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,,
+FootprintName,FootprintDescription,PinCount,Dmin,Dmax,D1min,D1max,Alpha,Beta,Pitch,Bmin,Bmax,Cmin,Cmax,Jmin,Jmax,Kmin,Kmax,Lmin,Lmax,Amax,A1max,PinOrder,AbsentPins,DrawingNote,DrillSize,X,D,J,K,C,V1,V2,MaxHeight,StandoffHeight
+CANARY_CAN,,3,10.0,10.5,,,45,45,2.54,,0.5,0.2,0.3,1.0,1.2,1.0,1.2,,,4.0,,,,,0.8,1.5,10.5,1.2,1.2,7.62,12.0,8.0,4.0,0.2

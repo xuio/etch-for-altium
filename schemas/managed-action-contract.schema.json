@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/managed-action-contract.schema.json",
+  "title": "Managed Altium typed action contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action", "family", "mode", "required_gates", "params_schema"],
+  "properties": {
+    "action": {"type": "string"},
+    "family": {"enum": ["system", "workspace", "project", "library", "render", "output", "schematic", "pcb", "validation", "import-export", "routing", "variant-bom", "harness-multiboard"]},
+    "mode": {"enum": ["read", "plan", "apply", "verify"]},
+    "mutating": {"type": "boolean"},
+    "required_gates": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "params_schema": {"type": "object"},
+    "result_schema": {"type": "object"}
+  }
+}

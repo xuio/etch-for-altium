@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/design-check-report-2.0.0.schema.json",
+  "title": "etch design check report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "version", "status", "project_path", "project_sha256",
+    "pcb_path", "pcb_sha256", "project_snapshot", "pcb_inspection", "eco_sync", "pcb_drc",
+    "child_pcb_bundles", "mba_sync", "mba_validation", "messages",
+    "findings", "capture_requests", "authority", "content_hash"
+  ],
+  "properties": {
+    "schema": {"const": "org.etch.design-check-report"},
+    "version": {"const": "2.0.0"},
+    "status": {"enum": ["passed", "findings"]},
+    "project_path": {"type": "string", "minLength": 1},
+    "project_sha256": {"$ref": "#/$defs/hash"},
+    "pcb_path": {"type": "string", "minLength": 1},
+    "pcb_sha256": {"$ref": "#/$defs/hash"},
+    "project_snapshot": {"type": "object"},
+    "pcb_inspection": {"type": "object"},
+    "eco_sync": {"type": ["object", "null"]},
+    "pcb_drc": {"type": ["object", "null"]},
+    "child_pcb_bundles": {"type": "array", "items": {"type": "object"}},
+    "mba_sync": {"type": ["object", "null"]},
+    "mba_validation": {"type": ["object", "null"]},
+    "messages": {"type": "object"},
+    "findings": {"type": "array", "items": {"type": "object"}},
+    "capture_requests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "source_sha256", "views", "selection_authority"],
+        "properties": {
+          "path": {"type": "string"},
+          "source_sha256": {"$ref": "#/$defs/hash"},
+          "views": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+          "selection_authority": {"type": "string"}
+        }
+      }
+    },
+    "authority": {"type": "string", "minLength": 1},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  }
+}

@@ -1,0 +1,88 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>Library</OutputType>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>Etch.Plugin</AssemblyName>
+    <RootNamespace>Etch.Plugin</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <AltiumSystem Condition="'$(AltiumSystem)' == ''">C:\Program Files\Altium\AD26\System</AltiumSystem>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Altium.SDK">
+      <HintPath>$(AltiumSystem)\Altium.SDK.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Altium.SDK.Interfaces">
+      <HintPath>$(AltiumSystem)\Altium.SDK.Interfaces.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Altium.Edp.Interfaces">
+      <HintPath>$(AltiumSystem)\Altium.Edp.Interfaces.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Altium.Dxf"><HintPath>$(AltiumSystem)\Altium.Dxf.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.Dxp.Interfaces">
+      <HintPath>$(AltiumSystem)\Altium.Dxp.Interfaces.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Altium.Dxp.Classes">
+      <HintPath>$(AltiumSystem)\Altium.Dxp.Classes.dll</HintPath>
+      <Private>false</Private>
+      <Aliases>DxpClasses</Aliases>
+    </Reference>
+    <Reference Include="Altium.Sch.Interfaces">
+      <HintPath>$(AltiumSystem)\Altium.Sch.Interfaces.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Altium.Sch.Core"><HintPath>$(AltiumSystem)\Altium.Sch.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.Sch.DataModel"><HintPath>$(AltiumSystem)\Altium.Sch.DataModel.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.Sch.Data.Project"><HintPath>$(AltiumSystem)\Altium.Sch.Data.Project.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.WorkspaceManager.Core">
+      <HintPath>$(AltiumSystem)\Altium.WorkspaceManager.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Altium.WorkspaceManager.DataModel">
+      <HintPath>$(AltiumSystem)\Altium.WorkspaceManager.DataModel.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Altium.WorkspaceManager.Differences">
+      <HintPath>$(AltiumSystem)\Altium.WorkspaceManager.Differences.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Altium.WorkspaceManager.Changes">
+      <HintPath>$(AltiumSystem)\Altium.WorkspaceManager.Changes.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\..\config\dialog-structural-identities.json" LogicalName="Etch.DialogStructures.json" />
+    <EmbeddedResource Include="..\..\..\..\config\sch-query-dialect.json" LogicalName="Etch.SchQueryDialect.json" />
+    <EmbeddedResource Include="..\..\..\..\config\native-bindings.json" LogicalName="Etch.NativeBindings.json" />
+    <EmbeddedResource Include="..\..\..\..\fixtures\ipc\ad26-template-schema.json" LogicalName="Etch.IpcTemplateSchema.json" />
+    <EmbeddedResource Include="..\..\fixtures\provider-pad-mask-seeds.PcbLib" LogicalName="Etch.ProviderPadMaskSeeds.PcbLib" />
+    <ProjectReference Include="..\Etch.Worker\Etch.Worker.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Etch.ProviderData\Etch.ProviderData.csproj" />
+  </ItemGroup>
+  <Target Name="CopyReloadableWorker" AfterTargets="Build">
+    <Copy SourceFiles="..\Etch.Worker\bin\$(Configuration)\net8.0-windows\Etch.Worker.dll" DestinationFolder="$(OutputPath)" />
+    <Copy SourceFiles="..\Etch.Worker\bin\$(Configuration)\net8.0-windows\Etch.Worker.pdb" DestinationFolder="$(OutputPath)" Condition="Exists('..\Etch.Worker\bin\$(Configuration)\net8.0-windows\Etch.Worker.pdb')" />
+  </Target>
+  <ItemGroup>
+    <!-- Global native-source rules as build errors (RS0030); see native-source-rules.json. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="3.3.4" PrivateAssets="all" />
+    <AdditionalFiles Include="..\BannedSymbols.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Test-only host approvals: monorepo builds only (EtchTestHostApprovals from etch-overlay.props; the channel lives in etch-re-overlay/plugin). -->
+    <Compile Include="$(EtchReOverlayDir)plugin\TestHostApproval.cs" Link="TestHostApproval.cs" Condition="'$(EtchTestHostApprovals)' == 'true'" />
+    <Compile Remove="TestHostApprovalPublic.cs" Condition="'$(EtchTestHostApprovals)' == 'true'" />
+  </ItemGroup>
+  <Import Project="..\EtchReOverlay.targets" />
+  <Import Project="..\NativeBuildStamp.targets" />
+</Project>

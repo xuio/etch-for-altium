@@ -1,0 +1,11 @@
+{
+  "path": "C:\\project\\Board.PcbDoc",
+  "expected_sha256": "<sha256>",
+  "rigid_flex_advanced": true,
+  "replace_bending_lines": true,
+  "bending_lines": [
+    {"from_nm": [10000000, 20000000], "to_nm": [40000000, 20000000], "radius_nm": 1000000, "angle_deg": 90, "regions": ["FLEX"]}
+  ],
+  "polygons": [{"unique_id": "POLYGON-UID", "pour_index": 1, "remove_dead": true}],
+  "repour": true
+}

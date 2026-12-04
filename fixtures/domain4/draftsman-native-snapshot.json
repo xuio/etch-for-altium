@@ -1,0 +1,34 @@
+{
+  "schema": "org.etch.draftsman-native-snapshot",
+  "version": "2.0.0",
+  "document_id": "draftsman:Fixture.PCBDwf",
+  "path": "C:\\Canaries\\Fixture.PCBDwf",
+  "native_sha256": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "source_document": "C:\\Canaries\\Fixture.PcbDoc",
+  "document_kind": "RegularDocument",
+  "document_runtime_type": "Altium.Designer.PcbDrawing.Contracts.DrawingDocument",
+  "document_properties": {
+    "values": {"Units": "Millimeters"},
+    "types": {"Units": "Altium.Designer.PcbDrawing.Units"}
+  },
+  "pages": [{
+    "index": 1,
+    "caption": "Sheet1",
+    "runtime_type": "Altium.Designer.PcbDrawing.Contracts.DrawingDocumentPage",
+    "properties": {
+      "values": {"Size": {"width": "420", "height": "297"}},
+      "types": {"Size": "System.Windows.Size"}
+    },
+    "items": [{
+      "id": 5,
+      "type": "DrillTable",
+      "runtime_type": "Altium.Designer.PcbDrawing.Contracts.DrillTableBoardView",
+      "properties": {
+        "values": {"Location": {"x": "120", "y": "110"}, "Size": {"width": "80.5", "height": "14.93"}, "Rotation": "Ccw0", "Columns": [{"key": "Symbol", "value": {"visible": "True"}}]},
+        "types": {"Location": "System.Windows.Point", "Size": "System.Windows.Size", "Rotation": "Altium.Designer.PcbDrawing.Rotation", "Columns": "System.Collections.Generic.IDictionary"}
+      }
+    }]
+  }],
+  "blockers": [],
+  "property_dispositions": [{"address": "document/property:BoardData", "native_type": "IDocumentBoardData", "disposition": "relationship-or-native-generated"}]
+}

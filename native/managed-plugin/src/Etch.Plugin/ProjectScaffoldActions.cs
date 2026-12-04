@@ -1,0 +1,685 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.IO;
+using DXP;
+using EDP;
+
+namespace Etch.Plugin;
+
+/// <summary>Hash-bound project scaffolding. Copies trusted templates; native border/title generators stay authoritative.</summary>
+internal static class ProjectScaffoldActions
+{
+    internal static void CreateBlankSchDoc(IClient client, string outputPath, string templatePath, JsonElement documentOptions)
+    {
+        var output = ServerConfig.Load().RequireAllowedPath(outputPath);
+        var template = ServerConfig.Load().RequireAllowedPath(templatePath);
+        if (!output.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !template.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(template))
+            throw new ApiException(400, "BLANK_SHEET_TEMPLATE_INVALID", template);
+        if (File.Exists(output))
+            throw new ApiException(409, "BLANK_SHEET_TARGET_EXISTS", output);
+        AutomationModule.LeaseDocumentPaths([output]);
+        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+        File.Copy(template, output, false);
+        PrepareEmptySheet(client, output, SheetFromPolicy(documentOptions, default));
+    }
+
+    internal static object Plan(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "project.scaffold.plan params", "destination", "desired", "desired_path", "observed", "policy");
+        var desired = Desired(parameters);
+        var destination = ServerConfig.Load().RequireAllowedPath(Required(parameters, "destination"));
+        var policy = parameters.TryGetProperty("policy", out var policyValue) ? policyValue : default;
+        var operations = new List<object>();
+        foreach (var document in desired.GetProperty("documents").EnumerateArray())
+        {
+            var kind = Required(document, "kind").ToLowerInvariant();
+            if (kind == "schdoc")
+            {
+                var options = document.TryGetProperty("document_options", out var opts) ? opts : default;
+                operations.Add(new
+                {
+                    action = "create-sheet",
+                    id = Required(document, "id"),
+                    file = Required(document, "file"),
+                    template = Required(document, "template"),
+                    sheet = SheetFromPolicy(options, policy)
+                });
+            }
+            else if (kind == "pcbdoc")
+            {
+                var vertices = RequireBoardVertices(document);
+                operations.Add(new
+                {
+                    action = "create-pcb",
+                    id = Required(document, "id"),
+                    file = Required(document, "file"),
+                    template = Required(document, "template"),
+                    vertices_nm = vertices
+                });
+            }
+            else if (kind == "outjob")
+                operations.Add(new
+                {
+                    action = "create-outjob",
+                    id = Required(document, "id"),
+                    file = Required(document, "file"),
+                    template = Required(document, "template")
+                });
+            else
+                throw new ApiException(400, "SCAFFOLD_DOCUMENT_KIND_UNSUPPORTED", kind);
+        }
+        return new
+        {
+            schema = "org.etch.project-scaffold-plan",
+            version = "1.0.0",
+            destination,
+            desired_hash = DesiredHash(desired),
+            operation_count = operations.Count,
+            operations,
+            summary = new
+            {
+                empty = false,
+                approval_class = "scaffolding",
+                allow_apply_on_clean_plan = true
+            },
+            authority = "host-side scaffold plan; no Altium object-model access"
+        };
+    }
+
+    internal static object Apply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "project.scaffold.apply params", "destination", "desired", "desired_path", "expected_desired_hash", "policy");
+        var desired = Desired(parameters);
+        var expected = JsonFields.String(parameters, "expected_desired_hash");
+        if (string.IsNullOrWhiteSpace(expected))
+            throw new ApiException(400, "SCAFFOLD_PLAN_HASH_REQUIRED", "Apply requires the host plan desired_hash.");
+        var actualDesiredHash = DesiredHash(desired);
+        if (!expected.Equals(actualDesiredHash, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "SCAFFOLD_PLAN_STALE", "The scaffold desired document no longer matches the host plan.", new
+            {
+                expected,
+                actual = actualDesiredHash
+            });
+        var destination = ServerConfig.Load().RequireAllowedPath(Required(parameters, "destination"));
+        if (Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any())
+            throw new ApiException(409, "DESTINATION_NOT_EMPTY", destination);
+        Directory.CreateDirectory(destination);
+        var policy = parameters.TryGetProperty("policy", out var policyValue) ? policyValue : default;
+        var projectName = Required(desired.GetProperty("project"), "name");
+        var projectPath = Path.Combine(destination, projectName + ".PrjPcb");
+        // ResolveProject opens this newly created document. The lifecycle census
+        // cannot infer its path from the request because it is derived from the
+        // validated project name and destination, so lease that exact path before
+        // the native project loader is invoked.
+        AutomationModule.LeaseDocumentPaths([projectPath]);
+        var sheets = new List<object>();
+        var pcbs = new List<object>();
+        var outjobs = new List<object>();
+        try
+        {
+            foreach (var document in desired.GetProperty("documents").EnumerateArray())
+            {
+                var kind = Required(document, "kind").ToLowerInvariant();
+                var relative = Required(document, "file");
+                if (relative.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+                    throw new ApiException(400, "DOCUMENT_PATH_ESCAPE", relative);
+                var path = Path.Combine(destination, relative.Replace('/', Path.DirectorySeparatorChar));
+                var template = ServerConfig.Load().RequireAllowedPath(Required(document, "template"));
+                AutomationModule.LeaseDocumentPaths([path]);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                if (!File.Exists(template))
+                    throw new ApiException(404, "TEMPLATE_NOT_FOUND", template);
+                if (kind == "schdoc")
+                {
+                    if (!template.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+                        throw new ApiException(400, "INVALID_SCHDOC_EXTENSION", relative);
+                    File.Copy(template, path, false);
+                    var options = document.TryGetProperty("document_options", out var opts) ? opts : default;
+                    var sheet = SheetFromPolicy(options, policy);
+                    PrepareEmptySheet(client, path, sheet);
+                    sheets.Add(new
+                    {
+                        id = Required(document, "id"),
+                        path,
+                        sha256 = HashFile(path),
+                        sheet
+                    });
+                }
+                else if (kind == "pcbdoc")
+                {
+                    if (!template.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
+                        throw new ApiException(400, "INVALID_PCBDOC_EXTENSION", relative);
+                    var initialized = PcbActions.Initialize(client, JsonSerializer.SerializeToElement(new
+                    {
+                        output_path = path,
+                        template_path = template,
+                        vertices_nm = RequireBoardVertices(document),
+                        overwrite = false
+                    }, JsonOptions.Default));
+                    pcbs.Add(new
+                    {
+                        id = Required(document, "id"),
+                        path,
+                        sha256 = HashFile(path),
+                        initialized
+                    });
+                }
+                else if (kind == "outjob")
+                {
+                    if (!template.EndsWith(".OutJob", StringComparison.OrdinalIgnoreCase) || !path.EndsWith(".OutJob", StringComparison.OrdinalIgnoreCase))
+                        throw new ApiException(400, "INVALID_OUTJOB_EXTENSION", relative);
+                    File.Copy(template, path, false);
+                    outjobs.Add(new
+                    {
+                        id = Required(document, "id"),
+                        path,
+                        sha256 = HashFile(path)
+                    });
+                }
+                else
+                    throw new ApiException(400, "SCAFFOLD_DOCUMENT_KIND_UNSUPPORTED", kind);
+            }
+            WriteProject(projectPath, projectName, desired);
+            var loaded = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
+            {
+                project_path = projectPath
+            }, JsonOptions.Default));
+            EnsureSourceDocuments(loaded, destination, desired);
+            foreach (var document in desired.GetProperty("documents").EnumerateArray())
+            {
+                if (!Required(document, "kind").Equals("schdoc", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var path = Path.Combine(destination, Required(document, "file").Replace('/', Path.DirectorySeparatorChar));
+                var documentId = Required(document, "id");
+                if (document.TryGetProperty("ports", out var ports) && ports.GetArrayLength() > 0)
+                    ApplyPorts(client, path, documentId, ports);
+                if (document.TryGetProperty("sheet_blocks", out var blocks) && blocks.GetArrayLength() > 0)
+                {
+                    ApplyBlocks(client, path, documentId, blocks);
+                    LabelSameNamedEntries(client, path);
+                }
+            }
+            var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
+            {
+                project_path = projectPath
+            }, JsonOptions.Default));
+            project.DM_ClearViolations();
+            if (!project.DM_Compile())
+                throw new ApiException(422, "SCAFFOLD_COMPILE_FAILED", projectPath, new
+                {
+                    violation_count = project.DM_ViolationCount()
+                });
+            return new
+            {
+                status = "applied",
+                destination,
+                project_path = projectPath,
+                project_sha256 = HashFile(projectPath),
+                desired_hash = expected,
+                compile_success = true,
+                sheets,
+                pcbs,
+                outjobs,
+                approval_class = "scaffolding",
+                authority = "trusted SchDoc/PcbDoc/OutJob template copy; inherited schematic and PCB design content cleared; native sheet format and board shape; typed sheet symbols; native DM_Compile"
+            };
+        }
+        catch (Exception applyError)
+        {
+            try
+            {
+                foreach (var document in desired.GetProperty("documents").EnumerateArray())
+                {
+                    var candidate = Path.Combine(destination, Required(document, "file").Replace('/', Path.DirectorySeparatorChar));
+                    var open = IClientHelper.GetDocumentByPath(client, candidate);
+                    if (open is not null)
+                        IClientHelper.CloseDocument(client, open);
+                }
+                if (Directory.Exists(destination))
+                    Directory.Delete(destination, true);
+            }
+            catch (Exception rollbackError)
+            {
+                throw new ApiException(500, "ROLLBACK_FAILED", "Scaffold apply failed and the destination could not be removed.", new
+                {
+                    destination,
+                    apply_error = applyError.Message,
+                    rollback_error = rollbackError.Message
+                });
+            }
+            throw new ApiException(422, "SCAFFOLD_APPLY_ROLLED_BACK", "Scaffold apply failed; the destination directory was removed.", new
+            {
+                destination,
+                error = applyError.Message,
+                apply_code = (applyError as ApiException)?.Code,
+                apply_details = (applyError as ApiException)?.Details
+            });
+        }
+    }
+
+    private static readonly string[] ParentKinds = ["component", "wire", "bus", "bus-entry", "port", "net-label", "power-port", "junction", "signal-harness", "harness-connector", "blanket", "parameter-set"];
+    private static readonly string[] OrphanKinds = ["line", "rectangle", "text", "image", "no-connect", "no_erc"];
+
+    private static void PrepareEmptySheet(IClient client, string path, SheetFormat sheet)
+    {
+        StripInherited(client, path);
+        var document = IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+        var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
+        SchematicDocumentActions.ApplySheetFormat(schematic, sheet.Style, sheet.Orientation, sheet.UseCustom, sheet.CustomX, sheet.CustomY);
+        document.SetModified(true);
+        if (!document.DoSafeFileSave(""))
+            throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
+        var open = IClientHelper.GetDocumentByPath(client, path);
+        if (open is not null)
+            IClientHelper.CloseDocument(client, open);
+        _ = IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", path);
+        var readback = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(500, "SCHDOC_READBACK_FAILED", path);
+        if (readback.GetState_UseCustomSheet() != sheet.UseCustom || SCH.ISch_DocumentHelper.GetState_SheetStyle(readback) != sheet.Style)
+            throw new ApiException(422, "SHEET_FORMAT_READBACK_MISMATCH", path, RenderActions.DescribeSchDocSheet(readback));
+        var closed = IClientHelper.GetDocumentByPath(client, path);
+        if (closed is not null)
+            IClientHelper.CloseDocument(client, closed);
+    }
+
+    private static void StripInherited(IClient client, string path)
+    {
+        foreach (var kinds in new[] { ParentKinds, OrphanKinds })
+        {
+            for (var round = 0; round < 40; round++)
+            {
+                var inspect = SchematicActions.Inspect(client, JsonSerializer.SerializeToElement(new
+                {
+                    path,
+                    include_primitives = true,
+                    page_offset = 0,
+                    page_limit = 5000
+                }, JsonOptions.Default));
+                using var document = JsonDocument.Parse(JsonSerializer.Serialize(inspect, JsonOptions.Default));
+                var root = document.RootElement;
+                var primitives = root.TryGetProperty("primitives", out var list) ? list : root.GetProperty("result").GetProperty("primitives");
+                var operations = new List<object>();
+                foreach (var primitive in primitives.EnumerateArray())
+                {
+                    var uniqueId = primitive.TryGetProperty("unique_id", out var id) ? id.GetString() : null;
+                    var kind = primitive.TryGetProperty("specific", out var specific) && specific.TryGetProperty("kind", out var kindValue) ? kindValue.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(uniqueId) || string.IsNullOrWhiteSpace(kind) || !kinds.Contains(kind, StringComparer.OrdinalIgnoreCase))
+                        continue;
+                    operations.Add(new
+                    {
+                        action = "delete",
+                        stable_id = uniqueId,
+                        kind
+                    });
+                    if (operations.Count == 40)
+                        break;
+                }
+                if (operations.Count == 0)
+                    break;
+                SchematicActions.Apply(client, JsonSerializer.SerializeToElement(new
+                {
+                    path,
+                    expected_sha256 = HashFile(path),
+                    allow_delete = true,
+                    operations
+                }, JsonOptions.Default));
+            }
+        }
+    }
+
+    private static void ApplyPorts(IClient client, string path, string documentId, JsonElement ports)
+    {
+        var operations = new List<object>();
+        var index = 0;
+        foreach (var port in ports.EnumerateArray())
+        {
+            index++;
+            var at = port.GetProperty("at_nm");
+            operations.Add(new
+            {
+                action = "create",
+                stable_id = "SCAF-P-" + documentId + "-" + index.ToString("D2"),
+                kind = "port",
+                properties = new
+                {
+                    name = Required(port, "name"),
+                    at_internal = new[] { NativeUnits.SnapNanometersToCoord(at[0].GetInt64()), NativeUnits.SnapNanometersToCoord(at[1].GetInt64()) },
+                    width_internal = 1000000,
+                    height_internal = 1000000,
+                    auto_size = true
+                }
+            });
+        }
+        SchematicActions.Apply(client, JsonSerializer.SerializeToElement(new
+        {
+            path,
+            expected_sha256 = HashFile(path),
+            operations
+        }, JsonOptions.Default));
+    }
+
+    private static void ApplyBlocks(IClient client, string path, string documentId, JsonElement blocks)
+    {
+        var instances = new List<object>();
+        var index = 0;
+        foreach (var block in blocks.EnumerateArray())
+        {
+            index++;
+            var at = block.GetProperty("at_nm");
+            var size = block.GetProperty("size_nm");
+            var entries = new List<object>();
+            var entryIndex = 0;
+            foreach (var entry in (block.TryGetProperty("entries", out var list) ? list : default).EnumerateArrayOrEmpty())
+            {
+                entryIndex++;
+                var offset = NativeUnits.SnapToWireGrid(entry.TryGetProperty("offset_nm", out var offsetValue) ? offsetValue.GetInt64() : 2_540_000L * entryIndex);
+                var side = JsonFields.String(entry, "side") ?? "left";
+                var x = NativeUnits.SnapToWireGrid(at[0].GetInt64() + (side == "right" ? size[0].GetInt64() : 0));
+                var y = NativeUnits.SnapToWireGrid(at[1].GetInt64() + offset);
+                entries.Add(new
+                {
+                    stable_id = "SCAF-E-" + documentId + "-" + index.ToString("D2") + "-" + entryIndex.ToString("D2"),
+                    name = Required(entry, "name"),
+                    side,
+                    io_type = IoType(JsonFields.String(entry, "io_type") ?? "unspecified"),
+                    at_nm = new[] { x, y }
+                });
+            }
+            instances.Add(new
+            {
+                stable_id = "SCAF-SYM-" + documentId + "-" + index.ToString("D2"),
+                mode = "explicit-instance",
+                name = Required(block, "name"),
+                file_name = Required(block, "file_name"),
+                at_nm = new[] { NativeUnits.SnapToWireGrid(at[0].GetInt64()), NativeUnits.SnapToWireGrid(at[1].GetInt64()) },
+                size_nm = new[] { NativeUnits.SnapToWireGrid(size[0].GetInt64()), NativeUnits.SnapToWireGrid(size[1].GetInt64()) },
+                entries
+            });
+        }
+        ReusableBlockActions.Apply(client, JsonSerializer.SerializeToElement(new
+        {
+            path,
+            expected_sha256 = HashFile(path),
+            instances,
+            allow_update = false
+        }, JsonOptions.Default));
+    }
+
+    internal static void LabelSameNamedEntries(IClient client, string path)
+    {
+        var byName = NativeEntryHandles(client, path);
+        var existing = ExistingPrimitiveIds(client, path);
+        var operations = new List<object>();
+        var desiredIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in byName.OrderBy(value => value.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            // Sheet entries are hierarchy boundaries. Express same-sheet
+            // named connectivity with local net labels rather than reusing
+            // sheet ports or drawing an unnecessary spanning wire. Plain
+            // interior crossings remain legal; explicit joins are T-style.
+            var points = pair.Value
+                .OrderBy(value => value.X)
+                .ThenBy(value => value.Y)
+                .ThenBy(value => value.Side)
+                .ToArray();
+            for (var index = 0; index < points.Length; index++)
+            {
+                var suffix = (index + 1).ToString("D2");
+                var wireId = "HIER-W-" + pair.Key + "-" + suffix;
+                var labelId = "HIER-L-" + pair.Key + "-" + suffix;
+                var vertices = StubVertices(points[index]);
+                var labelAt = vertices[^1];
+                desiredIds.Add(wireId);
+                desiredIds.Add(labelId);
+                operations.Add(new
+                {
+                    action = existing.Contains(wireId) ? "update" : "create",
+                    stable_id = wireId,
+                    kind = "wire",
+                    properties = new
+                    {
+                        vertices_internal = vertices,
+                        line_width = 1
+                    }
+                });
+                operations.Add(new
+                {
+                    action = existing.Contains(labelId) ? "update" : "create",
+                    stable_id = labelId,
+                    kind = "net-label",
+                    properties = new
+                    {
+                        at_internal = labelAt,
+                        text = pair.Key
+                    }
+                });
+            }
+        }
+        foreach (var stableId in existing.Where(value => value.StartsWith("HIER-W-", StringComparison.OrdinalIgnoreCase) && !desiredIds.Contains(value)))
+            operations.Add(new
+            {
+                action = "delete",
+                stable_id = stableId,
+                kind = "wire"
+            });
+        foreach (var stableId in existing.Where(value => value.StartsWith("HIER-L-", StringComparison.OrdinalIgnoreCase) && !desiredIds.Contains(value)))
+            operations.Add(new
+            {
+                action = "delete",
+                stable_id = stableId,
+                kind = "net-label"
+            });
+        if (operations.Count == 0)
+            return;
+        SchematicActions.Apply(client, JsonSerializer.SerializeToElement(new
+        {
+            path,
+            expected_sha256 = HashFile(path),
+            allow_delete = true,
+            operations
+        }, JsonOptions.Default));
+    }
+
+    private static Dictionary<string, List<(long X, long Y, int Side)>> NativeEntryHandles(IClient client, string path)
+    {
+        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path)
+            ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+        var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path)
+            ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
+        var byName = new Dictionary<string, List<(long X, long Y, int Side)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in SheetChildren(schematic))
+        {
+            var objectId = root.Internal_GetState_ObjectId();
+            if (objectId is not ((int)SCH.TObjectId.eSheetSymbol) and not ((int)SCH.TObjectId.eReuseSheetSymbol))
+                continue;
+            var symbol = (SCH.ISch_SheetSymbol)root;
+            var location = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)symbol);
+            var width = ((SCH.ISch_RectangularGroup)symbol).GetState_XSize();
+            foreach (var child in SheetChildren(symbol))
+            {
+                if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSheetEntry)
+                    continue;
+                var entry = (SCH.ISch_SheetEntry)child;
+                var name = entry.GetState_Name();
+                if (string.IsNullOrWhiteSpace(name))
+                    continue;
+                var side = (int)SCH.ISch_SheetEntryHelper.GetState_Side(entry);
+                var x = side == 1 ? location.X + width : location.X;
+                var y = location.Y - entry.GetState_DistanceFromTop();
+                if (!byName.TryGetValue(name, out var points))
+                    byName[name] = points = [];
+                points.Add((NativeUnits.SnapToWireGrid(NativeUnits.CoordToNanometers(x)), NativeUnits.SnapToWireGrid(NativeUnits.CoordToNanometers(y)), side));
+            }
+        }
+        _ = document;
+        return byName;
+    }
+
+    private static SCH.ISch_BasicContainer[] SheetChildren(SCH.ISch_BasicContainer container)
+    {
+        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(container)
+            ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", container.GetState_UniqueId());
+        var rows = new List<SCH.ISch_BasicContainer>();
+        try
+        {
+            for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                rows.Add(child);
+        }
+        finally
+        {
+            var owned = iterator;
+            SCH.ISch_BasicContainerHelper.SchIterator_Destroy(container, ref owned);
+        }
+        return [.. rows];
+    }
+
+    private static int[][] StubVertices((long X, long Y, int Side) point)
+    {
+        var outward = NativeUnits.SnapToWireGrid(point.Side == 1
+            ? point.X + 3 * NativeUnits.WireGridNanometers
+            : point.X - 3 * NativeUnits.WireGridNanometers);
+        return
+        [
+            [NativeUnits.SnapNanometersToCoord(point.X), NativeUnits.SnapNanometersToCoord(point.Y)],
+            [NativeUnits.SnapNanometersToCoord(outward), NativeUnits.SnapNanometersToCoord(point.Y)]
+        ];
+    }
+
+    private static HashSet<string> ExistingPrimitiveIds(IClient client, string path)
+    {
+        var inspect = SchematicActions.Inspect(client, JsonSerializer.SerializeToElement(new
+        {
+            path,
+            include_primitives = true,
+            page_offset = 0,
+            page_limit = 5000
+        }, JsonOptions.Default));
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(inspect, JsonOptions.Default));
+        var root = document.RootElement;
+        var primitives = root.TryGetProperty("primitives", out var list) ? list : root.GetProperty("result").GetProperty("primitives");
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var primitive in primitives.EnumerateArray())
+        {
+            var uniqueId = primitive.TryGetProperty("unique_id", out var id) ? id.GetString() : null;
+            if (!string.IsNullOrWhiteSpace(uniqueId))
+                ids.Add(uniqueId);
+        }
+        return ids;
+    }
+
+    private static void EnsureSourceDocuments(IProject project, string destination, JsonElement desired)
+    {
+        var added = false;
+        foreach (var document in desired.GetProperty("documents").EnumerateArray())
+        {
+            var path = Path.Combine(destination, Required(document, "file").Replace('/', Path.DirectorySeparatorChar));
+            if (project.DM_IndexOfSourceDocument(path) >= 0)
+                continue;
+            project.DM_AddSourceDocument(path);
+            added = true;
+        }
+        if (!added)
+            return;
+        var serverDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
+        serverDocument.SetModified(true);
+        serverDocument.DoSafeFileSave("");
+    }
+
+    private static void WriteProject(string path, string name, JsonElement desired)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("[Design]");
+        builder.AppendLine("Version=1.0");
+        builder.AppendLine("Hierarchical=1");
+        builder.AppendLine("DefaultPcbProtel=1");
+        builder.AppendLine("AllowSheetEntryNetNames=1");
+        builder.AppendLine("AllowPortNetNames=1");
+        var index = 1;
+        foreach (var document in desired.GetProperty("documents").EnumerateArray())
+        {
+            builder.AppendLine("[Document" + index + "]");
+            builder.AppendLine("DocumentPath=" + Required(document, "file").Replace('/', '\\'));
+            index++;
+        }
+        File.WriteAllText(path, builder.ToString(), new UTF8Encoding(false));
+    }
+
+    private static SheetFormat SheetFromPolicy(JsonElement options, JsonElement policy)
+    {
+        var styleName = FirstString(options, "sheet_style") ?? FirstString(policy, "sheet_style") ?? "A4";
+        var orientationName = FirstString(options, "orientation") ?? FirstString(options, "sheet_orientation") ?? FirstString(policy, "sheet_orientation") ?? "landscape";
+        var useCustom = options.ValueKind == JsonValueKind.Object && JsonFields.Bool(options, "use_custom", styleName.Equals("custom", StringComparison.OrdinalIgnoreCase));
+        var customX = useCustom ? NativeUnits.NanometersToCoord(JsonFields.Long(options, "custom_width_nm")) : (int?)null;
+        var customY = useCustom ? NativeUnits.NanometersToCoord(JsonFields.Long(options, "custom_height_nm")) : (int?)null;
+        return new(SchematicDocumentActions.ParseSheetStyle(styleName), SchematicDocumentActions.ParseOrientation(orientationName), useCustom, customX, customY);
+    }
+
+    private static int IoType(string name) => name.Trim().ToLowerInvariant() switch
+    {
+        "unspecified" or "passive" => 0,
+        "output" => 1,
+        "input" => 2,
+        "bidirectional" => 3,
+        _ => throw new ApiException(400, "UNSUPPORTED_IO_TYPE", name)
+    };
+
+    private static JsonElement RequireBoardVertices(JsonElement document)
+    {
+        if (!document.TryGetProperty("vertices_nm", out var vertices) || vertices.ValueKind != JsonValueKind.Array || vertices.GetArrayLength() < 4)
+            throw new ApiException(400, "PCB_OUTLINE_REQUIRED", Required(document, "id"));
+        foreach (var point in vertices.EnumerateArray())
+            if (point.ValueKind != JsonValueKind.Array || point.GetArrayLength() != 2 || point.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out _)))
+                throw new ApiException(400, "PCB_OUTLINE_INVALID", Required(document, "id"));
+        var first = vertices[0];
+        var last = vertices[vertices.GetArrayLength() - 1];
+        if (first[0].GetInt64() != last[0].GetInt64() || first[1].GetInt64() != last[1].GetInt64())
+            throw new ApiException(400, "PCB_OUTLINE_NOT_CLOSED", Required(document, "id"));
+        return vertices.Clone();
+    }
+
+    private static string DesiredHash(JsonElement desired)
+    {
+        var payload = desired.EnumerateObject()
+            .Where(property => !property.NameEquals("content_hash"))
+            .ToDictionary(property => property.Name, property => property.Value.Clone(), StringComparer.Ordinal);
+        return "sha256:" + CanonicalJson.Hash(payload);
+    }
+
+    private static JsonElement Desired(JsonElement parameters)
+    {
+        if (parameters.TryGetProperty("desired", out var desired) && desired.ValueKind == JsonValueKind.Object)
+            return desired;
+        var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "desired_path"));
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        return document.RootElement.Clone();
+    }
+
+    private static string? FirstString(JsonElement value, string name)
+    {
+        if (value.ValueKind != JsonValueKind.Object)
+            return null;
+        return JsonFields.String(value, name);
+    }
+
+    private static string Required(JsonElement parameters, string name)
+    {
+        var value = JsonFields.String(parameters, name);
+        if (string.IsNullOrWhiteSpace(value))
+            throw new ApiException(400, "FIELD_REQUIRED", name);
+        return value;
+    }
+
+    private static string HashFile(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+    private sealed record SheetFormat(SCH.TSheetStyle Style, SCH.TSheetOrientation Orientation, bool UseCustom, int? CustomX, int? CustomY);
+}
+
+internal static class JsonElementArrays
+{
+    internal static IEnumerable<JsonElement> EnumerateArrayOrEmpty(this JsonElement value) => value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : [];
+}

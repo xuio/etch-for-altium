@@ -1,0 +1,18 @@
+usage: etch check [-h] [--pcb PCB] [--limit LIMIT] [--json] [--drc] PROJECT
+
+Compile/ERC (+ --drc) a project and print findings (the hash-bound checks are `etch evidence
+check`)
+
+positional arguments:
+  PROJECT        The project: a local .PrjPcb or an absolute host path
+
+options:
+  -h, --help     show this help message and exit
+  --pcb PCB      Host project: PcbDoc(s) for --drc
+  --limit LIMIT  Rows per section in the table
+  --json         Print the JSON summary
+  --drc          Also run the native design rule check
+
+examples:
+  etch check boards/main/Main.PrjPcb --drc
+  etch check 'C:\Etch\main\Main.PrjPcb'

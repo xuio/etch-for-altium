@@ -1,0 +1,38 @@
+{
+  "schema": "org.etch.component-template",
+  "version": "1.0.0",
+  "id": "resistor",
+  "template_version": "1.1.0",
+  "extends": {
+    "path": "base-passive.json",
+    "sha256": "c38d597e9aace4997fef3a69179ff4ea854da1c05434ce3a3c0de1ce3d6478a5"
+  },
+  "defaults": {
+    "category": "resistor",
+    "description": "Managed resistor",
+    "designator_prefix": "R",
+    "parameters": {
+      "display_tolerance": false,
+      "tolerance": "1%"
+    }
+  },
+  "required_parameters": [
+    "tolerance"
+  ],
+  "locked_fields": [
+    "category",
+    "designator_prefix"
+  ],
+  "name_pattern": "^R-[A-Z0-9-]+$",
+  "parameter_rules": {
+    "tolerance": {
+      "type": "string",
+      "enum": [
+        "0.1%",
+        "0.5%",
+        "1%"
+      ],
+      "required": true
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/project-status-input.schema.json",
+  "title": "etch project status composition input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "project", "resources", "sync", "caches", "calibrations"],
+  "properties": {
+    "schema": {"const": "org.etch.project-status-input"},
+    "version": {"const": "0.1.0"},
+    "project": {
+      "type": "object", "additionalProperties": false, "required": ["id"],
+      "properties": {"id": {"type": "string", "minLength": 1}, "path": {"type": "string", "minLength": 1}}
+    },
+    "resources": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "kind"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1}, "kind": {"type": "string", "minLength": 1},
+          "native_path": {"type": "string", "minLength": 1}, "mirror_path": {"type": "string", "minLength": 1},
+          "mirror_native_sha256": {"type": "string", "pattern": "^(sha256:)?[0-9a-fA-F]{64}$"},
+          "plan_path": {"type": "string", "minLength": 1}, "freshness_path": {"type": "string", "minLength": 1},
+          "last_apply_path": {"type": "string", "minLength": 1}, "last_approval_path": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "sync": {"$ref": "#/$defs/statusEvidenceArray"},
+    "caches": {"$ref": "#/$defs/typedStatusEvidenceArray"},
+    "calibrations": {"$ref": "#/$defs/typedStatusEvidenceArray"}
+  },
+  "$defs": {
+    "statusEvidenceArray": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "artifact_path", "resource_ids"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1}, "artifact_path": {"type": "string", "minLength": 1},
+          "resource_ids": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+        }
+      }
+    },
+    "typedStatusEvidenceArray": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "kind", "status_path", "resource_ids"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1}, "kind": {"type": "string", "minLength": 1},
+          "status_path": {"type": "string", "minLength": 1},
+          "resource_ids": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+        }
+      }
+    }
+  }
+}

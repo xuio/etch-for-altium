@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/mba-child-bindings-2.0.0.schema.json",
+  "title": "etch MbaDoc child manifest and connector-contract bindings",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "bindings"],
+  "properties": {
+    "schema": {"const": "org.etch.mba-child-bindings"},
+    "version": {"const": "2.0.0"},
+    "bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["design_file", "board_bundle_path", "board_manifest_hash", "project_contract_path", "project_contract_hash", "connectors"],
+        "properties": {
+          "design_file": {"type": "string", "minLength": 1},
+          "board_bundle_path": {"type": "string", "minLength": 1},
+          "board_manifest_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+          "project_contract_path": {"type": "string", "minLength": 1},
+          "project_contract_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+          "connectors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["component_name", "component_address", "connector_contract_address"],
+              "properties": {
+                "component_name": {"type": "string", "minLength": 1},
+                "component_address": {"type": "string", "minLength": 1},
+                "connector_contract_address": {"type": "string", "minLength": 1}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

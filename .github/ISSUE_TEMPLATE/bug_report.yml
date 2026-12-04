@@ -1,0 +1,72 @@
+name: Bug report
+description: Something in etch does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please remove anything from logs and output that you do not want public
+        (design names, paths, part numbers). For a security problem, do not open an issue: see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: etch version
+      description: Output of `etch --version`.
+      placeholder: "etch 1.8.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Plugin build
+      options:
+        - Release plugin zip from GitHub
+        - Built from source
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Local (etch on the Altium PC)
+        - Remote (etch on another machine)
+    validations:
+      required: true
+  - type: dropdown
+    id: client-os
+    attributes:
+      label: Client OS (where you run etch)
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: etch doctor output
+      description: Paste the output of `etch doctor`. Redact any secrets (tokens, keys, connection lines) first.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The command or prompt you ran and its full output or error code.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Steps to reproduce, a tiny design you can share, screenshots.

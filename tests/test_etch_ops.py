@@ -1,0 +1,570 @@
+from __future__ import annotations
+
+import json
+import tarfile
+
+import pytest
+from pathlib import Path
+
+from etch_for_altium import etch_ops
+
+
+class FakeBridge:
+    def __init__(self):
+        self.calls = []
+
+    def _request(self, method, path, payload=None):
+        self.calls.append((method, path, payload))
+        return {"ok": True}
+
+
+def test_dialog_routes_status_and_clear():
+    bridge = FakeBridge()
+    etch_ops.dialog(bridge, "status")
+    etch_ops.dialog(bridge, "clear")
+    assert bridge.calls == [("GET", "/v1/dialog-policy", None), ("POST", "/v1/dialog-policy/clear", {})]
+
+
+def test_dev_deploy_ships_build_inputs_without_build_outputs(monkeypatch):
+    shipped = {}
+
+    def fake_run(command):
+        if command[0] == "scp" and command[-1].endswith("etch-dev.tar.gz"):
+            with tarfile.open(command[-2]) as tar:
+                shipped["names"] = tar.getnames()
+        if command[0] == "ssh":
+            shipped.setdefault("ssh", []).append(command[-1])
+            return 'noise\nETCH_STAGING=D:\\Home\\op\\.etch-dev-staging\\ab\n{"status": "reloaded", "seconds": 1.0}'
+        if command[0] == "scp":
+            shipped.setdefault("scp", []).append(command[-1])
+        return ""
+
+    monkeypatch.setattr(etch_ops, "_run", fake_run)
+    result = etch_ops.dev_deploy("reload", target="host", health={})
+    # elevated inputs are staged in the ssh user's private profile folder, never in the shared C:\Etch\incoming
+    assert all(dest.startswith("host:D:/Home/op/.etch-dev-staging/ab/") for dest in shipped["scp"])
+    run = next(cmd for cmd in shipped["ssh"] if "-File" in cmd)
+    assert '-File "D:\\Home\\op\\.etch-dev-staging\\ab\\etch-dev-reload.ps1"' in run and "incoming" not in run
+    assert "Remove-Item -LiteralPath 'D:\\Home\\op\\.etch-dev-staging\\ab'" in shipped["ssh"][-1]
+    names = shipped["names"]
+    assert result["status"] == "reloaded"
+    assert "fixtures/ipc/ad26-template-schema.json" in names
+    assert "native/managed-plugin/src/BannedSymbols.txt" in names
+    assert any(name.startswith("vendor/nuget/") for name in names)
+    assert not any("/bin/" in name or "/obj/" in name for name in names)
+
+
+class RecordingBridge:
+    """Canned action results plus download recording for the daily verbs."""
+
+    def __init__(self, results):
+        self.results, self.calls, self.downloads, self.requests = results, [], [], []
+
+    def call(self, action, params=None):
+        self.calls.append((action, params))
+        return {"result": self.results[action](params) if callable(self.results[action]) else self.results[action]}
+
+    def run_outjob(self, project, outjob, output_directory, *, output_kind, output_medium=None):
+        return self.call("outjob.run", {"project_path": project, "path": outjob, "output_directory": output_directory,
+                                        "output_kind": output_kind, "output_medium": output_medium})
+
+    def download_artifact(self, native, sha, destination):
+        self.downloads.append((native, sha))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(b"x")
+        return {"path": str(destination), "sha256": sha}
+
+    def _request(self, method, path, payload=None):
+        self.requests.append((method, path))
+        return self.results[path]
+
+
+class NoStage:
+    settings = None
+
+
+def test_check_counts_errors_and_groups_drc_rules():
+    bridge = RecordingBridge({
+        "project.compile_diagnostics": {"success": True,
+                                        "violations": [{"error_level": 2}, {"error_level": 1}],
+                                        "messages": [{"message_class": "[Error]", "document": "a.SchDoc", "text": "boom"}]},
+        "pcb.drc": {"drc_passed": False, "native_violation_count": 3, "report_path": "r.html",
+                    "violations": [{"short_descriptor": "Clearance Constraint (1mil < 2mil) Between A And B"},
+                                   {"short_descriptor": "Clearance Constraint (1mil < 3mil) Between C And D"},
+                                   {"short_descriptor": "Width Constraint (5mil > 4mil)"}]},
+    })
+    summary = etch_ops.check(bridge, NoStage(), "C:\\w\\p\\x.PrjPcb", drc=True, pcbs=["C:\\w\\p\\x.PcbDoc"])
+    assert summary["errors"] == 1 and summary["warnings"] == 1 and not summary["passed"]
+    assert summary["drc"][0]["by_rule"] == {"Clearance Constraint": 2, "Width Constraint": 1}
+    assert bridge.calls[1] == ("pcb.drc", {"path": "C:\\w\\p\\x.PcbDoc", "report_path": "C:\\w\\p\\x.drc.html"})
+    assert etch_ops.format_check(summary)[-1] == "check FAILED"
+
+
+def test_check_counts_only_what_altium_reports_and_lists_every_counted_violation():
+    # A large project: Altium says "no errors found" while 21 violation rows exist, all suppressed by
+    # No-ERC directives (7 at error level, 14 at warning level). Those must not count as errors.
+    suppressed = [{"error_level": 2 if index < 7 else 1, "suppressed": True, "descriptor": "Floating input",
+                   "detail": f"Net N{index}"} for index in range(21)]
+    ok = {"success": True, "violation_count": 21, "violations": suppressed,
+          "messages": [{"message_class": "[Info]", "document": "x.PrjPcb", "text": "Compile successful, no errors found."}]}
+    summary = etch_ops.check(RecordingBridge({"project.compile_diagnostics": ok}), NoStage(), "C:\\w\\p\\x.PrjPcb", drc=False)
+    assert (summary["errors"], summary["warnings"], summary["passed"]) == (0, 0, True)
+    assert summary["suppressed"] == {"errors": 7, "warnings": 14}
+    assert [message["text"] for message in summary["messages"]] == ["Compile successful, no errors found."]
+    assert "suppressed: 7 error(s), 14 warning(s)" in etch_ops.format_check(summary)[0]
+    # Active violations are counted and each one is listed, even when the panel holds only the summary line.
+    active = [{"error_level": 2, "suppressed": False, "descriptor": "Duplicate designator", "detail": "R1 at 1,1"},
+              {"error_level": 1, "suppressed": False, "descriptor": "Unconnected pin", "detail": "U1-3"}]
+    mixed = {**ok, "violation_count": 23, "violations": active + suppressed}
+    summary = etch_ops.check(RecordingBridge({"project.compile_diagnostics": mixed}), NoStage(), "C:\\w\\p\\x.PrjPcb", drc=False)
+    assert (summary["errors"], summary["warnings"], summary["passed"]) == (1, 1, False)
+    assert [(m["level"], m["text"]) for m in summary["messages"][1:]] == [
+        ("error", "Duplicate designator: R1 at 1,1"), ("warning", "Unconnected pin: U1-3")]
+
+
+def test_check_pages_violations_past_one_native_page():
+    rows = [{"error_level": 2, "suppressed": False, "descriptor": "E", "detail": str(index)} for index in range(7)]
+
+    def page(params):
+        offset, limit = params.get("page_offset", 0), 3
+        chunk = rows[offset:offset + limit]
+        nxt = offset + len(chunk) if offset + len(chunk) < len(rows) else None
+        return {"success": True, "violation_count": len(rows), "violations": chunk, "messages": [],
+                "diagnostics_page": {"violations_next_offset": nxt}}
+
+    bridge = RecordingBridge({"project.compile_diagnostics": page})
+    summary = etch_ops.check(bridge, NoStage(), "C:\\w\\p\\x.PrjPcb", drc=False)
+    assert summary["errors"] == 7 and len(summary["messages"]) == 7
+    assert [params.get("page_offset", 0) for _, params in bridge.calls] == [0, 3, 6]
+    short = RecordingBridge({"project.compile_diagnostics": {"success": True, "violation_count": 9, "violations": rows}})
+    with pytest.raises(RuntimeError, match="7 of 9"):
+        etch_ops.check(short, NoStage(), "C:\\w\\p\\x.PrjPcb", drc=False)
+
+
+def test_outputs_downloads_fresh_files_below_the_output_directory(tmp_path):
+    out = "C:\\w\\p\\.etch-outputs\\fab"
+    bridge = RecordingBridge({"outjob.run": {"files": [{"path": out + "\\Gerber\\x.GTL", "sha256": "sha256:" + "a" * 64}]}})
+    result = etch_ops.outputs(bridge, NoStage(), "C:\\w\\p\\x.PrjPcb", "C:\\w\\p\\fab.OutJob", medium="Fabrication",
+                              kind="folder", destination=tmp_path)
+    assert (tmp_path / "Gerber" / "x.GTL").is_file() and bridge.downloads == [(out + "\\Gerber\\x.GTL", "a" * 64)]
+    assert result["output_directory"] == out
+
+
+def test_ipc_generates_by_default_and_downloads_libraries(tmp_path):
+    bridge = RecordingBridge({"ipc_footprint.batch": {"session_id": "s1"},
+                              "/v1/ipc-sessions/s1": {"status": "succeeded",
+                                                      "generated_libraries": [{"path": "C:\\w\\.etch-ipc\\q\\q.PcbLib", "sha256": "b" * 64}]}})
+    result = etch_ops.ipc(bridge, NoStage(), ["C:\\w\\q.csv"], destination=tmp_path, per_footprint=False, no_3d=True,
+                          log=lambda line: None, poll_s=0)
+    params = bridge.calls[0][1]
+    assert params["probe_only"] is False and params["no_3d_model"] is True
+    assert (tmp_path / "q.PcbLib").is_file() and result["libraries"][0]["library"].endswith("q.PcbLib")
+
+
+def test_fetch_refuses_to_clobber_local_edits_unless_forced(tmp_path, monkeypatch):
+    import pytest
+    from etch_for_altium import etch_daily
+
+    library = tmp_path / "lib.PcbLib"
+    library.write_bytes(b"synced")
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    bridge = RecordingBridge({})
+    stager = etch_daily.Stager(bridge, settings, log=lambda line: None)
+    native = etch_daily.slot_path(settings, library)
+    stager.manifest.set(native, etch_daily.sha256_file(library), library)
+    monkeypatch.setattr(stager, "remote_sha256", lambda path: "f" * 64)
+    assert etch_daily.fetch_library(stager, library)["changed"] is True      # local == last sync: safe to replace
+    library.write_bytes(b"edited locally")
+    stager.manifest.set(native, "0" * 64, library)
+    with pytest.raises(etch_daily.SlotConflict):
+        etch_daily.fetch_library(stager, library)
+    assert etch_daily.fetch_library(stager, library, overwrite_local=True)["changed"] is True
+
+
+def _project_stager(tmp_path, monkeypatch, remote):
+    from etch_for_altium import etch_daily
+
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    bridge = RecordingBridge({})
+    stager = etch_daily.Stager(bridge, settings, log=lambda line: None)
+    monkeypatch.setattr(stager, "remote_sha256", lambda native: remote.get(native.rsplit("\\", 1)[-1]))
+    return etch_daily, stager, bridge
+
+
+def test_project_pull_downloads_host_changes_and_new_sheets_but_keeps_local_edits(tmp_path, monkeypatch):
+    project_dir = tmp_path / "board"
+    project_dir.mkdir()
+    project = project_dir / "Board.PrjPcb"
+    project.write_text("[Document1]\nDocumentPath=A.SchDoc\n[Document2]\nDocumentPath=New.SchDoc\n[Document3]\nDocumentPath=C.SchDoc\n")
+    (project_dir / "A.SchDoc").write_bytes(b"a-synced")
+    (project_dir / "C.SchDoc").write_bytes(b"c-edited-locally")
+    etch_daily, stager, bridge = _project_stager(tmp_path, monkeypatch, {
+        "Board.PrjPcb": etch_daily_sha(project), "A.SchDoc": "1" * 64, "New.SchDoc": "2" * 64, "C.SchDoc": "3" * 64})
+    stager.manifest.set(etch_daily.slot_path(stager.settings, project_dir / "A.SchDoc"), etch_daily.sha256_file(project_dir / "A.SchDoc"))
+    stager.manifest.set(etch_daily.slot_path(stager.settings, project_dir / "C.SchDoc"), "0" * 64)
+    result = etch_daily.pull_project(stager, project)
+    assert sorted(result["downloaded"]) == ["A.SchDoc", "New.SchDoc"]
+    assert result["conflicts"] == ["C.SchDoc"] and (project_dir / "C.SchDoc").read_bytes() == b"c-edited-locally"
+
+
+def test_first_apply_after_pull_reuses_the_pulled_host_assets(tmp_path, monkeypatch):
+    import hashlib
+
+    library = tmp_path / "lib" / "x.PcbLib"
+    library.parent.mkdir()
+    library.write_bytes(b"lib")
+    etch_daily, stager, bridge = _project_stager(tmp_path, monkeypatch, {"x.PcbLib": None, "x.observed.json": "b" * 64})
+    native = etch_daily.slot_path(stager.settings, library)
+    native_assets = etch_daily.native_asset_directory(native)
+    step = hashlib.sha256(b"x").hexdigest()      # RecordingBridge downloads write b"x"
+    bundle = {"assets": [{"path": "models/a.step", "native_path": native_assets + "\\models\\a.step", "raw_sha256": step}]}
+    refreshed = []
+    stager.bridge.refresh_library_state = lambda path, bundle_path, **options: refreshed.append(options) or {}
+    monkeypatch.setattr(stager, "_upload", lambda local, native, remote: None)
+    real_download = bridge.download_artifact
+
+    def download(native_path, sha, destination):
+        if native_path.endswith(".observed.json"):
+            destination.write_text(json.dumps(bundle))
+            return {}
+        return real_download(native_path, sha, destination)
+
+    bridge.download_artifact = download
+    result = etch_daily.pull_library(stager, library, tmp_path / "lib" / "x.observed.json")
+    assert refreshed == [{"asset_directory": native_assets, "allow_cache": True}] and result["assets_downloaded"] == 1
+    probes = []
+    monkeypatch.setattr(stager, "remote_sha256", lambda native: probes.append(native))
+    staged = etch_daily.stage_assets(stager, bundle, Path(result["asset_directory"]), native_assets)
+    assert staged["assets_uploaded"] == 0 and probes == []
+
+
+def etch_daily_sha(path):
+    from etch_for_altium import etch_daily
+    return etch_daily.sha256_file(path)
+
+
+def test_sheets_never_applies_over_a_stale_hand_edit_and_keeps_receipts_outside_the_project():
+    stale = RecordingBridge({"schematic.sheet_book.plan": {"plan_hash": "sha256:p", "empty": False, "plan": {
+        "operations": [{"action": "update", "page_key": "DIGITAL"}],
+        "blockers": [{"code": "PLAN_STALE", "message": "Native SchDoc changed after managed apply: DIGITAL."}]}}})
+    summary = etch_ops.sheets(stale, NoStage(), "C:\\w\\in\\book.json", project="C:\\w\\p\\Book.PrjPcb", target="Top.SchDoc",
+                              library="C:\\l\\x.SchLib", library_hashes="C:\\l\\h.json", template="C:\\l\\t.SchDoc",
+                              apply=True, log=lambda line: None)
+    assert [call[0] for call in stale.calls] == ["schematic.sheet_book.plan"] and not summary["applied"]
+    assert any("BLOCKED PLAN_STALE" in line for line in etch_ops.format_sheets(summary))
+    clean = RecordingBridge({"schematic.sheet_book.plan": {"plan_hash": "sha256:p", "empty": False,
+                                                           "plan": {"operations": [{"action": "update", "page_key": "DIGITAL"}], "blockers": []}},
+                             "schematic.sheet_book.apply": {"post_harness_netlist": {"match": True}, "post_harness_compile": {"violation_count": 0}}})
+    summary = etch_ops.sheets(clean, NoStage(), "C:\\w\\in\\book.json", project="C:\\w\\p\\Book.PrjPcb", target="Top.SchDoc",
+                              library="C:\\l\\x.SchLib", library_hashes="C:\\l\\h.json", template="C:\\l\\t.SchDoc",
+                              apply=True, log=lambda line: None)
+    applied = clean.calls[1][1]
+    assert applied["expected_plan_hash"] == "sha256:p" and summary["applied"] and summary["netlist_match"] is True
+    assert applied["receipt_path"].startswith("C:\\w\\.etch-sheets\\Book\\") and not applied["receipt_path"].startswith("C:\\w\\p\\")
+
+
+def test_staging_reverifies_a_slot_the_host_lost(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+
+    root = tmp_path / "board"
+    root.mkdir()
+    project = root / "Board.PrjPcb"
+    project.write_text("[Design]")
+    (root / "A.SchDoc").write_bytes(b"a")
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    uploads = []
+    stager = etch_daily.Stager(RecordingBridge({}), settings, log=lambda line: None)
+    for path in (project, root / "A.SchDoc"):
+        stager.manifest.set(etch_daily.slot_path(settings, path), etch_daily.sha256_file(path), path)
+    monkeypatch.setattr(stager, "remote_sha256", lambda native: None)        # host slot was cleaned
+    monkeypatch.setattr(stager, "_upload", lambda local, native, remote: uploads.append(local.name))
+    result = etch_daily.stage_project(stager, project)
+    assert sorted(uploads) == ["A.SchDoc", "Board.PrjPcb"] and result["uploaded"] == 2
+
+
+def test_project_complete_initializes_the_pcb_once_adds_documents_and_sets_parameters(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+
+    board_dir = tmp_path / "altium" / "main-board"
+    board_dir.mkdir(parents=True)
+    (board_dir / "Main.PrjPcb").write_text("[Design]")
+    board = board_dir / "board.json"
+    board.write_text(json.dumps({"project": "Main.PrjPcb", "status": "PROVISIONAL",
+                                 "pcb": {"file": "Main.PcbDoc", "outline_mm": [[0, 0], [10, 0], [10, 5]], "template": "C:\\t\\blank.PcbDoc"},
+                                 "outjob": {"file": "Main-Fabrication.OutJob"},
+                                 "parameters": {"Revision": "A", "Unset": None}}))
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    bridge = RecordingBridge({"pcb.initialize": {}, "project.documents.add": {"status": "added", "added": ["C:\\x\\Main.PcbDoc"], "output_project_sha256": "p2"},
+                              "project.parameters.apply": {}})
+    stager = etch_daily.Stager(bridge, settings, log=lambda line: None)
+    monkeypatch.setattr(etch_daily, "stage_project", lambda stager, project: {"project": "C:\\s\\Main.PrjPcb", "directory": "C:\\s"})
+    monkeypatch.setattr(stager, "remote_sha256", lambda native: "p1" if native.endswith(".PrjPcb") else None)
+    monkeypatch.setattr(etch_daily, "pull_project", lambda stager, project: {"downloaded": ["Main.PcbDoc"], "conflicts": []})
+    monkeypatch.setattr(etch_ops, "OUTJOB_TEMPLATES", tmp_path / "no-templates")
+    result = etch_ops.project_complete(bridge, stager, board, pcb_template=None, outjob_template=None, log=lambda line: None)
+    actions = [call[0] for call in bridge.calls]
+    assert actions == ["pcb.initialize", "project.documents.add", "project.parameters.apply"]
+    assert bridge.calls[0][1]["vertices_nm"] == [[0, 0], [10_000_000, 0], [10_000_000, 5_000_000], [0, 0]]
+    assert bridge.calls[1][1] == {"project_path": "C:\\s\\Main.PrjPcb", "paths": ["C:\\s\\Main.PcbDoc"], "expected_project_sha256": "p1"}
+    assert bridge.calls[2][1]["expected_sha256"] == "p2" and bridge.calls[2][1]["variables"] == {"Revision": "A"}
+    assert any("OutJob skipped" in step for step in result["steps"])
+
+
+def test_staging_never_overwrites_a_sheet_edited_on_the_host(tmp_path, monkeypatch):
+    import pytest
+    from etch_for_altium import etch_daily
+
+    root = tmp_path / "board"
+    root.mkdir()
+    project = root / "Board.PrjPcb"
+    project.write_text("[Design]")
+    sheet = root / "Digital.SchDoc"
+    sheet.write_bytes(b"mac copy, edited locally")
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    stager = etch_daily.Stager(RecordingBridge({}), settings, log=lambda line: None)
+    stager.manifest.set(etch_daily.slot_path(settings, project), etch_daily.sha256_file(project), project)
+    stager.manifest.set(etch_daily.slot_path(settings, sheet), "a" * 64, sheet)             # last synced version
+    remote = {"Board.PrjPcb": etch_daily.sha256_file(project), "Digital.SchDoc": "b" * 64}   # host copy hand-edited since
+    monkeypatch.setattr(stager, "remote_sha256", lambda native: remote[native.rsplit("\\", 1)[-1]])
+    uploads = []
+    monkeypatch.setattr(stager, "_upload", lambda local, native, remote_sha: uploads.append(local.name))
+    with pytest.raises(etch_daily.SlotConflict, match="etch project pull"):
+        etch_daily.stage_project(stager, project)
+    assert uploads == []
+
+
+def test_keep_accepts_pages_and_restore_uploads_the_last_applied_version(tmp_path, monkeypatch):
+    import base64
+    import pytest
+    from etch_for_altium import etch_daily
+
+    keep = RecordingBridge({"schematic.sheet_book.accept": {"accepted": [{"page_key": "DIGITAL"}], "backup": "b.bak"}})
+    value = etch_ops.sheets_keep(keep, NoStage(), ["DIGITAL"], project="C:\\w\\p\\Book.PrjPcb")
+    assert keep.calls == [("schematic.sheet_book.accept", {"target_path": "C:\\w\\p\\Top.SchDoc", "project_path": "C:\\w\\p\\Book.PrjPcb", "pages": ["DIGITAL"]})]
+    assert value["accepted"] == ["DIGITAL"]
+
+    root = tmp_path / "book"
+    root.mkdir()
+    (root / "Book.PrjPcb").write_text("[Design]")
+    managed = root / "Digital.SchDoc"
+    managed.write_bytes(b"last applied")
+    plan = {"project": {"page_key": "TOP", "doc_name": "Top.SchDoc"}, "children": [{"page_key": "DIGITAL", "doc_name": "Digital.SchDoc"}]}
+    state = {"source_plan_base64": base64.b64encode(json.dumps(plan).encode()).decode(),
+             "document_sha256": {"DIGITAL": etch_daily.sha256_file(managed)}}
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    bridge = RecordingBridge({})
+    bridge.download_artifact = lambda native, sha, destination: destination.write_text(json.dumps(state))
+    uploads = []
+    bridge.upload_artifact = lambda local, native, overwrite, expected_current_sha256: uploads.append((local.name, expected_current_sha256))
+    stager = etch_daily.Stager(bridge, settings, log=lambda line: None)
+    monkeypatch.setattr(stager, "remote_sha256", lambda native: "e" * 64)       # the host copy was hand-edited
+    result = etch_ops.sheets_restore(bridge, stager, ["DIGITAL"], project=str(root / "Book.PrjPcb"))
+    assert result["restored"] == ["DIGITAL"] and uploads == [("Digital.SchDoc", "e" * 64)]
+    managed.write_bytes(b"hand edit already pulled")
+    with pytest.raises(ValueError, match="git checkout"):
+        etch_ops.sheets_restore(bridge, stager, ["DIGITAL"], project=str(root / "Book.PrjPcb"))
+
+
+def test_eco_resolves_id_prefixes_applies_that_plan_and_pulls_the_pcb_back(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+
+    project_dir = tmp_path / "board"
+    project_dir.mkdir()
+    (project_dir / "Board.PrjPcb").write_text("[Design]")
+    (project_dir / "Board.PcbDoc").write_bytes(b"pcb")
+    ids = ["ab" * 32, "cd" * 32]
+    plans = []
+
+    def plan(params):
+        selected = params.get("selected_difference_ids") or ids
+        plans.append(params)
+        return {"plan_path": params["plan_path"], "plan_hash": f"sha256:plan{len(plans)}", "selected_operation_count": len(selected),
+                "_plan": {"operations": [{"difference_id": value, "kind": "eDifference_ComponentDescription",
+                                          "decision": "update-target" if value in selected else "none",
+                                          "semantic_fields": {"object1_designator": "U1"}} for value in ids], "blockers": []}}
+
+    bridge = RecordingBridge({"pcb.eco.plan": plan, "pcb.eco_from_schematic": {"status": "converged", "second_plan_empty": True}})
+    plan_cache = []       # the plan document the host wrote for the latest pcb.eco.plan
+    bridge._request_bytes = lambda path: (json.dumps(plan_cache[-1]).encode(), {})
+    real_call = bridge.call
+
+    def call(action, params=None):
+        value = real_call(action, params)
+        if action == "pcb.eco.plan":
+            plan_cache.append(value["result"].pop("_plan"))
+        return value
+
+    bridge.call = call
+    monkeypatch.setattr(etch_ops, "_native_project", lambda stager, project: ("C:\\w\\_local\\s1\\Board.PrjPcb", "C:\\w\\_local\\s1", project_dir))
+    pulled = []
+    monkeypatch.setattr(etch_daily, "pull_project", lambda stager, project: pulled.append(project) or {"downloaded": ["Board.PcbDoc"], "conflicts": []})
+    stager = type("S", (), {"remote_sha256": staticmethod(lambda path: "e" * 64)})()
+
+    summary = etch_ops.eco(bridge, stager, str(project_dir / "Board.PrjPcb"), apply=True, only=["cdcd"], log=lambda line: None)
+
+    assert plans[-1]["selected_difference_ids"] == [ids[1]] and summary["selected"] == 1
+    apply_params = [params for action, params in bridge.calls if action == "pcb.eco_from_schematic"][0]
+    assert apply_params["expected_plan_hash"] == "sha256:plan2" and "approval_path" not in apply_params
+    assert apply_params["receipt_path"].startswith("C:\\w\\_local\\.etch-eco\\s1\\Board\\")
+    assert summary["applied"] and pulled == [project_dir / "Board.PrjPcb"]
+    assert [op["object"] for op in summary["operations"]] == ["U1", "U1"]
+    assert "applied 1 change(s)" in etch_ops.format_eco(summary)[-1]
+
+
+def test_output_package_adds_missing_template_and_binds_an_unbound_medium_once(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+    from etch_for_altium.managed_bridge import ManagedBridgeError
+
+    project = tmp_path / "board" / "Board.PrjPcb"
+    project.parent.mkdir()
+    project.write_text("[Design]")
+    templates = tmp_path / "templates"
+    templates.mkdir()
+    (templates / "Fabrication.OutJob").write_text("[OutputJobFile]")
+    monkeypatch.setattr(etch_ops, "OUTJOB_TEMPLATES", templates)
+    runs = []
+
+    def outputs(bridge, stager, project_path, outjob, *, medium, kind, destination):
+        runs.append((outjob, medium))
+        if len(runs) == 1:
+            raise ManagedBridgeError(422, {"error": {"code": "OUTJOB_PROJECT_BINDING_MISMATCH"}})
+        return {"medium": medium, "files": [{"file": str(destination / "board.GTL"), "bytes": 1}]}
+
+    monkeypatch.setattr(etch_ops, "outputs", outputs)
+    pulled = []
+    monkeypatch.setattr(etch_daily, "pull_project", lambda stager, path: pulled.append(path))
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    stager = etch_daily.Stager(RecordingBridge({}), settings, log=lambda line: None)
+    monkeypatch.setattr(stager, "remote_sha256", lambda native: "f" * 64)
+    bridge = RecordingBridge({"outjob.attach": {"status": "attached"}, "outjob.apply": {"status": "applied"}})
+
+    value = etch_ops.output_package(bridge, stager, str(project), "fab", destination=tmp_path / "out", log=lambda line: None,
+                                    allow_project_changes=True)
+
+    assert (project.parent / "Board-Fabrication.OutJob").read_text() == "[OutputJobFile]"
+    assert [action for action, _ in bridge.calls] == ["outjob.attach", "outjob.apply"]
+    assert bridge.calls[1][1]["target_medium"] == "Fabrication" and bridge.calls[1][1]["path"].endswith("\\Board-Fabrication.OutJob")
+    assert runs == [("Board-Fabrication.OutJob", "Fabrication")] * 2 and pulled == [project] and value["files"] == 1
+
+
+def test_apply_with_swapped_arguments_says_so():
+    import pytest
+    with pytest.raises(ValueError, match="arguments are reversed: etch apply lib.PcbLib lib.observed.json"):
+        etch_ops.apply_library(None, "lib.observed.json", "lib.PcbLib", log=lambda line: None)
+
+
+def test_fab_package_fails_when_copper_layers_have_no_gerber(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+
+    project = tmp_path / "board" / "Main.PrjPcb"
+    project.parent.mkdir()
+    project.write_text("[Design]")
+    (project.parent / "Main.PcbDoc").write_bytes(b"pcb")
+    (project.parent / "Main-Fabrication.OutJob").write_text("[OutputJobFile]")
+    stock = [".GTL", ".G1", ".G2", ".GBL", ".GTO", ".DRR"]       # the stock template's four copper layers
+    monkeypatch.setattr(etch_ops, "outputs", lambda *a, medium, kind, destination, **k: {
+        "medium": medium, "files": [{"file": str(destination / f"Main{suffix}"), "bytes": 1} for suffix in stock]})
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    stager = etch_daily.Stager(RecordingBridge({}), settings, log=lambda line: None)
+    bridge = RecordingBridge({"pcb.inspect": {"layers": [{"name": f"L{index}"} for index in range(1, 11)]}})
+    lines = []
+
+    value = etch_ops.output_package(bridge, stager, str(project), "fab", destination=tmp_path / "out", log=lines.append)
+
+    assert not value["passed"] and value["copper_check"]["copper_gerbers"] == [".G1", ".G2", ".GBL", ".GTL"]
+    assert any("10 copper layer(s) but only 4 copper Gerber(s)" in line for line in lines)
+
+
+def test_clean_removes_only_old_synced_slots_and_says_why_it_keeps_the_rest(tmp_path):
+    from etch_for_altium import etch_daily
+
+    old, new = "2026-01-01T00:00:00Z", "2999-01-01T00:00:00Z"
+    slots = [
+        {"path": "C:\\w\\_local\\a", "kind": "local", "newest_utc": old, "size_bytes": 10, "open_documents": [],
+         "design_documents": [{"name": "x.PcbLib", "sha256": "1" * 64}]},                      # synced, old -> remove
+        {"path": "C:\\w\\_local\\b", "kind": "local", "newest_utc": old, "size_bytes": 10, "open_documents": [],
+         "design_documents": [{"name": "x.PcbLib", "sha256": "2" * 64}]},                      # host edit not pulled
+        {"path": "C:\\w\\_local\\c", "kind": "local", "newest_utc": old, "size_bytes": 10, "open_documents": [],
+         "design_documents": [{"name": "y.SchLib", "sha256": "3" * 64}]},                      # never synced here
+        {"path": "C:\\w\\_local\\d", "kind": "local", "newest_utc": old, "size_bytes": 10,
+         "open_documents": ["C:\\w\\_local\\d\\x.PcbLib"], "design_documents": []},            # open in Altium
+        {"path": "C:\\w\\_local\\e", "kind": "local", "newest_utc": new, "size_bytes": 10, "open_documents": [],
+         "design_documents": []},                                                               # recent
+    ]
+    bridge = RecordingBridge({"work.inventory": {"slots": slots}, "work.remove": {"status": "removed"}})
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    stager = etch_daily.Stager(bridge, settings, log=lambda line: None)
+    stager.manifest.set("C:\\w\\_local\\a\\x.PcbLib", "1" * 64)
+    stager.manifest.set("C:\\w\\_local\\b\\x.PcbLib", "9" * 64)
+
+    listed = etch_ops.clean(bridge, stager, older_than_days=14)
+    assert [row["path"] for row in listed["would_remove"]] == ["C:\\w\\_local\\a"] and not listed["applied"]
+    reasons = {row["path"][-1]: row["reason"] for row in listed["kept"]}
+    assert "not pulled" in reasons["b"] and "never synced" in reasons["c"] and reasons["d"] == "open in Altium" and "used" in reasons["e"]
+
+    removed = etch_ops.clean(bridge, stager, older_than_days=14, yes=True)
+    assert bridge.calls[-1] == ("work.remove", {"paths": ["C:\\w\\_local\\a"]}) and removed["applied"]
+    assert stager.manifest.get("C:\\w\\_local\\a\\x.PcbLib") is None and stager.manifest.get("C:\\w\\_local\\b\\x.PcbLib")
+
+    forced = etch_ops.clean(bridge, stager, older_than_days=14, force=True)
+    assert {row["path"][-1] for row in forced["would_remove"]} == {"a", "b", "c"}
+
+
+def test_sync_runs_eco_before_the_check_and_reports_what_needs_attention(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+
+    project = tmp_path / "board" / "Main.PrjPcb"
+    project.parent.mkdir()
+    project.write_text("[Design]")
+    (project.parent / "Main.PcbDoc").write_bytes(b"pcb")
+    order = []
+    monkeypatch.setattr(etch_ops, "eco", lambda *a, apply, log, **k: order.append(("eco", apply)) or {
+        "operations": [{"id": "x"}], "selected": 1, "blockers": [], "applied": apply})
+    monkeypatch.setattr(etch_ops, "check", lambda *a, drc, **k: order.append(("check", drc)) or {
+        "passed": True, "errors": 0, "warnings": 2, "drc": []})
+    monkeypatch.setattr(etch_daily, "pull_project", lambda stager, path: order.append(("pull", None)) or {"downloaded": [], "conflicts": []})
+    stager = type("S", (), {"settings": etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "n.json")}),
+                            "remote_sha256": staticmethod(lambda path: "a" * 64)})()
+
+    pending = etch_ops.sync(None, stager, str(project), drc=True, log=lambda line: None)
+    assert order == [("pull", None), ("eco", False), ("check", True)] and not pending["passed"]
+    assert "pending: etch eco --apply" in "\n".join(etch_ops.format_sync(pending))
+    assert etch_ops.sync(None, stager, str(project), apply_eco=True, log=lambda line: None)["passed"]
+
+
+def test_eco_apply_is_one_job_that_plans_from_its_own_comparison(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+
+    project_dir = tmp_path / "board"
+    project_dir.mkdir()
+    (project_dir / "Board.PrjPcb").write_text("[Design]")
+    (project_dir / "Board.PcbDoc").write_bytes(b"pcb")
+    written = {"content_hash": "sha256:now", "blockers": [], "operations": [
+        {"difference_id": "ab" * 32, "kind": "eDifference_ComponentComment", "decision": "update-target",
+         "semantic_fields": {"object1_designator": "R12"}}]}
+    bridge = RecordingBridge({"pcb.eco_from_schematic": {"status": "converged"}})
+    bridge._request_bytes = lambda path: (json.dumps(written).encode(), {})
+    monkeypatch.setattr(etch_ops, "_native_project", lambda stager, project: ("C:\\w\\_local\\s1\\Board.PrjPcb", "C:\\w\\_local\\s1", project_dir))
+    monkeypatch.setattr(etch_daily, "pull_project", lambda stager, project: {"downloaded": ["Board.PcbDoc"], "conflicts": []})
+    stager = type("S", (), {"remote_sha256": staticmethod(lambda path: "e" * 64)})()
+
+    summary = etch_ops.eco(bridge, stager, str(project_dir / "Board.PrjPcb"), apply=True, log=lambda line: None)
+
+    assert [action for action, _ in bridge.calls] == ["pcb.eco_from_schematic"]        # no separate plan job
+    request = bridge.calls[0][1]
+    assert request["plan_now"] is True and "expected_plan_hash" not in request and request["expected_pcb_sha256"] == "e" * 64
+    assert summary["applied"] and summary["selected"] == 1 and summary["operations"][0]["object"] == "R12"
+
+
+def test_project_complete_refuses_multiboard(tmp_path):
+    board = tmp_path / "board.json"
+    board.write_text(json.dumps({"kind": "multiboard", "project": "SYS.PrjMbd"}))
+    with pytest.raises(ValueError, match="does not handle multi-board projects"):
+        etch_ops.project_complete(None, None, board, pcb_template=None, outjob_template=None, log=lambda line: None)
+
+
+def test_dev_deploy_refuses_without_a_private_staging_folder(monkeypatch):
+    monkeypatch.setattr(etch_ops, "_dev_archive", lambda archive: archive.write_bytes(b""))
+    monkeypatch.setattr(etch_ops, "_run", lambda command: "Access denied")
+    with pytest.raises(RuntimeError, match="private staging folder"):
+        etch_ops.dev_deploy("reload", target="host", health={})

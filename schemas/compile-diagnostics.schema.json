@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/compile-diagnostics.schema.json",
+  "type": "object",
+  "required": ["schema", "version", "status", "project", "diagnostics", "policy_result", "native"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"const": "org.etch.compile-diagnostics"},
+    "version": {"const": "1.0.0"},
+    "status": {"enum": ["passed", "failed"]},
+    "project": {"type": "string"},
+    "diagnostics": {"type": "array", "items": {"type": "object", "required": ["id", "severity", "code", "message"], "properties": {
+      "id": {"type": "string"}, "severity": {"enum": ["error", "warning", "info"]}, "code": {"type": "string"}, "message": {"type": "string"},
+      "document": {"type": ["string", "null"]}, "hierarchy_path": {"type": ["string", "null"]}, "designator": {"type": ["string", "null"]},
+      "pin": {"type": ["string", "null"]}, "object_id": {"type": ["integer", "null"]}, "location": {"type": ["object", "null"]}
+    }}},
+    "policy_result": {"type": "object"},
+    "native": {"type": "object"}
+  }
+}

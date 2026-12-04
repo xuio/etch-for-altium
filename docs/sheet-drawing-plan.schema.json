@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org.etch.sheet-drawing-plan/0.1.1",
+  "title": "etch sheet drawing plan (FINAL 0.1.1)",
+  "description": "One SchDoc sheet's placed-and-routed drawing as a hash-bound etch plan. See SHEET-DRAWING-PLAN-SPEC.md for normative semantics (grid, connectivity contract, failure model, apply policy).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "project", "sheet", "objects", "expected_netlist", "bindings"],
+  "properties": {
+    "schema": { "const": "org.etch.sheet-drawing-plan" },
+    "version": { "enum": ["0.1.0", "0.1.1"] },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_ref", "page_key", "doc_name"],
+      "properties": {
+        "project_ref": { "type": "string" },
+        "page_key": { "type": "string", "description": "key into the project's schematic page list" },
+        "doc_name": { "type": "string" }
+      }
+    },
+    "sheet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "orientation"],
+      "properties": {
+        "format": { "enum": ["A4", "A3", "A2", "A1", "A0", "Letter", "Custom"] },
+        "custom_size": { "$ref": "#/$defs/size" },
+        "orientation": { "enum": ["landscape", "portrait"] },
+        "title_block": { "type": "object", "additionalProperties": false, "properties": { "Title": {"type":"string"}, "Project": {"type":"string"}, "SheetNumber": {"type":"string"}, "SheetTotal": {"type":"string"}, "Revision": {"type":"string"}, "GeneratedBy": {"type":"string"}, "Date": {"type":"string"} } }
+      },
+      "if": { "properties": { "format": { "const": "Custom" } } },
+      "then": { "required": ["format", "orientation", "custom_size"] }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/symbol" },
+          { "$ref": "#/$defs/wire" },
+          { "$ref": "#/$defs/junction" },
+          { "$ref": "#/$defs/net_label" },
+          { "$ref": "#/$defs/power_port" },
+          { "$ref": "#/$defs/port" },
+          { "$ref": "#/$defs/no_erc" },
+          { "$ref": "#/$defs/text" }
+        ]
+      }
+    },
+    "expected_netlist": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["net", "members"],
+        "properties": {
+          "net": { "type": "string" },
+          "members": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "description": "\"R1.1\" | \"port:NAME\" | \"power:NET@id\" (grammar pending open ask 2)" }
+          },
+          "scope": { "enum": ["local", "hierarchical"], "default": "local" }
+        }
+      }
+    },
+    "bindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schlib_content_hash", "prior_sheet_state"],
+      "properties": {
+        "schlib_content_hash": { "$ref": "#/$defs/sha256" },
+        "prior_sheet_state": { "oneOf": [{ "const": "new" }, { "$ref": "#/$defs/sha256" }] }
+      }
+    }
+  },
+  "$defs": {
+    "tcoord": { "type": "integer", "description": "native schematic unit: 10^-7 inch; 1 mil = 10000" },
+    "gridpt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": { "x": { "$ref": "#/$defs/tcoord" }, "y": { "$ref": "#/$defs/tcoord" } },
+      "description": "connective coordinate; INVARIANT x,y ≡ 0 mod 1000000 (100 mil) — enforced by the etch validator, not expressible in JSON Schema"
+    },
+    "freept": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": { "x": { "$ref": "#/$defs/tcoord" }, "y": { "$ref": "#/$defs/tcoord" } }
+    },
+    "size": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["w", "h"],
+      "properties": { "w": { "$ref": "#/$defs/tcoord" }, "h": { "$ref": "#/$defs/tcoord" } }
+    },
+    "sha256": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "meta": { "description": "opaque provenance; round-tripped byte-exact, hashed, never interpreted by etch" },
+    "attached_text": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "visible": { "type": "boolean", "default": true },
+        "offset": { "$ref": "#/$defs/freept" },
+        "rotation": { "enum": [0, 90] }
+      }
+    },
+    "symbol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "lib_ref", "designator", "at", "rotation"],
+      "properties": {
+        "kind": { "const": "symbol" },
+        "id": { "type": "string" },
+        "lib_ref": { "type": "string", "description": "managed SchLib symbol name (library address)" },
+        "part": { "type": "integer", "minimum": 1, "default": 1 },
+        "designator": { "type": "string" },
+        "comment": { "type": "string", "description": "display-only instance Comment value; never netlist identity" },
+        "at": { "$ref": "#/$defs/gridpt" },
+        "rotation": { "enum": [0, 90, 180, 270] },
+        "mirrored": { "type": "boolean", "default": false },
+        "designator_text": { "$ref": "#/$defs/attached_text" },
+        "comment_text": { "$ref": "#/$defs/attached_text" },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "wire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "vertices"],
+      "properties": {
+        "kind": { "const": "wire" },
+        "id": { "type": "string" },
+        "vertices": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/$defs/gridpt" },
+          "description": "INVARIANT: consecutive vertices differ in exactly one axis (orthogonal); enforced by the etch validator"
+        },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "junction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "at"],
+      "properties": {
+        "kind": { "const": "junction" },
+        "at": { "$ref": "#/$defs/gridpt" },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "net_label": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "net", "at"],
+      "properties": {
+        "kind": { "const": "net_label" },
+        "id": { "type": "string" },
+        "net": { "type": "string" },
+        "at": { "$ref": "#/$defs/gridpt", "description": "MUST coincide with a wire vertex" },
+        "rotation": { "enum": [0, 90] },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "power_port": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "net", "style", "at"],
+      "properties": {
+        "kind": { "const": "power_port" },
+        "id": { "type": "string" },
+        "net": { "type": "string" },
+        "style": { "enum": ["bar", "arrow", "wave", "power_gnd", "signal_gnd", "earth", "circle"] },
+        "at": { "$ref": "#/$defs/gridpt" },
+        "rotation": { "enum": [0, 90, 180, 270] },
+        "show_net_name": { "type": "boolean", "default": true },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "port": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "io_type", "at", "width"],
+      "properties": {
+        "kind": { "const": "port" },
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "io_type": { "enum": ["input", "output", "bidirectional", "unspecified"] },
+        "at": { "$ref": "#/$defs/gridpt", "description": "connection-edge point" },
+        "side": { "enum": ["left", "right"] },
+        "width": { "$ref": "#/$defs/tcoord" },
+        "requires_parent_entry": { "type": "boolean", "default": true },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "no_erc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "at"],
+      "properties": {
+        "kind": { "const": "no_erc" },
+        "at": { "$ref": "#/$defs/gridpt" },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "value", "at"],
+      "properties": {
+        "kind": { "const": "text" },
+        "id": { "type": "string" },
+        "value": { "type": "string" },
+        "at": { "$ref": "#/$defs/freept" },
+        "rotation": { "enum": [0, 90] },
+        "font_size_mil": { "type": "integer", "default": 60 },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    }
+  }
+}

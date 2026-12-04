@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/library-apply-receipt.schema.json",
+  "title": "Verified Altium whole-library apply receipt",
+  "type": "object",
+  "required": ["schema", "version", "status", "path", "desired_hash", "observed_hash_before", "observed_hash_after", "native_sha256_before", "native_sha256_after", "plan_hash", "state_hash", "state_lineage", "state_serial", "native_result", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.library-apply-receipt"},
+    "version": {"const": "1.0.0"},
+    "status": {"enum": ["converged", "rolled-back", "failed"]},
+    "path": {"type": "string", "minLength": 1},
+    "source_snapshot": {"type": ["object", "null"]},
+    "desired_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "observed_hash_before": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "observed_hash_after": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "native_sha256_before": {"pattern": "^[0-9a-f]{64}$"},
+    "native_sha256_after": {"pattern": "^[0-9a-f]{64}$"},
+    "plan_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "state_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "state_lineage": {"type": "string"},
+    "state_serial": {"type": "integer", "minimum": 0},
+    "journal_path": {"type": ["string", "null"]},
+    "native_result": {},
+    "applied_utc": {"type": "string"},
+    "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

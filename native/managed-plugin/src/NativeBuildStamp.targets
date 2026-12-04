@@ -1,0 +1,17 @@
+<Project>
+  <!-- Embed the SHA-256 of every Altium module this assembly compiles against. At run time
+       UpgradeGateState compares it with the installed modules: C# bakes enum values and member
+       bindings in at compile time, so a build is only trusted against the Altium it was built for. -->
+  <Target Name="EmbedNativeBuildStamp" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <_NativeStampModule Include="%(Reference.HintPath)" Condition="'%(Reference.HintPath)' != '' and $([System.String]::Copy('%(Reference.HintPath)').StartsWith('$(AltiumSystem)'))" />
+    </ItemGroup>
+    <GetFileHash Files="@(_NativeStampModule)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_NativeStampHashed" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)native-build-stamp.txt" Lines="@(_NativeStampHashed->'%(Filename)%(Extension) %(FileHash)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)native-build-stamp.txt" LogicalName="Etch.NativeBuildStamp.txt" />
+    </ItemGroup>
+  </Target>
+</Project>

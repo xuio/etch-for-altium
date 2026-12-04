@@ -1,0 +1,9 @@
+{
+  "path": "C:\\project\\Board.PcbDoc",
+  "expected_sha256": "<sha256>",
+  "allow_replace": true,
+  "rules": [
+    {"name": "DDR_WIDTH", "kind": "width", "scope1": "InNetClass('DDR')", "properties": {"min_nm": 80000, "preferred_nm": 100000, "max_nm": 120000, "impedance_driven": true, "min_ohm": 45, "preferred_ohm": 50, "max_ohm": 55, "check_connected_copper": true}},
+    {"name": "DDR_DIFF", "kind": "differential-pairs-routing", "scope1": "InDifferentialPairClass('DDR')", "properties": {"min_width_nm": 80000, "preferred_width_nm": 100000, "max_width_nm": 120000, "min_gap_nm": 90000, "preferred_gap_nm": 100000, "max_gap_nm": 120000, "max_uncoupled_nm": 500000, "impedance_driven": true, "min_ohm": 90, "preferred_ohm": 100, "max_ohm": 110}}
+  ]
+}

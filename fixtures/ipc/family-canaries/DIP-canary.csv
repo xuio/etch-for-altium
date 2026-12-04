@@ -1,0 +1,3 @@
+DIP,Package Specifications,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,,
+FootprintName,FootprintDescription,Dmin,Dmax,Emin,Emax,Bmin,Bmax,Pitch,RowSpacing,PinCount,AbsentPins,B1min,B1max,B2min,B2max,cmin,cmax,Lmin,Lmax,L1min,L1max,smin,smax,s1min,s1max,D1min,D1max,E1min,E1max,Amin,Amax,A1min,A1max,A2min,A2max,A3min,A3max,DrawingNote,DrillSize,X,Y,C,A,B,V1,V2,R1,R2
+CANARY_DIP,,10.0,10.5,6.0,6.5,,0.5,2.54,7.62,8,,,,,,,,,,,,,,,,,,,,,4.0,0.2,,,,,,,0.8,1.5,1.5,7.62,7.0,11.0,12.0,8.0,10.5,7.0

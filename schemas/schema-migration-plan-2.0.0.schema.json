@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/schema-migration-plan-2.0.0.schema.json",
+  "title": "Explicit hash-bound IR schema migration preview",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "status", "dry_run", "source_schema", "source_version", "target_schema", "target_version", "source_semantic_hash", "source_native_sha256", "migrated_semantic_hash", "registry_fingerprint", "migration_ids", "steps", "compatibility", "migrated_document", "implicit_migration_performed", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.schema-migration-plan"}, "version": {"const": "2.0.0"}, "status": {"const": "planned"}, "dry_run": {"const": true},
+    "source_schema": {"type": "string"}, "source_version": {"type": "string"}, "target_schema": {"type": "string"}, "target_version": {"type": "string"},
+    "source_semantic_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "source_native_sha256": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+    "migrated_semantic_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "registry_fingerprint": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "migration_ids": {"type": "array", "items": {"type": "string"}}, "steps": {"type": "array", "items": {"type": "object"}},
+    "compatibility": {"$ref": "#/$defs/proof"}, "migrated_document": {"type": "object"}, "implicit_migration_performed": {"const": false},
+    "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "$defs": {"proof": {"type": "object", "required": ["complete", "source_projection_hash", "reverse_projection_hash", "dropped_paths", "unknown_fields_preserved", "schema_version_hash_bound"], "properties": {"complete": {"const": true}, "source_projection_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "reverse_projection_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "dropped_paths": {"type": "array", "maxItems": 0}, "unknown_fields_preserved": {"const": true}, "schema_version_hash_bound": {"const": true}}}}
+}

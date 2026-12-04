@@ -1,0 +1,12 @@
+T:Etch.ProviderData.OleCompoundFile;lib-observe-no-ole-stream-parsing: native readback is the observe authority, not compound-file byte parsing
+T:Etch.ProviderData.LibraryStreamIndex;lib-observe-no-ole-stream-parsing: native readback is the observe authority, not compound-file byte parsing
+T:Etch.ProviderData.PcbLibModelStreams;lib-observe-no-ole-stream-parsing: native readback is the observe authority, not compound-file byte parsing
+M:System.Diagnostics.Process.Start;plugin-never-starts-processes: the in-process API exposes no process launching
+M:System.Diagnostics.Process.Start(System.String);plugin-never-starts-processes: the in-process API exposes no process launching
+M:System.Diagnostics.Process.Start(System.String,System.String);plugin-never-starts-processes: the in-process API exposes no process launching
+M:System.Diagnostics.Process.Start(System.String,System.Collections.Generic.IEnumerable{System.String});plugin-never-starts-processes: the in-process API exposes no process launching
+M:System.Diagnostics.Process.Start(System.Diagnostics.ProcessStartInfo);plugin-never-starts-processes: the in-process API exposes no process launching
+T:System.Diagnostics.ProcessStartInfo;plugin-never-starts-processes: the in-process API exposes no process launching
+T:System.Threading.Tasks.Parallel;thread-no-parallel-altium-access: Altium's object model is single-threaded
+M:PCB.IPCB_Polygon.SetState_Poured(System.Boolean);pcb-derived-pour-state-never-written: pour state is derived by Altium's repour, never written
+M:PCB.IPCB_Polygon.SetState_CopperPourValid;pcb-derived-pour-state-never-written: pour state is derived by Altium's repour, never written

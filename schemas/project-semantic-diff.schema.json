@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/project-semantic-diff-1.1.0.schema.json",
+  "title": "Native project semantic diff",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema", "version", "changed", "document_changes", "net_changes", "topology_changes", "summary", "authority"],
+  "properties": {
+    "schema": {"const": "org.etch.project-semantic-diff"},
+    "version": {"const": "1.1.0"},
+    "changed": {"type": "boolean"},
+    "document_changes": {"type": "array"},
+    "net_changes": {"type": "array"},
+    "topology_changes": {
+      "type": "object",
+      "required": ["changed", "change_count", "changes", "summary", "authority"],
+      "properties": {
+        "changed": {"type": "boolean"},
+        "change_count": {"type": "integer", "minimum": 0},
+        "changes": {"type": "array"},
+        "summary": {"type": "object"},
+        "authority": {"type": "string", "minLength": 1}
+      }
+    },
+    "summary": {"type": "object"},
+    "authority": {"type": "string", "minLength": 1}
+  }
+}

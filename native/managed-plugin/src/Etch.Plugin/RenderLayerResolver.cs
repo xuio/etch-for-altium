@@ -1,0 +1,110 @@
+using System.Text.RegularExpressions;
+
+namespace Etch.Plugin;
+
+/// <summary>Altium-free logic behind single-layer PcbDoc renders: requested layer name to one
+/// board-stack layer, and the 2d board-mm to capture-pixel affine. Pure functions over plain rows so
+/// the RenderLayerTests table exercises exactly the code the Worker runs (RenderLayerMapping.cs
+/// feeds it the native stack rows and probe readbacks).</summary>
+internal static class RenderLayerResolver
+{
+    /// <summary>One copper layer of the board stack, top to bottom. <paramref name="Position"/> is the
+    /// 1-based copper position (L&lt;n&gt;); <paramref name="Kind"/> is "signal" or "plane";
+    /// <paramref name="Generic"/> is n of Mid-Layer n / Internal Plane n (null for top and bottom).</summary>
+    internal sealed record StackRow(int LayerId, string Name, int Position, string Kind, int? Generic);
+
+    /// <summary>A layer one naming rule points at; Match is fixed-name, stack-name, v6-generic or copper-position.</summary>
+    internal sealed record Candidate(int LayerId, string Name, string Match, int? Position);
+
+    /// <summary>Layer set (Error null) or the error code with the conflicting candidates.</summary>
+    internal sealed record Resolution(Candidate[] Layers, string? Error, string? Requested, Candidate[] Candidates);
+
+    internal static string Key(string value) => Regex.Replace(value, @"[\s\-_]", "").ToLowerInvariant();
+
+    /// <summary>The fixed display-layer name a request spells (spaces and '-' ignored, case-insensitive;
+    /// '_' is NOT a separator here), or null. RenderActions.CanonicalLayer throws UNKNOWN_LAYER on null.</summary>
+    internal static string? FixedName(string layer) => layer.Replace(" ", "").Replace("-", "").ToLowerInvariant() switch { "toplayer" => "Top Layer", "bottomlayer" => "Bottom Layer", "multilayer" => "Multi-Layer", "topoverlay" => "Top Overlay", "bottomoverlay" => "Bottom Overlay", "toppaste" => "Top Paste", "bottompaste" => "Bottom Paste", "topsolder" => "Top Solder", "bottomsolder" => "Bottom Solder", "mechanical9" => "Mechanical 9", "mechanical11" => "Mechanical 11", "mechanical13" => "Mechanical 13", "mechanical15" => "Mechanical 15", "mechanical16" => "Mechanical 16", _ => null };
+
+    /// <summary>Every rule is evaluated (fixed display name, stack name with case and separators
+    /// ignored, Mid-Layer n / Internal Plane n, L&lt;n&gt;). All rules that match must agree on one
+    /// layer; rules pointing at different layers fail AMBIGUOUS_LAYER (e.g. a stack layer named L3 that
+    /// is the 4th copper layer), as do two stack names with the same key. The reported match is the
+    /// highest-priority agreeing rule, in the order above.</summary>
+    internal static Resolution ResolveOne(string requested, IReadOnlyList<StackRow> copper, Candidate? fixedName)
+    {
+        var key = Key(requested);
+        var found = new List<Candidate>();
+        if (fixedName is not null)
+            found.Add(fixedName with { Match = "fixed-name", Position = copper.FirstOrDefault(row => row.LayerId == fixedName.LayerId)?.Position });
+        var byName = copper.Where(row => Key(row.Name) == key).Select(row => new Candidate(row.LayerId, row.Name, "stack-name", row.Position)).ToArray();
+        if (byName.Length > 1)
+            return new([], "AMBIGUOUS_LAYER", requested, byName);
+        found.AddRange(byName);
+        var generic = Regex.Match(key, @"^(midlayer|internalplane|plane)(\d{1,3})$");
+        if (generic.Success)
+        {
+            var kind = generic.Groups[1].Value == "midlayer" ? "signal" : "plane";
+            var n = int.Parse(generic.Groups[2].Value);
+            found.AddRange(copper.Where(row => row.Kind == kind && row.Generic == n).Select(row => new Candidate(row.LayerId, row.Name, "v6-generic", row.Position)));
+        }
+        var position = Regex.Match(key, @"^l(\d{1,3})$");
+        if (position.Success)
+        {
+            var p = int.Parse(position.Groups[1].Value);
+            found.AddRange(copper.Where(row => row.Position == p).Select(row => new Candidate(row.LayerId, row.Name, "copper-position", row.Position)));
+        }
+        var layers = found.GroupBy(row => row.LayerId).Select(group => group.First()).ToArray();
+        return layers.Length switch
+        {
+            0 => new([], "UNKNOWN_LAYER", requested, []),
+            1 => new(layers, null, requested, [.. found]),
+            _ => new([], "AMBIGUOUS_LAYER", requested, [.. found])
+        };
+    }
+
+    /// <summary>The layer token of capture file names and cache keys. Board-stack layers carry their
+    /// copper position (L&lt;n&gt;) because distinct stack names can slug alike (GND/PWR vs GND PWR);
+    /// fixed display layers keep their canonical name.</summary>
+    internal static string FileLayer(string name, string match, int? position) => match == "fixed-name" || position is null ? name : $"{name}-L{position}";
+
+    /// <summary>Resolve every requested name; the first failure wins; two names for one layer fail DUPLICATE_LAYER.</summary>
+    internal static Resolution ResolveAll(IReadOnlyList<string> requested, IReadOnlyList<StackRow> copper, Func<string, Candidate?> fixedLookup)
+    {
+        var layers = new List<Candidate>();
+        foreach (var name in requested)
+        {
+            var one = ResolveOne(name, copper, fixedLookup(name));
+            if (one.Error is not null)
+                return one;
+            var layer = one.Layers[0];
+            if (layers.FirstOrDefault(row => row.LayerId == layer.LayerId) is { } earlier)
+                return new([], "DUPLICATE_LAYER", name, [earlier, layer]);
+            layers.Add(layer);
+        }
+        return new([.. layers], null, null, []);
+    }
+
+    /// <summary>2x3 affine px = [A B Tx; C D Ty] * [x_mm, y_mm, 1].</summary>
+    internal sealed record Affine(double A, double B, double Tx, double C, double D, double Ty)
+    {
+        internal double Det => A * D - B * C;
+
+        /// <summary>Fit from whole-pixel readbacks at the centre o and at +span along x (ex) and y (ey).</summary>
+        internal static Affine FromProbes((int X, int Y) o, (int X, int Y) ex, (int X, int Y) ey, double cxMm, double cyMm, double spanMm)
+        {
+            var a = (ex.X - o.X) / spanMm; var c = (ex.Y - o.Y) / spanMm;
+            var b = (ey.X - o.X) / spanMm; var d = (ey.Y - o.Y) / spanMm;
+            return new(a, b, o.X - a * cxMm - b * cyMm, c, d, o.Y - c * cxMm - d * cyMm);
+        }
+
+        internal (double X, double Y) Apply(double x, double y) => (A * x + B * y + Tx, C * x + D * y + Ty);
+
+        /// <summary>The exact inverse (px to mm); caller rejects |Det| ~ 0 first.</summary>
+        internal Affine Inverse()
+        {
+            var det = Det;
+            var ia = D / det; var ib = -B / det; var ic = -C / det; var id = A / det;
+            return new(ia, ib, -(ia * Tx + ib * Ty), ic, id, -(ic * Tx + id * Ty));
+        }
+    }
+}

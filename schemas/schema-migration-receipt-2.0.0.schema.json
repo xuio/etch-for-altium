@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://example.invalid/altium-automation/schema-migration-receipt-2.0.0.schema.json",
+  "type": "object", "required": ["schema", "version", "status", "source_path", "destination_path", "source_native_sha256", "destination_native_sha256", "source_semantic_hash", "migrated_semantic_hash", "source_schema", "source_version", "target_schema", "target_version", "migration_ids", "plan_hash", "registry_fingerprint", "destination_existed", "rollback_available", "implicit_migration_performed", "applied_utc", "content_hash"],
+  "properties": {"schema": {"const": "org.etch.schema-migration-receipt"}, "version": {"const": "2.0.0"}, "status": {"const": "applied"},
+    "source_path": {"type": "string"}, "destination_path": {"type": "string"}, "source_native_sha256": {"pattern": "^sha256:[0-9a-f]{64}$"}, "destination_native_sha256": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "source_semantic_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "migrated_semantic_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "source_schema": {"type": "string"}, "source_version": {"type": "string"}, "target_schema": {"type": "string"}, "target_version": {"type": "string"},
+    "migration_ids": {"type": "array"}, "plan_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}, "registry_fingerprint": {"pattern": "^sha256:[0-9a-f]{64}$"}, "destination_existed": {"type": "boolean"}, "backup_path": {"type": ["string", "null"]}, "backup_sha256": {"type": ["string", "null"]}, "rollback_available": {"const": true}, "implicit_migration_performed": {"const": false}, "applied_utc": {"type": "string"}, "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}}
+}

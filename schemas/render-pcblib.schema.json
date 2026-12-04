@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/render-pcblib.schema.json",
+  "type": "object",
+  "required": ["path"],
+  "additionalProperties": false,
+  "oneOf": [
+    {"required": ["footprint"], "not": {"required": ["footprints"]}},
+    {"required": ["footprints"], "not": {"required": ["footprint"]}}
+  ],
+  "anyOf": [
+    {"required": ["views"], "properties": {"views": {"minItems": 1}}},
+    {"required": ["layers"], "properties": {"layers": {"minItems": 1}}},
+    {"not": {"anyOf": [{"required": ["views"]}, {"required": ["layers"]}]}}
+  ],
+  "properties": {
+    "path": {"type": "string", "minLength": 1},
+    "footprint": {"type": "string", "minLength": 1},
+    "footprints": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "views": {
+      "type": "array", "uniqueItems": true,
+      "items": {"enum": ["2d", "top", "bottom", "front", "back", "left", "right", "isometric"]}
+    },
+    "layers": {
+      "type": "array", "uniqueItems": true,
+      "items": {"enum": ["Top Layer", "Bottom Layer", "Multi-Layer", "Top Overlay", "Bottom Overlay", "Top Paste", "Bottom Paste", "Top Solder", "Bottom Solder"]}
+    },
+    "orthographic": {"type": "boolean"}
+  }
+}

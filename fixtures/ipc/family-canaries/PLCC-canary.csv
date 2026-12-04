@@ -1,0 +1,3 @@
+PLCC,Package Specifications,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,,,,,,
+FootprintName,FootprintDescription,Amin,Amax,A1min,A1max,Bmin,Bmax,Dmin,Dmax,D1min,D1max,D2min,D2max,Emin,Emax,E1min,E1max,E2min,E2max,Pitch,Lmin,Lmax,PinCountD,PinCountE,Pin1,DensityLevel,JTmin,JHmin,JSmin,DrawingNote,ZE,ZD,GE,GD,X,Y,CE,CD,A,B,V1,V2,R1,R2
+CANARY_PLCC,,,4.0,0.2,,0.4,0.5,10.0,10.5,8.0,8.5,1.0,1.2,6.0,6.5,4.0,4.5,1.0,1.2,1.27,,,4,4,S,L,,,,,,,,,,,,,,,,,,

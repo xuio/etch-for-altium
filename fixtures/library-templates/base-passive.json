@@ -1,0 +1,18 @@
+{
+  "schema": "org.etch.component-template",
+  "version": "1.0.0",
+  "id": "passive-base",
+  "template_version": "1.0.0",
+  "defaults": {
+    "lifecycle": "acceptance-fixture",
+    "production_approved": false,
+    "parameters": {},
+    "provenance": {"classification": "GENERIC"}
+  },
+  "required_fields": ["manufacturer", "mpn"],
+  "required_parameters": ["value"],
+  "locked_fields": ["provenance.classification"],
+  "parameter_rules": {
+    "value": {"type": "string", "required": true}
+  }
+}

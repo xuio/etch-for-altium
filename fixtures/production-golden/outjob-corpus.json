@@ -1,0 +1,17 @@
+{
+  "schema": "org.etch.outjob-corpus-plan",
+  "version": "1.0.0",
+  "cases": [
+    {"case_id": "gerber-folder", "family": "gerber", "container": "folder"},
+    {"case_id": "gerber-x2-folder", "family": "gerber-x2", "container": "folder"},
+    {"case_id": "odb-folder", "family": "odb++", "container": "folder"},
+    {"case_id": "ipc2581-folder", "family": "ipc-2581", "container": "folder"},
+    {"case_id": "nc-drill-folder", "family": "nc-drill", "container": "folder"},
+    {"case_id": "pick-place-folder", "family": "pick-place", "container": "folder"},
+    {"case_id": "bom-folder", "family": "bom", "container": "folder"},
+    {"case_id": "bom-pdf", "family": "bom", "container": "pdf"},
+    {"case_id": "schematic-pdf", "family": "schematic-pdf", "container": "pdf"},
+    {"case_id": "draftsman-pdf", "family": "draftsman", "container": "pdf"},
+    {"case_id": "step-folder", "family": "step", "container": "folder"}
+  ]
+}

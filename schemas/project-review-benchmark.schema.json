@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/project-review-benchmark.schema.json",
+  "title": "Fresh-process real-project review benchmark receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "status", "milestone", "classification", "source_commit", "candidate_only", "production_touched", "optimization_performed", "host", "corpus", "fresh_process", "measurements", "ranked_tracks", "warm_compile", "sync", "drc", "changed_only_capture", "sequential_review", "conditional_verdicts", "operator_visibility", "authority", "completed_utc", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.project-review-benchmark"},
+    "version": {"const": "2.0.0"},
+    "status": {"const": "passed"},
+    "milestone": {"const": "M-B1"},
+    "classification": {"const": "provisional-host"},
+    "source_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "candidate_only": {"const": true},
+    "production_touched": {"const": false},
+    "optimization_performed": {"const": false},
+    "host": {"type": "object", "required": ["host_fingerprint"], "properties": {"host_fingerprint": {"$ref": "#/$defs/hash"}}},
+    "corpus": {"type": "object", "required": ["name", "sheet_count", "source_manifest"], "properties": {"name": {"type": "string"}, "sheet_count": {"const": 17}, "source_manifest": {"type": "array", "minItems": 19}}},
+    "fresh_process": {
+      "type": "object", "additionalProperties": false,
+      "required": ["restarts", "process_count_required", "max_start_private_bytes", "protocol"],
+      "properties": {
+        "restarts": {"type": "array", "minItems": 7, "items": {"$ref": "#/$defs/restart"}},
+        "process_count_required": {"const": 1},
+        "max_start_private_bytes": {"const": 2147483648},
+        "protocol": {"type": "string", "minLength": 1}
+      }
+    },
+    "measurements": {"type": "array", "minItems": 7, "maxItems": 7, "items": {"$ref": "#/$defs/track"}},
+    "ranked_tracks": {"type": "array", "minItems": 7, "maxItems": 7, "items": {"$ref": "#/$defs/track"}},
+    "warm_compile": {"type": "object"},
+    "sync": {"type": "object"},
+    "drc": {"type": "object"},
+    "changed_only_capture": {"type": "object"},
+    "sequential_review": {"type": "object"},
+    "conditional_verdicts": {"type": "array", "minItems": 8, "maxItems": 8, "items": {"$ref": "#/$defs/verdict"}},
+    "operator_visibility": {"type": "object"},
+    "authority": {"type": "string", "minLength": 1},
+    "completed_utc": {"type": "string", "format": "date-time"},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "restart": {
+      "type": "object", "additionalProperties": false,
+      "required": ["wall_ms", "process_id", "private_memory_bytes", "ready"],
+      "properties": {
+        "wall_ms": {"type": "integer", "minimum": 1},
+        "process_id": {"type": "integer", "minimum": 1},
+        "private_memory_bytes": {"type": "integer", "minimum": 1, "maximum": 2147483648},
+        "ready": {"const": true}
+      }
+    },
+    "track": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "value_ms", "classification", "scope"],
+      "properties": {
+        "name": {"enum": ["cold_start", "warm_compile", "sync_check_cold", "sync_check_repeat", "pcb_drc", "changed_only_sheet_capture", "full_sequential_review"]},
+        "value_ms": {"type": "integer", "minimum": 1},
+        "classification": {"const": "provisional-host"},
+        "scope": {"type": "string", "minLength": 1}
+      }
+    },
+    "verdict": {
+      "type": "object", "additionalProperties": false,
+      "required": ["item", "verdict", "cited_metric", "cited_value", "cited_unit", "classification", "rationale"],
+      "properties": {
+        "item": {"enum": ["sync_result_cache", "changed_resource_capture_selection", "incremental_schematic_multiboard_mirrors", "native_pass_fusion", "batched_native_managed_crossings", "off_altium_thread_serialization", "content_addressed_artifact_streaming", "compiled_snapshot_reuse"]},
+        "verdict": {"enum": ["justified", "not-justified-yet"]},
+        "cited_metric": {"type": "string", "minLength": 1},
+        "cited_value": {"type": "integer", "minimum": 1},
+        "cited_unit": {"enum": ["ms", "bytes"]},
+        "classification": {"const": "provisional-host"},
+        "rationale": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

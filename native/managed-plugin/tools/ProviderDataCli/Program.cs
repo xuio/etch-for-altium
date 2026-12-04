@@ -1,0 +1,1406 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json.Nodes;
+using Etch.ProviderData;
+
+return Run(args);
+
+static int Run(string[] args)
+{
+    try
+    {
+        if (args.Length == 0 || args[0] is "-h" or "--help") return Usage(0);
+        var options = Parse(args.Skip(1).ToArray());
+        if (OleStreamCommands.TryRun(args[0], options, out var oleExit)) return oleExit;
+        switch (args[0])
+        {
+            case "etch-path-check":
+            {
+                // Path-guard facts for one path (anchored root guards).
+                var path = Required(options, "path");
+                var result = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["path"] = path,
+                    ["canaries"] = Etch.EtchPaths.HasRootSegment(path, "canaries"),
+                    ["candidates"] = Etch.EtchPaths.HasRootSegment(path, "candidates"),
+                    ["test_host_canary"] = TestHostApprovalCore.IsCanaryPath(path),
+                    ["design_file"] = OutputFolderCore.IsDesignFile(path),
+                    ["root_for"] = Etch.EtchPaths.RootFor(path),
+                    ["default_release_roots"] = new System.Text.Json.Nodes.JsonArray(Etch.EtchPaths.DefaultReleaseRoots.Select(r => (System.Text.Json.Nodes.JsonNode?)r).ToArray())
+                };
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "request-signature-check":
+            {
+                // HTTP request signing as the in-process host checks it (RequestSignatureCore). --spec is a JSON array of
+                // {secret, method, path, raw_url, headers{}, body_sha256 | action, idempotency_key, params_raw}.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add(SignatureCheck(item!.AsObject()));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "remote-signing-check":
+            {
+                // server.json rule RemoteWithoutSigningProblem for a JSON array of {allowed: [..], signed: bool}.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)Etch.RequestSignatureCore.RemoteWithoutSigningProblem(
+                        item!["allowed"]?.AsArray().Select(value => value?.GetValue<string>()) ?? [], item["signed"]?.GetValue<bool>() ?? false));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "client-entry-check":
+            {
+                // allowedClientAddresses entry rules for a JSON array of {entry, address}: does the entry admit the address,
+                // and does it admit loopback only (RequestSignatureCore.ClientEntryMatches / IsLoopbackOnlyEntry).
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    var entry = item!["entry"]?.GetValue<string>();
+                    var address = System.Net.IPAddress.Parse(item["address"]!.GetValue<string>());
+                    results.Add(new JsonObject
+                    {
+                        ["matches"] = Etch.RequestSignatureCore.ClientEntryMatches(entry, address),
+                        ["loopback_only"] = Etch.RequestSignatureCore.IsLoopbackOnlyEntry(entry)
+                    });
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "process-parameter-check":
+            {
+                // pcb.export/pcb.import command_parameters names refused as file/folder parameters (JSON array of names).
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)OutputFolderCore.IsPathProcessParameter(item!.GetValue<string>()));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "config-fingerprint":
+            {
+                // Secret-free server.json fingerprint (ConfigFileCache.Fingerprint) for a JSON array of texts.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)Etch.ConfigFileCache<object>.Fingerprint(item!.GetValue<string>()));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "config-cache-check":
+            {
+                // Scripted ConfigFileCache run: {seed?: text, steps: [{exists, write, length, text, read_errors}]}; the parser
+                // accepts {"valid": true} and otherwise throws a validation error that names a path (must not leak).
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                JsonObject step = new();
+                var failuresLeft = 0;
+                var cache = new Etch.ConfigFileCache<object>(
+                    () => (step["exists"]?.GetValue<bool>() ?? true, new DateTime(2026, 1, 1).AddSeconds(step["write"]?.GetValue<int>() ?? 0), step["length"]?.GetValue<int>() ?? 1),
+                    () => failuresLeft-- > 0 ? throw new IOException("sharing violation") : Encoding.UTF8.GetBytes(step["text"]?.GetValue<string>() ?? ""),
+                    text => JsonNode.Parse(text)?["valid"]?.GetValue<bool>() == true ? new object() : throw new InvalidDataException(@"Allowed root C:\private\path overlaps C:\ProgramData"),
+                    sleep: _ => { });
+                if (spec["seed"]?.GetValue<string>() is { } seed)
+                    cache.Seed(new object(), Encoding.UTF8.GetBytes(seed));
+                var results = new JsonArray();
+                foreach (var item in spec["steps"]!.AsArray())
+                {
+                    step = item!.AsObject();
+                    failuresLeft = step["read_errors"]?.GetValue<int>() ?? 0;
+                    var snapshot = cache.Refresh();
+                    results.Add(new JsonObject
+                    {
+                        ["present"] = snapshot?.Config is not null, ["error_code"] = snapshot?.ErrorCode, ["error"] = snapshot?.ErrorMessage,
+                        ["generation"] = snapshot?.Generation ?? 0, ["fingerprint"] = snapshot?.Fingerprint
+                    });
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "allowed-root-check":
+            {
+                // allowedRoots rules (AllowedRootRules) for a JSON array of {root, protected[]}; Windows final-path step is a no-op off Windows.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    var guards = item!["protected"]!.AsArray().Select(value => value!.GetValue<string>()).ToArray();
+                    results.Add((JsonNode?)Etch.AllowedRootRules.Problem(item["root"]?.GetValue<string>(), guards));
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "etch-sidecar-check":
+            {
+                // Sidecar folder names: writers use the etch names, readers also find the legacy folders.
+                var directory = Required(options, "dir");
+                var result = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["backup_write_root"] = Etch.EtchSidecars.BackupRoot(directory),
+                    ["journal_write_root"] = Etch.EtchSidecars.LibraryTransactionRootFor(Path.Combine(directory, "x.SchLib")),
+                    ["backup_read_roots"] = new System.Text.Json.Nodes.JsonArray(Etch.EtchSidecars.ReadRoots(directory, Etch.EtchSidecars.Backups).Select(r => (System.Text.Json.Nodes.JsonNode?)r).ToArray()),
+                    ["journal_read_roots"] = new System.Text.Json.Nodes.JsonArray(Etch.EtchSidecars.ReadRoots(directory, Etch.EtchSidecars.LibraryTransactions).Select(r => (System.Text.Json.Nodes.JsonNode?)r).ToArray()),
+                    ["inside_backups"] = new System.Text.Json.Nodes.JsonArray(new[] { "a/.etch-backups/b.pdf", "a/" + (Etch.EtchSidecars.LegacyNameOf(Etch.EtchSidecars.Backups) ?? ".no-legacy-backups") + "/b.pdf", "a/backups/b.pdf" }.Select(p => (System.Text.Json.Nodes.JsonNode?)Etch.EtchSidecars.IsInsideBackups(p.Replace('/', Path.DirectorySeparatorChar))).ToArray()),
+                    ["is_sidecar"] = new System.Text.Json.Nodes.JsonArray(new[] { ".etch-staging", Etch.EtchSidecars.LegacyNameOf(Etch.EtchSidecars.Staging) ?? ".no-legacy-staging", ".etch-sheet-backups" }.Select(n => (System.Text.Json.Nodes.JsonNode?)Etch.EtchSidecars.IsSidecarName(n)).ToArray()),
+                };
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "etch-schema-id-check":
+            {
+                // Schema-id read compatibility: pre-rename ids (LegacyNames) canonicalise to org.etch.*.
+                var id = Required(options, "id");
+                var expected = Required(options, "expected");
+                var result = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["canonical"] = Etch.SchemaIds.Canonical(id),
+                    ["legacy"] = Etch.SchemaIds.IsLegacy(id),
+                    ["matches"] = Etch.SchemaIds.Matches(id, expected),
+                };
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "evidence-plan":
+            {
+                var result = EvidenceCore.Plan(
+                    Required(options, "baseline"),
+                    Required(options, "pcblib-state"),
+                    Required(options, "schlib-state"),
+                    int.Parse(Required(options, "control-count"), System.Globalization.CultureInfo.InvariantCulture));
+                ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "evidence-build":
+            {
+                var result = EvidenceCore.Build(Required(options, "request"), Required(options, "output"));
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "evidence-lock-build":
+            {
+                var result = EvidenceCore.BuildLock(Required(options, "request"), Required(options, "repo-root"));
+                ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "evidence-replay":
+            {
+                // Decision C: without --execute only the plan (the exact commands) is printed; with --execute the
+                // plan goes to stderr first, then the commands run.
+                var plan = EvidenceCore.PlanReplay(Required(options, "candidate"));
+                if (!options.ContainsKey("execute"))
+                {
+                    Console.WriteLine(plan.ToJsonString());
+                    return 0;
+                }
+                Console.Error.WriteLine("WARNING: " + plan["warning"]!.GetValue<string>());
+                foreach (var command in plan["commands"]!.AsArray())
+                    Console.Error.WriteLine("evidence replay will run: " + command!["display"]!.GetValue<string>());
+                var result = EvidenceCore.Replay(Required(options, "candidate"));
+                Console.WriteLine(result.ToJsonString());
+                return result["status"]?.GetValue<string>() == "passed" ? 0 : 3;
+            }
+            case "evidence-normalize-paths":
+            {
+                var result = EvidenceCore.NormalizeReplayPaths(
+                    Required(options, "input"), Required(options, "repo-root"), Required(options, "output-root"));
+                ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "evidence-budget-verify":
+            {
+                var result = EvidenceCore.VerifyBudget(
+                    Required(options, "candidate"),
+                    int.Parse(Required(options, "maximum-files"), System.Globalization.CultureInfo.InvariantCulture),
+                    long.Parse(Required(options, "maximum-bytes"), System.Globalization.CultureInfo.InvariantCulture));
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString());
+                return result["status"]?.GetValue<string>() == "passed" ? 0 : 3;
+            }
+            case "evidence-bundle-register":
+            {
+                var result = EvidenceCore.RegisterBundle(
+                    Required(options, "directory"),
+                    options.TryGetValue("pcblib-state", out var pcbValues) && pcbValues.Count == 1 ? pcbValues[0] : null,
+                    options.TryGetValue("schlib-state", out var schValues) && schValues.Count == 1 ? schValues[0] : null);
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "evidence-rehydrate-review":
+            {
+                var result = EvidenceCore.RehydrateReview(
+                    Required(options, "bundle"), Required(options, "output"));
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "evidence-render-requests":
+            {
+                var result = EvidenceCore.MaterializeRenderRequests(
+                    Required(options, "plan"), Required(options, "baseline"), Required(options, "schlib-state"),
+                    Required(options, "pcblib"), Required(options, "schlib"),
+                    Required(options, "output-directory"), Required(options, "parameters-directory"),
+                    options.ContainsKey("width") ? int.Parse(Required(options, "width"), System.Globalization.CultureInfo.InvariantCulture) : 1920,
+                    options.ContainsKey("height") ? int.Parse(Required(options, "height"), System.Globalization.CultureInfo.InvariantCulture) : 1200);
+                ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "convergence-compose":
+            {
+                var request=ProviderDocuments.Read(Required(options,"request"));var index=ProviderDocuments.Read(Required(options,"members"));
+                var plans=new Dictionary<string,JsonObject>(StringComparer.Ordinal);foreach(var pair in index["plans"]?.AsObject()??throw new InvalidDataException("members.plans object is required"))plans[pair.Key]=ProviderDocuments.Read(pair.Value?.GetValue<string>()??throw new InvalidDataException("member plan path is required"));
+                var result=ProjectConvergenceCore.Build(request,plans);ProviderDocuments.Write(Required(options,"output"),result);Console.WriteLine(result.ToJsonString());return result["blockers"]!.AsArray().Count==0?0:4;
+            }
+            case "convergence-verify":
+            {
+                var result=ProjectConvergenceCore.Verify(ProviderDocuments.Read(Required(options,"input")));Console.WriteLine(new JsonObject{{"status","verified"},{"content_hash",result["content_hash"]?.DeepClone()},{"required_tier",result["required_tier"]?.DeepClone()},{"active_member_count",result["summary"]?["active_member_count"]?.DeepClone()},{"altium_required",false}}.ToJsonString());return 0;
+            }
+            case "convergence-receipt-verify":
+            {
+                var result=ProjectConvergenceCore.VerifyReceipt(ProviderDocuments.Read(Required(options,"input")));Console.WriteLine(new JsonObject{{"status","verified"},{"content_hash",result["content_hash"]?.DeepClone()},{"plan_hash",result["plan_hash"]?.DeepClone()},{"apply_status",result["status"]?.DeepClone()},{"altium_required",false}}.ToJsonString());return 0;
+            }
+            case "read-only-guard":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                bool Flag(string name)=>raw[name]?.GetValue<bool>()??throw new ArgumentException(name+" required");
+                string Text(string name)=>raw[name]?.GetValue<string>()??throw new ArgumentException(name+" required");
+                var verdict=ReadOnlyGuardCore.Evaluate(Flag("initially_modified"),Flag("modified_after"),Text("hash_before"),Text("hash_after"));
+                var result=new JsonObject{{"mutated",verdict.Mutated},{"hash_changed",verdict.HashChanged},{"flag_set_during_call",verdict.FlagSetDuringCall},{"read_only_unchanged",verdict.Mutated?null:verdict.ReadOnlyUnchanged.DeepClone()}};
+                if(verdict.Mutated){result["message"]=ReadOnlyGuardCore.MutationMessage(raw["action"]?.GetValue<string>()??"inspection",raw["path"]?.GetValue<string>()??"");result["details"]=ReadOnlyGuardCore.MutationDetails(Text("hash_before"),Text("hash_after"),Flag("initially_modified"),Flag("modified_after"));}
+                Console.WriteLine(result.ToJsonString());return verdict.Mutated?5:0;
+            }
+            case "export-on-save-replay":
+            {
+                // Export-on-save as EtchLibrarySync runs it: the server.json setting, an optional panel write, then a timed
+                // event script through ExportOnSaveCore.Route and SyncDebounceQueue.Take. Ops: save | command (path, hash,
+                // self_write) | setting (enabled) | tick (busy: reason, modified: [paths]) | finish (path).
+                var raw = ProviderDocuments.Read(Required(options, "input"));
+                var serverJson = raw["server_json"]?.GetValue<string>();
+                string? written = null, writeError = null;
+                if (raw["set"] is JsonNode set && serverJson is not null)
+                    try { written = ExportOnSaveCore.Write(serverJson, set.GetValue<bool>()); }
+                    catch (InvalidDataException exception) { writeError = exception.Message; }
+                var setting = ExportOnSaveCore.Read(written ?? serverJson);
+                var enabled = setting.Enabled;
+                var queue = new SyncDebounceQueue<string>();
+                var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var log = new JsonArray();
+                var origin = DateTimeOffset.UnixEpoch;
+                foreach (var item in raw["events"]?.AsArray() ?? new JsonArray())
+                {
+                    var at = origin.AddMilliseconds(item!["t"]!.GetValue<long>());
+                    var op = item["op"]!.GetValue<string>();
+                    var path = item["path"]?.GetValue<string>() ?? "";
+                    var entry = new JsonObject { ["t"] = item["t"]!.GetValue<long>(), ["op"] = op, ["path"] = path };
+                    if (op is "save" or "command")
+                    {
+                        var route = ExportOnSaveCore.Route(item["self_write"]?.GetValue<bool>() ?? false, enabled, op == "command");
+                        entry["route"] = route;
+                        if (route is ExportOnSaveCore.PullNow or ExportOnSaveCore.PullDebounced)
+                            entry["coalesced"] = queue.Request(path, item["hash"]?.GetValue<string>() ?? "", path,
+                                route == ExportOnSaveCore.PullNow ? at : at.AddMilliseconds(ExportOnSaveCore.DebounceMs), route == ExportOnSaveCore.PullDebounced);
+                        else if (route == ExportOnSaveCore.MarkStale)
+                            entry["dropped_pending"] = queue.RemoveAutomatic(path);
+                    }
+                    else if (op == "setting")
+                        enabled = item["enabled"]!.GetValue<bool>();
+                    else if (op == "tick")
+                    {
+                        var busy = item["busy"]?.GetValue<string>();
+                        var modified = new HashSet<string>((item["modified"]?.AsArray() ?? new JsonArray()).Select(value => value!.GetValue<string>()), StringComparer.OrdinalIgnoreCase);
+                        var (run, dropped, wait) = queue.Take(at, pull =>
+                            running.Contains(pull.Path) ? (PullHold.Wait, "previous pull running")
+                            : pull.Automatic && modified.Contains(pull.Path) ? (PullHold.Drop, "unsaved edits")
+                            : pull.Automatic && busy is not null ? (PullHold.Wait, busy)
+                            : (PullHold.Run, null));
+                        foreach (var pull in run)
+                            running.Add(pull.Path);
+                        entry["started"] = new JsonArray(run.Select(pull => (JsonNode?)new JsonObject { ["path"] = pull.Path, ["key"] = pull.Key, ["automatic"] = pull.Automatic, ["coalesced"] = pull.Coalesced }).ToArray());
+                        entry["dropped"] = new JsonArray(dropped.Select(pair => (JsonNode?)new JsonObject { ["path"] = pair.Item.Path, ["reason"] = pair.Reason }).ToArray());
+                        entry["waiting_reason"] = wait;
+                    }
+                    else if (op == "finish")
+                        running.Remove(path);
+                    else
+                        throw new ArgumentException("op must be save, command, setting, tick or finish: " + op);
+                    entry["pending"] = queue.Count;
+                    log.Add(entry);
+                }
+                Console.WriteLine(new JsonObject { ["enabled"] = setting.Enabled, ["source"] = setting.Source, ["fallback"] = ExportOnSaveCore.IsFallback(setting.Source), ["written"] = written, ["write_error"] = writeError, ["log"] = log }.ToJsonString()); return 0;
+            }
+            case "lifecycle-opened-modified":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var refusal=DocumentLifecycleCore.OpenedModifiedRefusal(raw["open_at_job_start"]?.GetValue<bool>()??throw new ArgumentException("open_at_job_start required"),raw["action_mutating"]?.GetValue<bool?>(),raw["hash_at_open"]?.GetValue<string>(),raw["hash_now"]?.GetValue<string>(),raw["fingerprint_at_open"]?.GetValue<string>(),raw["fingerprint_now"]?.GetValue<string>());
+                Console.WriteLine(new JsonObject{{"close_without_saving",refusal is null},{"refusal",refusal},{"ownership",refusal is null?DocumentLifecycleCore.OpenedModifiedDiscarded:null}}.ToJsonString());return 0;
+            }
+            case "lifecycle-try-hash":
+            {
+                var hash=DocumentLifecycleCore.TryFileSha256(Required(options,"path"));
+                Console.WriteLine(new JsonObject{{"sha256",hash},{"refusal",DocumentLifecycleCore.OpenedModifiedRefusal(false,false,"sha256:x",hash,"f","f")}}.ToJsonString());return 0;
+            }
+            case "project-close-modified":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var members=(raw["members"] as JsonArray??new JsonArray()).Select(m=>(m!["path"]!.GetValue<string>(),m["modified"]!.GetValue<bool>()));
+                var modified=DocumentLifecycleCore.ProjectCloseModified(raw["project_path"]!.GetValue<string>(),raw["project_modified"]!.GetValue<bool>(),members);
+                Console.WriteLine(new JsonObject{{"modified",new JsonArray(modified.Select(v=>(JsonNode?)v).ToArray())},{"may_close",modified.Length==0}}.ToJsonString());return 0;
+            }
+            case "capability-promoted":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var rows=(raw["actions"] as JsonArray??new JsonArray()).OfType<JsonObject>().ToArray();
+                JsonArray Pick(Func<string,bool> rule)=>new(rows.Where(r=>rule(r["maturity"]!.GetValue<string>())).Select(r=>(JsonNode?)r["action"]!.GetValue<string>()).ToArray());
+                Console.WriteLine(new JsonObject{{"promoted",Pick(CapabilityMaturityCore.Promoted)},{"admitted",Pick(CapabilityMaturityCore.Admitted)}}.ToJsonString());return 0;
+            }
+            case "read-only-violation":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var violation=ReadOnlyGuardCore.IsReadOnlyViolation(raw["code"]?.GetValue<string>()??throw new ArgumentException("code required"),raw["details"]);
+                Console.WriteLine(new JsonObject{{"violation",violation}}.ToJsonString());return 0;
+            }
+            case "render-frame":
+            {
+                // F9 zone + D9 region-frame checks (pure); input {"zone": {...}} and/or {"region_frame": {...}}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var output=new JsonObject();
+                if(raw["zone"] is JsonObject z){var (zone,reason)=SchZoneMath.Zone(z["x_mils"]!.GetValue<double>(),z["y_mils"]!.GetValue<double>(),z["width_mils"]!.GetValue<double>(),z["height_mils"]!.GetValue<double>(),z["columns"]!.GetValue<int>(),z["rows"]!.GetValue<int>(),z["margin_mils"]!.GetValue<double>());output["zone"]=zone;output["zone_reason"]=reason;}
+                if(raw["region_frame"] is JsonObject f){long[] L(string k)=>f[k]!.AsArray().Select(v=>v!.GetValue<long>()).ToArray();output["looks_absolute"]=RegionFrameCore.LooksAbsolute(L("region_nm"),L("origin_nm"),L("board_bounds_nm"));}
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
+            case "recheck-math":
+            {
+                // RecheckMathCore (pure); input {"op": "...", ...}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                double D(string k)=>raw[k]!.GetValue<double>();int I(string k)=>raw[k]!.GetValue<int>();
+                double[] A()=>raw["affine"]!.AsArray().Select(v=>v!.GetValue<double>()).ToArray();
+                JsonObject output=(raw["op"]?.GetValue<string>()) switch
+                {
+                    "arc-length"=>new JsonObject{{"length",RecheckMathCore.ArcLength(D("radius"),D("start_deg"),D("end_deg"))}},
+                    "routed-length"=>RecheckMathCore.RoutedLength(D("native_mm"),I("tracks"),I("arcs"),I("pours"),raw["have_copper"]!.GetValue<bool>()) is var (mm,why)?new JsonObject{{"mm",mm},{"reason",why}}:new JsonObject(),
+                    "stable-id"=>new JsonObject{{"id",RecheckMathCore.StableId(raw["parts"]!.AsArray().Select(v=>v!.GetValue<string>()))},{"num",RecheckMathCore.Num(D("number"))}},
+                    "viewport"=>RecheckMathCore.ViewportSuggestion(I("width"),I("height"),I("actual_width"),I("actual_height")) is { } s?new JsonObject{{"width",s.Width},{"height",s.Height}}:new JsonObject{{"suggested",null}},
+                    "pixel-arc"=>RecheckMathCore.PixelArc(A(),D("cx"),D("cy"),D("radius"),D("start_deg"),D("end_deg")) is var (x,y,r,a,w)?new JsonObject{{"cx",x},{"cy",y},{"r",r},{"start_deg",a},{"sweep_deg",w}}:new JsonObject(),
+                    var op=>throw new ArgumentException("unknown op "+op)
+                };
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
+            case "copper-shape":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{var result=CopperGeometryCore.Build(raw,CopperGeometryCore.ParseFilter(raw["filter"]?.AsObject()??new JsonObject()));Console.WriteLine(result.ToJsonString());return 0;}
+                catch(CopperGeometryCore.FilterException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
+            case "status":
+            {
+                var result=ProjectStatusCore.Build(ProviderDocuments.Read(Required(options,"input")),BoolOption(options,"cached-only"));
+                if(options.ContainsKey("output"))ProviderDocuments.Write(Required(options,"output"),result);
+                Console.WriteLine(result.ToJsonString());return result["status"]?.GetValue<string>() is "clean" ? 0 : 4;
+            }
+            case "status-verify":
+            {
+                var result=ProjectStatusCore.Verify(ProviderDocuments.Read(Required(options,"input")));
+                Console.WriteLine(new JsonObject{{"status","verified"},{"content_hash",result["content_hash"]?.DeepClone()},{"project_status",result["status"]?.DeepClone()},{"altium_required",false}}.ToJsonString());return 0;
+            }
+            case "artifact-store-put":
+            {
+                var result=ArtifactStoreCore.Put(Required(options,"store"),Required(options,"input"),Required(options,"media-type"),Required(options,"kind"));
+                if(options.ContainsKey("output"))ProviderDocuments.Write(Required(options,"output"),result);
+                Console.WriteLine(result.ToJsonString());return 0;
+            }
+            case "artifact-store-verify":
+            {
+                var reference=ProviderDocuments.Read(Required(options,"reference"));var path=ArtifactStoreCore.Resolve(Required(options,"store"),reference);
+                Console.WriteLine(new JsonObject{{"status","verified"},{"sha256",reference["sha256"]?.DeepClone()},{"bytes",reference["bytes"]?.DeepClone()},{"resolved_path",path},{"altium_required",false}}.ToJsonString());return 0;
+            }
+            case "artifact-store-verify-set":
+            {
+                var set=ArtifactStoreCore.VerifySet(Required(options,"store"),ProviderDocuments.Read(Required(options,"input")));
+                Console.WriteLine(new JsonObject{{"status","verified"},{"content_hash",set["content_hash"]?.DeepClone()},{"artifact_count",set["artifact_count"]?.DeepClone()},{"unique_object_count",set["unique_object_count"]?.DeepClone()},{"altium_required",false}}.ToJsonString());return 0;
+            }
+            case "artifact-store-build-set":
+            {
+                var request=ProviderDocuments.Read(Required(options,"input"));var rows=request["artifacts"]?.AsArray().OfType<JsonObject>()??throw new InvalidDataException("artifacts array is required");
+                var result=ArtifactStoreCore.BuildSet(Required(options,"store"),rows.Select(row=>(RequiredString(row,"path"),RequiredString(row,"media_type"),RequiredString(row,"logical_kind"))));
+                ProviderDocuments.Write(Required(options,"output"),result);Console.WriteLine(result.ToJsonString());return 0;
+            }
+            case "verify-project-review":
+            {
+                var result = ProjectReviewCore.VerifyReport(ProviderDocuments.Read(Required(options, "input")));
+                JsonObject? artifactSet=null;
+                if(options.ContainsKey("store"))
+                {
+                    artifactSet=result["artifact_set"] as JsonObject??throw new ArtifactStoreException("PROJECT_REVIEW_ARTIFACT_SET_MISSING","project-review report has no content-addressed artifact set");
+                    ArtifactStoreCore.VerifySet(Required(options,"store"),artifactSet);
+                }
+                var response=new JsonObject { ["status"] = "verified", ["content_hash"] = result["content_hash"]!.DeepClone(), ["altium_required"] = false };
+                if(artifactSet is not null){response["artifact_set_content_hash"]=artifactSet["content_hash"]?.DeepClone();response["artifact_count"]=artifactSet["artifact_count"]?.DeepClone();}
+                Console.WriteLine(response.ToJsonString()); return 0;
+            }
+            case "verify-document-lifecycle":
+            {
+                var result=DocumentLifecycleCore.Verify(ProviderDocuments.Read(Required(options,"input")));
+                Console.WriteLine(new JsonObject { ["status"]="verified",["content_hash"]=result["content_hash"]!.DeepClone(),["report_status"]=result["status"]!.DeepClone(),["altium_required"]=false }.ToJsonString());return 0;
+            }
+            case "benchmark-project-review":
+            {
+                var result = ProjectReviewBenchmark.Run(new ProjectReviewBenchmarkOptions(
+                    Required(options, "config"), Required(options, "source-root"), Required(options, "candidate-root"),
+                    Required(options, "receipt"), Required(options, "source-commit"), Required(options, "mac-host-fingerprint"),
+                    Required(options, "vm-configuration-fingerprint"), Required(options, "python"), Required(options, "python-root"),
+                    Required(options, "x2-exe"), options.TryGetValue("base-uri", out var baseUris) && baseUris.Count == 1 ? baseUris[0] : "http://127.0.0.1:8766",
+                    options.TryGetValue("scheduled-task", out var tasks) && tasks.Count == 1 ? tasks[0] : "EtchPluginLaunch"));
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "verify-project-review-benchmark":
+            {
+                var result = ProjectReviewBenchmark.Verify(ProviderDocuments.Read(Required(options, "input")));
+                Console.WriteLine(new JsonObject { ["status"] = "verified", ["content_hash"] = result["content_hash"]!.DeepClone(), ["altium_required"] = false }.ToJsonString()); return 0;
+            }
+            case "verify-sync-result":
+            {
+                var artifact = SyncResultCore.Verify(ProviderDocuments.Read(Required(options, "input")));
+                var result = new JsonObject
+                {
+                    ["status"] = "verified",
+                    ["content_hash"] = artifact["content_hash"]!.DeepClone(),
+                    ["in_sync"] = artifact["in_sync"]!.DeepClone(),
+                    ["difference_count"] = artifact["difference_count"]!.DeepClone(),
+                    ["altium_required"] = false
+                };
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "replay-sync-result":
+            {
+                var result = SyncResultCore.Replay(ProviderDocuments.Read(Required(options, "input")));
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "sync-cache-store":
+            {
+                var result = SyncResultCache.Store(Required(options, "cache-directory"), Required(options, "project"),
+                    Required(options, "pcb"), Required(options, "report"), ProviderDocuments.Read(Required(options, "input")));
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "sync-cache-replay":
+            {
+                var result = SyncResultCache.TryReplay(Required(options, "cache-directory"), Required(options, "project"),
+                    Required(options, "pcb"), Required(options, "project-sha256"), Required(options, "pcb-sha256"), Required(options, "report"));
+                if (result is null) { Console.WriteLine(new JsonObject { ["status"] = "miss", ["altium_required"] = true }.ToJsonString()); return 3; }
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
+                var replay = SyncResultCore.Replay(result); replay["input_key"] = SyncResultCache.InputKey(result);
+                Console.WriteLine(replay.ToJsonString()); return 0;
+            }
+            case "verify-operations-integrated-gate":
+            {
+                var inputPath = Required(options, "input");
+                var result = OperationsIntegratedGate.Verify(ProviderDocuments.Read(inputPath), inputPath);
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString());
+                return result["status"]?.GetValue<string>() == "passed" ? 0 : 3;
+            }
+            case "approval-decision":
+            {
+                var plan = ProviderDocuments.Read(Required(options, "plan"));
+                var decision = ApprovalDecisionCore.Create(
+                    plan,
+                    Required(options, "principal"),
+                    Required(options, "principal-kind"),
+                    Required(options, "channel"),
+                    Required(options, "mode"),
+                    Required(options, "tier"),
+                    options.TryGetValue("directive-ref", out var directives) && directives.Count == 1 ? directives[0] : null,
+                    long.Parse(Required(options, "decision-unix-ms"), System.Globalization.CultureInfo.InvariantCulture),
+                    Required(options,"assertion-hash"));
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), decision);
+                Console.WriteLine(decision.ToJsonString());
+                return 0;
+            }
+            case "verify-approval-decision":
+            {
+                var decision = ApprovalDecisionCore.Verify(ProviderDocuments.Read(Required(options, "decision")));
+                Console.WriteLine(new JsonObject
+                {
+                    ["status"] = "verified",
+                    ["decision_hash"] = decision["content_hash"]?.DeepClone(),
+                    ["plan_hash"] = decision["plan_hash"]?.DeepClone(),
+                    ["principal"] = decision["principal"]?.DeepClone(),
+                    ["channel"] = decision["channel"]?.DeepClone(),
+                    ["tier"] = decision["tier"]?.DeepClone()
+                }.ToJsonString());
+                return 0;
+            }
+            case "release-approval-artifact":
+            {
+                var artifact = ReleaseApprovalArtifact.Create(
+                    ProviderDocuments.Read(Required(options, "plan")),
+                    ProviderDocuments.Read(Required(options, "decision")));
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), artifact);
+                Console.WriteLine(artifact.ToJsonString());
+                return 0;
+            }
+            case "verify-release-approval-artifact":
+            {
+                var result = ReleaseApprovalArtifact.Verify(ProviderDocuments.Read(Required(options, "input")));
+                Console.WriteLine(result.ToJsonString());
+                return 0;
+            }
+            case "sync-document-contract":
+            {
+                var path = options.TryGetValue("path", out var paths) && paths.Count == 1 ? paths[0] : null;
+                var result = ManagedDocumentSyncContract.Describe(path);
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString());
+                return result["classification"]?["managed"]?.GetValue<bool>() == false ? 3 : 0;
+            }
+            case "validate-sheet-plan":
+            {
+                var plan = ProviderDocuments.Read(Required(options, "plan"));
+                JsonObject? publication = options.ContainsKey("library-hashes") ? ProviderDocuments.Read(Required(options, "library-hashes")) : null;
+                JsonObject? bundle = options.ContainsKey("schlib-bundle") ? ProviderDocuments.Read(Required(options, "schlib-bundle")) : null;
+                var key = options.ContainsKey("library-key") ? Required(options, "library-key") : null;
+                var result = SheetDrawingPlanCore.Validate(plan, publication, key, bundle);
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString());
+                return result["violation_count"]?.GetValue<int>() == 0 ? 0 : 3;
+            }
+            case "plan-sheet-book":
+            {
+                var desired = ProviderDocuments.Read(Required(options, "desired"));
+                var validation = SheetDrawingPlanCore.Validate(desired);
+                if (validation["violation_count"]?.GetValue<int>() != 0)
+                {
+                    Console.WriteLine(validation.ToJsonString());
+                    return 3;
+                }
+                var prior = options.ContainsKey("prior") ? ProviderDocuments.Read(Required(options, "prior")) : null;
+                if (prior is not null && SheetDrawingPlanCore.Validate(prior)["violation_count"]?.GetValue<int>() != 0)
+                    throw new InvalidDataException("Prior sheet book is invalid.");
+                var result = SheetDrawingBookPlanCore.Build(desired, prior);
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString());
+                return 0;
+            }
+            case "verify-sheet-book-netlist":
+            {
+                var plan = ProviderDocuments.Read(Required(options, "plan"));
+                var validation = SheetDrawingPlanCore.Validate(plan);
+                if (validation["violation_count"]?.GetValue<int>() != 0)
+                {
+                    Console.WriteLine(validation.ToJsonString());
+                    return 3;
+                }
+                var compiled = ProviderDocuments.Read(Required(options, "compiled"));
+                var result = SheetDrawingBookNetlistCore.Verify(plan, compiled);
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString());
+                return result["match"]!.GetValue<bool>() ? 0 : 3;
+            }
+            case "publish-library-hash":
+            {
+                var output = Required(options, "output");
+                var publication = File.Exists(output) ? ProviderDocuments.Read(output) : new JsonObject();
+                SheetDrawingPlanCore.PublishLibraryHash(publication, Required(options, "library-key"), Required(options, "bundle-content-hash"), Required(options, "native-sha256"));
+                ProviderDocuments.Write(output, publication);
+                Console.WriteLine(publication.ToJsonString());
+                return 0;
+            }
+            case "bind-sheet-plan":
+            {
+                var source = ProviderDocuments.Read(Required(options, "plan"));
+                var replace = options.TryGetValue("replace-local-ports-with-labels", out var values) && values.Count == 1 && bool.Parse(values[0]);
+                var prior = options.TryGetValue("prior-sheet-state", out var priorValues) && priorValues.Count == 1 ? priorValues[0] : "new";
+                var result = SheetDrawingPlanCore.BindCandidate(source, Required(options, "schlib-content-hash"), replace, prior);
+                ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString());
+                return 0;
+            }
+            case "build-design-bundle":
+            {
+                var input = ProviderDocuments.Read(Required(options, "input"));
+                var result = DesignMerkle.BuildBundle(input, Required(options, "output"));
+                Console.WriteLine(result.ToJsonString());
+                return 0;
+            }
+            case "verify-design-bundle":
+            {
+                var result = DesignMerkle.VerifyBundle(Required(options, "manifest"), Required(options, "objects"));
+                Console.WriteLine(result.ToJsonString());
+                return 0;
+            }
+            case "project-pcb-snapshot":
+            {
+                var snapshot = ProviderDocuments.Read(Required(options, "snapshot"));
+                JsonObject? prior = null;
+                if (options.ContainsKey("prior-manifest") || options.ContainsKey("prior-objects"))
+                    prior = DesignMerkle.ReadCollections(Required(options, "prior-manifest"), Required(options, "prior-objects"));
+                var projection = PcbMirrorCodec.Project(snapshot, prior, options.TryGetValue("policy-hash", out var policies) && policies.Count == 1 ? policies[0] : PcbMirrorCodec.DefaultPolicyHash);
+                var output = Required(options, "output");
+                var built = DesignMerkle.BuildBundle(projection.BundleInput, output);
+                var verified = DesignMerkle.VerifyBundle(Path.Combine(output, "manifest.json"), output);
+                Console.WriteLine(new JsonObject
+                {
+                    ["status"] = "projected", ["dirty_count"] = projection.DirtyAddresses.Length,
+                    ["reused_count"] = projection.ReusedAddresses.Length, ["removed_count"] = projection.RemovedAddresses.Length,
+                    ["object_count"] = built["object_count"]?.DeepClone(), ["verified"] = verified
+                }.ToJsonString());
+                return 0;
+            }
+            case "project-mba-snapshot":
+            {
+                var snapshot = ProviderDocuments.Read(Required(options, "snapshot"));
+                var bindings = ProviderDocuments.Read(Required(options, "bindings"));
+                JsonObject? prior = null;
+                if (options.ContainsKey("prior-manifest") || options.ContainsKey("prior-objects"))
+                    prior = DesignMerkle.ReadCollections(Required(options, "prior-manifest"), Required(options, "prior-objects"));
+                var projection = MbaMirrorCodec.Project(snapshot, bindings, prior);
+                var output = Required(options, "output");
+                var built = DesignMerkle.BuildBundle(projection.BundleInput, output);
+                var verified = DesignMerkle.VerifyBundle(Path.Combine(output, "manifest.json"), output);
+                Console.WriteLine(new JsonObject { ["status"]="projected",["dirty_count"]=projection.DirtyAddresses.Length,
+                    ["reused_count"]=projection.ReusedAddresses.Length,["removed_count"]=projection.RemovedAddresses.Length,
+                    ["object_count"]=built["object_count"]?.DeepClone(),["verified"]=verified }.ToJsonString());
+                return 0;
+            }
+            case "workspace-query":
+            {
+                var result=WorkspaceMirrorCodec.Query(Required(options,"manifest"),Required(options,"objects"));if(options.ContainsKey("output"))ProviderDocuments.Write(Required(options,"output"),result);Console.WriteLine(result.ToJsonString());return 0;
+            }
+            case "workspace-native-input":
+            {
+                var root=Required(options,"objects");var value=WorkspaceMirrorCodec.NativeInput(DesignMerkle.ReadCollections(Required(options,"manifest"),root),Required(options,"target"));File.WriteAllText(Required(options,"output"),value,new UTF8Encoding(false));Console.WriteLine(new JsonObject{{"status","written"},{"bytes",Encoding.UTF8.GetByteCount(value)},{"sha256","sha256:"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant()}}.ToJsonString());return 0;
+            }
+            case "diff-design-bundles":
+            {
+                var result = DesignMerkle.DiffBundles(Required(options, "before-manifest"), Required(options, "before-objects"), Required(options, "after-manifest"), Required(options, "after-objects"));
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString());
+                return 0;
+            }
+            case "approve-variant-plan":
+            {
+                var ledger = VariantPlanCore.ApprovalLedger(ProviderDocuments.Read(Required(options, "request")), Required(options, "approved-by")); DesignMerkle.WriteBomFree(Required(options, "output"), ledger, true);
+                Console.WriteLine(new JsonObject { ["status"] = "approved", ["request_hash"] = ledger["request_hash"]?.DeepClone(), ["approval_count"] = ledger["approvals"]?.AsArray().Count, ["ledger_hash"] = ledger["content_hash"]?.DeepClone() }.ToJsonString()); return 0;
+            }
+            case "variant-approval-subject":
+            {
+                // N3: the document etch release approve seals for a variant plan, exactly as design.variant.plan/delete_plan write it.
+                var subject = VariantPlanCore.ApprovalSubject(ProviderDocuments.Read(Required(options, "plan")));
+                ProviderDocuments.Write(Required(options, "output"), subject);
+                Console.WriteLine(new JsonObject { ["status"] = "subject", ["subject_hash"] = subject["content_hash"]?.DeepClone(), ["variant_plan_hash"] = subject["variant_plan_hash"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "plan-variant-delete":
+            {
+                var observation = ProviderDocuments.Read(Required(options, "observation"));
+                var unapproved = VariantPlanCore.BuildDelete(observation);
+                var request = VariantPlanCore.ApprovalRequest(unapproved);
+                JsonArray? approvals = options.ContainsKey("approval-ledger")
+                    ? VariantPlanCore.RequireApprovalLedger(ProviderDocuments.Read(Required(options, "approval-ledger")), request)
+                    : null;
+                var plan = approvals is null ? unapproved : VariantPlanCore.BuildDelete(observation, approvals);
+                DesignMerkle.WriteBomFree(Required(options, "output"), plan, true);
+                if (options.ContainsKey("approval-request"))
+                    DesignMerkle.WriteBomFree(Required(options, "approval-request"), request, true);
+                Console.WriteLine(new JsonObject { ["status"] = plan["blockers"]?.AsArray().Count == 0 ? "planned" : "blocked", ["plan_hash"] = plan["content_hash"]?.DeepClone(), ["approval_request_hash"] = request["content_hash"]?.DeepClone(), ["summary"] = plan["summary"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "plan-design-pcb":
+            {
+                var unapproved = DesignPlanCore.BuildPcbPlan(
+                    Required(options, "desired-manifest"), Required(options, "desired-objects"),
+                    Required(options, "observed-manifest"), Required(options, "observed-objects"),
+                    Required(options, "migration-fingerprint"));
+                var request = DesignPlanCore.ApprovalRequest(unapproved);
+                // Same ledger read and mapping as design.pcb.plan/apply (APPROVAL_INPUT_INVALID).
+                JsonArray? approvals = options.ContainsKey("approval-ledger")
+                    ? DesignPlanCore.RequireApprovalLedgerFile(Required(options, "approval-ledger"), request)
+                    : null;
+                var plan = approvals is null ? unapproved : ApprovalInputs.Core(() => DesignPlanCore.BuildPcbPlan(
+                    Required(options, "desired-manifest"), Required(options, "desired-objects"),
+                    Required(options, "observed-manifest"), Required(options, "observed-objects"),
+                    Required(options, "migration-fingerprint"), approvals));
+                DesignMerkle.WriteBomFree(Required(options, "output"), plan, true);
+                if (options.ContainsKey("approval-request"))
+                    DesignMerkle.WriteBomFree(Required(options, "approval-request"), request, true);
+                Console.WriteLine(new JsonObject { ["status"] = plan["blockers"]?.AsArray().Count == 0 ? "planned" : "blocked", ["plan_hash"] = plan["content_hash"]?.DeepClone(), ["summary"] = plan["summary"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "verify-approval-inputs":
+            {
+                // The generic approval_path channel exactly as every attributed apply runs it:
+                // plan-independent preflight, then (with --plan) the plan-bound checks and replay guard.
+                var (approval, decision) = ApprovalInputs.ReadApproval(Required(options, "approval"));
+                var ledger = ApprovalInputs.ReadAttributionLedger(Required(options, "ledger"));
+                if (options.ContainsKey("plan"))
+                {
+                    ApprovalInputs.Bind(approval, decision, ApprovalInputs.Read(Required(options, "plan")));
+                    ApprovalInputs.RequireNotReplayed(ledger, decision["content_hash"]!.GetValue<string>());
+                }
+                Console.WriteLine(new JsonObject { ["status"] = options.ContainsKey("plan") ? "bound" : "preflighted", ["decision_hash"] = decision["content_hash"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "approval-mint":
+            {
+                // plan.approve's minting exactly as the plugin runs it (ApprovalAuthority.Mint) with the key in
+                // --authority-dir (the plugin uses its instance folder). The output is stamped like the plugin's.
+                var planPath = Required(options, "plan");
+                var reviewPath = Required(options, "review");
+                var plan = ApprovalInputs.ReadPlan(planPath);
+                var review = ApprovalInputs.ReadReview(reviewPath, plan);
+                var approval = ApprovalAuthority.Mint(plan, planPath, review, reviewPath, ApprovalInputs.Read(Required(options, "assertion")),
+                    Allowlist(options), Required(options, "tier"), options.TryGetValue("directive-ref", out var mintDirective) && mintDirective.Count == 1 ? mintDirective[0] : null,
+                    long.Parse(Required(options, "decision-unix-ms"), System.Globalization.CultureInfo.InvariantCulture),
+                    ApprovalKeyStore.LoadOrCreate(Required(options, "authority-dir")));
+                approval["content_hash"] = ProviderDocuments.QualifiedHash(approval);
+                DesignMerkle.WriteBomFree(Required(options, "output"), approval, true);
+                Console.WriteLine(new JsonObject { ["status"] = "approved", ["decision_hash"] = approval["decision_hash"]?.DeepClone(), ["approval_hash"] = approval["content_hash"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "verify-approval-authority":
+            {
+                // The attributed-apply checks exactly as the plugin runs them: structural read, host seal and pinned
+                // assertion (ApprovalAuthority.RequireSealed), plan binding, caller ledger (audit), plugin-owned ledger;
+                // --consume records consumption in the plugin-owned ledger under --authority-dir like a committed apply.
+                var authority = Required(options, "authority-dir");
+                var (approval, decision) = ApprovalInputs.ReadApproval(Required(options, "approval"));
+                ApprovalAuthority.RequireSealed(approval, decision, ApprovalKeyStore.LoadOrCreate(authority), Allowlist(options));
+                var ledger = ApprovalInputs.ReadAttributionLedger(Required(options, "ledger"));
+                ApprovalInputs.Bind(approval, decision, ApprovalInputs.Read(Required(options, "plan")));
+                var decisionHash = decision["content_hash"]!.GetValue<string>();
+                ApprovalInputs.RequireNotReplayed(ledger, decisionHash);
+                ApprovalLedgerStore.RequireUnused(authority, decisionHash);
+                if (options.ContainsKey("consume"))
+                    ApprovalLedgerStore.Consume(authority, decisionHash, new JsonObject { ["decision_hash"] = decisionHash, ["plan_hash"] = decision["plan_hash"]?.DeepClone() });
+                Console.WriteLine(new JsonObject { ["status"] = options.ContainsKey("consume") ? "consumed" : "bound", ["decision_hash"] = decisionHash }.ToJsonString());
+                return 0;
+            }
+#if ETCH_TEST_HOST_APPROVALS
+            case "test-host-approval-gate":
+            {
+                // TEST-ONLY host gate exactly as the plugin runs it. Without --host-flag the flag reader throws,
+                // proving the gate refuses the primary/non-host instances before reading host configuration.
+                var paths = (options.TryGetValue("path", out var supplied) ? supplied : []).Select(value =>
+                {
+                    var split = value.IndexOf('=');
+                    return split < 0 ? throw new ArgumentException("--path must be field=value") : (value[..split], (string?)value[(split + 1)..]);
+                }).ToArray();
+                TestHostApprovalCore.RequirePermitted(Required(options, "instance"), () => options.ContainsKey("host-flag") ? BoolOption(options, "host-flag") : throw new InvalidOperationException("host configuration was read"), paths);
+                Console.WriteLine(new JsonObject { ["status"] = "permitted", ["test_only"] = true }.ToJsonString());
+                return 0;
+            }
+#endif
+            case "annotation-link-verify":
+            {
+                // The plugin's VerifyLinks comparison: --before/--after uid=schematic,pcb and --annotate uid=from,to.
+                Dictionary<string, (string A, string B)> Pairs(string name) => (options.TryGetValue(name, out var values) ? values : []).Select(value =>
+                {
+                    var split = value.IndexOf('=');
+                    var parts = split < 0 ? [] : value[(split + 1)..].Split(',');
+                    return parts.Length == 2 ? (value[..split], (parts[0], parts[1])) : throw new ArgumentException($"--{name} must be uid=a,b");
+                }).ToDictionary(row => row.Item1, row => row.Item2, StringComparer.OrdinalIgnoreCase);
+                var mismatch = AnnotationLinkCore.FirstMismatch(
+                    Pairs("before").ToDictionary(pair => pair.Key, pair => new AnnotationLinkCore.Link(pair.Value.A, pair.Value.B), StringComparer.OrdinalIgnoreCase),
+                    Pairs("after").ToDictionary(pair => pair.Key, pair => new AnnotationLinkCore.Link(pair.Value.A, pair.Value.B), StringComparer.OrdinalIgnoreCase),
+                    Pairs("annotate").ToDictionary(pair => pair.Key, pair => (pair.Value.A, pair.Value.B), StringComparer.OrdinalIgnoreCase));
+                if (mismatch is null) { Console.WriteLine(new JsonObject { ["status"] = "match" }.ToJsonString()); return 0; }
+                Console.WriteLine(new JsonObject { ["status"] = "mismatch", ["code"] = "COMPONENT_LINK_MISMATCH", ["uid"] = mismatch.Uid, ["expected"] = mismatch.ExpectedSchematic,
+                    ["expected_pcb"] = mismatch.ExpectedPcb, ["schematic"] = mismatch.Schematic, ["pcb"] = mismatch.Pcb }.ToJsonString());
+                return 3;
+            }
+            case "output-folders-prepare":
+            {
+                // The plugin's OutputFolders core with a single allowed root standing in for ServerConfig.
+                var root = Path.GetFullPath(Required(options, "root")).TrimEnd(Path.DirectorySeparatorChar);
+                string Allowed(string supplied)
+                {
+                    var full = Path.GetFullPath(supplied);
+                    return full.Equals(root, StringComparison.OrdinalIgnoreCase) || full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                        ? full : throw new ApprovalInputException(403, "PATH_NOT_ALLOWED", "Path is outside the allowed roots.", full);
+                }
+                var fields = (options.TryGetValue("field", out var supplied) ? supplied : []).Select(value =>
+                {
+                    var split = value.IndexOf('=');
+                    return split < 0 ? throw new ArgumentException("--field must be name=value") : (value[..split], (string?)value[(split + 1)..]);
+                }).ToArray();
+                var created = OutputFolderCore.Prepare(fields, Allowed);
+                Console.WriteLine(new JsonObject { ["status"] = "prepared", ["created"] = new JsonArray(created.Select(value => (JsonNode?)value).ToArray()) }.ToJsonString());
+                return 0;
+            }
+#if ETCH_TEST_HOST_APPROVALS
+            case "test-host-approval":
+            {
+                var plan = ApprovalInputs.ReadPlan(Required(options, "plan"));
+                var review = ApprovalInputs.ReadReview(Required(options, "review"), plan);
+                var approval = TestHostApprovalCore.CreateApproval(plan, review, Required(options, "plan"), Required(options, "review"), Required(options, "instance"), Required(options, "tier"), long.Parse(Required(options, "decision-unix-ms"), System.Globalization.CultureInfo.InvariantCulture));
+                DesignMerkle.WriteBomFree(Required(options, "output"), approval, true);
+                Console.WriteLine(new JsonObject { ["status"] = "approved", ["test_only"] = true, ["decision_hash"] = approval["decision_hash"]?.DeepClone(), ["approval_hash"] = approval["content_hash"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+#endif
+            case "verify-test-host-approval":
+            {
+                // The test-only apply channel: plan-independent verify, then (with --plan) binding and replay guard.
+                var (approval, decision) = TestHostApprovalCore.VerifyApproval(ApprovalInputs.Read(Required(options, "approval")), Required(options, "instance"), Required(options, "approval"));
+                var ledger = ApprovalInputs.ReadAttributionLedger(Required(options, "ledger"));
+                if (options.ContainsKey("plan"))
+                {
+                    ApprovalInputs.Bind(approval, decision, ApprovalInputs.Read(Required(options, "plan")));
+                    ApprovalInputs.RequireNotReplayed(ledger, decision["content_hash"]!.GetValue<string>());
+                }
+                Console.WriteLine(new JsonObject { ["status"] = options.ContainsKey("plan") ? "bound" : "preflighted", ["test_only"] = true, ["decision_hash"] = decision["content_hash"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "verify-plan-input":
+            {
+                // The saved-plan channel exactly as each apply action runs it (SavedPlanInputs, PLAN_INPUT_INVALID).
+                var kind = Required(options, "kind");
+                if (!SavedPlanInputs.Kinds.Contains(kind))
+                    return Usage(2);
+                var plan = SavedPlanInputs.Read(kind, Required(options, "plan"), options.ContainsKey("expected-hash") ? Required(options, "expected-hash") : null);
+                Console.WriteLine(new JsonObject { ["status"] = "verified", ["kind"] = kind, ["plan_hash"] = plan["content_hash"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "verify-plan-review":
+            {
+                // plan.review/approve/reject plan and review reads.
+                var plan = ApprovalInputs.ReadPlan(Required(options, "plan"));
+                var review = options.ContainsKey("review") ? ApprovalInputs.ReadReview(Required(options, "review"), plan) : null;
+                Console.WriteLine(new JsonObject { ["status"] = "verified", ["plan_hash"] = plan["content_hash"]?.DeepClone(), ["review_hash"] = review?["content_hash"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "approve-design-plan":
+            {
+                var request = ProviderDocuments.Read(Required(options, "request"));
+                var ledger = DesignPlanCore.ApprovalLedger(request, Required(options, "approved-by"));
+                DesignMerkle.WriteBomFree(Required(options, "output"), ledger, true);
+                Console.WriteLine(new JsonObject { ["status"] = "approved", ["request_hash"] = ledger["request_hash"]?.DeepClone(), ["approval_count"] = ledger["approvals"]?.AsArray().Count, ["ledger_hash"] = ledger["content_hash"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "declared-moves-capabilities":
+            {
+                var result = DeclaredMoveCore.Capabilities();
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "plan-declared-moves":
+            {
+                var result = DeclaredMoveCore.Build(
+                    ProviderDocuments.Read(Required(options, "observed")),
+                    ProviderDocuments.Read(Required(options, "desired")),
+                    ProviderDocuments.Read(Required(options, "moves")));
+                ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString());
+                return result["blockers"]?.AsArray().Count == 0 ? 0 : 3;
+            }
+            case "verify-declared-moves":
+            {
+                var result = DeclaredMoveCore.Verify(
+                    ProviderDocuments.Read(Required(options, "plan")),
+                    ProviderDocuments.Read(Required(options, "observed-after")));
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString());
+                return result["status"]?.GetValue<string>() == "passed" ? 0 : 3;
+            }
+            case "commit-declared-move-continuity":
+            {
+                var result = DeclaredMoveCore.CommitContinuity(
+                    ProviderDocuments.Read(Required(options, "state")),
+                    ProviderDocuments.Read(Required(options, "plan")),
+                    ProviderDocuments.Read(Required(options, "verification")));
+                ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(result.ToJsonString()); return 0;
+            }
+            case "schema-inspect":
+            {
+                var result=SchemaMigrationCore.Inspect(ProviderDocuments.Read(Required(options,"input")));
+                if(options.ContainsKey("output"))ProviderDocuments.Write(Required(options,"output"),result);
+                Console.WriteLine(result.ToJsonString());return 0;
+            }
+            case "schema-migration-preview":
+            {
+                var input=Required(options,"input");var result=SchemaMigrationCore.Preview(ProviderDocuments.Read(input),QualifiedFileHash(input),options.TryGetValue("target-version",out var targets)&&targets.Count==1?targets[0]:null);
+                ProviderDocuments.Write(Required(options,"output"),result);Console.WriteLine(result.ToJsonString());return 0;
+            }
+            case "schema-migration-compatibility":
+            {
+                var sourcePath=Required(options,"source");var planPath=Required(options,"plan");var output=Required(options,"output");
+                RequireDifferentPath(sourcePath,output,"Compatibility proof cannot overwrite source.");RequireDifferentPath(planPath,output,"Compatibility proof cannot overwrite plan.");
+                var result=SchemaMigrationCore.VerifyCompatibility(ProviderDocuments.Read(sourcePath),ProviderDocuments.Read(planPath));
+                ProviderDocuments.Write(output,result);Console.WriteLine(result.ToJsonString());return 0;
+            }
+            case "schema-migration-apply":
+            {
+                var sourcePath=Required(options,"source");var planPath=Required(options,"plan");var compatibilityPath=Required(options,"compatibility");
+                var plan=ProviderDocuments.Read(planPath);var compatibility=ProviderDocuments.Read(compatibilityPath);
+                SchemaMigrationCore.RequirePlan(plan);var source=ProviderDocuments.Read(sourcePath);var verified=SchemaMigrationCore.VerifyCompatibility(source,plan);
+                if(plan["source_native_sha256"]?.GetValue<string>() is {Length:>0} plannedSource)RequireSameHash(QualifiedFileHash(sourcePath),plannedSource,"Migration source bytes changed after preview.");
+                RequireSameHash(RequiredString(compatibility,"content_hash"),RequiredString(verified,"content_hash"),"Compatibility proof is stale.");
+                var output=Required(options,"output");RequireDifferentPath(output,sourcePath,"Migrations never overwrite their source.");RequireDifferentPath(output,planPath,"Migration destination cannot overwrite its plan.");RequireDifferentPath(output,compatibilityPath,"Migration destination cannot overwrite its compatibility proof.");
+                var existed=File.Exists(output);var before=existed?File.ReadAllBytes(output):null;var beforeHash=existed?QualifiedFileHash(output):null;
+                if(existed){if(!options.ContainsKey("expected-output-sha256"))throw new InvalidDataException("Replacing output requires --expected-output-sha256.");RequireSameHash(beforeHash!,Required(options,"expected-output-sha256"),"Migration output is stale.");}
+                var receiptPath=Required(options,"receipt");RequireDifferentPath(receiptPath,sourcePath,"Receipt cannot overwrite source.");RequireDifferentPath(receiptPath,planPath,"Receipt cannot overwrite migration plan.");RequireDifferentPath(receiptPath,compatibilityPath,"Receipt cannot overwrite compatibility proof.");RequireDifferentPath(receiptPath,output,"Receipt cannot overwrite destination.");var receiptBefore=GuardCliReplacement(receiptPath,options,"expected-receipt-sha256");
+                var backup=existed?output+".pre-migration-"+BareHash(RequiredString(plan,"content_hash"))[..16]+".bak":null;
+                if(backup is not null){RequireDifferentPath(backup,receiptPath,"Receipt cannot overwrite migration backup.");RequireDifferentPath(backup,planPath,"Migration backup cannot overwrite plan.");RequireDifferentPath(backup,compatibilityPath,"Migration backup cannot overwrite compatibility proof.");}
+                var backupCreated=false;
+                try
+                {
+                    if(backup is not null){if(File.Exists(backup))throw new IOException("Migration backup collision: "+backup);File.WriteAllBytes(backup,before!);backupCreated=true;}
+                    ProviderDocuments.Write(output,plan["migrated_document"]!.DeepClone());var readback=ProviderDocuments.Read(output);_=SchemaMigrationCore.Inspect(readback);
+                    RequireSameHash(DesignMerkle.QualifiedHash(readback),RequiredString(plan,"migrated_semantic_hash"),"Migration readback mismatch.");
+                    var receipt=SchemaMigrationCore.Receipt(plan,sourcePath,output,QualifiedFileHash(sourcePath),QualifiedFileHash(output),existed,backup,backup is null?null:QualifiedFileHash(backup));
+                    ProviderDocuments.Write(receiptPath,receipt);Console.WriteLine(receipt.ToJsonString());return 0;
+                }
+                catch{if(before is null){if(File.Exists(output))File.Delete(output);}else File.WriteAllBytes(output,before);if(backupCreated&&backup is not null&&File.Exists(backup))File.Delete(backup);RestoreOptional(receiptPath,receiptBefore);throw;}
+            }
+            case "schema-migration-rollback":
+            {
+                var receipt=ProviderDocuments.Read(Required(options,"receipt"));if(RequiredString(receipt,"content_hash")!=DesignMerkle.QualifiedHash(receipt))throw new InvalidDataException("Migration receipt hash mismatch.");
+                var destination=RequiredString(receipt,"destination_path");var current=QualifiedFileHash(destination);RequireSameHash(current,RequiredString(receipt,"destination_native_sha256"),"Migrated output changed after apply.");
+                var output=Required(options,"output");RequireDifferentPath(output,destination,"Rollback receipt cannot overwrite migration destination.");RequireDifferentPath(output,Required(options,"receipt"),"Rollback receipt cannot overwrite apply receipt.");var outputBefore=GuardCliReplacement(output,options,"expected-output-sha256");var migratedBytes=File.ReadAllBytes(destination);
+                var existed=receipt["destination_existed"]!.GetValue<bool>();var backup=existed?RequiredString(receipt,"backup_path"):null;var backupBytes=backup is null?null:File.ReadAllBytes(backup);
+                if(backup is not null){RequireDifferentPath(output,backup,"Rollback receipt cannot overwrite migration backup.");RequireSameHash(QualifiedFileHash(backup),RequiredString(receipt,"backup_sha256"),"Migration backup is stale.");}
+                try{string? restored=null;if(existed){File.Move(backup!,destination,true);restored=QualifiedFileHash(destination);}else File.Delete(destination);var result=SchemaMigrationCore.RollbackReceipt(receipt,current,restored);ProviderDocuments.Write(output,result);Console.WriteLine(result.ToJsonString());return 0;}
+                catch{File.WriteAllBytes(destination,migratedBytes);if(backup is not null&&backupBytes is not null)File.WriteAllBytes(backup,backupBytes);RestoreOptional(output,outputBefore);throw;}
+            }
+            case "migrate":
+            case "wrap-v1-resource":
+            {
+                var source = ProviderDocuments.Read(Required(options, "input"));
+                var wrapped = V1DesignMigration.Wrap(source, Required(options, "address"));
+                ProviderDocuments.Write(Required(options, "output"), wrapped);
+                if (options.ContainsKey("receipt"))
+                    ProviderDocuments.Write(Required(options, "receipt"), V1DesignMigration.CreateReceipt(source, wrapped));
+                Console.WriteLine(new JsonObject
+                {
+                    ["status"] = "wrapped",
+                    ["address"] = wrapped["address"]?.DeepClone(),
+                    ["content_hash"] = wrapped["content_hash"]?.DeepClone(),
+                    ["registry_fingerprint"] = V1DesignMigration.RegistryFingerprint,
+                    ["dry_run"] = true,
+                    ["native_mutation_performed"] = false
+                }.ToJsonString());
+                return 0;
+            }
+            case "verify-v1-resource":
+            {
+                var source = ProviderDocuments.Read(Required(options, "source"));
+                var wrapped = ProviderDocuments.Read(Required(options, "wrapped"));
+                var result = V1DesignMigration.Verify(source, wrapped);
+                if (options.ContainsKey("receipt"))
+                    ProviderDocuments.Write(Required(options, "receipt"), V1DesignMigration.CreateReceipt(source, wrapped));
+                Console.WriteLine(result.ToJsonString());
+                return 0;
+            }
+            case "summarize-plan":
+            {
+                var plan = ProviderDocuments.Read(Required(options, "plan"));
+                var summary = ProviderDocuments.CreatePlanSummary(plan);
+                ProviderDocuments.Write(Required(options, "summary"), summary);
+                if (options.ContainsKey("approvals")) ProviderDocuments.Write(Required(options, "approvals"), ProviderDocuments.CreateApprovalLedger(plan));
+                Console.WriteLine(summary.ToJsonString());
+                return 0;
+            }
+            case "stamp-document":
+            {
+                var document = ProviderDocuments.Read(Required(options, "input"));
+                document.Remove("content_hash");
+                ProviderDocuments.StampAndWrite(Required(options, "output"), document);
+                Console.WriteLine(new JsonObject { ["status"] = "stamped", ["content_hash"] = document["content_hash"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "stamp-design-manifest":
+            {
+                var manifest=ProviderDocuments.Read(Required(options,"input"));
+                if(manifest["schema"]?.GetValue<string>()!="org.etch.design-manifest"||manifest["version"]?.GetValue<string>()!=DesignMerkle.Version)
+                    throw new InvalidDataException("Unsupported design manifest.");
+                manifest["content_hash"]=DesignMerkle.ManifestHash(manifest);
+                DesignMerkle.WriteBomFree(Required(options,"output"),manifest,true);
+                Console.WriteLine(new JsonObject{{"status","stamped"},{"content_hash",manifest["content_hash"]?.DeepClone()},{"native_path_excluded",true}}.ToJsonString());
+                return 0;
+            }
+            case "verify-plan":
+            {
+                var plan = ProviderDocuments.Read(Required(options, "plan"));
+                var summary = ProviderDocuments.Read(Required(options, "summary"));
+                ProviderDocuments.VerifySummary(plan, summary);
+                if (options.ContainsKey("approvals")) _ = ProviderDocuments.ReadApprovalLedger(Required(options, "approvals"), plan);
+                if (options.ContainsKey("expected-hash") && summary["plan_hash"]?.GetValue<string>() != Required(options, "expected-hash"))
+                    throw new InvalidDataException($"Plan hash {summary["plan_hash"]} does not match --expected-hash.");
+                if (options.ContainsKey("require-empty") && bool.TryParse(Required(options, "require-empty"), out var requireEmpty) && requireEmpty
+                    && (summary["change_count"]?.GetValue<int>() != 0 || summary["blocker_count"]?.GetValue<int>() != 0))
+                    throw new InvalidDataException("Plan is not empty and blocker-free.");
+                Console.WriteLine(summary.ToJsonString());
+                return 0;
+            }
+            case "verify-artifacts":
+            {
+                foreach (var path in Values(options, "document")) ProviderDocuments.RequireStamped(ProviderDocuments.Read(path));
+                foreach (var path in Values(options, "summary"))
+                {
+                    var summary = ProviderDocuments.Read(path);
+                    ProviderDocuments.RequireStamped(summary, ProviderDocuments.SummarySchema);
+                }
+                Console.WriteLine($"verified {Values(options, "document").Count + Values(options, "summary").Count} provider artifacts");
+                return 0;
+            }
+            case "verify-behavioral-canary":
+            {
+                var result=BehavioralCanaryCore.Validate(ProviderDocuments.Read(Required(options,"input")),Required(options,"provider-fingerprint"));
+                result["altium_required"]=false;Console.WriteLine(result.ToJsonString());return 0;
+            }
+            case "verify-artifact-ledger":
+            {
+                var ledger = ProviderDocuments.Read(Required(options, "ledger"));
+                var rehash = !options.ContainsKey("rehash-files") || bool.Parse(Required(options, "rehash-files"));
+                Console.WriteLine(Domain4State.VerifyArtifactLedger(ledger, rehash).ToJsonString());
+                return 0;
+            }
+            case "verify-compile":
+            {
+                var job = ProviderDocuments.Read(Required(options, "job"));
+                if (job["status"]?.GetValue<string>() != "succeeded") throw new InvalidDataException("Compile job did not succeed.");
+                var result = job["result"] as JsonObject ?? throw new InvalidDataException("Compile job has no result.");
+                if (result["status"]?.GetValue<string>() != "compiled" || result["bytes"]?.GetValue<long>() <= 0) throw new InvalidDataException("Compile result is not a nonempty IntLib.");
+                var delta = job["messages"]?["delta"] as JsonObject ?? throw new InvalidDataException("Compile job has no Messages delta.");
+                if (delta["newErrorCount"]?.GetValue<int>() != 0 || delta["requiresAttention"]?.GetValue<bool>() != false) throw new InvalidDataException("Compile Messages require attention.");
+                var sources = result["source_documents"]?.AsArray() ?? throw new InvalidDataException("Compile result has no source documents.");
+                foreach (var kind in new[] { "PcbLib", "SchLib" })
+                {
+                    var expected = Required(options, kind == "PcbLib" ? "pcblib-sha256" : "schlib-sha256");
+                    var matches = sources.OfType<JsonObject>().Where(item => item["kind"]?.GetValue<string>() == kind).ToArray();
+                    if (matches.Length != 1 || matches[0]["sha256"]?.GetValue<string>() != expected) throw new InvalidDataException($"Compile source hash mismatch for {kind}.");
+                }
+                Console.WriteLine(new JsonObject { ["status"] = "verified", ["intlib_sha256"] = result["sha256"]?.DeepClone(), ["bytes"] = result["bytes"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "state-set-prevent-destroy":
+            {
+                var state = ProviderDocuments.Read(Required(options, "state"));
+                if (!IrNamespace.Matches(state["schema"]?.GetValue<string>(), "org.etch.library-state")) throw new InvalidDataException("Expected a provider library-state document.");
+                var address = Required(options, "address");
+                if (!bool.TryParse(Required(options, "value"), out var value)) throw new ArgumentException("--value must be true or false.");
+                var resources = state["resources"]?.AsArray() ?? throw new InvalidDataException("State has no resources array.");
+                var matches = resources.OfType<JsonObject>().Where(item => item["address"]?.GetValue<string>() == address).ToArray();
+                if (matches.Length != 1) throw new InvalidDataException($"Expected exactly one state resource at {address}; found {matches.Length}.");
+                var lifecycle = matches[0]["lifecycle"] as JsonObject ?? new JsonObject();
+                lifecycle["prevent_destroy"] = value;
+                matches[0]["lifecycle"] = lifecycle;
+                state.Remove("content_hash");
+                ProviderDocuments.StampAndWrite(Required(options, "output"), state);
+                Console.WriteLine(new JsonObject { ["status"] = "updated", ["address"] = address, ["prevent_destroy"] = value, ["state_hash"] = state["content_hash"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "verify-closure":
+            {
+                var closurePath = Required(options, "closure");
+                var closure = ProviderDocuments.Read(closurePath);
+                if (closure["status"]?.GetValue<string>() != "pass" || closure["candidate_only"]?.GetValue<bool>() != true || closure["production_library_mutated"]?.GetValue<bool>() != false)
+                    throw new InvalidDataException("Closure is not a passing candidate-only, production-immutable receipt.");
+                var before = closure["production_hashes_before"] as JsonObject ?? throw new InvalidDataException("Closure has no production_hashes_before.");
+                var after = closure["production_hashes_after"] as JsonObject ?? throw new InvalidDataException("Closure has no production_hashes_after.");
+                if (!JsonNode.DeepEquals(before, after)) throw new InvalidDataException("Production library hashes changed during candidate closure.");
+                var expectedCommit = closure["source_snapshot"]?["commit"]?.GetValue<string>() ?? throw new InvalidDataException("Closure has no source commit.");
+                var expectedPlans = closure["plan_hashes"] as JsonObject ?? throw new InvalidDataException("Closure has no plan hashes.");
+                var summaries = Values(options, "summary").Select(ProviderDocuments.Read).ToArray();
+                if (summaries.Length != 2) throw new InvalidDataException("Exactly two --summary sidecars are required.");
+                foreach (var summary in summaries)
+                {
+                    ProviderDocuments.RequireStamped(summary, ProviderDocuments.SummarySchema);
+                    var kind = summary["library_kind"]?.GetValue<string>() ?? throw new InvalidDataException("Summary has no library_kind.");
+                    if (expectedPlans[kind]?.GetValue<string>() != summary["plan_hash"]?.GetValue<string>()) throw new InvalidDataException($"{kind} summary is not bound to the closure plan hash.");
+                    if (summary["source_snapshot"]?["commit"]?.GetValue<string>() != expectedCommit) throw new InvalidDataException($"{kind} summary uses a different source snapshot.");
+                    if (summary["blocker_count"]?.GetValue<int>() != 0) throw new InvalidDataException($"{kind} closure plan has blockers.");
+                }
+                var secondSummaries = Values(options, "second-summary").Select(ProviderDocuments.Read).ToArray();
+                if (secondSummaries.Length != 2) throw new InvalidDataException("Exactly two --second-summary sidecars are required.");
+                foreach (var summary in secondSummaries)
+                {
+                    ProviderDocuments.RequireStamped(summary, ProviderDocuments.SummarySchema);
+                    if (summary["change_count"]?.GetValue<int>() != 0 || summary["blocker_count"]?.GetValue<int>() != 0) throw new InvalidDataException("A second plan is not empty.");
+                    if (summary["source_snapshot"]?["commit"]?.GetValue<string>() != expectedCommit) throw new InvalidDataException("A second plan uses a different source snapshot.");
+                }
+                var receipt = new JsonObject
+                {
+                    ["schema"] = "org.etch.provider-closure-verification",
+                    ["version"] = ProviderDocuments.Version,
+                    ["status"] = "pass",
+                    ["closure_path"] = Path.GetFullPath(closurePath),
+                    ["source_snapshot"] = closure["source_snapshot"]?.DeepClone(),
+                    ["plan_hashes"] = expectedPlans.DeepClone(),
+                    ["summary_hashes"] = new JsonArray(summaries.OrderBy(item => item["library_kind"]?.GetValue<string>(), StringComparer.Ordinal).Select(item => (JsonNode?)item["content_hash"]?.DeepClone()).ToArray()),
+                    ["second_plan_hashes"] = new JsonArray(secondSummaries.OrderBy(item => item["library_kind"]?.GetValue<string>(), StringComparer.Ordinal).Select(item => (JsonNode?)item["plan_hash"]?.DeepClone()).ToArray()),
+                    ["production_hashes_unchanged"] = true,
+                    ["altium_required"] = false
+                };
+                receipt["content_hash"] = ProviderDocuments.QualifiedHash(receipt);
+                if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), receipt);
+                Console.WriteLine(receipt.ToJsonString());
+                return 0;
+            }
+            case "migrate-ir":
+            {
+                var input = Required(options, "input");
+                var output = Required(options, "output");
+                var document = ProviderDocuments.Read(input);
+                var beforeHash = document.ContainsKey("content_hash") ? document["content_hash"]?.GetValue<string>() : null;
+                var rewrites = IrNamespace.Rewrite(document);
+                if (options.ContainsKey("desired-hash")) document["desired_hash"] = Required(options, "desired-hash");
+                if (options.ContainsKey("prior-state-hash")) document["prior_state_hash"] = Required(options, "prior-state-hash");
+                var stamped = document.ContainsKey("content_hash");
+                if (stamped)
+                {
+                    document.Remove("content_hash");
+                    ProviderDocuments.StampAndWrite(output, document);
+                }
+                else ProviderDocuments.Write(output, document);
+                Console.WriteLine(new JsonObject
+                {
+                    ["status"] = "migrated",
+                    ["rewrites"] = rewrites,
+                    ["legacy_content_hash"] = beforeHash,
+                    ["content_hash"] = document["content_hash"]?.DeepClone(),
+                    ["schema"] = document["schema"]?.DeepClone()
+                }.ToJsonString());
+                return 0;
+            }
+            case "patch-bundle-description":
+            {
+                var input = Required(options, "input");
+                var output = Required(options, "output");
+                var name = Required(options, "name");
+                var hasDescription = options.ContainsKey("description");
+                var hasSuffix = options.ContainsKey("suffix");
+                if (hasDescription == hasSuffix) throw new ArgumentException("Exactly one of --description or --suffix is required.");
+                var document = ProviderDocuments.Read(input);
+                var resources = document["resources"] as JsonArray ?? throw new InvalidDataException("Bundle has no resources array.");
+                var matches = resources.OfType<JsonObject>()
+                    .Where(item => string.Equals(item["name"]?.GetValue<string>(), name, StringComparison.Ordinal))
+                    .ToArray();
+                if (matches.Length != 1) throw new InvalidDataException($"Expected exactly one resource named {name}; found {matches.Length}.");
+                var spec = matches[0]["spec"] as JsonObject ?? throw new InvalidDataException("Resource has no spec object.");
+                var previous = spec["description"]?.GetValue<string>() ?? "";
+                var next = hasDescription ? Required(options, "description") : previous + Required(options, "suffix");
+                if (string.Equals(previous, next, StringComparison.Ordinal)) throw new InvalidDataException("Description is unchanged.");
+                spec["description"] = next;
+                document.Remove("content_hash");
+                ProviderDocuments.StampAndWrite(output, document);
+                Console.WriteLine(new JsonObject
+                {
+                    ["status"] = "patched",
+                    ["name"] = name,
+                    ["address"] = matches[0]["address"]?.DeepClone(),
+                    ["previous_description"] = previous,
+                    ["description"] = next,
+                    ["content_hash"] = document["content_hash"]?.DeepClone(),
+                    ["production_library_mutated"] = false
+                }.ToJsonString());
+                return 0;
+            }
+            case "assemble-bundle":
+            {
+                var output = Required(options, "output");
+                var fields = ProviderDocuments.Read(Required(options, "fields"));
+                var resources = Values(options, "resource").Select(path =>
+                {
+                    var node = ProviderDocuments.Read(path);
+                    return (node["address"]?.GetValue<string>() ?? throw new InvalidDataException(path + " has no address"), path);
+                }).ToArray();
+                var hash = ProviderDocuments.HashAndWriteBundleFromParts(output, fields, resources);
+                Console.WriteLine(new JsonObject { ["status"] = "assembled", ["content_hash"] = "sha256:" + hash, ["resource_count"] = resources.Length }.ToJsonString());
+                return 0;
+            }
+            case "hash-document":
+            {
+                var path = Required(options, "input");
+                var mode = options.TryGetValue("mode", out var modes) && modes.Count == 1 ? modes[0] : "stream";
+                if (mode is not "stream" and not "legacy") throw new ArgumentException("--mode must be stream or legacy.");
+                var compareLegacy = options.ContainsKey("compare-legacy") && bool.TryParse(Required(options, "compare-legacy"), out var flag) && flag;
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
+                GC.WaitForPendingFinalizers();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
+                var process = Process.GetCurrentProcess();
+                var timer = Stopwatch.StartNew();
+                var document = ProviderDocuments.Read(path);
+                var parseMs = timer.ElapsedMilliseconds;
+                process.Refresh();
+                var afterParse = process.WorkingSet64;
+                var afterParseGc = GC.GetTotalMemory(false);
+                timer.Restart();
+                var hash = mode == "legacy" ? "sha256:" + ProviderDocuments.LegacyMaterializingHash(document) : ProviderDocuments.QualifiedHash(document);
+                var hashMs = timer.ElapsedMilliseconds;
+                string? legacyHash = null;
+                long? legacyMs = null;
+                if (compareLegacy)
+                {
+                    timer.Restart();
+                    legacyHash = "sha256:" + ProviderDocuments.LegacyMaterializingHash(document);
+                    legacyMs = timer.ElapsedMilliseconds;
+                    if (!string.Equals(legacyHash, hash, StringComparison.Ordinal))
+                        throw new InvalidDataException($"Stream hash {hash} does not match materializing hash {legacyHash}.");
+                }
+                process.Refresh();
+                Console.WriteLine(new JsonObject
+                {
+                    ["status"] = "hashed",
+                    ["path"] = Path.GetFullPath(path),
+                    ["mode"] = mode,
+                    ["content_hash"] = hash,
+                    ["parse_ms"] = parseMs,
+                    ["hash_ms"] = hashMs,
+                    ["file_bytes"] = new FileInfo(path).Length,
+                    ["working_set_bytes"] = process.WorkingSet64,
+                    ["peak_working_set_bytes"] = process.PeakWorkingSet64,
+                    ["gc_total_memory_bytes"] = GC.GetTotalMemory(false),
+                    ["working_set_after_parse_bytes"] = afterParse,
+                    ["gc_total_memory_after_parse_bytes"] = afterParseGc,
+                    ["legacy_content_hash"] = legacyHash,
+                    ["legacy_hash_ms"] = legacyMs,
+                    ["hashes_match"] = legacyHash is null ? null : true
+                }.ToJsonString());
+                return 0;
+            }
+            default: return Usage(2);
+        }
+    }
+    catch (ApprovalContractException error)
+    {
+        Console.Error.WriteLine(new JsonObject { ["error"] = new JsonObject { ["code"] = error.Code, ["message"] = error.Message } }.ToJsonString());
+        return 3;
+    }
+    catch (ApprovalInputException error)
+    {
+        var body = new JsonObject { ["status"] = error.Status, ["code"] = error.Code, ["message"] = error.Message };
+        if (error.Details is not null) body["details"] = error.Details.DeepClone();
+        else if (error.Path is not null) body["details"] = new JsonObject { ["path"] = error.Path };
+        Console.Error.WriteLine(new JsonObject { ["error"] = body }.ToJsonString());
+        return 3;
+    }
+    catch (SchemaMigrationException error)
+    {
+        Console.Error.WriteLine(new JsonObject { ["error"] = new JsonObject { ["code"] = error.Code, ["message"] = error.Message } }.ToJsonString());
+        return 3;
+    }
+    catch (ArtifactStoreException error)
+    {
+        Console.Error.WriteLine(new JsonObject { ["error"] = new JsonObject { ["code"] = error.Code, ["message"] = error.Message } }.ToJsonString());
+        return 3;
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine(error.Message);
+        return 1;
+    }
+}
+
+static Dictionary<string, List<string>> Parse(string[] args)
+{
+    var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+    for (var index = 0; index < args.Length; index += 2)
+    {
+        if (!args[index].StartsWith("--", StringComparison.Ordinal) || index + 1 >= args.Length) throw new ArgumentException("Options must be --name value pairs.");
+        var key = args[index][2..];
+        if (!result.TryGetValue(key, out var values)) result[key] = values = [];
+        values.Add(args[index + 1]);
+    }
+    return result;
+}
+static JsonObject SignatureCheck(JsonObject spec)
+{
+    string? Field(string name) => spec[name]?.GetValue<string>();
+    string? Header(string name) => spec["headers"]?[name]?.GetValue<string>();
+    var method = Field("method") ?? "GET";
+    var path = Field("absolute_path") is { } absolute ? Etch.RequestSignatureCore.RoutePath(absolute, Field("route_base") ?? "") : Field("path") ?? "";
+    if (path is null)
+        return new JsonObject { ["kind"] = "outside-route-base", ["accepted"] = false, ["code"] = "INSTANCE_ROUTE_NOT_FOUND" };
+    if (Etch.RequestSignatureCore.Needed(Field("require_signed") != "false", method, path) == Etch.RequestSignatureCore.Kind.None && Field("require_signed") == "false")
+        return new JsonObject { ["kind"] = "none", ["accepted"] = true, ["skipped"] = true };
+    var kind = Etch.RequestSignatureCore.Classify(method, path);
+    var result = new JsonObject { ["kind"] = kind.ToString().ToLowerInvariant(), ["accepted"] = true };
+    if (kind == Etch.RequestSignatureCore.Kind.None)
+        return result;
+    if (Etch.RequestSignatureCore.HeaderProblem(Header("X-Etch-Timestamp"), Header("X-Etch-Nonce"), Header("X-Etch-Signature"), out var unix) is { } problem)
+    {
+        result["accepted"] = false; result["code"] = "REQUEST_SIGNATURE_REQUIRED"; result["message"] = problem;
+        return result;
+    }
+    var nonce = Header("X-Etch-Nonce")!;
+    var canonical = kind == Etch.RequestSignatureCore.Kind.Job
+        ? Etch.RequestSignatureCore.JobCanonical(unix, nonce, Field("action") ?? "", Field("idempotency_key"), Field("params_raw") ?? "{}")
+        : Etch.RequestSignatureCore.RouteCanonical(unix, nonce, Header("X-Etch-Instance") ?? "", method, path,
+            Etch.RequestSignatureCore.RawQuery(Field("raw_url")), Field("body_sha256") ?? Etch.RequestSignatureCore.EmptySha256);
+    if (!Etch.RequestSignatureCore.SignatureMatches(Field("secret") ?? "", canonical, Header("X-Etch-Signature")!))
+    {
+        result["accepted"] = false; result["code"] = "REQUEST_SIGNATURE_INVALID";
+    }
+    return result;
+}
+
+static HashSet<string> Allowlist(Dictionary<string, List<string>> options) => options.TryGetValue("allowlist", out var values) && values.Count > 0 ? values.ToHashSet(StringComparer.Ordinal) : throw new ArgumentException("At least one --allowlist pin is required.");
+static string Required(Dictionary<string, List<string>> options, string name) => options.TryGetValue(name, out var values) && values.Count == 1 ? values[0] : throw new ArgumentException($"Exactly one --{name} is required.");
+static bool BoolOption(Dictionary<string,List<string>> options,string name,bool fallback=false)=>!options.TryGetValue(name,out var values)?fallback:values.Count==1&&bool.TryParse(values[0],out var parsed)?parsed:throw new ArgumentException($"--{name} must be true or false.");
+static List<string> Values(Dictionary<string, List<string>> options, string name) => options.TryGetValue(name, out var values) ? values : [];
+static string RequiredString(JsonObject value,string key)=>value[key]?.GetValue<string>() is {Length:>0} result?result:throw new InvalidDataException("Missing string: "+key);
+static string QualifiedFileHash(string path){using var stream=File.OpenRead(path);return "sha256:"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();}
+static string BareHash(string value)=>value.StartsWith("sha256:",StringComparison.Ordinal)?value[7..]:value;
+static void RequireSameHash(string actual,string expected,string message){if(!string.Equals(BareHash(actual),BareHash(expected),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException(message+$" expected={expected} actual={actual}");}
+static void RequireDifferentPath(string left,string right,string message){if(Path.GetFullPath(left).Equals(Path.GetFullPath(right),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException(message);}
+static byte[]? GuardCliReplacement(string path,Dictionary<string,List<string>> options,string expectedOption){if(!File.Exists(path)){if(options.ContainsKey(expectedOption))throw new InvalidDataException($"--{expectedOption} was supplied but output does not exist.");return null;}if(!options.ContainsKey(expectedOption))throw new InvalidDataException($"Replacing {path} requires --{expectedOption}.");RequireSameHash(QualifiedFileHash(path),Required(options,expectedOption),"Output changed after inspection.");return File.ReadAllBytes(path);}
+static void RestoreOptional(string path,byte[]? before){if(before is null){if(File.Exists(path))File.Delete(path);}else File.WriteAllBytes(path,before);}
+static int Usage(int code)
+{
+    foreach (var line in OleStreamCommands.UsageLines) Console.Error.WriteLine(line);
+    Console.Error.WriteLine("etch evidence-plan --baseline DIR --pcblib-state JSON --schlib-state JSON --control-count N --output JSON");
+    Console.Error.WriteLine("etch evidence-build --request JSON --output DIR");
+    Console.Error.WriteLine("etch evidence-lock-build --request JSON --repo-root DIR --output JSON");
+    Console.Error.WriteLine("etch evidence-replay --candidate DIR [--execute 1]   (without --execute: print the commands only; --execute runs scripts from the candidate's own repository: only on candidates you trust)");
+    Console.Error.WriteLine("etch evidence-normalize-paths --input JSON --output JSON --repo-root DIR --output-root DIR");
+    Console.Error.WriteLine("etch evidence-budget-verify --candidate DIR --maximum-files N --maximum-bytes N [--output JSON]");
+    Console.Error.WriteLine("etch convergence-compose --request REQUEST --members MEMBER_INDEX --output PLAN");
+    Console.Error.WriteLine("etch convergence-verify --input PLAN");
+    Console.Error.WriteLine("etch convergence-receipt-verify --input RECEIPT");
+    Console.Error.WriteLine("etch drift --input PROJECT_STATUS_INPUT [--output REPORT] [--cached-only true|false]");
+    Console.Error.WriteLine("etch status-verify --input REPORT");
+    Console.Error.WriteLine("etch verify-project-review --input REPORT [--store DIR]");
+    Console.Error.WriteLine("etch artifact-store-put --store DIR --input FILE --media-type TYPE --kind KIND [--output REFERENCE]");
+    Console.Error.WriteLine("etch artifact-store-verify --store DIR --reference REFERENCE");
+    Console.Error.WriteLine("etch artifact-store-verify-set --store DIR --input ARTIFACT_SET");
+    Console.Error.WriteLine("etch artifact-store-build-set --store DIR --input MANIFEST --output ARTIFACT_SET");
+    Console.Error.WriteLine("etch verify-document-lifecycle --input REPORT");
+    Console.Error.WriteLine("etch benchmark-project-review --config JSON --source-root DIR --candidate-root DIR --receipt JSON --source-commit HASH --mac-host-fingerprint HASH --vm-configuration-fingerprint HASH --python EXE --python-root DIR --x2-exe EXE [--base-uri URI --scheduled-task NAME]");
+    Console.Error.WriteLine("etch verify-project-review-benchmark --input RECEIPT");
+    Console.Error.WriteLine("etch verify-sync-result --input ARTIFACT");
+    Console.Error.WriteLine("etch replay-sync-result --input ARTIFACT [--output REPLAY]");
+    Console.Error.WriteLine("etch sync-cache-store --input ARTIFACT --cache-directory DIR --project FILE --pcb FILE --report FILE");
+    Console.Error.WriteLine("etch sync-cache-replay --cache-directory DIR --project FILE --pcb FILE --project-sha256 HASH --pcb-sha256 HASH --report FILE [--output ARTIFACT]");
+    Console.Error.WriteLine("etch verify-operations-integrated-gate --input MANIFEST [--output RECEIPT]");
+    Console.Error.WriteLine("etch approval-decision --plan PLAN --principal ID --principal-kind operator|llm --channel cli|mcp|dashboard|panel|agent --mode operator-directed|autonomous --tier low|elevated|top --decision-unix-ms N [--directive-ref REF] [--output JSON]");
+    Console.Error.WriteLine("etch verify-approval-decision --decision JSON");
+    Console.Error.WriteLine("etch release-approval-artifact --plan PLAN --decision DECISION [--output JSON]");
+    Console.Error.WriteLine("etch verify-release-approval-artifact --input JSON");
+    Console.Error.WriteLine("etch sync-document-contract [--path DOCUMENT] [--output JSON]");
+    Console.Error.WriteLine("etch validate-sheet-plan --plan JSON [--library-hashes JSON --library-key KEY] [--schlib-bundle JSON] [--output JSON]");
+    Console.Error.WriteLine("etch plan-sheet-book --desired JSON [--prior JSON] [--output JSON]");
+    Console.Error.WriteLine("etch verify-sheet-book-netlist --plan JSON --compiled JSON [--output JSON]");
+    Console.Error.WriteLine("etch publish-library-hash --output JSON --library-key KEY --bundle-content-hash HASH --native-sha256 HASH");
+    Console.Error.WriteLine("etch bind-sheet-plan --plan JSON --output JSON --schlib-content-hash HASH [--prior-sheet-state new|HASH] [--replace-local-ports-with-labels true]");
+    Console.Error.WriteLine("etch build-design-bundle --input JSON --output DIRECTORY");
+    Console.Error.WriteLine("etch verify-design-bundle --manifest MANIFEST --objects DIRECTORY");
+    Console.Error.WriteLine("etch project-pcb-snapshot --snapshot JSON --output DIRECTORY [--prior-manifest MANIFEST --prior-objects DIRECTORY] [--policy-hash HASH]");
+    Console.Error.WriteLine("etch project-mba-snapshot --snapshot JSON --bindings JSON --output DIRECTORY [--prior-manifest MANIFEST --prior-objects DIRECTORY]");
+    Console.Error.WriteLine("etch diff-design-bundles --before-manifest MANIFEST --before-objects DIRECTORY --after-manifest MANIFEST --after-objects DIRECTORY [--output JSON]");
+    Console.Error.WriteLine("etch approve-variant-plan --request JSON --approved-by IDENTITY --output JSON");
+    Console.Error.WriteLine("etch variant-approval-subject --plan VARIANT_PLAN --output JSON   (the document etch release approve seals for design.variant.apply/delete)");
+    Console.Error.WriteLine("etch plan-variant-delete --observation JSON --output JSON [--approval-request JSON] [--approval-ledger JSON]");
+    Console.Error.WriteLine("etch plan-design-pcb --desired-manifest MANIFEST --desired-objects DIR --observed-manifest MANIFEST --observed-objects DIR --migration-fingerprint HASH --output PLAN [--approval-request JSON] [--approval-ledger JSON]");
+    Console.Error.WriteLine("etch approve-design-plan --request JSON --approved-by IDENTITY --output LEDGER");
+    Console.Error.WriteLine("etch verify-approval-inputs --approval JSON --ledger JSON [--plan JSON]");
+    Console.Error.WriteLine("etch verify-plan-input --kind " + string.Join("|", SavedPlanInputs.Kinds) + " --plan JSON [--expected-hash HASH]");
+    Console.Error.WriteLine("etch verify-plan-review --plan JSON [--review JSON]");
+    Console.Error.WriteLine("etch schema-inspect --input JSON [--output RESULT]");
+    Console.Error.WriteLine("etch schema-migration-preview --input JSON --output PLAN [--target-version VERSION]");
+    Console.Error.WriteLine("etch schema-migration-compatibility --source JSON --plan PLAN --output PROOF");
+    Console.Error.WriteLine("etch schema-migration-apply --source JSON --plan PLAN --compatibility PROOF --output JSON --receipt JSON [--expected-output-sha256 HASH --expected-receipt-sha256 HASH]");
+    Console.Error.WriteLine("etch schema-migration-rollback --receipt RECEIPT --output ROLLBACK_RECEIPT [--expected-output-sha256 HASH]");
+    Console.Error.WriteLine("etch migrate --input V1_JSON --address ADDRESS --output V2_JSON [--receipt JSON]");
+    Console.Error.WriteLine("etch wrap-v1-resource --input JSON --address ADDRESS --output JSON [--receipt JSON]");
+    Console.Error.WriteLine("etch verify-v1-resource --source JSON --wrapped JSON [--receipt JSON]");
+    Console.Error.WriteLine("etch summarize-plan --plan PLAN --summary SUMMARY [--approvals LEDGER]");
+    Console.Error.WriteLine("etch stamp-document --input JSON --output JSON");
+    Console.Error.WriteLine("etch stamp-design-manifest --input MANIFEST --output MANIFEST");
+    Console.Error.WriteLine("etch verify-plan --plan PLAN --summary SUMMARY [--approvals LEDGER] [--expected-hash HASH] [--require-empty true]");
+    Console.Error.WriteLine("etch verify-artifacts [--document JSON]... [--summary JSON]...");
+    Console.Error.WriteLine("etch verify-behavioral-canary --input RECEIPT --provider-fingerprint HASH");
+    Console.Error.WriteLine("etch verify-artifact-ledger --ledger JSON [--rehash-files true|false]");
+    Console.Error.WriteLine("etch verify-compile --job JOB --pcblib-sha256 HASH --schlib-sha256 HASH");
+    Console.Error.WriteLine("etch state-set-prevent-destroy --state STATE --output STATE --address ADDRESS --value true|false");
+    Console.Error.WriteLine("etch verify-closure --closure JSON --summary JSON --summary JSON --second-summary JSON --second-summary JSON [--output JSON]");
+    Console.Error.WriteLine("etch migrate-ir --input JSON --output JSON [--desired-hash HASH] [--prior-state-hash HASH]");
+    Console.Error.WriteLine("etch hash-document --input JSON [--mode stream|legacy] [--compare-legacy true]");
+    Console.Error.WriteLine("etch assemble-bundle --output JSON --fields JSON [--resource JSON]...");
+    Console.Error.WriteLine("etch patch-bundle-description --input BUNDLE --output BUNDLE --name NAME --description TEXT|--suffix TEXT");
+    return code;
+}

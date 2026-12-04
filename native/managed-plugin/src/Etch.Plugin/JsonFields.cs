@@ -1,0 +1,111 @@
+using System.Text.Json;
+
+namespace Etch.Plugin;
+
+internal static class JsonFields
+{
+    internal static void Only(JsonElement value, string context, params string[] allowed)
+    {
+        if (value.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "INVALID_FIELD_TYPE", $"{context} must be an object.");
+        var names = new HashSet<string>(allowed, StringComparer.Ordinal);
+        var unknown = value.EnumerateObject().Select(property => property.Name).Where(name => !names.Contains(name)).Distinct(StringComparer.Ordinal).ToArray();
+        if (unknown.Length > 0)
+            throw UnknownFields(context, unknown, allowed);
+    }
+
+    /// <summary>One UNKNOWN_FIELD error naming every unsupported field and listing the valid field names.</summary>
+    internal static ApiException UnknownFields(string context, IReadOnlyCollection<string> unknown, IEnumerable<string> allowed)
+    {
+        var valid = allowed.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        return new ApiException(400, "UNKNOWN_FIELD", $"{context} contains unsupported field {string.Join(", ", unknown)}. Valid fields: {(valid.Length == 0 ? "(none)" : string.Join(", ", valid))}.", new
+        {
+            unknown_fields = unknown,
+            valid_fields = valid
+        });
+    }
+
+    /// <summary>One FIELD_REQUIRED error; the message stays the comma-joined field names (a single field keeps the old message).</summary>
+    internal static ApiException Missing(params string[] names) => new(400, "FIELD_REQUIRED", string.Join(", ", names), new { missing_fields = names });
+
+    /// <summary>Checks every listed required field (absent, null or blank string) and reports all missing ones in one FIELD_REQUIRED.</summary>
+    internal static void Require(JsonElement value, params string[] names)
+    {
+        if (value.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "INVALID_FIELD_TYPE", "params must be an object.");
+        var missing = names.Where(name => !value.TryGetProperty(name, out var item) || item.ValueKind == JsonValueKind.Null || (item.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(item.GetString()))).ToArray();
+        if (missing.Length > 0)
+            throw Missing(missing);
+    }
+
+    internal static int Int(JsonElement value, string name, int? fallback = null)
+    {
+        if (!value.TryGetProperty(name, out var item))
+            return fallback ?? throw Missing(name);
+        if (item.ValueKind != JsonValueKind.Number || !item.TryGetInt32(out var result))
+            throw Type(name, "integer");
+        return result;
+    }
+
+    internal static long Long(JsonElement value, string name, long? fallback = null)
+    {
+        if (!value.TryGetProperty(name, out var item))
+            return fallback ?? throw Missing(name);
+        if (item.ValueKind != JsonValueKind.Number || !item.TryGetInt64(out var result))
+            throw Type(name, "64-bit integer");
+        return result;
+    }
+
+    internal static double Double(JsonElement value, string name, double fallback)
+    {
+        if (!value.TryGetProperty(name, out var item))
+            return fallback;
+        if (item.ValueKind != JsonValueKind.Number || !item.TryGetDouble(out var result) || !double.IsFinite(result))
+            throw Type(name, "finite number");
+        return result;
+    }
+
+    internal static bool Bool(JsonElement value, string name, bool fallback)
+    {
+        if (!value.TryGetProperty(name, out var item))
+            return fallback;
+        return item.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw Type(name, "boolean")
+        };
+    }
+
+    internal static string[] Strings(JsonElement value, string name)
+    {
+        if (!value.TryGetProperty(name, out var item))
+            return [];
+        if (item.ValueKind != JsonValueKind.Array)
+            throw Type(name, "string array");
+        var result = new List<string>();
+        var index = 0;
+        foreach (var entry in item.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.String)
+                throw Type($"{name}[{index}]", "string");
+            var text = entry.GetString();
+            if (string.IsNullOrWhiteSpace(text))
+                throw new ApiException(400, "EMPTY_STRING", $"{name}[{index}] must not be blank.");
+            result.Add(text);
+            index++;
+        }
+        return [.. result];
+    }
+
+    internal static string? String(JsonElement value, string name, string? fallback = null)
+    {
+        if (!value.TryGetProperty(name, out var item))
+            return fallback;
+        if (item.ValueKind != JsonValueKind.String)
+            throw Type(name, "string");
+        return item.GetString();
+    }
+
+    private static ApiException Type(string name, string expected) => new(400, "INVALID_FIELD_TYPE", $"{name} must be a {expected}.");
+}

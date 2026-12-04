@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/library-loss-report.schema.json",
+  "title": "Fail-closed native library export loss report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "complete", "blockers"],
+  "properties": {
+    "schema": {"const": "org.etch.library-loss-report"},
+    "version": {"const": "1.0.0"},
+    "complete": {"type": "boolean"},
+    "blockers": {"type": "array", "items": {"type": "object", "required": ["id", "code", "resource", "message"], "properties": {"id": {"type": "string"}, "code": {"type": "string"}, "resource": {"type": "string"}, "message": {"type": "string"}, "native": {}}, "additionalProperties": false}}
+  }
+}

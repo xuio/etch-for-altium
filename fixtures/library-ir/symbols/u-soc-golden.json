@@ -1,0 +1,288 @@
+{
+  "citations": [
+    {
+      "id": "house-rules",
+      "locator": "complete schematic symbol ruleset",
+      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    }
+  ],
+  "content_hash": "sha256:1c7d766b9950373d47d8b339fa5a7350631cb9166214173cfcc31c4eb1bef03b",
+  "description": "Large dense SoC split by complete interface and power domain",
+  "designator_prefix": "U",
+  "graphics": [
+    {
+      "bounds_mil": [
+        -1800,
+        -900,
+        1800,
+        900
+      ],
+      "fill_color": "#FFFFB0",
+      "id": "body-1",
+      "line_color": "#800000",
+      "line_width": "smallest",
+      "part_id": 1,
+      "solid": true,
+      "type": "rectangle"
+    },
+    {
+      "bounds_mil": [
+        -1800,
+        -700,
+        1800,
+        700
+      ],
+      "fill_color": "#FFFFB0",
+      "id": "body-2",
+      "line_color": "#800000",
+      "line_width": "smallest",
+      "part_id": 2,
+      "solid": true,
+      "type": "rectangle"
+    },
+    {
+      "bounds_mil": [
+        -1400,
+        -600,
+        1400,
+        600
+      ],
+      "fill_color": "#FFFFB0",
+      "id": "body-3",
+      "line_color": "#800000",
+      "line_width": "smallest",
+      "part_id": 3,
+      "solid": true,
+      "type": "rectangle"
+    }
+  ],
+  "id": "u-soc-golden",
+  "invariants": {
+    "expected_part_count": 3,
+    "expected_pin_count": 8
+  },
+  "name": "U-SOC-GOLDEN",
+  "parameters": {
+    "FixtureClassification": "GENERIC",
+    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+  },
+  "parts": [
+    {
+      "body_bounds_mil": [
+        -1800,
+        -700,
+        1800,
+        700
+      ],
+      "id": "gpio",
+      "kind": "signal",
+      "name": "GPIO",
+      "part_id": 2
+    },
+    {
+      "body_bounds_mil": [
+        -1800,
+        -900,
+        1800,
+        900
+      ],
+      "id": "pcie",
+      "kind": "signal",
+      "name": "PCIE",
+      "part_id": 1
+    },
+    {
+      "body_bounds_mil": [
+        -1400,
+        -600,
+        1400,
+        600
+      ],
+      "id": "power",
+      "kind": "power",
+      "name": "POWER",
+      "part_id": 3
+    }
+  ],
+  "pins": [
+    {
+      "at_mil": [
+        1400,
+        -600
+      ],
+      "designator": "208",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "gnd",
+      "interface": "POWER",
+      "length_mil": 300,
+      "name": "GND_CORE",
+      "original_name": "GND_CORE",
+      "part_id": 3,
+      "power_domain": "CORE",
+      "rail_id": "gnd",
+      "side": "right",
+      "signal_role": "ground"
+    },
+    {
+      "at_mil": [
+        -1800,
+        500
+      ],
+      "designator": "205",
+      "electrical_type": "bidirectional",
+      "hidden": false,
+      "id": "gpio0",
+      "interface": "GPIO",
+      "length_mil": 300,
+      "name": "GPIO0",
+      "original_name": "GPIO0",
+      "part_id": 2,
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "bidirectional"
+    },
+    {
+      "at_mil": [
+        1800,
+        300
+      ],
+      "designator": "206",
+      "electrical_type": "bidirectional",
+      "hidden": false,
+      "id": "gpio1",
+      "interface": "GPIO",
+      "length_mil": 300,
+      "name": "GPIO1",
+      "original_name": "GPIO1",
+      "part_id": 2,
+      "power_domain": null,
+      "side": "right",
+      "signal_role": "bidirectional"
+    },
+    {
+      "at_mil": [
+        -1800,
+        700
+      ],
+      "designator": "202",
+      "electrical_type": "input",
+      "hidden": false,
+      "id": "pcie-rxn",
+      "interface": "PCIE",
+      "length_mil": 300,
+      "name": "PCIE_RX_N",
+      "original_name": "PCIE_RX_N",
+      "pair_id": "pcie-rx",
+      "part_id": 1,
+      "polarity": "n",
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "input"
+    },
+    {
+      "at_mil": [
+        -1800,
+        800
+      ],
+      "designator": "201",
+      "electrical_type": "input",
+      "hidden": false,
+      "id": "pcie-rxp",
+      "interface": "PCIE",
+      "length_mil": 300,
+      "name": "PCIE_RX_P",
+      "original_name": "PCIE_RX_P",
+      "pair_id": "pcie-rx",
+      "part_id": 1,
+      "polarity": "p",
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "input"
+    },
+    {
+      "at_mil": [
+        1800,
+        300
+      ],
+      "designator": "204",
+      "electrical_type": "output",
+      "hidden": false,
+      "id": "pcie-txn",
+      "interface": "PCIE",
+      "length_mil": 300,
+      "name": "PCIE_TX_N",
+      "original_name": "PCIE_TX_N",
+      "pair_id": "pcie-tx",
+      "part_id": 1,
+      "polarity": "n",
+      "power_domain": null,
+      "side": "right",
+      "signal_role": "output"
+    },
+    {
+      "at_mil": [
+        1800,
+        400
+      ],
+      "designator": "203",
+      "electrical_type": "output",
+      "hidden": false,
+      "id": "pcie-txp",
+      "interface": "PCIE",
+      "length_mil": 300,
+      "name": "PCIE_TX_P",
+      "original_name": "PCIE_TX_P",
+      "pair_id": "pcie-tx",
+      "part_id": 1,
+      "polarity": "p",
+      "power_domain": null,
+      "side": "right",
+      "signal_role": "output"
+    },
+    {
+      "at_mil": [
+        -1400,
+        600
+      ],
+      "designator": "207",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "vcc",
+      "interface": "POWER",
+      "length_mil": 300,
+      "name": "VCC_CORE",
+      "original_name": "VCC_CORE",
+      "part_id": 3,
+      "power_domain": "CORE",
+      "rail_id": "vcc",
+      "side": "left",
+      "signal_role": "supply"
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "house-rules"
+      ],
+      "classification": "generic",
+      "id": "fixture",
+      "scope": "acceptance fixture only"
+    }
+  ],
+  "rules": {
+    "a3_envelope_mil": [
+      14500,
+      9500
+    ],
+    "body_fill_color": "#FFFFB0",
+    "body_line_color": "#800000",
+    "glyph_color": "#0000FF",
+    "grid_mil": 100,
+    "normal_fit_height_mil": 5400
+  },
+  "schema": "org.etch.symbol",
+  "symbol_kind": "chip",
+  "units": "mil",
+  "version": "0.1.0"
+}

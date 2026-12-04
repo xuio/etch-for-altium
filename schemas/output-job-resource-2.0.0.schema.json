@@ -1,0 +1,5 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://etch.invalid/schemas/output-job-resource-2.0.0.schema.json",
+  "title":"etch IR v2 OutJob resource","$ref":"#/$defs/resource",
+  "$defs":{"resource":{"type":"object","additionalProperties":false,"required":["schema","version","address","resource_type","ownership","spec"],"properties":{"schema":{"const":"org.etch.output-job-resource"},"version":{"const":"2.0.0"},"address":{"type":"string","minLength":1},"resource_type":{"enum":["media","generator","release-setting"]},"ownership":{"enum":["managed","imported","observe"]},"spec":{"type":"object"},"altium":{"$ref":"#/$defs/altium"}}},"altium":{"type":"object","additionalProperties":false,"required":["object_kind","round_trip_required","properties"],"properties":{"object_kind":{"type":"string","minLength":1},"round_trip_required":{"const":true},"properties":{"type":"object"}}}}
+}

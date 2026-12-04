@@ -1,0 +1,77 @@
+{
+  "category": "processor",
+  "content_hash": "sha256:2715f1aacd5be5875e18242091a42b5d17f1ba3e54b2bc0896a96bd8de831f08",
+  "description": "Large dense SoC split by complete interface and power domain",
+  "designator_prefix": "U",
+  "footprints": [
+    {
+      "content_hash": "sha256:d4cdd894f93108e6531276afc291291493f3d205382b5d5eaaee381cdede7f66",
+      "default": true,
+      "id": "default",
+      "name": "FCBGA1088-IR-GOLDEN",
+      "path": "footprint-ir/fcbga1088.json"
+    }
+  ],
+  "id": "u-soc-golden",
+  "lifecycle": "acceptance-fixture",
+  "manufacturer": "GENERIC",
+  "mpn": "GOLDEN-SOC",
+  "name": "U-SOC-GOLDEN",
+  "parameters": {},
+  "pin_map": [
+    {
+      "footprint_pad": "A1",
+      "symbol_pin": "201"
+    },
+    {
+      "footprint_pad": "A2",
+      "symbol_pin": "202"
+    },
+    {
+      "footprint_pad": "A3",
+      "symbol_pin": "203"
+    },
+    {
+      "footprint_pad": "A4",
+      "symbol_pin": "204"
+    },
+    {
+      "footprint_pad": "A5",
+      "symbol_pin": "205"
+    },
+    {
+      "footprint_pad": "A6",
+      "symbol_pin": "206"
+    },
+    {
+      "footprint_pad": "A7",
+      "symbol_pin": "207"
+    },
+    {
+      "footprint_pad": "A8",
+      "symbol_pin": "208"
+    }
+  ],
+  "production_approved": false,
+  "provenance": {
+    "classification": "GENERIC",
+    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+  },
+  "schema": "org.etch.component",
+  "sourcing": [
+    {
+      "channel": "jlc-global",
+      "checked_date": "2026-08-12",
+      "id": "jlc-global-fixture",
+      "status": "qualified",
+      "supplier": "DigiKey",
+      "supplier_sku": "FIXTURE-ONLY",
+      "url": "https://example.invalid/fixture"
+    }
+  ],
+  "symbol": {
+    "content_hash": "sha256:1c7d766b9950373d47d8b339fa5a7350631cb9166214173cfcc31c4eb1bef03b",
+    "path": "library-ir/symbols/u-soc-golden.json"
+  },
+  "version": "0.1.0"
+}

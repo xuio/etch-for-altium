@@ -1,0 +1,38 @@
+{
+  "schema": "org.etch.operations-history-fixture-apply-receipt",
+  "version": "1.0.0",
+  "status": "converged",
+  "path": "C:\\Candidates\\OperationsHistory\\Audio.SchDoc",
+  "plan_hash": "sha256:6ea97990ac626f8f7d53e7c3c76c96f39dc040331a980c7d801b2c2d3855dbdc",
+  "native_sha256_before": "6d3af651899ea3eaebdae21ddc55c0c6c83373afbf5cafaf1a432f744ea6a67b",
+  "native_sha256_after": "ad5428b995f5edeb536e2131240047029d684efd47b678f6395dfc499bbe3333",
+  "decision": {
+    "schema": "org.etch.approval-decision",
+    "version": "1.1.0",
+    "principal": {
+      "identity": "operator:m14-fixture",
+      "kind": "operator"
+    },
+    "channel": "cli",
+    "mode": "operator-directed",
+    "decision_unix_ms": 1787430000000,
+    "plan_hash": "sha256:6ea97990ac626f8f7d53e7c3c76c96f39dc040331a980c7d801b2c2d3855dbdc",
+    "policy_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "provider_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+    "tier": "low",
+    "directive_ref": null,
+    "assertion_hash": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "content_hash": "sha256:4e7a851838e2539dcbdec0ce8268e6e2b30ec26aa9dcf5395eaf4c8c66058f52"
+  },
+  "decision_hash": "sha256:4e7a851838e2539dcbdec0ce8268e6e2b30ec26aa9dcf5395eaf4c8c66058f52",
+  "captures": [
+    {
+      "role": "after",
+      "path": "native-after.png",
+      "sha256": "103fe75383a5aa156a17c578acf2466c4f76194b0d5a4cbcb8180872c96cdb02",
+      "source_sha256": "ad5428b995f5edeb536e2131240047029d684efd47b678f6395dfc499bbe3333",
+      "authority": "Altium native painter fixture capture"
+    }
+  ],
+  "content_hash": "sha256:83faa82432379dea09fdf2f849b65686d0be7c0d44fd82f877c3d7b87d33869f"
+}

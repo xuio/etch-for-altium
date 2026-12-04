@@ -1,0 +1,43 @@
+{
+  "schema": "org.etch.desired-state",
+  "version": "1.0.0",
+  "document_kind": "pcbdoc",
+  "units": "nm",
+  "angle_units": "udeg",
+  "source": {"authority": "fixture"},
+  "resources": [
+    {
+      "address": "pcb.impedance.usb3_se",
+      "type": "impedance-profile",
+      "ownership": {"mode": "managed"},
+      "properties": {
+        "stable_id": "imp-usb3-se",
+        "name": "USB3_SE_50R",
+        "kind": "single-ended",
+        "target_ohms": 50,
+        "tolerance_percent": 10,
+        "signal_layers": ["L1_TOP", "L6_BOTTOM"],
+        "reference_layers": ["L2_GND", "L5_GND"],
+        "trace_width_nm": 110000,
+        "scope": {"net_classes": ["USB3"]}
+      }
+    },
+    {
+      "address": "pcb.impedance.usb3_diff",
+      "type": "impedance-profile",
+      "ownership": {"mode": "managed"},
+      "properties": {
+        "stable_id": "imp-usb3-diff",
+        "name": "USB3_DIFF_90R",
+        "kind": "differential",
+        "target_ohms": 90,
+        "tolerance_percent": 10,
+        "signal_layers": ["L1_TOP", "L6_BOTTOM"],
+        "reference_layers": ["L2_GND", "L5_GND"],
+        "trace_width_nm": 110000,
+        "trace_gap_nm": 130000,
+        "scope": {"differential_pairs": ["USB3_TX", "USB3_RX"]}
+      }
+    }
+  ]
+}

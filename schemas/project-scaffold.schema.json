@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/project-scaffold.schema.json",
+  "title": "Altium project scaffold desired state",
+  "type": "object",
+  "required": ["schema", "version", "project", "documents"],
+  "additionalProperties": false,
+  "$defs": {
+    "point": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "items": false},
+    "entry": {
+      "type": "object", "required": ["name", "offset_nm"], "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "minLength": 1}, "offset_nm": {"type": "integer", "minimum": 1},
+        "side": {"enum": ["left", "right"]},
+        "io_type": {"enum": ["unspecified", "input", "output", "bidirectional"]}
+      }
+    },
+    "schdoc": {
+      "type": "object", "required": ["id", "kind", "file", "template"], "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"}, "kind": {"const": "schdoc"},
+        "file": {"type": "string", "pattern": "^[^\\\\:/]+(?:/[^\\\\:/]+)*\\.[Ss][Cc][Hh][Dd][Oo][Cc]$"},
+        "template": {"type": "string", "minLength": 1},
+        "class_generation": {"$ref": "#/$defs/documentClassGeneration"},
+        "document_options": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "sheet_style": {"enum": ["A4", "A3", "A2", "A1", "A0", "custom"]},
+            "custom_width_nm": {"type": "integer", "minimum": 1}, "custom_height_nm": {"type": "integer", "minimum": 1},
+            "template": {"type": "string", "minLength": 1}, "orientation": {"enum": ["landscape", "portrait"]},
+            "snap_grid_nm": {"type": "integer", "minimum": 1}, "visible_grid_nm": {"type": "integer", "minimum": 1},
+            "border": {"type": "boolean"}, "title_block": {"type": "boolean"}
+          }
+        },
+        "ports": {"type": "array", "items": {"type": "object", "required": ["name", "at_nm"], "additionalProperties": false,
+          "properties": {"name": {"type": "string", "minLength": 1}, "at_nm": {"$ref": "#/$defs/point"},
+            "io_type": {"enum": ["unspecified", "input", "output", "bidirectional"]}}}},
+        "nets": {"type": "array", "items": {"type": "object", "required": ["name", "at_nm"], "additionalProperties": false,
+          "properties": {"name": {"type": "string", "minLength": 1}, "at_nm": {"$ref": "#/$defs/point"}}}},
+        "sheet_blocks": {"type": "array", "items": {"type": "object", "required": ["name", "file_name", "at_nm", "size_nm"], "additionalProperties": false,
+          "properties": {"name": {"type": "string", "minLength": 1}, "file_name": {"type": "string", "pattern": "^[^\\\\:/]+(?:/[^\\\\:/]+)*\\.[Ss][Cc][Hh][Dd][Oo][Cc]$"},
+            "at_nm": {"$ref": "#/$defs/point"}, "size_nm": {"$ref": "#/$defs/point"}, "entries": {"type": "array", "items": {"$ref": "#/$defs/entry"}}}}},
+        "harnesses": {"type": "array", "items": {"type": "object", "required": ["name", "at_nm", "size_nm"], "additionalProperties": false,
+          "properties": {"name": {"type": "string", "minLength": 1}, "at_nm": {"$ref": "#/$defs/point"}, "size_nm": {"$ref": "#/$defs/point"},
+            "entries": {"type": "array", "items": {"$ref": "#/$defs/entry"}},
+            "vertices_nm": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/point"}}}}}
+      }
+    },
+    "pcbdoc": {
+      "type": "object", "required": ["id", "kind", "file", "template", "vertices_nm"], "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"}, "kind": {"const": "pcbdoc"},
+        "file": {"type": "string", "pattern": "^[^\\\\:/]+(?:/[^\\\\:/]+)*\\.[Pp][Cc][Bb][Dd][Oo][Cc]$"},
+        "template": {"type": "string", "minLength": 1}, "class_generation": {"$ref": "#/$defs/documentClassGeneration"},
+        "vertices_nm": {"type": "array", "minItems": 4, "items": {"$ref": "#/$defs/point"}},
+        "stackup": {"type": "object", "required": ["layers"], "additionalProperties": false,
+          "properties": {"layers": {"type": "array", "minItems": 2, "items": {"type": "object",
+            "required": ["name", "kind", "copper_thickness_nm", "dielectric_thickness_nm", "dielectric_material", "dielectric_constant_ppm"], "additionalProperties": false,
+            "properties": {"name": {"type": "string", "minLength": 1}, "kind": {"enum": ["signal", "plane"]},
+              "copper_thickness_nm": {"type": "integer", "minimum": 1}, "dielectric_thickness_nm": {"type": "integer", "minimum": 1},
+              "dielectric_material": {"type": "string", "minLength": 1}, "dielectric_constant_ppm": {"type": "integer", "exclusiveMinimum": 1000000}}}}}},
+        "rules": {"type": "array", "items": {"$ref": "#/$defs/rule"}}
+      }
+    },
+    "outjob": {
+      "type": "object", "required": ["id", "kind", "file", "template"], "additionalProperties": false,
+      "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"}, "kind": {"const": "outjob"},
+        "file": {"type": "string", "pattern": "^[^\\\\:/]+(?:/[^\\\\:/]+)*\\.[Oo][Uu][Tt][Jj][Oo][Bb]$"},
+        "template": {"type": "string", "minLength": 1}, "class_generation": {"$ref": "#/$defs/documentClassGeneration"}}
+    },
+    "documentClassGeneration": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"component_classes": {"type": "boolean"}, "component_rooms": {"type": "boolean"},
+        "net_class_scope": {"const": "None"}, "class_cluster": {"type": "boolean"}}
+    },
+    "rule": {
+      "type": "object", "required": ["name", "kind", "constraints"], "additionalProperties": false,
+      "properties": {"name": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_. -]{0,63}$"},
+        "kind": {"enum": ["clearance", "width", "via-style", "differential-pair", "matched-length", "hole-size", "annular-ring", "solder-mask", "paste-mask", "plane-clearance", "polygon-connect", "short-circuit", "component-clearance"]},
+        "scope": {"type": "string", "minLength": 1}, "enabled": {"type": "boolean"},
+        "constraints": {"type": "object", "minProperties": 1, "additionalProperties": {"type": ["integer", "boolean"]}}}
+    }
+  },
+  "properties": {
+    "schema": {"const": "org.etch.project-scaffold"}, "version": {"const": "1.0.0"},
+    "project": {
+      "type": "object", "required": ["name", "options", "class_generation", "connection_matrix"], "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._ -]{0,126}$"},
+        "options": {"type": "object", "additionalProperties": false,
+          "properties": {"hierarchy_mode": {"type": ["boolean", "integer"]}, "allow_port_net_names": {"type": ["boolean", "integer"]},
+            "allow_sheet_entry_net_names": {"type": ["boolean", "integer"]}, "append_sheet_number_to_local_nets": {"type": ["boolean", "integer"]},
+            "netlist_single_pin_nets": {"type": ["boolean", "integer"]}, "name_nets_hierarchically": {"type": ["boolean", "integer"]},
+            "power_port_names_take_priority": {"type": ["boolean", "integer"]}, "auto_sheet_numbering": {"type": ["boolean", "integer"]},
+            "auto_cross_references": {"type": ["boolean", "integer"]}, "new_indexing_of_sheet_symbols": {"type": ["boolean", "integer"]},
+            "report_suppressed_errors": {"type": ["boolean", "integer"]}, "reorder_documents_on_compile": {"type": ["boolean", "integer"]}}},
+        "parameters": {"type": "object", "additionalProperties": {"type": "string"}},
+        "class_generation": {"type": "object", "additionalProperties": false,
+          "properties": {"component_classes": {"type": "boolean"}, "component_rooms": {"type": "boolean"},
+            "net_classes_from_buses": {"type": "boolean"}, "net_classes_from_components": {"type": "boolean"},
+            "net_classes_from_named_harnesses": {"type": "boolean"}, "manual_net_classes": {"type": "boolean"},
+            "separate_net_classes_for_bus_sections": {"type": "boolean"}}},
+        "connection_matrix": {"type": "array", "minItems": 17, "maxItems": 17, "items": {"type": "string", "pattern": "^[NWEF]{17}$"}}
+      }
+    },
+    "documents": {"type": "array", "minItems": 1, "items": {"oneOf": [{"$ref": "#/$defs/schdoc"}, {"$ref": "#/$defs/pcbdoc"}, {"$ref": "#/$defs/outjob"}]}}
+  }
+}

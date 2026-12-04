@@ -1,0 +1,2 @@
+etch: error: unknown command 'rendr'. Did you mean 'render'?
+run `etch --help` for the list

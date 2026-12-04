@@ -1,0 +1,156 @@
+{
+  "citations": [
+    {
+      "id": "house-rules",
+      "locator": "complete schematic symbol ruleset",
+      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    }
+  ],
+  "content_hash": "sha256:07bdfe8f353e2824524a6b0a0206195e5d0911ba739ebf89d42f780944d0f39e",
+  "description": "Boxed connector with intact differential interface",
+  "designator_prefix": "J",
+  "graphics": [
+    {
+      "bounds_mil": [
+        -900,
+        -400,
+        900,
+        400
+      ],
+      "fill_color": "#FFFFB0",
+      "id": "body",
+      "line_color": "#800000",
+      "line_width": "smallest",
+      "part_id": 1,
+      "solid": true,
+      "type": "rectangle"
+    }
+  ],
+  "id": "j-connector-golden",
+  "invariants": {
+    "expected_part_count": 1,
+    "expected_pin_count": 4
+  },
+  "name": "J-CONNECTOR-GOLDEN",
+  "parameters": {
+    "FixtureClassification": "GENERIC",
+    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+  },
+  "parts": [
+    {
+      "body_bounds_mil": [
+        -900,
+        -400,
+        900,
+        400
+      ],
+      "id": "connector",
+      "kind": "signal",
+      "name": "USB CONNECTOR",
+      "part_id": 1
+    }
+  ],
+  "pins": [
+    {
+      "at_mil": [
+        -900,
+        0
+      ],
+      "designator": "3",
+      "electrical_type": "passive",
+      "hidden": false,
+      "id": "dn",
+      "interface": "USB",
+      "length_mil": 200,
+      "name": "USB_DN",
+      "original_name": "USB_DN",
+      "pair_id": "usb",
+      "part_id": 1,
+      "polarity": "n",
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "bidirectional"
+    },
+    {
+      "at_mil": [
+        -900,
+        100
+      ],
+      "designator": "2",
+      "electrical_type": "passive",
+      "hidden": false,
+      "id": "dp",
+      "interface": "USB",
+      "length_mil": 200,
+      "name": "USB_DP",
+      "original_name": "USB_DP",
+      "pair_id": "usb",
+      "part_id": 1,
+      "polarity": "p",
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "bidirectional"
+    },
+    {
+      "at_mil": [
+        -900,
+        -400
+      ],
+      "designator": "4",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "gnd",
+      "interface": "POWER",
+      "length_mil": 200,
+      "name": "GND",
+      "original_name": "GND",
+      "part_id": 1,
+      "power_domain": "VBUS",
+      "side": "left",
+      "signal_role": "ground"
+    },
+    {
+      "at_mil": [
+        -900,
+        400
+      ],
+      "designator": "1",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "vbus",
+      "interface": "POWER",
+      "length_mil": 200,
+      "name": "VBUS",
+      "original_name": "VBUS",
+      "part_id": 1,
+      "power_domain": "VBUS",
+      "side": "left",
+      "signal_role": "supply"
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "house-rules"
+      ],
+      "classification": "generic",
+      "id": "fixture",
+      "scope": "acceptance fixture only"
+    }
+  ],
+  "rules": {
+    "a3_envelope_mil": [
+      14500,
+      9500
+    ],
+    "body_fill_color": "#FFFFB0",
+    "body_line_color": "#800000",
+    "glyph_color": "#0000FF",
+    "grid_mil": 100,
+    "normal_fit_height_mil": 5400
+  },
+  "schema": "org.etch.symbol",
+  "symbol_kind": "connector",
+  "units": "mil",
+  "version": "0.1.0"
+}

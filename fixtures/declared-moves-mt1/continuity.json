@@ -1,0 +1,232 @@
+{
+  "bindings": [
+    {
+      "binding_hash": "sha256:1b00e977f03a88dbce630d34e0aae88c4e50e50d3f4a8374008d230d61d7c357",
+      "native_name": "OLD_0",
+      "resource_address": "class/fixture-0",
+      "stable_identity": "native:class:fixture-0",
+      "surface": "history"
+    },
+    {
+      "binding_hash": "sha256:22023abcb9f7969f04de28b4542af584bcf2702dca3b43349ce60fa529814d6f",
+      "native_name": "OLD_0",
+      "resource_address": "class/fixture-0",
+      "stable_identity": "native:class:fixture-0",
+      "surface": "blessing-ledger"
+    },
+    {
+      "binding_hash": "sha256:f819cde907ec65e1c2ed898c1ebc69b725e063dbaa041b370781f20e88df6964",
+      "native_name": "OLD_0",
+      "resource_address": "class/fixture-0",
+      "stable_identity": "native:class:fixture-0",
+      "surface": "receipt"
+    },
+    {
+      "binding_hash": "sha256:97b870d0b24ef3b6017529f047e4fa13ed083167c8bf5fe385171c3c2e72e303",
+      "native_name": "OLD_0",
+      "resource_address": "class/fixture-0",
+      "stable_identity": "native:class:fixture-0",
+      "surface": "cache"
+    },
+    {
+      "binding_hash": "sha256:28caf2c40917b40f5b0f7674ec965a0beddca0c7721f99e66d5504757600f442",
+      "native_name": "OLD_1",
+      "resource_address": "component/fixture-1",
+      "stable_identity": "native:component:fixture-1",
+      "surface": "history"
+    },
+    {
+      "binding_hash": "sha256:db4b5338f49df938b8a45a517f95433ec694c2c92491016d6b781455a5922118",
+      "native_name": "OLD_1",
+      "resource_address": "component/fixture-1",
+      "stable_identity": "native:component:fixture-1",
+      "surface": "blessing-ledger"
+    },
+    {
+      "binding_hash": "sha256:a138c2bb0c224776169516d95f5df3fa13a125a9c3b5a10606948210ffcd7ff3",
+      "native_name": "OLD_1",
+      "resource_address": "component/fixture-1",
+      "stable_identity": "native:component:fixture-1",
+      "surface": "receipt"
+    },
+    {
+      "binding_hash": "sha256:521079436f0e87e3aee4fc03c9f80bf7038ab17566d8a890ef3f5ba27062a24a",
+      "native_name": "OLD_1",
+      "resource_address": "component/fixture-1",
+      "stable_identity": "native:component:fixture-1",
+      "surface": "cache"
+    },
+    {
+      "binding_hash": "sha256:42645362b112354acf4f7cd0e9150adad959f53712e4f052c64a4754c8cca1f7",
+      "native_name": "OLD_2",
+      "resource_address": "library-footprint/fixture-2",
+      "stable_identity": "native:library-footprint:fixture-2",
+      "surface": "history"
+    },
+    {
+      "binding_hash": "sha256:c70fd7373e94fe77db346dafcf3231153e0c2a3ed9b526d16c4e55e3abf10dd8",
+      "native_name": "OLD_2",
+      "resource_address": "library-footprint/fixture-2",
+      "stable_identity": "native:library-footprint:fixture-2",
+      "surface": "blessing-ledger"
+    },
+    {
+      "binding_hash": "sha256:b9f41f96e94de8426b3d9ecac5a84cd19f4ce42ac654297eeed7534208654046",
+      "native_name": "OLD_2",
+      "resource_address": "library-footprint/fixture-2",
+      "stable_identity": "native:library-footprint:fixture-2",
+      "surface": "receipt"
+    },
+    {
+      "binding_hash": "sha256:250a9c0423e55eb9fa597b52719daf75f1460420a69b23be038b7f6403d3724f",
+      "native_name": "OLD_2",
+      "resource_address": "library-footprint/fixture-2",
+      "stable_identity": "native:library-footprint:fixture-2",
+      "surface": "cache"
+    },
+    {
+      "binding_hash": "sha256:ea423211d7a7a0cea3d18b5612d3b49a6a0a54a6c87d42e8d83326c77f3ea634",
+      "native_name": "OLD_3",
+      "resource_address": "library-symbol/fixture-3",
+      "stable_identity": "native:library-symbol:fixture-3",
+      "surface": "history"
+    },
+    {
+      "binding_hash": "sha256:f0b44328e381bde63131a16e97ddbe5b364703b019065dfdf80161292f41b466",
+      "native_name": "OLD_3",
+      "resource_address": "library-symbol/fixture-3",
+      "stable_identity": "native:library-symbol:fixture-3",
+      "surface": "blessing-ledger"
+    },
+    {
+      "binding_hash": "sha256:3a48943f35586f798cdd63a237d76c7c3d6f62632aa291bc3f2f6dcb0878f70d",
+      "native_name": "OLD_3",
+      "resource_address": "library-symbol/fixture-3",
+      "stable_identity": "native:library-symbol:fixture-3",
+      "surface": "receipt"
+    },
+    {
+      "binding_hash": "sha256:1f005358dba17f89113721c2ae2c426d75711c458ff7329c145aaecb64bdec32",
+      "native_name": "OLD_3",
+      "resource_address": "library-symbol/fixture-3",
+      "stable_identity": "native:library-symbol:fixture-3",
+      "surface": "cache"
+    },
+    {
+      "binding_hash": "sha256:524b0b541de9754feac11717cb8098eee43c2ac8901e928c920fe0878f3f2ab6",
+      "native_name": "OLD_4",
+      "resource_address": "net/fixture-4",
+      "stable_identity": "native:net:fixture-4",
+      "surface": "history"
+    },
+    {
+      "binding_hash": "sha256:ea9b5491683609cb1b24b87389f820825adb6e35ac077b57884b39674e3c1f99",
+      "native_name": "OLD_4",
+      "resource_address": "net/fixture-4",
+      "stable_identity": "native:net:fixture-4",
+      "surface": "blessing-ledger"
+    },
+    {
+      "binding_hash": "sha256:325802018af6fe5d2d0b45c1fe5aa30c50eaa4bf1246dea737cb54749db11404",
+      "native_name": "OLD_4",
+      "resource_address": "net/fixture-4",
+      "stable_identity": "native:net:fixture-4",
+      "surface": "receipt"
+    },
+    {
+      "binding_hash": "sha256:0f7d88b8fd686312790cb13eb04e8ef0609ccefe00e497f13eaf60afc888d932",
+      "native_name": "OLD_4",
+      "resource_address": "net/fixture-4",
+      "stable_identity": "native:net:fixture-4",
+      "surface": "cache"
+    },
+    {
+      "binding_hash": "sha256:18a2d76f88de9b8574f6fef5ab945dd1dda9ba8f7a99e708bb65e7c26840b9f7",
+      "native_name": "OLD_6",
+      "resource_address": "output-medium/fixture-6",
+      "stable_identity": "native:output-medium:fixture-6",
+      "surface": "history"
+    },
+    {
+      "binding_hash": "sha256:ee9d845c914fdc851a05c7d7ebbda8604ac16a96689e506a01497a1bd9d693b5",
+      "native_name": "OLD_6",
+      "resource_address": "output-medium/fixture-6",
+      "stable_identity": "native:output-medium:fixture-6",
+      "surface": "blessing-ledger"
+    },
+    {
+      "binding_hash": "sha256:3d92d37517bc3e2dc797883b57a6210bf786362f63f94f003a65f46940d2f43f",
+      "native_name": "OLD_6",
+      "resource_address": "output-medium/fixture-6",
+      "stable_identity": "native:output-medium:fixture-6",
+      "surface": "receipt"
+    },
+    {
+      "binding_hash": "sha256:881bdaf6cd7ca4448e899bebe7fe71eeb53ac32515107eac6f2084d71baef53a",
+      "native_name": "OLD_6",
+      "resource_address": "output-medium/fixture-6",
+      "stable_identity": "native:output-medium:fixture-6",
+      "surface": "cache"
+    },
+    {
+      "binding_hash": "sha256:e97b871f8bef1e4971a5a79de18492f7d24d016f8b20d8fbf0b677b2d1102e13",
+      "native_name": "OLD_7",
+      "resource_address": "room/fixture-7",
+      "stable_identity": "native:room:fixture-7",
+      "surface": "history"
+    },
+    {
+      "binding_hash": "sha256:c173cd31fee1c99dad27944dc74ce8c54b1296251e9d554eb21f009bd0aae5a3",
+      "native_name": "OLD_7",
+      "resource_address": "room/fixture-7",
+      "stable_identity": "native:room:fixture-7",
+      "surface": "blessing-ledger"
+    },
+    {
+      "binding_hash": "sha256:87de6a16caf58c607049aa22501456f0fe1415483f1c2b7edd0e459fdbe0ee8e",
+      "native_name": "OLD_7",
+      "resource_address": "room/fixture-7",
+      "stable_identity": "native:room:fixture-7",
+      "surface": "receipt"
+    },
+    {
+      "binding_hash": "sha256:005bfc8bd228d3842c635944190a2cd28795a1ad69778ab84972733a90eb5d2a",
+      "native_name": "OLD_7",
+      "resource_address": "room/fixture-7",
+      "stable_identity": "native:room:fixture-7",
+      "surface": "cache"
+    },
+    {
+      "binding_hash": "sha256:6a0372365c07aae3428471e41badba3016792af6a2baf03cfb789c9b439129c6",
+      "native_name": "OLD_9",
+      "resource_address": "variant/fixture-9",
+      "stable_identity": "native:variant:fixture-9",
+      "surface": "history"
+    },
+    {
+      "binding_hash": "sha256:88220dde6546175c3b78fd6f4067060f5008f6ad22460fe1d9710485bd1ae456",
+      "native_name": "OLD_9",
+      "resource_address": "variant/fixture-9",
+      "stable_identity": "native:variant:fixture-9",
+      "surface": "blessing-ledger"
+    },
+    {
+      "binding_hash": "sha256:ce062e785ae0ce3b5d0e0e8dd02c6add8d825d3b9cc3606f80c318b34aa37192",
+      "native_name": "OLD_9",
+      "resource_address": "variant/fixture-9",
+      "stable_identity": "native:variant:fixture-9",
+      "surface": "receipt"
+    },
+    {
+      "binding_hash": "sha256:049a6f52b6b08f3cbba1408cd8bec5ef3ee70e3454582ebe162cbfe55d125d03",
+      "native_name": "OLD_9",
+      "resource_address": "variant/fixture-9",
+      "stable_identity": "native:variant:fixture-9",
+      "surface": "cache"
+    }
+  ],
+  "content_hash": "sha256:1da173fe68e338648362fa20fe66735c44f902139eb7cd4095c83ae120568b6d",
+  "lineage": [],
+  "schema": "org.etch.resource-continuity-state",
+  "version": "2.0.0"
+}

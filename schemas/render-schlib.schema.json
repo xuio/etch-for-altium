@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/render-schlib.schema.json",
+  "type": "object",
+  "required": ["path"],
+  "additionalProperties": false,
+  "oneOf": [
+    {"required": ["symbol"], "not": {"required": ["symbols"]}},
+    {"required": ["symbols"], "not": {"required": ["symbol"]}},
+    {"not": {"anyOf": [{"required": ["symbol"]}, {"required": ["symbols"]}]}}
+  ],
+  "properties": {
+    "path": {"type": "string", "minLength": 1},
+    "symbol": {"type": "string", "minLength": 1},
+    "symbols": {"type": "array", "minItems": 1, "uniqueItems": true,
+                "items": {"type": "string", "minLength": 1}}
+  }
+}

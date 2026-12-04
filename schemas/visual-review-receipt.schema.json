@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/visual-review-receipt.schema.json",
+  "title": "Hash-bound Altium visual review receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "reviewed_utc", "reviewer", "decision", "bundle_sha256", "source", "findings", "waivers"],
+  "properties": {
+    "schema": {"const": "org.etch.altium-visual-review-receipt"},
+    "version": {"const": "1.0.0"},
+    "reviewed_utc": {"type": "string", "format": "date-time"},
+    "reviewer": {"type": "string", "minLength": 1},
+    "decision": {"enum": ["pass", "fail", "needs-work"]},
+    "bundle_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "source": {"type": "object"},
+    "findings": {"type": "array", "items": {"type": "object"}},
+    "waivers": {"type": "array", "items": {"type": "object", "required": ["finding_code", "reason"], "properties": {"finding_code": {"type": "string", "minLength": 1}, "reason": {"type": "string", "minLength": 1}}}}
+  }
+}

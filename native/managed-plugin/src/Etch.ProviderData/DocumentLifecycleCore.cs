@@ -1,0 +1,196 @@
+using System.Text.Json.Nodes;
+
+namespace Etch.ProviderData;
+
+/// <summary>Portable contract for one native job's document ownership and resource-budget reconciliation.</summary>
+public static class DocumentLifecycleCore
+{
+    public const string Schema = "org.etch.document-lifecycle-report";
+    public const string Version = "1.1.0";
+    private const string LegacyVersion = "1.0.0";
+    public static readonly string ProviderFingerprint = ProviderDocuments.QualifiedHash(new JsonObject
+    {
+        ["provider"] = "org.etch.document-lifecycle-core",
+        ["version"] = Version,
+        ["contract"] = "preflight-budget,native-document-ownership,deterministic-close,retained-operator-document,postflight-actuals,governed-dialogs-observed,blocking-dialogs-fail-closed,portable-primary-hash"
+    });
+    private static readonly string LegacyProviderFingerprint = ProviderDocuments.QualifiedHash(new JsonObject
+    {
+        ["provider"] = "org.etch.document-lifecycle-core",
+        ["version"] = LegacyVersion,
+        ["contract"] = "preflight-budget,native-document-ownership,deterministic-close,retained-operator-document,postflight-actuals,portable-primary-hash"
+    });
+
+    public static JsonObject Stamp(JsonObject report)
+    {
+        report["schema"] = Schema;
+        report["version"] = Version;
+        report["provider_fingerprint"] = ProviderFingerprint;
+        report["content_hash"] = ProviderDocuments.QualifiedHash(CanonicalPayload(report));
+        return Verify(report);
+    }
+
+    public static JsonObject Verify(JsonObject report)
+    {
+        var version = Required(report, "version");
+        if (Required(report, "schema") != Schema || version is not (Version or LegacyVersion))
+            throw new InvalidDataException("unsupported document-lifecycle report schema/version");
+        var expectedProvider = version == Version ? ProviderFingerprint : LegacyProviderFingerprint;
+        if (Required(report, "provider_fingerprint") != expectedProvider)
+            throw new InvalidDataException("document-lifecycle provider fingerprint mismatch");
+        var status = Required(report, "status");
+        if (status is not ("passed" or "failed"))
+            throw new InvalidDataException("document-lifecycle status must be passed or failed");
+        var budget = Object(report, "budget");
+        var actual = Object(report, "actual");
+        Positive(budget, "memory_ceiling_bytes");
+        Nonnegative(budget, "expected_document_count");
+        Nonnegative(budget, "render_count");
+        Nonnegative(budget, "estimated_native_passes");
+        Nonnegative(actual, "initial_open_document_count");
+        Nonnegative(actual, "job_opened_document_count");
+        Nonnegative(actual, "peak_open_document_count_observed");
+        Nonnegative(actual, "final_open_document_count");
+        Nonnegative(actual, "peak_private_memory_bytes");
+        Nonnegative(actual, "render_count");
+        Nonnegative(actual, "native_passes");
+        Nonnegative(actual, "closed_document_count");
+        Nonnegative(actual, "retained_document_count");
+        Nonnegative(actual, "unexpected_document_count");
+        Nonnegative(actual, "modified_job_owned_count");
+        Nonnegative(actual, "modal_incident_count");
+        if (actual["blocking_modal_incident_count"] is not null)
+            Nonnegative(actual, "blocking_modal_incident_count");
+        var leases = report["leases"] as JsonArray ?? throw new InvalidDataException("document-lifecycle leases are required");
+        foreach (var lease in leases.OfType<JsonObject>())
+        {
+            _ = Required(lease, "resource_hash");
+            var ownership = Required(lease, "ownership");
+            if (ownership is not ("operator-inherited" or "operator-released-closed" or "job-owned-closed" or "operator-retained" or "job-retained-native-dependency" or "unexpected-closed" or "unexpected-blocked" or "stale" or OpenedModifiedDiscarded))
+                throw new InvalidDataException("unknown document ownership: " + ownership);
+        }
+        if (status == "passed")
+        {
+            var blockingDialogs = actual["blocking_modal_incident_count"] is null ? Int(actual, "modal_incident_count") : Int(actual, "blocking_modal_incident_count");
+            if (Int(actual, "unexpected_document_count") != 0 || Int(actual, "modified_job_owned_count") != 0 || blockingDialogs != 0)
+                throw new InvalidDataException("passed lifecycle report contains fail-closed health findings");
+            if (leases.OfType<JsonObject>().Any(value => Required(value, "ownership") is "unexpected-blocked" or "stale"))
+                throw new InvalidDataException("passed lifecycle report retains an unhealthy document lease");
+            if (Long(actual, "peak_private_memory_bytes") > Long(budget, "memory_ceiling_bytes"))
+                throw new InvalidDataException("passed lifecycle report exceeded its memory ceiling");
+            if (Bool(budget, "large_job") && Long(actual, "job_opened_document_count") > Long(budget, "expected_document_count"))
+                throw new InvalidDataException("passed lifecycle report exceeded its document budget");
+            if (Bool(budget, "large_job") && (Long(actual, "render_count") != Long(budget, "render_count") || Long(actual, "native_passes") != Long(budget, "estimated_native_passes")))
+                throw new InvalidDataException("passed lifecycle report did not reconcile render/native-pass budgets");
+        }
+        var supplied = Required(report, "content_hash");
+        var actualHash = ProviderDocuments.QualifiedHash(CanonicalPayload(report));
+        if (supplied != actualHash)
+            throw new InvalidDataException($"document-lifecycle content hash mismatch: supplied={supplied} actual={actualHash}");
+        return report;
+    }
+
+    /// <summary>Lease ownership of a job document that was modified only by opening and was closed without saving.</summary>
+    public const string OpenedModifiedDiscarded = "job-owned-closed-opened-modified-unsaved";
+
+    /// <summary>SCH-REFRESH-TITLE rule. Some sheets come up with Altium's modified flag already set by the open itself
+    /// (nothing edited, nothing saved). Such a job document may be closed WITHOUT saving only when every condition holds:
+    /// it was not open when the job began; the job's own open call recorded it as modified at the moment of opening, with
+    /// the on-disk hash taken before that open and a read-only in-memory fingerprint taken right after it; the action is
+    /// read-only in the catalogue (unknown actions count as mutating); the on-disk hash is still that recorded hash; and
+    /// the in-memory fingerprint is unchanged (an operator edit during the job's message pump changes it). Anything else
+    /// returns the reason and the document stays open and modified (MODIFIED_JOB_DOCUMENT_NOT_CLOSED).</summary>
+    public static string? OpenedModifiedRefusal(bool openAtJobStart, bool? actionMutating, string? hashAtOpen, string? hashNow, string? fingerprintAtOpen = null, string? fingerprintNow = null)
+    {
+        if (openAtJobStart)
+            return "open-at-job-start";
+        if (actionMutating is not false)
+            return actionMutating is null ? "action-not-in-catalogue" : "mutating-action";
+        if (string.IsNullOrWhiteSpace(hashAtOpen))
+            return "not-modified-at-open";
+        if (string.IsNullOrWhiteSpace(hashNow) || !string.Equals(hashAtOpen, hashNow, StringComparison.OrdinalIgnoreCase))
+            return "file-hash-changed";
+        if (string.IsNullOrWhiteSpace(fingerprintAtOpen) || string.IsNullOrWhiteSpace(fingerprintNow))
+            return "in-memory-unverifiable";
+        if (!string.Equals(fingerprintAtOpen, fingerprintNow, StringComparison.Ordinal))
+            return "in-memory-changed";
+        return null;
+    }
+
+    /// <summary>"sha256:hex" of a file, or null when it is missing, locked or unreadable (the caller then refuses).</summary>
+    public static string? TryFileSha256(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>workspace.close_project refusal set: the modified project document itself (not a logical document) plus
+    /// every modified open member, sorted; empty means the project may close.</summary>
+    public static string[] ProjectCloseModified(string projectPath, bool projectModified, IEnumerable<(string Path, bool Modified)> members) =>
+        (projectModified ? new[] { projectPath } : [])
+            .Concat(members.Where(member => member.Modified).Select(member => member.Path))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    public static JsonObject CanonicalPayload(JsonObject report)
+    {
+        var value = new JsonObject
+        {
+            ["schema"] = report["schema"]?.DeepClone(),
+            ["version"] = report["version"]?.DeepClone(),
+            ["provider_fingerprint"] = report["provider_fingerprint"]?.DeepClone(),
+            ["status"] = report["status"]?.DeepClone(),
+            ["action"] = report["action"]?.DeepClone(),
+            ["worker"] = report["worker"]?.DeepClone(),
+            ["budget"] = report["budget"]?.DeepClone(),
+            ["actual"] = report["actual"]?.DeepClone(),
+            ["leases"] = report["leases"]?.DeepClone(),
+            ["findings"] = report["findings"]?.DeepClone(),
+            ["restart_policy"] = report["restart_policy"]?.DeepClone()
+        };
+        RejectLocalMetadata(value, "$");
+        return value;
+    }
+
+    private static void RejectLocalMetadata(JsonNode? value, string location)
+    {
+        if (value is JsonObject obj)
+            foreach (var pair in obj)
+            {
+                var key = pair.Key.ToLowerInvariant();
+                if (key.Contains("path", StringComparison.Ordinal) || key.Contains("host", StringComparison.Ordinal) || key.Contains("mtime", StringComparison.Ordinal) || key.Contains("process", StringComparison.Ordinal) || key.Contains("session", StringComparison.Ordinal) || key.Contains("address", StringComparison.Ordinal) || key.Contains("timestamp", StringComparison.Ordinal) || key.EndsWith("_utc", StringComparison.Ordinal))
+                    throw new InvalidDataException($"machine-local field is forbidden in document-lifecycle canonical payload: {location}.{pair.Key}");
+                RejectLocalMetadata(pair.Value, location + "." + pair.Key);
+            }
+        else if (value is JsonArray array)
+            for (var index = 0; index < array.Count; index++)
+                RejectLocalMetadata(array[index], location + "[" + index + "]");
+    }
+
+    private static JsonObject Object(JsonObject value, string name) => value[name] as JsonObject ?? throw new InvalidDataException(name + " object is required");
+    private static string Required(JsonObject value, string name) => value[name]?.GetValue<string>() is { Length: > 0 } text ? text : throw new InvalidDataException(name + " is required");
+    private static int Int(JsonObject value, string name) => checked((int)Long(value, name));
+    private static long Long(JsonObject value, string name)
+    {
+        var node = value[name] as JsonValue ?? throw new InvalidDataException(name + " integer is required");
+        if (node.TryGetValue<long>(out var wide))
+            return wide;
+        if (node.TryGetValue<int>(out var narrow))
+            return narrow;
+        throw new InvalidDataException(name + " integer is required");
+    }
+    private static bool Bool(JsonObject value, string name) => value[name]?.GetValue<bool>() ?? throw new InvalidDataException(name + " boolean is required");
+    private static void Nonnegative(JsonObject value, string name)
+    {
+        if (Long(value, name) < 0)
+            throw new InvalidDataException(name + " must be nonnegative");
+    }
+    private static void Positive(JsonObject value, string name)
+    {
+        if (Long(value, name) <= 0)
+            throw new InvalidDataException(name + " must be positive");
+    }
+}

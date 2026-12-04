@@ -1,0 +1,12 @@
+{
+  "name": "etch-for-altium",
+  "description": "etch for Altium Designer: MCP server and agent skills",
+  "owner": {"name": "etch contributors"},
+  "plugins": [
+    {
+      "name": "etch",
+      "source": "./",
+      "description": "The etch MCP server and four skills for Altium Designer. Install the etch-for-altium wheel first (etch-mcp on PATH)."
+    }
+  ]
+}

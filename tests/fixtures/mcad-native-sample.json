@@ -1,0 +1,378 @@
+{
+ "authority": "typed native board outline, regions, pads, components and keepout primitives",
+ "components": [
+  {
+   "at_nm": [
+    67308999,
+    65362501
+   ],
+   "bounds_nm": [
+    66340700,
+    64918001,
+    68277298,
+    65807001
+   ],
+   "comment": "12k",
+   "correlation_key": "source-uid:\\LCWKSBMI",
+   "designator": "R15",
+   "footprint": "SMT_R_0402",
+   "height_nm": 299999,
+   "library_address": "library/component/smt_r_0402",
+   "locked": true,
+   "rotation_udeg": 180000000,
+   "side": "top",
+   "source_designator": "R15",
+   "source_hierarchical_path": "NODEMCU_ESP12",
+   "source_library": "Vowstar_Basic_Device.IntLib",
+   "source_reference": "SMT_R_0402",
+   "source_unique_id": "\\LCWKSBMI",
+   "unique_id": "NFDJQSUW"
+  },
+  {
+   "at_nm": [
+    64260999,
+    59012501
+   ],
+   "bounds_nm": [
+    62801038,
+    57642501,
+    65721042,
+    95942501
+   ],
+   "comment": "THT_Male_P_1x15",
+   "correlation_key": "source-uid:\\AQCBTUKG",
+   "designator": "J1",
+   "footprint": "THT_Male_P_1x15-2.54mm",
+   "height_nm": 11430000,
+   "library_address": "library/component/tht_male_p_1x15",
+   "locked": true,
+   "rotation_udeg": 0,
+   "side": "bottom",
+   "source_designator": "J1",
+   "source_hierarchical_path": "NODEMCU_ESP12",
+   "source_library": "Vowstar_Connector.IntLib",
+   "source_reference": "THT_Male_P_1x15",
+   "source_unique_id": "\\AQCBTUKG",
+   "unique_id": "SQUJFLKG"
+  },
+  {
+   "at_nm": [
+    70610999,
+    73744501
+   ],
+   "bounds_nm": [
+    68909999,
+    71027501,
+    72361001,
+    76694502
+   ],
+   "comment": "100uF TAJB107M006RNJ",
+   "correlation_key": "source-uid:\\GOMNBIAW",
+   "designator": "C1",
+   "footprint": "SMT_C_Tantalum_B",
+   "height_nm": 2100001,
+   "library_address": "library/component/smt_c_tantalum_b",
+   "locked": true,
+   "rotation_udeg": 270000000,
+   "side": "top",
+   "source_designator": "C1",
+   "source_hierarchical_path": "NODEMCU_ESP12",
+   "source_library": "Vowstar_Basic_Device.IntLib",
+   "source_reference": "SMT_C_Tantalum_B",
+   "source_unique_id": "\\GOMNBIAW",
+   "unique_id": "HJSNQIVU"
+  }
+ ],
+ "cutouts": [
+  {
+   "detail": {
+    "family": "region",
+    "geometry": {
+     "contours": [
+      {
+       "hole": false,
+       "points_nm": [
+        [
+         75231000,
+         56492501
+        ],
+        [
+         81230998,
+         56492501
+        ],
+        [
+         81230998,
+         58492502
+        ],
+        [
+         75231000,
+         58492502
+        ]
+       ]
+      }
+     ],
+     "keepout": false,
+     "name": "SLOT1",
+     "region_kind": 3
+    },
+    "layer": "Multi-Layer",
+    "locked": false,
+    "net_name": null,
+    "ownership_index": 1833129811,
+    "unique_id": null
+   },
+   "owner": "mcad",
+   "unique_id": "mcad:cutout:SLOT1"
+  }
+ ],
+ "holes": [
+  {
+   "at_nm": [
+    67230998,
+    57992500
+   ],
+   "designator": null,
+   "hole_nm": 3200001,
+   "hole_rotation_deg": 0,
+   "hole_type": 0,
+   "kind": "free-pad",
+   "net": null,
+   "owner": "mcad",
+   "pad": "MH1",
+   "pad_nm": 3200001,
+   "plated": false,
+   "slot_length_nm": null,
+   "unique_id": "mcad:hole:MH1"
+  },
+  {
+   "at_nm": [
+    64260999,
+    71712501
+   ],
+   "designator": "J1",
+   "hole_nm": 889000,
+   "hole_rotation_deg": 0,
+   "hole_type": 0,
+   "kind": "component-pad",
+   "net": "GND",
+   "owner": "ecad",
+   "pad": "6",
+   "pad_nm": 1752600,
+   "plated": true,
+   "slot_length_nm": null,
+   "unique_id": "YYUYPKDW"
+  },
+  {
+   "at_nm": [
+    64260999,
+    69172501
+   ],
+   "designator": "J1",
+   "hole_nm": 889000,
+   "hole_rotation_deg": 0,
+   "hole_type": 0,
+   "kind": "component-pad",
+   "net": "VDD3V3",
+   "owner": "ecad",
+   "pad": "5",
+   "pad_nm": 1752600,
+   "plated": true,
+   "slot_length_nm": null,
+   "unique_id": "KNKCNEKS"
+  }
+ ],
+ "keepouts": [
+  {
+   "family": "arc",
+   "geometry": {
+    "center_nm": [
+     66283705,
+     57987207
+    ],
+    "end_angle_udeg": 270000000,
+    "line_width_nm": 203200,
+    "radius_nm": 3292706,
+    "start_angle_udeg": 180000000
+   },
+   "keepout_class": "routing",
+   "layer_id": 56,
+   "layer_name": "Keep-Out Layer",
+   "locked": false,
+   "owner": "ecad",
+   "ownership_index": 0,
+   "source_mode": "keepout-layer",
+   "unique_id": ""
+  },
+  {
+   "family": "track",
+   "geometry": {
+    "end_nm": [
+     85088999,
+     95842501
+    ],
+    "start_nm": [
+     71372999,
+     95842501
+    ],
+    "width_nm": 203200
+   },
+   "keepout_class": "routing",
+   "layer_id": 56,
+   "layer_name": "Keep-Out Layer",
+   "locked": false,
+   "owner": "ecad",
+   "ownership_index": 0,
+   "source_mode": "keepout-layer",
+   "unique_id": ""
+  },
+  {
+   "family": "region",
+   "geometry": {
+    "contours": [
+     {
+      "hole": false,
+      "points_nm": [
+       [
+        68230999,
+        79492500
+       ],
+       [
+        88231000,
+        79492500
+       ],
+       [
+        88231000,
+        89492501
+       ],
+       [
+        68230999,
+        89492501
+       ]
+      ]
+     }
+    ],
+    "name": "LID",
+    "region_kind": 0
+   },
+   "keepout_class": "placement",
+   "layer_id": 56,
+   "layer_name": "Keep-Out Layer",
+   "locked": false,
+   "owner": "mcad",
+   "ownership_index": 1833138593,
+   "source_mode": "keepout-layer",
+   "unique_id": "mcad:keepout:LID"
+  }
+ ],
+ "origin_nm": [
+  78230999,
+  89492501
+ ],
+ "outline": [
+  {
+   "center_nm": null,
+   "end_angle_udeg": null,
+   "kind": "line",
+   "radius_nm": null,
+   "start_angle_udeg": null,
+   "vertex_nm": [
+    64880998,
+    54592502
+   ]
+  },
+  {
+   "center_nm": [
+    91580998,
+    56592500
+   ],
+   "end_angle_udeg": 360000000,
+   "kind": "arc",
+   "radius_nm": 2000001,
+   "start_angle_udeg": 270000000,
+   "vertex_nm": [
+    91580998,
+    54592502
+   ]
+  },
+  {
+   "center_nm": null,
+   "end_angle_udeg": null,
+   "kind": "line",
+   "radius_nm": null,
+   "start_angle_udeg": null,
+   "vertex_nm": [
+    93580999,
+    56592500
+   ]
+  },
+  {
+   "center_nm": [
+    91580998,
+    99592501
+   ],
+   "end_angle_udeg": 90000000,
+   "kind": "arc",
+   "radius_nm": 2000001,
+   "start_angle_udeg": 0,
+   "vertex_nm": [
+    93580999,
+    99592501
+   ]
+  },
+  {
+   "center_nm": null,
+   "end_angle_udeg": null,
+   "kind": "line",
+   "radius_nm": null,
+   "start_angle_udeg": null,
+   "vertex_nm": [
+    91580998,
+    101592502
+   ]
+  },
+  {
+   "center_nm": [
+    64880998,
+    99592501
+   ],
+   "end_angle_udeg": 180000000,
+   "kind": "arc",
+   "radius_nm": 2000001,
+   "start_angle_udeg": 90000000,
+   "vertex_nm": [
+    64880998,
+    101592502
+   ]
+  },
+  {
+   "center_nm": null,
+   "end_angle_udeg": null,
+   "kind": "line",
+   "radius_nm": null,
+   "start_angle_udeg": null,
+   "vertex_nm": [
+    62880999,
+    99592501
+   ]
+  },
+  {
+   "center_nm": [
+    64880998,
+    56592500
+   ],
+   "end_angle_udeg": 270000000,
+   "kind": "arc",
+   "radius_nm": 2000001,
+   "start_angle_udeg": 180000000,
+   "vertex_nm": [
+    62880999,
+    56592500
+   ]
+  }
+ ],
+ "path": "C:\\x\\B.PcbDoc",
+ "schema": "org.etch.mcad-board-native",
+ "sha256": "57bdec8a6611ceadacf4c170a15bd38e704f212a3998c772a19e1eaffbe7514b",
+ "thickness_nm": 711200,
+ "version": "1.0.0"
+}

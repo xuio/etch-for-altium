@@ -1,0 +1,6 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://etch.invalid/schemas/release-artifact-ledger-2.0.0.schema.json","title":"etch native generated-artifact ledger","type":"object","additionalProperties":false,
+  "required":["schema","version","run_id","source","generator","variant","artifact_root","started_utc","finished_utc","artifacts","content_hash"],
+  "$defs":{"hash":{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"}},
+  "properties":{"schema":{"const":"org.etch.release-artifact-ledger"},"version":{"const":"2.0.0"},"run_id":{"type":"string","minLength":1},"source":{"type":"object"},"generator":{"type":"object"},"variant":{"type":["string","null"]},"artifact_root":{"type":"string","minLength":1},"started_utc":{"type":"string","minLength":1},"finished_utc":{"type":"string","minLength":1},"artifacts":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["relative_path","media_type","bytes","sha256"],"properties":{"relative_path":{"type":"string","minLength":1},"media_type":{"type":"string","minLength":1},"bytes":{"type":"integer","minimum":1},"sha256":{"$ref":"#/$defs/hash"}}}},"content_hash":{"$ref":"#/$defs/hash"}}
+}

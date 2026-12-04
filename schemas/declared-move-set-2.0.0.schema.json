@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/declared-move-set-2.0.0.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "version", "provider_fingerprint", "observed_root", "desired_root", "moves", "content_hash"],
+  "$defs": {"hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}},
+  "properties": {
+    "schema": {"const": "org.etch.declared-move-set"}, "version": {"const": "2.0.0"},
+    "provider_fingerprint": {"$ref": "#/$defs/hash"}, "observed_root": {"$ref": "#/$defs/hash"}, "desired_root": {"$ref": "#/$defs/hash"},
+    "moves": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["id", "resource_kind", "from_address", "to_address", "from_name", "to_name", "stable_identity"],
+      "properties": {"id": {"type": "string", "minLength": 1}, "resource_kind": {"type": "string", "minLength": 1},
+        "from_address": {"type": "string", "minLength": 1}, "to_address": {"type": "string", "minLength": 1},
+        "from_name": {"type": "string", "minLength": 1}, "to_name": {"type": "string", "minLength": 1},
+        "stable_identity": {"type": "string", "minLength": 1}, "continuity_surfaces": {"type": "array", "items": {"enum": ["history", "blessing-ledger", "receipt", "cache"]}, "uniqueItems": true}}}},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  }
+}

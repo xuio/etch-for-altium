@@ -1,0 +1,483 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+"""Derive per-action parameter hints from the managed plugin's C# source.
+
+The action catalogue (CapabilityCatalog.cs) carries name, family, maturity, mutating flag and
+one description. Parameters live only in the handlers, so this module follows the dispatch
+table in ManagedActions.cs into each handler and the helpers it passes ``parameters`` to, and
+reads the field accessors there: ``JsonFields.Only`` (the accepted field list), typed getters
+with their literal fallbacks (type, default), ``Required*`` / ``JsonFields.Require`` (required), simple
+``is "a" or "b"`` checks (allowed values) and the ``ApiException`` codes thrown on that path.
+
+``required`` means: read with a throw-if-missing at the handler's base level (or in a helper it always
+calls) and not behind an early ``if (...) return ...;``. A field that is only required after such an
+early return gets ``required_unless`` = the guard condition(s) instead, unless the returned branch's
+helper requires it too. Checks inside other branches (nested blocks, deeper helpers) are not reported
+as required. Limits: a line-based reading of C#, not a compiler; ``if`` blocks with braces around a
+return, switch arms and loops are not followed as guards.
+
+It is a static source reading, not a schema: results are hints, marked ``derived`` with the
+handler they came from. ``etch describe`` prints them; an action whose fields cannot be read
+statically says so instead of guessing.
+"""
+
+import json
+import re
+from pathlib import Path
+
+DISPATCH = re.compile(r'^\s*"(?P<action>[a-z0-9_.-]+)"\s*=>\s*(?P<target>.+?),?\s*$', re.M)
+CALL = re.compile(r'(?:(?P<cls>[A-Z]\w*)\.)?(?P<name>[A-Z]\w*)\s*\(')
+METHOD = re.compile(
+    r'(?:(?P<mod>internal|private|public|protected)\s+)?static\s+(?:async\s+)?(?P<ret>[\w<>\[\]?,.() ]+?)\s+(?P<name>[A-Z]\w*)\s*\((?P<sig>[^()]*(?:\([^()]*\)[^()]*)*)\)\s*(?:=>|\{|where)')
+CLASS = re.compile(r'\b(?:class|record|struct)\s+(?P<name>[A-Z]\w*)')
+ERROR = re.compile(r'ApiException\(\s*(?P<status>\d{3}),\s*"(?P<code>[A-Z][A-Z0-9_]+)"')
+GETTER = r'(?:JsonFields\.)?(?P<fn>[A-Z]\w*)\(\s*{var}\s*,\s*"(?P<field>[a-z][a-z0-9_]*)"(?=(?P<rest>[^;]*))'
+LITERAL_DEFAULT = re.compile(r'^\s*,\s*(?P<value>-?\d+(?:\.\d+)?|true|false|"[^"]*"|[A-Z]\w*)\s*[,)]')
+CONST = re.compile(r'\bconst\s+(?:int|long|double|bool|string)\s+(?P<name>[A-Z]\w*)\s*=\s*(?P<value>-?\d+(?:\.\d+)?|true|false|"[^"]*")\s*;')
+EARLY_RETURN = re.compile(r'^(?P<indent>[ \t]*)if\s*\((?P<cond>.*)\)\s*return\b(?P<ret>[^;]*);', re.M)
+# JsonFields helpers whose second argument is not "the one field read here" (Require lists fields,
+# Only/UnknownFields take a context string): never read them as typed getters with a fallback.
+NON_GETTERS = {"Only", "Require", "Missing", "UnknownFields"}
+ENUM = r'\b{var}\s+is\s+(?P<neg>not\s+)?\(?(?P<values>"[^"]*"(?:\s+or\s+"[^"]*")+)'
+
+TYPE_BY_NAME = (("Strings", "string[]"), ("Array", "array"), ("Int", "integer"), ("Long", "integer"),
+                ("Double", "number"), ("Number", "number"), ("Bool", "boolean"), ("Flag", "boolean"),
+                ("Object", "object"), ("Hash", "string"), ("Path", "string"), ("String", "string"),
+                ("Text", "string"), ("Name", "string"))
+
+
+# C# return type of a field getter -> param type (generic: any getter whose return type says it).
+_CS_SCALAR = {"string": "string", "int": "integer", "long": "integer", "short": "integer", "uint": "integer",
+              "ulong": "integer", "double": "number", "float": "number", "decimal": "number", "bool": "boolean",
+              "JsonArray": "array", "JsonObject": "object"}
+_CS_LIST = re.compile(r'^(?:(?P<elem>\w+)\[\]|(?:I?ReadOnlyList|I?List|IEnumerable|IReadOnlyCollection|HashSet|ISet)<(?P<generic>\w+)\??>)$')
+# What a TryGetProperty/GetProperty value is read as.
+_ELEMENT_USE = (("GetString", "string"), ("GetInt32", "integer"), ("GetInt64", "integer"), ("TryGetInt32", "integer"),
+                ("TryGetInt64", "integer"), ("GetDouble", "number"), ("TryGetDouble", "number"), ("GetBoolean", "boolean"),
+                ("EnumerateArray", "array"), ("GetArrayLength", "array"), ("EnumerateObject", "object"),
+                ("TryGetProperty", "object"), ("GetProperty", "object"))
+
+
+def cs_type(ret: str) -> str | None:
+    """Param type for a C# return type (``string?`` -> string, ``IReadOnlyList<string>`` -> string[]); None when it
+    does not say (JsonElement, void, a record)."""
+    ret = re.sub(r'\s+', '', ret or "").removesuffix("?")
+    task = re.match(r'^(?:Task|ValueTask)<(.+)>$', ret)
+    ret = task.group(1).removesuffix("?") if task else ret
+    if ret in _CS_SCALAR:
+        return _CS_SCALAR[ret]
+    listed = _CS_LIST.match(ret)
+    if listed:
+        elem = listed.group("elem") or listed.group("generic")
+        return "string[]" if elem == "string" else "array"
+    return None
+
+
+def _element_type(body: str, local: str, start: int) -> str | None:
+    """How a JsonElement local is read within the next statements (``x.GetString()`` -> string)."""
+    window = body[start:start + 600]
+    for method, kind in _ELEMENT_USE:
+        if re.search(rf'\b{re.escape(local)}\.{method}\(', window):
+            return kind
+    if re.search(rf'\b{re.escape(local)}\.ValueKind\s*(?:==|is)\s*(?:JsonValueKind\.)?(?:True|False)\b', window):
+        return "boolean"
+    return None
+
+
+def _body(text: str, start: int) -> tuple[int, int]:
+    """Span of the method body starting at ``start`` (block or expression body)."""
+    brace = text.find("{", start)
+    arrow = text.find("=>", start)
+    if arrow != -1 and (brace == -1 or arrow < brace):
+        end = text.find(";\n", arrow)
+        return arrow, (end if end != -1 else len(text))
+    depth = 0
+    for index in range(brace, len(text)):
+        char = text[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return brace, index + 1
+    return brace, len(text)
+
+
+class Source:
+    def __init__(self, root: Path):
+        self.methods: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+        self.by_name: dict[str, list[tuple[str, str, str]]] = {}
+        self.constants: dict[str, object] = {}
+        self.returns: dict[str, set[str | None]] = {}  # getter name -> param types of its overloads taking a JsonElement
+        self.public: set[tuple[str, str, str]] = set()  # public methods: never followed for error codes
+        self.owner_of: dict[tuple[str, str, str], set[str]] = {}
+        # Handlers may live in subfolders (e.g. OptionalRe/); build output is skipped.
+        for path in sorted(root.rglob("*.cs")):
+            if {"bin", "obj"} & set(path.relative_to(root).parts[:-1]):
+                continue
+            text = path.read_text(encoding="utf-8")
+            # Nested records/classes make "the enclosing class" ambiguous for a regex reader, so a
+            # method is registered under every type declared in its file.
+            owners = {match.group("name") for match in CLASS.finditer(text)}
+            for match in METHOD.finditer(text):
+                start, end = _body(text, match.end() - 2)
+                entry = (path.name, match.group("sig"), text[start:end])
+                if match.group("mod") in ("public", "protected"):
+                    self.public.add(entry)
+                for owner in owners:
+                    self.methods.setdefault((owner, match.group("name")), []).append(entry)
+                self.by_name.setdefault(match.group("name"), []).append(entry)
+                if re.match(r'\s*(?:this\s+)?JsonElement\??\s', match.group("sig")):
+                    self.returns.setdefault(match.group("name"), set()).add(cs_type(match.group("ret")))
+            for const in CONST.finditer(text):
+                self.constants.setdefault(const.group("name"), json.loads(const.group("value")))
+
+    def resolve(self, cls: str | None, name: str, current: str) -> list[tuple[str, str, str]]:
+        if cls:
+            return self.methods.get((cls, name), [])
+        return self.methods.get((current, name), []) or self.by_name.get(name, [])[:1]
+
+
+def _base_indent(body: str) -> int:
+    """Indentation of the body's first statement line (the unconditional level)."""
+    for line in body.splitlines()[1:]:
+        if line.strip() and not line.strip().startswith(("//", "{")):
+            return len(line) - len(line.lstrip())
+    return 0
+
+
+def _unconditional(body: str, position: int) -> bool:
+    """True when the statement at ``position`` sits at the body's base indentation (not inside an if/loop block)."""
+    start = body.rfind("\n", 0, position) + 1
+    line = body[start:]
+    return len(line) - len(line.lstrip()) <= _base_indent(body)
+
+
+def _json_vars(signature: str) -> list[str]:
+    return re.findall(r'JsonElement\??\s+(\w+)', signature)
+
+
+Guard = tuple[str, str, str, tuple[str, ...]]  # (owner, condition, returned expression, json vars)
+
+
+def _guards(body: str, position: int) -> list[tuple[str, str]]:
+    """Base-level ``if (...) return ...;`` statements before ``position``: code after them runs only
+    when their condition is false."""
+    base = _base_indent(body)
+    return [(match.group("cond").strip(), match.group("ret")) for match in EARLY_RETURN.finditer(body, 0, position)
+            if len(match.group("indent")) <= base]
+
+
+def _passes(text: str, call: re.Match[str], variables: list[str] | tuple[str, ...]) -> bool:
+    """True when the call's first argument list mentions one of the JsonElement variables."""
+    args = text[call.end():call.end() + 200].split(")", 1)[0]
+    return any(re.search(rf'\b{var}\b', args) for var in variables)
+
+
+def _scope(source: Source, cls: str, name: str, limit: int = 4) -> list[tuple[tuple[str, str, str], int, str, list[Guard]]]:
+    """The handler plus helpers it hands its JsonElement to (depth <= ``limit``), with the owner type and
+    the early-return guards each one runs behind. The returned depth is the real depth for helpers called
+    unconditionally and ``limit + 1`` for helpers reached through a conditional block, so callers can tell
+    "always runs" from "runs on some branch"."""
+    seen: list[tuple[str, str, str]] = []
+    result: list[tuple[tuple[str, str, str], int, str, list[Guard]]] = []
+    frontier = [(entry, cls, 0, True, []) for entry in source.resolve(cls, name, cls)[:1]]
+    while frontier:
+        (entry, owner, depth, always, guards) = frontier.pop(0)
+        if entry in seen:
+            continue
+        seen.append(entry)
+        result.append((entry, depth if always else limit + 1, owner, guards))
+        if depth >= limit:
+            continue
+        variables = _json_vars(entry[1]) or ["parameters"]
+        for call in CALL.finditer(entry[2]):
+            if call.group("cls") == "JsonFields" or call.group("name") in {"ApiException", "Only"}:
+                continue
+            if not _passes(entry[2], call, variables):
+                continue
+            for target in source.resolve(call.group("cls"), call.group("name"), owner)[:1]:
+                if _json_vars(target[1]):
+                    here = [(owner, cond, ret, tuple(variables)) for cond, ret in _guards(entry[2], call.start())]
+                    frontier.append((target, call.group("cls") or owner, depth + 1,
+                                     always and _unconditional(entry[2], call.start()), guards + here))
+    return result
+
+
+def _reads(body: str, variables: list[str]) -> list[dict[str, object]]:
+    """Field reads in one method body. ``throws`` = the read fails the call when the field is missing."""
+    reads: list[dict[str, object]] = []
+    for var in variables:
+        for require in re.finditer(rf'JsonFields\.Require\(\s*{var}\s*((?:,\s*"[a-z0-9_]+"\s*)+)\)', body):
+            for field in re.findall(r'"([a-z0-9_]+)"', require.group(1)):
+                reads.append({"field": field, "pos": require.start(), "fn": "Require", "rest": "", "local": None, "throws": True})
+        for getter in re.finditer(GETTER.format(var=var), body):
+            field, fn, rest = getter.group("field"), getter.group("fn"), getter.group("rest")
+            if fn in NON_GETTERS:
+                continue
+            no_fallback = re.match(r'\s*\)', rest) is not None
+            throws = (fn.startswith("Require") or fn in {"Int", "Long"} and no_fallback
+                      or re.match(r'\s*\)\s*\?\?\s*throw', rest) is not None)
+            local = re.search(rf'var\s+(\w+)\s*=\s*(?:JsonFields\.)?{re.escape(fn)}\(\s*{var}\s*,\s*"{field}"[^;()]*\);', body)
+            if local and re.search(rf'\bif\s*\(\s*(?:string\.(?:IsNullOrWhiteSpace|IsNullOrEmpty)\(\s*{local.group(1)}\s*\)|{local.group(1)}\s+is\s+null)\s*\)\s*throw', body):
+                throws = True
+            reads.append({"field": field, "pos": getter.start(), "fn": fn, "rest": rest,
+                          "local": local.group(1) if local else None, "throws": throws})
+    return reads
+
+
+def _always_required(entry: tuple[str, str, str]) -> set[str]:
+    """Fields one method body requires on its own base level, before any early return."""
+    _, signature, body = entry
+    return {str(read["field"]) for read in _reads(body, _json_vars(signature))
+            if read["throws"] and _unconditional(body, int(read["pos"])) and not _guards(body, int(read["pos"]))}
+
+
+class _Everything(frozenset):
+    """A returned branch that always throws (e.g. a build-time stub) never succeeds without the field."""
+    def __contains__(self, item: object) -> bool:
+        return True
+
+
+def _branch_required(source: Source, guard: Guard) -> set[str]:
+    """Fields the helper(s) called in a guard's ``return`` expression always require."""
+    owner, _, ret, variables = guard
+    fields: set[str] = set()
+    for call in CALL.finditer(ret):
+        if call.group("cls") == "JsonFields" or not _passes(ret, call, variables):
+            continue
+        for target in source.resolve(call.group("cls"), call.group("name"), owner)[:1]:
+            if re.fullmatch(r"\s*(?:=>\s*)?\{?\s*throw\b[^;]*;?\s*\}?\s*", target[2]):
+                return _Everything()
+            if _json_vars(target[1]):
+                fields |= _always_required(target)
+    return fields
+
+
+def _type(fn: str, source: "Source | None" = None) -> str | None:
+    """The getter's declared return type when every overload agrees, else the name heuristic."""
+    declared = (source.returns.get(fn) if source is not None else None) or set()
+    # a bool return is the param type only for a boolean reader (Bool/GetBool), not a predicate (Present, Matches)
+    if len(declared) == 1 and None not in declared and (declared != {"boolean"} or re.search(r'Bool|Flag', fn)):
+        return next(iter(declared))
+    for marker, kind in TYPE_BY_NAME:
+        if marker in fn:
+            return kind
+    return None
+
+
+#: Helpers whose codes always reach the caller (a project/document is resolved through them), attributed even
+#: when they live in another class: ``Type.Method`` names.
+ERROR_HELPERS = ("WorkspaceActions.ResolveProject",)
+#: An auto-followed helper called by more actions than this is a shared utility: its codes are listed once as a
+#: "common errors" group, not per action.
+SHARED_HELPER_ACTIONS = 5
+
+
+def _helper_calls(source: Source, scope: list) -> tuple[list[tuple[str, tuple]], list[tuple[str, tuple]]]:
+    """(followed, allow-listed) helpers one level below the handler scope: a bare ``Method(`` that is a non-public
+    method of the caller's own class (same type or partial class) called with a request element rebuilt by
+    ``JsonSerializer.SerializeToElement``, and ``Type.Method(`` / ``Method(`` named in :data:`ERROR_HELPERS` (also
+    when called from a followed helper)."""
+    seen = {entry for entry, *_ in scope}
+    followed: list[tuple[str, tuple]] = []
+    allowed: list[tuple[str, tuple]] = []
+
+    def visit(body: str, owner: str, follow: bool) -> None:
+        for call in CALL.finditer(body):
+            cls, name = call.group("cls"), call.group("name")
+            if cls == "JsonFields" or name in {"ApiException", "Only"}:
+                continue
+            listed = next((h for h in ERROR_HELPERS if h == f"{cls}.{name}" or (cls is None and h.endswith("." + name))), None)
+            if listed:
+                for target in source.methods.get(tuple(listed.split(".")), [])[:1]:
+                    if target not in seen:
+                        seen.add(target)
+                        allowed.append((listed, target))
+                continue
+            # only a helper handed parameters rebuilt from the request (SerializeToElement): its checks are the
+            # request's checks; other private helpers (validators, apply steps) are not listed per action
+            if not follow or cls not in (None, owner) or "SerializeToElement(" not in body[call.end():call.end() + 120]:
+                continue
+            for target in source.methods.get((owner, name), [])[:1]:
+                if target in seen or target in source.public or target[0] == "ManagedActions.cs":
+                    continue
+                seen.add(target)
+                followed.append((f"{owner}.{name}", target))
+
+    for entry, _depth, owner, _guards in scope:
+        visit(entry[2], owner, True)
+    for key, target in list(followed):
+        visit(target[2], key.split(".")[0], False)       # allow-listed helpers one more level down
+    return followed, allowed
+
+
+def _codes(body: str) -> dict[str, int]:
+    return {error.group("code"): int(error.group("status")) for error in ERROR.finditer(body)}
+
+
+def describe(source: Source, cls: str, method: str) -> dict[str, object]:  # noqa: C901
+    scope = _scope(source, cls, method)
+    if not scope:
+        return {"derived": "unresolved"}
+    allowed: list[str] | None = None
+    fields: dict[str, dict[str, object]] = {}
+    errors: dict[str, int] = {}
+    for (_, signature, body), depth, owner, inherited in scope:
+        # Required flags only from the handler and its direct helpers: deeper helpers usually
+        # serve one branch (e.g. a Draftsman path) and would mark optional fields required.
+        strict = depth <= 1
+        variables = _json_vars(signature) or ["parameters"]
+        for var in variables:
+            for only in re.finditer(rf'JsonFields\.Only\(\s*{var}\s*,\s*(?:\$?"[^"]*"|[^,]+)\s*((?:,\s*"[a-z0-9_]+"\s*)*)\)', body):
+                names = re.findall(r'"([a-z0-9_]+)"', only.group(1))
+                if allowed is None:
+                    allowed = names
+                    errors.setdefault("UNKNOWN_FIELD", 400)
+            for probe in re.finditer(rf'\b{var}\.(?:TryGetProperty|GetProperty)\(\s*"([a-z][a-z0-9_]*)"(?=(?P<tail>[^;]{{0,120}}))', body):
+                row = fields.setdefault(probe.group(1), {})
+                tail = probe.group("tail")
+                local = re.match(r'\s*,\s*out\s+(?:var|JsonElement)\s+(\w+)', tail)
+                chained = re.match(r'\s*\)\s*\.(\w+)\(', tail)
+                kind = (_element_type(body, local.group(1), probe.start()) if local
+                        else dict(_ELEMENT_USE).get(chained.group(1)) if chained else None)
+                if kind and "type" not in row:
+                    row["type"] = kind
+        if "JsonFields.Require(" in body:
+            errors.setdefault("FIELD_REQUIRED", 400)
+        for read in _reads(body, variables):
+            field, fn, rest, position = str(read["field"]), str(read["fn"]), str(read["rest"]), int(read["pos"])
+            row = fields.setdefault(field, {})
+            kind = _type(fn, source) if fn != "Require" else None
+            if kind and "type" not in row:
+                row["type"] = kind
+            default = LITERAL_DEFAULT.match(rest)
+            if default and "default" not in row:
+                value = default.group("value")
+                if value[0].isupper():
+                    if value in source.constants:
+                        row["default"] = source.constants[value]
+                else:
+                    row["default"] = json.loads(value)
+            if read["local"]:
+                enum = re.search(ENUM.format(var=read["local"]), body)
+                if enum and "enum" not in row:
+                    row["enum"] = re.findall(r'"([^"]*)"', enum.group("values"))
+            if strict and read["throws"] and _unconditional(body, position):
+                guards = inherited + [(owner, cond, ret, tuple(variables)) for cond, ret in _guards(body, position)]
+                open_guards = [guard[1] for guard in guards if field not in _branch_required(source, guard)]
+                if open_guards:
+                    row.setdefault("required_unless", " || ".join(dict.fromkeys(open_guards)))
+                else:
+                    row["required"] = True
+        for error in ERROR.finditer(body):
+            errors.setdefault(error.group("code"), int(error.group("status")))
+        if "JsonFields.Missing(" in body or re.search(r'\bRequired\w*\(', body):
+            errors.setdefault("FIELD_REQUIRED", 400)
+    followed, listed_helpers = _helper_calls(source, scope)
+    helpers = {}
+    for key, target in followed:
+        helpers[key] = _codes(target[2])
+    for key, target in listed_helpers:
+        helpers[key] = _codes(target[2])
+    for row in fields.values():
+        if row.get("required"):
+            row.pop("required_unless", None)
+    if allowed is not None:
+        fields = {name: fields.get(name, {}) for name in allowed}
+    result: dict[str, object] = {"derived": f"{scope[0][0][0]}:{method}", "params": fields,
+                                 "errors": dict(sorted(errors.items())), "_helpers": helpers}
+    if allowed is None:
+        result["closed"] = False
+    return result
+
+
+def dispatch(managed_actions: Path) -> dict[str, tuple[str, str]]:
+    text = managed_actions.read_text(encoding="utf-8")
+    table: dict[str, tuple[str, str]] = {}
+    for match in DISPATCH.finditer(text):
+        target = match.group("target")
+        if target.startswith("NoParams("):
+            table[match.group("action")] = ("", "NoParams")
+            continue
+        call = CALL.search(target)
+        if call:
+            table[match.group("action")] = (call.group("cls") or "ManagedActions", call.group("name"))
+    return table
+
+
+#: Codes thrown from shared ProviderData code (not visible to the source reader), listed per action by hand.
+_MINT_CODES = {"PRINCIPAL_TIER_NOT_ALLOWLISTED": 403, "APPROVAL_KEY_INVALID": 500}
+_SEALED_APPLY_CODES = {"APPROVAL_DECISION_UNSEALED": 403, "APPROVAL_DECISION_MAC_INVALID": 403,
+                       "APPROVAL_PRINCIPAL_MISMATCH": 403, "PRINCIPAL_TIER_NOT_ALLOWLISTED": 403,
+                       "APPROVAL_REPLAYED": 409, "APPROVAL_KEY_INVALID": 500}
+SHARED_CODE_ERRORS: dict[str, dict[str, int]] = {
+    **{action: _MINT_CODES for action in ("plan.approve", "change_set.apply", "design.state.apply")},
+    **{action: _SEALED_APPLY_CODES for action in (
+        "design.annotation_swap.apply", "project.options.apply", "design.outjob.apply", "design.workspace.apply",
+        "design.draftsman.apply", "pcb.eco_from_schematic", "project.convergence.apply", "library.state.apply",
+        "design.pcb.apply",
+        # N3 (S8-R2): the variant ledger and the sheet-plan operator_approval no longer authorize on their own.
+        "design.variant.apply", "design.variant.delete", "schematic.sheet_plan.apply")},
+}
+
+
+def params_manifest(source_dir: Path, rows: list[dict[str, object]]) -> str:
+    source = Source(source_dir)
+    table = dispatch(source_dir / "ManagedActions.cs")
+    lines = []
+    values: dict[str, dict[str, object]] = {}
+    for row in rows:
+        action = str(row["action"])
+        target = table.get(action)
+        if target is None:
+            value: dict[str, object] = {"derived": "no-dispatch"}
+        elif target[1] == "NoParams":
+            value = {"derived": "ManagedActions.cs:NoParams", "params": {}, "errors": {"UNKNOWN_FIELD": 400}}
+        else:
+            value = describe(source, *target)
+        values[action] = value
+    for action, codes in SHARED_CODE_ERRORS.items():
+        if "errors" in values.get(action, {}):
+            for code, status in codes.items():
+                values[action]["errors"].setdefault(code, status)
+    # Codes of followed helpers: per action, unless the helper is shared by many actions (then a common group).
+    users: dict[str, int] = {}
+    for value in values.values():
+        for key in value.get("_helpers") or {}:
+            users[key] = users.get(key, 0) + 1
+    common: dict[str, dict[str, int]] = {}
+    for value in values.values():
+        helpers = value.pop("_helpers", None) or {}
+        if "errors" not in value:
+            continue
+        shared = []
+        for key, codes in sorted(helpers.items()):
+            own = value["errors"]
+            if users[key] > SHARED_HELPER_ACTIONS:
+                extra = {c: st for c, st in codes.items() if c not in own}
+                if extra:
+                    common[key] = dict(sorted(codes.items()))
+                    shared.append(key)
+            else:
+                for code, status in codes.items():
+                    own.setdefault(code, status)
+        value["errors"] = dict(sorted(value["errors"].items()))
+        if shared:
+            value["common_errors"] = shared
+    # A field still without a type takes the one every other action reading the same field name agrees on
+    # (helpers reached through other variables are not followed per action; field names are API-wide).
+    seen: dict[str, set[str]] = {}
+    for value in values.values():
+        for field, spec in (value.get("params") or {}).items():
+            if spec.get("type"):
+                seen.setdefault(field, set()).add(str(spec["type"]))
+    for action, value in values.items():
+        for field, spec in (value.get("params") or {}).items():
+            if not spec.get("type") and len(seen.get(field, ())) == 1:
+                spec["type"] = next(iter(seen[field]))
+        lines.append(f"  {json.dumps(action)}: {json.dumps(value, sort_keys=True, separators=(',', ':'))}")
+    header = '{\n "schema": "org.etch.action-params",\n "version": "1.0.0",\n "note": "derived from handler source; hints, not a schema",\n'
+    header += f' "common_errors": {json.dumps(dict(sorted(common.items())), sort_keys=True, separators=(",", ":"))},\n "actions": {{\n'
+    return header + ",\n".join(lines) + "\n }\n}\n"

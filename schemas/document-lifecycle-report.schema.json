@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/document-lifecycle-report.schema.json",
+  "title": "Native document lifecycle and resource-budget report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "provider_fingerprint", "status", "action", "worker", "budget", "actual", "leases", "findings", "restart_policy", "advisory", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.document-lifecycle-report"},
+    "version": {"const": "1.0.0"},
+    "provider_fingerprint": {"$ref": "#/$defs/hash"},
+    "status": {"enum": ["passed", "failed"]},
+    "action": {"type": "string", "minLength": 1},
+    "worker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "version"],
+      "properties": {"sha256": {"$ref": "#/$defs/hash"}, "version": {"type": "string", "minLength": 1}}
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expected_document_count", "memory_ceiling_bytes", "render_count", "estimated_native_passes", "large_job", "policy_source"],
+      "properties": {
+        "expected_document_count": {"type": "integer", "minimum": 0},
+        "memory_ceiling_bytes": {"type": "integer", "minimum": 1},
+        "render_count": {"type": "integer", "minimum": 0},
+        "estimated_native_passes": {"type": "integer", "minimum": 0},
+        "large_job": {"type": "boolean"},
+        "policy_source": {"type": "string", "minLength": 1}
+      }
+    },
+    "actual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["initial_open_document_count", "job_opened_document_count", "peak_open_document_count_observed", "final_open_document_count", "peak_private_memory_bytes", "render_count", "native_passes", "closed_document_count", "retained_document_count", "unexpected_document_count", "modified_job_owned_count", "modal_incident_count"],
+      "properties": {
+        "initial_open_document_count": {"$ref": "#/$defs/count"},
+        "job_opened_document_count": {"$ref": "#/$defs/count"},
+        "peak_open_document_count_observed": {"$ref": "#/$defs/count"},
+        "final_open_document_count": {"$ref": "#/$defs/count"},
+        "peak_private_memory_bytes": {"$ref": "#/$defs/count"},
+        "render_count": {"$ref": "#/$defs/count"},
+        "native_passes": {"$ref": "#/$defs/count"},
+        "closed_document_count": {"$ref": "#/$defs/count"},
+        "retained_document_count": {"$ref": "#/$defs/count"},
+        "unexpected_document_count": {"$ref": "#/$defs/count"},
+        "modified_job_owned_count": {"$ref": "#/$defs/count"},
+        "opened_modified_unsaved_closed_count": {"$ref": "#/$defs/count"},
+        "blocking_modal_incident_count": {"$ref": "#/$defs/count"},
+        "modal_incident_count": {"$ref": "#/$defs/count"}
+      }
+    },
+    "leases": {"type": "array", "items": {"$ref": "#/$defs/lease"}},
+    "findings": {"type": "array", "items": {"type": "object"}},
+    "restart_policy": {"type": "object"},
+    "advisory": {"type": "object"},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "count": {"type": "integer", "minimum": 0},
+    "lease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "resource_hash", "ownership", "modified"],
+      "properties": {
+        "kind": {"type": "string", "minLength": 1},
+        "resource_hash": {"$ref": "#/$defs/hash"},
+        "ownership": {"enum": ["operator-inherited", "operator-released-closed", "job-owned-closed", "operator-retained", "job-retained-native-dependency", "unexpected-closed", "unexpected-blocked", "stale", "job-owned-closed-opened-modified-unsaved"]},
+        "modified": {"type": "boolean"}
+      }
+    }
+  }
+}

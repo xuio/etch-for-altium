@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/xuio/etch-for-altium/discussions
+    about: Ask how to do something or suggest a feature in GitHub Discussions.
+  - name: Report a security vulnerability
+    url: https://github.com/xuio/etch-for-altium/security/advisories/new
+    about: Report privately through GitHub private vulnerability reporting (see SECURITY.md). Do not open a public issue.

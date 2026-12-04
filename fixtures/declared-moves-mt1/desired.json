@@ -1,0 +1,64 @@
+{
+  "content_hash": "sha256:91d398f73e0171e588510696516aed25f45325ce4fc6991c85e46d9587526755",
+  "provider_fingerprint": "sha256:bfc9ba8b9c31877e9af37f5731782dfa8f87c2c33751b7f016c72f11fd3139ca",
+  "resources": [
+    {
+      "address": "class/fixture-0",
+      "native_name": "NEW_0",
+      "resource_kind": "class",
+      "semantic_payload_hash": "sha256:041e0cfc153993153016cd56b3b34eb8ad5fc29eef16ba40f38ee01e0579410d",
+      "stable_identity": "native:class:fixture-0"
+    },
+    {
+      "address": "component/fixture-1",
+      "native_name": "NEW_1",
+      "resource_kind": "component",
+      "semantic_payload_hash": "sha256:041e0cfc153993153016cd56b3b34eb8ad5fc29eef16ba40f38ee01e0579410d",
+      "stable_identity": "native:component:fixture-1"
+    },
+    {
+      "address": "library-footprint/fixture-renamed-2",
+      "native_name": "NEW_2",
+      "resource_kind": "library-footprint",
+      "semantic_payload_hash": "sha256:041e0cfc153993153016cd56b3b34eb8ad5fc29eef16ba40f38ee01e0579410d",
+      "stable_identity": "native:library-footprint:fixture-2"
+    },
+    {
+      "address": "library-symbol/fixture-renamed-3",
+      "native_name": "NEW_3",
+      "resource_kind": "library-symbol",
+      "semantic_payload_hash": "sha256:041e0cfc153993153016cd56b3b34eb8ad5fc29eef16ba40f38ee01e0579410d",
+      "stable_identity": "native:library-symbol:fixture-3"
+    },
+    {
+      "address": "net/fixture-4",
+      "native_name": "NEW_4",
+      "resource_kind": "net",
+      "semantic_payload_hash": "sha256:041e0cfc153993153016cd56b3b34eb8ad5fc29eef16ba40f38ee01e0579410d",
+      "stable_identity": "native:net:fixture-4"
+    },
+    {
+      "address": "output-medium/fixture-6",
+      "native_name": "NEW_6",
+      "resource_kind": "output-medium",
+      "semantic_payload_hash": "sha256:041e0cfc153993153016cd56b3b34eb8ad5fc29eef16ba40f38ee01e0579410d",
+      "stable_identity": "native:output-medium:fixture-6"
+    },
+    {
+      "address": "room/fixture-7",
+      "native_name": "NEW_7",
+      "resource_kind": "room",
+      "semantic_payload_hash": "sha256:041e0cfc153993153016cd56b3b34eb8ad5fc29eef16ba40f38ee01e0579410d",
+      "stable_identity": "native:room:fixture-7"
+    },
+    {
+      "address": "variant/fixture-9",
+      "native_name": "NEW_9",
+      "resource_kind": "variant",
+      "semantic_payload_hash": "sha256:041e0cfc153993153016cd56b3b34eb8ad5fc29eef16ba40f38ee01e0579410d",
+      "stable_identity": "native:variant:fixture-9"
+    }
+  ],
+  "schema": "org.etch.resource-catalog",
+  "version": "2.0.0"
+}

@@ -1,0 +1,11 @@
+{
+  "schema": "org.etch.connectivity-contract",
+  "version": "1.0.0",
+  "source_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "nets": [
+    {"id":"net-front-audio-p","members":["component.J1.pin.1","label.AUDIO_P"],"names":["AUDIO_P"]},
+    {"id":"net-front-audio-n","members":["component.J1.pin.2","label.AUDIO_N"],"names":["AUDIO_N"]},
+    {"id":"net-front-debug","members":["port.DEBUG_UART","label.DEBUG_UART"],"names":["DEBUG_UART"]}
+  ],
+  "content_hash": "sha256:4e3edabcd3f8a141d6558a91f45b9e572cf38d263f22d0fa98e50704933d8620"
+}

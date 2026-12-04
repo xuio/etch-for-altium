@@ -1,0 +1,42 @@
+{
+  "document_kind": "pcbdoc",
+  "document_id": "board:merkle-canary",
+  "native": {
+    "path": "candidate/MerkleCanary.PcbDoc",
+    "sha256": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "provider_fingerprint": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "policy_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+  "collections": {
+    "components": [
+      {
+        "schema": "org.etch.pcb-resource",
+        "version": "2.0.0",
+        "address": "pcb/component/u1",
+        "resource_type": "component",
+        "ownership": "observe",
+        "spec": {"designator": "U1", "library_address": "lib/component/demo", "side": "top", "at_nm": [10000000, 12000000], "rotation_udeg": 0, "locked": false}
+      },
+      {
+        "schema": "org.etch.pcb-resource",
+        "version": "2.0.0",
+        "address": "pcb/component/r1",
+        "resource_type": "component",
+        "ownership": "observe",
+        "spec": {"designator": "R1", "library_address": "lib/component/resistor", "side": "top", "at_nm": [18000000, 12000000], "rotation_udeg": 0, "locked": false}
+      }
+    ],
+    "nets": [
+      {
+        "schema": "org.etch.pcb-resource",
+        "version": "2.0.0",
+        "address": "pcb/net/01hstable",
+        "resource_type": "net",
+        "ownership": "observe",
+        "spec": {"net_name": "CONTROL", "endpoint_addresses": ["pcb/component/r1/pad/1", "pcb/component/u1/pad/3"], "aliases": []}
+      }
+    ]
+  },
+  "loss_report": {"schema": "org.etch.design-loss-report", "version": "2.0.0", "complete": true, "blockers": [], "reviewed_observe_only": []},
+  "assets": {"schema": "org.etch.asset-index", "version": "2.0.0", "assets": []}
+}

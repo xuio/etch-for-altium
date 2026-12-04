@@ -1,0 +1,516 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.IO;
+using DXP;
+
+namespace Etch.Plugin;
+
+internal static class PcbRuleActions
+{
+    internal static readonly Dictionary<string, PCB.TRuleKind> Kinds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["clearance"] = PCB.TRuleKind.eRule_Clearance,
+        ["parallel-segment"] = PCB.TRuleKind.eRule_ParallelSegment,
+        ["width"] = PCB.TRuleKind.eRule_MaxMinWidth,
+        ["differential-pairs-routing"] = PCB.TRuleKind.eRule_DifferentialPairsRouting,
+        ["max-min-length"] = PCB.TRuleKind.eRule_MaxMinLength,
+        ["matched-lengths"] = PCB.TRuleKind.eRule_MatchedLengths,
+        ["daisy-chain-stub-length"] = PCB.TRuleKind.eRule_DaisyChainStubLength,
+        ["polygon-connect"] = PCB.TRuleKind.eRule_PolygonConnectStyle,
+        ["short-circuit"] = PCB.TRuleKind.eRule_ShortCircuit,
+        ["vias-under-smd"] = PCB.TRuleKind.eRule_ViasUnderSMD,
+        ["un-routed-net"] = PCB.TRuleKind.eRule_BrokenNets,
+        ["component-clearance"] = PCB.TRuleKind.eRule_ComponentClearance,
+        ["max-min-impedance"] = PCB.TRuleKind.eRule_MaxMinImpedance,
+        ["max-min-hole-size"] = PCB.TRuleKind.eRule_MaxMinHoleSize,
+        ["testpoint-style"] = PCB.TRuleKind.eRule_TestPointStyle,
+        ["assembly-testpoint-style"] = PCB.TRuleKind.eRule_AssyTestPointStyle,
+        ["testpoint-usage"] = PCB.TRuleKind.eRule_TestPointUsage,
+        ["assembly-testpoint-usage"] = PCB.TRuleKind.eRule_AssyTestPointUsage,
+        ["smd-to-corner"] = PCB.TRuleKind.eRule_SMDToCorner,
+        ["smd-to-plane"] = PCB.TRuleKind.eRule_SMDToPlane,
+        ["max-min-height"] = PCB.TRuleKind.eRule_MaxMinHeight,
+    };
+
+    internal static string? KindName(PCB.TRuleKind kind) => Kinds.FirstOrDefault(pair => pair.Value == kind).Key;
+
+    /// <summary>
+    /// Rules in exactly the shape pcb.rules.apply takes, plus the rules of kinds it cannot write
+    /// (reported by name so a board-setup file never silently drops them).
+    /// </summary>
+    internal static (object[] Managed, object[] Unmanaged) Specs(PCB.IPCB_Board board)
+    {
+        var managed = new List<object>();
+        var unmanaged = new List<object>();
+        foreach (var rule in Rules(board).OrderBy(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase))
+        {
+            var nativeKind = PCB.IPCB_RuleHelper.GetState_RuleKind(rule);
+            var kind = KindName(nativeKind);
+            if (kind is null)
+            {
+                unmanaged.Add(new { name = rule.GetState_Name(), native_kind = (int)nativeKind, scope1 = rule.GetState_Scope1Expression(), scope2 = rule.GetState_Scope2Expression() });
+                continue;
+            }
+            var all = JsonSerializer.SerializeToElement(Properties(rule, board), JsonOptions.Default);
+            var properties = new SortedDictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var field in PropertyFields(kind))
+                if (all.TryGetProperty(field, out var value))
+                    properties[field] = value.Clone();
+            managed.Add(new
+            {
+                name = rule.GetState_Name(),
+                kind,
+                scope1 = rule.GetState_Scope1Expression(),
+                scope2 = rule.GetState_Scope2Expression(),
+                enabled = rule.GetState_DRCEnabled(),
+                comment = rule.GetState_Comment() ?? "",
+                properties
+            });
+        }
+        return ([.. managed], [.. unmanaged]);
+    }
+
+    internal static object Apply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.rules.apply params", "path", "expected_sha256", "rules", "allow_replace", "remove");
+        var path = RequirePath(parameters);
+        var expected = RequiredString(parameters, "expected_sha256");
+        var input = Hash(path);
+        if (input != expected)
+            throw new ApiException(409, "NATIVE_STATE_STALE", path, new
+            {
+                expected,
+                actual = input
+            });
+        var remove = parameters.TryGetProperty("remove", out var removeValues) && removeValues.ValueKind == JsonValueKind.Array
+            ? removeValues.EnumerateArray().Select(value => value.GetString() ?? "").ToArray()
+            : [];
+        var specs = parameters.TryGetProperty("rules", out var values) && values.ValueKind == JsonValueKind.Array ? values.EnumerateArray().ToArray() : [];
+        if (specs.Length == 0 && remove.Length == 0)
+            throw new ApiException(400, "RULES_REQUIRED", "rules or remove must be non-empty.");
+        var names = specs.Select(value => RequiredString(value, "name")).ToArray();
+        if (names.Concat(remove).Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length + remove.Length)
+            throw new ApiException(400, "DUPLICATE_RULE_NAME", "Rule names must be unique, and a removed rule cannot also be written.");
+        foreach (var spec in specs.Where(value => JsonFields.String(value, "kind") == "component-clearance"))
+            RequireCollisionMode(spec.TryGetProperty("properties", out var properties) ? properties : default, RequiredString(spec, "name"));
+        var document = IClientHelper.GetDocumentByPath(client, path);
+        if (document is not null && document.GetModified())
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
+        document ??= IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+        var board = Board(path);
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+        var existing = Rules(board).ToDictionary(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase);
+        var replace = JsonFields.Bool(parameters, "allow_replace", false);
+        foreach (var name in remove)
+            if (!existing.ContainsKey(name))
+                throw new ApiException(404, "RULE_NOT_FOUND", name);
+        var backup = Backup(path);
+        var applied = new List<object>();
+        try
+        {
+            server.PreProcess();
+            try
+            {
+                foreach (var name in remove)
+                    board.RemovePCBObject(existing[name]);
+                foreach (var spec in specs)
+                {
+                    var name = RequiredString(spec, "name");
+                    var kindName = RequiredString(spec, "kind");
+                    if (!Kinds.TryGetValue(kindName, out var kind))
+                        throw new ApiException(400, "RULE_KIND_UNSUPPORTED", kindName);
+                    if (existing.TryGetValue(name, out var prior))
+                    {
+                        if (!replace)
+                            throw new ApiException(409, "RULE_EXISTS", name);
+                        if (PCB.IPCB_RuleHelper.GetState_RuleKind(prior) == kind)
+                        {
+                            // Edit in place: a re-created rule would jump to the top priority of its
+                            // kind (AD26 has no rule priority setter) and silently reorder overrides.
+                            prior.BeginModify();
+                            try { Configure(prior, spec, kindName, board); }
+                            finally { prior.EndModify(); }
+                            applied.Add(new
+                            {
+                                name,
+                                kind = kindName,
+                                mode = "updated-in-place"
+                            });
+                            continue;
+                        }
+                        board.RemovePCBObject(prior);
+                    }
+                    var rule = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, kind) ?? throw new ApiException(422, "RULE_CREATE_FAILED", kindName);
+                    Configure(rule, spec, kindName, board);
+                    board.AddPCBObject(rule);
+                    applied.Add(new
+                    {
+                        name,
+                        kind = kindName
+                    });
+                }
+            }
+            finally { server.PostProcess(); }
+            document.SetModified(true);
+            document.DoSafeFileSave("");
+            Close(client, path);
+            IClientHelper.OpenDocument(client, "PCB", path);
+            var reopened = Rules(Board(path));
+            var survivors = reopened.Where(value => remove.Contains(value.GetState_Name(), StringComparer.OrdinalIgnoreCase)).Select(value => value.GetState_Name()).ToArray();
+            if (survivors.Length > 0)
+                throw new ApiException(422, "RULE_READBACK_MISMATCH", "Removed rules are still present after save/reopen.", new
+                {
+                    survivors
+                });
+            var readbackRules = reopened.Where(value => names.Contains(value.GetState_Name(), StringComparer.OrdinalIgnoreCase)).ToArray();
+            if (readbackRules.Length != names.Length)
+                throw new ApiException(422, "RULE_READBACK_MISMATCH", "Not every rule survived save/reopen.", new
+                {
+                    expected = names.Length,
+                    actual = readbackRules.Length
+                });
+            var readbackBoard = Board(path);
+            foreach (var spec in specs)
+            {
+                var actual = readbackRules.Single(value => value.GetState_Name().Equals(RequiredString(spec, "name"), StringComparison.OrdinalIgnoreCase));
+                if (!Matches(spec, actual, readbackBoard))
+                    throw new ApiException(422, "RULE_READBACK_MISMATCH", actual.GetState_Name(), new
+                    {
+                        actual = Detail(actual, readbackBoard)
+                    });
+            }
+            var readback = readbackRules.Select(value => Detail(value, readbackBoard)).ToArray();
+            return new
+            {
+                status = "applied",
+                path,
+                backup,
+                input_sha256 = input,
+                output_sha256 = Hash(path),
+                applied,
+                removed = remove,
+                readback,
+                authority = "AD26 typed PCBRuleFactory, subtype setters, safe-save and close/reopen readback"
+            };
+        }
+        catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); if (Hash(path) != input) throw new IOException("restored hash mismatch"); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Rule apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); } var api = error as ApiException; throw new ApiException(422, "PCB_RULES_APPLY_ROLLED_BACK", "Rule apply failed; original restored.", new { error = error.Message, code = api?.Code, details = api?.Details }); }
+    }
+
+    internal static void Configure(PCB.IPCB_Rule rule, JsonElement spec, string kind, PCB.IPCB_Board board)
+    {
+        JsonFields.Only(spec, "rule", "name", "kind", "scope1", "scope2", "enabled", "comment", "properties");
+        rule.SetState_Name(RequiredString(spec, "name"));
+        rule.SetState_Scope1Expression(JsonFields.String(spec, "scope1") ?? "All");
+        rule.SetState_Scope2Expression(JsonFields.String(spec, "scope2") ?? "All");
+        rule.SetState_DRCEnabled(JsonFields.Bool(spec, "enabled", true));
+        rule.SetState_Comment(JsonFields.String(spec, "comment") ?? "");
+        var p = spec.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Object ? props : JsonDocument.Parse("{}").RootElement;
+        JsonFields.Only(p, $"{kind} rule properties", PropertyFields(kind));
+        switch (kind)
+        {
+            case "width":
+                var width = (PCB.IPCB_MaxMinWidthConstraint)rule;
+                foreach (var layer in SignalLayers(board))
+                {
+                    width.SetState_MinWidth(layer, Coord(p, "min_nm"));
+                    width.SetState_FavoredWidth(layer, Coord(p, "preferred_nm"));
+                    width.SetState_MaxWidth(layer, Coord(p, "max_nm"));
+                }
+                width.SetState_ImpedanceDriven(Bool(p, "impedance_driven", false));
+                if (p.TryGetProperty("preferred_ohm", out _))
+                {
+                    width.SetState_MinImpedance(Double(p, "min_ohm"));
+                    width.SetState_FavoredImpedance(Double(p, "preferred_ohm"));
+                    width.SetState_MaxImpedance(Double(p, "max_ohm"));
+                }
+                width.SetState_CheckConnectedCopper(Bool(p, "check_connected_copper", true));
+                break;
+            case "differential-pairs-routing":
+                var differential = (PCB.IPCB_DifferentialPairsRoutingRule)rule;
+                foreach (var layer in SignalLayers(board))
+                {
+                    differential.SetState_MinWidth(layer, Coord(p, "min_width_nm"));
+                    differential.SetState_PreferedWidth(layer, Coord(p, "preferred_width_nm"));
+                    differential.SetState_MaxWidth(layer, Coord(p, "max_width_nm"));
+                    differential.SetState_MinGap(layer, Coord(p, "min_gap_nm"));
+                    differential.SetState_PreferedGap(layer, Coord(p, "preferred_gap_nm"));
+                    differential.SetState_MaxGap(layer, Coord(p, "max_gap_nm"));
+                }
+                differential.SetState_MaxUncoupledLength(Coord(p, "max_uncoupled_nm"));
+                differential.SetState_ImpedanceDriven(Bool(p, "impedance_driven", false));
+                break;
+            case "clearance":
+                ((PCB.IPCB_ClearanceConstraint)rule).SetState_Gap(Coord(p, "gap_nm"));
+                break;
+            case "parallel-segment":
+                var parallel = (PCB.IPCB_ParallelSegmentConstraint)rule;
+                parallel.SetState_Gap(Coord(p, "gap_nm"));
+                parallel.SetState_Limit(Coord(p, "limit_nm"));
+                break;
+            case "max-min-length":
+                var length = (PCB.IPCB_MaxMinLengthConstraint)rule;
+                length.SetState_MinLimit(Coord(p, "min_nm"));
+                length.SetState_MaxLimit(Coord(p, "max_nm"));
+                break;
+            // AD26.8.1 exposes amplitude/gap/style setters in the managed ABI, but
+            // silently resets all three on save. Only the durable tolerance field
+            // is accepted by this production boundary.
+            case "matched-lengths":
+                ((PCB.IPCB_MatchedNetLengthsConstraint)rule).SetState_Tolerance(Coord(p, "tolerance_nm"));
+                break;
+            case "daisy-chain-stub-length":
+                ((PCB.IPCB_DaisyChainStubLengthConstraint)rule).SetState_Limit(Coord(p, "limit_nm"));
+                break;
+            case "short-circuit":
+                ((PCB.IPCB_ShortCircuitConstraint)rule).SetState_Allowed(Bool(p, "allowed"));
+                break;
+            case "vias-under-smd":
+                ((PCB.IPCB_ViasUnderSMDConstraint)rule).SetState_Allowed(Bool(p, "allowed"));
+                break;
+            case "polygon-connect":
+                var polygon = (PCB.IPCB_PolygonConnectStyleRule)rule;
+                polygon.SetState_ConnectStyle(Int(p, "connect_style", 0));
+                polygon.SetState_ReliefConductorWidth(Coord(p, "relief_width_nm"));
+                polygon.SetState_ReliefEntries(Int(p, "relief_entries", 4));
+                polygon.SetState_PolygonReliefAngle(Int(p, "relief_angle", 0));
+                polygon.SetState_ReliefAirGap(Coord(p, "air_gap_nm"));
+                break;
+            case "component-clearance":
+                // C3 §3f: only the component-body mode is authorable (modes 0-2 are ignored by the
+                // native setter and read back 3); the RT constraint carries the flags the legacy
+                // wrapper lacks. Omitted flags default to false = exact 3D-body collision.
+                RequireCollisionMode(p, RequiredString(spec, "name"));
+                var component = (PCB.IPCB_ComponentClearanceConstraint)rule;
+                var collision = (RT_PCB.IPCB_ComponentClearanceConstraint)(object)rule;
+                component.SetState_Gap(Coord(p, "gap_nm"));
+                component.SetState_VerticalGap(Coord(p, "vertical_gap_nm"));
+                if (p.TryGetProperty("horizontal_gap_nm", out _))
+                    collision.SetState_HorizontalGap(Coord(p, "horizontal_gap_nm"));
+                collision.SetState_CollisionCheckMode(RT_PCB.TComponentCollisionCheckMode.eComponentBodyCheck);
+                collision.SetState_CheckComponentBoundary(Bool(p, "check_component_boundary", false));
+                collision.SetState_DoNotCheckWithout3DBody(Bool(p, "do_not_check_without_3d_body", false));
+                component.SetState_ShowDistances(Bool(p, "show_distances", false));
+                break;
+            case "max-min-impedance":
+                var impedance = (PCB.IPCB_RuleMaxMinImpedance)rule;
+                impedance.SetState_Minimum(Double(p, "minimum_ohm"));
+                impedance.SetState_Maximum(Double(p, "maximum_ohm"));
+                break;
+            case "max-min-hole-size":
+                var hole = (PCB.IPCB_MaxMinHoleSizeConstraint)rule;
+                hole.SetState_AbsoluteValues(true);
+                hole.SetState_MinLimit(Coord(p, "min_nm"));
+                hole.SetState_MaxLimit(Coord(p, "max_nm"));
+                break;
+            case "smd-to-corner":
+                ((PCB.IPCB_SMDToCornerConstraint)rule).SetState_Distance(Coord(p, "distance_nm"));
+                break;
+            case "smd-to-plane":
+                ((PCB.IPCB_SMDToPlaneConstraint)rule).SetState_Distance(Coord(p, "distance_nm"));
+                break;
+            case "max-min-height":
+                var height = (PCB.IPCB_MaxMinHeightConstraint)rule;
+                height.SetState_MinHeight(Coord(p, "min_nm"));
+                height.SetState_MaxHeight(Coord(p, "max_nm"));
+                height.SetState_PreferedHeight(Coord(p, "preferred_nm"));
+                break;
+            case "testpoint-style":
+            case "assembly-testpoint-style":
+                var test = (PCB.IPCB_TestPointStyleRule)rule;
+                test.SetState_TestpointUnderComponent(Bool(p, "under_components", false));
+                test.SetState_MinSize(Coord(p, "min_size_nm"));
+                test.SetState_MaxSize(Coord(p, "max_size_nm"));
+                test.SetState_PreferedSize(Coord(p, "preferred_size_nm"));
+                test.SetState_MinHoleSize(Coord(p, "min_hole_nm"));
+                test.SetState_MaxHoleSize(Coord(p, "max_hole_nm"));
+                test.SetState_PreferedHoleSize(Coord(p, "preferred_hole_nm"));
+                test.SetState_UseGrid(Bool(p, "use_grid", false));
+                test.SetState_TestpointGrid(Coord(p, "grid_nm"));
+                test.SetState_GridTolerance(Coord(p, "grid_tolerance_nm"));
+                test.SetState_MinSpacing(Coord(p, "min_spacing_nm"));
+                test.SetState_CompBodyClearance(Coord(p, "component_clearance_nm"));
+                if (kind == "testpoint-style")
+                    test.SetState_BoardEdgeClearance(Coord(p, "board_edge_clearance_nm"));
+                break;
+            case "testpoint-usage":
+            case "assembly-testpoint-usage":
+                var usage = (PCB.IPCB_TestPointUsage)rule;
+                usage.SetState_Valid(Int(p, "valid", 1));
+                usage.SetState_AllowMultipleOnNet(Bool(p, "allow_multiple_on_net", false));
+                break;
+        }
+    }
+    private static RuleDetail Detail(PCB.IPCB_Rule value, PCB.IPCB_Board board) => new(value.GetState_Name(), (int)PCB.IPCB_RuleHelper.GetState_RuleKind(value), value.GetState_Scope1Expression(), value.GetState_Scope2Expression(), value.GetState_DRCEnabled(), value.GetState_Comment(), Properties(value, board), value.GetState_DataSummaryString());
+    internal static object Properties(PCB.IPCB_Rule value, PCB.IPCB_Board board) => PCB.IPCB_RuleHelper.GetState_RuleKind(value) switch
+    {
+        PCB.TRuleKind.eRule_MaxMinWidth => (object)WidthProperties((PCB.IPCB_MaxMinWidthConstraint)value, SignalLayers(board)[0]),
+        PCB.TRuleKind.eRule_DifferentialPairsRouting => (object)DifferentialProperties((PCB.IPCB_DifferentialPairsRoutingRule)value, SignalLayers(board)[0]),
+        PCB.TRuleKind.eRule_Clearance => (object)new { gap_nm = Nm(((PCB.IPCB_ClearanceConstraint)value).GetState_Gap()) },
+        PCB.TRuleKind.eRule_ParallelSegment => (object)new { gap_nm = Nm(((PCB.IPCB_ParallelSegmentConstraint)value).GetState_Gap()), limit_nm = Nm(((PCB.IPCB_ParallelSegmentConstraint)value).GetState_Limit()) },
+        PCB.TRuleKind.eRule_MaxMinLength => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinLengthConstraint)value).GetState_MinLimit()), max_nm = Nm(((PCB.IPCB_MaxMinLengthConstraint)value).GetState_MaxLimit()) },
+        PCB.TRuleKind.eRule_MatchedLengths => (object)new { tolerance_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Tolerance()), amplitude_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Amplitude()), gap_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Gap()), style = (int)PCB.IPCB_MatchedNetLengthsConstraintHelper.GetState_Style((PCB.IPCB_MatchedNetLengthsConstraint)value) },
+        PCB.TRuleKind.eRule_DaisyChainStubLength => (object)new { limit_nm = Nm(((PCB.IPCB_DaisyChainStubLengthConstraint)value).GetState_Limit()) },
+        PCB.TRuleKind.eRule_ShortCircuit => (object)new { allowed = ((PCB.IPCB_ShortCircuitConstraint)value).GetState_Allowed() },
+        PCB.TRuleKind.eRule_ViasUnderSMD => (object)new { allowed = ((PCB.IPCB_ViasUnderSMDConstraint)value).GetState_Allowed() },
+        PCB.TRuleKind.eRule_PolygonConnectStyle => (object)new { connect_style = (int)PCB.IPCB_PolygonConnectStyleRuleHelper.GetState_ConnectStyle((PCB.IPCB_PolygonConnectStyleRule)value), relief_width_nm = Nm(((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefConductorWidth()), relief_entries = ((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefEntries(), relief_angle = (int)PCB.IPCB_PolygonConnectStyleRuleHelper.GetState_PolygonReliefAngle((PCB.IPCB_PolygonConnectStyleRule)value), air_gap_nm = Nm(((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefAirGap()) },
+        PCB.TRuleKind.eRule_ComponentClearance => ComponentClearanceProperties(value),
+        PCB.TRuleKind.eRule_MaxMinImpedance => (object)new { minimum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Minimum(), maximum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Maximum() },
+        PCB.TRuleKind.eRule_MaxMinHoleSize => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MinLimit()), max_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MaxLimit()) },
+        PCB.TRuleKind.eRule_SMDToCorner => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToCornerConstraint)value).GetState_Distance()) },
+        PCB.TRuleKind.eRule_SMDToPlane => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToPlaneConstraint)value).GetState_Distance()) },
+        PCB.TRuleKind.eRule_MaxMinHeight => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MinHeight()), max_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MaxHeight()), preferred_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_PreferedHeight()) },
+        PCB.TRuleKind.eRule_TestPointStyle or PCB.TRuleKind.eRule_AssyTestPointStyle => TestPointProperties((PCB.IPCB_TestPointStyleRule)value),
+        PCB.TRuleKind.eRule_TestPointUsage or PCB.TRuleKind.eRule_AssyTestPointUsage => TestPointUsageProperties((PCB.IPCB_TestPointUsage)value),
+        _ => (object)new { }
+    };
+    private static object WidthProperties(PCB.IPCB_MaxMinWidthConstraint value, PCB.IV7_Layer layer) => new { min_nm = Nm(value.GetState_MinWidth(layer)), preferred_nm = Nm(value.GetState_FavoredWidth(layer)), max_nm = Nm(value.GetState_MaxWidth(layer)), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance(), check_connected_copper = value.GetState_CheckConnectedCopper() };
+    private static object DifferentialProperties(PCB.IPCB_DifferentialPairsRoutingRule value, PCB.IV7_Layer layer) => new { min_width_nm = Nm(value.GetState_MinWidth(layer)), preferred_width_nm = Nm(value.GetState_PreferedWidth(layer)), max_width_nm = Nm(value.GetState_MaxWidth(layer)), min_gap_nm = Nm(value.GetState_MinGap(layer)), preferred_gap_nm = Nm(value.GetState_PreferedGap(layer)), max_gap_nm = Nm(value.GetState_MaxGap(layer)), max_uncoupled_nm = Nm(value.GetState_MaxUncoupledLength()), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance() };
+    private static object TestPointProperties(PCB.IPCB_TestPointStyleRule value) => new { under_components = value.GetState_TestpointUnderComponent(), min_size_nm = Nm(value.GetState_MinSize()), max_size_nm = Nm(value.GetState_MaxSize()), preferred_size_nm = Nm(value.GetState_PreferedSize()), min_hole_nm = Nm(value.GetState_MinHoleSize()), max_hole_nm = Nm(value.GetState_MaxHoleSize()), preferred_hole_nm = Nm(value.GetState_PreferedHoleSize()), use_grid = value.GetState_UseGrid(), grid_nm = Nm(value.GetState_TestpointGrid()), grid_tolerance_nm = Nm(value.GetState_GridTolerance()), min_spacing_nm = Nm(value.GetState_MinSpacing()), component_clearance_nm = Nm(value.GetState_CompBodyClearance()), board_edge_clearance_nm = Nm(value.GetState_BoardEdgeClearance()) };
+    private static object ComponentClearanceProperties(PCB.IPCB_Rule value)
+    {
+        var rule = PcbCollisionActions.Describe(value);
+        return new { gap_nm = rule.gap_nm, vertical_gap_nm = rule.vertical_gap_nm, horizontal_gap_nm = rule.horizontal_gap_nm, collision_mode = rule.collision_mode,
+            check_component_boundary = rule.check_component_boundary, do_not_check_without_3d_body = rule.do_not_check_without_3d_body, show_distances = rule.show_distances };
+    }
+    /// <summary>C3 §3f: <c>collision_mode</c> is the name "component-body" or absent; integers
+    /// (including 3) and other names fail before any native work.</summary>
+    internal static void RequireCollisionMode(JsonElement properties, string rule)
+    {
+        if (properties.ValueKind == JsonValueKind.Object && properties.TryGetProperty("collision_mode", out var mode)
+            && (mode.ValueKind != JsonValueKind.String || mode.GetString() != PcbCollisionActions.ComponentBodyMode))
+            throw new ApiException(400, "RULE_COLLISION_MODE_UNSUPPORTED", "Component Clearance collision_mode must be \"component-body\"; AD26 ignores modes 0-2.",
+                new { rule, collision_mode = mode.GetRawText(), supported = new[] { PcbCollisionActions.ComponentBodyMode } });
+    }
+    private static object TestPointUsageProperties(PCB.IPCB_TestPointUsage value) => new { valid = value.Internal_GetState_Valid(), allow_multiple_on_net = value.GetState_AllowMultipleOnNet() };
+    private static bool Matches(JsonElement spec, PCB.IPCB_Rule actual, PCB.IPCB_Board board)
+    {
+        var kindName = RequiredString(spec, "kind");
+        if (!Kinds.TryGetValue(kindName, out var kind) || PCB.IPCB_RuleHelper.GetState_RuleKind(actual) != kind)
+            return false;
+        if (actual.GetState_Name() != RequiredString(spec, "name") || actual.GetState_Scope1Expression() != (JsonFields.String(spec, "scope1") ?? "All") || actual.GetState_Scope2Expression() != (JsonFields.String(spec, "scope2") ?? "All") || actual.GetState_DRCEnabled() != JsonFields.Bool(spec, "enabled", true) || (actual.GetState_Comment() ?? "") != (JsonFields.String(spec, "comment") ?? ""))
+            return false;
+        var expected = spec.TryGetProperty("properties", out var properties) ? properties : JsonDocument.Parse("{}").RootElement;
+        var actualProperties = JsonSerializer.SerializeToElement(Properties(actual, board), JsonOptions.Default);
+        foreach (var property in expected.EnumerateObject())
+        {
+            if (!actualProperties.TryGetProperty(property.Name, out var observed))
+                return false;
+            if (property.Value.ValueKind == JsonValueKind.Number)
+            {
+                if (property.Name.EndsWith("_nm", StringComparison.Ordinal))
+                {
+                    if (!property.Value.TryGetInt64(out var wanted) || !observed.TryGetInt64(out var got) || Math.Abs(wanted - got) > 10)
+                        return false;
+                }
+                else if (!property.Value.TryGetDouble(out var wanted) || !observed.TryGetDouble(out var got) || Math.Abs(wanted - got) > 0.000001)
+                    return false;
+            }
+            else if (property.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                if (observed.ValueKind != property.Value.ValueKind)
+                    return false;
+            }
+            else if (property.Value.GetRawText() != observed.GetRawText())
+                return false;
+        }
+        return true;
+    }
+    internal static string[] PropertyFields(string kind) => kind switch
+    {
+        "width" => ["min_nm", "preferred_nm", "max_nm", "impedance_driven", "min_ohm", "preferred_ohm", "max_ohm", "check_connected_copper"],
+        // AD26 resets the three legacy impedance scalars to 50 ohm on save.
+        // Controlled impedance is authored by pcb.impedance.apply profiles.
+        "differential-pairs-routing" => ["min_width_nm", "preferred_width_nm", "max_width_nm", "min_gap_nm", "preferred_gap_nm", "max_gap_nm", "max_uncoupled_nm", "impedance_driven"],
+        "clearance" => ["gap_nm"],
+        "parallel-segment" => ["gap_nm", "limit_nm"],
+        "max-min-length" => ["min_nm", "max_nm"],
+        "matched-lengths" => ["tolerance_nm"],
+        "daisy-chain-stub-length" => ["limit_nm"],
+        "short-circuit" or "vias-under-smd" => ["allowed"],
+        "polygon-connect" => ["connect_style", "relief_width_nm", "relief_entries", "relief_angle", "air_gap_nm"],
+        "component-clearance" => ["gap_nm", "vertical_gap_nm", "horizontal_gap_nm", "collision_mode", "check_component_boundary", "do_not_check_without_3d_body", "show_distances"],
+        "max-min-impedance" => ["minimum_ohm", "maximum_ohm"],
+        "max-min-hole-size" => ["min_nm", "max_nm"],
+        "smd-to-corner" or "smd-to-plane" => ["distance_nm"],
+        "max-min-height" => ["min_nm", "max_nm", "preferred_nm"],
+        "testpoint-style" => ["under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm", "board_edge_clearance_nm"],
+        "assembly-testpoint-style" => ["under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm"],
+        "testpoint-usage" or "assembly-testpoint-usage" => ["valid", "allow_multiple_on_net"],
+        _ => []
+    };
+    private static long Nm(int value) => NativeUnits.CoordToNanometers(value);
+    private static PCB.IV7_Layer[] SignalLayers(PCB.IPCB_Board board)
+    {
+        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
+        var result = new List<PCB.IV7_Layer>();
+        for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
+            if (layer is PCB.IPCB_ElectricalLayer && layer is PCB.IPCB_LayerObject value)
+                result.Add(PCB.IPCB_LayerObjectHelper.V7_LayerID(value));
+        if (result.Count == 0)
+            throw new ApiException(422, "SIGNAL_LAYERS_UNAVAILABLE", "");
+        return [.. result];
+    }
+    internal static PCB.IPCB_Rule[] Rules(PCB.IPCB_Board board) => Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRuleObject).Cast<PCB.IPCB_Rule>().ToArray();
+    internal static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
+    {
+        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board)!;
+        var result = new List<PCB.IPCB_Primitive>();
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                result.Add(value);
+        }
+        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        return [.. result];
+    }
+    private static int Coord(JsonElement p, string name) => NativeUnits.NanometersToCoord(Long(p, name));
+    private static long Long(JsonElement p, string name) => p.TryGetProperty(name, out var v) && v.TryGetInt64(out var n) ? n : throw new ApiException(400, "INTEGER_REQUIRED", name);
+    private static int Int(JsonElement p, string name, int fallback) => p.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : fallback;
+    private static double Double(JsonElement p, string name) => p.TryGetProperty(name, out var v) && v.TryGetDouble(out var n) ? n : throw new ApiException(400, "NUMBER_REQUIRED", name);
+    private static bool Bool(JsonElement p, string name, bool fallback = false)
+    {
+        if (!p.TryGetProperty(name, out var value))
+            return fallback;
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw new ApiException(400, "BOOLEAN_REQUIRED", name)
+        };
+    }
+    private static PCB.IPCB_Board Board(string path) => PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path); private static string RequirePath(JsonElement p)
+    {
+        var path = ServerConfig.Load().RequireAllowedPath(RequiredString(p, "path"));
+        if (!File.Exists(path) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(404, "PCBDOC_NOT_FOUND", path);
+        return path;
+    }
+    private static string RequiredString(JsonElement p, string name) => p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
+    internal static string Hash(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+    internal static string Backup(string path)
+    {
+        var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
+        Directory.CreateDirectory(root);
+        var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
+        File.Copy(path, backup, false);
+        return backup;
+    }
+    internal static void Close(IClient client, string path)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            var doc = IClientHelper.GetDocumentByPath(client, path);
+            if (doc is null)
+                return;
+            IClientHelper.CloseDocument(client, doc);
+            Thread.Sleep(50);
+        }
+        throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
+    }
+    private sealed record RuleDetail(string name, int kind, string scope1, string scope2, bool enabled, string comment, object properties, string summary);
+}

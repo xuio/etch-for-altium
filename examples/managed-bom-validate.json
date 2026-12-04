@@ -1,0 +1,8 @@
+{
+  "project_path": "C:\\project\\Board.PrjPcb",
+  "bom_path": "C:\\project\\bom.csv",
+  "variant_name": "Production",
+  "column_map": {"designator": "Designator", "footprint": "Footprint", "library_reference": "Library Reference"},
+  "require_footprint": true,
+  "require_library_identity": true
+}

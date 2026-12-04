@@ -1,0 +1,193 @@
+{
+  "angle_units": "udeg",
+  "assets": [
+    {
+      "id": "fixture-step",
+      "kind": "step",
+      "license": "CC0-1.0",
+      "path": "assets/fixture-only.step",
+      "sha256": "683782226818beefaa1a01ffaf035b5c2cf4ed042618b45fa455a2def9c87efb",
+      "source_uri": "urn:etch:fixture:header-only-step"
+    }
+  ],
+  "bodies": [
+    {
+      "asset_id": "fixture-step",
+      "at_nm": [
+        0,
+        0,
+        0
+      ],
+      "color_rgba": [
+        80,
+        80,
+        80,
+        255
+      ],
+      "id": "fixture-body",
+      "rotation_udeg": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "citations": [
+    {
+      "id": "fixture-source",
+      "retrieved_utc": "2026-08-12T00:00:00Z",
+      "source_uri": "urn:etch:fixture:chip-0201",
+      "title": "Synthetic format-validation fixture"
+    }
+  ],
+  "content_hash": "sha256:ace688f9bc405e8926e0a120256ea2a44218ad5a5859281cd3583136d3673f17",
+  "coordinate_system": {
+    "component_side": "top",
+    "rotation_positive": "counterclockwise",
+    "x_positive": "right",
+    "y_positive": "up"
+  },
+  "description": "0201 chip-passive IR fixture",
+  "id": "chip-0201",
+  "invariants": {
+    "body_bounds_nm": [
+      -300000,
+      -150000,
+      300000,
+      150000
+    ],
+    "courtyard_bounds_nm": [
+      -650000,
+      -400000,
+      650000,
+      400000
+    ],
+    "expected_pad_count": 2,
+    "pin1_designator": "1"
+  },
+  "name": "C-0201-IR-GOLDEN",
+  "origin_nm": [
+    0,
+    0
+  ],
+  "padstacks": [
+    {
+      "copper": {
+        "kind": "rect",
+        "size_nm": [
+          300000,
+          300000
+        ]
+      },
+      "drill": null,
+      "id": "terminal",
+      "paste_mask": {
+        "mode": "manual",
+        "value_nm": 0
+      },
+      "solder_mask": {
+        "mode": "manual",
+        "value_nm": 50000
+      }
+    }
+  ],
+  "primitives": [
+    {
+      "end_nm": [
+        650000,
+        -400000
+      ],
+      "id": "courtyard-bottom",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -650000,
+        -400000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        -650000,
+        400000
+      ],
+      "id": "courtyard-left",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -650000,
+        -400000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        650000,
+        400000
+      ],
+      "id": "courtyard-right",
+      "layer": "courtyard.top",
+      "start_nm": [
+        650000,
+        -400000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        650000,
+        400000
+      ],
+      "id": "courtyard-top",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -650000,
+        400000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "at_nm": [
+        -300000,
+        0
+      ],
+      "designator": "1",
+      "id": "pad-1",
+      "layer": "copper.top",
+      "padstack_id": "terminal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        300000,
+        0
+      ],
+      "designator": "2",
+      "id": "pad-2",
+      "layer": "copper.top",
+      "padstack_id": "terminal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "fixture-source"
+      ],
+      "classification": "generic",
+      "id": "fixture-provenance",
+      "note": "Golden automation fixture only; not approved production land data.",
+      "scope": "All dimensions"
+    }
+  ],
+  "rules": {
+    "min_silkscreen_to_copper_nm": 150000
+  },
+  "schema": "org.etch.footprint",
+  "units": "nm",
+  "version": "0.2.0"
+}

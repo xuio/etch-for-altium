@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/multiboard-collision-waivers.schema.json",
+  "title": "MbaDoc collision waivers",
+  "type": "object",
+  "required": ["schema", "version", "mbadoc_path", "mbadoc_sha256", "updated_utc", "waivers"],
+  "properties": {
+    "schema": {"const": "org.etch.multiboard-collision-waivers"},
+    "version": {"const": "1.0.0"},
+    "mbadoc_path": {"type": "string", "minLength": 1},
+    "mbadoc_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "updated_utc": {"type": "string", "format": "date-time"},
+    "waivers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["collision_id", "reviewer", "reason"],
+        "properties": {
+          "collision_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "reviewer": {"type": "string", "minLength": 1},
+          "reason": {"type": "string", "minLength": 8},
+          "expires_utc": {"type": ["string", "null"], "format": "date-time"},
+          "threshold": {}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

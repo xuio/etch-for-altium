@@ -1,0 +1,497 @@
+{
+  "angle_units": "udeg",
+  "assets": [],
+  "bodies": [],
+  "citations": [
+    {
+      "id": "fixture-source",
+      "retrieved_utc": "2026-08-12T00:00:00Z",
+      "source_uri": "urn:etch:fixture:usb-c-24",
+      "title": "Synthetic format-validation fixture"
+    }
+  ],
+  "content_hash": "sha256:e2ed819559d793274e3836eac16dc2974ac2d905f10359e896ad8febd9a1409e",
+  "coordinate_system": {
+    "component_side": "top",
+    "rotation_positive": "counterclockwise",
+    "x_positive": "right",
+    "y_positive": "up"
+  },
+  "description": "USB-C receptacle SMT plus shield IR fixture",
+  "id": "usb-c-24",
+  "invariants": {
+    "body_bounds_nm": [
+      -4500000,
+      -4000000,
+      4500000,
+      4000000
+    ],
+    "courtyard_bounds_nm": [
+      -5600000,
+      -5000000,
+      5600000,
+      5000000
+    ],
+    "expected_pad_count": 28,
+    "pin1_designator": "1"
+  },
+  "name": "USB-C-24-IR-GOLDEN",
+  "origin_nm": [
+    0,
+    0
+  ],
+  "padstacks": [
+    {
+      "copper": {
+        "kind": "rect",
+        "size_nm": [
+          1500000,
+          2000000
+        ]
+      },
+      "drill": {
+        "diameter_nm": 900000,
+        "plated": true
+      },
+      "id": "shield",
+      "paste_mask": {
+        "mode": "manual",
+        "value_nm": -750000
+      },
+      "solder_mask": {
+        "mode": "manual",
+        "value_nm": 50000
+      }
+    },
+    {
+      "copper": {
+        "kind": "rect",
+        "size_nm": [
+          300000,
+          1200000
+        ]
+      },
+      "drill": null,
+      "id": "signal",
+      "paste_mask": {
+        "mode": "manual",
+        "value_nm": 0
+      },
+      "solder_mask": {
+        "mode": "manual",
+        "value_nm": 50000
+      }
+    }
+  ],
+  "primitives": [
+    {
+      "end_nm": [
+        5600000,
+        -5000000
+      ],
+      "id": "courtyard-bottom",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -5600000,
+        -5000000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        -5600000,
+        5000000
+      ],
+      "id": "courtyard-left",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -5600000,
+        -5000000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        5600000,
+        5000000
+      ],
+      "id": "courtyard-right",
+      "layer": "courtyard.top",
+      "start_nm": [
+        5600000,
+        -5000000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        5600000,
+        5000000
+      ],
+      "id": "courtyard-top",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -5600000,
+        5000000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "at_nm": [
+        -4800000,
+        -2000000
+      ],
+      "designator": "25",
+      "id": "shield-25",
+      "layer": "copper.multilayer",
+      "padstack_id": "shield",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        4800000,
+        -2000000
+      ],
+      "designator": "26",
+      "id": "shield-26",
+      "layer": "copper.multilayer",
+      "padstack_id": "shield",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -4800000,
+        2000000
+      ],
+      "designator": "27",
+      "id": "shield-27",
+      "layer": "copper.multilayer",
+      "padstack_id": "shield",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        4800000,
+        2000000
+      ],
+      "designator": "28",
+      "id": "shield-28",
+      "layer": "copper.multilayer",
+      "padstack_id": "shield",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -4600000,
+        -3700000
+      ],
+      "designator": "1",
+      "id": "signal-01",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -4200000,
+        -3700000
+      ],
+      "designator": "2",
+      "id": "signal-02",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3800000,
+        -3700000
+      ],
+      "designator": "3",
+      "id": "signal-03",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3400000,
+        -3700000
+      ],
+      "designator": "4",
+      "id": "signal-04",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3000000,
+        -3700000
+      ],
+      "designator": "5",
+      "id": "signal-05",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -2600000,
+        -3700000
+      ],
+      "designator": "6",
+      "id": "signal-06",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -2200000,
+        -3700000
+      ],
+      "designator": "7",
+      "id": "signal-07",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -1800000,
+        -3700000
+      ],
+      "designator": "8",
+      "id": "signal-08",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -1400000,
+        -3700000
+      ],
+      "designator": "9",
+      "id": "signal-09",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -1000000,
+        -3700000
+      ],
+      "designator": "10",
+      "id": "signal-10",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -600000,
+        -3700000
+      ],
+      "designator": "11",
+      "id": "signal-11",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -200000,
+        -3700000
+      ],
+      "designator": "12",
+      "id": "signal-12",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        200000,
+        -3700000
+      ],
+      "designator": "13",
+      "id": "signal-13",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        600000,
+        -3700000
+      ],
+      "designator": "14",
+      "id": "signal-14",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        1000000,
+        -3700000
+      ],
+      "designator": "15",
+      "id": "signal-15",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        1400000,
+        -3700000
+      ],
+      "designator": "16",
+      "id": "signal-16",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        1800000,
+        -3700000
+      ],
+      "designator": "17",
+      "id": "signal-17",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        2200000,
+        -3700000
+      ],
+      "designator": "18",
+      "id": "signal-18",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        2600000,
+        -3700000
+      ],
+      "designator": "19",
+      "id": "signal-19",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3000000,
+        -3700000
+      ],
+      "designator": "20",
+      "id": "signal-20",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3400000,
+        -3700000
+      ],
+      "designator": "21",
+      "id": "signal-21",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3800000,
+        -3700000
+      ],
+      "designator": "22",
+      "id": "signal-22",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        4200000,
+        -3700000
+      ],
+      "designator": "23",
+      "id": "signal-23",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        4600000,
+        -3700000
+      ],
+      "designator": "24",
+      "id": "signal-24",
+      "layer": "copper.top",
+      "padstack_id": "signal",
+      "rotation_udeg": 0,
+      "type": "pad"
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "fixture-source"
+      ],
+      "classification": "generic",
+      "id": "fixture-provenance",
+      "note": "Golden automation fixture only; not approved production land data.",
+      "scope": "All dimensions"
+    }
+  ],
+  "rules": {
+    "min_silkscreen_to_copper_nm": 150000
+  },
+  "schema": "org.etch.footprint",
+  "units": "nm",
+  "version": "0.2.0"
+}

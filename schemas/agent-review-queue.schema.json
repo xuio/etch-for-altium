@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/agent-review-queue.schema.json",
+  "title": "Altium agent review queue",
+  "type": "object",
+  "required": ["schema", "version", "diagnostics_sha256", "items", "summary", "production_passed"],
+  "properties": {
+    "schema": {"const": "org.etch.altium-visual-review-agent-review-queue"},
+    "version": {"const": "1.0.0"},
+    "diagnostics_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "semantic_diff": {"type": ["object", "null"]},
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["diagnostic_id", "resolution_status", "native_candidates", "state"],
+        "properties": {
+          "diagnostic_id": {"type": "string", "minLength": 1},
+          "resolution_status": {"enum": ["resolved", "ambiguous", "unresolved"]},
+          "native_candidates": {"type": "array"},
+          "state": {"enum": ["ready", "waived", "needs-evidence"]},
+          "waiver": {
+            "type": ["object", "null"],
+            "properties": {
+              "diagnostic_id": {"type": "string", "minLength": 1},
+              "reason": {"type": "string", "minLength": 1},
+              "reviewer": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    },
+    "summary": {"type": "object"},
+    "production_passed": {"type": "boolean"}
+  },
+  "additionalProperties": true
+}

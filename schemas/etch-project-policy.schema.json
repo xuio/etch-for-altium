@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/etch-project-policy.schema.json",
+  "title": "etch project policy",
+  "type": "object",
+  "required": ["schema", "version"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "org.etch.project-policy"},
+    "version": {"const": "1.0.0"},
+    "digest_budget_bytes": {"type": "integer", "minimum": 1},
+    "sheet_style": {"enum": ["A4", "A3", "A2", "A1", "A0", "A", "B", "C", "D", "E", "letter", "legal", "tabloid", "custom"]},
+    "sheet_orientation": {"enum": ["landscape", "portrait"]},
+    "use_custom_sheet": {"type": "boolean"},
+    "custom_width_nm": {"type": "integer", "minimum": 1},
+    "custom_height_nm": {"type": "integer", "minimum": 1},
+    "approval_tiers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scaffolding": {"enum": ["low-risk", "electrical"]},
+        "logical_connectivity": {"enum": ["electrical-risk"]},
+        "symbol_placement": {"enum": ["low-risk", "electrical-risk"]},
+        "sheet_entry_cosmetics": {"enum": ["low-risk", "electrical-risk"]},
+        "allow_apply_on_clean_plan": {"type": "boolean"}
+      }
+    },
+    "model_placement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approval_tier", "top_candidate_count"],
+      "properties": {
+        "approval_tier": {"enum": ["llm-autonomous", "llm-with-human-countersign", "human-required"]},
+        "top_candidate_count": {"type": "integer", "minimum": 1, "maximum": 5}
+      }
+    }
+  }
+}

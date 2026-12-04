@@ -1,0 +1,198 @@
+{
+  "angle_units": "udeg",
+  "assets": [],
+  "bodies": [],
+  "citations": [
+    {
+      "id": "fixture-source",
+      "retrieved_utc": "2026-08-12T00:00:00Z",
+      "source_uri": "urn:etch:fixture:radial-cap",
+      "title": "Synthetic format-validation fixture"
+    }
+  ],
+  "content_hash": "sha256:12e12233a97cae54a56fa8810c48400ae332c11f461d89c97789574551faddb9",
+  "coordinate_system": {
+    "component_side": "top",
+    "rotation_positive": "counterclockwise",
+    "x_positive": "right",
+    "y_positive": "up"
+  },
+  "description": "Radial polarized THT capacitor IR fixture",
+  "id": "radial-cap",
+  "invariants": {
+    "body_bounds_nm": [
+      -4000000,
+      -4000000,
+      4000000,
+      4000000
+    ],
+    "courtyard_bounds_nm": [
+      -4500000,
+      -4500000,
+      4500000,
+      4500000
+    ],
+    "expected_pad_count": 2,
+    "pin1_designator": "1"
+  },
+  "name": "CAPPRD-IR-GOLDEN",
+  "origin_nm": [
+    0,
+    0
+  ],
+  "padstacks": [
+    {
+      "copper": {
+        "kind": "rect",
+        "size_nm": [
+          1800000,
+          1800000
+        ]
+      },
+      "drill": {
+        "diameter_nm": 900000,
+        "plated": true
+      },
+      "id": "tht-pin1",
+      "paste_mask": {
+        "mode": "manual",
+        "value_nm": -900000
+      },
+      "solder_mask": {
+        "mode": "manual",
+        "value_nm": 50000
+      }
+    },
+    {
+      "copper": {
+        "diameter_nm": 1800000,
+        "kind": "circle"
+      },
+      "drill": {
+        "diameter_nm": 900000,
+        "plated": true
+      },
+      "id": "tht-round",
+      "paste_mask": {
+        "mode": "manual",
+        "value_nm": -900000
+      },
+      "solder_mask": {
+        "mode": "manual",
+        "value_nm": 50000
+      }
+    }
+  ],
+  "primitives": [
+    {
+      "center_nm": [
+        0,
+        0
+      ],
+      "id": "body-circle",
+      "layer": "silkscreen.top",
+      "radius_nm": 4000000,
+      "start_udeg": 0,
+      "sweep_udeg": 360000000,
+      "type": "arc",
+      "width_nm": 150000
+    },
+    {
+      "end_nm": [
+        4500000,
+        -4500000
+      ],
+      "id": "courtyard-bottom",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -4500000,
+        -4500000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        -4500000,
+        4500000
+      ],
+      "id": "courtyard-left",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -4500000,
+        -4500000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        4500000,
+        4500000
+      ],
+      "id": "courtyard-right",
+      "layer": "courtyard.top",
+      "start_nm": [
+        4500000,
+        -4500000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        4500000,
+        4500000
+      ],
+      "id": "courtyard-top",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -4500000,
+        4500000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "at_nm": [
+        -1750000,
+        0
+      ],
+      "designator": "1",
+      "id": "pad-1",
+      "layer": "copper.multilayer",
+      "padstack_id": "tht-pin1",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        1750000,
+        0
+      ],
+      "designator": "2",
+      "id": "pad-2",
+      "layer": "copper.multilayer",
+      "padstack_id": "tht-round",
+      "rotation_udeg": 0,
+      "type": "pad"
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "fixture-source"
+      ],
+      "classification": "generic",
+      "id": "fixture-provenance",
+      "note": "Golden automation fixture only; not approved production land data.",
+      "scope": "All dimensions"
+    }
+  ],
+  "rules": {
+    "min_silkscreen_to_copper_nm": 150000
+  },
+  "schema": "org.etch.footprint",
+  "units": "nm",
+  "version": "0.2.0"
+}

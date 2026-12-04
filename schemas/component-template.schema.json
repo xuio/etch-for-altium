@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/component-template-1.0.0.schema.json",
+  "title": "Hash-pinned managed component template",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "id", "template_version", "defaults"],
+  "properties": {
+    "schema": {"const": "org.etch.component-template"},
+    "version": {"const": "1.0.0"},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,127}$"},
+    "template_version": {"type": "string", "minLength": 1},
+    "extends": {"$ref": "#/$defs/file_ref"},
+    "defaults": {"type": "object"},
+    "required_fields": {"$ref": "#/$defs/paths"},
+    "required_parameters": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "locked_fields": {"$ref": "#/$defs/paths"},
+    "name_pattern": {"type": "string", "minLength": 1},
+    "parameter_rules": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/parameter_rule"}
+    },
+    "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "$defs": {
+    "paths": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"}, "uniqueItems": true},
+    "file_ref": {
+      "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+      "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^(sha256:)?[0-9a-fA-F]{64}$"}}
+    },
+    "parameter_rule": {
+      "type": "object", "additionalProperties": false, "required": ["type"],
+      "properties": {
+        "type": {"enum": ["string", "integer", "boolean"]}, "required": {"type": "boolean"},
+        "enum": {"type": "array", "minItems": 1, "uniqueItems": true}, "pattern": {"type": "string"},
+        "minimum": {"type": "integer"}, "maximum": {"type": "integer"}
+      }
+    }
+  }
+}

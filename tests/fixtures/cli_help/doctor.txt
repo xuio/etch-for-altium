@@ -1,0 +1,10 @@
+usage: etch doctor [-h] [--json]
+
+Check config, network, TLS, auth/signing, Altium readiness and host hygiene
+
+options:
+  -h, --help  show this help message and exit
+  --json      Print the full result as JSON
+
+examples:
+  etch doctor

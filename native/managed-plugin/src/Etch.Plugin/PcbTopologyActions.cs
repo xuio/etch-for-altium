@@ -1,0 +1,1033 @@
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.IO;
+using DXP;
+
+namespace Etch.Plugin;
+
+/// <summary>Native desired-state routing, plane, teardrop and testpoint operations.</summary>
+internal static class PcbTopologyActions
+{
+    internal static object RoutingInspect(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.routing.topology.inspect params", "path", "managed_prefix", "copper_only", "artifact_path");
+        var copperOnly = JsonFields.Bool(parameters, "copper_only", false);
+        var context = Open(client, parameters);
+        var prefix = JsonFields.String(parameters, "managed_prefix");
+        var candidates = Objects(context.Board).Where(Route).Where(value => prefix is null || OwnedBy(value, prefix)).Select(value => (Primitive: value, Kind: PcbKeepoutState.IsKeepout(value) ? "keepout" : RoomActions.LayerKind(value))).ToArray();
+        var routes = candidates.Where(value => !copperOnly || value.Kind == "copper").Select(value => RouteRecord(context.Board, value.Primitive, value.Kind)).ToArray();
+        return InspectionArtifacts.Complete(parameters, new
+        {
+            schema = "org.etch.pcb-routing-topology",
+            version = "1.0.0",
+            path = context.Path,
+            sha256 = Hash(context.Path),
+            board_origin_nm = RoomActions.BoardOriginNm(context.Board),
+            managed_prefix = prefix,
+            copper_only = copperOnly,
+            layer_kind_counts = candidates.GroupBy(value => value.Kind, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal),
+            route_count = routes.Length,
+            routes,
+            authority = "AD26 typed IPCB_Track/Arc/Via geometry, layer, net, native UniqueID and durable UnionIndex ownership readback"
+        });
+    }
+
+    internal static object RoutingApply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.routing.topology.apply params", "path", "expected_sha256", "managed_prefix", "routes", "reconnect");
+        var context = Open(client, parameters, true);
+        GuardHash(context.Path, Required(parameters, "expected_sha256"));
+        var prefix = Required(parameters, "managed_prefix");
+        if (prefix.Length < 3)
+            throw new ApiException(400, "MANAGED_PREFIX_TOO_SHORT", prefix);
+        var specs = Array(parameters, "routes");
+        var reconnect = Array(parameters, "reconnect");
+        var desired = new HashSet<int>();
+        var backup = Backup(context.Path);
+        var changes = new List<object>();
+        try
+        {
+            var nets = Nets(context.Board);
+            var initial = Objects(context.Board);
+            context.Server.PreProcess();
+            try
+            {
+                foreach (var spec in specs)
+                {
+                    JsonFields.Only(spec, "route", "id", "family", "properties");
+                    var id = Required(spec, "id");
+                    var ownership = OwnershipIndex(prefix, id);
+                    if (!desired.Add(ownership))
+                        throw new ApiException(400, "DUPLICATE_ROUTE_OWNERSHIP", id);
+                    var family = Required(spec, "family");
+                    if (family is not ("track" or "arc" or "via"))
+                        throw new ApiException(400, "ROUTE_FAMILY_UNSUPPORTED", family);
+                    var props = Object(spec, "properties");
+                    var existing = initial.FirstOrDefault(value => value.GetState_UnionIndex() == ownership);
+                    var matches = existing is not null && RoomActions.Family(existing) == family && RoomActions.GeometryMatches(context.Board, existing, props) && MatchesPlacement(context.Board, existing, props);
+                    if (matches)
+                    {
+                        changes.Add(new
+                        {
+                            op = "noop",
+                            id,
+                            ownership_index = ownership
+                        });
+                        continue;
+                    }
+                    if (existing is not null)
+                    {
+                        if (!Route(existing))
+                            throw new ApiException(409, "ROUTE_OWNERSHIP_COLLISION", id);
+                        context.Board.RemovePCBObject(existing);
+                    }
+                    var nativeId = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+                    var created = RoomActions.CreateGeometry(context.Server, context.Board, family, nativeId, props, nets);
+                    created.SetState_UnionIndex(ownership);
+                    context.Board.AddPCBObject(created);
+                    changes.Add(new
+                    {
+                        op = existing is null ? "create" : "replace",
+                        id,
+                        ownership_index = ownership
+                    });
+                }
+                foreach (var stale in initial.Where(Route).Where(value => OwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex())))
+                {
+                    context.Board.RemovePCBObject(stale);
+                    changes.Add(new
+                    {
+                        op = "delete",
+                        native_id = stale.GetState_UniqueId(),
+                        ownership_index = stale.GetState_UnionIndex()
+                    });
+                }
+                var current = Objects(context.Board);
+                var byId = current.Where(value => !string.IsNullOrWhiteSpace(value.GetState_UniqueId())).GroupBy(value => value.GetState_UniqueId(), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+                var byOwnership = current.Where(value => value.GetState_UnionIndex() != 0).GroupBy(value => value.GetState_UnionIndex()).ToDictionary(group => group.Key, group => group.ToArray());
+                foreach (var spec in reconnect)
+                {
+                    JsonFields.Only(spec, "reconnect", "unique_id", "ownership_index", "net_name");
+                    var id = JsonFields.String(spec, "unique_id");
+                    var ownership = JsonFields.Long(spec, "ownership_index", -1);
+                    if ((id is null) == (ownership < 0))
+                        throw new ApiException(400, "RECONNECT_IDENTITY_REQUIRED", "Specify exactly one of unique_id or ownership_index.");
+                    PCB.IPCB_Primitive? primitive = null;
+                    if (id is not null)
+                        byId.TryGetValue(id, out primitive);
+                    else if (byOwnership.TryGetValue(checked((int)ownership), out var owned) && owned.Length == 1)
+                        primitive = owned[0];
+                    if (primitive is null || !Reconnectable(primitive))
+                        throw new ApiException(404, "RECONNECT_PRIMITIVE_NOT_FOUND", id ?? ownership.ToString());
+                    var name = spec.TryGetProperty("net_name", out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+                    PCB.IPCB_Net? net = null;
+                    if (name is not null && !nets.TryGetValue(name, out net))
+                        throw new ApiException(404, "RECONNECT_NET_NOT_FOUND", name);
+                    primitive.SetState_Net(net);
+                    changes.Add(new
+                    {
+                        op = "reconnect",
+                        unique_id = id,
+                        ownership_index = ownership < 0 ? null : (int?)ownership,
+                        net_name = name
+                    });
+                }
+            }
+            finally { context.Server.PostProcess(); }
+            SaveReopen(client, context);
+            var readback = RoutingInspect(client, JsonSerializer.SerializeToElement(new
+            {
+                path = context.Path,
+                managed_prefix = prefix
+            }, JsonOptions.Default));
+            var persistedBoard = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+            var persisted = Objects(persistedBoard);
+            var differences = new List<object>();
+            foreach (var spec in specs)
+            {
+                var id = Required(spec, "id");
+                var ownership = OwnershipIndex(prefix, id);
+                var owned = persisted.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
+                if (owned.Length != 1)
+                {
+                    differences.Add(new
+                    {
+                        id,
+                        ownership_index = ownership,
+                        code = owned.Length == 0 ? "route-missing" : "route-ownership-ambiguous",
+                        native_count = owned.Length
+                    });
+                    continue;
+                }
+                var props = Object(spec, "properties");
+                var expectedFamily = Required(spec, "family");
+                if (RoomActions.Family(owned[0]) != expectedFamily)
+                    differences.Add(new
+                    {
+                        id,
+                        code = "route-family-mismatch",
+                        expected = expectedFamily,
+                        actual = RoomActions.Family(owned[0])
+                    });
+                else if (!RoomActions.GeometryMatches(persistedBoard, owned[0], props))
+                    differences.Add(new
+                    {
+                        id,
+                        code = "route-geometry-mismatch",
+                        actual = RoomActions.PrimitiveDetail(persistedBoard, owned[0])
+                    });
+                if (!MatchesPlacement(persistedBoard, owned[0], props))
+                    differences.Add(new
+                    {
+                        id,
+                        code = "route-placement-mismatch",
+                        actual = RoomActions.PrimitiveDetail(persistedBoard, owned[0])
+                    });
+            }
+            var persistedById = persisted.Where(value => !string.IsNullOrWhiteSpace(value.GetState_UniqueId())).GroupBy(value => value.GetState_UniqueId(), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            var persistedByOwnership = persisted.Where(value => value.GetState_UnionIndex() != 0).GroupBy(value => value.GetState_UnionIndex()).ToDictionary(group => group.Key, group => group.ToArray());
+            foreach (var spec in reconnect)
+            {
+                var id = JsonFields.String(spec, "unique_id");
+                var ownership = JsonFields.Long(spec, "ownership_index", -1);
+                PCB.IPCB_Primitive? primitive = null;
+                if (id is not null)
+                    persistedById.TryGetValue(id, out primitive);
+                else if (ownership >= 0 && persistedByOwnership.TryGetValue(checked((int)ownership), out var owned) && owned.Length == 1)
+                    primitive = owned[0];
+                var expectedNet = spec.TryGetProperty("net_name", out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+                if (primitive is null || !string.Equals(RoomActions.NetName(primitive), expectedNet, StringComparison.OrdinalIgnoreCase))
+                    differences.Add(new
+                    {
+                        unique_id = id,
+                        ownership_index = ownership < 0 ? null : (int?)ownership,
+                        code = "reconnect-readback-mismatch",
+                        expected_net = expectedNet,
+                        actual_net = primitive is null ? null : RoomActions.NetName(primitive)
+                    });
+            }
+            if (differences.Count > 0)
+                throw new ApiException(422, "ROUTING_READBACK_MISMATCH", "Managed routing postconditions did not survive save/close/reopen.", new
+                {
+                    differences
+                });
+            return new
+            {
+                status = "applied",
+                path = context.Path,
+                backup,
+                input_sha256 = Required(parameters, "expected_sha256"),
+                output_sha256 = Hash(context.Path),
+                changes,
+                readback,
+                authority = "AD26 typed route factories and net reconnects; unowned primitives preserved; exact safe-save close/reopen postconditions"
+            };
+        }
+        catch (Exception error) { Rollback(client, context.Path, backup, error, "PCB_ROUTING_TOPOLOGY_ROLLED_BACK"); throw; }
+    }
+
+    internal static object PlanesInspect(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.planes.inspect params", "path", "managed_prefix", "artifact_path");
+        var context = Open(client, parameters);
+        var prefix = JsonFields.String(parameters, "managed_prefix");
+        var planes = InternalPlanes(context.Board);
+        var split = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eSplitPlaneObject).Cast<PCB.IPCB_SplitPlane>().Where(value => prefix is null || OwnedBy(value, prefix)).Select(value => SplitDetail(context.Board, value)).ToArray();
+        var teardrops = Objects(context.Board).Where(value => value.GetState_TearDrop()).Select(value => new { unique_id = value.GetState_UniqueId(), ownership_index = value.GetState_UnionIndex(), family = RoomActions.Family(value), net_name = RoomActions.NetName(value) }).ToArray();
+        return InspectionArtifacts.Complete(parameters, new
+        {
+            path = context.Path,
+            sha256 = Hash(context.Path),
+            internal_planes = planes,
+            split_planes = split,
+            teardrops,
+            authority = "AD26 V7 internal-plane layer state, IPCB_SplitPlane segments, durable UnionIndex ownership and typed teardrop flags"
+        });
+    }
+
+    internal static object PlanesApply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.planes.apply params", "path", "expected_sha256", "managed_prefix", "internal_planes", "split_planes", "teardrops");
+        var context = Open(client, parameters, true);
+        GuardHash(context.Path, Required(parameters, "expected_sha256"));
+        var prefix = Required(parameters, "managed_prefix");
+        var requestedSplit = Array(parameters, "split_planes");
+        if (Array(parameters, "teardrops").Length > 0)
+            throw new ApiException(409, "USE_EXPLICIT_TEARDROP_TOPOLOGY", "AD26 does not persist direct TearDrop-bit mutation; use pcb.teardrops.apply with reviewed native copper contours.");
+        var desired = new HashSet<int>();
+        var backup = Backup(context.Path);
+        var applied = new List<object>();
+        try
+        {
+            var nets = Nets(context.Board);
+            var initial = Objects(context.Board);
+            context.Server.PreProcess();
+            try
+            {
+                foreach (var spec in Array(parameters, "internal_planes"))
+                {
+                    JsonFields.Only(spec, "internal plane", "layer", "net_name");
+                    var name = Required(spec, "layer");
+                    var layer = Layer(context.Board, name, true);
+                    var net = Required(spec, "net_name");
+                    if (!nets.ContainsKey(net))
+                        throw new ApiException(404, "PLANE_NET_NOT_FOUND", net);
+                    if (string.Equals(context.Board.GetState_InternalPlaneNetName(layer), net, StringComparison.OrdinalIgnoreCase))
+                    {
+                        applied.Add(new
+                        {
+                            kind = "internal-plane",
+                            op = "noop",
+                            layer = name,
+                            net_name = net
+                        });
+                        continue;
+                    }
+                    context.Board.SetState_InternalPlaneNetName(layer, net);
+                    context.Board.InvalidatePlane((int)layer.GetID());
+                    applied.Add(new
+                    {
+                        kind = "internal-plane",
+                        op = "assign",
+                        layer = name,
+                        net_name = net
+                    });
+                }
+                foreach (var spec in requestedSplit)
+                {
+                    JsonFields.Only(spec, "split plane", "id", "layer", "net_name", "points_nm");
+                    var id = Required(spec, "id");
+                    var ownership = OwnershipIndex(prefix, id);
+                    if (!desired.Add(ownership))
+                        throw new ApiException(400, "DUPLICATE_SPLIT_PLANE_OWNERSHIP", id);
+                    var owned = initial.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
+                    if (owned.Length > 1)
+                        throw new ApiException(409, "SPLIT_PLANE_OWNERSHIP_AMBIGUOUS", id);
+                    var old = owned.SingleOrDefault();
+                    if (old is not null && old.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eSplitPlaneObject)
+                        throw new ApiException(409, "SPLIT_PLANE_OWNERSHIP_COLLISION", id);
+                    if (old is PCB.IPCB_SplitPlane existing && SplitMatches(context.Board, existing, spec))
+                    {
+                        applied.Add(new
+                        {
+                            kind = "split-plane",
+                            op = "noop",
+                            id,
+                            ownership_index = ownership
+                        });
+                        continue;
+                    }
+                    if (old is not null)
+                        context.Board.RemovePCBObject(old);
+                    var plane = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(context.Server, PCB.TObjectId.eSplitPlaneObject, PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default) as PCB.IPCB_SplitPlane ?? throw new ApiException(422, "SPLIT_PLANE_CREATE_FAILED", id);
+                    plane.SetState_UniqueID(Guid.NewGuid().ToString("N")[..8].ToUpperInvariant());
+                    plane.SetState_UnionIndex(ownership);
+                    RoomActions.SetLayer(context.Board, plane, Required(spec, "layer"));
+                    var net = Required(spec, "net_name");
+                    if (!nets.TryGetValue(net, out var nativeNet))
+                        throw new ApiException(404, "PLANE_NET_NOT_FOUND", net);
+                    plane.SetState_Net(nativeNet);
+                    var points = Points(spec, "points_nm");
+                    plane.SetState_PointCount(points.Length);
+                    for (var index = 0; index < points.Length; index++)
+                        PCB.IPCB_SplitPlaneHelper.SetState_Segments(plane, index, new PCB.PolySegment { Kind = PCB.TPolySegmentType.ePolySegmentLine, Vx = NativeUnits.NanometersToCoord(points[index][0]), Vy = NativeUnits.NanometersToCoord(points[index][1]) });
+                    context.Board.AddPCBObject(plane);
+                    plane.Pour();
+                    applied.Add(new
+                    {
+                        kind = "split-plane",
+                        op = old is null ? "create" : "replace",
+                        id,
+                        ownership_index = ownership
+                    });
+                }
+                foreach (var stale in initial.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eSplitPlaneObject && OwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex())))
+                {
+                    context.Board.RemovePCBObject(stale);
+                    applied.Add(new
+                    {
+                        kind = "delete-split-plane",
+                        native_id = stale.GetState_UniqueId(),
+                        ownership_index = stale.GetState_UnionIndex()
+                    });
+                }
+            }
+            finally { context.Server.PostProcess(); }
+            SaveReopen(client, context);
+            var readback = PlanesInspect(client, JsonSerializer.SerializeToElement(new
+            {
+                path = context.Path,
+                managed_prefix = prefix
+            }, JsonOptions.Default));
+            var persistedBoard = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+            var persisted = Objects(persistedBoard);
+            var differences = new List<object>();
+            foreach (var spec in Array(parameters, "internal_planes"))
+            {
+                var name = Required(spec, "layer");
+                var actual = persistedBoard.GetState_InternalPlaneNetName(Layer(persistedBoard, name, true));
+                var expected = Required(spec, "net_name");
+                if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                    differences.Add(new
+                    {
+                        kind = "internal-plane",
+                        layer = name,
+                        expected,
+                        actual
+                    });
+            }
+            foreach (var spec in requestedSplit)
+            {
+                var id = Required(spec, "id");
+                var ownership = OwnershipIndex(prefix, id);
+                var owned = persisted.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
+                if (owned.Length != 1 || owned[0] is not PCB.IPCB_SplitPlane plane || !SplitMatches(persistedBoard, plane, spec) || plane.GetState_AreaSize() <= 0)
+                    differences.Add(new
+                    {
+                        kind = "split-plane",
+                        id,
+                        ownership_index = ownership,
+                        code = "split-plane-readback-mismatch",
+                        native_count = owned.Length
+                    });
+            }
+            var managedCount = persisted.Count(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eSplitPlaneObject && OwnedBy(value, prefix));
+            if (managedCount != desired.Count)
+                differences.Add(new
+                {
+                    kind = "split-plane",
+                    code = "managed-split-count-mismatch",
+                    expected = desired.Count,
+                    actual = managedCount
+                });
+            if (differences.Count > 0)
+                throw new ApiException(422, "PLANE_READBACK_MISMATCH", "Plane postconditions did not survive save/close/reopen.", new
+                {
+                    differences
+                });
+            return new
+            {
+                status = "applied",
+                path = context.Path,
+                backup,
+                output_sha256 = Hash(context.Path),
+                applied,
+                readback,
+                authority = "AD26 native internal/split plane models with exact idempotent save/reopen postconditions"
+            };
+        }
+        catch (Exception error) { Rollback(client, context.Path, backup, error, "PCB_PLANE_TOPOLOGY_ROLLED_BACK"); throw; }
+    }
+
+    internal static object TeardropsInspect(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.teardrops.inspect params", "path", "managed_prefix", "artifact_path");
+        var context = Open(client, parameters);
+        var prefix = JsonFields.String(parameters, "managed_prefix");
+        var ownershipScope = prefix is null ? null : "teardrop:" + prefix;
+        var regions = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRegionObject && !value.GetState_IsKeepout()).Cast<PCB.IPCB_Region>().Where(value => ownershipScope is not null ? OwnedBy(value, ownershipScope) : (value.GetState_Name() ?? "").StartsWith("TEARDROP:", StringComparison.Ordinal)).Select(value => RoomActions.PrimitiveDetail(context.Board, value)).ToArray();
+        return InspectionArtifacts.Complete(parameters, new
+        {
+            path = context.Path,
+            sha256 = Hash(context.Path),
+            managed_prefix = prefix,
+            teardrop_count = regions.Length,
+            teardrops = regions,
+            authority = "AD26 native ownership-scoped copper IPCB_Region topology; explicit reviewed contour, net and layer; no synthetic auto-generation"
+        });
+    }
+
+    internal static object TeardropsApply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.teardrops.apply params", "path", "expected_sha256", "managed_prefix", "teardrops");
+        var context = Open(client, parameters, true);
+        GuardHash(context.Path, Required(parameters, "expected_sha256"));
+        var prefix = Required(parameters, "managed_prefix");
+        if (prefix.Length < 3)
+            throw new ApiException(400, "MANAGED_PREFIX_TOO_SHORT", prefix);
+        var scope = "teardrop:" + prefix;
+        var specs = Array(parameters, "teardrops");
+        var desired = new HashSet<int>();
+        var backup = Backup(context.Path);
+        var changes = new List<object>();
+        try
+        {
+            var initial = Objects(context.Board);
+            var nets = Nets(context.Board);
+            context.Server.PreProcess();
+            try
+            {
+                foreach (var spec in specs)
+                {
+                    JsonFields.Only(spec, "teardrop", "id", "layer", "net_name", "points_nm", "locked");
+                    var id = Required(spec, "id");
+                    var ownership = OwnershipIndex(scope, id);
+                    if (!desired.Add(ownership))
+                        throw new ApiException(400, "DUPLICATE_TEARDROP_OWNERSHIP", id);
+                    var props = TeardropProps(spec, id);
+                    var owned = initial.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
+                    if (owned.Length > 1)
+                        throw new ApiException(409, "TEARDROP_OWNERSHIP_AMBIGUOUS", id);
+                    var old = owned.SingleOrDefault();
+                    if (old is not null && old.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eRegionObject)
+                        throw new ApiException(409, "TEARDROP_OWNERSHIP_COLLISION", id);
+                    if (old is not null && RoomActions.GeometryMatches(context.Board, old, props) && MatchesPlacement(context.Board, old, props))
+                    {
+                        changes.Add(new
+                        {
+                            op = "noop",
+                            id,
+                            ownership_index = ownership
+                        });
+                        continue;
+                    }
+                    if (old is not null)
+                        context.Board.RemovePCBObject(old);
+                    var region = RoomActions.CreateGeometry(context.Server, context.Board, "region", Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), props, nets);
+                    region.SetState_UnionIndex(ownership);
+                    context.Board.AddPCBObject(region);
+                    changes.Add(new
+                    {
+                        op = old is null ? "create" : "replace",
+                        id,
+                        ownership_index = ownership
+                    });
+                }
+                foreach (var stale in initial.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRegionObject && OwnedBy(value, scope) && !desired.Contains(value.GetState_UnionIndex())))
+                {
+                    context.Board.RemovePCBObject(stale);
+                    changes.Add(new
+                    {
+                        op = "delete",
+                        ownership_index = stale.GetState_UnionIndex()
+                    });
+                }
+                context.Board.ConnectivelyValidateNets();
+            }
+            finally { context.Server.PostProcess(); }
+            SaveReopen(client, context);
+            var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+            var persisted = Objects(reopened);
+            var differences = new List<object>();
+            foreach (var spec in specs)
+            {
+                var id = Required(spec, "id");
+                var ownership = OwnershipIndex(scope, id);
+                var owned = persisted.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
+                var props = TeardropProps(spec, id);
+                if (owned.Length != 1 || owned[0].Internal_GetState_ObjectID() != (int)PCB.TObjectId.eRegionObject || !RoomActions.GeometryMatches(reopened, owned[0], props) || !MatchesPlacement(reopened, owned[0], props))
+                    differences.Add(new
+                    {
+                        id,
+                        ownership_index = ownership,
+                        code = "teardrop-readback-mismatch",
+                        native_count = owned.Length
+                    });
+            }
+            var managedCount = persisted.Count(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRegionObject && OwnedBy(value, scope));
+            if (managedCount != desired.Count)
+                differences.Add(new
+                {
+                    code = "managed-teardrop-count-mismatch",
+                    expected = desired.Count,
+                    actual = managedCount
+                });
+            if (differences.Count > 0)
+                throw new ApiException(422, "TEARDROP_READBACK_MISMATCH", "Explicit native teardrop topology did not survive save/close/reopen.", new
+                {
+                    differences
+                });
+            var readback = TeardropsInspect(client, JsonSerializer.SerializeToElement(new
+            {
+                path = context.Path,
+                managed_prefix = prefix
+            }, JsonOptions.Default));
+            return new
+            {
+                status = "applied",
+                path = context.Path,
+                backup,
+                input_sha256 = Required(parameters, "expected_sha256"),
+                output_sha256 = Hash(context.Path),
+                changes,
+                readback,
+                authority = "AD26 typed copper IPCB_Region desired state with durable UnionIndex ownership, net/layer binding and exact save/reopen postconditions"
+            };
+        }
+        catch (Exception error) { Rollback(client, context.Path, backup, error, "PCB_TEARDROP_TOPOLOGY_ROLLED_BACK"); throw; }
+    }
+
+    internal static object TestpointsInspect(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.testpoints.inspect params", "path", "artifact_path");
+        var context = Open(client, parameters);
+        // Only pads and vias carry testpoint state; other iterator objects (nets, rules, classes...) throw EIntfCastError on the getters.
+        // A native failure names its stage and object so it is diagnosable instead of a bare "Interface not supported".
+        var stage = "iterate";
+        object[] points;
+        PCB.TRuleKind[] ruleKinds;
+        try
+        {
+            var found = new List<object>();
+            foreach (var value in Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() is (int)PCB.TObjectId.ePadObject or (int)PCB.TObjectId.eViaObject))
+            {
+                stage = "testpoint flags " + value.GetState_UniqueId();
+                if (value.GetState_IsTestPoint_Top() || value.GetState_IsTestPoint_Bottom() || value.GetState_IsAssyTestPoint_Top() || value.GetState_IsAssyTestPoint_Bottom())
+                {
+                    stage = "testpoint detail " + value.GetState_UniqueId();
+                    found.Add(TestpointDetail(value, context.Board));
+                }
+            }
+            points = [.. found];
+            stage = "rule kinds";
+            ruleKinds = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRuleObject).Cast<PCB.IPCB_Rule>().Select(PCB.IPCB_RuleHelper.GetState_RuleKind).ToArray();
+        }
+        catch (Exception error) when (error is COMException or InvalidCastException)
+        {
+            throw new ApiException(500, "TESTPOINT_INSPECT_NATIVE_FAILED", stage + ": " + error.Message);
+        }
+        return InspectionArtifacts.Complete(parameters, new
+        {
+            path = context.Path,
+            sha256 = Hash(context.Path),
+            testpoints = points,
+            has_fabrication_style_rule = ruleKinds.Contains(PCB.TRuleKind.eRule_TestPointStyle),
+            has_fabrication_usage_rule = ruleKinds.Contains(PCB.TRuleKind.eRule_TestPointUsage),
+            has_assembly_style_rule = ruleKinds.Contains(PCB.TRuleKind.eRule_AssyTestPointStyle),
+            has_assembly_usage_rule = ruleKinds.Contains(PCB.TRuleKind.eRule_AssyTestPointUsage),
+            authority = "AD26 native testpoint flags, physical pad/via state, ownership and rule kinds"
+        });
+    }
+
+    internal static object TestpointsAllocate(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.testpoints.allocate params", "path", "expected_sha256", "net_names", "side", "minimum_diameter_nm", "allow_component_pads", "assembly");
+        var context = Open(client, parameters, true);
+        GuardHash(context.Path, Required(parameters, "expected_sha256"));
+        var names = JsonFields.Strings(parameters, "net_names");
+        if (names.Length == 0)
+            throw new ApiException(400, "TESTPOINT_NETS_REQUIRED", "net_names");
+        var side = (JsonFields.String(parameters, "side") ?? "either").ToLowerInvariant();
+        if (side is not ("top" or "bottom" or "either"))
+            throw new ApiException(400, "TESTPOINT_SIDE_INVALID", side);
+        var minimum = JsonFields.Long(parameters, "minimum_diameter_nm", 500000);
+        var allowComponent = JsonFields.Bool(parameters, "allow_component_pads", false);
+        var assembly = JsonFields.Bool(parameters, "assembly", false);
+        var candidates = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() is (int)PCB.TObjectId.ePadObject or (int)PCB.TObjectId.eViaObject).Where(value => allowComponent || PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null).Select(value => new { value, net = RoomActions.NetName(value), diameter = Diameter(value), at = Location(value), top = SideAccessible(context.Board, value, true), bottom = SideAccessible(context.Board, value, false) }).Where(value => value.diameter >= minimum && value.net is not null && (side == "either" ? value.top || value.bottom : side == "top" ? value.top : value.bottom)).ToArray();
+        var chosen = new List<TestpointChoice>();
+        var backup = Backup(context.Path);
+        try
+        {
+            context.Server.PreProcess();
+            try
+            {
+                foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var candidate = candidates.Where(value => value.net!.Equals(name, StringComparison.OrdinalIgnoreCase)).OrderByDescending(value => value.diameter).ThenBy(value => value.at[0]).ThenBy(value => value.at[1]).ThenBy(value => value.value.GetState_UnionIndex()).FirstOrDefault() ?? throw new ApiException(422, "TESTPOINT_CANDIDATE_NOT_FOUND", name);
+                    var top = side == "top" || (side == "either" && candidate.top);
+                    var bottom = side == "bottom" || (side == "either" && !candidate.top && candidate.bottom);
+                    if (assembly)
+                    {
+                        candidate.value.SetState_IsAssyTestPoint_Top(false);
+                        candidate.value.SetState_IsAssyTestPoint_Bottom(false);
+                        candidate.value.SetState_IsAssyTestPoint_Top(top);
+                        candidate.value.SetState_IsAssyTestPoint_Bottom(bottom);
+                    }
+                    else
+                    {
+                        candidate.value.SetState_IsTestPoint_Top(false);
+                        candidate.value.SetState_IsTestPoint_Bottom(false);
+                        candidate.value.SetState_IsTestPoint_Top(top);
+                        candidate.value.SetState_IsTestPoint_Bottom(bottom);
+                    }
+                    chosen.Add(new(name, candidate.value.GetState_UniqueId(), candidate.value.GetState_UnionIndex(), RoomActions.Family(candidate.value), candidate.at[0], candidate.at[1], top ? "top" : "bottom", candidate.diameter, assembly));
+                }
+            }
+            finally { context.Server.PostProcess(); }
+            SaveReopen(client, context);
+            var readback = TestpointsInspect(client, JsonSerializer.SerializeToElement(new
+            {
+                path = context.Path
+            }, JsonOptions.Default));
+            var data = JsonSerializer.SerializeToElement(readback, JsonOptions.Default);
+            var points = data.GetProperty("testpoints").EnumerateArray().ToArray();
+            var differences = new List<object>();
+            foreach (var expected in chosen)
+            {
+                var matches = points.Where(point => (expected.OwnershipIndex != 0 && point.GetProperty("ownership_index").GetInt32() == expected.OwnershipIndex) || (expected.OwnershipIndex == 0 && string.Equals(point.GetProperty("net_name").GetString(), expected.NetName, StringComparison.OrdinalIgnoreCase) && point.GetProperty("x_nm").GetInt64() == expected.XNm && point.GetProperty("y_nm").GetInt64() == expected.YNm)).ToArray();
+                var flag = matches.Length == 1 && (expected.Assembly ? (expected.Side == "top" ? matches[0].GetProperty("assembly_top").GetBoolean() : matches[0].GetProperty("assembly_bottom").GetBoolean()) : (expected.Side == "top" ? matches[0].GetProperty("top").GetBoolean() : matches[0].GetProperty("bottom").GetBoolean()));
+                if (!flag)
+                    differences.Add(new
+                    {
+                        net_name = expected.NetName,
+                        ownership_index = expected.OwnershipIndex,
+                        x_nm = expected.XNm,
+                        y_nm = expected.YNm,
+                        code = "testpoint-readback-mismatch",
+                        native_count = matches.Length
+                    });
+            }
+            if (differences.Count > 0)
+                throw new ApiException(422, "TESTPOINT_READBACK_MISMATCH", "Allocated testpoint flags did not survive save/close/reopen.", new
+                {
+                    differences
+                });
+            return new
+            {
+                status = "applied",
+                path = context.Path,
+                backup,
+                output_sha256 = Hash(context.Path),
+                chosen,
+                policy = "deterministic largest physically side-accessible non-component pad/via per requested net with coordinate/ownership tie-break and exact readback; no autonomous XY placement",
+                readback
+            };
+        }
+        catch (Exception error) { Rollback(client, context.Path, backup, error, "TESTPOINT_ALLOCATION_ROLLED_BACK"); throw; }
+    }
+
+    internal static object TestpointsValidate(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.testpoints.validate params", "path", "net_names", "minimum_diameter_nm", "require_style_rule", "require_usage_rule", "assembly", "drc_report_path", "artifact_path");
+        var path = Required(parameters, "path");
+        var inspection = TestpointsInspect(client, JsonSerializer.SerializeToElement(new
+        {
+            path
+        }, JsonOptions.Default));
+        var data = JsonSerializer.SerializeToElement(inspection, JsonOptions.Default);
+        var minimum = JsonFields.Long(parameters, "minimum_diameter_nm", 500000);
+        var requested = JsonFields.Strings(parameters, "net_names");
+        var assembly = JsonFields.Bool(parameters, "assembly", false);
+        var points = data.GetProperty("testpoints").EnumerateArray().Where(point => assembly ? point.GetProperty("assembly_top").GetBoolean() || point.GetProperty("assembly_bottom").GetBoolean() : point.GetProperty("top").GetBoolean() || point.GetProperty("bottom").GetBoolean()).ToArray();
+        var relevant = requested.Length == 0 ? points : points.Where(point => requested.Contains(point.GetProperty("net_name").GetString() ?? "", StringComparer.OrdinalIgnoreCase)).ToArray();
+        var findings = new List<object>();
+        foreach (var net in requested)
+            if (!relevant.Any(point => string.Equals(point.GetProperty("net_name").GetString(), net, StringComparison.OrdinalIgnoreCase)))
+                findings.Add(new
+                {
+                    code = "TESTPOINT_NET_UNCOVERED",
+                    net_name = net,
+                    assembly
+                });
+        foreach (var point in relevant)
+        {
+            var id = point.GetProperty("unique_id").GetString();
+            var ownership = point.GetProperty("ownership_index").GetInt32();
+            var x = point.GetProperty("x_nm").GetInt64();
+            var y = point.GetProperty("y_nm").GetInt64();
+            if (point.GetProperty("diameter_nm").GetInt64() < minimum)
+                findings.Add(new
+                {
+                    code = "TESTPOINT_TOO_SMALL",
+                    unique_id = id,
+                    ownership_index = ownership,
+                    x_nm = x,
+                    y_nm = y,
+                    minimum_diameter_nm = minimum
+                });
+            if (point.GetProperty("under_component").GetBoolean())
+                findings.Add(new
+                {
+                    code = "TESTPOINT_UNDER_COMPONENT",
+                    unique_id = id,
+                    ownership_index = ownership,
+                    x_nm = x,
+                    y_nm = y
+                });
+            if ((assembly ? point.GetProperty("assembly_top").GetBoolean() : point.GetProperty("top").GetBoolean()) && !point.GetProperty("physically_accessible_top").GetBoolean())
+                findings.Add(new
+                {
+                    code = "TESTPOINT_TOP_NOT_PHYSICALLY_ACCESSIBLE",
+                    unique_id = id,
+                    ownership_index = ownership,
+                    x_nm = x,
+                    y_nm = y
+                });
+            if ((assembly ? point.GetProperty("assembly_bottom").GetBoolean() : point.GetProperty("bottom").GetBoolean()) && !point.GetProperty("physically_accessible_bottom").GetBoolean())
+                findings.Add(new
+                {
+                    code = "TESTPOINT_BOTTOM_NOT_PHYSICALLY_ACCESSIBLE",
+                    unique_id = id,
+                    ownership_index = ownership,
+                    x_nm = x,
+                    y_nm = y
+                });
+        }
+        var style = assembly ? data.GetProperty("has_assembly_style_rule").GetBoolean() : data.GetProperty("has_fabrication_style_rule").GetBoolean();
+        var usage = assembly ? data.GetProperty("has_assembly_usage_rule").GetBoolean() : data.GetProperty("has_fabrication_usage_rule").GetBoolean();
+        if (JsonFields.Bool(parameters, "require_style_rule", true) && !style)
+            findings.Add(new
+            {
+                code = "TESTPOINT_STYLE_RULE_MISSING",
+                assembly
+            });
+        if (JsonFields.Bool(parameters, "require_usage_rule", true) && !usage)
+            findings.Add(new
+            {
+                code = "TESTPOINT_USAGE_RULE_MISSING",
+                assembly
+            });
+        object? drc = null;
+        var report = JsonFields.String(parameters, "drc_report_path");
+        if (report is not null)
+        {
+            drc = PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new
+            {
+                path,
+                report_path = report
+            }, JsonOptions.Default));
+            var drcData = JsonSerializer.SerializeToElement(drc, JsonOptions.Default);
+            if (!drcData.GetProperty("drc_passed").GetBoolean())
+                findings.Add(new
+                {
+                    code = "NATIVE_DRC_FAILED",
+                    report_path = report,
+                    violation_count = drcData.GetProperty("violation_count")
+                });
+        }
+        return InspectionArtifacts.Complete(parameters, new
+        {
+            status = findings.Count == 0 ? "passed" : "failed",
+            passed = findings.Count == 0,
+            assembly,
+            requested_net_count = requested.Length,
+            relevant_testpoint_count = relevant.Length,
+            findings,
+            inspection,
+            drc,
+            authority = "native category-specific flags, pad/via physical side access, sizes, component obstruction, fabrication/assembly rule presence and optional IPCB_Board batch DRC"
+        });
+    }
+
+    private sealed record Context(string Path, IServerDocument Document, PCB.IPCB_ServerInterface Server, PCB.IPCB_Board Board);
+    private sealed record TestpointChoice(string NetName, string? UniqueId, int OwnershipIndex, string Family, long XNm, long YNm, string Side, long DiameterNm, bool Assembly);
+    private static Context Open(IClient client, JsonElement parameters, bool mutation = false)
+    {
+        var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
+        if (!File.Exists(path) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(404, "PCBDOC_NOT_FOUND", path);
+        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+        if (mutation && document.GetModified())
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
+        return new(path, document, server, board);
+    }
+    private static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
+    {
+        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "");
+        var result = new List<PCB.IPCB_Primitive>();
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                result.Add(value);
+        }
+        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        return result.ToArray();
+    }
+    private static Dictionary<string, PCB.IPCB_Net> Nets(PCB.IPCB_Board board) => Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eNetObject).Cast<PCB.IPCB_Net>().ToDictionary(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase);
+    private static JsonObject RouteRecord(PCB.IPCB_Board board, PCB.IPCB_Primitive value, string layerKind)
+    {
+        var record = JsonSerializer.SerializeToNode(RoomActions.PrimitiveDetail(board, value), JsonOptions.Default) as JsonObject ?? throw new ApiException(500, "ROUTE_RECORD_INVALID", value.GetState_UniqueId() ?? "");
+        record["layer_kind"] = layerKind;
+        if (RoomActions.UniqueIdReason(value.GetState_UniqueId()) is string reason)
+            record["unique_id_reason"] = reason;
+        record["stable_id"] = RoomActions.StableId(value);   // D3: deterministic geometry id, beside an honest unique_id
+        return record;
+    }
+    private static bool Route(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() is (int)PCB.TObjectId.eTrackObject or (int)PCB.TObjectId.eArcObject or (int)PCB.TObjectId.eViaObject;
+    private static bool Reconnectable(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() is (int)PCB.TObjectId.eTrackObject or (int)PCB.TObjectId.eArcObject or (int)PCB.TObjectId.eViaObject or (int)PCB.TObjectId.ePadObject;
+    private static bool OwnedBy(PCB.IPCB_Primitive value, string prefix) => (value.GetState_UnionIndex() & unchecked((int)0x7FFF0000)) == OwnershipNamespace(prefix);
+    private static int OwnershipNamespace(string prefix)
+    {
+        var bytes = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("pcb-topology:" + prefix));
+        var value = BitConverter.ToUInt16(bytes) & 0x7FFF;
+        if (value == 0)
+            value = 1;
+        return value << 16;
+    }
+    private static int OwnershipIndex(string prefix, string id)
+    {
+        var bytes = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("pcb-topology-item:" + prefix + "\n" + id));
+        var item = BitConverter.ToUInt16(bytes);
+        if (item == 0)
+            item = 1;
+        return OwnershipNamespace(prefix) | item;
+    }
+    private static bool MatchesPlacement(PCB.IPCB_Board board, PCB.IPCB_Primitive value, JsonElement props)
+    {
+        var layer = JsonFields.String(props, "layer");
+        var net = JsonFields.String(props, "net_name");
+        return (layer is null || string.Equals(layer, RoomActions.LayerName(board, value), StringComparison.OrdinalIgnoreCase)) && (net is null || string.Equals(net, RoomActions.NetName(value), StringComparison.OrdinalIgnoreCase)) && value.GetState_Moveable() != JsonFields.Bool(props, "locked", false);
+    }
+    private static object[] InternalPlanes(PCB.IPCB_Board board)
+    {
+        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
+        var result = new List<object>();
+        for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
+        {
+            var id = PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
+            if (id < PCB.TV6_Layer.eV6_InternalPlane1 || id > PCB.TV6_Layer.eV6_InternalPlane16)
+                continue;
+            var legacy = layer as PCB.IPCB_LayerObject ?? throw new ApiException(422, "LAYER_OBJECT_UNAVAILABLE", id.ToString());
+            result.Add(new
+            {
+                layer_id = (int)id,
+                layer = legacy.GetState_LayerName(),
+                net_name = board.GetState_InternalPlaneNetName(PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy))
+            });
+        }
+        return result.ToArray();
+    }
+    private static PCB.V7_LayerBase Layer(PCB.IPCB_Board board, string name, bool requirePlane)
+    {
+        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", name);
+        for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
+            if (layer is PCB.IPCB_LayerObject legacy && legacy.GetState_LayerName()?.Equals(name, StringComparison.OrdinalIgnoreCase) == true)
+            {
+                var id = PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
+                if (requirePlane && (id < PCB.TV6_Layer.eV6_InternalPlane1 || id > PCB.TV6_Layer.eV6_InternalPlane16))
+                    throw new ApiException(400, "INTERNAL_PLANE_LAYER_REQUIRED", name);
+                return PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy);
+            }
+        throw new ApiException(404, "PCB_LAYER_NOT_FOUND", name);
+    }
+    private static object SplitDetail(PCB.IPCB_Board board, PCB.IPCB_SplitPlane value) => new { unique_id = value.GetState_UniqueId(), ownership_index = value.GetState_UnionIndex(), layer = RoomActions.LayerName(board, value), net_name = RoomActions.NetName(value), poured = value.GetState_AreaSize() > 0, points_nm = Enumerable.Range(0, value.GetState_PointCount()).Select(index => { var segment = PCB.IPCB_SplitPlaneHelper.GetState_Segments(value, index); return new[] { NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy) }; }).ToArray() };
+    private static bool SplitMatches(PCB.IPCB_Board board, PCB.IPCB_SplitPlane value, JsonElement spec)
+    {
+        if (!string.Equals(RoomActions.LayerName(board, value), Required(spec, "layer"), StringComparison.OrdinalIgnoreCase) || !string.Equals(RoomActions.NetName(value), Required(spec, "net_name"), StringComparison.OrdinalIgnoreCase))
+            return false;
+        var expected = Points(spec, "points_nm");
+        if (value.GetState_PointCount() != expected.Length)
+            return false;
+        for (var index = 0; index < expected.Length; index++)
+        {
+            var actual = PCB.IPCB_SplitPlaneHelper.GetState_Segments(value, index);
+            if (Math.Abs(NativeUnits.CoordToNanometers(actual.Vx) - expected[index][0]) > 10 || Math.Abs(NativeUnits.CoordToNanometers(actual.Vy) - expected[index][1]) > 10)
+                return false;
+        }
+        return true;
+    }
+    private static JsonElement TeardropProps(JsonElement spec, string id) => JsonSerializer.SerializeToElement(new { layer = Required(spec, "layer"), net_name = Required(spec, "net_name"), locked = JsonFields.Bool(spec, "locked", false), points_nm = Points(spec, "points_nm"), holes_nm = System.Array.Empty<long[][]>(), name = "TEARDROP:" + id }, JsonOptions.Default);
+    private static object TestpointDetail(PCB.IPCB_Primitive value, PCB.IPCB_Board board)
+    {
+        static T Field<T>(string field, Func<T> read)
+        {
+            try { return read(); }
+            catch (Exception error) when (error is COMException or InvalidCastException) { throw new COMException(field + ": " + error.Message, error); }
+        }
+        var at = Field("location", () => Location(value));
+        return new
+        {
+            unique_id = value.GetState_UniqueId(),
+            ownership_index = value.GetState_UnionIndex(),
+            family = Field("family", () => RoomActions.Family(value)),
+            net_name = Field("net_name", () => RoomActions.NetName(value)),
+            x_nm = at[0],
+            y_nm = at[1],
+            diameter_nm = Field("diameter", () => Diameter(value)),
+            under_component = Field("under_component", () => PCB.IPCB_PrimitiveHelper.GetState_Component(value) is not null),
+            top = value.GetState_IsTestPoint_Top(),
+            bottom = value.GetState_IsTestPoint_Bottom(),
+            assembly_top = value.GetState_IsAssyTestPoint_Top(),
+            assembly_bottom = value.GetState_IsAssyTestPoint_Bottom(),
+            physically_accessible_top = Field("physically_accessible_top", () => SideAccessible(board, value, true)),
+            physically_accessible_bottom = Field("physically_accessible_bottom", () => SideAccessible(board, value, false))
+        };
+    }
+    private static long Diameter(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eViaObject && value is PCB.IPCB_Via via ? NativeUnits.CoordToNanometers(via.GetState_Size()) : value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePadObject && value is PCB.IPCB_Pad pad ? NativeUnits.CoordToNanometers(Math.Max(pad.GetState_TopXSize(), pad.GetState_TopYSize())) : 0;
+    private static long[] Location(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eViaObject && value is PCB.IPCB_Via via ? [NativeUnits.CoordToNanometers(via.GetState_XLocation()), NativeUnits.CoordToNanometers(via.GetState_YLocation())] : value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePadObject && value is PCB.IPCB_Pad pad ? [NativeUnits.CoordToNanometers(pad.GetState_XLocation()), NativeUnits.CoordToNanometers(pad.GetState_YLocation())] : [0, 0];
+    private static bool SideAccessible(PCB.IPCB_Board board, PCB.IPCB_Primitive value, bool top)
+    {
+        // Dispatch on ObjectID first: AD26 answers QueryInterface(IPCB_Via) for some pads, and the via getters then fail (test-board XDKEDGEX).
+        if (value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eViaObject && value is PCB.IPCB_Via via)
+        {
+            var low = PCB.IPCB_ViaHelper.GetState_LowLayer(via);
+            var high = PCB.IPCB_ViaHelper.GetState_HighLayer(via);
+            var wanted = top ? "Top Layer" : "Bottom Layer";
+            return (low is not null && string.Equals(board.LayerName(low), wanted, StringComparison.OrdinalIgnoreCase)) || (high is not null && string.Equals(board.LayerName(high), wanted, StringComparison.OrdinalIgnoreCase));
+        }
+        if (value is PCB.IPCB_Pad)
+        {
+            var layer = RoomActions.LayerName(board, value);
+            return string.Equals(layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase) || string.Equals(layer, top ? "Top Layer" : "Bottom Layer", StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
+    private static long[][] Points(JsonElement parent, string name)
+    {
+        if (!parent.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array || value.GetArrayLength() < 3)
+            throw new ApiException(400, "POLYGON_POINTS_REQUIRED", name);
+        return value.EnumerateArray().Select(point => point.ValueKind == JsonValueKind.Array && point.GetArrayLength() == 2 && point[0].TryGetInt64(out var x) && point[1].TryGetInt64(out var y) ? new[] { x, y } : throw new ApiException(400, "INVALID_POINT", name)).ToArray();
+    }
+    private static JsonElement Object(JsonElement parent, string name) => parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Object ? value : throw new ApiException(400, "OBJECT_REQUIRED", name); private static JsonElement[] Array(JsonElement parent, string name)
+    {
+        if (!parent.TryGetProperty(name, out var value))
+            return [];
+        if (value.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "ARRAY_REQUIRED", name);
+        return value.EnumerateArray().Select(item => item.Clone()).ToArray();
+    }
+    private static string Required(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name); private static string Hash(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+    private static void GuardHash(string path, string expected)
+    {
+        var actual = Hash(path);
+        if (actual != expected)
+            throw new ApiException(409, "NATIVE_STATE_STALE", path, new
+            {
+                expected,
+                actual
+            });
+    }
+    private static string Backup(string path)
+    {
+        var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
+        Directory.CreateDirectory(root);
+        var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
+        File.Copy(path, backup, false);
+        return backup;
+    }
+    private static void SaveReopen(IClient client, Context context)
+    {
+        context.Document.SetModified(true);
+        context.Document.DoSafeFileSave("");
+        Close(client, context.Path);
+        if (IClientHelper.OpenDocument(client, "PCB", context.Path) is null)
+            throw new ApiException(422, "PCBDOC_REOPEN_FAILED", context.Path);
+    }
+    private static void Close(IClient client, string path)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            var document = IClientHelper.GetDocumentByPath(client, path);
+            if (document is null)
+                return;
+            IClientHelper.CloseDocument(client, document);
+            Thread.Sleep(50);
+        }
+        throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
+    }
+    private static void Rollback(IClient client, string path, string backup, Exception error, string code)
+    {
+        try
+        {
+            Close(client, path);
+            File.Copy(backup, path, true);
+        }
+        catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", code, new { error = error.ToString(), rollback = rollback.ToString(), backup }); }
+        throw new ApiException(422, code, "Native PCB topology mutation failed; original restored.", new
+        {
+            error = error.ToString(),
+            native_code = (error as ApiException)?.Code,
+            native_details = (error as ApiException)?.Details,
+            backup
+        });
+    }
+}

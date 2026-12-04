@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/si-pi-carrier-capture.schema.json",
+  "title": "etch native SI/PI carrier capture",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "status", "project", "pcb", "outjob", "provider_hash", "carriers", "opaque_payload_policy", "production_documents_touched", "authority", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.si-pi-carrier-capture"},
+    "version": {"const": "1.0.0"},
+    "status": {"const": "captured"},
+    "project": {"$ref": "#/$defs/nativeDocument"},
+    "pcb": {
+      "allOf": [
+        {"$ref": "#/$defs/nativeDocument"},
+        {
+          "type": "object",
+          "required": ["manifest_path", "manifest_hash", "policy_hash", "layer_stack_address", "layer_stack_hash"],
+          "properties": {
+            "manifest_path": {"type": "string", "minLength": 1},
+            "manifest_hash": {"$ref": "#/$defs/hash"},
+            "policy_hash": {"$ref": "#/$defs/hash"},
+            "layer_stack_address": {"const": "pcb/layer-stack/physical"},
+            "layer_stack_hash": {"$ref": "#/$defs/hash"}
+          }
+        }
+      ]
+    },
+    "outjob": {"$ref": "#/$defs/nativeDocument"},
+    "provider_hash": {"$ref": "#/$defs/hash"},
+    "carriers": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {"$ref": "#/$defs/carrier"}
+    },
+    "opaque_payload_policy": {"type": "string", "minLength": 1},
+    "production_documents_touched": {"const": false},
+    "authority": {"type": "string", "minLength": 1},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "nativeDocument": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/hash"}}
+    },
+    "carrier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "role", "settings", "settings_hash", "artifact_root", "artifacts", "native_run"],
+      "properties": {
+        "kind": {"enum": ["ipc-2581", "odb++"]},
+        "role": {"enum": ["primary", "secondary"]},
+        "variant_name": {"type": ["string", "null"]},
+        "settings": {"type": "object"},
+        "settings_hash": {"$ref": "#/$defs/hash"},
+        "artifact_root": {"type": "string", "minLength": 1},
+        "artifacts": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+        "native_run": {"type": "object"}
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+usage: etch call [-h] [--params PARAMS] [--params-file PARAMS_FILE] ACTION
+
+Run any managed action and print its job result
+
+positional arguments:
+  ACTION                Action name, e.g. design.state.export
+
+options:
+  -h, --help            show this help message and exit
+  --params PARAMS       JSON object
+  --params-file PARAMS_FILE
+                        Action parameters from a JSON file (portable across shells)
+
+examples:
+  etch call design.state.export --params-file params.json

@@ -1,0 +1,59 @@
+{
+  "category": "capacitor",
+  "content_hash": "sha256:b708f34a6d772447f3302af46fed31fb8f0d853f39f37a06a31b6c713e949f65",
+  "description": "Polarized capacitor with reviewed plus placement",
+  "designator_prefix": "C",
+  "footprints": [
+    {
+      "content_hash": "sha256:12e12233a97cae54a56fa8810c48400ae332c11f461d89c97789574551faddb9",
+      "default": true,
+      "id": "default",
+      "name": "CAPPRD-IR-GOLDEN",
+      "path": "footprint-ir/radial-cap.json"
+    }
+  ],
+  "id": "c-polarized-golden",
+  "lifecycle": "acceptance-fixture",
+  "manufacturer": "GENERIC",
+  "mpn": "GOLDEN-C",
+  "name": "C-POLARIZED-GOLDEN",
+  "parameters": {
+    "dielectric": "ELECTROLYTIC",
+    "display_voltage": true,
+    "tolerance": "20%",
+    "value": "100UF",
+    "voltage": "25V"
+  },
+  "pin_map": [
+    {
+      "footprint_pad": "1",
+      "symbol_pin": "1"
+    },
+    {
+      "footprint_pad": "2",
+      "symbol_pin": "2"
+    }
+  ],
+  "production_approved": false,
+  "provenance": {
+    "classification": "GENERIC",
+    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+  },
+  "schema": "org.etch.component",
+  "sourcing": [
+    {
+      "channel": "jlc-global",
+      "checked_date": "2026-08-12",
+      "id": "jlc-global-fixture",
+      "status": "qualified",
+      "supplier": "DigiKey",
+      "supplier_sku": "FIXTURE-ONLY",
+      "url": "https://example.invalid/fixture"
+    }
+  ],
+  "symbol": {
+    "content_hash": "sha256:c5595c8dcbf7f21fc11f738acf79838ecb698b3db7179cb2f4290f2e479373d5",
+    "path": "library-ir/symbols/c-polarized-golden.json"
+  },
+  "version": "0.1.0"
+}

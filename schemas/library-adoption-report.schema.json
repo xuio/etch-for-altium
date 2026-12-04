@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/library-adoption-report.schema.json",
+  "title": "Read-only native library adoption report",
+  "type": "object",
+  "required": ["schema", "version", "status", "path", "native_sha256_before", "native_sha256_after", "native_mutations", "complete", "loss_report", "observed_hash", "resource_count", "asset_count", "asset_directory", "default_ownership", "ownership_overrides", "authority", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.library-adoption-report"},
+    "version": {"const": "1.0.0"},
+    "status": {"enum": ["adopted", "blocked"]},
+    "path": {"type": "string", "minLength": 1},
+    "native_sha256_before": {"pattern": "^[0-9a-f]{64}$"},
+    "native_sha256_after": {"pattern": "^[0-9a-f]{64}$"},
+    "native_mutations": {"const": 0},
+    "complete": {"type": "boolean"},
+    "loss_report": {"type": "object"},
+    "observed_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "desired_hash": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+    "state_hash": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+    "resource_count": {"type": "integer", "minimum": 0},
+    "asset_count": {"type": "integer", "minimum": 0},
+    "asset_directory": {"type": "string", "minLength": 1},
+    "default_ownership": {"enum": ["managed", "imported", "observe"]},
+    "ownership_overrides": {"type": "object", "additionalProperties": {"enum": ["managed", "imported", "observe"]}},
+    "ownership_counts": {"type": ["object", "null"]},
+    "authority": {"type": "string", "minLength": 1},
+    "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

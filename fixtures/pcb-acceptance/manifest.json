@@ -1,0 +1,9 @@
+{
+  "schema": "org.etch.pcb-acceptance-corpus",
+  "version": "1.0.0",
+  "cases": [
+    {"id":"two-layer-mixed","file":"two-layer-mixed.json","covers":["two-layer","SMT","THT","via","polygon","mixed-rotation"]},
+    {"id":"multilayer-highspeed","file":"multilayer-highspeed.json","covers":["differential-pair","xsignal","impedance","routing-policy"]},
+    {"id":"mechanical-variants","file":"mechanical-variants.json","covers":["cutout","slot","height-region","variant","testpoint"]}
+  ]
+}

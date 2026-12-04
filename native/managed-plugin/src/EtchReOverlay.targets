@@ -1,0 +1,53 @@
+<Project>
+  <!-- Optional private overlay. A file named etch-overlay.props ABOVE the etch tree (the etch
+       checkout's parent directories) is imported when present; it adds the overlay sources and its
+       embedded native-bindings table. A plain clone finds nothing and builds the public plugin, no
+       flag needed. -p:EtchReOverlayDiscovery=false forces a public build inside a tree that has one.
+       The overlay reports itself at run time (re_overlay in worker/bindings status and etch doctor). -->
+  <PropertyGroup>
+    <_EtchTreeParent>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..\..'))</_EtchTreeParent>
+    <!-- Only two locations count: exactly <etch tree>\..\etch-overlay.props (monorepo tools/), or the copy
+         that etch dev reload/install stage inside the shipped tree (etch-overlay\, never committed). -->
+    <_EtchOverlayCandidate Condition="'$(EtchOverlayProps)' == '' and '$(EtchReOverlayDiscovery)' != 'false' and Exists('$(_EtchTreeParent)\etch-overlay.props')">$(_EtchTreeParent)\etch-overlay.props</_EtchOverlayCandidate>
+    <_EtchOverlayCandidate Condition="'$(EtchOverlayProps)' == '' and '$(_EtchOverlayCandidate)' == '' and '$(EtchReOverlayDiscovery)' != 'false' and Exists('$(MSBuildThisFileDirectory)..\..\..\etch-overlay\etch-overlay.props')">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..\etch-overlay\etch-overlay.props'))</_EtchOverlayCandidate>
+    <_EtchOverlayCandidate Condition="'$(EtchOverlayProps)' != ''">$(EtchOverlayProps)</_EtchOverlayCandidate>
+    <_EtchOverlayCandidateDir Condition="'$(_EtchOverlayCandidate)' != ''">$([System.IO.Path]::GetDirectoryName('$(_EtchOverlayCandidate)'))\etch-re-overlay\</_EtchOverlayCandidateDir>
+    <!-- Present only when the props, the overlay sources and its bindings table all exist (same rule as etch_ops.re_overlay_root). -->
+    <_EtchOverlayUsable Condition="'$(_EtchOverlayCandidate)' != '' and Exists('$(_EtchOverlayCandidate)') and Exists('$(_EtchOverlayCandidateDir)src') and Exists('$(_EtchOverlayCandidateDir)config\native-bindings.re.json')">true</_EtchOverlayUsable>
+  </PropertyGroup>
+  <Import Project="$(_EtchOverlayCandidate)" Condition="'$(_EtchOverlayUsable)' == 'true'" />
+  <PropertyGroup>
+    <EtchReOverlayPresent Condition="'$(EtchReOverlayPresent)' != 'true'">false</EtchReOverlayPresent>
+    <!-- Test-only host approval channel (TestHostApproval.cs, server.json testOnlyHostApprovals): only when the
+         monorepo overlay props set EtchTestHostApprovals; a public build has no test-approval code. -->
+    <EtchTestHostApprovals Condition="'$(_EtchOverlayUsable)' != 'true'">false</EtchTestHostApprovals>
+    <EtchTestHostApprovals Condition="'$(EtchTestHostApprovals)' != 'true'">false</EtchTestHostApprovals>
+    <!-- Release profile (-p:EtchReleaseBuild=true, build-plugin.ps1 -Release, package-release.ps1): never the test channel,
+         whatever an overlay props file says; the overlay itself stays. -->
+    <EtchTestHostApprovals Condition="'$(EtchReleaseBuild)' == 'true'">false</EtchTestHostApprovals>
+    <DefineConstants Condition="'$(EtchTestHostApprovals)' == 'true'">$(DefineConstants);ETCH_TEST_HOST_APPROVALS</DefineConstants>
+    <!-- Pre-rename user-data names (overlay provider-data/LegacyNames.cs): monorepo overlay props only; a public build
+         compiles LegacyNamesPublic.cs (empty lists) and has no old names at all. -->
+    <EtchLegacyNames Condition="'$(_EtchOverlayUsable)' != 'true'">false</EtchLegacyNames>
+    <EtchLegacyNames Condition="'$(EtchLegacyNames)' != 'true'">false</EtchLegacyNames>
+    <!-- Release profile: no pre-rename names in published binaries. -->
+    <EtchLegacyNames Condition="'$(EtchReleaseBuild)' == 'true'">false</EtchLegacyNames>
+    <DefineConstants Condition="'$(EtchLegacyNames)' == 'true'">$(DefineConstants);ETCH_LEGACY_NAMES</DefineConstants>
+    <!-- Dormant compound-file (OLE) stream commands of ProviderDataCli (overlay provider-data-cli/, provider-data/Ole*.cs):
+         private overlay only; a public build compiles OleStreamCommandsPublic.cs (no commands). -->
+    <DefineConstants Condition="'$(_EtchOverlayUsable)' == 'true'">$(DefineConstants);ETCH_OLE_READER</DefineConstants>
+  </PropertyGroup>
+  <!-- A global -p:EtchTestHostApprovals=true cannot be overridden above; the release profile refuses it instead. -->
+  <Target Name="EtchReleaseProfileGuard" BeforeTargets="BeforeBuild" Condition="'$(EtchReleaseBuild)' == 'true' and ('$(EtchTestHostApprovals)' == 'true' or '$(EtchLegacyNames)' == 'true' or $(DefineConstants.Contains('ETCH_TEST_HOST_APPROVALS')) or $(DefineConstants.Contains('ETCH_LEGACY_NAMES')))">
+    <Error Text="etch: the release profile (EtchReleaseBuild=true) must not compile the test-only host approval channel or the pre-rename legacy names (EtchTestHostApprovals, EtchLegacyNames)." />
+  </Target>
+  <!-- Overlay build stamp (Etch.ReOverlay.Stamp.txt): reported by system.worker.status (host reads the
+       active worker's copy), system.native_bindings.status and etch doctor. -->
+  <Target Name="EmbedReOverlayStamp" BeforeTargets="BeforeBuild" Condition="'$(EtchOverlaySources)' != 'false'">
+    <Message Importance="high" Condition="'$(_EtchOverlayCandidate)' != '' and '$(_EtchOverlayUsable)' != 'true'" Text="etch: overlay props $(_EtchOverlayCandidate) found but its etch-re-overlay sources/bindings are missing; building the public plugin." />
+    <WriteLinesToFile File="$(IntermediateOutputPath)re-overlay-stamp.txt" Lines="present $(EtchReOverlayPresent);version $(EtchReOverlayVersion);contract $(EtchReOverlayContract)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)re-overlay-stamp.txt" LogicalName="Etch.ReOverlay.Stamp.txt" />
+    </ItemGroup>
+  </Target>
+</Project>

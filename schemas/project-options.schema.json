@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/project-options.schema.json",
+  "title": "Managed Altium project options",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "project_path", "native_sha256", "provider_fingerprint", "comparison_options", "difference_levels", "eco_generation", "net_identifier", "erc_severity", "connection_matrix", "options", "semantic_hash", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.project-options"},
+    "version": {"const": "1.0.0"},
+    "project_path": {"type": "string", "minLength": 1},
+    "native_sha256": {"$ref": "#/$defs/hash"},
+    "provider_fingerprint": {"$ref": "#/$defs/hash"},
+    "comparison_options": {"type": "array", "items": {"$ref": "#/$defs/comparison"}},
+    "difference_levels": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/enumLevel"}},
+    "eco_generation": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/enumLevel"}},
+    "net_identifier": {"$ref": "#/$defs/netIdentifier"},
+    "erc_severity": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/enumLevel"}},
+    "connection_matrix": {"type": "array", "minItems": 289, "maxItems": 289, "items": {"$ref": "#/$defs/connection"}},
+    "options": {"$ref": "#/$defs/options"},
+    "semantic_hash": {"$ref": "#/$defs/hash"},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "enumLevel": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "kind_value", "level", "level_value"],
+      "properties": {"kind": {"type": "string", "minLength": 1}, "kind_value": {"type": "integer"}, "level": {"type": "string", "minLength": 1}, "level_value": {"type": "integer"}}
+    },
+    "comparison": {
+      "type": "object", "additionalProperties": false,
+      "required": ["object_kind", "object_kind_value", "min_match_percentage", "min_match_count", "use_name_matching", "show_match_dialog", "include_all_rules"],
+      "properties": {
+        "object_kind": {"type": "string", "minLength": 1}, "object_kind_value": {"type": "integer"},
+        "min_match_percentage": {"type": "integer", "minimum": 0, "maximum": 100}, "min_match_count": {"type": "integer", "minimum": 0},
+        "use_name_matching": {"type": "boolean"}, "show_match_dialog": {"type": "boolean"}, "include_all_rules": {"type": "boolean"}
+      }
+    },
+    "netIdentifier": {
+      "type": "object", "additionalProperties": false,
+      "required": ["scope", "scope_value", "allow_port_net_names", "allow_sheet_entry_net_names", "append_sheet_number_to_local_nets"],
+      "properties": {"scope": {"type": "string", "minLength": 1}, "scope_value": {"type": "integer"}, "allow_port_net_names": {"type": "boolean"}, "allow_sheet_entry_net_names": {"type": "boolean"}, "append_sheet_number_to_local_nets": {"type": "boolean"}}
+    },
+    "connection": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "source_value", "target", "target_value", "level", "level_value"],
+      "properties": {"source": {"type": "string"}, "source_value": {"type": "integer", "minimum": 0, "maximum": 16}, "target": {"type": "string"}, "target_value": {"type": "integer", "minimum": 0, "maximum": 16}, "level": {"type": "string"}, "level_value": {"type": "integer"}}
+    },
+    "options": {
+      "type": "object", "additionalProperties": false,
+      "required": ["pin_swap_by_net_label", "pin_swap_by_pin_position", "output_path", "relative_output_path", "release_zip_path", "release_folder_path", "log_folder_path", "timestamp_output_folder", "open_outputs", "separate_folder_for_each_output", "netlist_single_pin_nets", "name_nets_hierarchically", "power_port_names_take_priority", "report_suppressed_errors_in_messages", "reorder_documents_on_compile", "push_eco_to_annotation_file", "default_pcb_protel", "default_pcb_pcad", "class_generation"],
+      "properties": {
+        "pin_swap_by_net_label": {"type": "boolean"}, "pin_swap_by_pin_position": {"type": "boolean"},
+        "output_path": {"type": "string"}, "relative_output_path": {"type": "string"}, "release_zip_path": {"type": "string"}, "release_folder_path": {"type": "string"}, "log_folder_path": {"type": "string"},
+        "timestamp_output_folder": {"type": "boolean"}, "open_outputs": {"type": "boolean"}, "separate_folder_for_each_output": {"type": "boolean"}, "netlist_single_pin_nets": {"type": "boolean"}, "name_nets_hierarchically": {"type": "boolean"}, "power_port_names_take_priority": {"type": "boolean"}, "report_suppressed_errors_in_messages": {"type": "boolean"}, "reorder_documents_on_compile": {"type": "boolean"}, "push_eco_to_annotation_file": {"type": "boolean"}, "default_pcb_protel": {"type": "boolean"}, "default_pcb_pcad": {"type": "boolean"},
+        "class_generation": {
+          "type": "object", "additionalProperties": false,
+          "required": ["component_manual", "component_manual_room", "net_auto_bus", "net_auto_component", "net_auto_named_harness", "net_manual", "net_separate_bus_sections"],
+          "properties": {"component_manual": {"type": "boolean"}, "component_manual_room": {"type": "boolean"}, "net_auto_bus": {"type": "boolean"}, "net_auto_component": {"type": "boolean"}, "net_auto_named_harness": {"type": "boolean"}, "net_manual": {"type": "boolean"}, "net_separate_bus_sections": {"type": "boolean"}}
+        }
+      }
+    }
+  }
+}

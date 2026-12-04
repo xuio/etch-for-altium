@@ -1,0 +1,16 @@
+usage: etch board [-h] SUBCOMMAND ...
+
+Board setup as a JSON file: pull stackup/rules/classes/impedance/drill pairs, edit, apply
+
+positional arguments:
+  SUBCOMMAND
+    pull      Write <PcbDoc>.board-setup.json beside the PcbDoc
+    apply     Apply the edited file: only changed sections are written, then the PcbDoc is pulled
+              back
+
+options:
+  -h, --help  show this help message and exit
+
+examples:
+  etch board pull boards/main/Main.PrjPcb
+  etch board apply boards/main/Main.PrjPcb --dry-run

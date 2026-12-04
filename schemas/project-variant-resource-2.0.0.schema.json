@@ -1,0 +1,4 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://etch.invalid/schemas/project-variant-resource-2.0.0.schema.json","title":"etch IR v2 project variant resource","type":"object","additionalProperties":false,
+  "required":["schema","version","address","resource_type","ownership","spec"],"properties":{"schema":{"const":"org.etch.project-variant-resource"},"version":{"const":"2.0.0"},"address":{"type":"string","minLength":1},"resource_type":{"enum":["dependency-set","component-correlation","variant","component-variation"]},"ownership":{"enum":["managed","imported","observe"]},"spec":{"type":"object"},"altium":{"type":"object","additionalProperties":false,"required":["object_kind","round_trip_required","properties"],"properties":{"object_kind":{"type":"string","minLength":1},"round_trip_required":{"const":true},"properties":{"type":"object"}}}}
+}

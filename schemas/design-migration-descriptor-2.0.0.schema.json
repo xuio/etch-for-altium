@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/design-migration-descriptor-2.0.0.schema.json",
+  "title": "IR-v2 M9 migration descriptor",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["step_id", "registry_fingerprint", "mode"],
+  "properties": {
+    "step_id": {"enum": ["wrap-library-bundle-1.0.0-as-ir-v2-leaf", "wrap-schematic-bundle-1.0.0-as-ir-v2-leaf"]},
+    "registry_fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "mode": {"const": "lossless-compatibility-leaf"}
+  }
+}

@@ -1,0 +1,484 @@
+{
+  "citations": [
+    {
+      "id": "house-rules",
+      "locator": "complete schematic symbol ruleset",
+      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    }
+  ],
+  "content_hash": "sha256:59592f1c4b067c53c5e8a9ffa02f436594c5c2d6aee42548bd769f7818fc24d0",
+  "description": "Multipart DDR with atomic A/B channels and balanced power",
+  "designator_prefix": "U",
+  "graphics": [
+    {
+      "bounds_mil": [
+        -1500,
+        -700,
+        1500,
+        700
+      ],
+      "fill_color": "#FFFFB0",
+      "id": "body-1",
+      "line_color": "#800000",
+      "line_width": "smallest",
+      "part_id": 1,
+      "solid": true,
+      "type": "rectangle"
+    },
+    {
+      "bounds_mil": [
+        -1500,
+        -700,
+        1500,
+        700
+      ],
+      "fill_color": "#FFFFB0",
+      "id": "body-2",
+      "line_color": "#800000",
+      "line_width": "smallest",
+      "part_id": 2,
+      "solid": true,
+      "type": "rectangle"
+    },
+    {
+      "bounds_mil": [
+        -1200,
+        -500,
+        1200,
+        500
+      ],
+      "fill_color": "#FFFFB0",
+      "id": "body-3",
+      "line_color": "#800000",
+      "line_width": "smallest",
+      "part_id": 3,
+      "solid": true,
+      "type": "rectangle"
+    }
+  ],
+  "id": "u-ddr-golden",
+  "invariants": {
+    "expected_part_count": 3,
+    "expected_pin_count": 18
+  },
+  "name": "U-DDR-GOLDEN",
+  "parameters": {
+    "FixtureClassification": "GENERIC",
+    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+  },
+  "parts": [
+    {
+      "body_bounds_mil": [
+        -1500,
+        -700,
+        1500,
+        700
+      ],
+      "id": "channel-a",
+      "kind": "signal",
+      "name": "DDR CHANNEL A",
+      "part_id": 1
+    },
+    {
+      "body_bounds_mil": [
+        -1500,
+        -700,
+        1500,
+        700
+      ],
+      "id": "channel-b",
+      "kind": "signal",
+      "name": "DDR CHANNEL B",
+      "part_id": 2
+    },
+    {
+      "body_bounds_mil": [
+        -1200,
+        -500,
+        1200,
+        500
+      ],
+      "id": "power",
+      "kind": "power",
+      "name": "DDR POWER",
+      "part_id": 3
+    }
+  ],
+  "pins": [
+    {
+      "at_mil": [
+        -1500,
+        100
+      ],
+      "designator": "AA4",
+      "electrical_type": "input",
+      "functional_group": "address",
+      "hidden": false,
+      "id": "a-a0",
+      "interface": "DDR_A",
+      "length_mil": 300,
+      "name": "A0",
+      "original_name": "A0",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "address"
+    },
+    {
+      "at_mil": [
+        -1500,
+        0
+      ],
+      "designator": "AA5",
+      "electrical_type": "input",
+      "functional_group": "address",
+      "hidden": false,
+      "id": "a-a1",
+      "interface": "DDR_A",
+      "length_mil": 300,
+      "name": "A1",
+      "original_name": "A1",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "address"
+    },
+    {
+      "at_mil": [
+        -1500,
+        600
+      ],
+      "designator": "AA2",
+      "electrical_type": "input",
+      "functional_group": "clock",
+      "hidden": false,
+      "id": "a-ckn",
+      "interface": "DDR_A",
+      "length_mil": 300,
+      "name": "CK_A_N",
+      "original_name": "CK_A_N",
+      "pair_id": "ck-a",
+      "part_id": 1,
+      "polarity": "n",
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "clock"
+    },
+    {
+      "at_mil": [
+        -1500,
+        700
+      ],
+      "designator": "AA1",
+      "electrical_type": "input",
+      "functional_group": "clock",
+      "hidden": false,
+      "id": "a-ckp",
+      "interface": "DDR_A",
+      "length_mil": 300,
+      "name": "CK_A_P",
+      "original_name": "CK_A_P",
+      "pair_id": "ck-a",
+      "part_id": 1,
+      "polarity": "p",
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "clock"
+    },
+    {
+      "at_mil": [
+        1500,
+        -300
+      ],
+      "designator": "AA6",
+      "electrical_type": "bidirectional",
+      "functional_group": "data",
+      "hidden": false,
+      "id": "a-dq0",
+      "interface": "DDR_A",
+      "length_mil": 300,
+      "name": "DQ0",
+      "original_name": "DQ0",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "right",
+      "signal_role": "data"
+    },
+    {
+      "at_mil": [
+        1500,
+        -400
+      ],
+      "designator": "AA7",
+      "electrical_type": "bidirectional",
+      "functional_group": "data",
+      "hidden": false,
+      "id": "a-dq1",
+      "interface": "DDR_A",
+      "length_mil": 300,
+      "name": "DQ1",
+      "original_name": "DQ1",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "right",
+      "signal_role": "data"
+    },
+    {
+      "at_mil": [
+        -1500,
+        300
+      ],
+      "designator": "AA3",
+      "electrical_type": "passive",
+      "functional_group": "special",
+      "hidden": false,
+      "id": "a-zq",
+      "interface": "DDR_A",
+      "length_mil": 300,
+      "name": "ZQ",
+      "original_name": "ZQ",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "calibration"
+    },
+    {
+      "at_mil": [
+        -1500,
+        100
+      ],
+      "designator": "AA24",
+      "electrical_type": "input",
+      "functional_group": "address",
+      "hidden": false,
+      "id": "b-a0",
+      "interface": "DDR_B",
+      "length_mil": 300,
+      "name": "A0",
+      "original_name": "A0",
+      "part_id": 2,
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "address"
+    },
+    {
+      "at_mil": [
+        -1500,
+        0
+      ],
+      "designator": "AA25",
+      "electrical_type": "input",
+      "functional_group": "address",
+      "hidden": false,
+      "id": "b-a1",
+      "interface": "DDR_B",
+      "length_mil": 300,
+      "name": "A1",
+      "original_name": "A1",
+      "part_id": 2,
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "address"
+    },
+    {
+      "at_mil": [
+        -1500,
+        600
+      ],
+      "designator": "AA22",
+      "electrical_type": "input",
+      "functional_group": "clock",
+      "hidden": false,
+      "id": "b-ckn",
+      "interface": "DDR_B",
+      "length_mil": 300,
+      "name": "CK_B_N",
+      "original_name": "CK_B_N",
+      "pair_id": "ck-b",
+      "part_id": 2,
+      "polarity": "n",
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "clock"
+    },
+    {
+      "at_mil": [
+        -1500,
+        700
+      ],
+      "designator": "AA21",
+      "electrical_type": "input",
+      "functional_group": "clock",
+      "hidden": false,
+      "id": "b-ckp",
+      "interface": "DDR_B",
+      "length_mil": 300,
+      "name": "CK_B_P",
+      "original_name": "CK_B_P",
+      "pair_id": "ck-b",
+      "part_id": 2,
+      "polarity": "p",
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "clock"
+    },
+    {
+      "at_mil": [
+        1500,
+        -300
+      ],
+      "designator": "AA26",
+      "electrical_type": "bidirectional",
+      "functional_group": "data",
+      "hidden": false,
+      "id": "b-dq0",
+      "interface": "DDR_B",
+      "length_mil": 300,
+      "name": "DQ0",
+      "original_name": "DQ0",
+      "part_id": 2,
+      "power_domain": null,
+      "side": "right",
+      "signal_role": "data"
+    },
+    {
+      "at_mil": [
+        1500,
+        -400
+      ],
+      "designator": "AA27",
+      "electrical_type": "bidirectional",
+      "functional_group": "data",
+      "hidden": false,
+      "id": "b-dq1",
+      "interface": "DDR_B",
+      "length_mil": 300,
+      "name": "DQ1",
+      "original_name": "DQ1",
+      "part_id": 2,
+      "power_domain": null,
+      "side": "right",
+      "signal_role": "data"
+    },
+    {
+      "at_mil": [
+        -1500,
+        300
+      ],
+      "designator": "AA23",
+      "electrical_type": "passive",
+      "functional_group": "special",
+      "hidden": false,
+      "id": "b-zq",
+      "interface": "DDR_B",
+      "length_mil": 300,
+      "name": "ZQ",
+      "original_name": "ZQ",
+      "part_id": 2,
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "calibration"
+    },
+    {
+      "at_mil": [
+        1200,
+        -300
+      ],
+      "designator": "AB3",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "gnd-1",
+      "interface": "POWER",
+      "length_mil": 300,
+      "name": "GND_DDR",
+      "original_name": "GND_DDR",
+      "part_id": 3,
+      "power_domain": "DDR",
+      "rail_id": "gnd-ddr",
+      "side": "right",
+      "signal_role": "ground"
+    },
+    {
+      "at_mil": [
+        1200,
+        -400
+      ],
+      "designator": "AB4",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "gnd-2",
+      "interface": "POWER",
+      "length_mil": 300,
+      "name": "GND_DDR",
+      "original_name": "GND_DDR",
+      "part_id": 3,
+      "power_domain": "DDR",
+      "rail_id": "gnd-ddr",
+      "side": "right",
+      "signal_role": "ground"
+    },
+    {
+      "at_mil": [
+        -1200,
+        500
+      ],
+      "designator": "AB1",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "vdd-1",
+      "interface": "POWER",
+      "length_mil": 300,
+      "name": "VDD_DDR",
+      "original_name": "VDD_DDR",
+      "part_id": 3,
+      "power_domain": "DDR",
+      "rail_id": "vdd-ddr",
+      "side": "left",
+      "signal_role": "supply"
+    },
+    {
+      "at_mil": [
+        -1200,
+        400
+      ],
+      "designator": "AB2",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "vdd-2",
+      "interface": "POWER",
+      "length_mil": 300,
+      "name": "VDD_DDR",
+      "original_name": "VDD_DDR",
+      "part_id": 3,
+      "power_domain": "DDR",
+      "rail_id": "vdd-ddr",
+      "side": "left",
+      "signal_role": "supply"
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "house-rules"
+      ],
+      "classification": "generic",
+      "id": "fixture",
+      "scope": "acceptance fixture only"
+    }
+  ],
+  "rules": {
+    "a3_envelope_mil": [
+      14500,
+      9500
+    ],
+    "body_fill_color": "#FFFFB0",
+    "body_line_color": "#800000",
+    "glyph_color": "#0000FF",
+    "grid_mil": 100,
+    "normal_fit_height_mil": 5400
+  },
+  "schema": "org.etch.symbol",
+  "symbol_kind": "chip",
+  "units": "mil",
+  "version": "0.1.0"
+}

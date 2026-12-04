@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/multiboard-materialization.schema.json",
+  "title": "Multi-board schematic materialization request",
+  "type": "object",
+  "required": ["path", "bundle_root"],
+  "additionalProperties": false,
+  "properties": {
+    "path": {"type": "string", "minLength": 1},
+    "bundle_root": {"type": "string", "minLength": 1},
+    "prior_assembly": {"type": "string", "minLength": 1}
+  }
+}

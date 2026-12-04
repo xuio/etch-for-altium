@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/design-manifest-2.0.0.schema.json",
+  "title": "etch board-scale IR v2 root manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "document_kind", "document_id", "native", "policy_hash", "roots", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.design-manifest"},
+    "version": {"const": "2.0.0"},
+    "document_kind": {"enum": ["pcbdoc", "mbadoc", "schdoc", "pcblib", "schlib", "outjob", "project-variants", "pcbdwf", "dsnwrk", "release"]},
+    "document_id": {"type": "string", "minLength": 1},
+    "native": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "provider_fingerprint"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "provider_fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+      }
+    },
+    "policy_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "roots": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["board", "assets", "loss"],
+      "properties": {
+        "board": {"$ref": "design-content-2.0.0.schema.json#/$defs/content_ref"},
+        "assets": {"$ref": "design-content-2.0.0.schema.json#/$defs/content_ref"},
+        "loss": {"$ref": "design-content-2.0.0.schema.json#/$defs/content_ref"}
+      }
+    },
+    "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  }
+}

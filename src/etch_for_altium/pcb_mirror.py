@@ -1,0 +1,485 @@
+from __future__ import annotations
+
+"""Independent Python cross-check of native PcbDoc snapshot projection."""
+
+from collections import defaultdict
+from copy import deepcopy
+import hashlib
+import json
+from typing import Any, Iterable
+from urllib.parse import quote
+
+from .design_merkle import VERSION, qualified_hash
+
+
+SNAPSHOT_SCHEMA = "org.etch.pcb-native-snapshot"
+DEFAULT_POLICY_HASH = qualified_hash({
+    "policy": "org.etch.pcb-observe-v1", "route_geometry": "observe",
+    "component_xy": "observe", "rooms": "first-class-native-confinement-state",
+    "mechanical_layers": "explicit-profile",
+})
+PROVIDER_FINGERPRINT = qualified_hash({
+    "codec": "org.etch.pcb-mirror-codec", "version": "2.5.3",
+    "route_geometry": "observe-only-by-net", "component_xy": "observe-only",
+    "identity": "mint-on-first-observation-correlate-from-prior",
+    "layer_stack": "nanometres-and-plane-net-addresses",
+    "native_classes": "explicit-net-component-differential-pair-managed-generated-observed; etch-unique-id-retains-address-across-name-change",
+    "typed_rules": "supported-durable-native-constraints-exact",
+    "via_profiles": "internal-pad-via-library-exact",
+    "impedance_profiles": "master-stack-intent-exact-calculated-observed",
+    "xsignals": "native-from-to-endpoint-intent; routed-and-tuning-geometry-observed",
+    "rooms": "native-confinement-rule-identity-exact-storage-shape-layer-lock-membership-and-bound-rules; etch-unique-id-retains-address-across-name-change",
+    "polygons": "native-outline-net-layer-settings-intent; poured-copper-derived",
+    "document_resources": "typed-document-options-visible-layer-set-standard-and-user-grids-guides-and-layer-sets",
+    "keepouts": "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class",
+    "polygon_manager": "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived",
+})
+DURABLE_RULE_FIELDS = {
+    "eRule_MaxMinWidth": {"min_nm", "preferred_nm", "max_nm", "impedance_driven", "min_ohm", "preferred_ohm", "max_ohm", "check_connected_copper"},
+    "eRule_DifferentialPairsRouting": {"min_width_nm", "preferred_width_nm", "max_width_nm", "min_gap_nm", "preferred_gap_nm", "max_gap_nm", "max_uncoupled_nm", "impedance_driven"},
+    "eRule_Clearance": {"gap_nm"}, "eRule_ParallelSegment": {"gap_nm", "limit_nm"},
+    "eRule_MaxMinLength": {"min_nm", "max_nm"}, "eRule_MatchedLengths": {"tolerance_nm"},
+    "eRule_DaisyChainStubLength": {"limit_nm"}, "eRule_ShortCircuit": {"allowed"}, "eRule_ViasUnderSMD": {"allowed"},
+    "eRule_PolygonConnectStyle": {"connect_style", "relief_width_nm", "relief_entries", "relief_angle", "air_gap_nm"},
+    "eRule_ComponentClearance": {"gap_nm", "vertical_gap_nm", "horizontal_gap_nm", "collision_mode", "check_component_boundary", "do_not_check_without_3d_body", "show_distances"},
+    "eRule_MaxMinImpedance": {"minimum_ohm", "maximum_ohm"}, "eRule_MaxMinHoleSize": {"min_nm", "max_nm"},
+    "eRule_SMDToCorner": {"distance_nm"}, "eRule_SMDToPlane": {"distance_nm"},
+    "eRule_MaxMinHeight": {"min_nm", "max_nm", "preferred_nm"},
+    "eRule_TestPointStyle": {"under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm", "board_edge_clearance_nm"},
+    "eRule_AssyTestPointStyle": {"under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm"},
+    "eRule_TestPointUsage": {"valid", "allow_multiple_on_net"}, "eRule_AssyTestPointUsage": {"valid", "allow_multiple_on_net"},
+}
+
+
+def _mint(prefix: str, seed: str) -> str:
+    return prefix + hashlib.sha256(seed.encode()).hexdigest()[:20]
+
+
+def _escape(value: str) -> str:
+    return quote(value, safe="-_.~").replace("%", "~").lower()
+
+
+def _endpoint_key(values: Iterable[str]) -> str:
+    return "\n".join(sorted(values))
+
+
+def _canonical_seed(value: Any) -> str:
+    """Match System.Text.Json's compact insertion-ordered snapshot encoding."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _references_room(scope: str | None, name: str) -> bool:
+    return bool(scope) and f"inroom('{name}')".lower() in scope.lower()
+
+
+def _keepout_ownership_index(address: str) -> int:
+    if address.startswith("pcb/keepout/u-"):
+        try:
+            encoded = int(address.removeprefix("pcb/keepout/u-"), 16)
+            if encoded & 0x7fff0000 == 0x6B4F0000:
+                return encoded
+        except ValueError:
+            pass
+    item = int.from_bytes(hashlib.sha256(("pcb-keepout-item:" + address).encode()).digest()[:2], "little") or 1
+    return 0x6B4F0000 | item
+
+
+def _resource(address: str, kind: str, spec: dict[str, Any], object_kind: str, properties: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schema": "org.etch.pcb-resource", "version": VERSION, "address": address,
+        "resource_type": kind, "ownership": "observe", "spec": spec,
+        "altium": {"object_kind": object_kind, "round_trip_required": True, "properties": properties},
+    }
+
+
+def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str, Any]]] | None = None,
+            policy_hash: str = DEFAULT_POLICY_HASH) -> dict[str, Any]:
+    if snapshot.get("schema") != SNAPSHOT_SCHEMA or snapshot.get("version") != VERSION:
+        raise ValueError("unsupported PcbDoc native snapshot")
+    prior = {r["address"]: r for rows in (prior_collections or {}).values() for r in rows}
+
+    def prior_index(kind: str, key):
+        grouped: dict[str, list[str]] = defaultdict(list)
+        for resource in prior.values():
+            if resource.get("resource_type") == kind and (value := key(resource)):
+                grouped[value].append(resource["address"])
+        return {key: values[0] for key, values in grouped.items() if len(values) == 1}
+
+    prior_component = prior_index("component", lambda r: r.get("spec", {}).get("source_link", {}).get("correlation_key"))
+    prior_polygon = prior_index("polygon", lambda r: r.get("spec", {}).get("name"))
+    prior_keepout = prior_index("keepout", lambda r: r.get("altium", {}).get("properties", {}).get("native_unique_id"))
+    prior_class = prior_index("class", lambda r: r.get("altium", {}).get("properties", {}).get("native_unique_id"))
+    prior_room = prior_index("room", lambda r: r.get("altium", {}).get("properties", {}).get("native_unique_id"))
+    prior_keepout_ownership_groups: dict[int, list[str]] = defaultdict(list)
+    for resource in prior.values():
+        if resource.get("resource_type") == "keepout":
+            prior_keepout_ownership_groups[_keepout_ownership_index(resource["address"])].append(resource["address"])
+    prior_keepout_ownership = {key: values[0] for key, values in prior_keepout_ownership_groups.items()
+                               if len(values) == 1}
+    prior_net_groups: dict[str, list[str]] = defaultdict(list)
+    for resource in prior.values():
+        if resource.get("resource_type") == "net" and (key := _endpoint_key(resource.get("spec", {}).get("endpoint_addresses", []))):
+            prior_net_groups[key].append(resource["address"])
+    prior_net = {key: values[0] for key, values in prior_net_groups.items() if len(values) == 1}
+    ambiguous_prior_net_keys = {key for key, values in prior_net_groups.items() if len(values) > 1}
+    prior_net_rows = [(r["address"], set(r.get("spec", {}).get("endpoint_addresses", [])))
+                      for r in prior.values() if r.get("resource_type") == "net"]
+    resources: list[dict[str, Any]] = []
+    blockers: list[dict[str, Any]] = []
+    reviewed: list[dict[str, Any]] = []
+
+    def blocker(code: str, address: str, message: str, capability: str, native: Any) -> None:
+        blockers.append({"id": _mint("loss-", f"{code}:{address}"), "code": code, "address": address,
+                         "message": message, "capability": capability, "native": deepcopy(native)})
+
+    def review(address: str, code: str, text: str) -> None:
+        reviewed.append({"address": address, "code": code, "review": text})
+
+    document_spec = deepcopy(snapshot.get("document_state") or {"units": "mm"})
+    document_spec["name"] = snapshot.get("document_name")
+    resources += [
+        _resource("pcb/document/main", "document", document_spec,
+                  "IPCB_Board", {"native_file_name": snapshot.get("document_name"), "scope": "document-persisted-only"}),
+        _resource("pcb/board-geometry/main", "board-geometry", {"name": "board-outline", "outline": deepcopy(snapshot.get("outline")), "cutouts": []},
+                  "IPCB_BoardOutline", {}),
+    ]
+    for grid in sorted(snapshot.get("user_grids", []), key=lambda row: row.get("name", "").lower()):
+        name = grid.get("name", "")
+        if not name:
+            blocker("PCB_GRID_NAME_EMPTY", "pcb/grid/unresolved", "A native user grid has no stable name.", "document-grid", grid)
+            continue
+        resources.append(_resource("pcb/grid/" + _escape(name), "grid", deepcopy(grid), "IPCB_PlacementGrid",
+                                   {"identity": "case-insensitive native grid name", "native_scope": "all-layers"}))
+    for guide in sorted(snapshot.get("guides", []), key=lambda row: qualified_hash(row)):
+        spec = deepcopy(guide)
+        resources.append(_resource(_mint("pcb/guide/g-", qualified_hash(spec)), "guide", spec, "IPCB_RealPlacementGuide",
+                                   {"identity": "exact native guide semantics; coordinate edits are delete/create", "native_name": "unavailable"}))
+    for layer_set in sorted(snapshot.get("layer_sets", []), key=lambda row: row.get("position", 2**31 - 1)):
+        name = layer_set.get("name", "")
+        if not name:
+            blocker("PCB_LAYER_SET_NAME_EMPTY", "pcb/layer-set/unresolved", "A native layer set has no stable name.", "layer-set", layer_set)
+            continue
+        resources.append(_resource("pcb/layer-set/" + _escape(name), "layer-set", deepcopy(layer_set), "IPCB_BoardLayerSet",
+                                   {"identity": "case-insensitive native layer-set name", "delete": "native-api-unavailable"}))
+    component_addresses: dict[str, str] = {}
+    component_by_designator: dict[str, str] = {}
+    for component in sorted(snapshot.get("components", []), key=lambda r: r.get("correlation_key", "")):
+        key = component.get("correlation_key", "")
+        if not key:
+            blocker("COMPONENT_IDENTITY_UNAVAILABLE", "pcb/component/unresolved", "Component has no stable source correlation key.", "identity", component); continue
+        address = prior_component.get(key) or _mint("pcb/component/c-", key)
+        if key in component_addresses:
+            blocker("COMPONENT_IDENTITY_AMBIGUOUS", address, "More than one native component has the same correlation key.", "identity", component); continue
+        component_addresses[key] = address
+        source_link = {field: component.get(field) for field in (
+            "correlation_key", "source_unique_id", "source_hierarchical_path", "source_designator", "source_library", "source_reference")}
+        component_resource = _resource(address, "component", {
+            "library_address": component.get("library_address") or "observe:unknown", "designator": component.get("designator"),
+            "comment": component.get("comment"), "side": component.get("side"), "at_nm": deepcopy(component.get("at_nm")),
+            "rotation_udeg": int(component.get("rotation_udeg") or 0) % 360_000_000, "locked": component.get("locked"), "source_link": source_link,
+        }, "IPCB_Component", {"identity": "source correlation; volatile native UniqueID excluded"})
+        component_resource["ignore_changes"] = ["/spec/room_address", "/spec/room_addresses"]
+        resources.append(component_resource)
+        designator = component.get("designator", "")
+        if designator in component_by_designator:
+            blocker("COMPONENT_DESIGNATOR_AMBIGUOUS", address, "More than one native component has the same designator.", "class-membership", component)
+        elif designator:
+            component_by_designator[designator] = address
+        review(address, "COMPONENT_PLACEMENT_OBSERVED", "Component XY/rotation/side are mirrored for review and are not writable or adoptable.")
+
+    net_addresses: dict[str, str] = {}
+    net_endpoints: dict[str, list[str]] = {}
+    current_endpoint_keys: set[str] = set()
+    net_rows: list[tuple[str, list[str], str, bool]] = []
+    for net in sorted(snapshot.get("nets", []), key=lambda r: r.get("name", "").lower()):
+        name = net.get("name", "")
+        endpoints = sorted({f"{component_addresses[e['component_key']]}/pad/{_escape(e['pad'])}"
+                            for e in net.get("endpoints", []) if e.get("component_key") in component_addresses and e.get("pad")})
+        key = _endpoint_key(endpoints)
+        if not key:
+            blocker("NET_ENDPOINT_MEMBERSHIP_EMPTY", _mint("pcb/net/unresolved-", name), "Net has no correlatable component-pad endpoints.", "identity", net)
+        address = prior_net.get(key) if key else None
+        address = address or _mint("pcb/net/n-", key or f"unresolved:{name}")
+        if key and (key in ambiguous_prior_net_keys or key in current_endpoint_keys):
+            blocker("NET_IDENTITY_AMBIGUOUS", address, "Endpoint membership maps to more than one net identity.", "identity", net); continue
+        if key:
+            current_endpoint_keys.add(key)
+        if name.lower() in {value.lower() for value in net_addresses}:
+            blocker("NET_NAME_AMBIGUOUS", address, "Native board contains duplicate net names.", "identity", net); continue
+        net_addresses[name] = address; net_endpoints[address] = endpoints
+        net_rows.append((name, endpoints, address, bool(key and key in prior_net)))
+    for name, endpoints, address, exact in net_rows:
+        endpoint_set = set(endpoints)
+        predecessors = [] if exact else sorted(prior_address for prior_address, prior_endpoints in prior_net_rows if prior_endpoints & endpoint_set)
+        split_predecessors = [prior_address for prior_address in predecessors
+                              if sum(bool(prior_endpoints & set(candidate_endpoints)) for candidate_name, candidate_endpoints, candidate_address, candidate_exact in net_rows if not candidate_exact
+                                     for candidate_prior, prior_endpoints in prior_net_rows if candidate_prior == prior_address) > 1]
+        resources.append(_resource(address, "net", {"net_name": name, "aliases": [], "endpoint_addresses": endpoints,
+            "predecessor_addresses": predecessors, "successor_addresses": []}, "IPCB_Net",
+            {"correlation": "compiled endpoint membership; volatile native UniqueID excluded"}))
+        if len(predecessors) > 1: review(address, "NET_MERGE_LINEAGE_OBSERVED", f"Net has {len(predecessors)} predecessor resources by endpoint overlap.")
+        if split_predecessors: review(address, "NET_SPLIT_LINEAGE_OBSERVED", f"Net is one of multiple successors of {', '.join(split_predecessors)}.")
+
+    differential_pair_by_name: dict[str, str] = {}
+    for pair in sorted(snapshot.get("differential_pairs", []), key=lambda r: r.get("name", "").lower()):
+        name = pair.get("name", "")
+        positive_name, negative_name = pair.get("positive_net_name", ""), pair.get("negative_net_name", "")
+        positive = next((v for k, v in net_addresses.items() if k.lower() == positive_name.lower()), None)
+        negative = next((v for k, v in net_addresses.items() if k.lower() == negative_name.lower()), None)
+        address = _mint("pcb/differential-pair/dp-", f"{positive or positive_name}\n{negative or negative_name}")
+        if not name or positive is None or negative is None or name.lower() in {key.lower() for key in differential_pair_by_name}:
+            blocker("DIFFERENTIAL_PAIR_IDENTITY_UNRESOLVED", address,
+                    "Differential pair requires a unique name and two stable net addresses.", "class-membership", pair)
+            continue
+        differential_pair_by_name[name] = address
+        resources.append(_resource(address, "differential-pair", {
+            "name": name, "positive_net_address": positive, "negative_net_address": negative,
+        }, "IPCB_DifferentialPair", {"identity": "ordered stable positive/negative net addresses; native name is correlation"}))
+
+    xsignal_by_name: dict[str, str] = {}
+    for from_to in sorted(snapshot.get("from_tos", []), key=lambda r: r.get("unique_id", "")):
+        native_from = from_to.get("from", {}).get("native_name", "")
+        native_to = from_to.get("to", {}).get("native_name", "")
+        name = from_to.get("unique_id", "") or f"{native_from} -> {native_to}"
+        net_name = from_to.get("net_name", "")
+        net_address = next((v for k, v in net_addresses.items() if k.lower() == net_name.lower()), None)
+        def endpoint(value: dict[str, Any]) -> str | None:
+            component, pad = component_addresses.get(value.get("component_key", "")), value.get("pad", "")
+            return f"{component}/pad/{_escape(pad)}" if component and pad else None
+        from_address, to_address = endpoint(from_to.get("from", {})), endpoint(from_to.get("to", {}))
+        address = _mint("pcb/xsignal/x-", f"{from_address or ''}\n{to_address or ''}")
+        if not native_from or not native_to or net_address is None or from_address is None or to_address is None or name.lower() in {key.lower() for key in xsignal_by_name}:
+            blocker("XSIGNAL_IDENTITY_UNRESOLVED", address,
+                    "Native From-To requires a unique name, stable net address and two stable component-pad endpoints.",
+                    "xsignal-intent", from_to)
+            continue
+        xsignal_by_name[name] = address
+        resources.append(_resource(address, "xsignal", {
+            "name": name, "net_address": net_address,
+            "from_endpoint_address": from_address, "to_endpoint_address": to_address,
+        }, "IPCB_FromTo", {
+            "native_from_pad": from_to.get("from", {}).get("native_name"),
+            "native_to_pad": from_to.get("to", {}).get("native_name"),
+            "routed_length_nm": from_to.get("routed_length_nm"), "tuning_geometry": "observe-only",
+        }))
+
+    layer_rows = []
+    for source in sorted(snapshot.get("layers", []), key=lambda row: row.get("index", 2**31 - 1)):
+        layer = deepcopy(source)
+        plane_net_name = layer.pop("plane_net_name", "") or ""
+        # Compatibility for pre-M7 evidence snapshots. New native snapshots
+        # already carry integer nm/ppm/ppb fields and take this branch only as
+        # a deterministic migration input, never as apply-capable evidence.
+        if "copper_thickness_internal" in layer:
+            layer["copper_thickness_nm"] = round(layer.pop("copper_thickness_internal") * 2.54)
+            layer["role"] = "internal-plane" if 39 <= layer["layer_id"] <= 54 else "signal"
+            layer["dielectric"] = {
+                "material": layer.pop("dielectric_material", ""),
+                "height_nm": round(layer.pop("dielectric_height_internal", 0) * 2.54),
+                "dielectric_constant_ppm": 0,
+                "loss_tangent_ppb": 0,
+                "type": 0,
+                "is_stiffener": False,
+            }
+        plane_address = next((value for name, value in net_addresses.items() if name.lower() == plane_net_name.lower()), None) if plane_net_name else None
+        layer["plane_net_address"] = plane_address
+        if plane_net_name and plane_address is None:
+            blocker("PLANE_NET_UNRESOLVED", "pcb/layer-stack/physical",
+                    f"Internal plane '{layer.get('name')}' references native net '{plane_net_name}' without a stable IR address.",
+                    "plane-assignment", source)
+        layer_rows.append(layer)
+    resources.append(_resource("pcb/layer-stack/physical", "layer-stack", {
+        "name": "physical-stack", "region_id": "physical", "layers": layer_rows,
+    }, "IPCB_LayerStack_V7", {
+        "stack_region_count": 1,
+        "mechanical_roles": "explicit-layer-profile-required",
+        "plane_binding": "stable net address; native name is correlation-only",
+    }))
+
+    for profile in sorted(snapshot.get("via_profiles", []), key=lambda row: row.get("name", "").lower()):
+        resources.append(_resource(_mint("pcb/via-profile/", profile.get("name", "")), "via-profile", deepcopy(profile),
+                                   "IPCB_ViaTemplate", {"identity": "internal pad/via library template name"}))
+    for profile in sorted(snapshot.get("impedance_profiles", []), key=lambda row: row.get("name", "").lower()):
+        spec = deepcopy(profile); calculated = spec.pop("calculated", None)
+        resources.append(_resource(_mint("pcb/impedance-profile/", profile.get("name", "")), "impedance-profile", spec,
+                                   "IPCB_ImpedanceProfile", {"identity": "master-stack profile name", "calculated": calculated}))
+
+    component_class_addresses: dict[str, str] = {}
+    for cls in sorted(snapshot.get("classes", []), key=lambda r: r.get("name", "").lower()):
+        name, kind = cls.get("name", ""), cls.get("class_kind", "native")
+        native_unique_id = cls.get("native_unique_id", "")
+        address = prior_class.get(native_unique_id) or _mint("pcb/class/", f"{kind}:{name}"); members = []
+        for member in cls.get("members", []):
+            resolved = next((v for k, v in net_addresses.items() if kind == "net" and k.lower() == str(member).lower()), None)
+            if kind == "component": resolved = next((v for k, v in component_by_designator.items() if k.lower() == str(member).lower()), None)
+            if kind == "differential-pair": resolved = next((v for k, v in differential_pair_by_name.items() if k.lower() == str(member).lower()), None)
+            if kind == "xsignal": resolved = next((v for k, v in xsignal_by_name.items() if k.lower() == str(member).lower()), None)
+            if resolved is None:
+                if kind in {"net", "component", "differential-pair", "xsignal"}:
+                    blocker("CLASS_MEMBER_UNRESOLVED", address, f"Class member '{member}' cannot be mapped to a stable {kind} resource address.", "class-membership", cls)
+                else:
+                    review(address, "NATIVE_CLASS_MEMBERSHIP_OBSERVED",
+                           f"Native {kind} class member '{member}' is retained by Altium but has no promoted stable-address projection.")
+            else: members.append(resolved)
+        class_resource = _resource(address, "class", {"name": name, "class_kind": kind, "member_addresses": members,
+            "generated": cls.get("generated", False)}, "IPCB_ObjectClass", {
+                "native_member_kind": cls.get("native_member_kind"),
+                "native_member_names": None if kind in {"net", "component", "differential-pair", "xsignal"} else deepcopy(cls.get("members")),
+                "native_unique_id": native_unique_id,
+            })
+        class_resource["ownership"] = "managed" if native_unique_id.startswith("etch:") and (native_unique_id == "etch:" + address or prior_class.get(native_unique_id) == address) else "observe"
+        class_resource["ignore_changes"] = ["/altium/properties/native_unique_id"]
+        resources.append(class_resource)
+        if kind == "component":
+            if name.lower() in {key.lower() for key in component_class_addresses}:
+                blocker("ROOM_COMPONENT_CLASS_AMBIGUOUS", address, f"More than one component class is named '{name}'.", "room-assignment", cls)
+            else:
+                component_class_addresses[name] = address
+
+    component_rooms: dict[str, list[str]] = defaultdict(list)
+    for room in sorted(snapshot.get("rooms", []), key=lambda r: r.get("name", "").lower()):
+        name, class_name = room.get("name", ""), room.get("component_class_name", "")
+        class_address = next((value for key, value in component_class_addresses.items() if key.lower() == class_name.lower()), None)
+        native_unique_id = room.get("native_unique_id", "")
+        address = prior_room.get(native_unique_id) or _mint("pcb/room/", name)
+        if not name or class_address is None:
+            blocker("ROOM_COMPONENT_CLASS_UNRESOLVED", address,
+                    "Native confinement room requires a unique name and an exact component-class scope.",
+                    "room-assignment", room)
+            continue
+        class_resource = next(resource for resource in resources if resource["address"] == class_address)
+        for component_address in class_resource["spec"]["member_addresses"]:
+            component_rooms[component_address].append(address)
+        bound_rule_addresses = sorted(
+            _mint("pcb/rule/", f"{rule.get('native_kind')}:{rule.get('name', '')}")
+            for rule in snapshot.get("rules", [])
+            if _references_room(rule.get("scope1"), name) or _references_room(rule.get("scope2"), name)
+        )
+        room_resource = _resource(address, "room", {
+            "name": name, "component_class_address": class_address,
+            "boundary_nm": deepcopy(room.get("boundary_nm")),
+            "shape_kind": room.get("shape_kind"), "rectangle_nm": deepcopy(room.get("rectangle_nm")),
+            "constraint_layer_id": room.get("constraint_layer_id"),
+            "constraint_layer_name": room.get("constraint_layer_name"),
+            "confinement_style": room.get("confinement_style"),
+            "lock_components": room.get("lock_components"),
+            "locked": room.get("lock_components"),
+            "membership_rule": {"scope1": room.get("scope1"), "scope2": room.get("scope2"),
+                                "component_class_address": class_address},
+            "rule_addresses": bound_rule_addresses,
+            "priority": room.get("priority"), "enabled": room.get("enabled"),
+        }, "IPCB_ConfinementConstraint", {
+            "native_rule_kind": room.get("native_kind"), "native_unique_id": room.get("native_unique_id"),
+            "scope_expression": room.get("scope1"), "native_storage": deepcopy(room.get("native_storage")),
+            "component_placement": "observe-only",
+        })
+        room_resource["ignore_changes"] = [
+            "/altium/properties/native_unique_id", "/altium/properties/native_storage",
+        ]
+        room_resource["ownership"] = "managed" if native_unique_id.startswith("etch:") and (native_unique_id == "etch:" + address or prior_room.get(native_unique_id) == address) else "observe"
+        resources.append(room_resource)
+
+    for resource in resources:
+        if resource.get("resource_type") != "component":
+            continue
+        room_addresses = sorted(component_rooms.get(resource["address"], []))
+        resource["spec"]["room_addresses"] = room_addresses
+        resource["spec"]["room_address"] = room_addresses[0] if len(room_addresses) == 1 else None
+
+    for rule in sorted(snapshot.get("rules", []), key=lambda r: r.get("name", "").lower()):
+        name = rule.get("name", ""); address = _mint("pcb/rule/", f"{rule.get('native_kind')}:{name}")
+        constraints = deepcopy(rule.get("constraints") or {})
+        if allowed := DURABLE_RULE_FIELDS.get(rule.get("rule_kind")):
+            constraints = {key: value for key, value in constraints.items() if key in allowed}
+        resources.append(_resource(address, "rule", {"name": name, "rule_kind": rule.get("rule_kind"), "priority": rule.get("priority"),
+            "enabled": rule.get("enabled"), "scope1": rule.get("scope1"), "scope2": rule.get("scope2"),
+            "constraints": constraints}, "IPCB_Rule", {"native_kind": rule.get("native_kind")}))
+
+    polygon_name_counts: dict[str, int] = defaultdict(int)
+    for polygon in snapshot.get("polygons", []):
+        polygon_name_counts[polygon.get("name", "").lower()] += 1
+    polygon_manager_rows: list[tuple[str, int, bool]] = []
+    for polygon in sorted(snapshot.get("polygons", []), key=lambda r: r.get("semantic_key", "")):
+        key = polygon.get("semantic_key") or str(polygon); net_name = polygon.get("net_name", "")
+        name, unique_id = polygon.get("name", ""), polygon.get("unique_id", "")
+        managed_address = unique_id.removeprefix("etch:") if unique_id.startswith("etch:pcb/polygon/") else None
+        address = managed_address or (prior_polygon.get(name) if polygon_name_counts[name.lower()] == 1 else None) or _mint("pcb/polygon/", key)
+        pour_settings = deepcopy(polygon.get("pour_settings") or {})
+        pour_index = pour_settings.pop("pour_index", 0)
+        shelved = polygon.get("shelved", False)
+        resource = _resource(address, "polygon", {"name": name, "layer_id": polygon.get("layer_id"), "layer_name": polygon.get("layer_name"),
+            "net_address": next((v for k, v in net_addresses.items() if k.lower() == net_name.lower()), None), "boundary": deepcopy(polygon.get("boundary")),
+            "pour_settings": pour_settings, "enabled": polygon.get("enabled"), "locked": polygon.get("locked")}, "IPCB_Polygon",
+            {"identity": "unique native name correlated from prior observation",
+             "derived_result": deepcopy(polygon.get("derived_result"))})
+        resource["ignore_changes"] = ["/altium/properties/derived_result"]
+        resources.append(resource)
+        polygon_manager_rows.append((address, pour_index, shelved))
+    if polygon_manager_rows:
+        ordered = sorted(polygon_manager_rows, key=lambda row: (row[1], row[0]))
+        resources.append(_resource("pcb/polygon-manager/main", "polygon-manager", {
+            "order": [row[0] for row in ordered],
+            "shelved_polygon_addresses": [row[0] for row in ordered if row[2]],
+        }, "IPCB_Polygon collection", {
+            "ordering_authority": "IPCB_Polygon.PourIndex ascending; numeric gaps are canonicalized away",
+            "shelving_authority": "PCBInterfaces.IPCB_Polygon2 Shelve/UnShelve and GetState_Shelved; poured copper remains derived",
+        }))
+
+    for keepout in sorted(snapshot.get("keepouts", []), key=lambda row: qualified_hash(row)):
+        unique_id = keepout.get("unique_id", "")
+        ownership_index = keepout.get("ownership_index", 0)
+        managed_address = (f"pcb/keepout/u-{ownership_index:08x}" if ownership_index & 0x7fff0000 == 0x6B4F0000
+                           else prior_keepout_ownership.get(ownership_index))
+        address = managed_address or prior_keepout.get(unique_id) or _mint("pcb/keepout/k-", _canonical_seed(keepout))
+        resources.append(_resource(address, "keepout", {
+            "family": keepout.get("family"), "source_mode": keepout.get("source_mode"),
+            "keepout_class": keepout.get("keepout_class"), "layer_id": keepout.get("layer_id"),
+            "layer_name": keepout.get("layer_name"), "locked": keepout.get("locked"),
+            "geometry": deepcopy(keepout.get("geometry")),
+        }, "IPCB_Primitive keepout", {
+            "identity": "provider-owned durable UnionIndex correlated from prior state" if managed_address else "native UniqueID correlated from prior observation; semantic mint fallback",
+            "ownership_index": ownership_index,
+            "native_unique_id": None if managed_address else unique_id,
+        }))
+
+    for route in sorted(snapshot.get("routes", []), key=lambda r: r.get("net_name", "").lower()):
+        name = route.get("net_name", ""); net_address = next((v for k, v in net_addresses.items() if k.lower() == name.lower()), None)
+        if net_address is None:
+            blocker("ROUTE_NET_UNRESOLVED", _mint("pcb/route/unresolved-", name), "Route geometry cannot bind to a stable net address.", "identity", route); continue
+        suffix = net_address.removeprefix("pcb/net/"); connection_address = "pcb/connection/" + suffix; route_address = "pcb/route/" + suffix
+        endpoints = net_endpoints.get(net_address, [])
+        if len(endpoints) < 2:
+            review(connection_address, "ROUTE_CONNECTION_ENDPOINTS_INCOMPLETE_OBSERVED",
+                   "Routed net has fewer than two correlatable endpoints; its unpromoted route geometry remains observed without asserting a connection resource.")
+        else:
+            resources.append(_resource(connection_address, "connection", {"endpoint_a": endpoints[0], "endpoint_b": endpoints[-1],
+                "branch_id": "native-net-route", "route_geometry": None}, "IPCB_Net route topology",
+                {"net_address": net_address, "endpoint_count": len(endpoints)}))
+            if len(endpoints) > 2: review(connection_address, "BRANCHED_CONNECTION_OBSERVED", f"Native routed net has {len(endpoints)} endpoints; complete endpoint membership is authoritative on the net resource while branch/FromTo topology remains observe-only.")
+        segments = []
+        for source in route.get("segments", []):
+            segment = deepcopy(source); segment.pop("net_name", None); segment["net_address"] = net_address; segments.append(segment)
+        resources.append({"schema": "org.etch.pcb-route-geometry", "version": VERSION, "address": route_address,
+            "connection_address": connection_address, "ownership": "observe", "segments": segments, "derived_tuning": None,
+            "altium": {"topology": "native observed by net; branch/FromTo ownership unresolved"}})
+        review(route_address, "ROUTE_GEOMETRY_OBSERVED", "Native route geometry is queryable but never written or adopted.")
+
+    reviewed += deepcopy(snapshot.get("reviewed_observe_only", [])); blockers += deepcopy(snapshot.get("loss_blockers", []))
+    collections: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for resource in resources:
+        name = ("routes" if resource["schema"] == "org.etch.pcb-route-geometry"
+                else "classes" if resource["resource_type"] == "class"
+                else "polygons" if resource["resource_type"] == "polygon-manager"
+                else resource["resource_type"] + "s")
+        collections[name].append(resource)
+    collections = {name: sorted(rows, key=lambda r: r["address"]) for name, rows in sorted(collections.items())}
+    loss = {"schema": "org.etch.design-loss-report", "version": VERSION, "complete": not blockers,
+            "blockers": blockers, "reviewed_observe_only": reviewed}
+    current = {r["address"]: qualified_hash(r) for r in resources}; prior_hash = {a: qualified_hash(r) for a, r in prior.items()}
+    return {"bundle_input": {"document_kind": "pcbdoc", "document_id": snapshot.get("document_id"),
+        "native": {"path": snapshot.get("path"), "sha256": snapshot.get("native_sha256"), "provider_fingerprint": PROVIDER_FINGERPRINT},
+        "policy_hash": policy_hash, "collections": collections, "loss_report": loss,
+        "assets": {"schema": "org.etch.asset-index", "version": VERSION, "assets": []}},
+        "dirty_addresses": sorted(a for a, h in current.items() if prior_hash.get(a) != h),
+        "reused_addresses": sorted(a for a, h in current.items() if prior_hash.get(a) == h),
+        "removed_addresses": sorted(set(prior_hash) - set(current))}

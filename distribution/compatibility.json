@@ -1,0 +1,35 @@
+{
+  "schema": "org.etch.altium-automation.compatibility",
+  "version": "1.0.0",
+  "host": {
+    "product": "Altium Designer",
+    "major_family": 26,
+    "strategy": "runtime capability and protocol negotiation"
+  },
+  "transport_protocol": 1,
+  "required_servers": [
+    "Client",
+    "PCB",
+    "SCH",
+    "WorkspaceManager",
+    "MultiBoardAssembly"
+  ],
+  "required_actions": [
+    "system.ping",
+    "system.servers",
+    "workspace.inspect",
+    "workspace.close_documents",
+    "workspace.close_project",
+    "workspace.messages.clear",
+    "project.compile_diagnostics",
+    "library.inspect",
+    "pcb.inspect",
+    "schematic.inspect",
+    "outjob.run",
+    "multiboard.assembly.inspect",
+    "multiboard.assembly.initialize",
+    "multiboard.assembly.mating_candidates",
+    "multiboard.assembly.plan",
+    "multiboard.assembly.apply"
+  ]
+}

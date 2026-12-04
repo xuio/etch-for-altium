@@ -1,0 +1,54 @@
+{
+  "content_hash": "sha256:2951bd342238ac28c40e843643fb4d4f2a2b1783f7c908fdf11e3e27d3d1c1bf",
+  "coordinate_system": {"linear_unit": "pm"},
+  "loss_report": {
+    "blockers": [],
+    "complete": true,
+    "schema": "org.etch.schematic-loss-report",
+    "version": "1.0.0"
+  },
+  "native_sha256": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+  "resources": [
+    {
+      "address": "schdoc/component/u1",
+      "kind": "component",
+      "name": "CMP-U1",
+      "ownership": "observe",
+      "spec": {
+        "designator": "U1",
+        "kind": "component",
+        "lib_reference": "CANARY",
+        "unique_id": "CMP-U1",
+        "x_internal": 1000000,
+        "y_internal": 2000000
+      }
+    },
+    {
+      "address": "schdoc/net-label/enable",
+      "kind": "net-label",
+      "name": "ENABLE",
+      "ownership": "observe",
+      "spec": {
+        "kind": "net-label",
+        "text": "ENABLE",
+        "unique_id": "LBL-ENABLE",
+        "x_internal": 3000000,
+        "y_internal": 2000000
+      }
+    },
+    {
+      "address": "schdoc/wire/enable",
+      "kind": "wire",
+      "name": "WIRE-ENABLE",
+      "ownership": "observe",
+      "spec": {
+        "kind": "wire",
+        "unique_id": "WIRE-ENABLE",
+        "vertices": [{"X": 1000000, "Y": 2000000}, {"X": 3000000, "Y": 2000000}]
+      }
+    }
+  ],
+  "schema": "org.etch.schematic-bundle",
+  "sheet_name": "CompatibilityCanary",
+  "version": "1.0.0"
+}

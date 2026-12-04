@@ -1,0 +1,19 @@
+{
+  "schema": "org.etch.project-policy",
+  "version": "1.0.0",
+  "digest_budget_bytes": 65536,
+  "sheet_style": "A4",
+  "sheet_orientation": "landscape",
+  "use_custom_sheet": false,
+  "approval_tiers": {
+    "scaffolding": "low-risk",
+    "logical_connectivity": "electrical-risk",
+    "symbol_placement": "low-risk",
+    "sheet_entry_cosmetics": "low-risk",
+    "allow_apply_on_clean_plan": true
+  },
+  "model_placement": {
+    "approval_tier": "human-required",
+    "top_candidate_count": 3
+  }
+}

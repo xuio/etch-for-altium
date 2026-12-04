@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/multiboard-ir.schema.json",
+  "title": "Schematic-level multi-board assembly IR",
+  "allOf": [{"$ref": "desired-state.schema.json"}],
+  "properties": {
+    "schema": {"const": "org.etch.desired-state"},
+    "document_kind": {"const": "mbsdoc"},
+    "resources": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {"$ref": "desired-state.schema.json#/$defs/resource"},
+          {"properties": {"type": {"enum": [
+            "assembly", "board-module", "board-interface", "module-port", "connector",
+            "connector-pin", "direct-connection", "signal", "harness", "harness-end",
+            "harness-contact", "conductor", "splice", "bundle", "shield", "termination",
+            "differential-pair", "note", "parameter"
+          ]}}},
+          {
+            "allOf": [
+              {"if": {"properties": {"type": {"const": "board-module"}}}, "then": {"required": ["parent"], "properties": {"properties": {"required": ["stable_id", "project_ref", "connectivity_contract_ref", "connectivity_contract_sha256"]}}}},
+              {"if": {"properties": {"type": {"const": "module-port"}}}, "then": {"required": ["parent"], "properties": {"properties": {"required": ["stable_id", "name", "schematic_endpoint"]}}}},
+              {"if": {"properties": {"type": {"const": "connector"}}}, "then": {"required": ["parent"], "properties": {"properties": {"required": ["stable_id", "designator", "part_number", "positions"]}}}},
+              {"if": {"properties": {"type": {"const": "connector-pin"}}}, "then": {"required": ["parent"], "properties": {"properties": {"required": ["stable_id", "pin", "schematic_endpoint"]}}}},
+              {"if": {"properties": {"type": {"const": "harness"}}}, "then": {"required": ["parent"], "properties": {"properties": {"required": ["stable_id", "part_number"]}}}},
+              {"if": {"properties": {"type": {"const": "harness-end"}}}, "then": {"required": ["parent"], "properties": {"properties": {"required": ["stable_id", "part_number", "positions", "mates_with"]}}}},
+              {"if": {"properties": {"type": {"const": "harness-contact"}}}, "then": {"required": ["parent"], "properties": {"properties": {"required": ["stable_id", "contact", "mate_pin"]}}}},
+              {"if": {"properties": {"type": {"enum": ["conductor", "direct-connection"]}}}, "then": {"properties": {"properties": {"required": ["stable_id", "endpoints"]}}}}
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/pcb-resource-2.0.0.schema.json",
+  "title": "etch IR v2 semantic PcbDoc resource",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "address", "resource_type", "ownership", "spec"],
+  "$defs": {
+    "point": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "items": false},
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "altium": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object_kind", "round_trip_required", "properties"],
+      "properties": {
+        "object_kind": {"type": "string", "minLength": 1},
+        "minimum_provider": {"type": "string"},
+        "round_trip_required": {"const": true},
+        "properties": {"type": "object"}
+      }
+    }
+  },
+  "properties": {
+    "schema": {"const": "org.etch.pcb-resource"},
+    "version": {"const": "2.0.0"},
+    "address": {"type": "string", "minLength": 1},
+    "resource_type": {"enum": ["document", "layer-stack", "board-geometry", "via-profile", "impedance-profile", "rule", "class", "component", "net", "differential-pair", "connection", "copper-feature", "polygon", "room", "xsignal", "testpoint", "variant-reference", "graphic", "native-extension"]},
+    "ownership": {"enum": ["managed", "imported", "observe"]},
+    "ignore_changes": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^/"}},
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"}, "unique_id": {"type": "string"}, "etch_id": {"type": "string"},
+        "units": {"enum": ["mm", "mil"]}, "origin_nm": {"$ref": "#/$defs/point"}, "grids": {"type": "array"}, "project_contract_hash": {"$ref": "#/$defs/hash"},
+        "region_id": {"type": "string"}, "layers": {"type": "array"}, "plane_net_address": {"type": ["string", "null"]},
+        "outline": {"type": "array"}, "cutouts": {"type": "array"}, "source_geometry": {"type": ["object", "null"]},
+        "start_layer": {"type": "string"}, "stop_layer": {"type": "string"}, "diameter_nm": {"type": "integer"}, "hole_diameter_nm": {"type": "integer"}, "drill_kind": {"type": "string"},
+        "profile_kind": {"type": "string"}, "target_impedance_mohm": {"type": "integer"}, "transmission_lines": {"type": "array"},
+        "rule_kind": {"type": "string"}, "priority": {"type": "integer"}, "enabled": {"type": "boolean"}, "scope1": {"type": "string"}, "scope2": {"type": "string"}, "profile_address": {"type": ["string", "null"]}, "constraints": {"type": "object"},
+        "class_kind": {"type": "string"}, "member_addresses": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "generated": {"type": "boolean"},
+        "library_address": {"type": "string"}, "designator": {"type": "string"}, "comment": {"type": "string"}, "side": {"enum": ["top", "bottom"]}, "at_nm": {"$ref": "#/$defs/point"}, "rotation_udeg": {"type": "integer"}, "room_address": {"type": ["string", "null"]}, "room_addresses": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "locked": {"type": "boolean"}, "source_link": {"type": ["object", "null"]},
+        "net_name": {"type": "string"}, "aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "endpoint_addresses": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "class_addresses": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "directive_addresses": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "source_contract_hash": {"$ref": "#/$defs/hash"}, "predecessor_addresses": {"type": "array", "items": {"type": "string"}}, "successor_addresses": {"type": "array", "items": {"type": "string"}},
+        "positive_net_address": {"type": "string"}, "negative_net_address": {"type": "string"},
+        "endpoint_a": {"type": "string"}, "endpoint_b": {"type": "string"}, "branch_id": {"type": "string"}, "route_geometry": {"anyOf": [{"$ref": "design-content-2.0.0.schema.json#/$defs/content_ref"}, {"type": "null"}]},
+        "primitive_kind": {"type": "string"}, "layer": {"type": "string"}, "net_address": {"type": ["string", "null"]}, "geometry": {"type": "object"},
+        "pour_settings": {"type": "object"}, "derived_result": {"anyOf": [{"$ref": "design-content-2.0.0.schema.json#/$defs/content_ref"}, {"type": "null"}]},
+        "component_addresses": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "component_class_address": {"type": "string"}, "boundary": {"type": "array"}, "boundary_nm": {"type": "array"}, "shape_kind": {"enum": ["rectangle", "polygon"]}, "rectangle_nm": {"type": ["array", "null"]}, "constraint_layer_id": {"type": "integer"}, "constraint_layer_name": {"type": "string"}, "confinement_style": {"type": "integer"}, "lock_components": {"type": "boolean"}, "membership_rule": {"type": "object"},
+        "path_net_addresses": {"type": "array", "items": {"type": "string"}}, "rule_addresses": {"type": "array", "items": {"type": "string"}},
+        "allocation": {"type": "object"}, "validation_result": {"anyOf": [{"$ref": "design-content-2.0.0.schema.json#/$defs/content_ref"}, {"type": "null"}]},
+        "variant_name": {"type": "string"}, "graphic_kind": {"type": "string"}, "style": {"type": "object"}, "text": {"type": "string"}, "asset_hash": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "altium": {"$ref": "#/$defs/altium"}
+  }
+}

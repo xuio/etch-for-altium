@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/reconciliation-plan.schema.json",
+  "type": "object",
+  "required": ["schema", "version", "document_kind", "desired_hash", "observed_hash", "operations", "counts", "blockers", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.reconciliation-plan"},
+    "version": {"const": "1.0.0"},
+    "document_kind": {"enum": ["pcblib", "schlib", "schdoc", "mbsdoc"]},
+    "desired_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "observed_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "prior_state_hash": {"type": ["string", "null"]},
+    "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$"},
+    "counts": {"type": "object"},
+    "blockers": {"type": "array", "items": {"type": "object"}},
+    "operations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["address", "resource_type", "action", "intended_action", "reason", "before_hash", "after_hash"],
+        "properties": {
+          "address": {"type": "string"}, "resource_type": {"type": "string"},
+          "action": {"enum": ["create", "update", "delete", "no-op", "preserve", "conflict", "blocked"]},
+          "intended_action": {"type": "string"}, "reason": {"type": "string"},
+          "before_hash": {"type": ["string", "null"]}, "after_hash": {"type": ["string", "null"]},
+          "depends_on": {"type": "array", "items": {"type": "string"}},
+          "sequence": {"type": "integer", "minimum": 0},
+          "changes": {"type": "array", "items": {"type": "object"}}
+        }
+      }
+    }
+  }
+}

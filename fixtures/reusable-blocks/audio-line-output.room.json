@@ -1,0 +1,25 @@
+{
+  "schema": "org.etch.pcb-room-template",
+  "version": "1.0.0",
+  "layout_id": "audio-line-output-layout",
+  "layout_version": "1.0.0",
+  "block_id": "audio-line-output",
+  "block_version": "1.0.0",
+  "anchor": {"component_id": "amp", "origin_nm": [0, 0]},
+  "ports": [{"id": "output"}],
+  "placements": [
+    {"component_id": "amp", "at_nm": [0, 0], "rotation_udeg": 0, "side": "top", "locked": false},
+    {"component_id": "feedback", "at_nm": [3000000, 0], "rotation_udeg": 0, "side": "top", "locked": false}
+  ],
+  "nets": [
+    {"id": "fb", "scope": "local"},
+    {"id": "out", "scope": "port", "port_id": "output"},
+    {"id": "gnd", "scope": "global", "native_name": "GND"}
+  ],
+  "geometry": [
+    {"id": "fb-track", "type": "track", "net_id": "fb", "ownership": "managed", "properties": {"start_nm": [0, 0], "end_nm": [3000000, 0], "width_nm": 200000, "layer": "Top Layer"}},
+    {"id": "out-via", "type": "via", "net_id": "out", "ownership": "managed", "properties": {"at_nm": [3000000, 1000000], "diameter_nm": 600000, "hole_diameter_nm": 300000, "layer": "Multi-Layer"}},
+    {"id": "gnd-track", "type": "track", "net_id": "gnd", "ownership": "managed", "properties": {"start_nm": [0, -1000000], "end_nm": [3000000, -1000000], "width_nm": 250000, "layer": "Bottom Layer"}}
+  ],
+  "policy": {"preserve_locked": true, "preserve_manual": true}
+}

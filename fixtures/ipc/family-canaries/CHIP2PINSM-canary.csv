@@ -1,0 +1,3 @@
+Chip2PinSM,Package Specifications,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,,,
+FootprintName,FootprintDescription,Lmin,Lmax,Wmin,Wmax,Tmin,Tmax,Amin,Amax,PackageType,PolarityPin,DensityLevel,JTmin,JHmin,JSmin,DrawingNote,Z,G,X,Y,C,A,B,R1,R2,V1,V2
+CANARY_CHIP2PINSM,,3.0,3.5,1.0,1.2,1.0,1.2,,4.0,C,,L,,,,,,,,,,,,,,,

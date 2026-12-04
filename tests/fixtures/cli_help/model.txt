@@ -1,0 +1,46 @@
+usage: etch model [-h] [--coarse] [--set ID=JSON]
+                  [--views {top,front,right,2d,bottom} [{top,front,right,2d,bottom} ...]]
+                  [--zoom NAME=VIEW:A,B:SPAN] [--grid GRID] [--body BODY]
+                  [--seat {none,center,center-bottom}] [--receipt RECEIPT] [--id PREVIEW_ID]
+                  [--plan PLAN]
+                  {inspect,preview,apply} LIBRARY [FOOTPRINT]
+
+3D model placement, LLM in the loop: inspect a footprint, preview candidate transforms as Altium
+renders (--coarse: all 24 orientations), apply a previewed one
+
+positional arguments:
+  {inspect,preview,apply}
+                        inspect, preview or apply
+  LIBRARY               local PcbLib
+  FOOTPRINT             footprint (inspect/preview; apply with --receipt/--id)
+
+options:
+  -h, --help            show this help message and exit
+  --coarse              preview all 24 axis-aligned orientations, seated, front and top views in
+                        one contact sheet
+  --set ID=JSON         candidate: fields over the current transform, e.g.
+                        'fix1={"model_rotation_deg":[90,0,180],"origin_mm":[0,0.25]}' (the whole
+                        ID=JSON in single quotes works in zsh, bash and PowerShell 7.3+; Windows
+                        PowerShell 5.1 needs the inner quotes doubled: ""model_rotation_deg"")
+  --views {top,front,right,2d,bottom} [{top,front,right,2d,bottom} ...]
+                        Views to capture
+  --zoom NAME=VIEW:A,B:SPAN
+                        zoomed capture for every candidate, on a pad or coordinates:
+                        pin1=top:pad=1:1.5 or end=front:-9.8,0:3[:0.02] (coordinates in mm on the
+                        view's axes: top/bottom x,y; front x,height; right y,height; then visible
+                        width in mm; optional grid step in mm)
+  --grid GRID           grid step in mm for all overlays (default: finer automatically when zoomed
+                        in)
+  --body BODY           body_unique_id when the footprint has several 3D bodies
+  --seat {none,center,center-bottom}
+                        preview: move each candidate's body centre onto the pad-field centre (and
+                        its bottom onto the board); default center-bottom with --coarse, none
+                        otherwise
+  --receipt RECEIPT     apply: preview receipt (local copy or host path)
+  --id PREVIEW_ID       apply: preview id to apply
+  --plan PLAN           apply: JSON list [{"receipt": ..., "id": ...}] applied in one guarded
+                        write
+
+examples:
+  etch model inspect libs/work/mylib.PcbLib SOT-23
+  etch model preview libs/work/mylib.PcbLib SOT-23 --coarse

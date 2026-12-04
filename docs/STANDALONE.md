@@ -1,0 +1,106 @@
+# Configuration and remote setup
+
+etch carries no host, user or repository-layout defaults. Everything site-specific comes from,
+in this order: an `ETCH_*` env var, `~/.config/etch/config.json` (`$ETCH_CONFIG`), then an
+optional site file. Missing values fail with a message naming the env var / config key.
+On Windows the config folder is `%APPDATA%\etch` unless `~/.config/etch` already exists; the cache is
+`%LOCALAPPDATA%\etch\cache` unless `~/.cache/etch` exists.
+
+In local mode (etch on the Altium machine, README "Install") none of the host values below are
+needed: url, token and signing secret come from the plugin's own `server.json`
+(`ETCH_SERVER_CONFIG` / `server_config` to point elsewhere), the CA from
+`C:\Etch\certificates\etch-host-only.cer` when the listener uses https.
+
+## What you must provide
+
+| Need | Env var | Config key | Used by |
+|---|---|---|---|
+| Host plugin URL | `ETCH_URL` | `url` | every host call |
+| Bearer token / HMAC secret / CA | `ETCH_TOKEN_FILE`, `ETCH_HMAC_SECRET_FILE`, `ETCH_CA_FILE` | `token_file`, `hmac_secret_file`, `ca_file` (default: `token`, `hmac-secret`, `host-ca.pem` next to the config) | every host call; `etch setup --connect` writes all of them |
+| Connection mode `local`/`remote` | `ETCH_MODE` (`--local`/`--remote`) | `mode` | default: remote for a non-loopback `url` or on macOS/Linux; local on Windows with the plugin installed |
+| Developer ssh target `user@host` (optional) | `ETCH_HOST_SSH` | `host_ssh` | developer only: `etch dev reload/install`, the tunnel hint; never needed for daily use |
+| Canonical library folders (repo-relative) | - | `release_paths`, `work_paths` | `etch apply` refuses release paths outside work paths; default: none protected |
+| Require the private RE overlay build | `ETCH_EXPECT_RE_OVERLAY` (`1`/`0`) | `expect_re_overlay` | `etch doctor` fails its `re_overlay` row when the worker has no overlay; default: off (public builds are normal) |
+| Extra plugin `server.json` keys for `etch dev install` | `ETCH_DEV_SERVER_KEYS` | `dev_server_keys` | `etch dev install` applies this JSON object (e.g. `governedCandidateRoots`, `protectedPathFragments`) to every plugin config before Altium starts; default: none |
+| Upgrade canary inputs | `ETCH_CANARY_SCHLIB`, `ETCH_CANARY_PCBLIB`, `ETCH_CANARY_OUTJOB`, `ETCH_CANARY_STEP` | `upgrade_canary.{schlib,pcblib,outjob,step}` | `etch upgrade check` only |
+
+Upgrade canary inputs: a SchLib holding the pin-frame part (`PIN_FRAME_PART` in
+`src/etch_for_altium/etch_upgrade.py`), a PcbLib holding `POSE_COMPONENT` with its STEP body,
+that STEP file, and a stock Altium OutJob carrying the IPC-2581 outputer. They are only read and
+uploaded; etch never writes them.
+
+Secrets (token, HMAC secret) stay in their own files; never put them in `config.json` or a site file.
+
+## Remote setup (HTTPS only)
+
+On the host: `etch setup --allow-remote <address or CIDR>` (repeatable, administrator, `--dry-run` supported;
+`--listen-address`, `--port`). It folds in `windows/new-managed-api-certificate.ps1` (host-only TLS
+certificate, reused when one exists for the address) and `windows/configure-managed-http-listener.ps1`
+(https prefix on the non-loopback IPv4 address plus the plain `http://127.0.0.1:<port>/` prefix for etch on
+the host itself, `requireSignedRequests`, `allowedClientAddresses` = loopback + the given IPv4 addresses/CIDR
+blocks (wider than /8 only with `--allow-broad-remote`; IPv6 is not supported yet), URL ACLs, TLS binding,
+firewall rule `etch Altium API (host-only)` for the default instance or `etch Altium API (host-only) <instance>` <!-- etch-cli:skip (firewall rule name) -->
+for a named one, limited to the clients), keeps the instance's `allowedRoots`, then prints the only line that
+ever shows the credentials:
+
+    etch-connect/1 url=https://<host>:<port> cert-sha256=<64 hex> token=<token> hmac=<secret> instance=<id>
+
+On the client, `etch setup --connect -` (paste the line; `--connect "<line>"` also works but leaves it in shell
+history) fetches the host certificate, refuses unless its SHA-256
+equals `cert-sha256` (nothing is written then), writes `token`, `hmac-secret`, `host-ca.pem` (the pinned
+certificate, used as `ca_file`) and `config.json` (`url`, `mode`, file paths; named instances under
+`instances/<id>/`) with owner-only permissions, and runs `etch doctor`. Restart Altium on the host after
+`--allow-remote` so the plugin listens on the new address.
+
+To replace the token and signing secret (for example after a laptop is lost), run
+`etch setup --allow-remote <current client addresses> --rotate-credentials` on the host (`--dry-run`
+first shows the plan). Old connection lines stop working; every client runs `etch setup --connect -`
+again with the new line. To drop a client, run `etch setup --revoke-remote <address>` on the host;
+`--revoke-remote --all` returns the plugin to loopback only and rotates the credentials. The plugin
+touches only files under its allowed roots (`C:\Etch` by default): `etch setup --add-root D:\Work` (or
+`--remove-root`) changes them.
+
+## Developer: ssh
+
+Only plugin developers need ssh: `etch dev install` / `etch dev reload` deploy a source tree to the host
+over ssh/scp, and a tunnel (`ssh -N -L 8766:127.0.0.1:8766 <user>@<host>`, then `url` =
+`http://127.0.0.1:8766` with `--remote`) reaches a loopback-only listener. Set `ETCH_HOST_SSH` or
+`host_ssh`; `etch doctor` shows an `ssh` row only when one is configured. Daily use, setup and dialog
+recovery never use ssh.
+
+## Plugin `server.json` keys (Altium side)
+
+The plugin reads `%ProgramData%\Etch\Plugin\server.json` (named instances:
+`instances\<id>\server.json`). `etch setup` writes only the listener, credentials and roots; the keys
+below keep their defaults on a release install. `windows\set-server-json-keys.ps1` sets keys in one
+or every config (dry run by default, `-Apply` writes, secret values are never printed, other keys stay).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `developmentWorkerReload` | `false` | Hot reload of the action worker (`system.worker.reload`, `etch dev reload`). Off on a release install: update by reinstalling (`etch setup`) and restarting Altium; a reload is refused with `WORKER_RELOAD_DISABLED`. `etch dev install` sets it to `true` on a dev host. |
+| `developmentUnlimitedWorkerReloads` | `false` | Lifts the retained-generation reload ceiling; only counts when `developmentWorkerReload` is `true`. |
+| `governedCandidateRoots` | `["canaries", "candidates"]` | Folder names under the automation root (`C:\Etch\<name>\...`) where governed candidate-only interactions (interactive routing, pin swap) may run. Matching is anchored at the root. |
+| `additionalWorkRoots` | `[]` | Extra absolute work roots (e.g. `D:\\Work`) besides `C:\Etch`; `canaries`, `candidates` and the governed candidate roots are also accepted below them. Each must lie inside `allowedRoots`. |
+| `protectedPathFragments` | `[]` | Path fragments (e.g. `\\projects\\product`) that candidate-only actions always refuse, even under a candidate root. |
+| `testOnlyHostApprovals` | `false` | Maintainer builds only (scratch host instances). A public build has no test-only approval channel and ignores the key with one diagnostic. |
+
+Per-job error logs (`job-<id>-error.txt`, `job-<id>-lifecycle-error.txt`) go to
+`<config root>\logs\jobs\`; the plugin keeps the newest 200 and none older than 30 days (pruned at
+start and every 50th write). Status files such as `loaded.txt` stay in the config root.
+
+## Site file (optional, non-secret)
+
+`$ETCH_SITE_FILE`, else `etch-site.json` in the directory that contains this tool tree. Same keys
+as the config (`host_ssh`, `release_paths`, `work_paths`, `upgrade_canary`, `expect_re_overlay`, `dev_server_keys`); relative paths resolve
+against the site file's directory. A larger repository that embeds etch can ship one next to it.
+`ETCH_STANDALONE=1` ignores the site file.
+
+## Tests
+
+Tests marked `@pytest.mark.monorepo` read files outside this tree (the maintainer's libraries, STEP
+library and sch-layout artifacts). They skip automatically when those files are absent;
+`ETCH_STANDALONE=1` forces the skip. A standalone run:
+
+```sh
+CI=1 PYTHONPATH=src:tests python -m pytest -q tests/
+```

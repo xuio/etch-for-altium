@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/bom-v2.schema.json",
+  "title": "Canonical Altium BOM",
+  "type": "object",
+  "required": ["schema", "version", "project_path", "native_source_hashes", "parts", "groups"],
+  "properties": {
+    "schema": {"const": "org.etch.bom"},
+    "version": {"const": "2.0.0"},
+    "project_path": {"type": "string", "minLength": 1},
+    "variant_name": {"type": ["string", "null"]},
+    "native_source_hashes": {"type": "array", "items": {"type": "object", "required": ["path", "sha256"]}},
+    "parts": {"type": "array", "items": {"type": "object"}},
+    "groups": {"type": "array", "items": {"type": "object", "required": ["group_id", "quantity", "designators", "item"]}},
+    "generated_utc": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": true
+}

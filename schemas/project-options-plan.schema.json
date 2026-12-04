@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/project-options-plan.schema.json",
+  "title": "Managed Altium project-options plan",
+  "type": "object",
+  "required": ["schema", "version", "project_path", "desired_path", "native_sha256", "desired_hash", "observed_hash", "project_options_hash", "desired_state", "operations", "blockers", "required_tier", "policy_hash", "provider_fingerprint", "summary", "authority", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.project-options-plan"}, "version": {"const": "1.0.0"},
+    "project_path": {"type": "string"}, "desired_path": {"type": "string"},
+    "native_sha256": {"$ref": "#/$defs/hash"}, "desired_hash": {"$ref": "#/$defs/hash"}, "observed_hash": {"$ref": "#/$defs/hash"}, "project_options_hash": {"$ref": "#/$defs/hash"},
+    "desired_state": {"type": "object"},
+    "operations": {"type": "array", "items": {"type": "object", "required": ["address", "action", "before_hash", "after_hash", "required_tier"]}},
+    "blockers": {"type": "array"}, "required_tier": {"const": "top"}, "policy_hash": {"$ref": "#/$defs/hash"}, "provider_fingerprint": {"$ref": "#/$defs/hash"}, "summary": {"type": "object"}, "authority": {"type": "string"}, "content_hash": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {"hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
+}

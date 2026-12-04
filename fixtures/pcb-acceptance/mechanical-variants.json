@@ -1,0 +1,16 @@
+{
+  "schema": "org.etch.desired-state",
+  "version": "1.0.0",
+  "document_kind": "pcbdoc",
+  "units": "nm",
+  "angle_units": "udeg",
+  "resources": [
+    {"address":"board.root","type":"board","properties":{"stable_id":"board:mechanical"}},
+    {"address":"board.outline","type":"board-outline","parent":"board.root","properties":{"stable_id":"outline:main","vertices_nm":[[0,0],[60000000,0],[60000000,40000000],[0,40000000],[0,0]]}},
+    {"address":"board.cutout","type":"board-cutout","parent":"board.root","properties":{"stable_id":"cutout:center","vertices_nm":[[25000000,15000000],[35000000,15000000],[35000000,25000000],[25000000,25000000],[25000000,15000000]]}},
+    {"address":"board.slot","type":"route-slot","parent":"board.root","properties":{"stable_id":"slot:mount","start_nm":[5000000,5000000],"end_nm":[15000000,5000000],"width_nm":2000000}},
+    {"address":"board.height","type":"height-region","parent":"board.root","properties":{"stable_id":"height:low","vertices_nm":[[0,0],[20000000,0],[20000000,10000000],[0,10000000],[0,0]],"height_nm":3000000}},
+    {"address":"board.variant","type":"variant","parent":"board.root","properties":{"stable_id":"variant:production","name":"Production"}},
+    {"address":"board.testpoint","type":"testpoint","parent":"board.root","properties":{"stable_id":"testpoint:GND","name":"TP_GND"}}
+  ]
+}

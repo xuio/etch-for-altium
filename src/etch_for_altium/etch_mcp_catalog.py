@@ -1,0 +1,1252 @@
+"""One catalog for the MCP hybrid surface: native actions, client verbs and the raw host tools, plus the one MCP
+guard (:func:`authorize`).
+
+``etch_search`` lists it, ``etch_describe`` explains one entry and ``etch_exec_read``/``etch_exec`` run one.
+Nothing is written twice: native actions come from the generated action catalogue (``etch_actions``), client
+verb parameters from the ``etch`` argument parser, raw host tools from their MCP input schema. Which names are
+reachable, their effect and the role of every param come from the capability declarations in
+``etch_mcp_capabilities`` (VERBS here is derived from them).
+
+Every refusal has one wire shape on every route: ``{"error": {"code": <CODE>, "message": <text>}}`` with the code
+only in ``code`` (never repeated in the message). Codes: UNDECLARED, INVALID, TEST_ONLY, NOT_PROMOTED, READ_ONLY,
+NOT_READ_ONLY, USER_STEP (exit 3, with ``command``), DESIGN_FILE, PATH_OUTSIDE_ROOTS.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import functools
+import json
+import os
+import re
+import shlex
+import uuid
+from pathlib import Path, PureWindowsPath
+from typing import Any
+
+from . import etch_actions
+from . import etch_mcp_capabilities as caps
+
+#: Client verbs reachable through etch_exec (name -> read-only), from the capability declarations
+#: (etch_mcp_capabilities.VERBS: effect and param roles). Read-only = effect "read": writes no file the caller names
+#: except through a declared output-path param and changes no design file, host document or project. Staging a copy
+#: to the host slot and etch's own cache under its state folder still count as read-only. Left out on purpose: install
+#: and admin commands (setup, uninstall, plugin, mcp, skills, dev), the release-evidence lab (evidence, ops),
+#: internal upgrade-gate probes, lab verifiers and probes, the NON-SHIPPING svg skeleton, the duplicate `adopt`
+#: (= import) and `call` (native actions are catalog entries of their own).
+VERBS: dict[str, bool] = {name: decl["effect"] == "read" for name, decl in caps.VERBS.items()}
+
+# --------------------------------------------------------------------------- policy (one place, every route)
+# Every MCP route (etch_exec/etch_exec_read, every direct tool, etch_submit/etch_call/etch_replay, the daily client)
+# asks authorize(); nothing else decides. authorize() knows nothing but the capability declarations in
+# etch_mcp_capabilities (effect, param roles, restricted step): a name or param without one is refused.
+
+#: MCP agent access (decided 2026-12-04). "full" (default): an agent may run every catalogued action,
+#: approvals, risk rows, releases and clean included; approvals then guard against stale or swapped plans and
+#: mistakes, not against a prompt-injected agent. "restricted": the declared user steps are refused and daily
+#: converge stops at electrical-risk rows. "read-only": only read and write-artifact names run (artifacts only in
+#: etch's own artifact folder); everything else is refused with READ_ONLY and write tools are hidden. The user sets
+#: it in the etch config (`etch mcp access full|restricted|read-only`; the config folder is on the MCP deny list) or
+#: with ETCH_MCP_ACCESS in the MCP client entry (`etch mcp install --restricted|--read-only`). The env can only
+#: tighten the config, never loosen it. Folder limits, the deny list, the design-file guard, nested-action checks,
+#: test.host refusal and unpromoted-action refusal hold in every mode.
+ACCESS_ENV = "ETCH_MCP_ACCESS"
+ACCESS_CONFIG_KEY = "mcp_access"
+ACCESS_MODES = ("full", "restricted", "read-only")
+_STRICTNESS = {mode: rank for rank, mode in enumerate(ACCESS_MODES)}
+
+
+def read_config_access(env: dict[str, str] | None = None) -> str:
+    """The mode in the etch config file: "full" when absent; "restricted" when the file or value is unreadable."""
+    from .etch_platform import config_file
+    path = config_file(dict(os.environ if env is None else env))
+    try:
+        if not path.is_file():
+            return "full"
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return "restricted"                     # fail closed: a config we cannot read never grants full access
+    value = data.get(ACCESS_CONFIG_KEY, "full") if isinstance(data, dict) else "restricted"
+    return value if value in ACCESS_MODES else "restricted"
+
+
+_config_access = read_config_access             # tests replace this hook; the server always reads the real file
+
+
+def access_mode(env: dict[str, str] | None = None) -> str:
+    """The stricter of the config mode and ETCH_MCP_ACCESS (an unknown env value means at least restricted)."""
+    env = dict(os.environ if env is None else env)
+    override = (env.get(ACCESS_ENV) or "").strip().lower().replace("_", "-")
+    from_env = "full" if override in ("", "full") else "read-only" if override in ("read-only", "readonly") \
+        else "restricted"
+    config = _config_access(env)
+    config = config if config in ACCESS_MODES else "restricted"
+    return max(from_env, config, key=_STRICTNESS.__getitem__)
+
+
+def restricted() -> bool:
+    return access_mode() != "full"
+
+
+_MODEL_APPLY = ("model apply writes the chosen transform into the library and is approved by the user: show "
+                "the user the preview (receipt + id) and let them run `etch model apply` themselves")
+_DECISION = ("{what} is a decision only the user makes, never an agent over MCP: show the user the plan and review "
+             "and ask them to run `{command}` themselves")
+#: The command the user runs for each user step (tests check every one parses with the `etch` parser).
+#: Step keys are stable identifiers (also in generated/actions.json); the commands follow the CLI.
+HUMAN_STEP_COMMAND = {
+    "approve": "etch release approve <plan.json> --review=<review.json> --approval=<approval.json> "
+               "--tier=<low|elevated|top> --assertion=<assertion.json>",
+    "reject": "etch release reject <plan.json> --review=<review.json> --rejection=<rejection.json> "
+              "--principal=<principal> --channel=<channel> --reason=<reason>",
+    "convergence apply": "etch convergence apply <request.json> --plan=<plan.json> --expected-plan-hash=<hash> "
+                         "--approval=<approval.json> --attribution-ledger=<ledger.json> --receipt=<receipt.json>",
+    "release apply": "etch release batch apply <manifest.json> --journal=<journal.json>",
+    "model apply": "etch model apply <library> --receipt=<preview-receipt.json> --id=<id>",
+    "apply": "etch apply <library.PcbLib> <desired.json>",
+    "clean": "etch clean --yes",
+}
+_STEP_TEXT = {"approve": "Approving a plan", "reject": "Rejecting a plan",
+              "convergence apply": "Applying an approved project convergence plan",
+              "release apply": "Publishing a multi-library release",
+              "apply": "Converging a library with its electrical-risk rows approved",
+              "clean": "Removing host work slots (folders that hold design files)"}
+#: User steps a declaration can name in ``restricted``: step -> the refusal text.
+STEPS: dict[str, str] = {
+    **{step: _MODEL_APPLY if step == "model apply" else _DECISION.format(what=_STEP_TEXT[step], command=command)
+       for step, command in HUMAN_STEP_COMMAND.items()},
+    "upload-overwrite": ("an upload with overwrite replaces a file on the host past plan, review and approval; that "
+                         "is the user's step: change design files with `etch apply` / `etch sync` (planned, backed "
+                         "up), or ask the user to replace the file themselves"),
+    "clean-force": ("etch clean --force removes work slots whose host-side edits were never pulled (design data "
+                    "lost); that is the user's step: show the user the list and ask them to run "
+                    "`etch clean --yes --force`"),
+    "host-overwrite": ("overwrite_host replaces the host slot copy and drops host-side edits that were never pulled; "
+                       "that is the user's step: run without overwrite_host (etch pulls or refuses a dirty slot), or "
+                       "ask the user to run the command with --overwrite-host themselves"),
+    "accept-canary": ("accepting an upgrade canary approves a new Altium build for etch's mutating actions; that is "
+                      "a decision only the user makes: show the user the canary result and let them accept it"),
+    "sheet-book-accept": ("accepting a sheet book approves its drawing plan; that is a decision only the user makes: "
+                          "show the user the plan and let them accept it"),
+}
+
+#: Daily library convergence (``risk_rows``) in restricted mode: these option keys would approve risk rows on the
+#: agent's word (inline approvals, an unsealed approvals file, auto-approve).
+RISK_APPROVAL_OPTIONS = frozenset({"approvals", "approvals_path", "approve_electrical_risks"})
+_RISK_STOP = ("electrical-risk rows need the user's approval: MCP never approves them. Show the user the risk table "
+              "and ask them to run `{command}` themselves (it prints the table and approves exactly those rows)")
+
+#: Altium design file types (N4). No MCP route writes, replaces or deletes one through a param it names: an
+#: output-path value with one of these suffixes is refused, existing or not, on every route; so is any path given
+#: to a destructive name. Design files change only through the planned, backed-up daily verbs.
+DESIGN_SUFFIXES = (".pcblib", ".schlib", ".pcbdoc", ".schdoc", ".prjpcb", ".prjpcbstructure", ".prjmbd", ".intlib",
+                   ".outjob", ".libpkg", ".dblib")
+_PATH_ROLES = ("input-path", "output-path", "design-doc", "host-path", "host-output-path", "path-or-value",
+               "embedded-paths")
+_LOCAL_ROLES = ("input-path", "output-path", "design-doc", "path-or-value", "embedded-paths")
+_WRITE_ROLES = ("output-path", "host-output-path", "write-flag")
+_READ_ONLY_EFFECTS = ("read", "write-artifact")
+
+
+class PolicyRefusal(ValueError):
+    """An MCP call refused by authorize (a tool error for the caller, never a protocol error)."""
+
+    def __init__(self, message: str, code: str = "INVALID", command: str | None = None):
+        super().__init__(message)          # the code travels in .code only (one wire shape, quality 4)
+        self.code, self.text, self.command = code, message, command
+
+
+@dataclasses.dataclass(frozen=True)
+class Call:
+    """One MCP call: kind = action (native), verb (client verb) or tool (hand-written MCP tool)."""
+    kind: str
+    name: str
+    params: Any
+
+
+@dataclasses.dataclass(frozen=True)
+class Allowed:
+    params: dict[str, Any]
+
+
+@dataclasses.dataclass(frozen=True)
+class Refusal:
+    code: str
+    message: str
+    command: str | None = None
+
+    def __str__(self) -> str:
+        return f"{self.code}: {self.message}"
+
+
+@functools.lru_cache(maxsize=1)
+def _catalogue_rows() -> dict[str, dict[str, Any]]:
+    return {row["action"]: row for row in etch_actions.catalogue()}
+
+
+def _catalogued_actions() -> frozenset[str]:
+    return frozenset(_catalogue_rows())
+
+
+def declaration(kind: str, name: str) -> dict[str, Any] | None:
+    """The capability declaration of ``name`` (native rows come from generated/actions.json), or None."""
+    if kind == "action":
+        row = _catalogue_rows().get(name)
+        return row if row is not None and "effect" in row else None
+    return (caps.VERBS if kind == "verb" else caps.TOOLS if kind == "tool" else {}).get(name)
+
+
+def kind_of(name: str) -> str | None:
+    if name in caps.VERBS:
+        return "verb"
+    if name in caps.TOOLS:
+        return "tool"
+    return "action" if name in _catalogue_rows() else None
+
+
+def _role(spec: Any) -> str:
+    return spec if isinstance(spec, str) else str(spec.get("role"))
+
+
+def _step(decl: dict[str, Any], params: dict[str, Any]) -> str | None:
+    """The user step this call is in restricted mode: a set restricted-flag that names its own ``step``, else the
+    declared ``restricted`` (gated by the restricted-flag params without a step of their own)."""
+    for key, spec in decl["params"].items():
+        if _role(spec) == "restricted-flag" and isinstance(spec, dict) and spec.get("step") and params.get(key):
+            return str(spec["step"])
+    step = decl.get("restricted")
+    flags = _gating_flags(decl)
+    if step and (not flags or any(params.get(key) for key in flags)):
+        return str(step)
+    return None
+
+
+def _gating_flags(decl: dict[str, Any]) -> list[str]:
+    return [key for key, spec in decl["params"].items()
+            if _role(spec) == "restricted-flag" and not (isinstance(spec, dict) and spec.get("step"))]
+
+
+def _person_only() -> dict[str, str]:
+    found = {}
+    for kind, table in (("action", {row["action"]: row for row in etch_actions.catalogue()}),
+                        ("verb", caps.VERBS), ("tool", caps.TOOLS)):
+        for name, decl in table.items():
+            if decl.get("restricted") and not _gating_flags(decl):
+                found[name] = str(decl["restricted"])
+            # A wrapper inherits the user step of a person-only action it always runs (S8-R8).
+            for row in decl.get("reaches") or ():
+                if row[0] in found and name not in found and not row[1:]:
+                    found[name] = found[row[0]]
+            if decl.get("forwards") in found and name not in found:
+                found[name] = found[str(decl["forwards"])]
+    return found
+
+
+#: Names that are a user step in restricted mode (derived from the declarations): name -> step.
+HUMAN_STEP_VERB: dict[str, str] = _person_only()
+#: name -> the refusal text (restricted mode).
+HUMAN_ONLY: dict[str, str] = {name: STEPS[step] for name, step in HUMAN_STEP_VERB.items()}
+
+
+def human_command_for(name: str, params: dict[str, Any] | None, step: str | None = None) -> str | None:
+    """The `etch` command the user runs instead (with the caller's params when they fit the verb)."""
+    step = step or HUMAN_STEP_VERB.get(name)
+    if step not in HUMAN_STEP_COMMAND:
+        return None
+    if step == name and params:
+        try:
+            return human_command(step, params)
+        except ValueError:
+            pass
+    return HUMAN_STEP_COMMAND[step]
+
+
+def is_design_file(text: str) -> bool:
+    """``text`` names an Altium design file (any case; Windows trailing dots/spaces and stream suffixes ignored)."""
+    name = re.split(r"[\\/]", text.strip())[-1]
+    return any(part.rstrip(" .").lower().endswith(DESIGN_SUFFIXES) for part in name.split(":"))
+
+
+def _paths(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, str)]
+    return []
+
+
+def _set(value: Any) -> bool:
+    return value not in (None, "", [], False, {})
+
+
+_ROLE_RANK = ("output-path", "host-output-path", "input-path", "design-doc", "path-or-value", "host-path",
+              "embedded-paths", "handle", "value")
+
+
+@functools.lru_cache(maxsize=1)
+def _name_roles() -> dict[str, str]:
+    """name -> role for keys inside options and nested native data: the strictest role the name is declared with
+    anywhere (output-path beats input-path beats design-doc ...). Derived from the declarations, never guessed."""
+    best: dict[str, str] = {}
+    tables = [caps.VERBS, caps.TOOLS, {row["action"]: row for row in etch_actions.catalogue() if "params" in row}]
+    for table in tables:
+        for decl in table.values():
+            for key, spec in decl["params"].items():
+                role = _role(spec)
+                role = "input-path" if role == "embedded-paths" else role
+                if role not in _ROLE_RANK:
+                    continue
+                if key not in best or _ROLE_RANK.index(role) < _ROLE_RANK.index(best[key]):
+                    best[key] = role
+    return best
+
+
+def _design_refusal(hits: list[str]) -> PolicyRefusal:
+    return PolicyRefusal("MCP never writes over, creates or deletes an Altium design file through a path it names "
+                         f"({', '.join(hits)}). Change design files with the daily verbs (etch apply, sync, eco, "
+                         "board), which plan and back up, or ask the user", "DESIGN_FILE")
+
+
+def _nested_design_hits(value: Any, prefix: str, depth: int = 0) -> list[str]:
+    """Design files under output-role keys inside nested native data (roles by name from the declarations)."""
+    hits: list[str] = []
+    if depth > 32:
+        return hits
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            hits += _nested_design_hits(item, f"{prefix}[{index}]", depth + 1)
+    elif isinstance(value, dict):
+        for key, inner in value.items():
+            if _name_roles().get(str(key)) in ("output-path", "host-output-path"):
+                hits += [f"{prefix}.{key}={text}" for text in _paths(inner) if is_design_file(text)]
+            hits += _nested_design_hits(inner, f"{prefix}.{key}", depth + 1)
+    return hits
+
+
+def _embedded_actions(value: Any, depth: int = 0) -> list[str]:
+    """Every {action: <name>} object nested anywhere in ``value`` (defence in depth beside nested-actions)."""
+    found: list[str] = []
+    if depth > 32:
+        return found
+    if isinstance(value, dict):
+        if isinstance(value.get("action"), str):
+            found.append(value["action"])
+        for inner in value.values():
+            found += _embedded_actions(inner, depth + 1)
+    elif isinstance(value, list):
+        for inner in value:
+            found += _embedded_actions(inner, depth + 1)
+    return found
+
+
+def _verb_keys(name: str, params: dict[str, Any]) -> dict[str, str]:
+    """param key -> argparse dest for a verb (long-flag spellings accepted, as verb_argv does)."""
+    rows, _ = _arguments(name)
+    by_key: dict[str, str] = {}
+    for action in rows:
+        by_key[action.dest] = action.dest
+        for flag in action.option_strings:
+            if flag.startswith("--"):
+                by_key.setdefault(flag[2:].replace("-", "_"), action.dest)
+    return {key: by_key.get(key, key) for key in params}
+
+
+def artifact_root() -> str:
+    """etch's own MCP artifact folder (renders, screenshots, downloads in read-only mode)."""
+    from .etch_platform import cache_dir
+    return _real(cache_dir() / "mcp-artifacts")
+
+
+def authorize(call: Call, mode: str | None = None, *, read_only_route: bool = False,
+              _depth: int = 0) -> Allowed | Refusal:
+    """The only MCP guard. Checks, in order: test.host, the declaration (name and every param), maturity,
+    test-only params, the access mode (read-only: effect, write and restricted flags, native writers, host project
+    opens; restricted: user steps and risk rows), etch_exec_read's no-write promise, replace flags, the design-file
+    guard, read-only outputs, path rules by role (folder limits, deny list), options and embedded paths, nested
+    actions. Returns the params to run (risk-row options may be added) or the refusal."""
+    try:
+        return Allowed(_authorize(call, access_mode() if mode is None else mode, read_only_route, _depth))
+    except PolicyRefusal as exc:
+        return Refusal(exc.code, exc.text, exc.command)
+
+
+def enforce(call: Call, mode: str | None = None, *, read_only_route: bool = False) -> dict[str, Any]:
+    """authorize() for routes that raise: PolicyRefusal on a refusal, else the params to run."""
+    decision = authorize(call, mode, read_only_route=read_only_route)
+    if isinstance(decision, Refusal):
+        raise PolicyRefusal(decision.message, decision.code, decision.command)
+    return decision.params
+
+
+def guard_action(action: Any, params: Any) -> None:
+    """authorize() for one native action (legacy call sites and tests)."""
+    enforce(Call("action", str(action), {} if params is None else params))
+
+
+def _authorize(call: Call, mode: str, read_only_route: bool, depth: int) -> dict[str, Any]:
+    name, kind = str(call.name), call.kind
+    if kind == "action" and name.startswith("test.host."):   # test-only host actions (overlay dev builds)
+        raise PolicyRefusal(f"{name} is a test-only host action and not available over MCP", "TEST_ONLY")
+    decl = declaration(kind, name)
+    if decl is None:
+        what = "a catalogued native action; MCP runs only catalogued actions (etch_search kind=action)" \
+            if kind == "action" else f"a declared MCP {kind}"
+        raise PolicyRefusal(f"{name} is not {what}", "UNDECLARED")
+    if not isinstance(call.params, dict):
+        raise PolicyRefusal(f"{name}: params must be an object", "INVALID")
+    params = dict(call.params)
+    keys = _verb_keys(name, params) if kind == "verb" else {key: key for key in params}
+    roles = {key: decl["params"].get(dest) for key, dest in keys.items()}
+    undeclared = sorted(key for key, spec in roles.items() if spec is None)
+    if undeclared and kind == "verb":
+        raise PolicyRefusal(f"{name}: unknown param(s) {', '.join(undeclared)}; valid: {', '.join(decl['params'])} "
+                            f"(etch_describe {name!r})", "UNDECLARED")
+    if undeclared:
+        raise PolicyRefusal(f"{name} has no declared param {', '.join(undeclared)} (etch_describe {name!r}); MCP "
+                            "passes only declared params", "UNDECLARED")
+    if kind == "action" and not str(decl.get("maturity", "")).startswith("available"):
+        raise PolicyRefusal(f"{name} is {decl.get('maturity')} (its native canary is not promoted); MCP runs only "
+                            "promoted actions, whatever the plugin's canary allowlist says", "NOT_PROMOTED")
+    by_role: dict[str, list[str]] = {}
+    for key, spec in roles.items():
+        by_role.setdefault(_role(spec), []).append(key)
+    test_only = [key for key in by_role.get("test-only", []) if key in params]
+    if test_only:
+        raise PolicyRefusal(f"{', '.join(test_only)} is a test-only parameter and not available over MCP", "TEST_ONLY")
+    effect = str(decl["effect"])
+    if mode == "read-only":
+        flags = [key for key in by_role.get("write-flag", []) + by_role.get("restricted-flag", [])
+                 if _set(params.get(key))]
+        if effect not in _READ_ONLY_EFFECTS or flags:
+            raise PolicyRefusal(f"{name} ({effect}{', ' + ', '.join(flags) if flags else ''}) can change documents, "
+                                "files or host state; MCP access is read-only (the user's setting: `etch mcp access`)",
+                                "READ_ONLY")
+        if kind == "action" and effect == "write-artifact":
+            raise PolicyRefusal(f"{name} writes its outputs on the Altium host, never into etch's artifact folder; MCP "
+                                "access is read-only", "READ_ONLY")
+        opens = [key for key in decl.get("opens_host_project") or () for text in _paths(params.get(key))
+                 if _host_project(text)]
+        if opens:
+            raise PolicyRefusal(f"{name}: {', '.join(opens)} names a project on the host, which etch would open in "
+                                "Altium; MCP access is read-only (render a local copy or an open document)",
+                                "READ_ONLY")
+    elif mode == "restricted":
+        step = _step(decl, params)
+        inherited = _reached_step(decl, keys, params) if kind != "action" and not step else None
+        if inherited:
+            command = None
+            if kind == "verb":
+                try:
+                    command = human_command(name, params)
+                except ValueError:
+                    command = None
+            raise PolicyRefusal(f"{name} runs {inherited}, which is not run over MCP (restricted mode): "
+                                f"{HUMAN_ONLY[inherited]}", "USER_STEP", command or human_command_for(inherited, None))
+        if step:
+            raise PolicyRefusal(f"{name} is not run over MCP (restricted mode): {STEPS[step]}", "USER_STEP",
+                                human_command_for(name, params if kind == "verb" else None, step))
+        if decl.get("risk_rows"):
+            params = _risk_rows(params)
+    if mode == "read-only" and _option_writes(name, by_role, params):
+        raise PolicyRefusal(f"{name}: options {', '.join(_option_writes(name, by_role, params))} would write a file; "
+                            "MCP access is read-only", "READ_ONLY")
+    if read_only_route:
+        writes = sorted(key for key in by_role.get("output-path", []) + by_role.get("host-output-path", [])
+                        + by_role.get("write-flag", []) if _set(params.get(key))) + _option_writes(name, by_role, params)
+        if effect != "read":
+            raise PolicyRefusal(f"{name} ({kind}) can change documents or host state: call etch_exec instead",
+                                "NOT_READ_ONLY")
+        if writes:
+            raise PolicyRefusal(f"etch_exec_read writes no file: {name} with {', '.join(writes)} writes one; call "
+                                "etch_exec instead", "NOT_READ_ONLY")
+    replace = [key for key in by_role.get("replace-flag", []) if params.get(key) is True]
+    if replace:
+        raise PolicyRefusal(f"{name} with {replace[0]}=true replaces an existing file wholesale; MCP never does that. "
+                            "Drop overwrite (a new file is fine) or ask the user to run it", "DESIGN_FILE")
+    _design_guard(name, effect, roles, params)
+    if mode == "read-only":
+        params = _read_only_outputs(kind, name, decl, by_role, params)
+    if kind != "action":
+        _confine(name, roles, params)
+        _reached(call, decl, keys, params, mode, read_only_route, depth)
+    for embedded in _embedded_actions(list(params.values())):
+        _nested_refusal(embedded, mode, name)
+    for key in by_role.get("nested-actions", []):
+        for index, inner, inner_params in _nested_rows(name, key, params.get(key)):
+            if depth >= 2:
+                raise PolicyRefusal(f"{name}: nested action carriers deeper than two levels are not run over MCP",
+                                    "INVALID")
+            _nested(Call("action", inner, inner_params), mode, read_only_route, depth + 1)
+    for key in by_role.get("nested-action", []):
+        if params.get(key) is not None:
+            if not isinstance(params[key], str) or not params[key].strip():
+                raise PolicyRefusal(f"{name}: {key} must be an action name", "INVALID")
+            carried = next((k for k in by_role.get("action-params", [])), None)
+            inner_params = params.get(carried) if carried else None
+            _nested(Call("action", params[key], {} if inner_params is None else inner_params), mode,
+                    read_only_route, depth + 1)
+    return params
+
+
+def _condition(values: dict[str, Any], condition: str) -> bool:
+    """``if:<param>`` / ``unless:<param>`` (set or not), ``if:<param>=<value>`` (equal as text)."""
+    sense, _, rest = condition.partition(":")
+    key, equals, wanted = rest.partition("=")
+    hit = str(values.get(key)) == wanted if equals else _set(values.get(key))
+    return hit if sense == "if" else not hit
+
+
+def _reached_step(decl: dict[str, Any], keys: dict[str, str], params: dict[str, Any]) -> str | None:
+    """The person-only native action a wrapper runs with these params (its ``reaches`` rows), if any."""
+    values = {keys.get(key, key): value for key, value in params.items()}
+    for row in decl.get("reaches") or ():
+        conditions = [str(item) for item in row[1:] if item != "writes"]
+        if str(row[0]) in HUMAN_ONLY and all(_condition(values, condition) for condition in conditions):
+            return str(row[0])
+    return None
+
+
+def _reached(call: Call, decl: dict[str, Any], keys: dict[str, str], params: dict[str, Any], mode: str,
+             read_only_route: bool, depth: int) -> None:
+    """The native actions a verb or tool runs on the host (S8-R8). ``forwards``: the tool passes its params (options
+    merged) to that action, which gets the full authorize (read-only: no host output at all). ``reaches``: rows of
+    [action, *conditions]; when the conditions hold, the wrapper inherits the action's host writes (read-only,
+    etch_exec_read; the person-only step is inherited earlier, :func:`_reached_step`). ``writes`` marks an action the wrapper hands a host output."""
+    name, kind = str(call.name), call.kind
+    forward = decl.get("forwards")
+    if forward:
+        inner = {key: value for key, value in params.items()
+                 if value is not None and _role(decl["params"].get(key)) != "options"}
+        for key in params:
+            if _role(decl["params"].get(key)) == "options" and isinstance(params[key], dict):
+                inner.update(params[key])
+        _nested(Call("action", str(forward), inner), mode, read_only_route, depth + 1)
+    values = {keys.get(key, key): value for key, value in params.items()}
+    for row in decl.get("reaches") or ():
+        action, conditions = str(row[0]), [str(item) for item in row[1:] if item != "writes"]
+        if not all(_condition(values, condition) for condition in conditions):
+            continue
+        inner_decl = declaration("action", action)
+        writes = "writes" in row[1:] or inner_decl is None or inner_decl["effect"] != "read"
+        if mode == "read-only" and writes:
+            raise PolicyRefusal(f"{name} runs {action}, which writes on the Altium host; MCP access is read-only",
+                                "READ_ONLY")
+        if read_only_route and writes:
+            raise PolicyRefusal(f"{name} runs {action}, which writes on the Altium host: call etch_exec instead",
+                                "NOT_READ_ONLY")
+
+
+def _nested(call: Call, mode: str, read_only_route: bool, depth: int) -> None:
+    """A carried action gets the full authorize; its refusal keeps its own code."""
+    _authorize(call, mode, read_only_route, depth)
+
+
+def _host_project(text: str) -> bool:
+    """A host-side (not client-local) Altium project path: etch would open it in Altium to work on it."""
+    from .etch_daily import is_native_path
+    return text.strip().lower().rstrip(" .").endswith(".prjpcb") and not os.path.lexists(text) and \
+        is_native_path(text.strip())
+
+
+def _option_writes(name: str, by_role: dict[str, list[str]], params: dict[str, Any]) -> list[str]:
+    """Set option keys whose declared role writes (output-path, host-output-path, write-flag)."""
+    found = []
+    for key in by_role.get("options", []):
+        value = params.get(key)
+        if isinstance(value, str) and value.strip():
+            if key.endswith("_file"):
+                _refuse_bad([(key, value)], path_roots())   # confined before it is read (nothing leaks)
+            value = _load_json(value) if key.endswith("_file") else _json_or_none(value)
+        if isinstance(value, dict):
+            found += [f"{key}.{item}" for item, inner in value.items()
+                      if _name_roles().get(str(item)) in _WRITE_ROLES and _set(inner)]
+    return found
+
+
+def _json_or_none(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
+
+
+def _nested_refusal(action: str, mode: str, carrier: str) -> None:
+    """An {action: X} object nested anywhere in params: test.host, a user step or (read-only) a write is refused."""
+    if action.startswith("test.host."):
+        raise PolicyRefusal(f"{action} nested in {carrier} is a test-only host action and not run over MCP",
+                            "TEST_ONLY")
+    decl = declaration("action", action)
+    if mode == "restricted" and action in HUMAN_ONLY:
+        raise PolicyRefusal(f"{action} nested in {carrier} is not run over MCP: {HUMAN_ONLY[action]}",
+                            "USER_STEP",
+                            human_command_for(action, None))
+    if mode == "read-only" and decl is not None and decl["effect"] not in _READ_ONLY_EFFECTS:
+        raise PolicyRefusal(f"{action} nested in {carrier} can change documents; MCP access is read-only",
+                            "READ_ONLY")
+
+
+def _nested_rows(name: str, key: str, value: Any) -> list[tuple[int, str, Any]]:
+    """The {action, params} rows of a nested-actions param (a list, or an object holding ``operations``)."""
+    if value is None:
+        return []
+    rows = value.get("operations") if isinstance(value, dict) else value
+    where = f"{key}.operations" if isinstance(value, dict) else key
+    if rows is None and isinstance(value, dict):
+        return []
+    if not isinstance(rows, list):
+        raise PolicyRefusal(f"{name}: {where} must be a list of {{action, params}} objects", "INVALID")
+    found = []
+    for index, item in enumerate(rows):
+        if not isinstance(item, dict) or not isinstance(item.get("action"), str) or not item["action"].strip():
+            raise PolicyRefusal(f"{name}: operation {index} must be an object with an action name", "INVALID")
+        found.append((index, item["action"], {} if item.get("params") is None else item["params"]))
+    return found
+
+
+def _design_guard(name: str, effect: str, roles: dict[str, Any], params: dict[str, Any]) -> None:
+    hits: list[str] = []
+    for key, spec in roles.items():
+        role, value = _role(spec), params.get(key)
+        if role in ("output-path", "host-output-path") or (effect == "destructive" and role in _PATH_ROLES):
+            hits += [f"{key}={text}" for text in _paths(value) if is_design_file(text)]
+        if role == "value" and isinstance(value, (dict, list)):
+            hits += _nested_design_hits(value, key)
+    if hits:
+        raise _design_refusal(hits)
+
+
+def _read_only_outputs(kind: str, name: str, decl: dict[str, Any], by_role: dict[str, list[str]],
+                       params: dict[str, Any]) -> dict[str, Any]:
+    """Read-only mode: outputs go only into etch's artifact folder (a host path is never one); an unset artifact
+    param of a write-artifact name is pointed there."""
+    root = artifact_root()
+    artifact = decl.get("artifact")
+    if artifact and not _set(params.get(artifact)):
+        os.makedirs(root, exist_ok=True)
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        params = {**params, artifact: os.path.join(root, f"{slug}-{uuid.uuid4().hex[:12]}")}
+    outside = []
+    for key in by_role.get("output-path", []) + by_role.get("host-output-path", []):
+        for text in _paths(params.get(key)):
+            if not text.strip():
+                continue
+            resolved = os.path.realpath(os.path.join(os.getcwd(), os.path.expanduser(text.strip())))
+            if kind == "action" or key in by_role.get("host-output-path", []) or not _inside(resolved, root):
+                outside.append(key)
+    if outside:
+        raise PolicyRefusal(f"{name}: {', '.join(sorted(set(outside)))} would write outside etch's artifact folder "
+                            f"({root}); MCP access is read-only, so outputs go only there", "READ_ONLY")
+    return params
+
+
+def _risk_rows(params: dict[str, Any], *, options_key: str = "options") -> dict[str, Any]:
+    """Restricted mode, daily library convergence: require_risk_approval forced on, risk-approving options refused."""
+    options = params.get(options_key)
+    if isinstance(options, str) and options.strip():
+        try:
+            options = json.loads(options)
+        except json.JSONDecodeError:
+            raise PolicyRefusal("options must be a JSON object", "INVALID") from None
+    file = params.get("options_file")
+    if file:
+        _refuse_bad([("options_file", str(file))], path_roots())
+        try:
+            loaded = json.loads(Path(str(file)).expanduser().read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            raise PolicyRefusal("options_file must be a readable JSON object", "INVALID") from None
+        options = {**(loaded if isinstance(loaded, dict) else {}), **(options if isinstance(options, dict) else {})}
+    risky = sorted(RISK_APPROVAL_OPTIONS & set(options)) if isinstance(options, dict) else []
+    if risky:
+        raise PolicyRefusal(f"{', '.join(risky)} would approve electrical-risk rows on the agent's word; "
+                            + _RISK_STOP.format(command=HUMAN_STEP_COMMAND["apply"]), "USER_STEP",
+                            HUMAN_STEP_COMMAND["apply"])
+    return {**params, "require_risk_approval": True}
+
+
+def force_risk_approval(arguments: dict[str, Any], *, options_key: str = "options") -> dict[str, Any]:
+    """The daily-apply arguments MCP runs (the adapter's second check): restricted mode applies the risk-row rule."""
+    return _risk_rows(arguments, options_key=options_key) if restricted() else arguments
+
+
+def risk_stop(value: dict[str, Any], library: Any, desired: Any) -> dict[str, Any]:
+    """A daily apply blocked on electrical risk: name the `etch apply` command the user runs."""
+    if value.get("status") == "blocked" and value.get("reason") == "electrical-risk approval required":
+        command = "etch " + " ".join(shlex.quote(str(word)) for word in ("apply", library, desired) if word)
+        value = {**value, "command": command, "user_step": _RISK_STOP.format(command=command)}
+    return value
+
+
+#: Test-only params (fault injection), from the declarations: hidden from describe, refused on every route.
+DENIED_PARAMS = frozenset(key for table in (caps.VERBS, caps.TOOLS, caps.ACTIONS) for decl in table.values()
+                          for key, spec in decl["params"].items() if _role(spec) == "test-only")
+
+#: Raw host tools (MCP-only, no CLI verb) reachable through etch_exec by their tool name.
+RAW_TOOLS = ("etch_health", "etch_capabilities", "etch_activity", "etch_wait_idle", "etch_recovery", "etch_submit",
+             "etch_cancel", "etch_replay", "etch_artifacts", "etch_download_artifact", "etch_upload_artifact",
+             "etch_stage_library_bundle", "etch_capture_ui", "etch_converge", "etch_recover", "etch_capture_generator")
+
+_HIDDEN = {"help", "json", "instance", "wait_timeout", "detach"}
+
+
+@functools.lru_cache(maxsize=1)
+def _parser() -> argparse.ArgumentParser:
+    from .etch_cli import build_parser
+    return build_parser()
+
+
+def _subparsers(parser: argparse.ArgumentParser) -> argparse._SubParsersAction | None:
+    return next((action for action in parser._actions if isinstance(action, argparse._SubParsersAction)), None)
+
+
+def verb_parser(name: str) -> tuple[argparse.ArgumentParser, str, str | None]:
+    """(sub-parser, summary, dest of the positional fixed by the name) of a catalogued verb."""
+    if name not in VERBS:
+        raise ValueError(f"unknown verb {name!r}")
+    parser, summary, fixed = _parser(), "", None
+    for word in name.split():
+        sub = _subparsers(parser)
+        if sub is not None and word in sub.choices:
+            summary = next((action.help for action in sub._choices_actions if action.dest == word), None) or summary
+            parser = sub.choices[word]
+            continue
+        choice = next(action for action in parser._actions
+                      if not action.option_strings and action.choices and word in action.choices)
+        fixed = choice.dest
+    return parser, str(summary or ""), fixed
+
+
+def _arguments(name: str) -> tuple[list[argparse.Action], bool]:
+    parser, _, fixed = verb_parser(name)
+    rows = [action for action in parser._actions
+            if action.dest not in _HIDDEN and action.dest not in DENIED_PARAMS and action.dest != fixed
+            and action.help != argparse.SUPPRESS
+            and not isinstance(action, argparse._SubParsersAction)]
+    return rows, any(action.dest == "json" for action in parser._actions)
+
+
+def _is_flag(action: argparse.Action) -> bool:
+    return isinstance(action, (argparse._StoreTrueAction, argparse._StoreFalseAction))
+
+
+def _is_list(action: argparse.Action) -> bool:
+    return isinstance(action, argparse._AppendAction) or action.nargs in ("+", "*") or isinstance(action.nargs, int)
+
+
+def _type(action: argparse.Action) -> str:
+    if _is_flag(action):
+        return "boolean"
+    base = {int: "integer", float: "number"}.get(action.type, "string")   # type: ignore[arg-type]
+    return f"{base}[]" if _is_list(action) else base
+
+
+def _required(action: argparse.Action) -> bool:
+    return action.nargs not in ("?", "*") if not action.option_strings else bool(action.required)
+
+
+def _param(action: argparse.Action) -> dict[str, Any]:
+    row: dict[str, Any] = {"name": action.dest, "type": _type(action)}
+    if _required(action):
+        row["required"] = True
+    if action.option_strings:
+        row["flag"] = max(action.option_strings, key=len)
+    else:
+        row["positional"] = True
+    default = action.default
+    if default not in (None, False, [], argparse.SUPPRESS) and not (isinstance(action, argparse._StoreFalseAction)):
+        row["default"] = str(default) if isinstance(default, Path) else default
+    if action.choices:
+        row["choices"] = list(action.choices)
+    if action.help:
+        row["help"] = action.help
+    return row
+
+
+def _placeholder(row: dict[str, Any]) -> Any:
+    if row.get("choices"):
+        return row["choices"][0]
+    return {"string": f"<{row['name']}>", "integer": 0, "number": 0.0, "boolean": True}.get(row["type"], [f"<{row['name']}>"])
+
+
+# --------------------------------------------------------------------------- catalog
+
+def _raw_tool_rows(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_name = {tool["name"]: tool for tool in tools}
+    return [{"name": name, "kind": "tool", "read_only": caps.TOOLS[name]["effect"] == "read",
+             "summary": etch_actions.summary(by_name[name]["description"])} for name in RAW_TOOLS]
+
+
+def entries(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every catalogued name: native actions, client verbs and raw host tools."""
+    rows = []
+    for name, read_only in VERBS.items():
+        summary = verb_parser(name)[1] + (f": {name.split()[-1]}" if verb_parser(name)[2] else "")
+        if name in HUMAN_ONLY:
+            summary = "user step, not run over MCP: " + summary
+        rows.append({"name": name, "kind": "verb", "read_only": read_only, "summary": etch_actions.summary(summary)})
+    actions = [{"name": row["action"], "kind": "action", "read_only": _action_read_only(row),
+                "summary": etch_actions.summary(("user step, not run over MCP: " if row["action"] in HUMAN_ONLY else "")
+                                                + row["description"])} for row in etch_actions.catalogue()]
+    return rows + _raw_tool_rows(tools) + actions
+
+
+def _action_read_only(row: dict[str, Any]) -> bool:
+    return row.get("effect") == "read"
+
+
+def classify(name: str, params: dict[str, Any] | None, tools: list[dict[str, Any]]) -> dict[str, Any]:
+    """The catalog entry with the server's verdict for this call: read_only (effect read and no output set)."""
+    entry = dict(lookup(name, tools))
+    decision = authorize(Call(entry["kind"], name, params or {}), read_only_route=True)
+    entry["read_only"] = isinstance(decision, Allowed)
+    return entry
+
+
+def lookup(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
+    if name in VERBS:
+        return {"name": name, "kind": "verb", "read_only": VERBS[name]}
+    if name in RAW_TOOLS:
+        return next(row for row in _raw_tool_rows(tools) if row["name"] == name)
+    row = next((row for row in etch_actions.catalogue() if row["action"] == name), None)
+    if row is not None:
+        return {"name": name, "kind": "action", "read_only": _action_read_only(row)}
+    import difflib
+    names = [entry["name"] for entry in entries(tools)]
+    close = difflib.get_close_matches(name, names, n=5, cutoff=0.5)
+    raise PolicyRefusal(f"unknown name {name!r}" + (f"; did you mean: {', '.join(close)}" if close
+                                                    else "; see etch_search"), "UNDECLARED")
+
+
+def search(tools: list[dict[str, Any]], query: str | None = None, *, read_only: bool | None = None,
+           kind: str | None = None, limit: int = 30) -> dict[str, Any]:
+    words = (query or "").lower().split()
+    rows = [row for row in entries(tools)
+            if (read_only is None or row["read_only"] == read_only) and (not kind or row["kind"] == kind)
+            and all(word in f"{row['name']} {row['summary']}".lower() for word in words)]
+    rows.sort(key=lambda row: not all(word in row["name"].lower() for word in words))   # name hits first (stable)
+    limit = max(1, int(limit))
+    value: dict[str, Any] = {"count": len(rows), "results": rows[:limit]}
+    if len(rows) > limit:
+        value["truncated"] = len(rows) - limit
+    return value
+
+
+def describe(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
+    entry = lookup(name, tools)
+    if entry["kind"] == "action":
+        value = {**etch_actions.describe(name), "name": name, "kind": "action", "read_only": entry["read_only"]}
+        if isinstance(value.get("params"), dict):
+            value["params"] = {key: field for key, field in value["params"].items() if key not in DENIED_PARAMS}
+        if name in HUMAN_ONLY and restricted():
+            value["human_only"] = HUMAN_ONLY[name]
+        elif value.get("params"):
+            example = {key: field.get("default", _placeholder({"name": key, "type": field.get("type", "string")}))
+                       for key, field in value["params"].items() if str(field.get("required", "")).startswith("required")
+                       or field.get("required") is True}
+            value["example"] = {"tool": "etch_exec_read" if entry["read_only"] else "etch_exec",
+                                "arguments": {"name": name, "params": example}}
+        return value
+    if entry["kind"] == "tool":
+        tool = next(tool for tool in tools if tool["name"] == name)
+        schema = tool["inputSchema"]
+        return {**entry, "description": tool["description"],
+                "params": {key: field for key, field in schema.get("properties", {}).items() if key not in DENIED_PARAMS},
+                "required": schema.get("required", [])}
+    rows, _ = _arguments(name)
+    params = [_param(action) for action in rows]
+    example = {row["name"]: _placeholder(row) for row in params if row.get("required")}
+    value = {**entry, "summary": verb_parser(name)[1], "params": params,
+             "example": {"tool": "etch_exec_read" if entry["read_only"] else "etch_exec",
+                         "arguments": {"name": name, "params": example}},
+             "cli": human_command(name, example)}
+    parser = verb_parser(name)[0]
+    groups = [[action.dest for action in group._group_actions] for group in parser._mutually_exclusive_groups
+              if group.required]
+    if groups:
+        value["one_of"] = groups
+    if name in HUMAN_ONLY and restricted():
+        value["human_only"] = HUMAN_ONLY[name]
+    return value
+
+
+def _cli_value(value: Any) -> str:
+    if isinstance(value, (dict, list)):
+        import json
+        return json.dumps(value, separators=(",", ":"))
+    return str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def verb_argv(name: str, params: dict[str, Any] | None, *, json: bool = True, readable: bool = False) -> list[str]:
+    """The `etch` operands (after the verb words) for ``params`` keyed by describe's names (or long flags)."""
+    rows, has_json = _arguments(name)
+    by_key: dict[str, argparse.Action] = {}
+    for action in rows:
+        by_key[action.dest] = action
+        for flag in action.option_strings:
+            if flag.startswith("--"):
+                by_key.setdefault(flag[2:].replace("-", "_"), action)
+    params = dict(params or {})
+    unknown = sorted(key for key in params if key not in by_key)
+    if unknown:
+        raise ValueError(f"{name}: unknown param(s) {', '.join(unknown)}; valid: "
+                         f"{', '.join(action.dest for action in rows)} (etch_describe {name!r})")
+    values = {by_key[key].dest: value for key, value in params.items()}
+    parser, _, fixed = verb_parser(name)
+    positionals: list[str] = []
+    options: list[str] = []
+    skipped: str | None = None
+    for action in parser._actions:          # parser order: a fixed choice word sits where its positional is
+        if action.option_strings or isinstance(action, argparse._SubParsersAction):
+            continue
+        if action.dest == fixed:
+            positionals.append(name.split()[-1])
+            continue
+        if action not in rows:
+            continue
+        value = values.get(action.dest)
+        if value is None or value == []:
+            if _required(action):
+                raise ValueError(f"{name}: missing required param {action.dest} (etch_describe {name!r})")
+            skipped = skipped or action.dest
+            continue
+        if skipped:
+            raise ValueError(f"{name}: {action.dest} needs {skipped} (positional order)")
+        positionals += [_cli_value(item) for item in value] if isinstance(value, list) and _is_list(action) \
+            else [_cli_value(value)]
+    for action in rows:
+        if not action.option_strings:
+            continue
+        value = values.get(action.dest)
+        if value is None:
+            if action.required:
+                raise ValueError(f"{name}: missing required param {action.dest} (etch_describe {name!r})")
+            continue
+        flag = max(action.option_strings, key=len)
+        if _is_flag(action):
+            if bool(value) == isinstance(action, argparse._StoreTrueAction):
+                options.append(flag)
+        elif isinstance(action, argparse._AppendAction):
+            options += [f"{flag}={_cli_value(item)}" for item in (value if isinstance(value, list) else [value])]
+        elif _is_list(action):
+            items = [_cli_value(item) for item in (value if isinstance(value, list) else [value])]
+            if any(item.startswith("-") for item in items):
+                raise ValueError(f"{name}: {action.dest} values must not start with '-'")
+            options += [flag, *items]
+        else:
+            options.append(f"{flag}={_cli_value(value)}")
+    if json and has_json and "--json" not in options:
+        options.append("--json")
+    if readable:            # display only (human_command): the usual order
+        return [*positionals, *options]
+    # Options first, then "--": a positional value such as "--prune" stays an operand, never an option.
+    return [*options, "--", *positionals] if positionals else options
+
+
+def command_words(name: str) -> list[str]:
+    """The verb words that precede the operands (``board pull`` -> [board, pull]; ``dialog status`` -> [dialog])."""
+    _, _, fixed = verb_parser(name)
+    words = name.split()
+    return words[:-1] if fixed else words
+
+
+def human_command(name: str, params: dict[str, Any] | None) -> str:
+    return "etch " + " ".join(shlex.quote(word) for word in
+                              [*command_words(name), *verb_argv(name, params, json=False, readable=True)])
+
+
+# --------------------------------------------------------------------------- client-local paths (decision D)
+# Every MCP argument that names a file or folder on the machine running etch-mcp must resolve (symlinks followed)
+# inside the project folder (the server's working directory), the plugin's allowedRoots (local mode) or the
+# folders in ETCH_MCP_ROOTS (os.pathsep-separated; set by the user in the MCP client config, never by the agent).
+# UNC and device paths are refused. Native action params are host paths: the plugin's allowedRoots guard them.
+
+_WINDOWS_DEVICE = re.compile(r"^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(\.[^.]*)?$", re.IGNORECASE)
+
+
+def _real(path: str | Path) -> str:
+    return os.path.realpath(os.path.expanduser(str(path)))
+
+
+def protected_paths(env: dict[str, str] | None = None) -> list[str]:
+    """Folders and files (realpath) no MCP path may reach, whatever the roots say (N5): etch's ProgramData tree
+    (plugin config, instances, server.json, approval-decision.key), the client config (token, hmac-secret),
+    ~/.ssh, ~/.config and the Windows folder. An explicit ETCH_CONFIG / ETCH_SERVER_CONFIG protects that file and
+    its credential siblings, not the whole folder it sits in."""
+    from . import etch_platform
+    env = dict(os.environ if env is None else env)
+    home = Path.home()
+    found: list[str | Path] = [home / ".ssh", home / ".config"]
+    windows = etch_platform.is_windows()
+    program_data = env.get("PROGRAMDATA") or env.get("ProgramData") or (r"C:\ProgramData" if windows else "")
+    if program_data:
+        found.append(Path(program_data) / "Etch")
+    system_root = env.get("SystemRoot") or env.get("SYSTEMROOT") or (r"C:\Windows" if windows else "")
+    if system_root:
+        found.append(system_root)
+    if env.get("ETCH_CONFIG"):
+        config = Path(env["ETCH_CONFIG"]).expanduser()
+        found += [config, *(config.parent / name for name in ("token", "hmac-secret", "host-ca.pem", "instances"))]
+    else:
+        found.append(etch_platform.config_dir(env))
+    if env.get("APPDATA"):
+        found.append(Path(env["APPDATA"]) / "etch")
+    if env.get("ETCH_SERVER_CONFIG"):
+        server = Path(env["ETCH_SERVER_CONFIG"]).expanduser()
+        found += [server, server.parent / "approval-decision.key"]
+    return list(dict.fromkeys(_real(item) for item in found))
+
+
+def _filesystem_root(path: str) -> bool:
+    return os.path.dirname(path) == path or bool(re.match(r"^[A-Za-z]:[\\/]?$", path))
+
+
+def cwd_root_problem(cwd: str, protected: list[str] | None = None) -> str | None:
+    """Why the MCP working folder may not count as a root (N5), or None: a filesystem root, the home folder
+    itself, or a folder that is or contains a protected folder."""
+    real = _real(cwd)
+    if _filesystem_root(real):
+        return "it is a filesystem root"
+    if os.path.normcase(real) == os.path.normcase(_real(Path.home())):
+        return "it is the home folder"
+    for guard in protected_paths() if protected is None else protected:
+        if _inside(guard, real):
+            return f"it contains the protected folder {guard}"
+    return None
+
+
+def path_roots() -> list[str]:
+    """The folders MCP may read or write on this machine (realpath). The working folder counts only when
+    :func:`cwd_root_problem` finds nothing wrong with it."""
+    roots = [] if cwd_root_problem(os.getcwd()) else [os.getcwd()]
+    try:
+        from .etch_daily import local_allowed_roots
+        roots += local_allowed_roots()
+    except Exception:  # noqa: BLE001  (no readable config: the project folder alone)
+        pass
+    roots += [item for item in (os.environ.get("ETCH_MCP_ROOTS") or "").split(os.pathsep) if item.strip()]
+    return [os.path.realpath(os.path.expanduser(root.strip())) for root in roots] + [artifact_root()]
+
+
+#: Set to "1" by the MCP server (its own process and every etch_exec child): client helpers that resolve extra local
+#: files nobody declared as a param (bundle model assets) confine them like a declared input path.
+CONFINE_ENV = "ETCH_MCP_CONFINE"
+
+
+def confining() -> bool:
+    return os.environ.get(CONFINE_ENV, "").strip() == "1"
+
+
+#: Set to "1" by run_cli for an etch_exec_read child: the run may write nothing beside the user's files.
+READ_ONLY_RUN_ENV = "ETCH_MCP_READ_ONLY_RUN"
+
+
+def read_only_run() -> bool:
+    """An MCP child run that must not write beside user files: an etch_exec_read run or read-only access."""
+    return confining() and (os.environ.get(READ_ONLY_RUN_ENV, "").strip() == "1" or access_mode() == "read-only")
+
+
+def confine_local_file(path: str | os.PathLike, label: str) -> None:
+    """Under MCP (:func:`confining`), refuse a local file outside the MCP roots or inside a protected folder
+    (PATH_OUTSIDE_ROOTS); outside MCP the CLI user's own paths are theirs."""
+    if confining():
+        _refuse_bad([(label, os.fspath(path))], path_roots())
+
+
+def _inside(path: str, root: str) -> bool:
+    path, root = os.path.normcase(path), os.path.normcase(root)
+    return path == root or path.startswith(root.rstrip("\\/") + os.sep)
+
+
+def _windows_name(text: str) -> str | None:
+    """``text`` with Windows' per-segment trailing dots and spaces dropped (as Win32 does), or None when a segment
+    is nothing but dots/spaces beyond ``.`` and ``..``."""
+    parts = re.split(r"[\\/]", text)
+    cleaned = []
+    for part in parts:
+        if part in ("", ".", ".."):
+            cleaned.append(part)
+            continue
+        stripped = part.rstrip(" .")
+        if not stripped:
+            return None
+        cleaned.append(stripped)
+    return "/".join(cleaned) if "/" in text or "\\" not in text else "\\".join(cleaned)
+
+
+def path_problem(value: str, roots: list[str]) -> str | None:
+    """Why ``value`` may not be used as a client-local path, or None. Slashes are unified before the UNC/device
+    check (``\\/host\\share`` is UNC on Windows); the protected/root checks run on the path as given and with
+    Windows' trailing dots/spaces dropped (``.ssh \\id_rsa`` is ``.ssh\\id_rsa`` there): both must pass."""
+    text = value.strip()
+    unified = text.replace("\\", "/")
+    if unified.startswith("//"):
+        return "UNC and device paths are not allowed"
+    if "\x00" in text:
+        return "a NUL byte is not allowed"
+    parts = re.split(r"[\\/]", text)
+    if any(_WINDOWS_DEVICE.match(part.rstrip(" .")) for part in parts if part):
+        return "Windows device names (CON, NUL, COM1, ...) are not allowed"
+    if os.name == "nt" and ":" in (text[2:] if re.match(r"^[A-Za-z]:", text) else text):
+        return "alternate data streams are not allowed"
+    windows = _windows_name(text)
+    if windows is None:
+        return "a path segment made only of dots or spaces is not allowed"
+    candidates = {os.path.realpath(os.path.join(os.getcwd(), os.path.expanduser(item))) for item in (text, windows)}
+    guards = protected_paths()
+    if any(_inside(resolved, guard) for resolved in candidates for guard in guards):
+        return "inside a protected folder (etch/plugin config, credentials, ~/.ssh, ~/.config, Windows)"
+    if not all(any(_inside(resolved, root) for root in roots) for resolved in candidates):
+        return "outside the project folder and the allowed roots"
+    return None
+
+
+def _looks_like_path(text: str) -> bool:
+    return any(mark in text for mark in "/\\~.:") or os.path.lexists(text)
+
+
+def _load_json(path: str) -> Any:
+    try:
+        return json.loads(Path(path).expanduser().read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None                 # unreadable: the handler fails on it itself and never follows its references
+
+
+def _local_values(roles: dict[str, Any], params: dict[str, Any], prefix: str = "") -> list[tuple[str, str]]:
+    """The client-local path values of ``params`` by declared role (path-or-value only when it looks like a path)."""
+    found: list[tuple[str, str]] = []
+    for key, spec in roles.items():
+        role, value = _role(spec), params.get(key)
+        if role not in _LOCAL_ROLES:
+            continue
+        texts = [text for text in _paths(value) if text.strip()]
+        if role == "path-or-value":
+            texts = [text for text in texts if _looks_like_path(text.strip())]
+        found += [(f"{prefix}{key}", text) for text in texts]
+    return found
+
+
+def _option_values(name: str, key: str, value: Any, roots: list[str] | None = None) -> list[tuple[str, str]]:
+    """Paths inside an ``options`` param (an object, a JSON string or, for ``*_file``, a JSON file): every key is
+    looked up in the declared roles; a key no declaration knows is refused (fail closed)."""
+    label = key
+    if isinstance(value, str) and value.strip():
+        if key.endswith("_file"):
+            found = [(key, value)]
+            _refuse_bad(found, path_roots() if roots is None else roots)   # confined before it is read
+            parsed = _load_json(value)
+            label = f"{key}:"
+        else:
+            found = []
+            try:
+                parsed = json.loads(value)
+            except ValueError:
+                parsed = None
+            label = f"{key}."
+    elif isinstance(value, dict):
+        found, parsed, label = [], value, f"{key}."
+    else:
+        return []
+    if not isinstance(parsed, dict):
+        return found
+    names = _name_roles()
+    unknown = sorted(str(item) for item in parsed if str(item) not in names)
+    if unknown:
+        raise PolicyRefusal(f"{name}: {len(unknown)} option key(s) in {key} have no declared role; MCP passes only "
+                            "declared option keys (etch_describe lists them)", "UNDECLARED")
+    roles = {str(item): names[str(item)] for item in parsed}
+    hits = [f"{label}{item}={text}" for item, role in roles.items() if role in ("output-path", "host-output-path")
+            for text in _paths(parsed[item]) if is_design_file(text)]
+    if hits:
+        raise _design_refusal(hits)
+    return found + _local_values(roles, {str(item): inner for item, inner in parsed.items()}, label)
+
+
+def _embedded_values(name: str, key: str, spec: dict[str, Any], params: dict[str, Any]) -> list[tuple[str, str]]:
+    """The paths named inside an embedded-paths file, at the declared JSON pointers (``*`` = every list item).
+    Base per pointer: ``file`` (the file's folder), ``cwd`` or ``param:<name>`` (that param, else the file's folder)."""
+    found: list[tuple[str, str]] = []
+    for value in (text for text in _paths(params.get(key)) if text.strip()):
+        found += _embedded_file(key, spec, params, value)
+    return found
+
+
+def _embedded_file(key: str, spec: dict[str, Any], params: dict[str, Any], value: str) -> list[tuple[str, str]]:
+    loaded = _load_json(value)
+    if not isinstance(loaded, (dict, list)):
+        return []
+    file = Path(value).expanduser()
+    found: list[tuple[str, str]] = []
+    for pointer in spec.get("pointers") or []:
+        where, base_spec, *flags = pointer
+        conditions = [flag.split(":", 1)[1] for flag in flags if flag.startswith("if:")]
+        if conditions and not any(_set(params.get(condition)) for condition in conditions):
+            continue
+        if base_spec == "file":
+            base = file.parent
+        elif base_spec == "cwd":
+            base = Path.cwd()
+        else:
+            other = params.get(str(base_spec).split(":", 1)[1])
+            base = Path(other).expanduser() if other else file.parent
+        for label, text in _pointer(loaded, [part for part in where.split("/") if part], key):
+            if not isinstance(text, str) or not text.strip():
+                continue
+            if "skip-host" in flags and PureWindowsPath(text.strip()).drive:
+                continue                # a host path: the plugin's allowedRoots guard it on the host
+            if "no-design" in flags and is_design_file(text):
+                raise PolicyRefusal(f"{label} names an Altium design file; staging it would write a design file on "
+                                    "the host past plan and review", "DESIGN_FILE")
+            path = Path(text).expanduser()
+            found.append((label, str(path if path.is_absolute() else base / path)))
+    return found
+
+
+def _pointer(value: Any, parts: list[str], label: str) -> list[tuple[str, Any]]:
+    if not parts:
+        return [(label, value)]
+    head, rest = parts[0], parts[1:]
+    if head == "*":
+        return [row for index, item in enumerate(value if isinstance(value, list) else [])
+                for row in _pointer(item, rest, f"{label}[{index}]")]
+    if isinstance(value, dict) and head in value:
+        return _pointer(value[head], rest, f"{label}.{head}")
+    return []
+
+
+def _confine(name: str, roles: dict[str, Any], params: dict[str, Any], path_list: list[str] | None = None) -> None:
+    """Refuse a client-local path outside the roots or inside a protected folder; then the paths inside options
+    and embedded-paths files (the outer file first, its references only when it passes)."""
+    roots = path_roots() if path_list is None else path_list
+    _refuse_bad(_local_values(roles, params), roots)
+    inner: list[tuple[str, str]] = []
+    for key, spec in roles.items():
+        if _role(spec) == "options":
+            outer = _option_values(name, key, params.get(key), roots)
+            _refuse_bad(outer[:1] if key.endswith("_file") and outer else [], roots)
+            inner += outer[1:] if key.endswith("_file") and outer else outer
+        elif isinstance(spec, dict) and spec.get("pointers"):
+            inner += _embedded_values(name, key, spec, params)
+    _refuse_bad(inner, roots)
+
+
+def confine_paths(params: Any, roots: list[str] | None = None, *, verb: str | None = None,
+                  tool: str | None = None) -> None:
+    """Confine the client-local paths of one verb or tool call by its declared roles (authorize does this on every
+    route; kept for callers that check one value set). Without a name, ``path`` is the one declared input."""
+    kind, name = ("verb", verb) if verb else ("tool", tool) if tool else (None, None)
+    decl = declaration(kind, name) if kind and name else {"params": {"path": "input-path"}}
+    if decl is None or not isinstance(params, dict):
+        return
+    keys = _verb_keys(name, params) if kind == "verb" else {key: key for key in params}
+    roles = {key: decl["params"][dest] for key, dest in keys.items() if dest in decl["params"]}
+    _confine(name or "call", roles, params, roots)
+
+
+def _refuse_bad(values: list[tuple[str, str]], roots: list[str]) -> None:
+    bad = [f"{key}={value!r}: {problem}" for key, value in values if (problem := path_problem(value, roots))]
+    if bad:
+        fix = (" To allow a folder, run `etch mcp install --root <dir>` (then restart the client) or set "
+               "ETCH_MCP_ROOTS in the MCP client config" if any("outside the project" in item for item in bad) else "")
+        raise PolicyRefusal("; ".join(bad) + ". MCP reads and writes local files only inside the project folder, "
+                            "the plugin's allowedRoots (local mode), ETCH_MCP_ROOTS or etch's artifact folder." + fix,
+                            "PATH_OUTSIDE_ROOTS")

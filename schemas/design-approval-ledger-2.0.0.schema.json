@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/design-approval-ledger-2.0.0.schema.json",
+  "title": "Etch IR-v2 design approval ledger",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "request_hash", "request_plan_hash", "approved_by", "approvals", "content_hash"],
+  "properties": {
+    "schema": {"const": "org.etch.design-approval-ledger"},
+    "version": {"const": "2.0.0"},
+    "request_hash": {"$ref": "#/$defs/hash"},
+    "request_plan_hash": {"$ref": "#/$defs/hash"},
+    "approved_by": {"type": "string", "minLength": 1},
+    "approvals": {
+      "type": "array",
+      "items": {"$ref": "design-plan-2.0.0.schema.json#/$defs/approval"},
+      "uniqueItems": true
+    },
+    "content_hash": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  }
+}

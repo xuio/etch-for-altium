@@ -1,0 +1,28 @@
+{
+  "content_hash": "sha256:51c4aa23038b54c447cd371451a23ef52b14d12f7b8ae800d4d6c6fbab140176",
+  "desired_root": "sha256:0913dd29c06e93a60266bf1b6f5a77f67ce0dcdf1e9beaf1ef3bd8c260480693",
+  "moves": [
+    {
+      "from_address": "output-generator/fixture-5",
+      "from_name": "OLD_5",
+      "id": "move-output-generator",
+      "resource_kind": "output-generator",
+      "stable_identity": "native:output-generator:fixture-5",
+      "to_address": "output-generator/fixture-renamed-5",
+      "to_name": "NEW_5"
+    },
+    {
+      "from_address": "sheet/fixture-8",
+      "from_name": "OLD_8",
+      "id": "move-sheet",
+      "resource_kind": "sheet",
+      "stable_identity": "native:sheet:fixture-8",
+      "to_address": "sheet/fixture-renamed-8",
+      "to_name": "NEW_8"
+    }
+  ],
+  "observed_root": "sha256:f1b23ffa911617233dd2d3da786731634444f8870af14feb20a0551a2f0743cb",
+  "provider_fingerprint": "sha256:bfc9ba8b9c31877e9af37f5731782dfa8f87c2c33751b7f016c72f11fd3139ca",
+  "schema": "org.etch.declared-move-set",
+  "version": "2.0.0"
+}

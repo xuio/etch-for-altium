@@ -1,0 +1,290 @@
+# Portable clients and MCP
+
+The Python package contains one authenticated client core. The command-line
+interface and MCP server are thin adapters over that core, so they share job
+polling, terminal-state handling, HMAC signing, activity observation and
+hash-verified artifact downloads. They never reproduce Altium operations.
+
+## Configuration
+
+`etch setup` writes the client configuration (`~/.config/etch/config.json` plus
+`token`, `hmac-secret` and `host-ca.pem` beside it). Environment variables win
+over that file, for example on a machine connected only to the host's isolated
+adapter:
+
+```text
+ETCH_URL=https://<host-address>:8766
+ETCH_TOKEN=<bearer token>            # or ETCH_TOKEN_FILE=<path>
+ETCH_HMAC_SECRET=<request-signing secret>   # or ETCH_HMAC_SECRET_FILE=<path>
+ETCH_CA_FILE=<PEM CA of the host certificate, for an https URL>
+ETCH_TIMEOUT=240                     # per-request socket timeout in seconds
+ETCH_MODE=remote                     # or local (same Windows machine as Altium)
+ETCH_INSTANCE=<id>                   # named instance, see below
+```
+
+Keep credentials out of command-line arguments and source control. Remote mode
+still requires the server's TLS, client-address and filesystem-root policies.
+
+```sh
+etch doctor
+etch status
+```
+
+The Python package (`etch-for-altium`) ships only `etch` and `etch-mcp`. The vision-facing verbs are on `etch`: `plan`, `apply`, `pull`, `adopt`, `import`, `review`, `render`, `check`, `release`. Host-side plan hashing uses the .NET `etch.dll` data-plane CLI, not the HTTP client.
+
+### Named instances
+
+One host can run several Altium processes side by side, each with its own etch
+instance. `default` is the normal Altium; a named instance (lowercase slug such
+as `bench2`) is selected with `etch --instance bench2 ...` (before or after the
+verb) or `ETCH_INSTANCE=bench2`. Each named instance is fully separate and never
+falls back to the default profile:
+
+- Client profile `~/.config/etch/instances/<id>/config.json` (URL, token, CA,
+  HMAC secret), state under `~/.cache/etch/instances/<id>/`;
+- host configuration `C:\ProgramData\Etch\Plugin\instances\<id>\server.json`
+  (its own listener prefix such as `https://<host>:8766/instances/<id>/`, token
+  and roots), work root `C:\Etch\instances\<id>\work`, Worker
+  shadow, lifecycle and watchdog state; X2 started with
+  `ETCH_ALTIUM_INSTANCE=<id>`.
+
+The host takes an OS-held owner lock per instance at startup, so a duplicate
+process of the same id cannot overwrite its markers. Health, readiness and job
+receipts report `instance_id`; the client sends `X-Etch-Instance` and checks the
+endpoint's identity (health preflight) before any mutation or upload, so an old
+or wrong endpoint fails before a job is submitted. Mutating requests to a named
+instance without the selector are refused. Declared documents are locked across
+instances by OS file handles (`DOCUMENT_LOCKED`), and each instance has its own
+native-writer mutex. All instances share one interactive desktop, so a job that
+shows an Altium view takes a desktop-wide foreground lease for the rest of the
+job (`FOREGROUND_BUSY` after 120 s); jobs without views run in parallel. `etch dev reload --instance <id>` reloads only that
+instance's Worker; `etch dev install` (the host release) is shared and refuses
+to run while more than one X2 is running.
+
+`call` waits for a durable terminal receipt and returns the full job, including
+Altium message diagnostics. `submit` returns immediately. Canceled and
+interrupted jobs are terminal. `replay` is explicit and requires a fresh
+idempotency key.
+
+## MCP
+
+Run the newline-delimited stdio server, or let `etch mcp install --client
+claude-code|claude-desktop` write the entry (it runs the current interpreter
+and never copies a token or secret into the client config). `--root <dir>`
+(repeatable) writes the folders MCP may use as `ETCH_MCP_ROOTS` in the entry;
+re-running merges them. Without `--root` the current folder (or `--project`)
+is written when it is a project folder; otherwise none, with a one-line hint.
+Claude Desktop starts servers in `/` or the home folder, which never count as
+a root, so give it `--root`. `etch doctor` lists the effective roots
+(`mcp roots`).
+
+```sh
+etch-mcp                 # hybrid surface (default)
+etch-mcp --all-tools     # the full legacy tool list (also ETCH_MCP_PROFILE=all)
+```
+
+```json
+{
+  "mcpServers": {
+    "etch": {
+      "command": "etch-mcp",
+      "env": {
+        "ETCH_URL": "https://<host-address>:8766",
+        "ETCH_TOKEN_FILE": "/secure/path/altium-token.txt",
+        "ETCH_HMAC_SECRET_FILE": "/secure/path/hmac-secret",
+        "ETCH_CA_FILE": "/secure/path/host-ca.pem"
+      }
+    }
+  }
+}
+```
+
+Without these variables the server uses the same etch configuration as the CLI
+(local mode: the plugin's own `server.json`), for the direct tools and the raw
+host tools alike.
+
+The default **hybrid** surface lists 13 tools (about 1.5k tokens of tool
+definitions instead of about 13k):
+
+- Direct daily tools, each the twin of a CLI verb with a compact JSON result and
+  `exit_code`: `etch_status`, `etch_pull`, `etch_apply`, `etch_check`,
+  `etch_render` (libraries, and SchDoc/PcbDoc/PrjPcb documents), `etch_find`,
+  `etch_show`, `etch_plan`, `etch_review`.
+- `etch_search {query, read_only?, kind?}`: one catalog over the client verbs
+  (`sync`, `eco`, `islands`, `pcb gaps`, `model preview`, `board pull`, ...), the
+  native actions and the raw host tools (health, activity, submit, cancel,
+  replay, artifacts, UI captures). Rows are name, kind (`verb`, `action`, `tool`),
+  read-only flag and a one-line summary.
+- `etch_describe {name}`: parameters (type, required, default, choices) and an
+  example call. Verb parameters come from the `etch` argument parser, action
+  parameters from the generated action catalogue, tool parameters from the tool
+  schema, so they cannot drift.
+- `etch_exec_read {name, params}` (read-only) and `etch_exec {name, params,
+  idempotency_key?}` (may change documents). The server classifies every name:
+  `etch_exec_read` refuses a mutating name and points to `etch_exec`. Verbs run
+  as the `etch` command in a child process (same configuration, `--json`
+  output, stderr lines in `log`); native actions run on the daily client and
+  keep the idempotency key; `model preview` returns its contact sheet as image
+  content. A verb run is capped at `ETCH_MCP_EXEC_TIMEOUT` seconds (default 3600).
+- Agent access has three modes. **Full (the default):** an agent may run every
+  catalogued action, including `approve`/`reject`, electrical-risk rows,
+  `convergence apply`, `release apply`, `model apply`, the raw library converge
+  and `etch clean --force`. Approvals then protect against stale or swapped
+  plans and mistakes, not against a prompt-injected agent. **Restricted:** the
+  user steps below stay yours. **Read-only:** the agent can only read, inspect,
+  check, list and render; it cannot change anything. Set the mode with
+  `etch mcp access full|restricted|read-only` (written to etch's config file,
+  which MCP cannot reach) or `etch mcp install --restricted` / `--read-only`
+  (writes `ETCH_MCP_ACCESS` into the entry). Strictness: read-only, then
+  restricted, then full; the env can only tighten the config, never loosen it,
+  and an unreadable config means restricted. Restricted or read-only mode is
+  recommended when agents read untrusted content (vendor libraries, datasheets,
+  candidate repositories). `etch doctor` shows the mode in effect. Your MCP
+  client's own per-tool permission prompts stay a human gate in every mode.
+- In read-only mode only names whose declared effect is `read` or
+  `write-artifact` run; everything else (mutating native actions, approve,
+  reject and apply steps, uploads to the host, `etch clean`, jobs that change
+  documents) returns `READ_ONLY`, and the tools that write are hidden from the
+  tool list (`etch_exec` too: use `etch_exec_read` and the read tools). Outputs
+  go only into etch's own artifact folder (`<etch cache>/mcp-artifacts`, shown
+  by `etch doctor`): `etch_render` without `output_directory` renders there; an
+  output, report or download path anywhere else, or any output on the host, is
+  refused. Nothing is written on the host or in your folders: native actions
+  that write a report, bundle or captures on the host even without a path
+  (`schematic.check`, `schematic.refresh`, `schematic.project.refresh`,
+  `pcb.drc`), `model preview`, native `write-artifact` jobs (`outjob.run`,
+  `release.run`, `si_pi.carriers.capture`), plan or snapshot files, worker
+  recycles (`recycle_after`), closing a project (`close_project_after`),
+  `overwrite_host` and rendering a project that lives on the host (etch would
+  open it in Altium) all return `READ_ONLY`. Staging a copy into etch's own
+  work slot on the host, as the read verbs do, still runs.
+- In restricted mode user steps are never executed over MCP, by any route
+  (verb, native action, raw tool, `etch_submit`/`etch_call`/`etch_replay`,
+  inside `bulk.execute` or a change set, with or without `--all-tools`):
+  `approve`/`plan.approve`/`etch_approve`, `reject`, `convergence apply`,
+  `release apply` (`library.release.publish`, `etch_apply_release`),
+  `model apply` (`library.model_transform.apply`), the raw library converge
+  (`library.converge`, `etch_converge`), `work.remove`, `etch clean --force`
+  `etch_upload_artifact` / `etch_stage_library_bundle` with `overwrite`, any
+  call with `overwrite_host` (it drops host-side edits that were never pulled),
+  `system.upgrade_gate.accept_canary` and `schematic.sheet_book.accept`.
+  They return `USER_STEP` with the `etch` command for the user to run.
+- In restricted mode daily `etch_apply` (and the `apply` verb) always runs with
+  `require_risk_approval`: a plan with electrical-risk rows returns
+  `status: blocked`, `exit_code: 3`, the risk table and `command` (the
+  `etch apply <library> <desired>` line for the user). Nothing is converged or
+  written back. `options` with `approvals`, `approvals_path` or
+  `approve_electrical_risks` are refused with `USER_STEP`. A dry run still plans.
+- In every mode: native actions outside the generated catalogue, unpromoted
+  actions (`canary-required`, `seed-only`, e.g. `variant.apply`: `NOT_PROMOTED`),
+  `test.host.*` actions and test-only parameters are refused, and each
+  operation inside `bulk.execute` or a change set gets the same checks as a
+  top-level action.
+- Design files: an `output-path` parameter (output, destination, report,
+  upload `native_path`, ...) or any path given to a `destructive` name that
+  names an Altium design file (`.SchDoc`, `.PcbDoc`, `.SchLib`, `.PcbLib`,
+  `.IntLib`, `.PrjPcb`, `.PrjMbd`, `.OutJob`, `.LibPkg`, `.DbLib`, any case) is
+  refused with `DESIGN_FILE` on every route, in every mode. Every path parameter
+  of a changing native action is declared an output unless it names the
+  document the action works on (`design-doc`: `path`, `project_path`,
+  `template_path`, ...); `overwrite=true` on a native action, design-file assets
+  in `etch_stage_library_bundle` and `board pull file=<design file>` are refused.
+- `etch_exec_read` and the read-only tools write no file you name: a verb that
+  writes a plan, review, report or export (`plan`, `review`, `board pull`,
+  `mcad export`, `import`, ...) needs `etch_exec`, and so does any output,
+  report or artifact parameter. A read-only tool takes only its listed
+  arguments.
+- Local paths: every MCP argument that names a local file or folder must be
+  inside the folder the server runs in, the plugin's `allowedRoots` (local
+  mode) or `ETCH_MCP_ROOTS` (path-list; set it in the MCP client config).
+  Symlinks are resolved first; UNC paths (mixed `\\` and `/` too), device names
+  and `..` escapes are refused with `PATH_OUTSIDE_ROOTS`; the check runs with
+  and without Windows' trailing dots and spaces per folder name. Paths inside
+  JSON `options` / `options_file` (the file itself is checked before it is
+  read), `board.json` (project, templates), release drafts, the IBIS registry,
+  library bundle assets, the offline `etch_status` input (resource, sync, cache
+  and calibration paths), schematic indexes (`digest`/`query` bundle paths),
+  design review render results (capture paths), a design-check report under
+  `verify_native`/`verify_bundles` and `model apply` plans (local receipts) are
+  checked the same way. The server's folder is not a root when it
+  is a filesystem or drive root, the home folder itself, or a folder holding
+  etch's settings (`%ProgramData%\Etch`, the etch config folder, `~/.ssh`,
+  `~/.config`, Windows); then set `ETCH_MCP_ROOTS`. Those protected folders are
+  refused even inside `allowedRoots` or `ETCH_MCP_ROOTS`. Path parameters
+  include every verb option typed as a path, the islands `rules` file and
+  `etch_project_complete board`.
+- Only the listed tools can be called directly; in the hybrid profile every
+  other name goes through `etch_exec`, with the same checks.
+
+### How the checks are declared
+
+Every name MCP can reach declares its capabilities in one table,
+`src/etch_for_altium/etch_mcp_capabilities.py` (native actions are copied into
+`generated/actions.json`, so the plugin and docs see them too):
+
+- **effect**: `read`, `write-artifact` (only etch's own outputs: renders,
+  screenshots, downloaded job artifacts), `write-design` (design, project or
+  library documents, or files in your folders), `write-host` (host, editor or
+  config state), `approve` (approve, reject or another sealed decision) or
+  `destructive` (remove or clean);
+- a **role per parameter**: `input-path`, `output-path`, `design-doc`,
+  `host-path`, `host-output-path`, `handle`, `value`, `path-or-value`,
+  `nested-actions` (rows of `{action, params}`), `nested-action` /
+  `action-params` (what `etch_submit`/`etch_call` carry), `embedded-paths` (a
+  JSON file whose contents name more paths, with the JSON pointers to them),
+  `options` (a JSON object, string or file walked with the same roles),
+  `restricted-flag` (a flag that makes the call a user step; it may name its
+  own step), `replace-flag`, `write-flag` (a side effect such as a worker
+  recycle or closing a project) or `test-only` (fault injection). Any path role
+  may carry JSON pointers when the file it names holds more paths;
+- **restricted**: the user step it is in restricted mode (with a
+  `restricted-flag` parameter, only when that flag is set).
+
+A `read` entry writes nothing unless the caller sets an output parameter or a
+write flag. An action that writes on the host by default, or always, is
+`write-host`, never `read`.
+
+One function, `authorize(call, mode)`, checks every call on every route,
+nested rows included (two levels at most), in this order: `test.host.*`, the
+declaration (the name and every parameter), maturity, test-only parameters,
+the mode rules, the `etch_exec_read` no-write promise, replace flags, the
+design-file guard, read-only outputs, the path rules by role, then options,
+embedded paths and nested rows. **A name or parameter without a declaration is
+refused in every mode (`UNDECLARED`).**
+
+Every refusal has the same shape on every route:
+`{"error": {"code": "<CODE>", "message": "..."}, "exit_code": 2}` (a
+`USER_STEP` exits 3 and adds `command`). The code is only in `code`. Codes:
+`UNDECLARED`, `INVALID`, `TEST_ONLY`, `NOT_PROMOTED`, `READ_ONLY`,
+`NOT_READ_ONLY`, `USER_STEP`, `DESIGN_FILE`, `PATH_OUTSIDE_ROOTS`.
+
+To add a native action:
+
+1. Add it to the plugin's `CapabilityCatalog.cs` (with its handler); the
+   generator reads the action list from there.
+2. Add its row to `ACTIONS` in `etch_mcp_capabilities.py`: the effect, every
+   parameter's role and `restricted` if it is a person-only step.
+3. Run `scripts/generate_api_surface.py`.
+
+New verbs go into `VERBS`, new MCP tools into `TOOLS`; tool hints
+(`readOnlyHint`) are derived from the declaration in every profile.
+`tests/test_mcp_capabilities.py` fails until every action, verb, tool and
+parameter has a declaration, and its messages name the file and step to fix;
+`tests/test_mcp_r6.py` fails when a role does not fit the name (`*_path` needs a
+path role, `fault_*`/`test_*` needs `test-only`).
+
+Results are one compact JSON text block per call (no duplicate
+`structuredContent`). Long warnings come back once in full, then as a short
+code (`etch_exec_read` name `describe-warning`). The extension remains the
+security and capability authority; MCP exposes no shell or filesystem bypass.
+Agents should read before they write, keep idempotency keys for mutations, and
+inspect job messages and artifacts before accepting a result.
+
+## Agent skills
+
+The package ships four skills (`src/etch_for_altium/skills/<name>/SKILL.md`): **etch-core** (daily use,
+`etch status`, saves and Sync), **etch-library** (datasheet to footprint, symbol and 3D model),
+**etch-model-alignment** (placer/verifier loop for STEP poses) and **etch-review** (read-only design
+review). `etch mcp install --client claude-code` copies them to `<project>/.claude/skills/` next to the
+`.mcp.json` it writes (skipped with `--no-skills`, or when you decline the config write). Other clients:
+`etch skills install --dir <path>` copies them to any folder; existing identical files are left alone.

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/resource-continuity-state-2.0.0.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "version", "bindings", "lineage", "content_hash"],
+  "$defs": {"hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}},
+  "properties": {
+    "schema": {"const": "org.etch.resource-continuity-state"}, "version": {"const": "2.0.0"},
+    "bindings": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["surface", "stable_identity", "resource_address", "native_name", "binding_hash"],
+      "properties": {"surface": {"enum": ["history", "blessing-ledger", "receipt", "cache"]}, "stable_identity": {"type": "string"},
+        "resource_address": {"type": "string"}, "native_name": {"type": "string"}, "binding_hash": {"$ref": "#/$defs/hash"}}}},
+    "lineage": {"type": "array", "items": {"type": "object"}}, "previous_state_hash": {"$ref": "#/$defs/hash"}, "content_hash": {"$ref": "#/$defs/hash"}
+  }
+}

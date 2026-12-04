@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/design-state-v2.schema.json",
+  "title": "Altium native design state",
+  "type": "object",
+  "required": ["schema", "version", "project_path", "scopes", "scope_hashes", "scope_values", "ownership", "loss_report"],
+  "properties": {
+    "schema": {"const": "org.etch.design-state"},
+    "version": {"enum": ["2.0.0", "2.1.0"]},
+    "project_path": {"type": "string", "minLength": 1},
+    "scopes": {"type": "array", "uniqueItems": true, "items": {"enum": ["project", "schematic-connectivity", "pcb-geometry-placement", "stackup-drill-impedance", "rules-classes-xsignals", "libraries", "bom-variants", "outjobs", "multiboard"]}},
+    "scope_hashes": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "scope_values": {"type": "object"},
+    "observation_hashes": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "ownership": {
+      "type": "object",
+      "required": ["policy", "adoption", "native_source_hashes"],
+      "properties": {
+        "policy": {"const": "preserve-unowned"},
+        "adoption": {"const": "explicit-stable-identity-only"},
+        "native_source_hashes": {"type": "array"}
+      }
+    },
+    "loss_report": {"type": "array"},
+    "generated_utc": {"type": "string", "format": "date-time"},
+    "authority": {"type": "string"}
+  },
+  "additionalProperties": false
+}

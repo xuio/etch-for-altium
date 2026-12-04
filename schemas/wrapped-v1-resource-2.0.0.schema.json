@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/wrapped-v1-resource-2.0.0.schema.json",
+  "title": "Lossless IR-v2 compatibility leaf for a complete v1 document",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "address", "resource_type", "ownership", "source", "migration", "payload", "content_hash"],
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "properties": {
+    "schema": {"const": "org.etch.wrapped-v1-resource"},
+    "version": {"const": "2.0.0"},
+    "address": {"type": "string", "minLength": 1},
+    "resource_type": {"const": "v1-compatibility-leaf"},
+    "ownership": {"const": "observe"},
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "version", "semantic_hash", "legacy_content_hash"],
+      "properties": {
+        "schema": {"enum": ["org.etch.library-bundle", "org.etch.schematic-bundle"]},
+        "version": {"const": "1.0.0"},
+        "semantic_hash": {"$ref": "#/$defs/hash"},
+        "legacy_content_hash": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"}
+      }
+    },
+    "migration": {"$ref": "design-migration-descriptor-2.0.0.schema.json"},
+    "payload": {"type": "object"},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  }
+}

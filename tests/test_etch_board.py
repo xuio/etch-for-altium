@@ -1,0 +1,133 @@
+import copy
+
+import pytest
+
+from etch_for_altium import etch_board
+
+CURRENT = {
+    "schema": etch_board.SCHEMA,
+    "stackup": [{"name": "Top Layer", "layer_id": 1, "copper_thickness_nm": 35560,
+                 "dielectric": {"material": "FR-4", "height_nm": 320040, "dielectric_constant": 4.8}},
+                {"name": "Bottom Layer", "layer_id": 32, "copper_thickness_nm": 35560, "dielectric": None}],
+    "rules": [{"name": "Clearance", "kind": "clearance", "scope1": "All", "scope2": "All", "enabled": True, "comment": "",
+               "properties": {"gap_nm": 177800}},
+              {"name": "Old", "kind": "clearance", "scope1": "All", "scope2": "All", "enabled": True, "comment": "",
+               "properties": {"gap_nm": 100000}}],
+    "classes": [{"kind": "upsert-net-class", "name": "PWR", "members": ["GND", "VCC"]}],
+    "impedance_profiles": [{"name": "SE50", "kind": "single-ended", "target_ohms": 50, "tolerance_percent": 10,
+                            "trace_width_nm": 299999, "trace_gap_nm": None, "signal_layers": ["Top Layer"],
+                            "reference_layers": ["Bottom Layer"], "coplanar": False, "uniform": True}],
+    "drill_pairs": [{"start_layer": "Top Layer", "stop_layer": "Bottom Layer", "kind": "regular", "inverted": False,
+                     "substack_ids": ["{A}"]}],
+}
+
+
+def test_unchanged_file_plans_nothing():
+    desired = copy.deepcopy(CURRENT)
+    desired["impedance_profiles"][0].update(trace_width_nm=300000, target_ohms=50.0)   # save/reopen rounding
+    desired["classes"][0]["members"] = ["VCC", "GND"]
+    assert etch_board.plan(CURRENT, desired) == {"warnings": []}
+
+
+def test_changed_sections_only():
+    desired = copy.deepcopy(CURRENT)
+    desired["rules"][0]["properties"]["gap_nm"] = 200000
+    desired["rules"] = [rule for rule in desired["rules"] if rule["name"] != "Old"]
+    desired["classes"].append({"kind": "upsert-net-class", "name": "USB", "members": ["D_N", "D_P"]})
+    desired["stackup"][0]["dielectric"]["dielectric_constant"] = 4.5
+    changes = etch_board.plan(CURRENT, desired)
+    assert [rule["name"] for rule in changes["rules"]["write"]] == ["Clearance"]
+    assert changes["rules"]["remove"] == ["Old"]
+    assert [row["name"] for row in changes["classes"]] == ["USB"]
+    assert changes["stackup"][0]["dielectric"]["dielectric_constant"] == 4.5
+    assert "impedance_profiles" not in changes and "drill_pairs" not in changes
+
+
+def test_deleted_classes_and_profiles_only_warn():
+    desired = copy.deepcopy(CURRENT)
+    desired["classes"] = []
+    desired["impedance_profiles"] = []
+    changes = etch_board.plan(CURRENT, desired)
+    assert set(changes) == {"warnings"} and len(changes["warnings"]) == 2
+
+
+def test_stackup_topology_change_is_refused():
+    desired = copy.deepcopy(CURRENT)
+    desired["stackup"].append({"name": "Mid 1", "layer_id": 2, "copper_thickness_nm": 17780, "dielectric": None})
+    with pytest.raises(ValueError, match="topology"):
+        etch_board.plan(CURRENT, desired)
+
+
+def test_profile_sent_without_readback_only_fields():
+    desired = copy.deepcopy(CURRENT)
+    desired["impedance_profiles"][0]["target_ohms"] = 45
+    profile = etch_board.plan(CURRENT, desired)["impedance_profiles"][0]
+    assert "uniform" not in profile and "trace_gap_nm" not in profile
+
+
+# ----------------------------------------------------------------------------- resolving the PcbDoc (N5, N8)
+
+from types import SimpleNamespace  # noqa: E402
+
+from etch_for_altium import etch_daily  # noqa: E402
+
+
+class _Bridge:
+    def __init__(self):
+        self.calls = []
+
+    def call(self, action, params):
+        self.calls.append((action, params))
+        return {"result": {"stackup": [], "rules": []}}
+
+
+def _project(tmp_path, *pcbs):
+    folder = tmp_path / "proj"
+    folder.mkdir()
+    lines = []
+    for index, rel in enumerate(pcbs, 1):
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        (folder / rel).write_bytes(b"pcb")
+        lines.append(f"[Document{index}]\nDocumentPath={rel.replace('/', chr(92))}\n")
+    (folder / "P.PrjPcb").write_text("".join(lines))
+    return folder
+
+
+def _stage(monkeypatch):
+    staged = []
+    monkeypatch.setattr(etch_daily, "stage_project",
+                        lambda stager, project, **kw: staged.append(kw) or {"project": "C:\\W\\P.PrjPcb", "directory": "C:\\W"})
+    return staged, SimpleNamespace(settings=SimpleNamespace(host_work_root="C:\\W"))
+
+
+def test_pull_finds_a_pcbdoc_in_a_subfolder_and_keeps_it_in_the_host_path(tmp_path, monkeypatch):
+    folder = _project(tmp_path, "Layout/Board.PcbDoc")
+    staged, stager = _stage(monkeypatch)
+    bridge = _Bridge()
+    summary = etch_board.pull(bridge, stager, str(folder / "P.PrjPcb"))
+    native = bridge.calls[0][1]["path"]
+    assert native == etch_daily.slot_path(stager.settings, folder / "Layout" / "Board.PcbDoc")
+    assert native.endswith("Layout\\Board.PcbDoc")
+    assert summary["file"] == str(folder / "Layout" / "Board.board-setup.json")
+    assert staged == [{"allow_missing_libraries": True}]  # read-only pull tolerates a missing library
+
+
+def test_pcb_flag_takes_a_name_or_relative_path_and_errors_list_the_pcbdocs(tmp_path):
+    folder = _project(tmp_path, "Layout/A.PcbDoc", "Alt/B.PcbDoc")
+    project = folder / "P.PrjPcb"
+    assert etch_board.find_pcbdoc(project, "b.pcbdoc") == (folder / "Alt" / "B.PcbDoc").resolve()
+    assert etch_board.find_pcbdoc(project, "Layout\\A.PcbDoc") == (folder / "Layout" / "A.PcbDoc").resolve()
+    with pytest.raises(ValueError, match="Layout/A.PcbDoc, Alt/B.PcbDoc"):
+        etch_board.find_pcbdoc(project, None)
+    with pytest.raises(ValueError, match="no PcbDoc matches --pcb C.PcbDoc.*Layout/A.PcbDoc"):
+        etch_board.find_pcbdoc(project, "C.PcbDoc")
+
+
+def test_apply_stays_strict_about_missing_libraries(tmp_path, monkeypatch):
+    folder = _project(tmp_path, "Board.PcbDoc")
+    staged, stager = _stage(monkeypatch)
+    setup = tmp_path / "setup.json"
+    setup.write_text('{"schema": "other"}')
+    with pytest.raises(ValueError, match="is not an"):
+        etch_board.apply(_Bridge(), stager, str(folder / "P.PrjPcb"), setup=setup)
+    assert staged == [{"allow_missing_libraries": False}]

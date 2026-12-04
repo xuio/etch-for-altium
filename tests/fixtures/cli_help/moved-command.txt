@@ -1,0 +1,2 @@
+etch: error: unknown command 'geometry'. Did you mean 'etch pcb geometry'?
+run `etch --help` for the list

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The exact Altium-free resolver/affine source the Worker compiles (same pattern as DialogIdentityTests). -->
+    <Compile Include="..\..\src\Etch.Plugin\RenderLayerResolver.cs" Link="RenderLayerResolver.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\RenderSchRegionMath.cs" Link="RenderSchRegionMath.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\SchSvgText.cs" Link="SchSvgText.cs" />
+  </ItemGroup>
+</Project>

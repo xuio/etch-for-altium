@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/resource-catalog-2.0.0.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "version", "provider_fingerprint", "resources", "content_hash"],
+  "$defs": {"hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}},
+  "properties": {
+    "schema": {"const": "org.etch.resource-catalog"}, "version": {"const": "2.0.0"},
+    "provider_fingerprint": {"$ref": "#/$defs/hash"},
+    "resources": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["address", "resource_kind", "native_name", "stable_identity", "semantic_payload_hash"],
+      "properties": {"address": {"type": "string", "minLength": 1}, "resource_kind": {"type": "string", "minLength": 1},
+        "native_name": {"type": "string", "minLength": 1}, "stable_identity": {"type": "string", "minLength": 1},
+        "semantic_payload_hash": {"$ref": "#/$defs/hash"}}}},
+    "content_hash": {"$ref": "#/$defs/hash"}
+  }
+}

@@ -1,0 +1,986 @@
+{
+  "angle_units": "udeg",
+  "assets": [],
+  "bodies": [],
+  "citations": [
+    {
+      "id": "fixture-source",
+      "retrieved_utc": "2026-08-12T00:00:00Z",
+      "source_uri": "urn:etch:fixture:qfn68-ep",
+      "title": "Synthetic format-validation fixture"
+    }
+  ],
+  "content_hash": "sha256:9e2a8835832a29aa21ec047f93e7dc60e5fdfa9de63e5afc8047471e36637435",
+  "coordinate_system": {
+    "component_side": "top",
+    "rotation_positive": "counterclockwise",
+    "x_positive": "right",
+    "y_positive": "up"
+  },
+  "description": "68-lead QFN plus exposed-pad IR fixture",
+  "id": "qfn68-ep",
+  "invariants": {
+    "body_bounds_nm": [
+      -3500000,
+      -3500000,
+      3500000,
+      3500000
+    ],
+    "courtyard_bounds_nm": [
+      -4250000,
+      -4250000,
+      4250000,
+      4250000
+    ],
+    "expected_pad_count": 69,
+    "pin1_designator": "1"
+  },
+  "name": "QFN68-IR-GOLDEN",
+  "origin_nm": [
+    0,
+    0
+  ],
+  "padstacks": [
+    {
+      "copper": {
+        "kind": "rect",
+        "size_nm": [
+          5600000,
+          5600000
+        ]
+      },
+      "drill": null,
+      "id": "exposed",
+      "paste_mask": {
+        "mode": "manual",
+        "value_nm": 0
+      },
+      "solder_mask": {
+        "mode": "manual",
+        "value_nm": 50000
+      }
+    },
+    {
+      "copper": {
+        "kind": "rect",
+        "size_nm": [
+          200000,
+          800000
+        ]
+      },
+      "drill": null,
+      "id": "lead",
+      "paste_mask": {
+        "mode": "manual",
+        "value_nm": 0
+      },
+      "solder_mask": {
+        "mode": "manual",
+        "value_nm": 50000
+      }
+    }
+  ],
+  "primitives": [
+    {
+      "end_nm": [
+        4250000,
+        -4250000
+      ],
+      "id": "courtyard-bottom",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -4250000,
+        -4250000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        -4250000,
+        4250000
+      ],
+      "id": "courtyard-left",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -4250000,
+        -4250000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        4250000,
+        4250000
+      ],
+      "id": "courtyard-right",
+      "layer": "courtyard.top",
+      "start_nm": [
+        4250000,
+        -4250000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "end_nm": [
+        4250000,
+        4250000
+      ],
+      "id": "courtyard-top",
+      "layer": "courtyard.top",
+      "start_nm": [
+        -4250000,
+        4250000
+      ],
+      "type": "line",
+      "width_nm": 50000
+    },
+    {
+      "at_nm": [
+        0,
+        0
+      ],
+      "designator": "69",
+      "id": "exposed-pad",
+      "layer": "copper.top",
+      "padstack_id": "exposed",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        -2800000
+      ],
+      "designator": "1",
+      "id": "lead-01",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        -2450000
+      ],
+      "designator": "2",
+      "id": "lead-02",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        -2100000
+      ],
+      "designator": "3",
+      "id": "lead-03",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        -1750000
+      ],
+      "designator": "4",
+      "id": "lead-04",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        -1400000
+      ],
+      "designator": "5",
+      "id": "lead-05",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        -1050000
+      ],
+      "designator": "6",
+      "id": "lead-06",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        -700000
+      ],
+      "designator": "7",
+      "id": "lead-07",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        -350000
+      ],
+      "designator": "8",
+      "id": "lead-08",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        0
+      ],
+      "designator": "9",
+      "id": "lead-09",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        350000
+      ],
+      "designator": "10",
+      "id": "lead-10",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        700000
+      ],
+      "designator": "11",
+      "id": "lead-11",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        1050000
+      ],
+      "designator": "12",
+      "id": "lead-12",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        1400000
+      ],
+      "designator": "13",
+      "id": "lead-13",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        1750000
+      ],
+      "designator": "14",
+      "id": "lead-14",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        2100000
+      ],
+      "designator": "15",
+      "id": "lead-15",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        2450000
+      ],
+      "designator": "16",
+      "id": "lead-16",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -3650000,
+        2800000
+      ],
+      "designator": "17",
+      "id": "lead-17",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -2800000,
+        3650000
+      ],
+      "designator": "18",
+      "id": "lead-18",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -2450000,
+        3650000
+      ],
+      "designator": "19",
+      "id": "lead-19",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -2100000,
+        3650000
+      ],
+      "designator": "20",
+      "id": "lead-20",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -1750000,
+        3650000
+      ],
+      "designator": "21",
+      "id": "lead-21",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -1400000,
+        3650000
+      ],
+      "designator": "22",
+      "id": "lead-22",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -1050000,
+        3650000
+      ],
+      "designator": "23",
+      "id": "lead-23",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -700000,
+        3650000
+      ],
+      "designator": "24",
+      "id": "lead-24",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -350000,
+        3650000
+      ],
+      "designator": "25",
+      "id": "lead-25",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        0,
+        3650000
+      ],
+      "designator": "26",
+      "id": "lead-26",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        350000,
+        3650000
+      ],
+      "designator": "27",
+      "id": "lead-27",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        700000,
+        3650000
+      ],
+      "designator": "28",
+      "id": "lead-28",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        1050000,
+        3650000
+      ],
+      "designator": "29",
+      "id": "lead-29",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        1400000,
+        3650000
+      ],
+      "designator": "30",
+      "id": "lead-30",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        1750000,
+        3650000
+      ],
+      "designator": "31",
+      "id": "lead-31",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        2100000,
+        3650000
+      ],
+      "designator": "32",
+      "id": "lead-32",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        2450000,
+        3650000
+      ],
+      "designator": "33",
+      "id": "lead-33",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        2800000,
+        3650000
+      ],
+      "designator": "34",
+      "id": "lead-34",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        2800000
+      ],
+      "designator": "35",
+      "id": "lead-35",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        2450000
+      ],
+      "designator": "36",
+      "id": "lead-36",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        2100000
+      ],
+      "designator": "37",
+      "id": "lead-37",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        1750000
+      ],
+      "designator": "38",
+      "id": "lead-38",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        1400000
+      ],
+      "designator": "39",
+      "id": "lead-39",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        1050000
+      ],
+      "designator": "40",
+      "id": "lead-40",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        700000
+      ],
+      "designator": "41",
+      "id": "lead-41",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        350000
+      ],
+      "designator": "42",
+      "id": "lead-42",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        0
+      ],
+      "designator": "43",
+      "id": "lead-43",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        -350000
+      ],
+      "designator": "44",
+      "id": "lead-44",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        -700000
+      ],
+      "designator": "45",
+      "id": "lead-45",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        -1050000
+      ],
+      "designator": "46",
+      "id": "lead-46",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        -1400000
+      ],
+      "designator": "47",
+      "id": "lead-47",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        -1750000
+      ],
+      "designator": "48",
+      "id": "lead-48",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        -2100000
+      ],
+      "designator": "49",
+      "id": "lead-49",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        -2450000
+      ],
+      "designator": "50",
+      "id": "lead-50",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        3650000,
+        -2800000
+      ],
+      "designator": "51",
+      "id": "lead-51",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 90000000,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        2800000,
+        -3650000
+      ],
+      "designator": "52",
+      "id": "lead-52",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        2450000,
+        -3650000
+      ],
+      "designator": "53",
+      "id": "lead-53",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        2100000,
+        -3650000
+      ],
+      "designator": "54",
+      "id": "lead-54",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        1750000,
+        -3650000
+      ],
+      "designator": "55",
+      "id": "lead-55",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        1400000,
+        -3650000
+      ],
+      "designator": "56",
+      "id": "lead-56",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        1050000,
+        -3650000
+      ],
+      "designator": "57",
+      "id": "lead-57",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        700000,
+        -3650000
+      ],
+      "designator": "58",
+      "id": "lead-58",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        350000,
+        -3650000
+      ],
+      "designator": "59",
+      "id": "lead-59",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        0,
+        -3650000
+      ],
+      "designator": "60",
+      "id": "lead-60",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -350000,
+        -3650000
+      ],
+      "designator": "61",
+      "id": "lead-61",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -700000,
+        -3650000
+      ],
+      "designator": "62",
+      "id": "lead-62",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -1050000,
+        -3650000
+      ],
+      "designator": "63",
+      "id": "lead-63",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -1400000,
+        -3650000
+      ],
+      "designator": "64",
+      "id": "lead-64",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -1750000,
+        -3650000
+      ],
+      "designator": "65",
+      "id": "lead-65",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -2100000,
+        -3650000
+      ],
+      "designator": "66",
+      "id": "lead-66",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -2450000,
+        -3650000
+      ],
+      "designator": "67",
+      "id": "lead-67",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    },
+    {
+      "at_nm": [
+        -2800000,
+        -3650000
+      ],
+      "designator": "68",
+      "id": "lead-68",
+      "layer": "copper.top",
+      "padstack_id": "lead",
+      "rotation_udeg": 0,
+      "type": "pad"
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "fixture-source"
+      ],
+      "classification": "generic",
+      "id": "fixture-provenance",
+      "note": "Golden automation fixture only; not approved production land data.",
+      "scope": "All dimensions"
+    }
+  ],
+  "rules": {
+    "min_silkscreen_to_copper_nm": 150000
+  },
+  "schema": "org.etch.footprint",
+  "units": "nm",
+  "version": "0.2.0"
+}

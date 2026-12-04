@@ -1,0 +1,1086 @@
+using System.Security.Cryptography;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Etch.ProviderData;
+using DXP;
+using EDP;
+using Altium.Sch.Core.Model.Harness;
+using Altium.Sch.Data.Project.Harness;
+
+namespace Etch.Plugin;
+
+/// <summary>
+/// Candidate book coordinator. Planning is read-only and binds every known
+/// source file; native mutation remains unpromoted until the full transaction
+/// and project-level readback are implemented and tested.
+/// </summary>
+internal static class SheetDrawingBookActions
+{
+    internal static object Plan(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "schematic.sheet_book.plan params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "template_path");
+        JsonFields.Require(parameters, "plan_path", "target_path", "project_path", "library_path");
+        var planPath = Allowed(Required(parameters, "plan_path"));
+        var targetPath = Allowed(Required(parameters, "target_path"));
+        var projectPath = Allowed(Required(parameters, "project_path"));
+        var libraryPath = Allowed(Required(parameters, "library_path"));
+        var statePath = Allowed(JsonFields.String(parameters, "state_path") ?? targetPath + ".etch-book-state.json");
+        if (!File.Exists(planPath))
+            throw new ApiException(404, "PLAN_NOT_FOUND", planPath);
+        var desired = ProviderDocuments.Read(planPath);
+        var publicationPath = JsonFields.String(parameters, "library_hashes_path");
+        var publication = publicationPath is null ? null : ProviderDocuments.Read(Allowed(publicationPath));
+        var bundlePath = JsonFields.String(parameters, "schlib_bundle_path");
+        var bundle = bundlePath is null ? null : ProviderDocuments.Read(Allowed(bundlePath));
+        var libraryKey = JsonFields.String(parameters, "library_key") ?? libraryPath;
+        var validation = SheetDrawingPlanCore.Validate(desired, publication, libraryKey, bundle);
+        if (validation["violation_count"]!.GetValue<int>() != 0)
+            throw new ApiException(400, "PLAN_INVALID", "Book validation failed.", validation);
+        var directory = Path.GetDirectoryName(targetPath)!;
+        var top = desired["project"]!.AsObject();
+        if (!Path.GetFileName(targetPath).Equals(top["doc_name"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase) ||
+            !Path.GetDirectoryName(projectPath)!.Equals(directory, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "BOOK_TARGET_MISMATCH", "Declared top SchDoc and project must share one directory and match target_path.");
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
+        {
+            [top["page_key"]!.GetValue<string>()] = targetPath
+        };
+        foreach (var child in desired["children"]?.AsArray().OfType<JsonObject>() ?? [])
+            files.Add(child["page_key"]!.GetValue<string>(), Allowed(Path.Combine(directory, child["doc_name"]!.GetValue<string>())));
+        var harnessFiles = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var definition in desired["harness_definitions"]?.AsArray().OfType<JsonObject>() ?? [])
+            harnessFiles.Add(definition["name"]!.GetValue<string>(), Allowed(Path.Combine(directory, definition["file_name"]!.GetValue<string>())));
+        var blockers = new JsonArray();
+        if (desired["sheet"]?["title_block"] is JsonObject topTitle && topTitle.Count > 0 ||
+            desired["children"]!.AsArray().OfType<JsonObject>().Any(child => child["sheet"]?["title_block"] is JsonObject title && title.Count > 0))
+            blockers.Add(Blocker("SHEET_TITLE_BLOCK_NOT_PROMOTED", "Per-sheet title-block values need a native sheet-parameter round-trip; they cannot be silently treated as project globals."));
+        if (!File.Exists(libraryPath))
+            blockers.Add(Blocker("LIBRARY_BLOCKER", "Bound SchLib file is absent."));
+        else if (publication is null)
+            blockers.Add(Blocker("PLAN_STALE", "Published library identity is required."));
+        else if (SheetDrawingPlanCore.Publication(publication, libraryKey) is JsonObject published)
+        {
+            if (published["native_sha256"]?.GetValue<string>() != HashFile(libraryPath))
+                blockers.Add(Blocker("PLAN_STALE", "Published SchLib bytes differ from the bound file."));
+        }
+        else
+            blockers.Add(Blocker("PLAN_STALE", "Bound SchLib is absent from publication."));
+        if (!IsCandidate(targetPath) || !IsCandidate(projectPath) || !IsCandidate(statePath) || files.Values.Any(path => !IsCandidate(path)) || harnessFiles.Values.Any(path => !IsCandidate(path)))
+            blockers.Add(Blocker("CANDIDATE_REQUIRED", "Book apply runs on candidate (canaries) or daily work-root projects; release roots require an operator-gated promotion."));
+
+        var bindings = desired["bindings"]!.AsObject();
+        var projectBinding = bindings["prior_project_state"]!.GetValue<string>();
+        var topBinding = bindings["prior_sheet_state"]!.GetValue<string>();
+        var childBindings = bindings["prior_children"]!.AsObject();
+        var newBook = projectBinding == "new" && topBinding == "new" && childBindings.All(pair => pair.Value?.GetValue<string>() == "new");
+        var existingBook = projectBinding != "new" && topBinding != "new";
+        if (!newBook && !existingBook)
+            blockers.Add(Blocker("PLAN_STALE", "Project and top-page new/existing bindings must agree."));
+        var newChildren = desired["children"]!.AsArray().OfType<JsonObject>()
+            .Where(child => childBindings[child["id"]!.GetValue<string>()]?.GetValue<string>() == "new").ToArray();
+        JsonObject? prior = null;
+        if (newBook && (File.Exists(projectPath) || File.Exists(statePath) || files.Values.Any(File.Exists) || harnessFiles.Values.Any(File.Exists)))
+            blockers.Add(Blocker("PLAN_STALE", "New-book binding conflicts with native project, SchDoc or managed state."));
+        string? templatePath = null;
+        string? templateHash = null;
+        if (!Path.GetDirectoryName(statePath)!.Equals(directory, StringComparison.OrdinalIgnoreCase))
+            blockers.Add(Blocker("BOOK_STATE_OUTSIDE_TARGET", "Book state must reside beside its candidate SchDocs for all-file rollback."));
+        if (newBook || newChildren.Length > 0)
+        {
+            var template = JsonFields.String(parameters, "template_path");
+            if (string.IsNullOrWhiteSpace(template))
+                blockers.Add(Blocker("TEMPLATE_REQUIRED", "A new book or child sheet needs one trusted blank SchDoc template."));
+            else
+            {
+                templatePath = Allowed(template);
+                if (!templatePath.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(templatePath))
+                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "The declared blank SchDoc template is absent or has the wrong extension."));
+                else
+                    templateHash = HashFile(templatePath);
+            }
+            if (newBook && Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
+                blockers.Add(Blocker("DESTINATION_NOT_EMPTY", "A new-book scaffold requires an empty target directory."));
+        }
+        if (existingBook)
+        {
+            if (!File.Exists(projectPath) || !File.Exists(statePath))
+                blockers.Add(Blocker("PLAN_STALE", "Managed book file set is incomplete."));
+            else
+            {
+                var state = ProviderDocuments.Read(statePath);
+                if (state["schema"]?.GetValue<string>() != "org.etch.sheet-drawing-book-state" || state["version"]?.GetValue<string>() != "0.2.0")
+                    blockers.Add(Blocker("PLAN_STALE", "Managed state has the wrong schema/version."));
+                else
+                {
+                    prior = JsonNode.Parse(Convert.FromBase64String(state["source_plan_base64"]!.GetValue<string>()))!.AsObject();
+                    var pageHashes = SheetDrawingBookPlanCore.PageStateHashes(prior);
+                    var priorFiles = BookPagePaths(prior, directory);
+                    var priorChildren = prior["children"]!.AsArray().OfType<JsonObject>()
+                        .ToDictionary(child => child["id"]!.GetValue<string>(), StringComparer.Ordinal);
+                    if (prior["project"]!["doc_name"]!.GetValue<string>() != top["doc_name"]!.GetValue<string>())
+                        blockers.Add(Blocker("BOOK_DOCUMENT_RENAME_NOT_PROMOTED", "Renaming the managed top SchDoc needs a native project-source rename transaction."));
+                    if (projectBinding != SheetDrawingBookPlanCore.ProjectStateHash(prior) || !pageHashes.TryGetValue(top["page_key"]!.GetValue<string>(), out var priorTop) || topBinding != priorTop)
+                        blockers.Add(Blocker("PLAN_STALE", "Prior project/top-page state binding differs."));
+                    foreach (var child in desired["children"]?.AsArray().OfType<JsonObject>() ?? [])
+                    {
+                        var id = child["id"]!.GetValue<string>();
+                        var page = child["page_key"]!.GetValue<string>();
+                        if (priorChildren.TryGetValue(id, out var priorChild) &&
+                            (priorChild["page_key"]!.GetValue<string>() != page || priorChild["doc_name"]!.GetValue<string>() != child["doc_name"]!.GetValue<string>()))
+                            blockers.Add(Blocker("BOOK_DOCUMENT_RENAME_NOT_PROMOTED", "Renaming or rebinding an existing child SchDoc needs a native project-source rename transaction: " + id + "."));
+                        if (!priorChildren.ContainsKey(id) && pageHashes.ContainsKey(page))
+                            blockers.Add(Blocker("BOOK_CHILD_IDENTITY_REBIND_NOT_PROMOTED", "A new child id cannot claim an existing page key: " + page + "."));
+                        if (pageHashes.TryGetValue(page, out var hash) ? childBindings[id]?.GetValue<string>() != hash : childBindings[id]?.GetValue<string>() != "new")
+                            blockers.Add(Blocker("PLAN_STALE", "Prior child state binding differs for " + id + "."));
+                    }
+                    if (state["project_sha256"]?.GetValue<string>() != HashFile(projectPath))
+                        blockers.Add(Blocker("PLAN_STALE", "Native PrjPcb changed after managed apply."));
+                    var native = state["document_sha256"] as JsonObject;
+                    foreach (var pair in priorFiles)
+                        if (!File.Exists(pair.Value) || native?[pair.Key]?.GetValue<string>() != HashFile(pair.Value))
+                            blockers.Add(Blocker("PLAN_STALE", "Native SchDoc changed after managed apply: " + pair.Key + "."));
+                    foreach (var pair in files.Where(pair => !priorFiles.ContainsKey(pair.Key)))
+                        if (File.Exists(pair.Value))
+                            blockers.Add(Blocker("PLAN_STALE", "New child SchDoc already exists: " + pair.Key + "."));
+                    var harnessState = state["harness_sha256"] as JsonObject;
+                    var priorHarnessNames = prior["harness_definitions"]!.AsArray().OfType<JsonObject>().Select(value => value["name"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+                    foreach (var pair in harnessFiles)
+                        if (priorHarnessNames.Contains(pair.Key) ? !File.Exists(pair.Value) || harnessState?[pair.Key]?.GetValue<string>() != HashFile(pair.Value) : File.Exists(pair.Value))
+                            blockers.Add(Blocker("PLAN_STALE", "Native Harness changed or new Harness already exists: " + pair.Key + "."));
+                    if (priorHarnessNames.Except(harnessFiles.Keys, StringComparer.Ordinal).Any())
+                        blockers.Add(Blocker("HARNESS_RETIREMENT_NOT_PROMOTED", "Harness-definition removal needs explicit native project-source retirement."));
+                }
+            }
+        }
+        var book = SheetDrawingBookPlanCore.Build(desired, prior);
+        book["native_pages"] = ProjectNativePages(desired, book["operations"]!.AsArray(), book["documents"]!.AsArray(), libraryPath,
+            (publication is null ? null : SheetDrawingPlanCore.Publication(publication, libraryKey))?["native_sha256"]?.GetValue<string>() ?? "", blockers);
+        var nativeInputs = new JsonObject();
+        foreach (var pair in files)
+            nativeInputs[pair.Key] = File.Exists(pair.Value) ? HashFile(pair.Value) : null;
+        var harnessInputs = new JsonObject();
+        foreach (var pair in harnessFiles)
+            harnessInputs[pair.Key] = File.Exists(pair.Value) ? HashFile(pair.Value) : null;
+        book["target_path"] = targetPath;
+        book["project_path"] = projectPath;
+        book["state_path"] = statePath;
+        book["library_path"] = libraryPath;
+        book["template_path"] = templatePath;
+        book["template_sha256"] = templateHash;
+        book["new_book"] = newBook;
+        book["new_page_keys"] = new JsonArray(newChildren.Select(value => (JsonNode?)JsonValue.Create(value["page_key"]!.GetValue<string>())).ToArray());
+        book["project_input_sha256"] = File.Exists(projectPath) ? HashFile(projectPath) : null;
+        book["document_input_sha256"] = nativeInputs;
+        book["harness_input_sha256"] = harnessInputs;
+        book["blockers"] = blockers;
+        book["candidate_only"] = true;
+        book.Remove("content_hash");
+        book["content_hash"] = ProviderDocuments.QualifiedHash(book);
+        if (JsonFields.String(parameters, "plan_artifact_path") is { } artifact)
+            ProviderDocuments.Write(Allowed(artifact), book);
+        return new
+        {
+            status = blockers.Count == 0 ? "planned" : "blocked",
+            plan = book,
+            plan_hash = book["content_hash"]!.GetValue<string>(),
+            operation_count = book["operations"]!.AsArray().Count,
+            change_count = book["summary"]!["change_count"]!.GetValue<int>(),
+            empty = book["summary"]!["empty"]!.GetValue<bool>(),
+            side_effect_free = true,
+            altium_object_model_access = false,
+            native_apply_promoted = false
+        };
+    }
+
+    /// <summary>
+    /// Candidate-only book transaction. Native promotion requires both
+    /// first-book and incremental-update round-trip/rollback canaries.
+    /// </summary>
+    internal static object Apply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "schematic.sheet_book.apply params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "template_path", "expected_plan_hash", "receipt_path", "fault_after_page");
+        var planInput = JsonNode.Parse(parameters.GetRawText())!.AsObject();
+        planInput.Remove("expected_plan_hash");
+        planInput.Remove("receipt_path");
+        planInput.Remove("fault_after_page");
+        var planned = JsonSerializer.SerializeToNode(Plan(JsonSerializer.SerializeToElement(planInput, JsonOptions.Default)), JsonOptions.Default)!.AsObject();
+        var book = planned["plan"]!.AsObject();
+        var actualPlanHash = book["content_hash"]!.GetValue<string>();
+        var expectedPlanHash = Required(parameters, "expected_plan_hash");
+        if (expectedPlanHash.Length != actualPlanHash.Length ||
+            !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(expectedPlanHash), System.Text.Encoding.ASCII.GetBytes(actualPlanHash)))
+            throw new ApiException(409, "PLAN_STALE", "Book apply no longer matches its saved plan hash.", new
+            {
+                expected = expectedPlanHash,
+                actual = actualPlanHash
+            });
+        if (book["blockers"]!.AsArray().Count > 0)
+            throw new ApiException(409, "PLAN_INVALID", "Book has native preflight blockers.", book["blockers"]);
+        var newBook = book["new_book"]?.GetValue<bool>() == true;
+        var destination = Path.GetDirectoryName(book["target_path"]!.GetValue<string>())!;
+        var destinationExisted = Directory.Exists(destination);
+        if (!IsCandidate(destination + Path.DirectorySeparatorChar + "book.SchDoc"))
+            throw new ApiException(403, "CANDIDATE_REQUIRED", destination);
+        var receiptPath = JsonFields.String(parameters, "receipt_path") is { } receipt ? Allowed(receipt) : null;
+        if (receiptPath is not null && !IsCandidate(receiptPath))
+            throw new ApiException(403, "CANDIDATE_RECEIPT_REQUIRED", "Candidate book apply may write its receipt only under the candidate host.");
+        if (receiptPath is not null && File.Exists(receiptPath))
+            throw new ApiException(409, "BOOK_RECEIPT_EXISTS", "A candidate book receipt must be written to a new path.");
+        if (receiptPath is not null && Path.GetFullPath(receiptPath).StartsWith(Path.GetFullPath(destination) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "BOOK_RECEIPT_INSIDE_ROLLBACK_SCOPE", "Receipt must survive candidate-directory rollback.");
+        var faultAfterPage = JsonFields.String(parameters, "fault_after_page");
+        if (faultAfterPage is not null && !book["apply_order"]!.AsArray().Any(value => value?.GetValue<string>() == faultAfterPage))
+            throw new ApiException(400, "BOOK_FAULT_PAGE_UNKNOWN", faultAfterPage);
+        if (NativeUnits.CoordToNanometers(1_000_000) != 2_540_000)
+            throw new ApiException(409, "BOOK_UNIT_CONTRACT_MISMATCH", "Altium's native coordinate converter differs from the 100-mil book-plan grid.");
+        var desired = ProviderDocuments.Read(Allowed(Required(parameters, "plan_path")));
+        if (ProviderDocuments.QualifiedHash(desired) != book["source_plan_hash"]!.GetValue<string>())
+            throw new ApiException(409, "PLAN_STALE", "Book source changed after the hash-bound plan was built.");
+        if (receiptPath is not null)
+            OutputFolders.PrepareFolder(ServerConfig.Load(), receiptPath);
+        var needsTemplate = newBook || book["new_page_keys"]!.AsArray().Count > 0;
+        var templatePath = needsTemplate ? book["template_path"]!.GetValue<string>() : null;
+        var templateHash = needsTemplate ? book["template_sha256"]!.GetValue<string>() : null;
+        if (needsTemplate && HashFile(templatePath!) != templateHash)
+            throw new ApiException(409, "TEMPLATE_STALE", "Blank SchDoc template changed after planning.");
+        var projectPath = book["project_path"]!.GetValue<string>();
+        var statePath = book["state_path"]!.GetValue<string>();
+        var pagePaths = BookPagePaths(desired, destination);
+        if (book["summary"]!["empty"]?.GetValue<bool>() == true)
+        {
+            var unchanged = new JsonObject { ["schema"] = "org.etch.sheet-drawing-book-apply-receipt", ["version"] = "0.2.0", ["status"] = "no-op", ["plan_hash"] = actualPlanHash, ["candidate_only"] = true, ["project_sha256"] = HashFile(projectPath), ["provisional"] = ProvisionalReport(desired) };
+            if (receiptPath is not null)
+                ProviderDocuments.Write(receiptPath, unchanged);
+            return unchanged;
+        }
+        var snapshot = newBook ? null : SnapshotCandidateDirectory(destination);
+        var journal = new JsonObject
+        {
+            ["schema"] = "org.etch.sheet-drawing-book-apply-receipt",
+            ["version"] = "0.2.0",
+            ["plan_hash"] = actualPlanHash,
+            ["candidate_only"] = true,
+            ["template_sha256"] = book["template_sha256"]?.DeepClone(),
+            ["backup_root"] = snapshot?.Root,
+            ["phase"] = "preflight",
+            ["pages"] = new JsonArray(),
+            ["provisional"] = ProvisionalReport(desired)
+        };
+        try
+        {
+            if (newBook)
+            {
+                var scaffold = ScaffoldDesired(desired, templatePath!, projectPath);
+                var scaffoldPlan = JsonSerializer.SerializeToElement(ProjectScaffoldActions.Plan(JsonSerializer.SerializeToElement(new
+                {
+                    destination,
+                    desired = scaffold
+                }, JsonOptions.Default)), JsonOptions.Default);
+                journal["phase"] = "scaffold";
+                var scaffoldResult = ProjectScaffoldActions.Apply(client, JsonSerializer.SerializeToElement(new
+                {
+                    destination,
+                    desired = scaffold,
+                    expected_desired_hash = scaffoldPlan.GetProperty("desired_hash").GetString()
+                }, JsonOptions.Default));
+                journal["scaffold"] = JsonSerializer.SerializeToNode(scaffoldResult, JsonOptions.Default);
+                if (HashFile(templatePath!) != templateHash)
+                    throw new ApiException(409, "TEMPLATE_STALE", "Blank SchDoc template changed during scaffolding.");
+            }
+            else if (book["new_page_keys"]!.AsArray().Count > 0)
+            {
+                journal["phase"] = "add-child-sheets";
+                journal["new_pages"] = AddChildSheets(client, book, pagePaths, projectPath, templatePath!, templateHash!);
+            }
+            AutomationModule.LeaseDocumentPaths(pagePaths.Values.Append(projectPath).ToArray());
+            foreach (var page in book["native_pages"]!.AsArray().OfType<JsonObject>())
+            {
+                var key = page["page_key"]!.GetValue<string>();
+                var path = pagePaths[key];
+                var pageReceipt = new JsonObject { ["page_key"] = key, ["path"] = path, ["before_sha256"] = HashFile(path) };
+                journal["phase"] = "apply:" + key;
+                if (!newBook && page["set_sheet"]!.GetValue<bool>())
+                {
+                    var options = page["sheet_options"]!.AsObject();
+                    var format = options["format"]!.GetValue<string>();
+                    var custom = format == "Custom";
+                    pageReceipt["sheet_options"] = JsonSerializer.SerializeToNode(SchematicDocumentActions.SetSheet(client, JsonSerializer.SerializeToElement(new
+                    {
+                        path,
+                        expected_sha256 = HashFile(path),
+                        style = custom ? "custom" : format,
+                        orientation = options["orientation"]!.GetValue<string>(),
+                        use_custom = custom,
+                        custom_width_nm = custom ? NativeUnits.CoordToNanometers(options["custom_size"]!["w"]!.GetValue<int>()) : (long?)null,
+                        custom_height_nm = custom ? NativeUnits.CoordToNanometers(options["custom_size"]!["h"]!.GetValue<int>()) : (long?)null
+                    }, JsonOptions.Default)), JsonOptions.Default);
+                }
+                var primitives = page["schematic_operations"]!.AsArray();
+                if (primitives.Count > 0)
+                    pageReceipt["primitives"] = JsonSerializer.SerializeToNode(SchematicActions.Apply(client, JsonSerializer.SerializeToElement(new
+                    {
+                        path,
+                        expected_sha256 = HashFile(path),
+                        allow_delete = primitives.OfType<JsonObject>().Any(row => row["action"]!.GetValue<string>() == "delete"),
+                        operations = primitives
+                    }, JsonOptions.Default)), JsonOptions.Default);
+                var blocks = page["block_instances"]!.AsArray();
+                var blockDeletions = page["block_deletions"]!.AsArray();
+                if (blocks.Count > 0 || blockDeletions.Count > 0)
+                    pageReceipt["blocks"] = JsonSerializer.SerializeToNode(ReusableBlockActions.Apply(client, JsonSerializer.SerializeToElement(new
+                    {
+                        path,
+                        expected_sha256 = HashFile(path),
+                        instances = blocks,
+                        allow_update = !newBook,
+                        delete_stable_ids = blockDeletions,
+                        allow_delete = blockDeletions.Count > 0
+                    }, JsonOptions.Default)), JsonOptions.Default);
+                pageReceipt["after_sha256"] = HashFile(path);
+                journal["pages"]!.AsArray().Add(pageReceipt);
+                if (key == faultAfterPage)
+                    throw new ApiException(422, "BOOK_FORCED_FAILURE", "Candidate rollback canary after " + key);
+            }
+            // A fresh book has no .Harness file until we derive it from the
+            // just-saved native connector. Compile only after Altium has
+            // registered that definition: otherwise unlabeled harness-entry
+            // wires receive temporary NetR*_2 names and the first netlist
+            // comparison rejects a book that a cold compile would resolve.
+            journal["phase"] = "harness-definitions";
+            var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
+            {
+                project_path = projectPath
+            }, JsonOptions.Default));
+            journal["harness_generation"] = GenerateHarnessDefinitionsFromNativeConnectors(client, desired, project, pagePaths, destination);
+            ((RT_Workspace.IBoardProject)(object)project).DM_RefreshHarnessDefinitions();
+            var nativeHarnesses = JsonSerializer.SerializeToNode(WorkspaceActions.BuildHarnessInspection(project, null), JsonOptions.Default)!.AsObject();
+            journal["harness_definitions"] = nativeHarnesses.DeepClone();
+            VerifyHarnessDefinitions(desired, nativeHarnesses, destination);
+            journal["phase"] = "compile";
+            var compile = JsonSerializer.SerializeToNode(WorkspaceActions.Compile(client, JsonSerializer.SerializeToElement(new
+            {
+                project_path = projectPath,
+                load_mode = "shown_loaded",
+                require_nonvacuous = true,
+                include_connectivity = true,
+                include_harness_definitions = true,
+                page_offset = 0,
+                page_limit = 5000
+            }, JsonOptions.Default), includeDiagnostics: true), JsonOptions.Default)!.AsObject();
+            if (compile["success"]?.GetValue<bool>() != true)
+                throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Native project compile returned false.", compile);
+            var sourceCensus = VerifyCompiledSources(compile, pagePaths);
+            journal["source_census"] = sourceCensus;
+            var total = compile["violation_count"]!.GetValue<int>();
+            var violations = compile["violations"]!.AsArray();
+            if (violations.Count != total)
+                throw new ApiException(422, "PROJECT_DIAGNOSTICS_TRUNCATED", "Full native violation set was not captured.", new
+                {
+                    total,
+                    captured = violations.Count
+                });
+            if (violations.OfType<JsonObject>().Any(row => row["suppressed"]?.GetValue<bool>() != true && row["error_level"]!.GetValue<int>() >= 2))
+                throw new ApiException(422, "PROJECT_ERC_ERRORS", "The candidate book has native compile errors.", violations);
+            journal["compile"] = compile.DeepClone();
+            journal["phase"] = "netlist";
+            var verification = SheetDrawingBookNetlistCore.Verify(desired, compile["connectivity"]!.AsObject());
+            journal["netlist"] = verification.DeepClone();
+            if (verification["match"]?.GetValue<bool>() != true)
+                throw new ApiException(422, "NETLIST_MISMATCH", "Project-level compiled pin-net graph differs from the book plan.", verification);
+            // AD can retain pre-save entry hotspots in the live document. A
+            // second compile on that handle passed while a later standalone
+            // compile of the same saved bytes reported unconnected entries.
+            // Close every saved candidate page and the project, then reopen
+            // through the native shown-loaded compile path before committing.
+            journal["phase"] = "cold-reopen";
+            foreach (var path in pagePaths.Values)
+            {
+                var open = IClientHelper.GetDocumentByPath(client, path);
+                if (open is null)
+                    continue;
+                if (open.GetModified())
+                    throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Cold compile cannot close an unsaved candidate page: " + path);
+                IClientHelper.CloseDocument(client, open);
+                if (IClientHelper.GetDocumentByPath(client, path) is not null)
+                    throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
+            }
+            WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new
+            {
+                project_path = projectPath
+            }, JsonOptions.Default));
+            journal["phase"] = "post-harness-cold-compile";
+            var finalCompile = JsonSerializer.SerializeToNode(WorkspaceActions.Compile(client, JsonSerializer.SerializeToElement(new
+            {
+                project_path = projectPath,
+                load_mode = "shown_loaded",
+                require_nonvacuous = true,
+                include_connectivity = true,
+                include_harness_definitions = true,
+                page_offset = 0,
+                page_limit = 5000
+            }, JsonOptions.Default), includeDiagnostics: true), JsonOptions.Default)!.AsObject();
+            if (finalCompile["success"]?.GetValue<bool>() != true)
+                throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Native post-harness project compile returned false.", finalCompile);
+            journal["source_census"] = VerifyCompiledSources(finalCompile, pagePaths);
+            var finalTotal = finalCompile["violation_count"]!.GetValue<int>();
+            var finalViolations = finalCompile["violations"]!.AsArray();
+            if (finalViolations.Count != finalTotal)
+                throw new ApiException(422, "PROJECT_DIAGNOSTICS_TRUNCATED", "Full post-harness native violation set was not captured.", new
+                {
+                    total = finalTotal,
+                    captured = finalViolations.Count
+                });
+            var activeDiagnostics = finalViolations.OfType<JsonObject>()
+                .Where(row => row["suppressed"]?.GetValue<bool>() != true).ToArray();
+            if (activeDiagnostics.Any(row => row["error_level"]!.GetValue<int>() >= 2))
+                throw new ApiException(422, "PROJECT_ERC_ERRORS", "The saved candidate book has native compile errors.", activeDiagnostics);
+            // Unconnected Harness Entry and wire-ending-inside-connector are
+            // native warning-level diagnostics. They must not be certified as
+            // a valid harness merely because DM_Compile returned success.
+            if (activeDiagnostics.Any(row =>
+                    (row["descriptor"]?.GetValue<string>() ?? "").Contains("Harness", StringComparison.OrdinalIgnoreCase) ||
+                    (row["detail"]?.GetValue<string>() ?? "").Contains("Harness", StringComparison.OrdinalIgnoreCase)))
+                throw new ApiException(422, "BOOK_HARNESS_TOPOLOGY_INCOMPLETE", "The saved candidate book has native harness-connectivity diagnostics.", activeDiagnostics);
+            if (journal["provisional"]?["count"]?.GetValue<int>() == 0 && activeDiagnostics.Length > 0)
+                throw new ApiException(422, "PROJECT_COMPILE_DIAGNOSTICS", "The non-provisional candidate book has native compile diagnostics.", activeDiagnostics);
+            journal["post_harness_compile"] = finalCompile.DeepClone();
+            var finalNetlist = SheetDrawingBookNetlistCore.Verify(desired, finalCompile["connectivity"]!.AsObject());
+            journal["post_harness_netlist"] = finalNetlist.DeepClone();
+            if (finalNetlist["match"]?.GetValue<bool>() != true)
+                throw new ApiException(422, "NETLIST_MISMATCH", "Post-harness compiled pin-net graph differs from the book plan.", finalNetlist);
+            journal["phase"] = "state";
+            var documents = new JsonObject();
+            foreach (var pair in pagePaths.OrderBy(value => value.Key, StringComparer.Ordinal))
+                documents[pair.Key] = HashFile(pair.Value);
+            var harnesses = new JsonObject();
+            foreach (var definition in desired["harness_definitions"]!.AsArray().OfType<JsonObject>().OrderBy(value => value["name"]!.GetValue<string>(), StringComparer.Ordinal))
+                harnesses[definition["name"]!.GetValue<string>()] = HashFile(Path.Combine(destination, definition["file_name"]!.GetValue<string>()));
+            var state = new JsonObject
+            {
+                ["schema"] = "org.etch.sheet-drawing-book-state",
+                ["version"] = "0.2.0",
+                ["source_plan_base64"] = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(desired, JsonOptions.Default)),
+                ["project_sha256"] = HashFile(projectPath),
+                ["document_sha256"] = documents,
+                ["harness_sha256"] = harnesses,
+                ["plan_hash"] = actualPlanHash
+            };
+            ProviderDocuments.Write(statePath, state);
+            journal["phase"] = "completed";
+            journal["status"] = "applied";
+            journal["project_sha256"] = HashFile(projectPath);
+            journal["state_sha256"] = HashFile(statePath);
+            journal["document_sha256"] = documents.DeepClone();
+            journal["harness_sha256"] = harnesses.DeepClone();
+            if (receiptPath is not null)
+                ProviderDocuments.Write(receiptPath, journal);
+            return journal;
+        }
+        catch (Exception error)
+        {
+            var rollbackErrors = new List<string>();
+            foreach (var path in pagePaths.Values)
+            {
+                try
+                {
+                    if (IClientHelper.GetDocumentByPath(client, path) is { } open)
+                        IClientHelper.CloseDocument(client, open);
+                }
+                catch (Exception closeError) { rollbackErrors.Add(path + ": " + closeError.Message); }
+            }
+            try
+            {
+                WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new
+                {
+                    project_path = projectPath
+                }, JsonOptions.Default));
+            }
+            catch (Exception closeError) { rollbackErrors.Add(projectPath + ": " + closeError.Message); }
+            if (snapshot is not null)
+            {
+                try
+                {
+                    RestoreCandidateDirectory(destination, snapshot);
+                }
+                catch (Exception restoreError) { rollbackErrors.Add(destination + ": " + restoreError.Message); }
+            }
+            else
+            {
+                try
+                {
+                    if (Directory.Exists(destination))
+                        Directory.Delete(destination, recursive: true);
+                }
+                catch (Exception deleteError) { rollbackErrors.Add(destination + ": " + deleteError.Message); }
+                if (destinationExisted && !Directory.Exists(destination))
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(destination);
+                    }
+                    catch (Exception createError) { rollbackErrors.Add(destination + ": " + createError.Message); }
+                }
+                if (!destinationExisted && Directory.Exists(destination) || destinationExisted && (!Directory.Exists(destination) || Directory.EnumerateFileSystemEntries(destination).Any()))
+                    rollbackErrors.Add("candidate directory differs from its pre-apply empty/absent state");
+            }
+            journal["phase"] = "rolled-back";
+            journal["status"] = rollbackErrors.Count == 0 ? "rolled-back" : "rollback-failed";
+            journal["error"] = new JsonObject
+            {
+                ["type"] = error.GetType().Name,
+                ["message"] = error.Message,
+                ["code"] = (error as ApiException)?.Code,
+                ["details"] = error is ApiException api && api.Details is not null
+                    ? JsonSerializer.SerializeToNode(api.Details, JsonOptions.Default)
+                    : null
+            };
+            journal["rollback_errors"] = new JsonArray(rollbackErrors.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
+            if (receiptPath is not null)
+                ProviderDocuments.Write(receiptPath, journal);
+            throw new ApiException(rollbackErrors.Count == 0 ? 422 : 500, rollbackErrors.Count == 0 ? "BOOK_APPLY_ROLLED_BACK" : "BOOK_ROLLBACK_FAILED",
+                rollbackErrors.Count == 0 ? "Candidate book apply failed; the target directory was restored byte-exactly." : "Candidate book apply and rollback failed.", journal);
+        }
+    }
+
+    private static JsonObject Blocker(string code, string message) => new() { ["code"] = code, ["message"] = message };
+    private static JsonObject VerifyCompiledSources(JsonObject compile, IReadOnlyDictionary<string, string> pagePaths)
+    {
+        var census = compile["native_census"] as JsonObject ?? throw new ApiException(422, "BOOK_COMPILE_CENSUS_MISSING", "Native project compile did not return its source-document census.");
+        var sources = census["source_documents"] as JsonArray ?? throw new ApiException(422, "BOOK_COMPILE_CENSUS_MISSING", "Native project compile did not enumerate source documents.");
+        var expected = pagePaths.Values.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var observed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unloaded = new JsonArray();
+        foreach (var source in sources.OfType<JsonObject>())
+        {
+            var path = source["path"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(path))
+                throw new ApiException(422, "BOOK_COMPILE_SOURCE_IDENTITY_MISSING", "Compiled source has no path.", census);
+            if (!observed.Add(Path.GetFullPath(path)))
+                throw new ApiException(422, "BOOK_COMPILE_SOURCE_DUPLICATE", "Compiled project enumerated one SchDoc twice: " + path, census);
+            if (source["loaded"]?.GetValue<bool>() != true)
+                unloaded.Add(path);
+        }
+        var missing = expected.Except(observed, StringComparer.OrdinalIgnoreCase).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+        var unexpected = observed.Except(expected, StringComparer.OrdinalIgnoreCase).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+        var result = new JsonObject
+        {
+            ["expected_count"] = expected.Count,
+            ["observed_count"] = observed.Count,
+            ["missing"] = new JsonArray(missing.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()),
+            ["unexpected"] = new JsonArray(unexpected.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()),
+            ["unloaded"] = unloaded
+        };
+        if (missing.Length > 0 || unexpected.Length > 0 || unloaded.Count > 0 || sources.Count != expected.Count ||
+            census["source_document_count"]?.GetValue<int>() != expected.Count || census["source_loaded_count"]?.GetValue<int>() != expected.Count)
+            throw new ApiException(422, "BOOK_COMPILE_SOURCE_SET_MISMATCH", "Native compile did not load exactly the planned SchDoc set.", result);
+        result["match"] = true;
+        return result;
+    }
+    private static JsonObject ProvisionalReport(JsonObject desired)
+    {
+        var rows = new JsonArray();
+        void Add(string page, JsonArray? markers)
+        {
+            foreach (var marker in markers?.OfType<JsonObject>() ?? [])
+                rows.Add(new JsonObject
+                {
+                    ["page_key"] = page,
+                    ["id"] = marker["id"]?.DeepClone(),
+                    ["reason"] = marker["reason"]?.DeepClone(),
+                    ["owner"] = marker["owner"]?.DeepClone(),
+                    ["replacement_key"] = marker["replacement_key"]?.DeepClone(),
+                    ["object_ids"] = marker["object_ids"]?.DeepClone(),
+                    ["region"] = marker["region"]?.DeepClone()
+                });
+        }
+        Add(desired["project"]!["page_key"]!.GetValue<string>(), desired["provisional"] as JsonArray);
+        foreach (var child in desired["children"]!.AsArray().OfType<JsonObject>())
+            Add(child["page_key"]!.GetValue<string>(), child["provisional"] as JsonArray);
+        return new JsonObject { ["count"] = rows.Count, ["markers"] = rows, ["blocking"] = false };
+    }
+    private sealed record CandidateSnapshot(string Root, string[] Inventory);
+
+    private static CandidateSnapshot SnapshotCandidateDirectory(string destination)
+    {
+        if (!Directory.Exists(destination))
+            throw new ApiException(409, "BOOK_CANDIDATE_MISSING", destination);
+        if (!IsCandidate(Path.Combine(destination, "book.SchDoc")))
+            throw new ApiException(403, "CANDIDATE_REQUIRED", destination);
+        var inventory = TreeInventory(destination);
+        var root = Path.Combine(Path.GetDirectoryName(destination)!, ".etch-book-backups", Guid.NewGuid().ToString("N"));
+        var original = Path.Combine(root, "original");
+        CopyTree(destination, original);
+        if (!inventory.SequenceEqual(TreeInventory(original), StringComparer.Ordinal))
+            throw new ApiException(500, "BOOK_BACKUP_MISMATCH", "Candidate snapshot differs from its source; no native mutation started.", new
+            {
+                destination,
+                backup_root = root
+            });
+        return new CandidateSnapshot(root, inventory);
+    }
+
+    private static void RestoreCandidateDirectory(string destination, CandidateSnapshot snapshot)
+    {
+        var failed = Path.Combine(snapshot.Root, "failed-applied");
+        if (Directory.Exists(failed))
+            throw new IOException("rollback quarantine already exists: " + failed);
+        if (Directory.Exists(destination))
+            Directory.Move(destination, failed);
+        CopyTree(Path.Combine(snapshot.Root, "original"), destination);
+        if (!snapshot.Inventory.SequenceEqual(TreeInventory(destination), StringComparer.Ordinal))
+            throw new IOException("restored candidate file/directory inventory or SHA-256 differs from the pre-apply snapshot");
+    }
+
+    private static void CopyTree(string source, string destination)
+    {
+        void Walk(string from, string to)
+        {
+            if ((File.GetAttributes(from) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("candidate directory contains a reparse point: " + from);
+            Directory.CreateDirectory(to);
+            foreach (var entry in Directory.EnumerateFileSystemEntries(from).OrderBy(value => value, StringComparer.Ordinal))
+            {
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("candidate directory contains a reparse point: " + entry);
+                var output = Path.Combine(to, Path.GetFileName(entry));
+                if ((attributes & FileAttributes.Directory) != 0)
+                    Walk(entry, output);
+                else
+                    File.Copy(entry, output, overwrite: false);
+            }
+        }
+        Walk(source, destination);
+    }
+
+    private static string[] TreeInventory(string root)
+    {
+        var rows = new List<string>();
+        void Walk(string directory)
+        {
+            foreach (var entry in Directory.EnumerateFileSystemEntries(directory).OrderBy(value => value, StringComparer.Ordinal))
+            {
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("candidate directory contains a reparse point: " + entry);
+                var relative = Path.GetRelativePath(root, entry).Replace('\\', '/');
+                if ((attributes & FileAttributes.Directory) != 0)
+                {
+                    rows.Add("D:" + relative);
+                    Walk(entry);
+                }
+                else
+                    rows.Add("F:" + relative + ":" + HashFile(entry));
+            }
+        }
+        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("candidate directory contains a reparse point: " + root);
+        Walk(root);
+        return [.. rows.OrderBy(value => value, StringComparer.Ordinal)];
+    }
+    /// <summary>Operator keep: re-baseline the book state to the current native bytes of named pages
+    /// and/or the project file, so an accepted hand edit (or a project completed with its PcbDoc)
+    /// no longer blocks as PLAN_STALE. Later book applies still update generator-owned objects.</summary>
+    internal static object Accept(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "schematic.sheet_book.accept params", "target_path", "project_path", "state_path", "pages", "project", "expected_state_sha256");
+        var targetPath = Allowed(Required(parameters, "target_path"));
+        var projectPath = Allowed(Required(parameters, "project_path"));
+        var statePath = Allowed(JsonFields.String(parameters, "state_path") ?? targetPath + ".etch-book-state.json");
+        if (!IsCandidate(statePath) || !IsCandidate(projectPath))
+            throw new ApiException(403, "CANDIDATE_REQUIRED", "Accept runs on candidate or daily work-root books only; release roots require an operator-gated promotion.");
+        if (!File.Exists(statePath))
+            throw new ApiException(404, "BOOK_STATE_NOT_FOUND", statePath);
+        var before = HashFile(statePath);
+        var expected = JsonFields.String(parameters, "expected_state_sha256");
+        if (expected is not null && !expected.Equals(before, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "NATIVE_STATE_STALE", "Book state changed after inspection.", new
+            {
+                expected,
+                actual = before
+            });
+        var state = ProviderDocuments.Read(statePath);
+        if (state["schema"]?.GetValue<string>() != "org.etch.sheet-drawing-book-state" || state["version"]?.GetValue<string>() != "0.2.0")
+            throw new ApiException(422, "BOOK_STATE_INVALID", "Managed state has the wrong schema/version.");
+        var prior = JsonNode.Parse(Convert.FromBase64String(state["source_plan_base64"]!.GetValue<string>()))!.AsObject();
+        var paths = BookPagePaths(prior, Path.GetDirectoryName(statePath)!);
+        var documents = state["document_sha256"] as JsonObject ?? throw new ApiException(422, "BOOK_STATE_INVALID", "Managed state has no document hashes.");
+        var accepted = new JsonArray();
+        foreach (var page in (parameters.TryGetProperty("pages", out _) ? JsonFields.Strings(parameters, "pages") : []).Distinct(StringComparer.Ordinal))
+        {
+            if (!paths.TryGetValue(page, out var path))
+                throw new ApiException(404, "BOOK_PAGE_NOT_FOUND", page);
+            if (!File.Exists(path))
+                throw new ApiException(404, "BOOK_PAGE_FILE_NOT_FOUND", path);
+            var now = HashFile(path);
+            accepted.Add(new JsonObject { ["page_key"] = page, ["before"] = documents[page]?.GetValue<string>(), ["after"] = now });
+            documents[page] = now;
+        }
+        if (JsonFields.Bool(parameters, "project", false))
+        {
+            var now = HashFile(projectPath);
+            accepted.Add(new JsonObject { ["page_key"] = null, ["project"] = true, ["before"] = state["project_sha256"]?.GetValue<string>(), ["after"] = now });
+            state["project_sha256"] = now;
+        }
+        if (accepted.Count == 0)
+            throw new ApiException(400, "NOTHING_TO_ACCEPT", "Name pages and/or set project=true.");
+        var backup = statePath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
+        File.Copy(statePath, backup, false);
+        ProviderDocuments.Write(statePath, state);
+        return new
+        {
+            status = "accepted",
+            state_path = statePath,
+            accepted,
+            backup,
+            state_sha256_before = before,
+            state_sha256_after = HashFile(statePath),
+            authority = "book state re-baselined to the current native bytes of the named pages/project (operator keep); generator-owned objects are still updated by later applies"
+        };
+    }
+
+    private static Dictionary<string, string> BookPagePaths(JsonObject desired, string destination)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var top = desired["project"]!.AsObject();
+        result.Add(top["page_key"]!.GetValue<string>(), Path.Combine(destination, top["doc_name"]!.GetValue<string>()));
+        foreach (var child in desired["children"]!.AsArray().OfType<JsonObject>())
+            result.Add(child["page_key"]!.GetValue<string>(), Path.Combine(destination, child["doc_name"]!.GetValue<string>()));
+        return result;
+    }
+
+    private static JsonObject ScaffoldDesired(JsonObject desired, string templatePath, string projectPath)
+    {
+        var project = desired["project"]!.AsObject();
+        var documents = new JsonArray();
+        void Add(string key, string file, JsonObject sheet)
+        {
+            documents.Add(new JsonObject
+            {
+                ["id"] = key,
+                ["kind"] = "schdoc",
+                ["file"] = file,
+                ["template"] = templatePath,
+                ["document_options"] = SheetOptions(sheet)
+            });
+        }
+        Add(project["page_key"]!.GetValue<string>(), project["doc_name"]!.GetValue<string>(), desired["sheet"]!.AsObject());
+        foreach (var child in desired["children"]!.AsArray().OfType<JsonObject>())
+            Add(child["page_key"]!.GetValue<string>(), child["doc_name"]!.GetValue<string>(), child["sheet"]!.AsObject());
+        return new JsonObject
+        {
+            ["project"] = new JsonObject { ["name"] = Path.GetFileNameWithoutExtension(projectPath) },
+            ["documents"] = documents
+        };
+    }
+
+    private static JsonObject SheetOptions(JsonObject sheet)
+    {
+        var format = sheet["format"]!.GetValue<string>();
+        var options = new JsonObject
+        {
+            ["sheet_style"] = format == "Custom" ? "custom" : format,
+            ["orientation"] = sheet["orientation"]!.GetValue<string>()
+        };
+        if (format == "Custom")
+        {
+            options["use_custom"] = true;
+            options["custom_width_nm"] = NativeUnits.CoordToNanometers(sheet["custom_size"]!["w"]!.GetValue<int>());
+            options["custom_height_nm"] = NativeUnits.CoordToNanometers(sheet["custom_size"]!["h"]!.GetValue<int>());
+        }
+        return options;
+    }
+
+    private static JsonArray AddChildSheets(IClient client, JsonObject book, Dictionary<string, string> pagePaths, string projectPath, string templatePath, string templateHash)
+    {
+        var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
+        {
+            project_path = projectPath
+        }, JsonOptions.Default));
+        var serverDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
+        if (serverDocument.GetModified())
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Candidate PrjPcb has unsaved changes; child-sheet addition refused.");
+        var added = new JsonArray();
+        foreach (var key in book["new_page_keys"]!.AsArray().Select(value => value!.GetValue<string>()))
+        {
+            if (HashFile(templatePath) != templateHash)
+                throw new ApiException(409, "TEMPLATE_STALE", "Blank SchDoc template changed during child-sheet addition.");
+            var page = book["native_pages"]!.AsArray().OfType<JsonObject>().Single(value => value["page_key"]!.GetValue<string>() == key);
+            var path = pagePaths[key];
+            ProjectScaffoldActions.CreateBlankSchDoc(client, path, templatePath, JsonSerializer.SerializeToElement(SheetOptions(page["sheet_options"]!.AsObject()), JsonOptions.Default));
+            if (project.DM_IndexOfSourceDocument(path) >= 0)
+                throw new ApiException(409, "BOOK_CHILD_ALREADY_ATTACHED", path);
+            project.DM_AddSourceDocument(path);
+            if (project.DM_IndexOfSourceDocument(path) < 0)
+                throw new ApiException(422, "BOOK_CHILD_ATTACH_READBACK_MISMATCH", path);
+            added.Add(new JsonObject { ["page_key"] = key, ["path"] = path, ["native_sha256"] = HashFile(path) });
+        }
+        serverDocument.SetModified(true);
+        if (!serverDocument.DoSafeFileSave(""))
+            throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
+        WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new
+        {
+            project_path = projectPath
+        }, JsonOptions.Default));
+        var reopened = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
+        {
+            project_path = projectPath
+        }, JsonOptions.Default));
+        foreach (var key in book["new_page_keys"]!.AsArray().Select(value => value!.GetValue<string>()))
+            if (reopened.DM_IndexOfSourceDocument(pagePaths[key]) < 0)
+                throw new ApiException(422, "BOOK_CHILD_PROJECT_READBACK_MISMATCH", pagePaths[key]);
+        return added;
+    }
+
+    private static void VerifyHarnessDefinitions(JsonObject desired, JsonObject native, string destination)
+    {
+        if (native["definitions_available"]?.GetValue<bool>() != true)
+            throw new ApiException(422, "HARNESS_DEFINITION_READBACK_UNAVAILABLE", "Native harness-definition list could not be read.", native);
+        var actual = native["definitions"]!.AsArray().OfType<JsonObject>()
+            .ToDictionary(value => value["harness_id"]!.GetValue<string>(), StringComparer.Ordinal);
+        var expected = desired["harness_definitions"]!.AsArray().OfType<JsonObject>().ToArray();
+        foreach (var definition in expected)
+        {
+            var name = definition["name"]!.GetValue<string>();
+            var path = Path.Combine(destination, definition["file_name"]!.GetValue<string>());
+            if (!File.Exists(path))
+                throw new ApiException(422, "HARNESS_DEFINITION_FILE_MISSING", path);
+            if (!actual.TryGetValue(name, out var readback))
+                throw new ApiException(422, "HARNESS_DEFINITION_NATIVE_MISSING", name);
+            var wanted = definition["entries"]!.AsArray().Select(value => value!.GetValue<string>()).OrderBy(value => value, StringComparer.Ordinal).ToArray();
+            var observed = readback["entries"]!.AsArray().Select(value => value!.GetValue<string>()).OrderBy(value => value, StringComparer.Ordinal).ToArray();
+            if (!wanted.SequenceEqual(observed, StringComparer.Ordinal))
+                throw new ApiException(422, "HARNESS_DEFINITION_MISMATCH", name, new
+                {
+                    expected = wanted,
+                    actual = observed
+                });
+        }
+        if (actual.Count != expected.Length)
+            throw new ApiException(422, "HARNESS_DEFINITION_EXTRA", "The native project contains undeclared harness definitions.", new
+            {
+                expected = expected.Length,
+                actual = actual.Count
+            });
+    }
+    private static JsonArray GenerateHarnessDefinitionsFromNativeConnectors(IClient client, JsonObject desired, IProject project,
+        IReadOnlyDictionary<string, string> pagePaths, string destination)
+    {
+        var results = new JsonArray();
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "Native schematic server is unavailable.");
+        var definitions = desired["harness_definitions"]!.AsArray().OfType<JsonObject>().ToArray();
+        foreach (var byFile in definitions.GroupBy(value => value["file_name"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+        {
+            var fileName = byFile.Key;
+            var sheetName = Path.ChangeExtension(fileName, ".SchDoc");
+            var sheetPath = pagePaths.Values.SingleOrDefault(path => Path.GetFileName(path).Equals(sheetName, StringComparison.OrdinalIgnoreCase))
+                ?? throw new ApiException(422, "HARNESS_SOURCE_SHEET_MISSING", "Harness file must be named for a source sheet: " + fileName);
+            var document = IClientHelper.GetDocumentByPath(client, sheetPath) ?? IClientHelper.OpenDocument(client, "SCH", sheetPath)
+                ?? throw new ApiException(422, "HARNESS_SOURCE_OPEN_FAILED", sheetPath);
+            if (document.GetModified())
+                throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", sheetPath);
+            var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, sheetPath)
+                ?? throw new ApiException(422, "HARNESS_SOURCE_NATIVE_UNAVAILABLE", sheetPath);
+            var native = new SortedDictionary<string, HarnessConnectorDef>(StringComparer.Ordinal);
+            var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic)
+                ?? throw new ApiException(422, "HARNESS_SOURCE_ITERATOR_UNAVAILABLE", sheetPath);
+            try
+            {
+                for (var primitive = SCH.ISch_IteratorHelper.FirstSchObject(iterator); primitive is not null; primitive = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                {
+                    if (primitive.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eHarnessConnector)
+                        continue;
+                    var connector = (SCH.ISch_HarnessConnector)primitive;
+                    var type = SCH.ISch_HarnessConnectorHelper.GetState_SchHarnessConnectorType(connector).GetState_Text();
+                    if (string.IsNullOrWhiteSpace(type))
+                        throw new ApiException(422, "HARNESS_NATIVE_TYPE_MISSING", sheetPath);
+                    var definition = new HarnessConnectorDef(type, false);
+                    var entries = SCH.ISch_BasicContainerHelper.SchIterator_Create(connector)
+                        ?? throw new ApiException(422, "HARNESS_ENTRY_ITERATOR_UNAVAILABLE", type);
+                    try
+                    {
+                        for (var child = SCH.ISch_IteratorHelper.FirstSchObject(entries); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(entries))
+                            if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eHarnessEntry)
+                                definition.AddEntry(((SCH.ISch_HarnessEntry)child).GetState_Name());
+                    }
+                    finally { var owned = entries; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(connector, ref owned); }
+                    if (definition.Entries.Count == 0)
+                        throw new ApiException(422, "HARNESS_NATIVE_ENTRIES_MISSING", type);
+                    if (native.TryGetValue(type, out var prior))
+                    {
+                        if (!prior.Entries.OrderBy(value => value, StringComparer.Ordinal).SequenceEqual(definition.Entries.OrderBy(value => value, StringComparer.Ordinal), StringComparer.Ordinal))
+                            throw new ApiException(422, "HARNESS_NATIVE_CONFLICT", type);
+                    }
+                    else
+                        native.Add(type, definition);
+                }
+            }
+            finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
+            var wanted = byFile.ToDictionary(value => value["name"]!.GetValue<string>(), StringComparer.Ordinal);
+            if (!native.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(wanted.Keys))
+                throw new ApiException(422, "HARNESS_NATIVE_SET_MISMATCH", fileName,
+                    new
+                    {
+                        native = native.Keys.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
+                        expected = wanted.Keys.OrderBy(value => value, StringComparer.Ordinal).ToArray()
+                    });
+            foreach (var pair in native)
+            {
+                var expected = wanted[pair.Key]["entries"]!.AsArray().Select(value => value!.GetValue<string>()).OrderBy(value => value, StringComparer.Ordinal).ToArray();
+                var actual = pair.Value.Entries.OrderBy(value => value, StringComparer.Ordinal).ToArray();
+                if (!expected.SequenceEqual(actual, StringComparer.Ordinal))
+                    throw new ApiException(422, "HARNESS_NATIVE_ENTRIES_MISMATCH", pair.Key, new
+                    {
+                        expected,
+                        actual
+                    });
+            }
+            var output = Path.Combine(destination, fileName);
+            var storage = new SchematicHarnessDefinitionsStorageManager(() => output);
+            storage.StoreHarnessDefinitions(native);
+            if (!File.Exists(output))
+                throw new ApiException(422, "HARNESS_NATIVE_WRITE_MISSING", output);
+            if (project.DM_IndexOfSourceDocument(output) < 0)
+            {
+                project.DM_AddSourceDocument(output);
+                var projectDocument = IProjectHelper.DM_ServerDocument(project)
+                    ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
+                projectDocument.SetModified(true);
+                projectDocument.DoSafeFileSave("");
+            }
+            results.Add(new JsonObject
+            {
+                ["source_sheet"] = sheetPath,
+                ["file_path"] = output,
+                ["native_sha256"] = HashFile(output),
+                ["definition_count"] = native.Count,
+                ["authority"] = "Altium SCH connector/entry readback → Altium.Sch.Core native harness storage manager"
+            });
+        }
+        return results;
+    }
+    private static JsonArray ProjectNativePages(JsonObject desired, JsonArray operations, JsonArray documents, string libraryPath, string librarySha256, JsonArray blockers)
+    {
+        var result = new JsonArray();
+        foreach (var pageNode in desired["apply_order"]!.AsArray())
+        {
+            var page = pageNode!.GetValue<string>();
+            var primitives = new JsonArray();
+            var blocks = new JsonArray();
+            var blockDeletions = new JsonArray();
+            var sheet = page == desired["project"]!["page_key"]!.GetValue<string>() ? desired["sheet"]!.AsObject() : desired["children"]!.AsArray().OfType<JsonObject>().Single(value => value["page_key"]!.GetValue<string>() == page)["sheet"]!.AsObject();
+            var document = documents.OfType<JsonObject>().Single(value => value["page_key"]!.GetValue<string>() == page);
+            foreach (var operation in operations.OfType<JsonObject>().Where(row => row["page_key"]!.GetValue<string>() == page && row["action"]!.GetValue<string>() != "no-op"))
+            {
+                var kind = operation["kind"]!.GetValue<string>();
+                var action = operation["action"]!.GetValue<string>();
+                var address = operation["address"]!.GetValue<string>();
+                if (kind == "sheet_symbol")
+                {
+                    if (action == "delete")
+                    {
+                        blockDeletions.Add(address);
+                        continue;
+                    }
+                    try
+                    {
+                        blocks.Add(ProjectSheetSymbol(operation["after"]!.AsObject()));
+                    }
+                    catch (ApiException error) { blockers.Add(Blocker(error.Code, $"{page}/{address}: {error.Message}")); }
+                    continue;
+                }
+                if (kind is "net_class_directive" or "differential_pair_directive")
+                {
+                    blockers.Add(Blocker("DIRECTIVE_NATIVE_NOT_PROMOTED", $"Native directive round-trip is not proven: {page}/{address}."));
+                    continue;
+                }
+                try
+                {
+                    var projected = SheetDrawingPlanActions.NativeOperations(new JsonArray(operation.DeepClone()), libraryPath, librarySha256);
+                    foreach (var row in projected)
+                        primitives.Add(row);
+                }
+                catch (ApiException error) { blockers.Add(Blocker(error.Code, $"{page}/{address}: {error.Message}")); }
+            }
+            result.Add(new JsonObject
+            {
+                ["page_key"] = page,
+                ["schematic_operations"] = primitives,
+                ["block_instances"] = blocks,
+                ["block_deletions"] = blockDeletions,
+                ["set_sheet"] = document["sheet_options_changed"]!.GetValue<bool>(),
+                ["sheet_options"] = sheet.DeepClone()
+            });
+        }
+        return result;
+    }
+
+    private static JsonObject ProjectSheetSymbol(JsonObject symbol)
+    {
+        static int Coord(JsonNode? value) => value is JsonValue scalar && scalar.TryGetValue<int>(out var number) ? number : throw new ApiException(400, "INVALID_SHEET_COORDINATE", "Sheet-symbol coordinates must fit Altium's signed 32-bit range.");
+        static long Nm(int coordinate)
+        {
+            // The sheet-plan grid defines 1,000,000 internal units as 100 mil
+            // (2,540,000 nm). Keep planning AD-free; native apply must still
+            // compare this exact contract against Altium's unit converter.
+            var scaled = checked((long)coordinate * 127);
+            if (scaled % 50 != 0)
+                throw new ApiException(400, "SHEET_COORDINATE_NOT_NM_EXACT", coordinate.ToString());
+            return scaled / 50;
+        }
+        var at = symbol["at"]!.AsObject();
+        var size = symbol["size"]!.AsObject();
+        var x = Coord(at["x"]);
+        var y = Coord(at["y"]);
+        var width = Coord(size["w"]);
+        var height = Coord(size["h"]);
+        var entries = new JsonArray();
+        foreach (var entry in symbol["entries"]!.AsArray().OfType<JsonObject>())
+        {
+            var side = entry["side"]!.GetValue<string>();
+            if (side is not ("left" or "right"))
+                throw new ApiException(409, "SHEET_ENTRY_SIDE_NOT_PROMOTED", $"Native top/bottom sheet-entry persistence is unproven: {symbol["id"]}/{entry["id"]}.");
+            var offset = Coord(entry["offset"]);
+            var ioType = entry["io_type"]!.GetValue<string>() switch
+            {
+                "output" => 1,
+                "input" => 2,
+                "bidirectional" => 3,
+                _ => 0
+            };
+            var projected = new JsonObject
+            {
+                ["stable_id"] = entry["id"]!.GetValue<string>(),
+                ["name"] = entry["name"]!.GetValue<string>(),
+                ["side"] = side,
+                ["io_type"] = ioType,
+                ["at_nm"] = new JsonArray(Nm(checked(x + (side == "right" ? width : 0))), Nm(checked(y + height - offset)))
+            };
+            if (entry["harness_type"] is JsonValue harness)
+                projected["harness_type"] = harness.GetValue<string>();
+            entries.Add(projected);
+        }
+        return new JsonObject
+        {
+            ["stable_id"] = symbol["id"]!.GetValue<string>(),
+            ["mode"] = "explicit-instance",
+            ["name"] = symbol["designator"]!.GetValue<string>(),
+            ["file_name"] = symbol["file_name"]!.GetValue<string>(),
+            // Book plans use a bottom-left anchor. Altium's sheet-symbol
+            // Location is its top-left corner, so project the top edge.
+            ["at_nm"] = new JsonArray(Nm(x), Nm(checked(y + height))),
+            ["size_nm"] = new JsonArray(Nm(width), Nm(height)),
+            ["entries"] = entries
+        };
+    }
+    private static string Required(JsonElement value, string name) => JsonFields.String(value, name) is { Length: > 0 } text ? text : throw new ApiException(400, "FIELD_REQUIRED", name);
+    private static string Allowed(string path) => ServerConfig.Load().RequireAllowedPath(path);
+    // Owner decision 2026-09-26: the daily work root is as eligible as canaries; release roots are not.
+    private static bool IsCandidate(string path) => ServerConfig.IsCandidateOrDaily(path);
+    private static string HashFile(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+}

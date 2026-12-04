@@ -1,0 +1,170 @@
+{
+  "citations": [
+    {
+      "id": "house-rules",
+      "locator": "complete schematic symbol ruleset",
+      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    }
+  ],
+  "content_hash": "sha256:7b140782fa640822264a2ddca3642ab58c09848a1bec1f2098e65303de08ef1c",
+  "description": "Converter flow: FB right below SW with one free row",
+  "designator_prefix": "U",
+  "graphics": [
+    {
+      "bounds_mil": [
+        -900,
+        -600,
+        900,
+        600
+      ],
+      "fill_color": "#FFFFB0",
+      "id": "body",
+      "line_color": "#800000",
+      "line_width": "smallest",
+      "part_id": 1,
+      "solid": true,
+      "type": "rectangle"
+    }
+  ],
+  "id": "u-converter-golden",
+  "invariants": {
+    "expected_part_count": 1,
+    "expected_pin_count": 5
+  },
+  "name": "U-CONVERTER-GOLDEN",
+  "parameters": {
+    "FixtureClassification": "GENERIC",
+    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+  },
+  "parts": [
+    {
+      "body_bounds_mil": [
+        -900,
+        -600,
+        900,
+        600
+      ],
+      "id": "converter",
+      "kind": "signal",
+      "name": "SWITCH MODE CONVERTER",
+      "part_id": 1
+    }
+  ],
+  "pins": [
+    {
+      "at_mil": [
+        -900,
+        300
+      ],
+      "designator": "2",
+      "electrical_type": "input",
+      "hidden": false,
+      "id": "en",
+      "interface": null,
+      "length_mil": 200,
+      "name": "EN",
+      "original_name": "EN",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "control"
+    },
+    {
+      "at_mil": [
+        900,
+        0
+      ],
+      "designator": "4",
+      "electrical_type": "input",
+      "hidden": false,
+      "id": "fb",
+      "interface": null,
+      "length_mil": 200,
+      "name": "FB",
+      "original_name": "FB",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "right",
+      "signal_role": "feedback"
+    },
+    {
+      "at_mil": [
+        -900,
+        -600
+      ],
+      "designator": "5",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "gnd",
+      "interface": null,
+      "length_mil": 200,
+      "name": "GND",
+      "original_name": "GND",
+      "part_id": 1,
+      "power_domain": "INPUT",
+      "side": "left",
+      "signal_role": "ground"
+    },
+    {
+      "at_mil": [
+        900,
+        200
+      ],
+      "designator": "3",
+      "electrical_type": "output",
+      "hidden": false,
+      "id": "sw",
+      "interface": null,
+      "length_mil": 200,
+      "name": "SW",
+      "original_name": "SW",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "right",
+      "signal_role": "switch-node"
+    },
+    {
+      "at_mil": [
+        -900,
+        600
+      ],
+      "designator": "1",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "vin",
+      "interface": null,
+      "length_mil": 200,
+      "name": "VIN",
+      "original_name": "VIN",
+      "part_id": 1,
+      "power_domain": "INPUT",
+      "side": "left",
+      "signal_role": "supply"
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "house-rules"
+      ],
+      "classification": "generic",
+      "id": "fixture",
+      "scope": "acceptance fixture only"
+    }
+  ],
+  "rules": {
+    "a3_envelope_mil": [
+      14500,
+      9500
+    ],
+    "body_fill_color": "#FFFFB0",
+    "body_line_color": "#800000",
+    "glyph_color": "#0000FF",
+    "grid_mil": 100,
+    "normal_fit_height_mil": 5400
+  },
+  "schema": "org.etch.symbol",
+  "symbol_kind": "chip",
+  "units": "mil",
+  "version": "0.1.0"
+}

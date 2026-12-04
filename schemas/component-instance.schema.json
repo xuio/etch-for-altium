@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/component-instance-1.0.0.schema.json",
+  "title": "Managed component-template instance",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "template", "values"],
+  "properties": {
+    "schema": {"const": "org.etch.component-instance"},
+    "version": {"const": "1.0.0"},
+    "template": {
+      "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+      "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^(sha256:)?[0-9a-fA-F]{64}$"}}
+    },
+    "values": {"type": "object"},
+    "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  }
+}

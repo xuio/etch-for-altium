@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/change-set.schema.json",
+  "title": "Atomic Altium change set",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "change_set_id", "resources", "operations"],
+  "properties": {
+    "schema": {"const": "org.etch.change-set"},
+    "version": {"const": "1.0.0"},
+    "change_set_id": {"type": "string", "pattern": "^[A-Za-z0-9_.:/-]{1,200}$"},
+    "resources": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/resource"}},
+    "operations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/operation"}},
+    "required_gates": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "stableId": {"type": "string", "pattern": "^[A-Za-z0-9_.:/-]{1,200}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "resource": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "path"],
+      "properties": {
+        "id": {"$ref": "#/$defs/stableId"},
+        "kind": {"enum": ["SchDoc", "PcbDoc", "SchLib", "PcbLib", "LibPkg", "IntLib", "OutJob", "PrjPcb", "MbsDoc", "Harness"]},
+        "path": {"type": "string", "minLength": 1},
+        "expected_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "operation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "action", "resources", "params"],
+      "properties": {
+        "id": {"$ref": "#/$defs/stableId"},
+        "action": {"enum": ["library.apply", "library.package.compile", "schematic.apply", "schematic.block.apply", "pcb.eco_from_schematic", "pcb.stackup.apply", "pcb.impedance.apply", "pcb.rules.apply", "pcb.board_shape.apply", "pcb.cutouts.apply", "pcb.room.apply", "variant.apply", "harness.apply", "multiboard.apply", "multiboard.reconcile", "multiboard.author", "outjob.apply", "outjob.run"]},
+        "resources": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/stableId"}},
+        "depends_on": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/stableId"}},
+        "risk": {"enum": ["low", "medium", "high", "critical"]},
+        "params": {"type": "object"}
+      }
+    }
+  }
+}

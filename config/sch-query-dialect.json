@@ -1,0 +1,118 @@
+{
+  "schema": "org.etch.sch-query-dialect",
+  "version": "1.0.0",
+  "source": "ad26-examples+host-census",
+  "source_note": "PCB-only query identifiers that open AD26's modal schematic parser prompt (or fail natively) when used in sch.query. Candidates = identifiers of AD26 System\\PCBFilterExamples.txt (sha256 78e233a287d5b1be\u2026) absent from SCHFilterExamples.txt (sha256 612fd34f4ac7ad92\u2026); each was run through sch.query on the NodeMCU SchDoc (host 2026-10-04) and only rejected ones are listed. Valid in schematics and therefore NOT denied: IsComment, Locked, IsArc, IsDesignator, X1 (typed differently). Earlier entries without a census proof are kept as plausible PCB-only identifiers. A miss is still safe: the parser prompt is cancelled by the declared Cancel-only dialog route and sch.query fails with SCH_QUERY_INVALID.",
+  "denied": [
+    {
+      "identifier": "IsComponent",
+      "suggestion": "IsSchComponent",
+      "proof": "G2 parser census 83446b65 / Cancel 5554368e: Undeclared identifier: IsComponent"
+    },
+    {
+      "identifier": "IsPad",
+      "suggestion": "IsPin",
+      "proof": "PCB primitive; schematic has pins, not pads"
+    },
+    {
+      "identifier": "IsTrack",
+      "suggestion": "IsWire",
+      "proof": "PCB primitive; schematic connections are wires"
+    },
+    {
+      "identifier": "IsVia",
+      "suggestion": null,
+      "proof": "PCB primitive"
+    },
+    {
+      "identifier": "IsFill",
+      "suggestion": null,
+      "proof": "PCB primitive"
+    },
+    {
+      "identifier": "IsComponentBody",
+      "suggestion": null,
+      "proof": "PCB 3D body"
+    },
+    {
+      "identifier": "IsBoardCutout",
+      "suggestion": null,
+      "proof": "PCB board shape"
+    },
+    {
+      "identifier": "IsFromTo",
+      "suggestion": null,
+      "proof": "PCB from-to object"
+    },
+    {
+      "identifier": "OnLayer",
+      "suggestion": null,
+      "proof": "PCB layers; schematic objects have no layer"
+    },
+    {
+      "identifier": "HoleSize",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: HoleSize' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "Y1",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: Y1' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "TestPointTop",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: TestPointTop' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "TestPointBottom",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: TestPointBottom' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "OnSilkscreen",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: OnSilkscreen' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "IsComponentPrimitive",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: IsComponentPrimitive' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "IsHorizontal",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: IsHorizontal' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "IsVertical",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: IsVertical' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "IsOblique",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: IsOblique' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "OnSignal",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: OnSignal' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "IsKeepout",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: IsKeepout' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "OnTopLayer",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: AD26 parser 'Undeclared identifier: OnTopLayer' (Cancel via declared parser-prompt route)"
+    },
+    {
+      "identifier": "Rotation",
+      "suggestion": null,
+      "proof": "host census 2026-10-04: 'Rotation = 0' fails natively with E_UNEXPECTED (Catastrophic failure); Altium stays healthy"
+    }
+  ]
+}

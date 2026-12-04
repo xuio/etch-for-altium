@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org.etch.project-convergence-request@0.1.0-experimental",
+  "title": "Etch whole-project convergence request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "project_id", "members"],
+  "properties": {
+    "schema": {"const": "org.etch.project-convergence-request"},
+    "version": {"const": "0.1.0-experimental"},
+    "project_id": {"type": "string", "minLength": 1},
+    "members": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "stage", "depends_on", "plan_action", "apply_action", "plan_params", "apply_params", "plan_output_path", "resource_paths"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
+          "stage": {"enum": ["library", "schematic", "board", "output"]},
+          "depends_on": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+          "plan_action": {"enum": ["library.state.plan", "schematic.sheet_plan.plan", "design.pcb.plan", "design.variant.plan", "design.outjob.plan", "design.draftsman.plan", "design.workspace.plan"]},
+          "apply_action": {"enum": ["library.state.apply", "schematic.sheet_plan.apply", "design.pcb.apply", "design.variant.apply", "design.outjob.apply", "design.draftsman.apply", "design.workspace.apply"]},
+          "plan_params": {"type": "object"},
+          "apply_params": {"type": "object"},
+          "plan_output_path": {"type": "string", "minLength": 1},
+          "resource_paths": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    }
+  }
+}

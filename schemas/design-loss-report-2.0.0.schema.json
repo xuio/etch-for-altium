@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etch.invalid/schemas/design-loss-report-2.0.0.schema.json",
+  "title": "Addressed board-scale IR v2 loss report",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "version", "complete", "blockers"],
+  "properties": {
+    "schema": {"const": "org.etch.design-loss-report"}, "version": {"const": "2.0.0"}, "complete": {"type": "boolean"},
+    "blockers": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "code", "address", "message", "capability"], "properties": {
+      "id": {"type": "string"}, "code": {"type": "string"}, "address": {"type": "string"}, "message": {"type": "string"}, "capability": {"enum": ["observe", "write", "identity", "layer-map", "property"]}, "native": {}
+    }}},
+    "reviewed_observe_only": {"type": "array", "items": {"type": "object", "required": ["address", "code", "review"], "properties": {"address": {"type": "string"}, "code": {"type": "string"}, "review": {"type": "string"}}, "additionalProperties": false}}
+  }
+}

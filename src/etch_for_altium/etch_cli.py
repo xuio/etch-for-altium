@@ -1,0 +1,2195 @@
+"""Vision-facing etch HTTP CLI. Data-plane hashing stays on the .NET `etch` assembly."""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import hashlib
+import json
+import ntpath
+import os
+from pathlib import Path
+import sys
+import tempfile
+from typing import Any
+
+from .etch_product import env_get, env_has
+from . import etch_cli_ux as ux
+from . import etch_actions, etch_board, etch_circuit, etch_daily, etch_design, etch_islands, etch_mcad, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
+from .cli import _bridge as _client_bridge, _print, url_given
+from .managed_bridge import JobDetached, JobInterrupted, JobWaitTimeout, ManagedBridgeError
+from .schematic_state import DRC_NOT_IN_DOMAIN
+from .schematic_surfaces import DigestBudgetError
+
+
+
+def _error_code(exc: BaseException) -> str:
+    """Stable error code of a client-side exception: its ``code`` attribute, else the class name."""
+    code = getattr(exc, "code", None)
+    return code if isinstance(code, str) and code else type(exc).__name__.upper()
+
+def _options(raw: str | None, path: Path | None) -> dict:
+    text = path.read_text(encoding="utf-8-sig") if path else (raw or "{}")
+    value = json.loads(text)
+    if not isinstance(value, dict):
+        raise ValueError("options must decode to an object")
+    return value
+
+
+def _pull_kind(path: str) -> str:
+    lower = path.lower()
+    if lower.endswith((".pcblib", ".schlib")):
+        return "library"
+    if lower.endswith(".schdoc"):
+        return "sheet"
+    if lower.endswith(".pcbdoc"):
+        return "pcb"
+    if lower.endswith(".mbadoc"):
+        return "mba"
+    if lower.endswith(".outjob"):
+        return "outjob"
+    if lower.endswith(".pcbdwf"):
+        return "draftsman"
+    if lower.endswith(".dsnwrk"):
+        return "workspace"
+    if lower.endswith(".prjpcb"):
+        return "project"
+    raise ValueError(f"unsupported etch pull path: {path}")
+
+
+def _schematic_desired(path: str) -> bool:
+    from .ir_namespace import matches
+    from .schematic_state import BUNDLE_SCHEMA, load
+    try:
+        return matches(load(path).get("schema"), BUNDLE_SCHEMA)
+    except (OSError, ValueError, json.JSONDecodeError, KeyError):
+        return False
+
+
+# --------------------------------------------------------------------------- daily mode
+
+def _add_staging_flags(parser: argparse.ArgumentParser, *, restamp: bool = True, assets: bool = True) -> None:
+    parser.add_argument("--release", action="store_true",
+                        help="Release strictness: no restamp, electrical risks block, render findings fail")
+    parser.add_argument("--overwrite-host", action="store_true",
+                        help="Replace a host slot copy that changed since this machine last synced it")
+    if restamp:
+        parser.add_argument("--no-restamp", action="store_true",
+                            help="Never rewrite a stale desired-bundle content_hash client-side")
+    if assets:
+        parser.add_argument("--assets", type=Path, help="Local directory holding the desired bundle's model assets")
+
+
+def _state_dir() -> Path | None:
+    try:
+        return etch_daily.load_settings().state_dir
+    except (ValueError, OSError):
+        return None
+
+
+def _warn(args: argparse.Namespace, lines: list[str], scope: str | None) -> None:
+    """Print warnings on stderr; a long one already shown for this scope (snapshot handle) becomes a short code
+    (``etch describe-warning CODE``; ``etch --verbose`` / ETCH_VERBOSE=1 prints every one in full)."""
+    for line in etch_warnings.compact(lines, scope=scope, state_dir=_state_dir(), verbose=getattr(args, "verbose", False)):
+        print(line, file=sys.stderr)
+
+
+def _describe_warning(args: argparse.Namespace) -> int:
+    text = etch_warnings.describe(args.code, _state_dir())
+    if text is None:
+        ux.emit_error({"error": {"code": "UNKNOWN_WARNING", "message": f"no warning {args.code!r} recorded on this "
+                                    "machine (codes look like SNAP-LIBS-3f2a1c; rerun the command with --verbose)"}}, indent=None)
+        return 2
+    print(text)
+    return 0
+
+
+def _empty_export_exit(document: dict) -> int:
+    """An export with 0 components is printed but is not a success (exit 1, never cached; see etch_ops.export)."""
+    if document.get("components"):
+        return 0
+    print("WARNING: the export has 0 components (empty design state; nothing was cached); exit 1", file=sys.stderr)
+    return etch_snapshot.EMPTY_EXIT
+
+
+def _load_export(args: argparse.Namespace, project: str | None) -> dict:
+    """A snapshot's stored export (``--snapshot``/ETCH_SNAPSHOT, no host), a saved export .json (no host) or a
+    fresh/cached ``etch export``; snapshot and partial-export warnings go to stderr."""
+    handle = etch_snapshot.handle_from(args)
+    if handle:
+        read = etch_snapshot.read_export(etch_daily.load_settings(), handle, operand=project)
+        _warn(args, read.warnings, read.handle)
+        document = read.document
+        args._snapshot_exit = read.exit_code
+    elif not project:
+        raise ValueError("name the project (.PrjPcb), a saved export (.json) or --snapshot HANDLE")
+    elif project.lower().endswith(".json"):
+        document = json.loads(Path(project).expanduser().read_text(encoding="utf-8"))
+    else:
+        bridge = _bridge(args)
+        document = etch_ops.export(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), project,
+                                   use_cache=not args.no_cache)
+    for line in etch_ops.partial_warnings(document):
+        print(line, file=sys.stderr)
+    return document
+
+
+def _islands(args: argparse.Namespace) -> int:
+    """``etch islands``: DC-separated net groups and what bridges them (over the design export)."""
+    try:
+        document = _load_export(args, args.project)
+        report = etch_islands.analyse(document, r_bridge=etch_islands.parse_threshold(args.r_bridge),
+                                      rules=etch_islands.load_rules(args.rules), main=args.main)
+    except etch_snapshot.SnapshotError as exc:
+        ux.emit_error({"error": {"code": exc.code, "message": str(exc)}}, indent=None)
+        return 2
+    except (etch_islands.IslandsError, ValueError, OSError) as exc:
+        ux.emit_error({"error": {"code": "ISLANDS_" + type(exc).__name__.upper(), "message": str(exc)}}, indent=None)
+        return 2
+    if args.json:
+        _print(report)
+    else:
+        print("\n".join(etch_islands.format_text(report)))
+    return getattr(args, "_snapshot_exit", 0)
+
+
+def _snapshot_operand(parser: argparse.ArgumentParser) -> None:
+    """``--snapshot HANDLE`` on a subcommand that reads the export (as islands/view/export): no host contact."""
+    parser.add_argument("--snapshot", dest="snapshot_handle", default=argparse.SUPPRESS,
+                        help="read the export of this `etch snapshot` handle; never contacts Altium (also ETCH_SNAPSHOT)")
+
+
+def _circuit_error(exc: BaseException) -> int:
+    if isinstance(exc, etch_snapshot.SnapshotError):
+        ux.emit_error({"error": {"code": exc.code, "message": str(exc)}}, indent=None)
+        return 2
+    ux.emit_error({"error": {"code": "CIRCUIT_" + type(exc).__name__.upper(), "message": str(exc)}}, indent=None)
+    return 2
+
+
+def _trace_args(args: argparse.Namespace) -> dict:
+    return {"through": args.through, "stop": args.stop, "max_fanout": args.max_fanout, "stop_kinds": args.stop_kinds}
+
+
+def _trace(args: argparse.Namespace) -> int:
+    """``etch trace``: parts and nets within N part-hops of a net/part, stopping at supply/ground nets."""
+    try:
+        document = _load_export(args, args.project)
+        report = etch_circuit.trace(document, nets=args.net, parts=args.part, depth=args.depth, **_trace_args(args))
+    except (ValueError, OSError) as exc:
+        return _circuit_error(exc)
+    if args.json:
+        _print(report)
+    else:
+        print("\n".join(etch_circuit.format_trace(report)))
+    return getattr(args, "_snapshot_exit", 0)
+
+
+def _spice(args: argparse.Namespace) -> int:
+    """``etch spice``: a SPICE sub-circuit of a selection (values from the BOM, never invented)."""
+    try:
+        etch_circuit.canonical_dialect(args.dialect)
+        document = _load_export(args, args.project)
+        result = etch_circuit.spice(document, parts=args.parts, nets=args.nets, depth=args.depth, sheets=args.sheet,
+                                    ground=args.ground, name=args.name, dialect=args.dialect, ports=args.port,
+                                    close=args.close, leak=args.leak, **_trace_args(args))
+    except (ValueError, OSError) as exc:
+        return _circuit_error(exc)
+    if args.out:
+        Path(args.out).expanduser().write_text(result["netlist"], encoding="utf-8")
+    if args.json:
+        _print(result)
+    elif not args.out:
+        sys.stdout.write(result["netlist"])
+    for row in result["review"]:
+        print(f"REVIEW {row.get('designator', '-')} [{row['kind']}] {row['issue']}", file=sys.stderr)
+    if result["incomplete"] and not args.allow_incomplete:
+        print(f"etch spice: incomplete netlist ({sum(r['kind'] in etch_circuit.INCOMPLETE_KINDS for r in result['review'])} "
+              "parts left out); pass --allow-incomplete to accept", file=sys.stderr)
+        return etch_circuit.INCOMPLETE_EXIT
+    return getattr(args, "_snapshot_exit", 0)
+
+
+def _view(args: argparse.Namespace) -> int:
+    """``etch view``: one compact view of the design export (a saved export .json needs no host)."""
+    try:
+        project, target = etch_views.split_operands(args.operands)
+        handle = etch_snapshot.handle_from(args)
+        exit_code = 0
+        if handle:
+            read = etch_snapshot.read_export(etch_daily.load_settings(), handle, operand=project)
+            _warn(args, read.warnings, read.handle)
+            document, exit_code = read.document, read.exit_code
+        elif project is None:
+            raise etch_views.ViewError("name the project (.PrjPcb), a saved export (.json) or --snapshot HANDLE")
+        elif project.lower().endswith(".json"):
+            document = json.loads(Path(project).expanduser().read_text(encoding="utf-8"))
+        else:
+            bridge = _bridge(args)
+            document = etch_ops.export(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), project,
+                                       use_cache=not args.no_cache)
+        # A partial export (live or saved) still renders, but never silently as if it were complete.
+        for line in etch_ops.partial_warnings(document):
+            print(line, file=sys.stderr)
+        if document.get("partial") and not document.get("failed_scopes"):
+            print("WARNING: this export is partial (a design scope could not be read); the view may be incomplete",
+                  file=sys.stderr)
+        filters = etch_views.Filters(sheet=args.sheet, net=args.net_glob, part=args.part_glob, fitted_only=args.fitted_only)
+        text = etch_views.render(document, args.kind, target=target, within=args.within, filters=filters, fmt=args.view_format)
+    except etch_snapshot.SnapshotError as exc:
+        ux.emit_error({"error": {"code": exc.code, "message": str(exc)}}, indent=None)
+        return 2
+    except (etch_views.ViewError, OSError, json.JSONDecodeError) as exc:
+        ux.emit_error({"error": {"code": "VIEW_" + type(exc).__name__.upper(), "message": str(exc)}}, indent=None)
+        return 2
+    if text:
+        print(text)
+    return exit_code
+
+
+def _snapshot_read(args: argparse.Namespace) -> int:
+    """``etch snapshot --list`` / ``--show [H]`` / ``--scope NAME`` / ``--prune``: stored data only, no host."""
+    settings = etch_daily.load_settings()
+    if args.prune:
+        result = etch_snapshot.prune(settings, args.project, keep=args.keep)
+        if args.json or not sys.stdout.isatty():
+            _print(result)
+        else:
+            etch_daily.emit_lines([f"pruned {len(result['removed'])} snapshot(s), kept {len(result['kept'])}"
+                                   f"{', swept ' + str(len(result['swept'])) + ' leftover(s)' if result['swept'] else ''}"]
+                                  + [f"  removed {name}" for name in result["removed"]])
+        return 0
+    if args.list:
+        rows = etch_snapshot.listing(settings)
+        if args.json or not sys.stdout.isatty():
+            _print(rows)
+        else:
+            etch_daily.emit_lines([f"{row['handle']} {row['status']} {row['project']} {row['created_at']}" for row in rows]
+                                  or ["no snapshots"])
+        return 0
+    handle = args.show_handle or args.project or etch_snapshot.handle_from(args)
+    if not handle:
+        raise etch_snapshot.SnapshotError("SNAPSHOT_NOT_FOUND", "name a project to snapshot, or a handle (--show H / ETCH_SNAPSHOT)")
+    snapshot = etch_snapshot.open_snapshot(settings, handle)
+    if args.scope:
+        _warn(args, snapshot.warnings(), snapshot.handle)
+        _print(snapshot.scope(args.scope))
+        return 0
+    summary = snapshot.summary()
+    if args.json or not sys.stdout.isatty():
+        _print(summary)
+    else:
+        etch_daily.emit_lines(etch_snapshot.summary_lines(summary))
+    return 0
+
+
+def _bridge(args: argparse.Namespace):
+    """Client for the host: etch config/env fill url + token; waits never time out a healthy job.
+    Refused (SNAPSHOT_UNSUPPORTED) while a snapshot handle is selected."""
+    etch_snapshot.refuse_live(args, f"etch {getattr(args, 'command', None) or 'this command'}")
+    def announce(job: dict) -> None:
+        print(f"etch: job {job.get('id')} {job.get('action') or ''} {job.get('status') or ''}".rstrip(), file=sys.stderr)
+
+    bridge = etch_daily.configured_bridge(args, wait_timeout_s=getattr(args, "wait_timeout", None),
+                                          cancel_on_interrupt=True, detach=bool(getattr(args, "detach", False)),
+                                          on_submit=announce,
+                                          on_warning=lambda text: print(f"etch: WARNING: {text}", file=sys.stderr))
+    if sys.stderr.isatty():
+        quiet = dataclasses.replace(bridge, on_submit=None, on_poll=None, detach=False)
+        bridge = dataclasses.replace(bridge, on_poll=etch_daily.ActivityProgress(lambda: quiet))
+    _warn_version_mismatch(bridge, args)
+    return bridge
+
+
+_VERSION_CHECKED = False
+
+
+def _warn_version_mismatch(bridge, args: argparse.Namespace) -> None:
+    """Ordinary commands print one WARNING line when client and host versions differ; never fails a command."""
+    global _VERSION_CHECKED
+    if _VERSION_CHECKED or getattr(args, "command", None) in {"doctor", "dev", "upgrade"} or os.environ.get("ETCH_NO_VERSION_CHECK"):
+        return
+    _VERSION_CHECKED = True
+    try:
+        line = etch_ops.version_warning(bridge, etch_daily.load_settings().state_dir)
+    except Exception:
+        return
+    if line:
+        print(line, file=sys.stderr)
+
+
+def _with(bridge, **changes):
+    return dataclasses.replace(bridge, **changes) if dataclasses.is_dataclass(bridge) else bridge
+
+
+def _emit(value: dict, lines: list[str], args: argparse.Namespace) -> None:
+    if getattr(args, "json", False) or not sys.stdout.isatty():
+        _print(value)
+    else:
+        for line in lines:
+            print(line)
+
+
+def _note(message: str) -> None:
+    print("etch: " + message, file=sys.stderr)
+
+
+def _prepare_library(args: argparse.Namespace, bridge, options: dict, *, restamp: bool) -> etch_ops.PreparedLibrary:
+    """Resolve library + desired to host paths: stage local files, restamp stale desired hashes."""
+    return etch_ops.prepare_library(bridge, args.path, args.desired, options, restamp=restamp,
+                                    overwrite_host=getattr(args, "overwrite_host", False),
+                                    assets=getattr(args, "assets", None), log=_note)
+
+
+def _daily_apply(args: argparse.Namespace, bridge) -> int:
+    def show_plan(summary: dict, strict: bool) -> None:
+        etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=strict))
+
+    value, lines, code = etch_ops.apply_library(
+        bridge, args.path, args.desired, options=_options(args.options, args.options_file), dry_run=args.dry_run,
+        require_risk_approval=args.require_risk_approval, release=args.release, no_restamp=args.no_restamp,
+        overwrite_host=args.overwrite_host, assets=args.assets, detach=args.detach, full=args.full,
+        log=_note, on_plan=show_plan)
+    _emit(value, lines, args)
+    return code
+
+
+def _staged_plan(args: argparse.Namespace, bridge, options: dict) -> dict:
+    """``etch release plan`` for a library: stage local files, then print the compact diff to stderr."""
+    waiter = _with(bridge, detach=False) if (etch_daily.is_local_file(args.path) or
+                                             etch_daily.is_local_file(args.desired)) else bridge
+    prepared = _prepare_library(args, waiter, options, restamp=not (args.no_restamp or args.release))
+    try:
+        value = waiter.plan_library_state(prepared.library, prepared.desired, **{**options, **prepared.extra})
+        summary = etch_daily.summarize_plan(value)
+        etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=args.release))
+        if prepared.notes["staged"] or prepared.notes["restamped"]:
+            value = {**value, "staged": prepared.notes["staged"], "restamped": prepared.notes["restamped"]}
+        return value
+    finally:
+        prepared.cleanup()
+
+
+_DOCUMENT_RENDER_FLAGS = ("part", "net", "region", "region_absolute", "layers", "size", "all_sheets", "pdf", "force")
+
+
+def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
+    if etch_render_doc.is_document(args.path):
+        if args.only or args.strict or args.detach:
+            raise ValueError("--only/--strict/--detach apply to library renders, not documents")
+        parts = [item.strip() for raw in args.part for item in raw.split(",") if item.strip()]
+        value = etch_render_doc.render_documents(
+            _with(bridge, detach=False), args.path, args.output_directory, size=etch_render_doc.parse_size(args.size),
+            layers=etch_render_doc.parse_layers(args.layers), parts=parts, margin=args.margin, net=args.net,
+            region=etch_render_doc.parse_region(args.region), region_absolute=args.region_absolute,
+            all_sheets=args.all_sheets, pdf=args.pdf,
+            force=args.force, overwrite_host=args.overwrite_host, log=_note)
+        return value, 0
+    used = [flag for flag in _DOCUMENT_RENDER_FLAGS if getattr(args, flag, None)]
+    if used:
+        raise ValueError("--" + ", --".join(flag.replace("_", "-") for flag in used) + " apply to SchDoc/PcbDoc/PrjPcb renders")
+    return etch_ops.render(bridge, args.path, args.output_directory, only=args.only,
+                           options=_options(args.options, args.options_file), strict=args.strict or args.release,
+                           overwrite_host=args.overwrite_host, detach=args.detach, log=_note)
+
+
+def _status_lines(value: dict) -> list[str]:
+    documents = value.get("documents") or []
+    lines = [f"host sync status: {len(documents)} document(s)"
+             + (f", focused {value['focused']}" if value.get("focused") else "")]
+    setting = value.get("export_on_save")
+    if isinstance(setting, dict):
+        waiting = f", waiting: {setting['waiting_reason']}" if setting.get("waiting_reason") else ""
+        lines.append(f"export on save: {'on' if setting.get('enabled') else 'off'} ({setting.get('source')}; "
+                     f"server.json {setting.get('key') or 'exportOnSave'}), {setting.get('pending') or 0} pending{waiting}")
+    for row in documents:
+        job = f"  job {row['job_id']}" if row.get("job_id") else ""
+        lines.append(f"  {str(row.get('state')):<10} {str(row.get('kind')):<8} {row.get('path')}"
+                     f"  {row.get('updated_utc') or ''}{job}".rstrip())
+        if row.get("error"):
+            lines.append(f"             error: {row['error']}")
+        if row.get("note"):
+            lines.append(f"             note: {row['note']}")
+    return lines
+
+
+def _hint(exc: BaseException, args: argparse.Namespace) -> str | None:
+    return etch_daily.error_hint(exc, url=getattr(args, "url", etch_daily.DEFAULT_URL), timeout=getattr(args, "timeout", 30))
+
+
+#: The verbs `etch --help` shows, grouped (owner decision 2026-09-26: a short daily surface; groups 2026-12-05).
+CORE_COMMANDS = ux.VISIBLE_COMMANDS
+
+
+#: Inputs that may be a local file or an absolute host path (etch_daily.require_input_path), per command.
+_INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "outputs": ("project",),
+                "render": ("path",), "pull": ("path",), "fetch": ("path",), "apply": ("path", "desired", "desired_positional"),
+                "export": ("project",), "islands": ("project",), "trace": ("project",), "spice": ("project",),
+                "snapshot": ("project",), "find": ("document",), "show": ("document",), "open": ("project",),
+                "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project",),
+                **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
+                                                          "pair", "reference")},
+                "pcb copper-at": ("input",), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
+                "import": ("path",), "adopt": ("path",), "release verify": ("bundle",), "release review-plan": ("plan",),
+                # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
+                # bundle, a saved-report check); their bundle and plan inputs must exist
+                "release plan": ("desired", "desired_positional"), "release apply": ("desired", "desired_positional", "plan"),
+                "release review": ("plan",), "drift": ("input",), "cross-probe": ("project",),
+                "upgrade-gate-run": ("project",)}
+
+
+def _require_input_paths(args: argparse.Namespace) -> None:
+    """A missing relative/POSIX input fails here ("file not found") instead of reaching the host."""
+    if getattr(args, "snapshot_handle", None):
+        return
+    if args.command == "view":                  # the project operand (.PrjPcb or a saved export .json)
+        from .etch_views import ViewError, split_operands
+        try:
+            project = split_operands(list(getattr(args, "operands", None) or []))[0]
+        except ViewError:
+            project = None                      # _view reports the operand error itself
+        if project is not None:
+            etch_daily.require_input_path(project)
+    for name in _INPUT_PATHS.get(args.command, ()):
+        value = getattr(args, name, None)
+        for item in value if isinstance(value, list) else [value]:
+            if item is not None:
+                etch_daily.require_input_path(str(item))
+
+
+def _ask(prompt: str) -> str:
+    return input(prompt) if sys.stdin.isatty() else ""
+
+
+def _install_commands(args: argparse.Namespace) -> int:
+    """``etch setup`` / ``uninstall`` / ``plugin package`` / ``mcp config|install`` (no host connection needed)."""
+    from . import etch_mcp_config, etch_setup, etch_skills
+    from .etch_setup import SetupError
+    try:
+        if args.command == "skills":
+            value = etch_skills.run(args, log=(lambda line: print(line, file=sys.stderr)) if args.json else print)
+            if args.json:
+                _print(value)
+            return 0
+        if args.command == "mcp":
+            value = etch_mcp_config.run(args, confirm=lambda prompt: _ask(prompt).strip().lower() in ("y", "yes"))
+            if getattr(args, "json", False):
+                _print(value)
+            return 0
+        if args.command == "plugin":
+            output = Path(args.output) if args.output else etch_setup.TOOL_ROOT / "dist" / f"{etch_setup.product.PACKAGE_PREFIX}-{etch_setup.__version__}.zip"
+            version = args.altium_version
+            if not version and etch_setup.etch_platform.is_windows():
+                installs = etch_setup.detect_altium()
+                version = installs[0].version if len(installs) == 1 else None
+            value = etch_setup.package(output, build_output=Path(args.build_output) if args.build_output else None,
+                                       stamp=Path(args.stamp) if args.stamp else None, altium_version=version, release=args.release)
+            _print({key: value[key] for key in ("zip", "zip_sha256", "etch_version", "altium_versions")}
+                   | {"files": len(value["files"]), "altium_modules": len(value["altium_modules"])})
+            return 0
+        quiet = getattr(args, "json", False)
+        log = (lambda line: print(line, file=sys.stderr)) if quiet else print
+        if args.command == "uninstall":
+            value = etch_setup.uninstall(args, log=log)
+            _print(value)
+            return 0
+        else:
+            value = etch_setup.setup(args, log=log, ask=_ask if sys.stdin.isatty() else None,
+                                     doctor=lambda: etch_ops.doctor(lambda: _bridge(args)))
+        if quiet:
+            _print(value)
+        return int(value.get("exit_code", 0)) if isinstance(value, dict) else 0
+    except SetupError as exc:
+        ux.emit_error({"error": {"code": exc.code, "message": str(exc), "hint": exc.hint}})
+        return 2
+    except (ValueError, OSError, RuntimeError) as exc:
+        ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+        return 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    from .etch_instances import instance_context
+    from .etch_platform import configure_stdio
+    configure_stdio()
+    selector = argparse.ArgumentParser(add_help=False)
+    selector.add_argument("--instance", default=os.environ.get("ETCH_INSTANCE"))
+    selector.add_argument("--local", action="store_true")
+    selector.add_argument("--remote", action="store_true")
+    selector.add_argument("--color", default=None)
+    selector.add_argument("--json", dest="json_errors", action="store_true")
+    selected, _ = selector.parse_known_args(argv)
+    ux.Colour.configure(selected.color)
+    ux.ErrorFormat.configure(selected)
+    if selected.local or selected.remote:       # same as ETCH_MODE; wins over the config file
+        os.environ["ETCH_MODE"] = "local" if selected.local else "remote"
+    try:
+        with instance_context(selected.instance):
+            return _main(argv)
+    except ValueError as exc:
+        code = getattr(exc, "code", None) or "INSTANCE_CONFIG_INVALID"
+        ux.emit_error({"error": {"code": code, "message": str(exc)}}, hint=etch_daily.error_hint(exc), indent=None)
+        return 2
+
+
+#: Command groups whose subcommands are dispatched by their full path (`pcb gaps`, `release apply`, ...).
+_PATH_GROUPS = {"pcb": "pcb_command", "release": "release_command", "batch": "batch_command"}
+_EVIDENCE_PATHS = {"check", "sync-verify", "sync-replay"}
+
+
+def _leaf_parsers(sub: argparse._SubParsersAction):
+    """Every top-level command parser, plus the subcommands of the path-dispatched groups (they take the globals too)."""
+    for name, parser in sub.choices.items():
+        yield parser
+        if name in _PATH_GROUPS or name == "evidence":
+            yield from _group_leaves(parser, only=_EVIDENCE_PATHS if name == "evidence" else None)
+
+
+def _group_leaves(parser: argparse.ArgumentParser, only: set[str] | None = None):
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for name, child in action.choices.items():
+                if only is not None and name not in only:
+                    continue
+                if name in _PATH_GROUPS:
+                    yield from _group_leaves(child)
+                else:
+                    yield child
+
+
+def _command_path(args: argparse.Namespace) -> str:
+    """`pcb gaps`, `release batch apply`, `evidence check`: the dispatch key; other commands keep their name."""
+    words = [args.command]
+    while words[-1] in _PATH_GROUPS and getattr(args, _PATH_GROUPS[words[-1]], None):
+        words.append(getattr(args, _PATH_GROUPS[words[-1]]))
+    if args.command == "evidence" and getattr(args, "evidence_command", None) in _EVIDENCE_PATHS:
+        words.append(args.evidence_command)
+    return " ".join(words)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The full `etch` argument parser (no side effects); tests parse documented command lines with it."""
+    return _main([], parser_only=True)
+
+
+def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
+    from . import __version__
+    parser = ux.EtchParser(
+        prog="etch",
+        usage="etch [global options] COMMAND [args]",
+        description="etch drives Altium Designer from the command line: libraries as files, project checks, "
+                    "renders and design questions.",
+        formatter_class=ux.EtchFormatter,
+    )
+    parser.add_argument("--version", action="version", version=f"etch {__version__}")
+    parser.add_argument("--help-all", action="store_true",
+                        help="Show this help with the release, evidence and lab commands too")
+    default_url = env_get("ETCH_URL", "http://127.0.0.1:8766")
+    parser.add_argument("--url", default=default_url)
+    parser.add_argument("--instance", default=None, help="Named etch profile/process (default preserves the existing endpoint)")
+    parser.add_argument("--token-file", default=env_get("ETCH_TOKEN_FILE"))
+    parser.add_argument("--config", default=env_get("ETCH_SERVER_CONFIG"))
+    parser.add_argument("--json", dest="json_errors", action="store_true",
+                        help="Print errors as the full JSON envelope (default on a terminal: one line + hint; "
+                             "pipes, agents and scripts always get JSON; also ETCH_ERRORS=json|human)")
+    parser.add_argument("--color", choices=("auto", "always", "never"), default=None,
+                        help="Colour on a terminal (default auto; honours NO_COLOR, FORCE_COLOR, TERM=dumb)")
+    parser.add_argument("--timeout", type=float, default=float(env_get("ETCH_TIMEOUT", "30")),
+                        help="Per-request socket timeout in seconds (default 30); job waits are separate")
+    parser.add_argument("--verbose", action="store_true", default=os.environ.get("ETCH_VERBOSE") == "1",
+                        help="Print every long warning in full (default: in full once per snapshot/geometry, then as a "
+                             "short code; `etch describe-warning CODE` expands one; also ETCH_VERBOSE=1)")
+    parser.add_argument("--wait-timeout", type=float, default=None,
+                        help="Stop waiting for a job after this many seconds (default: wait until it finishes)")
+    parser.add_argument("--detach", action="store_true",
+                        help="Submit the (final) job, print its id and return without waiting")
+    parser.add_argument("--snapshot", dest="snapshot_handle", default=os.environ.get("ETCH_SNAPSHOT"),
+                        help="Offline mode: read from this `etch snapshot` handle (also ETCH_SNAPSHOT); commands that "
+                             "need live Altium fail with SNAPSHOT_UNSUPPORTED instead of contacting the host")
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--local", action="store_true",
+                            help="Same Windows machine as Altium: no ssh/tunnel/staging (also ETCH_MODE=local)")
+    mode_group.add_argument("--remote", action="store_true",
+                            help="Altium on a separate host reached over https (also ETCH_MODE=remote)")
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND", help=argparse.SUPPRESS, prog="etch")
+    parser.visible_commands = CORE_COMMANDS
+    from . import etch_mcp_config, etch_setup, etch_skills
+    etch_setup.add_arguments(sub)
+    etch_mcp_config.add_arguments(sub)
+    etch_skills.add_arguments(sub)
+
+    completion_p = sub.add_parser("completion", help="Print a shell completion script generated from this parser "
+                                  "(zsh, bash, powershell; default: the current shell)")
+    completion_p.add_argument("shell", nargs="?", choices=ux.SHELLS, help="zsh, bash or powershell")
+    dialog_p = sub.add_parser("dialog", help="Dialog policy health; dismiss a blocking Altium dialog; or clear the latch")
+    dialog_p.add_argument("dialog_action", choices=("status", "dismiss", "clear"))
+    settings_p = sub.add_parser("settings", help="Read or change reviewed Altium preferences (Advanced Settings, PCB/SCH editor)")
+    settings_sub = settings_p.add_subparsers(dest="settings_command", required=True)
+    settings_get = settings_sub.add_parser("get", help="Print the reviewed preferences and their fingerprints")
+    settings_get.add_argument("keys", nargs="*", help="only these keys")
+    settings_get.add_argument("--engine", action="store_true", help="only the geometry/rule/multi-board engine settings")
+    settings_get.add_argument("--json", action="store_true")
+    settings_set = settings_sub.add_parser("set", help="Change preferences: [section/]key=value ... (close other Altium instances first)")
+    settings_set.add_argument("assignments", nargs="+")
+    settings_set.add_argument("--dry-run", action="store_true", help="only show the planned changes")
+    actions_p = sub.add_parser("actions", help="List the managed actions (name, read/mutating, maturity, summary) by family; no host")
+    actions_p.add_argument("filter", nargs="?", help="substring of the action name or description")
+    actions_p.add_argument("--family", help="only this family, e.g. pcb, schematic, render")
+    actions_p.add_argument("--read-only", action="store_true", help="leave out mutating actions")
+    actions_p.add_argument("--json", action="store_true")
+    describe_p = sub.add_parser("describe", help="Params (types, required, defaults, allowed values), errors and an example call for one action; no host")
+    describe_p.add_argument("action")
+    describe_p.add_argument("--json", action="store_true")
+    describe_warning_p = sub.add_parser("describe-warning", help="Full text of a warning printed as a short code "
+                                                                  "(e.g. SNAP-LIBS-3f2a1c); no host")
+    describe_warning_p.add_argument("code")
+    call_p = sub.add_parser("call", help="Run any managed action and print its job result")
+    call_p.add_argument("action")
+    call_p.add_argument("--params", help="JSON object")
+    call_p.add_argument("--params-file", type=Path)
+    find_p = sub.add_parser("find", help="Find objects in a host PcbDoc/SchDoc with Altium's own query language (pcb.query/sch.query)")
+    find_p.add_argument("document", help="host path of the .PcbDoc or .SchDoc")
+    find_p.add_argument("expression", help="e.g. \"InNet('GND') and IsPad\" or IsSchComponent")
+    find_p.add_argument("--limit", type=int)
+    find_p.add_argument("--json", action="store_true")
+    find_p.add_argument("--snapshot", dest="snapshot_handle", default=argparse.SUPPRESS,
+                        help="find needs live Altium: with an `etch snapshot` handle here (or ETCH_SNAPSHOT) it is "
+                             "refused (SNAPSHOT_UNSUPPORTED) and never contacts the host")
+    snapshot_p = sub.add_parser("snapshot", help="Read a project once (read-only scopes) and store the results on this machine "
+                                                 "under its file hashes; prints a handle for offline reads")
+    snapshot_p.add_argument("project", nargs="?", help="Local .PrjPcb to snapshot (omit with --show/--scope/--list)")
+    snapshot_p.add_argument("--refresh", action="store_true", help="Re-read even when a complete snapshot of these files exists")
+    snapshot_p.add_argument("--show", dest="show_handle", nargs="?", const="", default=None,
+                            metavar="HANDLE", help="Summary of a snapshot (default: --snapshot / ETCH_SNAPSHOT)")
+    snapshot_p.add_argument("--scope", help="Print one stored scope's JSON, e.g. export, design-state, copper:<PcbDoc>")
+    snapshot_p.add_argument("--list", action="store_true", help="List the snapshots on this client")
+    snapshot_p.add_argument("--prune", action="store_true",
+                            help="Delete all but the newest --keep snapshots per project (only PROJECT's when named) and "
+                                 "leftover temporary directories; no host")
+    snapshot_p.add_argument("--keep", type=int, default=etch_snapshot.DEFAULT_KEEP,
+                            help=f"With --prune: snapshots kept per project (default {etch_snapshot.DEFAULT_KEEP})")
+    snapshot_p.add_argument("--json", action="store_true")
+    show_p = sub.add_parser("show", help="Select and frame one object in the operator's Altium editor (design.show)")
+    show_p.add_argument("document", help="host path of the .PcbDoc or .SchDoc")
+    show_target = show_p.add_mutually_exclusive_group(required=True)
+    show_target.add_argument("--net")
+    show_target.add_argument("--designator", help="a component; with --pad a pad (PCB) or pin (SCH)")
+    show_target.add_argument("--pin", help="DESIGNATOR.PIN, e.g. U1.5")
+    show_target.add_argument("--uid", help="unique id (with --kind for a PCB component/pad/net)")
+    show_target.add_argument("--drc-result", type=Path, help="saved DRC result (JSON); with --index")
+    show_target.add_argument("--record", type=Path, help="saved object record or locator (from find/selection)")
+    show_p.add_argument("--pad")
+    show_p.add_argument("--kind", choices=("net", "pad", "component", "primitive", "schematic-pin", "schematic-component"))
+    show_p.add_argument("--index", type=int, default=0, help="violations[] row of --drc-result (default 0)")
+    show_p.add_argument("--keep-open", action="store_true", help="open the document if needed and keep it open")
+    selection_p = sub.add_parser("selection", help="What the operator has selected in Altium's current view, as object records")
+    selection_p.add_argument("--selection-id", help="re-read a page of an earlier selection (its snapshot_id)")
+    selection_p.add_argument("--snapshot", dest="snapshot_handle", default=argparse.SUPPRESS,
+                             help="selection needs live Altium: an `etch snapshot` handle here (or ETCH_SNAPSHOT) is "
+                                  "refused (SNAPSHOT_UNSUPPORTED); use --selection-id for an earlier selection page")
+    selection_p.add_argument("--page", type=int)
+    selection_p.add_argument("--page-size", type=int)
+    selection_p.add_argument("--validate", metavar="SNAPSHOT_OR_FILE",
+                             help="re-check a snapshot id, or a saved selection/find result, against the open documents")
+    selection_p.add_argument("--json", action="store_true")
+    open_p = sub.add_parser("open", help="Open a host project as an operator would (shown, compiled) and keep it open")
+    open_p.add_argument("project", help="host path of the .PrjPcb")
+    open_p.add_argument("--no-compile", action="store_true")
+    open_p.add_argument("--close", action="store_true", help="close the project instead")
+    outputs_p = sub.add_parser("outputs", help="Run an OutJob container on the host and download the generated files")
+    outputs_p.add_argument("project")
+    outputs_p.add_argument("--package", choices=("fab", "assembly", "docs", "all"),
+                           help="Standard outputs: fab = Gerber/drill/IPC-2581 (+ copper-layer check), assembly = pick&place/STEP/BOM, "
+                                "docs = schematic/assembly/fabrication PDFs. CHANGES LOCAL PROJECT FILES on first use: a missing "
+                                "OutJob is added from --templates DIR and bound into the .PrjPcb (needs --allow-project-changes)")
+    outputs_p.add_argument("--templates", metavar="DIR",
+                           help="Folder with template OutJobs (Fabrication.OutJob, Assembly.OutJob) for --package when the "
+                                "project has none (default: $ETCH_OUTJOB_TEMPLATES; etch ships no templates)")
+    outputs_p.add_argument("--allow-project-changes", action="store_true",
+                           help="Let --package add a missing template OutJob to the local project and bind an unbound "
+                                "medium (changes the OutJob and the .PrjPcb)")
+    outputs_p.add_argument("--outjob", help="OutJob file (a bare name is the project's own)")
+    outputs_p.add_argument("--medium", help="OutJob output container / medium name")
+    outputs_p.add_argument("--kind", default="folder", choices=("folder", "pdf"))
+    outputs_p.add_argument("--out", type=Path, help="Local destination (default ./etch-outputs/<project stem>)")
+    sync_p = sub.add_parser("sync", help="Daily round trip: pull host changes, compile (+DRC), ECO preview/apply, optional outputs")
+    sync_p.add_argument("project", help="Local .PrjPcb")
+    sync_p.add_argument("--drc", action="store_true", help="Also run native DRC")
+    sync_p.add_argument("--apply-eco", action="store_true", help="Apply the schematic -> PCB ECO (daily work root; "
+                        "release plugin only, a source build shows and plans ECOs)")
+    sync_p.add_argument("--outputs", choices=("fab", "assembly", "docs", "all"), help="Also generate this output package")
+    sync_p.add_argument("--out", type=Path, help="Output destination (default ./etch-outputs/<project stem>)")
+    sync_p.add_argument("--allow-project-changes", action="store_true",
+                        help="With --outputs: let a missing OutJob be added from $ETCH_OUTJOB_TEMPLATES and an unbound medium be "
+                             "bound into the .PrjPcb (changes the local project)")
+    sync_p.add_argument("--json", action="store_true")
+    clean_p = sub.add_parser("clean", help="List stale host work-root slots; --yes removes them")
+    clean_p.add_argument("--older-than", type=float, default=14.0, metavar="DAYS", help="Slots untouched for this many days (default 14)")
+    clean_p.add_argument("--yes", action="store_true", help="Remove the listed slots")
+    clean_p.add_argument("--force", action="store_true", help="Also remove slots with unpulled or unknown host-side content")
+    clean_p.add_argument("--json", action="store_true")
+    doctor_p = sub.add_parser("doctor", help="Check config, network, TLS, auth/signing, Altium readiness and host hygiene")
+    doctor_p.add_argument("--json", action="store_true")
+    eco_p = sub.add_parser("eco", help="Show schematic -> PCB differences for a project; --apply updates the PCB",
+                           description="Show schematic -> PCB differences for a project; --apply updates the PCB. Note: "
+                                       "the release plugin applies ECOs; a plugin built from this source shows and plans them (--apply returns 501 OPTIONAL_RE_NOT_IN_BUILD there; use Altium's Design > Update PCB).")
+    eco_p.add_argument("project", help="Local .PrjPcb (staged to the host) or host project path")
+    eco_p.add_argument("--pcb", help="PcbDoc name (needed when the project has several, or for a host project)")
+    eco_p.add_argument("--to", choices=("pcb", "schematic"), default="pcb",
+                       help="pcb (default): schematic -> PCB update; schematic: back-annotate PCB changes into the schematics")
+    eco_p.add_argument("--apply", action="store_true", help="Apply the plan just shown (daily work root only) and pull the changed files back")
+    eco_p.add_argument("--only", action="append", help="Apply only this difference id (repeatable)")
+    eco_p.add_argument("--deny-kind", action="append", help="Leave differences of this kind unapplied (repeatable)")
+    eco_p.add_argument("--limit", type=int, default=60, help="Rows in the table")
+    eco_p.add_argument("--json", action="store_true", help="Print the JSON summary")
+    eco_p.add_argument("--overwrite-host", action="store_true", help="Replace host-side edits of the project with the local files")
+    board_p = sub.add_parser("board", help="Board setup as a JSON file: pull stackup/rules/classes/impedance/drill pairs, edit, apply")
+    board_sub = board_p.add_subparsers(dest="board_mode", required=True)
+    for mode, text in (("pull", "Write <PcbDoc>.board-setup.json beside the PcbDoc"),
+                       ("apply", "Apply the edited file: only changed sections are written, then the PcbDoc is pulled back")):
+        mode_p = board_sub.add_parser(mode, help=text)
+        mode_p.add_argument("project", help="Local .PrjPcb")
+        mode_p.add_argument("--pcb", help="PcbDoc name when the project has several")
+        mode_p.add_argument("--file", type=Path, help="Board-setup file (default <PcbDoc stem>.board-setup.json)")
+        mode_p.add_argument("--overwrite-host", action="store_true", help="Replace host-side edits of the project with the local files")
+        if mode == "apply":
+            mode_p.add_argument("--dry-run", action="store_true", help="Only show which sections would change")
+            mode_p.add_argument("--json", action="store_true")
+    mcad_p = sub.add_parser("mcad", help="Enclosure loop, Altium side: export board STEP + exchange JSON; import outline/cutouts/holes/keepouts")
+    mcad_sub = mcad_p.add_subparsers(dest="mcad_mode", required=True)
+    mcad_export = mcad_sub.add_parser("export", help="Write <PcbDoc>.mcad.json (outline, cutouts, holes, components, keepouts) and the board STEP")
+    mcad_export.add_argument("project", help="Local .PrjPcb")
+    mcad_export.add_argument("--pcb", help="PcbDoc name when the project has several")
+    mcad_export.add_argument("--out", type=Path, help="Destination folder (default ./etch-outputs/<project stem>/MCAD)")
+    mcad_export.add_argument("--no-step", action="store_true", help="Only the exchange JSON")
+    mcad_export.add_argument("--vias", action="store_true", help="Also list vias as holes")
+    mcad_export.add_argument("--overwrite-host", action="store_true")
+    mcad_import = mcad_sub.add_parser("import", help="Apply an org.etch.mcad-exchange file (from the mechanical side) to the PcbDoc")
+    mcad_import.add_argument("project", help="Local .PrjPcb")
+    mcad_import.add_argument("exchange", type=Path, help="Exchange JSON")
+    mcad_import.add_argument("--pcb", help="PcbDoc name when the project has several")
+    mcad_import.add_argument("--only", action="append", choices=("outline", "cutouts", "holes", "keepouts", "height_zones"),
+                             help="Import only this section (repeatable)")
+    mcad_import.add_argument("--dry-run", action="store_true")
+    mcad_import.add_argument("--overwrite-host", action="store_true")
+    mcad_import.add_argument("--json", action="store_true")
+    export_p = sub.add_parser("export", help="Write the design as JSON: components, placement, nets, BOM, board, stackup, rules")
+    export_p.add_argument("project", nargs="?", help="Local .PrjPcb (staged to the host) or host project path (omit with --snapshot)")
+    export_p.add_argument("--snapshot", dest="snapshot_handle", default=argparse.SUPPRESS,
+                        help="read from this `etch snapshot` handle; never contacts Altium (also ETCH_SNAPSHOT)")
+    export_p.add_argument("--out", help="Write here instead of stdout")
+    export_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    view_p = sub.add_parser("view", help="Compact design views from the export: netlist, parts, placement, stackup, "
+                                         "part DES, net NAME, near DES --within MM")
+    view_p.add_argument("kind", choices=etch_views.KINDS)
+    view_p.add_argument("operands", nargs="*", metavar="PROJECT|TARGET",
+                        help="Local .PrjPcb (or a saved `etch export` .json; nothing with --snapshot) and, for part/net/near, "
+                             "the designator or net name")
+    view_p.add_argument("--snapshot", dest="snapshot_handle", default=argparse.SUPPRESS,
+                        help="read from this `etch snapshot` handle; never contacts Altium (also ETCH_SNAPSHOT)")
+    view_p.add_argument("--within", type=float, help="near: centre distance in mm")
+    view_p.add_argument("--sheet", help="Only parts on matching sheets (glob, SchDoc file name)")
+    view_p.add_argument("--net", dest="net_glob", help="Only nets matching this glob (parts/placement: parts touching them)")
+    view_p.add_argument("--part", dest="part_glob", help="Only parts matching this designator glob (netlist: nets touching them)")
+    view_p.add_argument("--fitted-only", action="store_true", help="Leave out parts that are not fitted")
+    view_p.add_argument("--format", dest="view_format", choices=etch_views.FORMATS, default="text")
+    view_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    pcb_p = sub.add_parser("pcb", help="Copper queries over the board: gaps, clearance, pairs, one net, parts, "
+                                       "reference copper (spatial queries over cached geometry)")
+    pcb_sub = pcb_p.add_subparsers(dest="pcb_command", required=True)
+    copper_at_p = pcb_sub.add_parser("copper-at", help="Is a pad covered by copper of one net on one layer? From a saved pcb.copper.inspect result; no host")
+    copper_at_p.add_argument("input", help="pcb.copper.inspect job result JSON with include pads + polygons/regions/fills")
+    copper_at_p.add_argument("--pad", required=True, help="DESIGNATOR.PIN, e.g. U500.21")
+    copper_at_p.add_argument("--layer", required=True, help="Board layer name as in layer_stack, e.g. L2")
+    copper_at_p.add_argument("--net", required=True, help="Net whose copper counts, e.g. GND")
+    copper_at_p.add_argument("--project", action="store_true",
+                             help="Evaluate an SMD pad on a layer it has no copper on, projected (copper under its footprint, "
+                                  "e.g. a reference plane); without it such a pad is indeterminate")
+    spatial_help = "pcb.copper.inspect result .json (no host) or a .PcbDoc (host path or local; fetched once read-only, cached by file SHA-256)"
+    spatial_exit = "exit 0 = complete, 3 = printed but indeterminate (see indeterminate_reasons) or geometry truncated/unverified, 2 = usage/input error"
+    geometry_p = pcb_sub.add_parser("geometry", help="Fetch + cache the whole board's copper geometry for these queries (one read-only host job)", epilog=spatial_exit)
+    geometry_p.add_argument("source", help=spatial_help)
+    geometry_p.add_argument("--no-cache", action="store_true", help="Refetch even when cached")
+    spatial = {}
+    for name, text in (("under", "Nets and copper kinds inside a part's outline (+margin) on one layer"),
+                       ("gaps", "Copper gaps to other nets within a distance of a net, per layer: min gap, location, parallel length"),
+                       ("net", "One net: length per layer, vias, width range, pads, pour share"),
+                       ("clearance", "Smallest copper gap per layer between two net sets (names, globs, @ground, @supply)"),
+                       ("distance", "Pad-to-pad straight distance and routed length over the net's copper"),
+                       ("pair", "Two nets as a pair: coupled/uncoupled length, gap stats, loop area estimate"),
+                       ("reference", "Adjacent-layer reference copper under a net's tracks and where it is interrupted")):
+        spatial_p = pcb_sub.add_parser(name, help=text, epilog=spatial_exit)
+        spatial_p.add_argument("source", help=spatial_help)
+        spatial_p.add_argument("--json", action="store_true", help="Full JSON result")
+        spatial_p.add_argument("--no-cache", action="store_true", help="Refetch the geometry even when cached")
+        spatial[name] = spatial_p
+    spatial["under"].add_argument("--part", required=True, help="Designator(s), comma separated: the area is the union of their boxes")
+    spatial["under"].add_argument("--layer", required=True, help="Layer name or L1..Ln (stack order)")
+    spatial["under"].add_argument("--margin", type=float, default=0.0, help="mm added around each part box (default 0)")
+    spatial["gaps"].add_argument("--net", required=True)
+    spatial["gaps"].add_argument("--within", type=float, required=True, help="mm, edge to edge")
+    spatial["gaps"].add_argument("--layer", help="Comma list of layers (default: every layer the net uses)")
+    spatial["gaps"].add_argument("--plan-view", action="store_true", help="Also count copper on other layers, projected (plan-view distance)")
+    spatial["gaps"].add_argument("--kinds", help="Only these neighbour kinds: track,arc,pad,via,pour,region,fill (default all)")
+    spatial["net"].add_argument("--net", required=True)
+    selector_help = ("Nets: comma list of names/globs, @ground, @supply, island:<id|name|member net> (an `etch islands` "
+                     "island), class:<net class glob>; island:/class: read the design from --design or --snapshot")
+    spatial["clearance"].add_argument("--from", dest="source_nets", required=True, help=selector_help)
+    spatial["clearance"].add_argument("--to", dest="target_nets", required=True, help=selector_help)
+    spatial["clearance"].add_argument("--design", help="Saved `etch export` .json for island:/class: selectors (default: --snapshot)")
+    spatial["clearance"].add_argument("--rules", help="island: selectors: the `etch islands --rules` file (JSON/YAML)")
+    spatial["clearance"].add_argument("--r-bridge", help="island: selectors: the `etch islands --r-bridge` threshold (default 1M)")
+    spatial["clearance"].add_argument("--layer", help="Comma list of layers (default: all)")
+    spatial["distance"].add_argument("--from", dest="from_pad", required=True, help="DESIGNATOR.PIN")
+    spatial["distance"].add_argument("--to", dest="to_pad", required=True, help="DESIGNATOR.PIN")
+    spatial["pair"].add_argument("--nets", required=True, help="A,B")
+    spatial["pair"].add_argument("--coupled-within", type=float, help="mm edge gap that counts as coupled (default 3 x widest track)")
+    spatial["pair"].add_argument("--layer", help="Comma list of layers (default: all)")
+    spatial["reference"].add_argument("--net", required=True)
+    spatial["reference"].add_argument("--reference-nets", required=True,
+                                      help="Reference nets: comma list of names/globs or @ground (name-based); copper of any other net is an interruption")
+
+    islands_p = sub.add_parser("islands", help="Galvanic islands: net groups without a DC path between them, and the "
+                                               "parts (caps, isolators, transformers, high-value resistors) that bridge them")
+    islands_p.add_argument("project", nargs="?",
+                           help="Local .PrjPcb, host project path, or a saved `etch export` .json (no host); omit with --snapshot")
+    islands_p.add_argument("--snapshot", dest="snapshot_handle", default=argparse.SUPPRESS,
+                           help="read the export of this `etch snapshot` handle; never contacts Altium (also ETCH_SNAPSHOT)")
+    islands_p.add_argument("--r-bridge", default="1M", help="Resistors at or above this value bridge instead of merging (default 1M)")
+    islands_p.add_argument("--rules", help="JSON/YAML {designator|glob|lib:|comment:|description:|mpn: glob -> kind or "
+                                           "merge|bridge|connector|open}; wins over the ETCH_ISOLATION part parameter")
+    islands_p.add_argument("--main", help="Net whose island is the reference (default: the island holding GND)")
+    islands_p.add_argument("--json", action="store_true", help="Full report: islands, barriers, bridges, every part's kind/role/reason")
+    islands_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    def trace_stops(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--through", action="append", help="Supply/ground-like nets to walk through anyway (glob, comma list)")
+        p.add_argument("--stop", action="append", help="Extra nets to stop at (glob, comma list)")
+        p.add_argument("--max-fanout", type=int, default=0, help="Stop at nets with more pins than this (0 = no limit)")
+        p.add_argument("--stop-kinds", action="append", help="Include parts of these kinds but do not walk past them "
+                                                               "(default ic,connector; 'none' walks through every part)")
+        p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    trace_p = sub.add_parser("trace", help="Parts and nets within N part-hops of a net or part, stopping at supply/ground nets")
+    trace_p.add_argument("project", nargs="?",
+                         help="Local .PrjPcb, host project path, or a saved `etch export` .json (no host); omit with --snapshot")
+    _snapshot_operand(trace_p)
+    trace_p.add_argument("--net", action="append", help="Start net(s) (glob, comma list)")
+    trace_p.add_argument("--part", action="append", help="Start part(s): designator glob or comment:/value:/lib: glob")
+    trace_p.add_argument("--depth", type=int, default=2, help="Part hops (default 2)")
+    trace_p.add_argument("--json", action="store_true", help="Full report: parts, nets, stops with reasons")
+    trace_stops(trace_p)
+    spice_p = sub.add_parser("spice", help="SPICE sub-circuit of parts/nets/sheets: R/L/C values from the BOM, "
+                                           "ICs as .subckt stubs, cut nets as ports (exit 3 if incomplete)")
+    spice_p.add_argument("project", nargs="?",
+                         help="Local .PrjPcb, host project path, or a saved `etch export` .json (no host); omit with --snapshot")
+    _snapshot_operand(spice_p)
+    spice_p.add_argument("--parts", action="append", help="Parts (designator glob or comment:/value:/lib: glob, comma list)")
+    spice_p.add_argument("--nets", action="append", help="Nets: the parts within --depth hops (like etch trace)")
+    spice_p.add_argument("--depth", type=int, default=1, help="Part hops for --nets (default 1: parts on the nets)")
+    spice_p.add_argument("--sheet", action="append", help="All parts on matching sheets (SchDoc glob)")
+    spice_p.add_argument("--ground", action="append", help="Net(s) mapped to node 0 (default: the plain ground net)")
+    spice_p.add_argument("--name", default="ETCH_SELECTION", help="Wrapper .subckt name")
+    spice_p.add_argument("--port", action="append", help="Also expose these selection nets as ports (probe/drive points)")
+    spice_p.add_argument("--close", action="append", help="Jumpers (designator glob, comma list) to model as closed "
+                                                          "0 V links; other jumpers are left open and reviewed")
+    spice_p.add_argument("--leak", type=float, help="Add a resistor of this value (e.g. 1e12) from every node to 0 "
+                                                     "so floating nodes do not make .op singular (bench aid)")
+    spice_p.add_argument("--dialect", default="ltspice", help="ltspice (default; fastspice is an alias), ngspice, spice3, xyce")
+    spice_p.add_argument("--out", help="Write the netlist here (stdout otherwise)")
+    spice_p.add_argument("--allow-incomplete", action="store_true", help="Exit 0 even when parts were left out (DNP, no value, open jumper)")
+    spice_p.add_argument("--json", action="store_true", help="Model + review + netlist text as JSON")
+    trace_stops(spice_p)
+    diff_p = sub.add_parser("diff", help="Semantic design diff between git revisions: parts, placement, nets, BOM, board")
+    diff_p.add_argument("project", help="Local .PrjPcb inside a git checkout")
+    diff_p.add_argument("--from", dest="before", default="HEAD", help="Older revision (default HEAD)")
+    diff_p.add_argument("--to", dest="after", help="Newer revision (default: the working tree)")
+    diff_p.add_argument("--limit", type=int, default=40, help="Rows per section")
+    diff_p.add_argument("--json", action="store_true", help="Print the JSON diff")
+    diff_p.add_argument("--allow-partial", action="store_true",
+                        help="Diff even when an export is partial (its failed scopes are listed, not diffed reliably)")
+    ipc_p = sub.add_parser("ipc", help="Generate footprints with Altium's IPC batch generator and download the new PcbLibs")
+    ipc_p.add_argument("inputs", nargs="+", help="IPC batch input files (CSV/XLSX), local or host paths")
+    ipc_p.add_argument("--out", type=Path, help="Local destination (default ./etch-ipc/<first input stem>)")
+    ipc_p.add_argument("--per-footprint", action="store_true", help="One PcbLib per footprint instead of per input file")
+    ipc_p.add_argument("--no-3d", action="store_true", help="Skip native 3D body generation")
+    ipc_p.add_argument("--probe", action="store_true", help="Only open and close Altium's batch dialog (no generation)")
+    sheets_p = sub.add_parser("sheets", help="plan/apply an sch-layout sheet book; keep/restore hand-edited pages (PLAN_STALE)")
+    sheets_p.add_argument("sheets_mode", choices=("plan", "apply", "keep", "restore"))
+    sheets_p.add_argument("items", nargs="+", help="plan/apply: the book JSON; keep/restore: page keys, e.g. DIGITAL")
+    sheets_p.add_argument("--project", required=True, help=".PrjPcb (local project folder is staged, or a host path)")
+    sheets_p.add_argument("--target", default="Top.SchDoc", help="Top sheet of the book (name in the project folder or host path)")
+    sheets_p.add_argument("--library", help="plan/apply: published SchLib the book binds to")
+    sheets_p.add_argument("--library-hashes", help="plan/apply: library publication record the book binds to")
+    sheets_p.add_argument("--template", help="plan/apply: trusted SchDoc template for new sheets")
+    sheets_p.add_argument("--overwrite-host", action="store_true", help="Replace host files changed since the last sync")
+    sheets_p.add_argument("--json", action="store_true")
+    project_p = sub.add_parser("project", help="pull: changed project files from the host slot; complete: add PcbDoc/OutJob/parameters from altium/<board>/board.json")
+    project_p.add_argument("project_mode", choices=("pull", "complete"))
+    project_p.add_argument("project", help=".PrjPcb (pull) or board.json (complete)")
+    project_p.add_argument("--pcb-template", help="complete: trusted PcbDoc stackup/rules template (overrides board.json)")
+    project_p.add_argument("--outjob-template", help="complete: OutJob template (overrides board.json)")
+    project_p.add_argument("--overwrite-host", action="store_true", help="complete: replace host files changed since the last sync")
+    project_p.add_argument("--overwrite-local", action="store_true", help="Replace local files changed since the last sync")
+    fetch_p = sub.add_parser("fetch", help="Download the host working copy of a local library over it (after --detach or Ctrl-C)")
+    fetch_p.add_argument("path")
+    fetch_p.add_argument("--overwrite-local", action="store_true", help="Replace a local file that changed since the last sync")
+    dev_p = sub.add_parser("dev", help="Ship the plugin source to the host: reload = worker hot reload, install = host release + Altium restart")
+    dev_p.add_argument("dev_mode", choices=("reload", "install"))
+    model_p = sub.add_parser("model", help="3D model placement, LLM in the loop: inspect a footprint, preview candidate "
+                             "transforms as Altium renders (--coarse: all 24 orientations), apply a previewed one")
+    model_p.add_argument("model_action", choices=("inspect", "preview", "apply"))
+    model_p.add_argument("library", type=Path, help="local PcbLib")
+    model_p.add_argument("footprint", nargs="?", help="footprint (inspect/preview; apply with --receipt/--id)")
+    model_p.add_argument("--coarse", action="store_true", help="preview all 24 axis-aligned orientations, seated, front and top "
+                         "views in one contact sheet")
+    model_p.add_argument("--set", action="append", default=[], metavar="ID=JSON",
+                         help='candidate: fields over the current transform, e.g. \'fix1={"model_rotation_deg":[90,0,180],"origin_mm":[0,0.25]}\' '
+                              '(the whole ID=JSON in single quotes works in zsh, bash and PowerShell 7.3+; '
+                              'Windows PowerShell 5.1 needs the inner quotes doubled: ""model_rotation_deg"")')
+    model_p.add_argument("--views", nargs="+", choices=("top", "front", "right", "2d", "bottom"))
+    model_p.add_argument("--zoom", action="append", default=[], metavar="NAME=VIEW:A,B:SPAN",
+                         help="zoomed capture for every candidate, on a pad or coordinates: pin1=top:pad=1:1.5 or "
+                              "end=front:-9.8,0:3[:0.02] (coordinates in mm on the view's axes: top/bottom x,y; front "
+                              "x,height; right y,height; then visible width in mm; optional grid step in mm)")
+    model_p.add_argument("--grid", type=float, help="grid step in mm for all overlays (default: finer automatically when zoomed in)")
+    model_p.add_argument("--body", help="body_unique_id when the footprint has several 3D bodies")
+    model_p.add_argument("--seat", choices=("none", "center", "center-bottom"),
+                         help="preview: move each candidate's body centre onto the pad-field centre (and its bottom onto "
+                              "the board); default center-bottom with --coarse, none otherwise")
+    model_p.add_argument("--receipt", help="apply: preview receipt (local copy or host path)")
+    model_p.add_argument("--id", dest="preview_id", help="apply: preview id to apply")
+    model_p.add_argument("--plan", type=Path, help='apply: JSON list [{"receipt": ..., "id": ...}] applied in one guarded write')
+    upgrade_p = sub.add_parser("upgrade", help="check: run the behavioral canary on the installed Altium and confirm it (clears the unconfirmed-Altium warning)")
+    upgrade_p.add_argument("upgrade_action", choices=("check",))
+    selftest_p = sub.add_parser("selftest", help="Live host smoke test: readiness, dialog latch, catalog parity, fixture refresh/converge/render")
+    selftest_p.add_argument("--json", action="store_true")
+    status = sub.add_parser("status", help="Live host library sync status")
+    status.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
+    drift = sub.add_parser("drift", help="Hash-bound project drift report from a status input file; no Altium")
+    drift.add_argument("--input", type=Path, required=True, help="Compose the offline project drift report from this input")
+    drift.add_argument("--output", type=Path)
+    drift.add_argument("--cached-only", action="store_true", help="Use freshness/cache evidence without reading native files")
+
+    job = sub.add_parser("job", help="Show, follow or cancel a host job (e.g. after --detach or a wait timeout)")
+    job.add_argument("id")
+    job_mode = job.add_mutually_exclusive_group()
+    job_mode.add_argument("--wait", action="store_true")
+    job_mode.add_argument("--cancel", action="store_true")
+
+    evidence = sub.add_parser("evidence", help="Lean release evidence: plan, build, lock, replay, budget; hash-bound checks; sync artifacts")
+    evidence_sub = evidence.add_subparsers(dest="evidence_command", required=True)
+    evidence_plan = evidence_sub.add_parser("plan", help="Select changed resources and deterministic controls")
+    evidence_plan.add_argument("--baseline", type=Path, required=True)
+    evidence_plan.add_argument("--pcblib-state", type=Path, required=True)
+    evidence_plan.add_argument("--schlib-state", type=Path, required=True)
+    evidence_plan.add_argument("--control-count", type=int, default=10)
+    evidence_plan.add_argument("--output", type=Path, required=True)
+    evidence_build = evidence_sub.add_parser("build", help="Build a self-contained lean review bundle")
+    evidence_build.add_argument("--request", type=Path, required=True)
+    evidence_build.add_argument("--output", type=Path, required=True)
+    evidence_lock = evidence_sub.add_parser("lock", help="Bind exact gate argv, inputs, outputs, and tools")
+    evidence_lock.add_argument("--request", type=Path, required=True)
+    evidence_lock.add_argument("--repo-root", type=Path, required=True)
+    evidence_lock.add_argument("--output", type=Path, required=True)
+    evidence_replay = evidence_sub.add_parser(
+        "replay", help="Show (default) or, with --execute, run the locked gates in a fresh local clone")
+    evidence_replay.add_argument("candidate_directory", type=Path)
+    evidence_replay.add_argument(
+        "--execute", action="store_true",
+        help="Run the commands. They include scripts from the candidate's own repository (python-script/python-module "
+             "templates), so this is only safe on candidates you trust. Without it, only print the commands")
+    evidence_budget = evidence_sub.add_parser("budget", help="Verify the committed-evidence file and byte budgets")
+    evidence_budget.add_argument("candidate_directory", type=Path)
+    evidence_budget.add_argument("--maximum-files", type=int, default=500)
+    evidence_budget.add_argument("--maximum-bytes", type=int, default=12 * 1024 * 1024)
+    evidence_budget.add_argument("--output", type=Path)
+    evidence_check = evidence_sub.add_parser(
+        "check", help="Hash-bound schematic or design checks (report, index, contract); --verify a saved report")
+    evidence_check.add_argument("path", nargs="?")
+    evidence_check.add_argument("--report", required=True, help="Hash-bound report path")
+    evidence_check.add_argument("--index")
+    evidence_check.add_argument("--contract")
+    evidence_check.add_argument("--drc", action="store_true", help="With --design, also run the native PCB DRC")
+    evidence_check.add_argument("--verify", action="store_true", help="Host-only: verify a saved report against current hashes")
+    evidence_check.add_argument("--verify-native", action="store_true", help="With --verify --design, also hash locally accessible native files")
+    evidence_check.add_argument("--verify-bundles", action="store_true", help="With --verify --design, recursively reopen locally accessible child bundles")
+    evidence_check.add_argument("--previous", help="With --verify, emit new-since-last-check as an identity query")
+    evidence_check.add_argument("--design", action="store_true", help="Domain 3: compile + ECO + PCB DRC + PcbDoc/MbaDoc sync")
+    evidence_check.add_argument("--options", default="{}")
+    evidence_check.add_argument("--options-file", type=Path)
+    sync_verify = evidence_sub.add_parser("sync-verify", help="Independently verify a saved native sync artifact without Altium")
+    sync_verify.add_argument("artifact")
+    sync_replay = evidence_sub.add_parser("sync-replay", help="Verify and replay a cached native sync artifact without Altium")
+    sync_replay.add_argument("artifact")
+    sync_replay.add_argument("--output", type=Path)
+
+    convergence = sub.add_parser("convergence", help="Plan or apply one whole-project dependency graph")
+    convergence_sub = convergence.add_subparsers(dest="convergence_command", required=True)
+    convergence_plan = convergence_sub.add_parser("plan", help="Run every declared member planner and emit one composite plan")
+    convergence_plan.add_argument("request")
+    convergence_plan.add_argument("--plan", required=True)
+    convergence_plan.add_argument("--receipt")
+    convergence_apply = convergence_sub.add_parser("apply", help="Apply one exact approved composite plan serially")
+    convergence_apply.add_argument("request")
+    convergence_apply.add_argument("--plan", required=True)
+    convergence_apply.add_argument("--expected-plan-hash", required=True)
+    convergence_apply.add_argument("--approval", required=True)
+    convergence_apply.add_argument("--attribution-ledger", required=True)
+    convergence_apply.add_argument("--receipt", required=True)
+    convergence_apply.add_argument("--rollback-on-failure", action="store_true")
+    convergence_apply.add_argument("--fault-before-member", help=argparse.SUPPRESS)  # test-only fault injection
+
+    pull = sub.add_parser("pull", help="Export exact library or schematic native state (a local library is staged and its bundle + assets downloaded)")
+    pull.add_argument("path")
+    pull.add_argument("--bundle", help="Bundle path (default for a local library: <stem>.observed.json beside it)")
+    pull.add_argument("--overwrite-host", action="store_true", help="Replace a host working copy that changed since the last sync")
+    pull.add_argument("--options", default="{}")
+    pull.add_argument("--options-file", type=Path)
+    pull.add_argument(
+        "--background",
+        action="store_true",
+        help="Submit the library refresh and return the job id; recycle the worker after idle",
+    )
+    pull.add_argument(
+        "--no-recycle",
+        action="store_true",
+        help="With --background, do not schedule worker recycle after the job",
+    )
+
+    for name, help_text in (
+        ("import", "Adopt a native library into desired/state without mutation"),
+        ("adopt", "Alias of import"),
+    ):
+        item = sub.add_parser(name, help=help_text)
+        item.add_argument("path")
+        item.add_argument("--desired", required=True)
+        item.add_argument("--state", required=True)
+        item.add_argument("--adoption-report", required=True)
+        item.add_argument("--options", default="{}")
+        item.add_argument("--options-file", type=Path)
+
+    release = sub.add_parser("release", help="Release flow: plan, review, approve or reject, apply, attribution, verify, batch")
+    release_sub = release.add_subparsers(dest="release_command", required=True)
+    plan = release_sub.add_parser("plan", help="Create a hash-bound library or schematic plan")
+    plan.add_argument("path")
+    plan.add_argument("desired_positional", nargs="?", metavar="desired")
+    plan.add_argument("--desired")
+    plan.add_argument("--options", default="{}")
+    plan.add_argument("--options-file", type=Path)
+    _add_staging_flags(plan)
+
+    verify = release_sub.add_parser("verify", help="Verify a saved etch bundle hash without Altium")
+    verify.add_argument("bundle")
+
+    cross_probe = sub.add_parser("cross-probe", help="Resolve a native sync difference to exact schematic and PCB objects")
+    cross_probe.add_argument("project")
+    cross_probe.add_argument("--pcb", required=True)
+    cross_probe.add_argument("--sync-artifact", required=True)
+    cross_probe.add_argument("--difference-id", required=True)
+    cross_probe.add_argument("--artifact", required=True)
+    cross_probe.add_argument("--capture-directory")
+    cross_probe.add_argument("--width", type=int, default=1600)
+    cross_probe.add_argument("--height", type=int, default=1000)
+
+    swap_optimizer = sub.add_parser("swap-optimize-probe", help="Fingerprint Altium's native automatic swap optimizer surface without invoking it")
+    swap_optimizer.add_argument("project")
+    swap_optimizer.add_argument("--pcb", required=True)
+    swap_optimizer.add_argument("--artifact", required=True)
+
+    pin_swap_option = sub.add_parser("pin-swap-option-set", help="Set and natively verify PCB-component pin swapping on a disposable candidate")
+    pin_swap_option.add_argument("--pcb", required=True)
+    pin_swap_state = pin_swap_option.add_mutually_exclusive_group(required=True)
+    pin_swap_state.add_argument("--on", dest="checked", action="store_true")
+    pin_swap_state.add_argument("--off", dest="checked", action="store_false")
+    pin_swap_option.add_argument("--component-designator", action="append", default=[])
+    pin_swap_option.add_argument("--source-unique-id", action="append", default=[])
+    pin_swap_option.add_argument("--artifact", required=True)
+
+    upgrade_fingerprint = sub.add_parser("upgrade-gate-fingerprint", help="Hash the exact installed native provider surface")
+    upgrade_fingerprint.add_argument("--artifact", required=True)
+
+    sub.add_parser("upgrade-gate-status", help="Report whether the installed provider passed its exact compatibility fixture")
+
+    upgrade_run = sub.add_parser("upgrade-gate-run", help="Run the complete compact compatibility gate for this exact provider build")
+    upgrade_run.add_argument("project")
+    upgrade_run.add_argument("--pcb", required=True)
+    upgrade_run.add_argument("--pcblib", required=True)
+    upgrade_run.add_argument("--schlib", required=True)
+    upgrade_run.add_argument("--baseline", required=True)
+    upgrade_run.add_argument("--fixture", required=True)
+    upgrade_run.add_argument("--behavioral-receipt", required=True)
+    upgrade_run.add_argument("--artifact", required=True)
+
+    apply = sub.add_parser(
+        "apply", help="Converge a library to desired state (daily)",
+        description="Plan, print the diff and electrical-risk table, then one converge job with the plan's "
+                    "risk approvals inline. Local files are staged to their host slot and the converged library "
+                    "is written back. An approved release plan is applied with `etch release apply`.")
+    apply.add_argument("path")
+    apply.add_argument("desired_positional", nargs="?", metavar="desired")
+    apply.add_argument("--desired")
+    apply.add_argument("--options", default="{}")
+    apply.add_argument("--options-file", type=Path)
+    apply.add_argument("--dry-run", action="store_true", help="Plan and print only; never converge")
+    apply.add_argument("--require-risk-approval", action="store_true",
+                       help="Stop (exit 3) instead of auto-approving electrical-risk rows")
+    apply.add_argument("--full", action="store_true", help="Include the full plan and converge result in the JSON")
+    apply.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
+    _add_staging_flags(apply)
+
+    release_apply = release_sub.add_parser(
+        "apply", help="Apply an exact approved plan (audited release chain)",
+        description="Runs the audited release apply chain for one approved plan: --plan P --approval A "
+                    "--attribution-ledger L.")
+    release_apply.add_argument("path")
+    release_apply.add_argument("desired_positional", nargs="?", metavar="desired")
+    release_apply.add_argument("--desired")
+    release_apply.add_argument("--plan", required=True, help="Exact approved plan")
+    release_apply.add_argument("--approval", required=True)
+    release_apply.add_argument("--attribution-ledger", required=True)
+    release_apply.add_argument("--options", default="{}")
+    release_apply.add_argument("--options-file", type=Path)
+
+    review = release_sub.add_parser("review", help="Stale-check a saved plan and render affected resources")
+    review.add_argument("path")
+    review.add_argument("--desired", required=True)
+    review.add_argument("--plan", required=True)
+    review.add_argument("--review", required=True)
+    review.add_argument("--output", required=True)
+    review.add_argument("--options", default="{}")
+    review.add_argument("--options-file", type=Path)
+
+    review_plan = release_sub.add_parser("review-plan", help="Hash-check and summarize any managed plan without UI")
+    review_plan.add_argument("plan")
+    review_plan.add_argument("--review", required=True)
+
+    approve = release_sub.add_parser("approve", help="Issue an exact hash-bound headless plan approval")
+    approve.add_argument("plan")
+    approve.add_argument("--review", required=True)
+    approve.add_argument("--approval", required=True)
+    approve.add_argument("--tier", required=True, choices=("low", "elevated", "top"))
+    approve.add_argument("--assertion", required=True, help="Native path to a plugin-pinned channel principal assertion")
+    approve.add_argument("--directive-ref")
+
+    reject = release_sub.add_parser("reject", help="Issue an exact hash-bound headless plan rejection")
+    reject.add_argument("plan")
+    reject.add_argument("--review", required=True)
+    reject.add_argument("--rejection", required=True)
+    reject.add_argument("--principal", required=True)
+    reject.add_argument("--channel", required=True)
+    reject.add_argument("--reason", required=True)
+    reject.add_argument("--directive-ref")
+
+    attribution = release_sub.add_parser("attribution", help="Query complete approval lineage from an apply receipt")
+    attribution.add_argument("receipt")
+
+    ops = sub.add_parser("ops", help="Loopback-only Operations evidence and fleet server")
+    ops_sub = ops.add_subparsers(dest="ops_command", required=True)
+    ops_serve = ops_sub.add_parser("serve", help="Serve the read-only Operations view from a strict config")
+    ops_serve.add_argument("--ops-config", type=Path, required=True)
+    ops_fleet = ops_sub.add_parser("fleet", help="Print one on-demand Fleet snapshot without starting a server")
+    ops_fleet.add_argument("--ops-config", type=Path, required=True)
+    ops_history = ops_sub.add_parser("history", help="Derive an Altium-free release diff, net blame, and deterministic notes")
+    ops_history.add_argument("--ops-config", type=Path, required=True)
+    ops_history.add_argument("--before", required=True, help="Indexed project-snapshot artifact id or allowlisted absolute path")
+    ops_history.add_argument("--after", required=True, help="Indexed project-snapshot artifact id or allowlisted absolute path")
+    ops_history.add_argument("--output", type=Path)
+    ops_si_pi = ops_sub.add_parser("si-pi-manifest", help="Build a strict tool-neutral SI/PI dataset manifest without Altium")
+    ops_si_pi.add_argument("--carrier-receipt", type=Path, required=True)
+    ops_si_pi.add_argument("--pcb-bundle", type=Path, required=True)
+    ops_si_pi.add_argument("--selection", type=Path, required=True)
+    ops_si_pi.add_argument("--ibis-registry", type=Path, required=True)
+    ops_si_pi.add_argument("--output", type=Path, required=True)
+
+    render = sub.add_parser("render", help="Render a PcbLib/SchLib, or a SchDoc/PcbDoc/whole PrjPcb, into images on this machine",
+                            description="Libraries: one batch render job. Documents (.SchDoc/.PcbDoc/.PrjPcb, local or host "
+                                        "path): one render job per document; captures are downloaded "
+                                        "hash-verified with a manifest.json (default ./etch-render/<stem>/). A local "
+                                        "document is staged with its project; nothing local is modified.")
+    render.add_argument("path")
+    render.add_argument("output_directory", nargs="?",
+                        help="Host output directory (host-path library) or local directory for downloaded captures "
+                             "(local library or any document; default ./etch-render/<library or document stem>)")
+    render.add_argument("--part", action="append", default=[], metavar="DESIGNATORS",
+                        help="PcbDoc: frame these components (U500 or U500,C505; repeatable): their bounds + --margin; "
+                             "SchDoc: crop the sheet to their bounds + --margin")
+    render.add_argument("--margin", type=float, default=3.0, help="mm around --part bounds (default 3)")
+    render.add_argument("--net", help="PcbDoc: highlight this net (net-color, the rest dimmed); combinable with --part/--region")
+    render.add_argument("--region", metavar="X1,Y1,X2,Y2",
+                        help="PcbDoc: frame this area in mm relative to the board origin (the frame of etch export placement, "
+                             "etch view and copper geometry; --region-absolute for absolute coordinates); "
+                             "SchDoc: crop to this sheet area in mm (+y up)")
+    render.add_argument("--region-absolute", action="store_true",
+                        help="PcbDoc: --region is in absolute board coordinates (the frame etch find reports bounds_mm in)")
+    render.add_argument("--layers", action="append", default=[], metavar="NAMES",
+                        help="PcbDoc: single-layer captures, comma-separated: " + ", ".join(etch_render_doc.LAYER_NAMES)
+                             + ", or any copper layer of the board's stack by name (e.g. GND_L02), Mid-Layer n, "
+                             "Internal Plane n, or L<n> (n-th copper layer from the top); with --part/--region each "
+                             "layer is framed on that area")
+    render.add_argument("--size", metavar="WxH", help="Capture size in pixels (width 640-4096, height 480-4096; default 1600x1000)")
+    render.add_argument("--all-sheets", action="store_true",
+                        help="PrjPcb: also render every SchDoc (one PNG per sheet); a PrjPcb otherwise renders its PcbDocs")
+    render.add_argument("--pdf", action="store_true", help="Documents: also assemble all PNGs into <stem>.pdf (Pillow, on this machine)")
+    render.add_argument("--force", action="store_true", help="Documents: bypass the host capture cache")
+    render.add_argument("--only", action="append", default=[], metavar="NAME",
+                        help="Render only this footprint/symbol (repeatable; required for SchLib)")
+    render.add_argument("--strict", action="store_true", help="Fail (exit 3) on render quality findings")
+    render.add_argument("--options", default="{}")
+    render.add_argument("--options-file", type=Path)
+    _add_staging_flags(render, restamp=False, assets=False)
+
+    check = sub.add_parser("check", help="Compile/ERC (+ --drc) a project and print findings "
+                                         "(the hash-bound checks are `etch evidence check`)")
+    check.add_argument("path")
+    check.add_argument("--pcb", action="append", help="Host project: PcbDoc(s) for --drc")
+    check.add_argument("--limit", type=int, default=40, help="Rows per section in the table")
+    check.add_argument("--json", action="store_true", help="Print the JSON summary")
+    check.add_argument("--drc", action="store_true")
+
+    digest_p = sub.add_parser("digest", help="Bounded host digest of pulled sheets + check report (Domain 2 M3)")
+    digest_p.add_argument("--index")
+    digest_p.add_argument("--report", required=True)
+    digest_p.add_argument("--contract")
+    digest_p.add_argument("--output")
+    digest_p.add_argument("--budget", type=int)
+    digest_p.add_argument("--policy-file", type=Path)
+    digest_p.add_argument("--capture-dir", type=Path, help="Optional override; default is the index capture_directory")
+    digest_p.add_argument("--design", action="store_true", help="Digest an org.etch.design-check-report")
+
+    query_p = sub.add_parser("query", help="Host connectivity query over the mirror + compiled contract")
+    query_p.add_argument("--index")
+    query_p.add_argument("--report", required=True)
+    query_p.add_argument("--contract")
+    query_p.add_argument("--kind", required=True, choices=("net-of", "pins-of", "inter-sheet", "new-since", "finding", "message", "cross-document", "capture"))
+    query_p.add_argument("--name")
+    query_p.add_argument("--previous")
+    query_p.add_argument("--mirror-join", choices=("auto", "owner", "unique-name"))
+    query_p.add_argument("--design", action="store_true", help="Query an org.etch.design-check-report")
+
+    review_q = sub.add_parser("review-queue", help="Build a hash-bound agent review queue from native design diagnostics and captures")
+    review_q.add_argument("--report", required=True)
+    review_q.add_argument("--render-result", action="append", default=[])
+    review_q.add_argument("--output", required=True)
+    review_q.add_argument("--html", required=True)
+
+    svg_p = sub.add_parser("svg", help="NON-SHIPPING debug skeleton only; not a digest or review picture")
+    svg_p.add_argument("--bundle", required=True)
+    svg_p.add_argument("--output", required=True)
+    svg_p.add_argument("--debug-skeleton", action="store_true",
+                       help="Required. Host IR skeleton is not a shipped picture.")
+
+    batch = release_sub.add_parser("batch", help="Compile or apply a multi-library release")
+    batch_sub = batch.add_subparsers(dest="batch_command", required=True)
+    compile_p = batch_sub.add_parser("compile", help="Compile a multi-library release manifest from a draft")
+    compile_p.add_argument("draft")
+    compile_p.add_argument("--output", required=True)
+    apply_p = batch_sub.add_parser("apply", help="Apply a compiled multi-library release manifest")
+    apply_p.add_argument("manifest")
+    apply_p.add_argument("--journal", required=True)
+
+    occ = sub.add_parser("occ-probe-verify", help="Verify the pinned cold-process OCC probe matrix without Altium")
+    occ.add_argument("artifact_directory")
+    occ.add_argument("--source-step", required=True)
+    occ.add_argument("--deadline-ms", type=float, default=15_000)
+    occ.add_argument("--output")
+
+    model_roundtrip = sub.add_parser("model-transform-roundtrip-verify", help="Independently verify the M9 native transform/export identity gate")
+    model_roundtrip.add_argument("evidence_directory")
+    model_roundtrip.add_argument("--source-step", required=True)
+    model_roundtrip.add_argument("--output")
+
+    grouping = sub.add_parser("placement-group", help="Compile explicit room grouping and optional deterministic courtyard row packing into desired IR")
+    grouping.add_argument("--observed", type=Path, required=True)
+    grouping.add_argument("--intent", type=Path, required=True)
+    grouping.add_argument("--desired", type=Path, required=True)
+    grouping.add_argument("--report", type=Path, required=True)
+
+    for subparser in _leaf_parsers(sub):
+        subparser.add_argument("--instance", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        # Let the wait flags follow the verb too (`etch apply ... --detach`).
+        subparser.add_argument("--wait-timeout", type=float, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        subparser.add_argument("--detach", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        # Global output flags after the verb too (`etch render X --color never`); a verb's own --json wins.
+        subparser.add_argument("--color", choices=("auto", "always", "never"), default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        if "--json" not in subparser._option_string_actions:
+            subparser.add_argument("--json", dest="json_errors", action="store_true", default=argparse.SUPPRESS,
+                                   help=argparse.SUPPRESS)
+    ux.polish(parser, sub)
+    if parser_only:
+        return parser
+
+    effective_argv = list(argv) if argv is not None else sys.argv[1:]
+    help_all = "--help-all" in effective_argv
+    if help_all:
+        effective_argv = ["--help" if value == "--help-all" else value for value in effective_argv]
+    # Daily help lists the grouped core verbs; every other command still runs, it is only not listed.
+    parser.command_block = ux.command_block(sub, include_hidden=help_all)
+    args = parser.parse_args(effective_argv)
+    ux.Colour.configure(getattr(args, "color", None))
+    ux.ErrorFormat.configure(args)
+    args.url_explicit = url_given(effective_argv) or env_has("ETCH_URL")
+    args.command = _command_path(args)
+    if args.command == "completion":
+        shell = args.shell or ux.detect_shell()
+        if shell is None:
+            parser.error("etch completion: name the shell: etch completion zsh|bash|powershell")
+        sys.stdout.write(ux.completion_script(build_parser(), shell))
+        return 0
+    if args.command in {"setup", "uninstall", "plugin", "mcp", "skills"}:
+        return _install_commands(args)
+    try:
+        _require_input_paths(args)
+    except ValueError as exc:
+        return _report_error(exc, args)
+    etch_daily.localize_args(args)
+    if args.command in {"apply", "release plan", "release apply"}:
+        if args.desired and args.desired_positional and args.desired != args.desired_positional:
+            parser.error("give the desired bundle once (positional or --desired)")
+        args.desired = args.desired or args.desired_positional
+        if not args.desired:
+            parser.error(f"etch {args.command} needs a desired bundle: etch {args.command} <library> <desired>")
+
+    if args.command == "placement-group":
+        try:
+            from .placement_grouping import compile_grouping, write_report
+            intent = json.loads(args.intent.read_text(encoding="utf-8-sig"))
+            if not isinstance(intent, dict):
+                raise ValueError("placement-group intent must decode to an object")
+            value = compile_grouping(args.observed, intent, args.desired)
+            write_report(args.report, value)
+            _print(value)
+            return 0
+        except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
+            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+            return 2
+
+    if args.command == "occ-probe-verify":
+        try:
+            from .occ_probe_campaign import verify_occ_probe_matrix, write_occ_probe_matrix
+            value = verify_occ_probe_matrix(
+                args.artifact_directory, args.source_step, deadline_ms=args.deadline_ms,
+            )
+            if args.output:
+                write_occ_probe_matrix(args.output, value)
+            _print(value)
+            return 0
+        except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
+            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+            return 2
+
+    if args.command == "model-transform-roundtrip-verify":
+        try:
+            from .model_transform_roundtrip import verify_model_transform_roundtrip, write_roundtrip_report
+            value = verify_model_transform_roundtrip(args.evidence_directory, args.source_step)
+            if args.output:
+                write_roundtrip_report(args.output, value)
+            _print(value)
+            return 3 if value["status"] == "blocked" else 0
+        except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
+            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+            return 2
+
+    if args.command == "check":
+        try:
+            bridge = _bridge(args)
+            summary = etch_ops.check(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), args.path,
+                                     drc=args.drc, pcbs=args.pcb)
+        except _HANDLED as exc:
+            return _report_error(exc, args)
+        if args.json or not sys.stdout.isatty():
+            _print(summary)
+        etch_daily.emit_lines(ux.colour_summary(etch_ops.format_check(summary, limit=args.limit)))
+        return 0 if summary["passed"] else 3
+    if args.command == "evidence check":
+        if args.drc and not args.design:
+            ux.emit_error({"error": {"code": "NOT_IN_DOMAIN_2", "message": DRC_NOT_IN_DOMAIN}})
+            return 2
+        if args.verify:
+            try:
+                if args.design:
+                    from .design_surfaces import load as load_design, query as design_query, verify_report as verify_design
+                    report = load_design(args.report)
+                    value = verify_design(report, verify_native=args.verify_native, verify_bundles=args.verify_bundles)
+                    if args.previous:
+                        value["new_since"] = design_query("new-since", report, previous=load_design(args.previous))["rows"]
+                        value["new_since_count"] = len(value["new_since"])
+                    _print(value)
+                    return 0
+                from .schematic_state import load, new_since, verify_report
+                if not args.index:
+                    raise ValueError("etch evidence check --verify requires --index")
+                report = load(args.report)
+                index = load(args.index)
+                contract = load(args.contract) if args.contract else None
+                value = verify_report(report, index, contract)
+                if args.previous:
+                    value["new_since"] = new_since(report, load(args.previous))
+                    value["new_since_count"] = len(value["new_since"])
+                _print(value)
+                return 0
+            except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
+                ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+                return 2
+        if args.design and not args.path:
+            ux.emit_error({"error": {"code": "VALUEERROR", "message": "etch evidence check --design requires a project path"}})
+            return 2
+        if not args.design and (not args.path or not args.index):
+            ux.emit_error({"error": {"code": "VALUEERROR", "message": "etch evidence check requires a project path and --index unless --verify"}})
+            return 2
+
+    if args.command == "review-queue":
+        try:
+            from .design_surfaces import load as load_design, review_queue
+            value = review_queue(load_design(args.report), [load_design(path) for path in args.render_result], args.output, args.html)
+            _print(value)
+            return 0
+        except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
+            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+            return 2
+
+    if args.command in {"digest", "query", "svg"}:
+        try:
+            if args.command in {"digest", "query"} and args.design:
+                from .design_surfaces import digest as design_digest, load as load_design, query as design_query
+                report = load_design(args.report)
+                if args.command == "digest":
+                    value = design_digest(report, budget_bytes=args.budget or 65536)
+                    if args.output:
+                        from .library_state import dump
+                        dump(args.output, value)
+                else:
+                    value = design_query(args.kind, report, name=args.name, previous=load_design(args.previous) if args.previous else None)
+                _print(value)
+                return 0
+            if args.command in {"digest", "query"} and not args.index:
+                raise ValueError(f"etch {args.command} requires --index unless --design")
+            from .library_state import dump
+            from .schematic_state import load
+            from .schematic_surfaces import bind_native_captures, digest, query, render_debug_skeleton
+            if args.command == "svg":
+                if not args.debug_skeleton:
+                    raise ValueError("etch svg is a non-shipping debug skeleton; pass --debug-skeleton")
+                svg = render_debug_skeleton(load(args.bundle))
+                Path(args.output).write_text(svg, encoding="utf-8")
+                _print({"status": "debug-skeleton", "shipping": False, "output": args.output,
+                        "bytes": len(svg.encode("utf-8")),
+                        "sha256": hashlib.sha256(svg.encode("utf-8")).hexdigest(),
+                        "altium_required": False})
+                return 0
+            index = load(args.index)
+            report = load(args.report)
+            contract = load(args.contract) if getattr(args, "contract", None) else None
+            bundles = [load(sheet["bundle_path"]) for sheet in index["sheets"]]
+            if args.command == "digest":
+                policy = _options(None, args.policy_file) if args.policy_file else {}
+                from .etch_mcp_catalog import read_only_run
+                # read-only MCP (or etch_exec_read): no EMF -> SVG transcode beside the captures
+                bind_native_captures(index, args.capture_dir, transcode=not read_only_run())
+                artifact_dir = Path(args.output).parent if args.output else None
+                value = digest(index, bundles, report, contract,
+                               budget_bytes=args.budget or policy.get("digest_budget_bytes") or 65536,
+                               policy=policy, artifact_dir=artifact_dir)
+                if args.output:
+                    dump(args.output, value)
+                _print(value)
+                return 0
+            value = query(args.kind, index=index, bundles=bundles, report=report, contract=contract,
+                          name=args.name, previous=load(args.previous) if args.previous else None,
+                          mirror_join=None if not args.mirror_join or args.mirror_join == "auto" else args.mirror_join)
+            _print(value)
+            return 0
+        except DigestBudgetError as exc:
+            ux.emit_error({"error": {"code": "DIGEST_BUDGET_EXCEEDED", "message": str(exc),
+                                        "budget": exc.budget, "actual": exc.actual, "spilled": exc.spilled}})
+            return 2
+        except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
+            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+            return 2
+
+    if args.command == "release verify":
+        try:
+            from .schematic_state import load, verify_document
+            from .library_state import BUNDLE_SCHEMA as LIBRARY_BUNDLE, content_hash
+            from .ir_namespace import matches
+            document = load(args.bundle)
+            if matches(document.get("schema"), LIBRARY_BUNDLE):
+                supplied = document.get("content_hash")
+                actual = content_hash(document)
+                if supplied != actual:
+                    raise ValueError(f"library hash stale: the supplied content_hash is not {actual}")
+                value = {"status": "verified", "schema": document.get("schema"), "content_hash": actual, "altium_required": False}
+            else:
+                value = verify_document(document)
+            _print(value)
+            return 0
+        except (ValueError, OSError, json.JSONDecodeError) as exc:
+            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+            return 2
+
+    if args.command in {"evidence sync-verify", "evidence sync-replay"}:
+        try:
+            from .sync_result import dump, load, replay, verify
+            artifact = load(args.artifact)
+            if args.command == "evidence sync-verify":
+                verified = verify(artifact)
+                value = {"status": "verified", "content_hash": verified["content_hash"],
+                         "in_sync": verified["in_sync"], "difference_count": verified["difference_count"],
+                         "altium_required": False}
+            else:
+                value = replay(artifact)
+                if args.output:
+                    dump(args.output, value)
+            _print(value)
+            return 0
+        except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
+            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+            return 2
+
+    if args.command == "release plan":
+        options = _options(args.options, args.options_file)
+        if _schematic_desired(args.desired):
+            try:
+                from .schematic_state import load, plan_observe
+                desired = load(args.desired)
+                observed = load(options["observed_bundle_path"]) if options.get("observed_bundle_path") else desired
+                _print(plan_observe(desired, observed))
+                return 0
+            except (ValueError, OSError, json.JSONDecodeError) as exc:
+                ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+                return 2
+
+    try:
+        if args.command == "view":
+            return _view(args)
+        if args.command == "pcb copper-at":
+            from . import etch_copper_at
+            try:
+                return etch_copper_at.main(args)
+            except (ValueError, OSError, json.JSONDecodeError) as exc:
+                ux.emit_error({"error": {"code": "COPPER_AT_INPUT_INVALID", "message": str(exc)}})
+                return 2
+        if args.command == "islands":
+            return _islands(args)
+        if args.command == "snapshot" and (args.list or args.prune or args.show_handle is not None or args.scope
+                                           or not (args.project or "").lower().endswith(".prjpcb")):
+            return _snapshot_read(args)
+        if args.command == "export" and etch_snapshot.handle_from(args):
+            read = etch_snapshot.read_export(etch_daily.load_settings(), etch_snapshot.handle_from(args), operand=args.project)
+            _warn(args, read.warnings, read.handle)
+            if args.out:
+                Path(args.out).write_text(json.dumps(read.document, indent=2) + "\n", encoding="utf-8")
+            else:
+                _print(read.document)
+            return read.exit_code
+        if args.command == "trace":
+            return _trace(args)
+        if args.command == "spice":
+            return _spice(args)
+        if args.command.startswith("pcb "):
+            from . import etch_spatial
+            try:
+                return etch_spatial.run(args, lambda: _bridge(args))
+            except (etch_spatial.SpatialError, ValueError, OSError, json.JSONDecodeError) as exc:
+                ux.emit_error({"error": {"code": "SPATIAL_" + type(exc).__name__.upper(), "message": str(exc)}})
+                return 2
+        if args.command == "actions":
+            value = etch_actions.listing(args.filter, family=args.family, read_only=args.read_only)
+            etch_actions.emit(value, etch_actions.listing_lines(value), args.json)
+            return 0
+        if args.command == "describe-warning":
+            return _describe_warning(args)
+        if args.command == "describe":
+            try:
+                value = etch_actions.describe(args.action)
+            except ValueError as exc:
+                ux.emit_error({"error": {"code": "UNKNOWN_ACTION", "message": str(exc)}})
+                return 2
+            etch_actions.emit(value, etch_actions.describe_lines(value), args.json)
+            return 0
+        if args.command == "dev":
+            etch_snapshot.refuse_live(args, "etch dev")
+            etch_resources.require_source_checkout("etch dev")
+            _print(etch_ops.dev_deploy(args.dev_mode, instance_id=etch_daily.load_settings().instance_id))
+            return 0
+        if args.command == "doctor":
+            etch_snapshot.refuse_live(args, "etch doctor")
+            checks = etch_ops.doctor(lambda: _bridge(args))
+            if args.json or not sys.stdout.isatty():
+                _print(checks)
+            etch_daily.emit_lines(ux.doctor_lines(checks) if ux.Colour.enabled(sys.stderr) else etch_ops.format_doctor(checks))
+            return 1 if any(check["status"] == "fail" for check in checks) else 0
+        if args.command in {"find", "show", "selection", "open"}:
+            from . import etch_live
+            bridge = _bridge(args)
+            if args.command == "find":
+                result = etch_live.find(bridge, args.document, args.expression, limit=args.limit)
+                if args.json or not sys.stdout.isatty():
+                    _print(result)
+                else:
+                    etch_daily.emit_lines(etch_live.format_find(result))
+                return 0
+            if args.command == "show":
+                record = json.loads(args.record.read_text(encoding="utf-8-sig")) if args.record else None
+                violation = etch_live.drc_violation(args.drc_result, args.index) if args.drc_result else None
+                target = etch_live.show_target(args.document, net=args.net, designator=args.designator, pad=args.pad, pin=args.pin,
+                                               uid=args.uid, kind=args.kind, violation=violation, record=record)
+                _print(etch_live.show(bridge, args.document, target, keep_open=args.keep_open))
+                return 0
+            if args.command == "selection":
+                if args.validate:
+                    candidate = Path(args.validate)
+                    result = (etch_live.validate(bridge, objects=etch_live.selection_objects(candidate)) if candidate.is_file()
+                              else etch_live.validate(bridge, snapshot_id=args.validate))
+                    _print(result)
+                    return 0
+                result = etch_live.selection(bridge, snapshot_id=args.selection_id, page=args.page, page_size=args.page_size)
+                if args.json or not sys.stdout.isatty():
+                    _print(result)
+                else:
+                    etch_daily.emit_lines(etch_live.format_selection(result))
+                return 0
+            _print(etch_live.close_project(bridge, args.project) if args.close
+                   else etch_live.open_project(bridge, args.project, compile=not args.no_compile))
+            return 0
+        if args.command in {"dialog", "call", "selftest", "snapshot", "upgrade", "model", "fetch", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
+                            "export", "diff", "board", "mcad", "settings"}:
+            bridge = _bridge(args)
+            if args.command == "settings":
+                from . import etch_settings
+                if args.settings_command == "get":
+                    census = etch_settings.get(bridge, engine_only=args.engine)
+                    if args.json or not sys.stdout.isatty():
+                        _print(census)
+                    else:
+                        etch_daily.emit_lines(etch_settings.format_census(census, keys=args.keys))
+                    return 0
+                changes = etch_settings.plan(etch_settings.get(bridge), args.assignments)
+                etch_daily.emit_lines(etch_settings.format_changes(changes))
+                if args.dry_run or not changes:
+                    return 0
+                result = etch_settings.apply(bridge, changes)
+                print(f"{result['status']}; Altium saves preferences when it exits normally", file=sys.stderr)
+                if not sys.stdout.isatty():
+                    _print(result)
+                return 0
+            if args.command == "mcad":
+                stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
+                log = lambda line: print(line, file=sys.stderr)  # noqa: E731
+                if args.mcad_mode == "export":
+                    _print(etch_mcad.export(bridge, stager, args.project, pcb=args.pcb, destination=args.out,
+                                            step=not args.no_step, include_vias=args.vias, log=log))
+                    return 0
+                summary = etch_mcad.import_(bridge, stager, args.project, args.exchange, pcb=args.pcb,
+                                            sections=tuple(args.only) if args.only else etch_mcad.SECTIONS,
+                                            dry_run=args.dry_run, log=log)
+                if args.json or not sys.stdout.isatty():
+                    _print(summary)
+                etch_daily.emit_lines(etch_mcad.format_import(summary))
+                return 0
+            if args.command == "board":
+                stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
+                if args.board_mode == "pull":
+                    _print(etch_board.pull(bridge, stager, args.project, pcb=args.pcb, out=args.file))
+                    return 0
+                summary = etch_board.apply(bridge, stager, args.project, pcb=args.pcb, setup=args.file, dry_run=args.dry_run,
+                                           log=lambda line: print(line, file=sys.stderr))
+                if args.json or not sys.stdout.isatty():
+                    _print(summary)
+                etch_daily.emit_lines(etch_board.format_apply(summary))
+                return 0
+            if args.command == "snapshot":
+                manifest = etch_snapshot.create(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), args.project,
+                                                refresh=args.refresh, log=lambda line: print(line, file=sys.stderr))
+                summary = {**etch_snapshot.Snapshot(etch_snapshot.resolve(etch_daily.load_settings(), manifest["handle"])).summary(),
+                           "reused": manifest.get("reused", False)}
+                if args.json or not sys.stdout.isatty():
+                    _print(summary)
+                else:
+                    etch_daily.emit_lines(etch_snapshot.summary_lines(summary))
+                return 0
+            if args.command == "export":
+                if not args.project:
+                    raise ValueError("etch export needs the project (.PrjPcb) or --snapshot HANDLE")
+                document = etch_ops.export(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), args.project,
+                                           use_cache=not args.no_cache)
+                for line in etch_ops.partial_warnings(document):
+                    print(line, file=sys.stderr)
+                if args.out:
+                    Path(args.out).write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+                    print(f"{len(document['components'])} components, {len(document['nets'])} nets -> {args.out}", file=sys.stderr)
+                else:
+                    _print(document)
+                return _empty_export_exit(document)
+            if args.command == "diff":
+                changes = etch_ops.diff(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), args.project,
+                                        before=args.before, after=args.after, log=lambda line: print(line, file=sys.stderr),
+                                        allow_partial=args.allow_partial)
+                for line in etch_ops.diff_partial_warnings(changes):
+                    print(line, file=sys.stderr)
+                if args.json or not sys.stdout.isatty():
+                    _print(changes)
+                etch_daily.emit_lines(etch_design.format_diff(changes, limit=args.limit))
+                return 0
+            if args.command == "sync":
+                summary = etch_ops.sync(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), args.project, drc=args.drc,
+                                        apply_eco=args.apply_eco, outputs_package=args.outputs, destination=args.out,
+                                        log=lambda line: print(line, file=sys.stderr),
+                                        allow_project_changes=args.allow_project_changes)
+                if args.json or not sys.stdout.isatty():
+                    _print(summary)
+                etch_daily.emit_lines(etch_ops.format_sync(summary))
+                return 0 if summary["passed"] else 3
+            if args.command == "clean":
+                summary = etch_ops.clean(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()),
+                                         older_than_days=args.older_than, yes=args.yes, force=args.force)
+                if args.json or not sys.stdout.isatty():
+                    _print(summary)
+                etch_daily.emit_lines(etch_ops.format_clean(summary))
+                return 0
+            if args.command == "eco":
+                stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
+                summary = etch_ops.eco(bridge, stager, args.project, pcb=args.pcb, apply=args.apply, only=args.only,
+                                       deny_kinds=args.deny_kind, to=args.to, log=lambda line: print(line, file=sys.stderr))
+                if args.json or not sys.stdout.isatty():
+                    _print(summary)
+                etch_daily.emit_lines(etch_ops.format_eco(summary, limit=args.limit))
+                return 3 if summary["blockers"] or (args.apply and summary["selected"] and not summary["applied"]) else 0
+            if args.command == "project":
+                stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=getattr(args, "overwrite_host", False))
+                if args.project_mode == "complete":
+                    _print(etch_ops.project_complete(bridge, stager, Path(args.project), pcb_template=args.pcb_template,
+                                                     outjob_template=args.outjob_template,
+                                                     log=lambda line: print(line, file=sys.stderr)))
+                    return 0
+                _print(etch_daily.pull_project(stager, Path(args.project), overwrite_local=args.overwrite_local))
+                return 0
+            if args.command == "sheets":
+                stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
+                if args.sheets_mode in ("keep", "restore"):
+                    handler = etch_ops.sheets_keep if args.sheets_mode == "keep" else etch_ops.sheets_restore
+                    _print(handler(bridge, stager, args.items, project=args.project, target=args.target))
+                    return 0
+                if len(args.items) != 1 or not (args.library and args.library_hashes and args.template):
+                    parser.error("etch sheets plan|apply needs one book plus --library, --library-hashes and --template")
+                summary = etch_ops.sheets(bridge, stager, args.items[0], project=args.project, target=args.target,
+                                          library=args.library, library_hashes=args.library_hashes,
+                                          template=args.template, apply=args.sheets_mode == "apply",
+                                          log=lambda line: print(line, file=sys.stderr))
+                if args.json or not sys.stdout.isatty():
+                    _print(summary)
+                etch_daily.emit_lines(etch_ops.format_sheets(summary))
+                return 3 if summary["blockers"] else 0
+            if args.command in {"outputs", "ipc"}:
+                stager = etch_daily.Stager(bridge, etch_daily.load_settings())
+                if args.command == "outputs" and args.package:
+                    stem = Path(args.project.replace("\\", "/")).stem
+                    value = etch_ops.output_package(bridge, stager, args.project, args.package,
+                                                    destination=args.out or Path("etch-outputs") / stem,
+                                                    log=lambda line: print(line, file=sys.stderr),
+                                                    allow_project_changes=args.allow_project_changes,
+                                                    templates=args.templates)
+                    if not sys.stdout.isatty():
+                        _print(value)
+                    etch_daily.emit_lines([f"{run['medium']}: {len(run['files'])} file(s) -> "
+                                           f"{Path(run['files'][0]['file']).parent if run['files'] else '-'}"
+                                           for run in value["outputs"]])
+                    return 0 if value["passed"] else 3
+                if args.command == "outputs":
+                    if not args.outjob:
+                        parser.error("etch outputs needs --package fab|assembly|all or --outjob NAME [--medium M]")
+                    stem = Path(args.project.replace("\\", "/")).stem
+                    _print(etch_ops.outputs(bridge, stager, args.project, args.outjob, medium=args.medium, kind=args.kind,
+                                            destination=args.out or Path("etch-outputs") / stem))
+                else:
+                    stem = Path(args.inputs[0].replace("\\", "/")).stem
+                    _print(etch_ops.ipc(bridge, stager, args.inputs, destination=args.out or Path("etch-ipc") / stem,
+                                        per_footprint=args.per_footprint, no_3d=args.no_3d, probe=args.probe,
+                                        log=lambda line: print(line, file=sys.stderr)))
+                return 0
+            if args.command == "fetch":
+                stager = etch_daily.Stager(bridge, etch_daily.load_settings())
+                _print(etch_daily.fetch_library(stager, Path(args.path), overwrite_local=args.overwrite_local))
+                return 0
+            if args.command == "dialog":
+                _print(etch_ops.dialog(bridge, args.dialog_action))
+                return 0
+            if args.command == "model":
+                from . import etch_model
+                log = lambda line: print("etch: " + line, file=sys.stderr)  # noqa: E731
+                if args.model_action in ("inspect", "preview") and not args.footprint:
+                    raise ValueError(f"{args.model_action} needs a footprint")
+                if args.model_action == "inspect":
+                    _print(etch_model.inspect(bridge, args.library, args.footprint))
+                elif args.model_action == "preview":
+                    candidates = []
+                    for item in args.set:
+                        name, _, fields = item.partition("=")
+                        candidates.append({"id": name, "fields": json.loads(fields)})
+                    zooms = []
+                    for item in args.zoom:
+                        name, _, spec = item.partition("=")
+                        view, center, span, *grid = spec.split(":")
+                        target = ({"pad": center.split("=", 1)[1]} if center.startswith("pad=")
+                                  else {"center_mm": [float(v) for v in center.split(",")]})
+                        zooms.append({"name": name, "view": view, "span_mm": float(span), **target,
+                                      **({"grid_mm": float(grid[0])} if grid else {})})
+                    _print(etch_model.preview(bridge, args.library, args.footprint, etch_daily.load_settings().state_dir, log,
+                                              coarse=args.coarse, candidates=candidates, body=args.body, views=args.views, seat=args.seat,
+                                              zooms=zooms, grid_mm=args.grid))
+                else:
+                    if args.plan:
+                        picks = json.loads(args.plan.read_text(encoding="utf-8"))
+                    elif args.receipt and args.preview_id:
+                        picks = [{"receipt": args.receipt, "id": args.preview_id}]
+                    else:
+                        raise ValueError("apply needs --plan, or --receipt and --id")
+                    _print(etch_model.apply(bridge, args.library, picks))
+                return 0
+            if args.command == "upgrade":
+                from . import etch_upgrade
+                etch_resources.require_source_checkout("etch upgrade check")
+                result = etch_upgrade.check(bridge, etch_daily.load_settings().state_dir, lambda line: print(line, file=sys.stderr))
+                _print(result)
+                return 0 if result["status"] == "accepted" else 1
+            if args.command == "call":
+                _print(bridge.call_job(args.action, _options(args.params, args.params_file)))
+                return 0
+            result = etch_ops.selftest(bridge, etch_daily.load_settings(), lambda line: print(line, file=sys.stderr))
+            if args.json or not sys.stdout.isatty():
+                _print(result)
+            print("selftest " + ("passed" if result["passed"] else "FAILED"), file=sys.stderr)
+            return 0 if result["passed"] else 1
+        if args.command == "evidence":
+            from .dotnet_core import run_provider_cli
+            if args.evidence_command == "plan":
+                command = ["evidence-plan", "--baseline", str(args.baseline),
+                           "--pcblib-state", str(args.pcblib_state),
+                           "--schlib-state", str(args.schlib_state),
+                           "--control-count", str(args.control_count), "--output", str(args.output)]
+                value = run_provider_cli(command)
+            elif args.evidence_command == "build":
+                value = run_provider_cli(["evidence-build", "--request", str(args.request),
+                                          "--output", str(args.output)])
+            elif args.evidence_command == "lock":
+                value = run_provider_cli(["evidence-lock-build", "--request", str(args.request),
+                                          "--repo-root", str(args.repo_root), "--output", str(args.output)])
+            elif args.evidence_command == "replay":
+                plan = run_provider_cli(["evidence-replay", "--candidate", str(args.candidate_directory)])
+                if args.execute:
+                    print("WARNING: " + str(plan.get("warning") or "evidence replay --execute runs scripts from the "
+                          "candidate's own repository; run it only on candidates you trust."), file=sys.stderr)
+                for command in plan.get("commands", []):
+                    print(("running: " if args.execute else "would run: ") + str(command.get("display")), file=sys.stderr)
+                if args.execute:
+                    value = run_provider_cli(["evidence-replay", "--candidate", str(args.candidate_directory),
+                                              "--execute", "1"], accepted_exit_codes=(0, 3))
+                else:
+                    print("not executed: re-run with --execute to run these commands", file=sys.stderr)
+                    value = plan
+            else:
+                command = ["evidence-budget-verify", "--candidate", str(args.candidate_directory),
+                           "--maximum-files", str(args.maximum_files), "--maximum-bytes", str(args.maximum_bytes)]
+                if args.output:
+                    command += ["--output", str(args.output)]
+                value = run_provider_cli(command, accepted_exit_codes=(0, 3))
+            _print(value)
+            return 0 if value.get("status") not in {"failed"} else 3
+        if args.command == "status":
+            value = _bridge(args).sync_status()
+            _emit(value, _status_lines(value), args)
+            return 0
+        if args.command == "drift":
+            from .dotnet_core import project_status
+            value = project_status(args.input, args.output, cached_only=args.cached_only)
+            _print(value)
+            return 0 if value["status"] == "clean" else 4
+        if args.command == "ops":
+            if args.ops_command == "si-pi-manifest":
+                from .si_pi_dataset import build_manifest, write_manifest
+                value = build_manifest(args.carrier_receipt, args.pcb_bundle, args.selection, args.ibis_registry)
+                write_manifest(args.output, value)
+                _print(value)
+                return 0
+            from .operations_server import FleetReader, OperationsConfig, serve
+            config = OperationsConfig.load(args.ops_config)
+            if args.ops_command == "fleet":
+                _print(FleetReader(config).read())
+                return 0
+            if args.ops_command == "history":
+                from .operations_history import HistoryReader, write_history
+                value = HistoryReader(config).compare(args.before, args.after)
+                if args.output:
+                    write_history(args.output, value)
+                _print(value)
+                return 0 if value["status"] == "clean" else 3
+            serve(config)
+            return 0
+        if args.command == "release batch compile":
+            from .library_release import compile_manifest
+            from .library_state import dump, load
+            result = compile_manifest(load(args.draft))
+            dump(args.output, result)
+            _print(result)
+            return 0
+
+        bridge = _bridge(args)
+        if args.command == "apply":
+            return _daily_apply(args, bridge)
+        if args.command == "render":
+            value, code = _render(args, bridge)
+            _print(value)
+            return code
+        if args.command == "job":
+            if args.cancel:
+                value = bridge.cancel_job(args.id)
+            elif args.wait:
+                value = bridge.wait_job(args.id)
+                _print(value)
+                return 0 if value.get("status") == "succeeded" else 1
+            else:
+                value = bridge.get_job(args.id)
+            _print(value)
+            return 0
+        if args.command == "convergence":
+            if args.convergence_command == "plan":
+                params = {"request_path": args.request, "plan_path": args.plan}
+                if args.receipt: params["receipt_path"] = args.receipt
+                value = bridge.call("project.convergence.plan", params)
+            else:
+                params = {"request_path": args.request, "plan_path": args.plan,
+                          "expected_plan_hash": args.expected_plan_hash, "approval_path": args.approval,
+                          "attribution_ledger_path": args.attribution_ledger, "receipt_path": args.receipt,
+                          "rollback_on_failure": args.rollback_on_failure}
+                if args.fault_before_member: params["fault_before_member"] = args.fault_before_member
+                value = bridge.call("project.convergence.apply", params)
+        elif args.command == "upgrade-gate-fingerprint":
+            value = bridge.call("system.upgrade_gate.fingerprint", {"artifact_path": args.artifact})
+        elif args.command == "upgrade-gate-status":
+            value = bridge.call("system.upgrade_gate.status", {})
+        elif args.command == "upgrade-gate-run":
+            value = bridge.call("system.upgrade_gate.run", {
+                "baseline_path": args.baseline, "fixture_path": args.fixture,
+                "behavioral_receipt_path": args.behavioral_receipt,
+                "project_path": args.project, "pcb_path": args.pcb,
+                "pcblib_path": args.pcblib, "schlib_path": args.schlib,
+                "artifact_path": args.artifact,
+            })
+        elif args.command == "swap-optimize-probe":
+            value = bridge.call("design.swap_optimizer.probe", {
+                "project_path": args.project, "pcb_path": args.pcb,
+                "artifact_path": args.artifact,
+            })
+        elif args.command == "pin-swap-option-set":
+            params = {
+                "pcb_path": args.pcb, "checked": args.checked,
+                "artifact_path": args.artifact,
+            }
+            if args.component_designator: params["component_designators"] = args.component_designator
+            if args.source_unique_id: params["source_unique_ids"] = args.source_unique_id
+            value = bridge.call("design.pin_swap_option.set", params)
+        elif args.command == "cross-probe":
+            params = {"project_path": args.project, "pcb_path": args.pcb,
+                      "sync_artifact_path": args.sync_artifact, "difference_id": args.difference_id,
+                      "artifact_path": args.artifact, "width": args.width, "height": args.height}
+            if args.capture_directory:
+                params["capture_directory"] = args.capture_directory
+            value = bridge.call("design.cross_probe.inspect", params)
+        elif args.command == "pull" and etch_daily.is_local_file(args.path):
+            local = Path(args.path)
+            stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
+            value = etch_daily.pull_library(stager, local, Path(args.bundle) if args.bundle else local.with_name(local.stem + ".observed.json"))
+        elif args.command == "pull":
+            if not args.bundle:
+                raise ValueError("etch pull of a host path needs --bundle <host bundle path>")
+            options = _options(args.options, args.options_file)
+            kind = _pull_kind(args.path)
+            if args.background and kind != "library":
+                raise ValueError("etch pull --background is the library session-end path only")
+            if args.background:
+                if not args.no_recycle:
+                    options = {**options, "recycle_after": True}
+                job = bridge.submit("library.refresh", {
+                    "path": args.path, "bundle_path": args.bundle, **options,
+                })
+                job_id = job.get("id")
+                value = {
+                    "status": "accepted",
+                    "job_id": job_id,
+                    "background": True,
+                    "recycle_after": not args.no_recycle,
+                    "path": args.path,
+                    "bundle_path": args.bundle,
+                    "resume_uri": f"{bridge.base_url.rstrip('/')}/v1/jobs/{job_id}",
+                    "authority": (
+                        "operator-triggered session-end pull; no watcher; "
+                        "worker recycle scheduled after dispatcher idle"
+                    ),
+                }
+            elif kind == "sheet":
+                value = bridge.call("schematic.refresh", {
+                    "path": args.path, "bundle_path": args.bundle, **options,
+                })
+            elif kind == "project":
+                value = bridge.call("schematic.project.refresh", {
+                    "path": args.path, "index_path": args.bundle, **options,
+                })
+                from .library_state import dump
+                from .schematic_state import load as load_document
+                from .schematic_surfaces import bind_native_captures
+                index = load_document(args.bundle)
+                bind_native_captures(index, options.get("capture_directory"))
+                dump(args.bundle, index)
+                value = {**value, "index_hash": index["content_hash"], "capture_directory": index.get("capture_directory")}
+            elif kind == "pcb":
+                value = bridge.call("design.pcb.pull", {
+                    "path": args.path, "output_directory": args.bundle, **options,
+                })
+            elif kind == "mba":
+                value = bridge.call("design.mba.pull", {
+                    "path": args.path, "output_directory": args.bundle, **options,
+                })
+            elif kind == "outjob":
+                value = bridge.call("design.outjob.pull", {
+                    "path": args.path, "output_directory": args.bundle, **options,
+                })
+            elif kind == "draftsman":
+                value = bridge.call("design.draftsman.pull", {
+                    "path": args.path, "output_directory": args.bundle, **options,
+                })
+            elif kind == "workspace":
+                value = bridge.call("design.workspace.pull", {
+                    "path": args.path, "output_directory": args.bundle, **options,
+                })
+            else:
+                value = bridge.refresh_library_state(args.path, args.bundle, **options)
+        elif args.command in {"import", "adopt"}:
+            value = bridge.import_library_state(
+                args.path, args.desired, args.state, args.adoption_report,
+                **_options(args.options, args.options_file),
+            )
+        elif args.command == "release plan":
+            options = _options(args.options, args.options_file)
+            if args.path.lower().endswith((".pcblib", ".schlib")):
+                value = _staged_plan(args, bridge, options)
+                _print(value)
+                return 0
+            value = (bridge.plan_design_pcb(args.path, args.desired, **options)
+                     if args.path.lower().endswith(".pcbdoc")
+                     else bridge.plan_design_outjob(args.path, args.desired, **options)
+                     if args.path.lower().endswith(".outjob")
+                     else bridge.plan_design_draftsman(args.path, args.desired, **options)
+                     if args.path.lower().endswith(".pcbdwf")
+                     else bridge.plan_design_workspace(args.path, args.desired, **options)
+                     if args.path.lower().endswith(".dsnwrk")
+                     else bridge.plan_library_state(args.path, args.desired, **options))
+        elif args.command == "release apply":
+            options = _options(args.options, args.options_file)
+            options.pop("plan_path", None)
+            options["approval_path"] = args.approval
+            options["attribution_ledger_path"] = args.attribution_ledger
+            value = (bridge.apply_design_pcb(args.path, args.desired, args.plan, **options)
+                     if args.path.lower().endswith(".pcbdoc")
+                     else bridge.apply_design_outjob(args.path, args.desired, args.plan, **options)
+                     if args.path.lower().endswith(".outjob")
+                     else bridge.apply_design_draftsman(args.path, args.desired, args.plan, **options)
+                     if args.path.lower().endswith(".pcbdwf")
+                     else bridge.apply_design_workspace(args.path, args.desired, args.plan, **options)
+                     if args.path.lower().endswith(".dsnwrk")
+                     else bridge.apply_library_state(args.path, args.desired, args.plan, **options))
+        elif args.command == "release review":
+            value = bridge.review_library_state(
+                args.path, args.desired, args.plan, args.review, args.output,
+                **_options(args.options, args.options_file),
+            )
+        elif args.command == "release review-plan":
+            value = bridge.call("plan.review", {"plan_path": args.plan, "review_path": args.review})
+        elif args.command == "release approve":
+            params = {"plan_path": args.plan, "review_path": args.review,
+                      "approval_path": args.approval, "tier": args.tier,
+                      "assertion_path": args.assertion}
+            if args.directive_ref:
+                params["directive_ref"] = args.directive_ref
+            value = bridge.call("plan.approve", params)
+        elif args.command == "release reject":
+            params = {"plan_path": args.plan, "review_path": args.review,
+                      "rejection_path": args.rejection, "principal": args.principal,
+                      "channel": args.channel, "reason": args.reason}
+            if args.directive_ref:
+                params["directive_ref"] = args.directive_ref
+            value = bridge.call("plan.reject", params)
+        elif args.command == "release attribution":
+            value = bridge.call("plan.attribution.query", {"receipt_path": args.receipt})
+        elif args.command == "evidence check":
+            if args.design:
+                options = _options(args.options, args.options_file)
+                params = {"project_path": args.path, "report_path": args.report, **options}
+                if args.drc:
+                    params["run_drc"] = True
+                value = bridge.call("design.check", params)
+            else:
+                params = {"path": args.path, "index_path": args.index, "report_path": args.report}
+                if args.contract:
+                    params["contract_path"] = args.contract
+                value = bridge.call("schematic.check", params)
+                from .library_state import content_hash, dump
+                from .schematic_state import load as load_document
+                report = load_document(args.report)
+                supplied_hash = report.get("content_hash")
+                canonical = dict(report)
+                canonical.pop("content_hash", None)
+                expected_hash = content_hash(canonical)
+                if supplied_hash is None:
+                    report["content_hash"] = expected_hash
+                    dump(args.report, report)
+                elif supplied_hash != expected_hash:
+                    raise ValueError("native schematic check report hash does not match canonical content")
+                value = {**value, "report_hash": report["content_hash"], "report_path": args.report}
+        elif args.command == "release batch apply":
+            from .library_release import execute
+            from .library_state import load
+            value = execute(load(args.manifest), bridge.call_job, journal_path=Path(args.journal))
+        else:
+            raise AssertionError(args.command)
+        _print(value)
+        return 0
+    except _HANDLED as exc:
+        return _report_error(exc, args)
+
+#: Failures every verb reports the same way (hint line, exit 124 for a job-wait timeout, 130 on interrupt).
+_HANDLED = (JobDetached, JobInterrupted, KeyboardInterrupt, ManagedBridgeError, ValueError, RuntimeError,
+            TimeoutError, OSError)
+
+
+def _report_error(exc: BaseException, args: argparse.Namespace) -> int:
+    """Print a failure of any verb (stdout for a detached job, stderr otherwise) and return its exit code."""
+    if isinstance(exc, JobDetached):
+        detached = exc
+        _print({"status": "accepted", "detached": True, "job_id": detached.job_id,
+                "action": detached.job.get("action"), "job_status": detached.job.get("status"),
+                "resume": f"etch job {detached.job_id} --wait",
+                "resume_uri": f"{args.url.rstrip('/')}/v1/jobs/{detached.job_id}"})
+        return 0
+    if isinstance(exc, JobInterrupted):
+        interrupted = exc
+        state = (interrupted.cancel or {}).get("status") or "cancel requested"
+        detail = f" (cancel failed: {interrupted.cancel_error})" if interrupted.cancel_error else ""
+        print(f"etch: interrupted; job {interrupted.job_id}: {state}{detail}", file=sys.stderr)
+        if state not in ("canceled", "succeeded", "failed", "interrupted"):
+            # The server cancels queued jobs only; a running job finishes on the host.
+            print(f"etch: the job keeps running on the host and local files were NOT updated; "
+                  f"wait with `etch job {interrupted.job_id} --wait`, then re-run the command "
+                  f"(add --overwrite-host if staging refuses the changed host copy)", file=sys.stderr)
+        return 130
+    if isinstance(exc, KeyboardInterrupt):
+        print("etch: interrupted", file=sys.stderr)
+        return 130
+    payload = exc.payload if isinstance(exc, ManagedBridgeError) else {
+        "error": {"code": _error_code(exc), "message": str(exc)}
+    }
+    if isinstance(exc, JobWaitTimeout):
+        payload = {"error": {"code": "JOB_WAIT_TIMEOUT", "message": str(exc), "job_id": exc.job_id,
+                             "job_status": exc.job.get("status")}}
+    ux.emit_error(payload, hint=_hint(exc, args))
+    return 124 if isinstance(exc, JobWaitTimeout) else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

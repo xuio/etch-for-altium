@@ -1,0 +1,185 @@
+[CmdletBinding()]
+param(
+    # Source tarball of tools/altium-automation (native/, windows/, config/, vendor/nuget, fixtures/ipc schema) copied from the developer machine.
+    [Parameter(Mandatory)][string]$Archive,
+    # Receipt / evidence JSON. Default: %ProgramData%\Etch\receipts\etch-dev (admin-only; this script runs elevated).
+    [string]$WorkRoot = '',
+    # Health-check URL; the client passes its target URL. Default = the plugin's generated local listener.
+    [string]$BaseUri = 'http://127.0.0.1:8766',
+    [string]$TaskName = 'EtchPluginLaunch',
+    [int]$WaitSeconds = 240
+)
+# Dev loop for host-side changes: unpack onto local NTFS, build, planned stop of Altium,
+# install the new extension release, start Altium through the watchdog task, wait ready.
+$ErrorActionPreference = 'Stop'
+# >>> etch-nofollow (the same block in every script that writes while elevated; a test keeps the copies identical)
+# An elevated write never goes through a link that the runtime user (Modify on C:\Etch and %ProgramData%\Etch\Plugin)
+# planted: the target and every ancestor up to the drive root must not be a junction, symbolic link or other reparse
+# point (checked before and after), missing folders are created one level at a time and checked, and a file is only
+# ever created new (CreateNew, never opened through an existing name) and then moved over the old one.
+function Get-EtchPathAttributes([string]$Path){try{[IO.File]::GetAttributes($Path)}catch [IO.FileNotFoundException],[IO.DirectoryNotFoundException]{$null}}
+function Assert-EtchNoLink([string]$Path){
+    $full=[IO.Path]::GetFullPath($Path);$p=$full
+    while($p){
+        $attributes=Get-EtchPathAttributes $p
+        if($null -ne $attributes -and ($attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Refusing ${full}: $p is a junction, symbolic link or other reparse point; nothing was written there."}
+        $p=[IO.Path]::GetDirectoryName($p)
+    }
+    $full
+}
+function New-EtchDirectoryNoLink([string]$Path){
+    $full=Assert-EtchNoLink $Path;$missing=@();$p=$full
+    while($p -and $null -eq (Get-EtchPathAttributes $p)){$missing=@($p)+$missing;$p=[IO.Path]::GetDirectoryName($p)}
+    foreach($folder in $missing){$null=[IO.Directory]::CreateDirectory($folder);$null=Assert-EtchNoLink $folder}
+    if(-not ((Get-EtchPathAttributes $full) -band [IO.FileAttributes]::Directory)){throw "Refusing ${full}: it is not a folder."}
+    $full
+}
+function New-EtchFileNoFollow([string]$Path,[byte[]]$Bytes){
+    $full=Assert-EtchNoLink $Path
+    $stream=[IO.File]::Open($full,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try{if($Bytes.Length -gt 0){$stream.Write($Bytes,0,$Bytes.Length)}}finally{$stream.Dispose()}
+    Assert-EtchNoLink $full
+}
+# The final move is MoveFileEx (a rename): it replaces a link itself, never its target, and fails on a folder or
+# junction. File.Replace (ReplaceFileW) and Move-Item -Force are never used on a runtime-user-writable path: the first
+# follows a planted link, the second moves the file into a planted folder or junction.
+if(-not ('EtchNoFollow.Native' -as [type])){Add-Type -Namespace EtchNoFollow -Name Native -MemberDefinition '[DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] public static extern bool MoveFileExW(string existingFileName,string newFileName,int flags);'}
+function Move-EtchFileNoFollow([string]$Source,[string]$Destination){
+    $full=Assert-EtchNoLink $Destination;$null=Assert-EtchNoLink $Source
+    $attributes=Get-EtchPathAttributes $full
+    if($null -ne $attributes -and ($attributes -band [IO.FileAttributes]::Directory)){throw "Refusing ${full}: it is a folder; nothing was written there."}
+    # MOVEFILE_REPLACE_EXISTING (1) | MOVEFILE_WRITE_THROUGH (8); no MOVEFILE_COPY_ALLOWED, so it stays a same-volume rename.
+    if(-not [EtchNoFollow.Native]::MoveFileExW($Source,$full,9)){
+        $code=[Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        throw [IO.IOException]::new("Could not move $Source over ${full}: "+([ComponentModel.Win32Exception]::new($code)).Message,$code)
+    }
+    Assert-EtchNoLink $full
+}
+function Write-EtchFileNoFollow([string]$Path,[byte[]]$Bytes,[switch]$KeepExisting){
+    $full=Assert-EtchNoLink $Path
+    $folder=New-EtchDirectoryNoLink ([IO.Path]::GetDirectoryName($full))
+    if($KeepExisting -and $null -ne (Get-EtchPathAttributes $full)){return $full}
+    $temporary=Join-Path $folder ('.etch-'+[Guid]::NewGuid().ToString('N')+'.tmp')
+    $null=New-EtchFileNoFollow $temporary $Bytes
+    try{$null=Move-EtchFileNoFollow $temporary $full}
+    finally{if($null -ne (Get-EtchPathAttributes $temporary)){[IO.File]::Delete($temporary)}}
+    Assert-EtchNoLink $full
+}
+function Write-EtchTextNoFollow([string]$Path,[string]$Text){Write-EtchFileNoFollow $Path ([Text.UTF8Encoding]::new($false).GetBytes($Text))}
+function Copy-EtchFileNoFollow([string]$Source,[string]$Destination){Write-EtchFileNoFollow $Destination ([IO.File]::ReadAllBytes($Source))}
+# <<< etch-nofollow
+# Pre-R2 dev installs unpacked a full source tree into <incoming>\src, which the runtime user can change. Nothing runs
+# from it any more; it is removed so that no script can ever pick it up. rd /s never follows a junction (it removes the
+# link itself), and the folders above it must not be links.
+function Remove-EtchLegacyDevStage{
+    $roots=@('C:\Etch\incoming\etch-dev')+@(Get-ChildItem -LiteralPath 'C:\Etch\incoming-instances' -Directory -Force -ErrorAction SilentlyContinue|Where-Object{-not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)}|ForEach-Object FullName)
+    foreach($root in $roots){
+        $legacy=Join-Path $root 'src'
+        if($null -eq (Get-EtchPathAttributes $legacy)){continue}
+        $null=Assert-EtchNoLink $root
+        & cmd.exe /d /c rd /s /q "$legacy" 2>&1|Out-Null
+        if($null -ne (Get-EtchPathAttributes $legacy)){throw "Could not remove the stale dev staging tree $legacy (left by an earlier etch dev install); remove it, then re-run."}
+        Write-Warning "Removed the stale dev staging tree $legacy."
+    }
+}
+Remove-EtchLegacyDevStage
+if (@(Get-Process -Name X2 -ErrorAction SilentlyContinue).Count -gt 1) { throw 'Shared host install requires all secondary instances closed; no process was stopped.' }
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$watch = [Diagnostics.Stopwatch]::StartNew()
+# Elevated outputs go below the admin-only %ProgramData%\Etch (Protect-EtchTree RX), never into C:\Etch where the
+# runtime user could swap a folder for a junction; any path is written without following links (etch-nofollow).
+if (-not $WorkRoot) { $WorkRoot = Join-Path (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Etch\receipts') 'etch-dev' }
+# The archive is copied into a fresh private folder (SYSTEM + Administrators + this account, created with that ACL),
+# hashed, unpacked, built and run only from there.
+function New-EtchPrivateFolder([string]$Path){
+    if(Test-Path -LiteralPath $Path){throw "Refusing ${Path}: the private staging folder already exists."}
+    $allowed=@('S-1-5-18','S-1-5-32-544',[Security.Principal.WindowsIdentity]::GetCurrent().User.Value)|Select-Object -Unique
+    $security=New-Object Security.AccessControl.DirectorySecurity
+    $security.SetAccessRuleProtection($true,$false)
+    foreach($sid in $allowed){$security.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $sid),'FullControl','ContainerInherit,ObjectInherit','None','Allow')))}
+    $info=New-Object IO.DirectoryInfo $Path
+    if($PSVersionTable.PSEdition -eq 'Core'){[IO.FileSystemAclExtensions]::Create($info,$security)}else{$info.Create($security)}
+    $acl=Get-Acl -LiteralPath $Path
+    $other=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])|Where-Object{$allowed -notcontains $_.IdentityReference.Value})
+    $linked=(Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint
+    if($linked -or -not $acl.AreAccessRulesProtected -or $other.Count -gt 0 -or $allowed -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value){throw "Private staging folder $Path is not SYSTEM + Administrators + the installing user only; nothing was unpacked."}
+}
+# The stage lives in this (elevated) account's own %TEMP% under a fresh random name, never below $WorkRoot: the runtime
+# user has Modify on C:\Etch\incoming and could rename $WorkRoot and put its own scripts in place between unpack and
+# run. $WorkRoot keeps only non-executable outputs (the receipt / evidence JSON). The stage is removed afterwards.
+if(-not $env:TEMP -or -not [IO.Path]::IsPathRooted($env:TEMP)){throw 'TEMP is not set to an absolute folder; nothing was unpacked.'}
+$stage=Join-Path $env:TEMP ('etch-dev-' + [Guid]::NewGuid().ToString('N'))
+New-EtchPrivateFolder $stage
+try {
+$null = New-EtchDirectoryNoLink $WorkRoot   # outputs only (receipt / evidence JSON)
+$privateArchive=Join-Path $stage 'etch-dev.tar.gz'
+Copy-Item -LiteralPath $Archive -Destination $privateArchive
+$archiveSha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $privateArchive).Hash.ToLowerInvariant()
+if((Get-FileHash -Algorithm SHA256 -LiteralPath $Archive).Hash.ToLowerInvariant() -ne $archiveSha256){throw "$Archive changed while it was copied; nothing was unpacked."}
+$source = Join-Path $stage 'tree'
+New-Item -ItemType Directory -Path $source | Out-Null
+tar -xzf $privateArchive -C $source
+if ($LASTEXITCODE -ne 0) { throw "Could not unpack $Archive" }
+& (Join-Path $source 'windows\build-plugin.ps1') -SourceRoot $source | Out-Null
+$dll = Join-Path $source 'native\managed-plugin\src\Etch.Plugin\bin\Release\net8.0-windows\Etch.Plugin.dll'
+$releaseId = 'etch-dev-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + (Get-FileHash -Algorithm SHA256 -LiteralPath $dll).Hash.Substring(0, 12).ToLowerInvariant()
+
+# Planned stop: the watchdog sees the marker and exits instead of restarting Altium.
+$marker = 'C:\Etch\evidence\managed-watchdog\planned-stop.requested'
+# The watchdog (runtime user) deletes the marker, so it stays in C:\Etch: created new, never through a link.
+$null = Write-EtchFileNoFollow $marker ([byte[]]@()) -KeepExisting
+$waitTask = $TaskName
+Get-Process -Name X2 -ErrorAction SilentlyContinue | Stop-Process -Force
+$deadline = (Get-Date).AddSeconds(30)
+while ((Get-Process -Name X2 -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
+if (Get-Process -Name X2 -ErrorAction SilentlyContinue) { throw 'X2.exe did not exit.' }
+$deadline = (Get-Date).AddSeconds(30)
+while ((Get-ScheduledTask -TaskName $waitTask).State -eq 'Running' -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
+if ((Get-ScheduledTask -TaskName $waitTask).State -eq 'Running') { Stop-ScheduledTask -TaskName $waitTask }
+
+& (Join-Path $source 'windows\install-plugin.ps1') -SourceRoot $source -ReleaseId $releaseId -ReceiptPath (Join-Path $WorkRoot 'last-install.json') | Out-Null
+
+# Dev host: hot reload of the worker (etch dev reload) is opt-in per server.json; release installs keep it off.
+# Set before Altium starts, in the default and every named instance config; all other keys stay as they are.
+# Site policy keys staged by the client (dev_server_keys, e.g. governedCandidateRoots) go in the same step,
+# so the new plugin never runs on its defaults. A failure here is reported but never leaves Altium stopped.
+$keysScript = Join-Path $source 'windows\set-server-json-keys.ps1'
+$siteKeys = Join-Path $source 'etch-dev-server-keys.json'
+# Private overlay builds stage the pre-rename key map: migrate old server.json key names in place first.
+$legacyKeys = Join-Path $source 'etch-overlay\etch-re-overlay\config\legacy-server-json-keys.json'
+$renameConfigs = @('none')
+try {
+    if (Test-Path -LiteralPath $legacyKeys -PathType Leaf) {
+        $renameResult = (& $keysScript -AllInstances -RenameFile $legacyKeys -Apply 6>$null | Select-Object -Last 1) | ConvertFrom-Json
+        $renameConfigs = @($renameResult.files | ForEach-Object { "$($_.status)" })
+    }
+} catch { $renameConfigs = @('error: ' + $_.Exception.Message) }
+$siteConfigs = $null
+try {
+    $keysResult = (& $keysScript -AllInstances -Json '{"developmentWorkerReload":true}' -Apply 6>$null | Select-Object -Last 1) | ConvertFrom-Json
+    $reloadConfigs = @($keysResult.files | ForEach-Object { "$($_.status)" })
+    if (Test-Path -LiteralPath $siteKeys -PathType Leaf) {
+        $siteResult = (& $keysScript -AllInstances -JsonFile $siteKeys -Apply 6>$null | Select-Object -Last 1) | ConvertFrom-Json
+        $siteConfigs = @($siteResult.files | ForEach-Object { "$($_.status)" })
+    } else { $siteConfigs = @('none') }
+} catch {
+    $reloadConfigs = @('error: ' + $_.Exception.Message)
+    if (-not $siteConfigs) { $siteConfigs = @('skipped') }
+}
+} finally {
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+Start-ScheduledTask -TaskName $TaskName
+$deadline = (Get-Date).AddSeconds($WaitSeconds)
+do {
+    $health = $null; $ready = $null
+    try { $health = Invoke-RestMethod -Uri "$BaseUri/v1/health" -TimeoutSec 2 } catch {}
+    try { $ready = Invoke-RestMethod -Uri "$BaseUri/v1/ready" -TimeoutSec 2 } catch {}
+    if ($health.status -eq 'ok' -and $ready.status -eq 'ready') {
+        [ordered]@{ status = 'installed'; release_id = $releaseId; archive_sha256 = $archiveSha256; seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1); process_id = $ready.process_id; development_worker_reload = ($reloadConfigs -join ','); site_server_keys = ($siteConfigs -join ','); legacy_key_renames = ($renameConfigs -join ',') } | ConvertTo-Json
+        exit 0
+    }
+    Start-Sleep -Seconds 2
+} while ((Get-Date) -lt $deadline)
+throw "Altium did not become ready after installing $releaseId (roll back with windows\rollback-release.ps1)."

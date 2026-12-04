@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/managed-job.schema.json",
+  "title": "Managed in-Altium job request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action", "params"],
+  "properties": {
+    "action": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{2,127}$"},
+    "params": {"type": "object"},
+    "idempotencyKey": {"type": ["string", "null"], "minLength": 8, "maxLength": 256}
+  }
+}

@@ -1,0 +1,91 @@
+# Windows installer: build etch-for-altium-setup-X.Y.Z.exe (unsigned for now) from the release's own wheel and plugin zip.
+#
+# Run it after the release workflow (release.yml) has stamped, built and attested the wheel and attested the plugin zip
+# on the DRAFT release. This job downloads exactly those two files plus their attestations, and
+# scripts/build-installer.ps1 refuses unless the wheel pins the zip's sha256 and `gh attestation verify` passes for
+# both. The installer bundles Python (this runner's pinned setup-python CPython) with etch and its dependencies, so
+# nothing is downloaded at install time. The .exe is attested and uploaded to the draft.
+#
+# Authenticode signing comes later (SignPath Foundation); until then Windows SmartScreen warns on first run.
+name: installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (vX.Y.Z); run release.yml for it first"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    permissions:
+      contents: write        # download/upload release assets
+      id-token: write        # sigstore signing for the attestation
+      attestations: write    # store the attestation (and read the existing ones)
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Check the tag, the version, the draft release and Inno Setup
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'tag must be vX.Y.Z' }
+          $version = [regex]::Match((Get-Content -Raw pyproject.toml), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          if ("v$version" -ne $env:TAG) { throw "pyproject version $version does not match $env:TAG" }
+          if ((gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json isDraft --jq .isDraft) -ne 'true') { throw "$env:TAG must be a draft release" }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc)) { throw "Inno Setup 6 is not on this runner image ($iscc)" }
+          "VERSION=$version" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Download the wheel, the plugin zip and their attestations
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force inputs | Out-Null
+          $files = "etch_for_altium-$env:VERSION-py3-none-any.whl", "etch-plugin-$env:VERSION.zip"
+          foreach ($name in $files) {
+            gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern $name --dir inputs
+            if ($LASTEXITCODE -ne 0) { throw "missing $name on the release (run release.yml first)" }
+            $digest = (Get-FileHash -Algorithm SHA256 "inputs/$name").Hash.ToLowerInvariant()
+            $scratch = New-Item -ItemType Directory -Force "attestations/$name"
+            Push-Location $scratch
+            gh attestation download "../../inputs/$name" --repo $env:GITHUB_REPOSITORY
+            $code = $LASTEXITCODE
+            Pop-Location
+            if ($code -ne 0) { throw "no attestation for $name" }
+            $bundle = @(Get-ChildItem $scratch -Filter "*$digest.jsonl")
+            if ($bundle.Count -ne 1) { throw "expected one attestation file for $name" }
+            Move-Item $bundle[0].FullName "inputs/$name.attestation.jsonl"
+          }
+      - name: Build the installer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/build-installer.ps1 -Version $env:VERSION -Repo $env:GITHUB_REPOSITORY -OutputDir dist `
+            -Wheel "inputs/etch_for_altium-$env:VERSION-py3-none-any.whl" -PluginZip "inputs/etch-plugin-$env:VERSION.zip"
+      - name: Attest the installer
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: dist/etch-for-altium-setup-*.exe
+      - name: Upload the installer and list its digest
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = "dist/etch-for-altium-setup-$env:VERSION.exe"
+          gh release upload $env:TAG $exe --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'upload failed' }
+          $digest = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
+          "### $env:TAG installer (unsigned)", '```', "$digest  etch-for-altium-setup-$env:VERSION.exe", '```',
+            "Verify: gh attestation verify etch-for-altium-setup-$env:VERSION.exe --repo $env:GITHUB_REPOSITORY" |
+            Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY

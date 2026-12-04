@@ -1,0 +1,188 @@
+using System.Text.Json;
+using Etch.Plugin;
+
+if (args.Length == 2 && args[0] == "derive-profiles")
+{
+    // Offline mechanical derivation from explicit, audited content-hash aliases.
+    // No live dialog can teach the policy a new structure implicitly.
+    using var corpus = JsonDocument.Parse(File.ReadAllBytes(args[1]));
+    var groups = new Dictionary<string, (DialogStructuralIdentity.Profile Profile, SortedSet<string> Aliases)>();
+    foreach (var row in corpus.RootElement.EnumerateArray())
+    {
+        var content = row.GetProperty("fingerprint");
+        var derived = DialogStructuralIdentity.FromContent(content);
+        if (derived.ClassName == "TSetupHelperDlg" && derived.NormalizedTitle.StartsWith("Signal Integrity Model Assignments for ", StringComparison.Ordinal))
+            derived = derived with { NormalizedTitle = "Signal Integrity Model Assignments for <board>.PcbDoc", TitlePattern = @"^Signal Integrity Model Assignments for [^\\/:]+\.PcbDoc$" };
+        if (DialogStructuralIdentity.Denied(derived.ClassName, derived.NormalizedTitle)) throw new Exception("Denied corpus alias");
+        if (!groups.TryGetValue(derived.Sha256, out var group)) group = (derived, new SortedSet<string>(StringComparer.Ordinal));
+        group.Aliases.Add(row.GetProperty("alias").GetString()!);
+        groups[derived.Sha256] = group;
+    }
+    var profiles = groups.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => new {
+        aliases = item.Value.Aliases.ToArray(), class_name = item.Value.Profile.ClassName,
+        normalized_title = item.Value.Profile.NormalizedTitle, title_pattern = item.Value.Profile.TitlePattern,
+        skeleton = item.Value.Profile.Skeleton, sha256 = item.Key
+    }).ToArray();
+    Console.WriteLine(JsonSerializer.Serialize(new { schema = "org.etch.dialog-structural-identities", version = "1.0.0", profiles }, new JsonSerializerOptions { WriteIndented = true }));
+    return;
+}
+
+var passed = new List<string>();
+void Check(string name, bool result) { if (!result) throw new Exception("FAILED: " + name); passed.Add(name); }
+Check("owned_enabled_dock_is_not_modal", DialogStructuralIdentity.NonModalDockFrame("TClientBarControl", "", true, true));
+Check("disabled_owner_dock_fails_closed", !DialogStructuralIdentity.NonModalDockFrame("TClientBarControl", "", true, false));
+Check("unowned_dock_fails_closed", !DialogStructuralIdentity.NonModalDockFrame("TClientBarControl", "", false, true));
+Check("unknown_form_not_exempt", !DialogStructuralIdentity.NonModalDockFrame("UnknownForm", "", true, true));
+foreach (var denied in new[] { "License", "Sign in", "Account", "Altium 365" })
+    Check("dock_deny_wins_" + denied, !DialogStructuralIdentity.NonModalDockFrame("TClientBarControl", denied, true, true));
+JsonElement Content(string title, string edit, string item, bool disabled = false, bool extra = false, bool reverse = false, string kind = "TForm_DesignRules")
+{
+    var controls = new List<object> {
+        new { path = "0", className = "TdxTreeList", text = item, controlId = 4, style = disabled ? 1 : 0 },
+        new { path = "1", className = "Edit", text = edit, controlId = 1148, style = 0 },
+        new { path = "2", className = "TXPBitBtn", text = "OK", controlId = 1, style = 0 },
+        new { path = "3", className = "TXPBitBtn", text = "Cancel", controlId = 2, style = 0 }
+    };
+    if (extra) controls.Add(new { path = "4", className = "UnknownControl", text = "", controlId = 5, style = 0 });
+    if (reverse) controls.Reverse();
+    return JsonSerializer.SerializeToElement(new { className = kind, title, style = disabled ? 1 : 0, controls, automationElements = new[] { new { name = item, selected = disabled } } });
+}
+var before = Content("Rules", "file01", "UnpouredPolygon");
+var profile = DialogStructuralIdentity.FromContent(before);
+Check("same_dialog_selection_edit_and_disabled_transition", DialogStructuralIdentity.Matches(profile, Content("Rules", "file02", "All Rules", true)));
+Check("different_skeleton_fails_closed", !DialogStructuralIdentity.Matches(profile, Content("Rules", "file01", "All Rules", extra: true)));
+Check("order_irrelevant_controls", DialogStructuralIdentity.Matches(profile, Content("Rules", "file01", "All Rules", reverse: true)));
+Check("wrong_form_fails_closed", !DialogStructuralIdentity.Matches(profile, Content("Rules", "", "", kind: "UnknownDialog")));
+foreach (var denied in new[] { "License", "Sign in", "Account", "Altium 365" }) {
+    var malicious = DialogStructuralIdentity.FromContent(Content(denied, "", ""));
+    Check("deny_wins_" + denied, !DialogStructuralIdentity.Matches(malicious, Content(denied, "", "")));
+}
+Check("denied_form_class", DialogStructuralIdentity.Denied("TEnterpriseSignInForm", "Hello"));
+var dynamic = DialogStructuralIdentity.FromContent(Content("Assignment for board01.PcbDoc", "", ""), "Assignment for <board>.PcbDoc", @"^Assignment for [^\\/:]+\.PcbDoc$");
+Check("per_dialog_title_pattern", DialogStructuralIdentity.Matches(dynamic, Content("Assignment for other.PcbDoc", "", "")));
+Check("pattern_does_not_admit_other_titles", !DialogStructuralIdentity.Matches(dynamic, Content("Other Dialog", "", "")));
+Check("deny_before_normalization", !DialogStructuralIdentity.Matches(dynamic, Content("Assignment for Account.PcbDoc", "", "")));
+var unitProfile = DialogStructuralIdentity.FromContent(Content("PCB Rules and Constraints Editor [mil]", "", ""), "PCB Rules and Constraints Editor [mil]", @"^PCB Rules and Constraints Editor \[(?:mil|mm)\]$");
+Check("rules_editor_mm_units", DialogStructuralIdentity.Matches(unitProfile, Content("PCB Rules and Constraints Editor [mm]", "", "")));
+foreach (var title in new[] { "PCB Rules and Constraints Editor [cm]", "XPCB Rules and Constraints Editor [mm]", "PCB Rules and Constraints Editor [mm] extra" })
+    Check("rules_editor_title_rejected_" + title, !DialogStructuralIdentity.Matches(unitProfile, Content(title, "", "")));
+Check("rules_editor_mm_extra_structure_rejected", !DialogStructuralIdentity.Matches(unitProfile, Content("PCB Rules and Constraints Editor [mm]", "", "", extra: true)));
+Check("exact_title_without_pattern", !DialogStructuralIdentity.Matches(profile, Content("Rules 2", "", "")));
+Check("structure_hash_stable", profile.Sha256 == DialogStructuralIdentity.FromContent(Content("Rules", "different", "other", true)).Sha256);
+JsonElement Named(string id) => JsonSerializer.SerializeToElement(new { className = "Rules", title = "Rules", controls = new[] {
+    new { path = "0", className = "TXPBitBtn", text = "OK", controlId = 1 }
+}, automationElements = new[] {
+    new { className = "TXPBitBtn", automationId = id, frameworkId = "Win32", controlType = "ControlType.Button" }
+}});
+Check("different_stable_control_name_fails_closed", !DialogStructuralIdentity.Matches(DialogStructuralIdentity.FromContent(Named("Button_OK")), Named("UnexpectedButton")));
+Check("encode_decode_integrity", DialogStructuralIdentity.Decode(DialogStructuralIdentity.Encode(profile)).Sha256 == profile.Sha256);
+Check("real_rules_editor_selection_states_share_identity",
+    DialogStructuralIdentity.Require("sha256:bc22e6f7e8bb36acd1dd4a00ac5a9f512bd0dee7ae4a2c21907fc0a471f22af5").Sha256 ==
+    DialogStructuralIdentity.Require("sha256:3a76c2ae09fcf2a9ad15a235641e6eeee89137fa801dcd2ee989b41b099d9786").Sha256);
+Check("real_si_assignment_states_share_identity",
+    DialogStructuralIdentity.Require("sha256:32baa63599f90115da94cd98f6e7a78a898941019f63f528e5207e1a13ee9ecc").Sha256 ==
+    DialogStructuralIdentity.Require("sha256:6a2f58ddf9c9dc5419b15e5910a6728c2c5771d0bfd6d234ef7fa9df16f11679").Sha256);
+JsonElement Wpf(string guid, string save = "Save All", string discard = "Save None", bool winForm = false) => JsonSerializer.SerializeToElement(new
+{
+    className = winForm ? "WindowsForms10.Window" : $"HwndWrapper[DefaultDomain;;{guid}]", title = "Unsaved Changes",
+    controls = Array.Empty<object>(),
+    automationElements = new[] {
+        new { controlType = "ControlType.Text", className = "TextBlock", name = "2 documents have unsaved changes", automationId = "", frameworkId = "WPF" },
+        new { controlType = "ControlType.List", className = "ListBox", name = "", automationId = "DocumentList", frameworkId = "WPF" },
+        new { controlType = "ControlType.ListItem", className = "ListBoxItem", name = guid, automationId = "", frameworkId = "WPF" },
+        new { controlType = "ControlType.Button", className = "Button", name = save, automationId = "", frameworkId = "WPF" },
+        new { controlType = "ControlType.Button", className = "Button", name = discard, automationId = "", frameworkId = "WPF" },
+        new { controlType = "ControlType.Button", className = "Button", name = "Cancel", automationId = "CancelButton", frameworkId = "WPF" },
+    }
+});
+var wpfProfile = DialogStructuralIdentity.FromContent(Wpf("a8b6392b-a04d-402d-a7b1-aa84bed89552"));
+Check("wpf_host_class_guid_normalized", wpfProfile.ClassName == "HwndWrapper[DefaultDomain;;*]");
+Check("wpf_same_dialog_other_process_matches", DialogStructuralIdentity.Matches(wpfProfile, Wpf("0f0e0d0c-0b0a-0908-0706-050403020100")));
+Check("wpf_button_caption_is_structure", !DialogStructuralIdentity.Matches(wpfProfile, Wpf("0f0e0d0c-0b0a-0908-0706-050403020100", discard: "Discard")));
+Check("wpf_rows_only_for_wpf_hosts", !DialogStructuralIdentity.Matches(wpfProfile, Wpf("x", winForm: true)) && DialogStructuralIdentity.FromContent(Wpf("x", winForm: true)).Skeleton.All(row => !row.Contains("wpf-")));
+Check("wpf_list_rows_are_content", wpfProfile.Skeleton.Any(row => row.Contains("DocumentList")) && wpfProfile.Skeleton.All(row => !row.Contains("ListBoxItem")));
+Check("wpf_deny_before_match", !DialogStructuralIdentity.Matches(wpfProfile, JsonSerializer.SerializeToElement(new { className = "HwndWrapper[DefaultDomain;;0f0e0d0c-0b0a-0908-0706-050403020100]", title = "Sign in", controls = Array.Empty<object>(), automationElements = Array.Empty<object>() })));
+Check("wpf_profile_encode_decode", DialogStructuralIdentity.Decode(DialogStructuralIdentity.Encode(wpfProfile)).Sha256 == wpfProfile.Sha256);
+JsonElement Menu(string[] items, string kind = "TdxBarSubMenuControl", string title = "") => JsonSerializer.SerializeToElement(new
+{
+    className = kind, title, controls = Array.Empty<object>(),
+    automationElements = new object[] { new { controlType = "ControlType.Pane", className = "TdxBarShadowPart", name = "", automationId = "", frameworkId = "Win32" } }
+        .Concat(items.Select(item => (object)new { controlType = "ControlType.MenuItem", className = "TClientDxBarItemLink", name = item, automationId = item, frameworkId = "" })).ToArray()
+});
+var rulesMenu = new[] { "Add Rule", "Duplicate Rule", "Move to", "Delete Rule...", "Report...", "Export Rules...", "Import Rules..." };
+var menuProfile = DialogStructuralIdentity.FromContent(Menu(rulesMenu));
+Check("menu_entries_are_structure", menuProfile.Skeleton.Length == rulesMenu.Length && DialogStructuralIdentity.Matches(menuProfile, Menu(rulesMenu.Reverse().ToArray())));
+Check("menu_added_entry_fails_closed", !DialogStructuralIdentity.Matches(menuProfile, Menu(rulesMenu.Append("Delete All Rules").ToArray())));
+Check("menu_missing_entry_fails_closed", !DialogStructuralIdentity.Matches(menuProfile, Menu(rulesMenu.Where(item => item != "Report...").ToArray())));
+Check("menu_renamed_entry_fails_closed", !DialogStructuralIdentity.Matches(menuProfile, Menu(rulesMenu.Select(item => item == "Import Rules..." ? "Import Rules" : item).ToArray())));
+Check("menu_rows_only_for_menu_windows", DialogStructuralIdentity.FromContent(Menu(rulesMenu, kind: "TForm_Other")).Skeleton.All(row => !row.Contains("menu-item")));
+Check("menu_deny_before_match", !DialogStructuralIdentity.Matches(menuProfile, Menu(rulesMenu, title: "Sign in")));
+Check("menu_items_are_uia_targets_only_in_menus", DialogStructuralIdentity.IsUiaInvokeTarget("TdxBarSubMenuControl", "ControlType.MenuItem") &&
+    !DialogStructuralIdentity.IsUiaInvokeTarget("TForm_DesignRules", "ControlType.MenuItem") && DialogStructuralIdentity.IsUiaInvokeTarget("TForm_DesignRules", "ControlType.Button"));
+Check("real_rules_tree_menu_profile", DialogStructuralIdentity.Require("sha256:bd8c9268ebcb604f8896977769540570e37e855eca53355a47ab1f3dc9f9abc8").Sha256 == menuProfile.Sha256);
+Check("menu_shadow_while_menu_open", DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "", true, 0, true));
+Check("menu_shadow_without_menu_fails_closed", !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "", true, 0, false));
+Check("menu_shadow_with_children_or_title_fails_closed", !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "", true, 1, true) &&
+    !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "Shadow", true, 0, true) && !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "", false, 0, true));
+Check("menu_shadow_class_is_exact", !DialogStructuralIdentity.MenuShadow("TdxBarShadowPartX", "", true, 0, true));
+var importFile = DialogStructuralIdentity.Require("sha256:c00576757ae2c8181188d227ea19fb7a49db4741a0d0e5fb39358bb52993b169");
+var importFileLate = DialogStructuralIdentity.Require("sha256:1c31c9d8f806cd63988a6c7e1b1dc757064cfb4756081b17f384a9871d90d735");
+Check("import_file_variant_is_the_audited_late_structure", importFileLate.Sha256 == "sha256:1b53f2f741e702a9ffdcfcc4b9d9e7b0cd515bb06ba2031b17980d0cede18bac" &&
+    importFile.Sha256 == "sha256:bd561e4c98bdb66b3a69f3148f35885f8dba4b836ba9c4c534351f2a54f15ff0");
+Check("import_file_variant_differs_only_by_late_stable_names", importFileLate.ClassName == importFile.ClassName && importFileLate.NormalizedTitle == importFile.NormalizedTitle &&
+    importFileLate.Skeleton.Except(importFile.Skeleton).Order(StringComparer.Ordinal).SequenceEqual(new[] { "[\"stable-name\",\"Address Band Root\",\"41477\"]", "[\"stable-name\",\"ComboBoxEx32\",\"1148\"]" }) &&
+    !importFile.Skeleton.Except(importFileLate.Skeleton).Any());
+Check("mba_menu_class_is_a_menu", DialogStructuralIdentity.IsMenuWindow("TxpBarSubMenuControl") && DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "", true, 0, true) &&
+    DialogStructuralIdentity.FromContent(Menu(rulesMenu, kind: "TxpBarSubMenuControl")).Skeleton.Length == rulesMenu.Length);
+Check("menu_item_mouse_targets_only_menu_items_in_menus", DialogStructuralIdentity.IsMenuItemTarget("TdxBarSubMenuControl", "ControlType.MenuItem") &&
+    !DialogStructuralIdentity.IsMenuItemTarget("TdxBarSubMenuControl", "ControlType.Button") && !DialogStructuralIdentity.IsMenuItemTarget("TForm_DesignRules", "ControlType.MenuItem"));
+// Drawing-race settle (C2 Import File before its address band). A fake clock advances only by the
+// settle's own sleeps; the settle receives no press/close/input callback at all, and the recorder
+// proves it calls nothing but capture, classify and sleep.
+(DialogDeclaredSettle.Outcome Outcome, DialogDeclaredSettle State, List<string> Calls, JsonElement Last) Settle(JsonElement initial, Func<int, JsonElement?> nth, DialogStructuralIdentity.Profile[] declaredProfiles)
+{
+    var calls = new List<string>(); var now = DateTimeOffset.Parse("2026-10-06T00:00:00Z"); var captures = 0;
+    var state = new DialogDeclaredSettle(declaredProfiles);
+    var outcome = DialogDeclaredSettle.Run(state, new Box(initial),
+        () => { calls.Add("capture"); var next = nth(captures++); return next is { } value ? new Box(value) : null; },
+        box => box.Content,
+        box => { calls.Add("classify"); return declaredProfiles.Any(declared => DialogStructuralIdentity.Matches(declared, box.Content)); },
+        () => now, delay => { calls.Add("sleep"); now += delay; }, out var last);
+    return (outcome, state, calls, last.Content);
+}
+var drawn = Content("Rules", "file01", "All Rules");
+var drawing = Content("Rules", "file01", "All Rules", extra: true);
+var declaredRules = new[] { DialogStructuralIdentity.FromContent(drawn) };
+Check("settle_transient_is_not_the_declared_structure", !DialogStructuralIdentity.Matches(declaredRules[0], drawing));
+var settled = Settle(drawing, index => index < 2 ? drawing : drawn, declaredRules);
+Check("settle_then_match", settled.Outcome == DialogDeclaredSettle.Outcome.Matched && DialogStructuralIdentity.Matches(declaredRules[0], settled.Last));
+Check("settle_records_settle_ms_and_transient_structures", settled.State.SettleMs(settled.State.FirstUnmatchedUtc!.Value + TimeSpan.FromMilliseconds(300)) == 300 &&
+    settled.State.TransientStructureSha256.SequenceEqual(new[] { DialogStructuralIdentity.FromContent(drawing).Sha256 }));
+Check("settle_recaptures_every_interval", settled.Calls.Count(call => call == "capture") == 3 && settled.Calls.Count(call => call == "sleep") == 3 && DialogDeclaredSettle.Interval == TimeSpan.FromMilliseconds(100));
+Check("settle_presses_nothing", settled.Calls.All(call => call is "capture" or "classify" or "sleep") &&
+    typeof(DialogDeclaredSettle).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.DeclaredOnly) // etch-self-reflection
+        .All(method => method.Name is "get_FirstUnmatchedUtc" or "set_FirstUnmatchedUtc" or "get_TransientStructureSha256" or "DeclaredForm" or "Unmatched" or "SettleMs" or "Run"));
+var timedOut = Settle(drawing, _ => drawing, declaredRules);
+Check("settle_timeout_fails_closed", timedOut.Outcome == DialogDeclaredSettle.Outcome.TimedOut && !DialogStructuralIdentity.Matches(declaredRules[0], timedOut.Last));
+Check("settle_timeout_is_bounded", DialogDeclaredSettle.Window == TimeSpan.FromMilliseconds(1500) && timedOut.Calls.Count(call => call == "sleep") == 15 && timedOut.Calls.All(call => call is "capture" or "classify" or "sleep"));
+Check("settle_timeout_records_transient_structure", timedOut.State.FirstUnmatchedUtc is not null && timedOut.State.TransientStructureSha256.Length == 1);
+var undeclared = Settle(Content("Other Dialog", "file01", "All Rules", extra: true), _ => drawn, declaredRules);
+Check("undeclared_never_settles", undeclared.Outcome == DialogDeclaredSettle.Outcome.NotDeclared && undeclared.Calls.Count == 0 && undeclared.State.FirstUnmatchedUtc is null);
+var otherForm = Settle(Content("Rules", "file01", "All Rules", extra: true, kind: "TOtherForm"), _ => drawn, declaredRules);
+Check("undeclared_class_never_settles", otherForm.Outcome == DialogDeclaredSettle.Outcome.NotDeclared && otherForm.Calls.Count == 0);
+var retitled = Settle(drawing, index => index < 1 ? drawing : Content("Other Dialog", "file01", "All Rules"), declaredRules);
+Check("settle_stops_when_form_becomes_undeclared", retitled.Outcome == DialogDeclaredSettle.Outcome.NotDeclared && retitled.Calls.Count(call => call == "capture") == 2);
+var deniedMidway = Settle(drawing, index => index < 1 ? drawing : Content("Sign in", "", ""), declaredRules);
+Check("settle_deny_wins", deniedMidway.Outcome == DialogDeclaredSettle.Outcome.Denied && deniedMidway.Calls.All(call => call is "capture" or "classify" or "sleep"));
+Check("settle_denied_initial_never_settles", Settle(Content("Sign in", "", ""), _ => drawn, declaredRules) is { Outcome: DialogDeclaredSettle.Outcome.Denied, Calls.Count: 0 });
+Check("settle_window_gone", Settle(drawing, _ => null, declaredRules).Outcome == DialogDeclaredSettle.Outcome.Gone);
+Check("settle_without_declarations_never_settles", Settle(drawing, _ => drawn, []) is { Outcome: DialogDeclaredSettle.Outcome.NotDeclared, Calls.Count: 0 });
+var patterned = new DialogDeclaredSettle(new[] { dynamic });
+Check("settle_declared_form_uses_title_pattern", patterned.DeclaredForm(Content("Assignment for other.PcbDoc", "", "")) && !patterned.DeclaredForm(Content("Assignment for other.SchDoc", "", "")));
+var importFiles = new DialogDeclaredSettle(new[] { importFile, importFileLate });
+var importTransient = JsonSerializer.SerializeToElement(new { className = "#32770", title = "Import File", controls = new[] { new { path = "0", className = "DUIViewWndClassName", text = "", controlId = 0 } }, automationElements = Array.Empty<object>() });
+Check("real_import_file_transient_is_a_declared_form", importFiles.DeclaredForm(importTransient) && !DialogStructuralIdentity.Matches(importFile, importTransient) && !DialogStructuralIdentity.Matches(importFileLate, importTransient) &&
+    !importFiles.DeclaredForm(JsonSerializer.SerializeToElement(new { className = "#32770", title = "Open", controls = Array.Empty<object>(), automationElements = Array.Empty<object>() })));
+Console.WriteLine(JsonSerializer.Serialize(new { passed = passed.Count, failed = 0, cases = passed }));
+
+sealed record Box(JsonElement Content);

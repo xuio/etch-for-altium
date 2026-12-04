@@ -1,0 +1,62 @@
+{
+  "release_id": "RevA.2",
+  "state": {
+    "schema": "org.etch.project-snapshot",
+    "version": "1.1.0",
+    "project_path": "C:\\Candidates\\OperationsHistory\\History.PrjPcb",
+    "project_sha256": "0f8888a9029e0ad53001dab68906bf7068f1b0b0db7249a4091a90918a2b3c8f",
+    "compiled": true,
+    "needs_compile": false,
+    "violation_count": 0,
+    "documents": [
+      {
+        "path": "C:\\Candidates\\OperationsHistory\\Audio.SchDoc",
+        "sha256": "ad5428b995f5edeb536e2131240047029d684efd47b678f6395dfc499bbe3333",
+        "kind": "SCH",
+        "physical_document": true,
+        "virtual_document": false
+      }
+    ],
+    "schematic_connectivity": {
+      "nets": [
+        {
+          "name": "AUDIO_INPUT",
+          "full_name": "AUDIO_INPUT",
+          "harness_type": null,
+          "pins": [
+            {
+              "designator": "R1",
+              "pin": "1",
+              "pin_name": "1",
+              "sheet": "AUDIO",
+              "inferred_from_harness": false
+            },
+            {
+              "designator": "U1",
+              "pin": "2",
+              "pin_name": "IN",
+              "sheet": "AUDIO",
+              "inferred_from_harness": false
+            }
+          ]
+        }
+      ]
+    },
+    "schematic_topology": {
+      "changed": false,
+      "resources": []
+    },
+    "variants": {
+      "variants": []
+    },
+    "harnesses": {
+      "harnesses": []
+    },
+    "project_parameters": {
+      "parameters": []
+    },
+    "messages": {},
+    "authority": "cached Altium native project snapshot fixture"
+  },
+  "semantic_hash": "3f80c6f164ef05d4b921d5066a41da1a39f02de5b386b5c5612f06c60473fd6f"
+}

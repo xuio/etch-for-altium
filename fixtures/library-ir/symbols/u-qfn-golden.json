@@ -1,0 +1,170 @@
+{
+  "citations": [
+    {
+      "id": "house-rules",
+      "locator": "complete schematic symbol ruleset",
+      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    }
+  ],
+  "content_hash": "sha256:071b41a9cb30538f7e0298888b5625abaee85e1b0b2f1be6ceb5815b67bc54b1",
+  "description": "QFN DAP placement and naming fixture",
+  "designator_prefix": "U",
+  "graphics": [
+    {
+      "bounds_mil": [
+        -1000,
+        -700,
+        1000,
+        700
+      ],
+      "fill_color": "#FFFFB0",
+      "id": "body",
+      "line_color": "#800000",
+      "line_width": "smallest",
+      "part_id": 1,
+      "solid": true,
+      "type": "rectangle"
+    }
+  ],
+  "id": "u-qfn-golden",
+  "invariants": {
+    "expected_part_count": 1,
+    "expected_pin_count": 5
+  },
+  "name": "U-QFN-GOLDEN",
+  "parameters": {
+    "FixtureClassification": "GENERIC",
+    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+  },
+  "parts": [
+    {
+      "body_bounds_mil": [
+        -1000,
+        -700,
+        1000,
+        700
+      ],
+      "id": "core",
+      "kind": "signal",
+      "name": "QFN",
+      "part_id": 1
+    }
+  ],
+  "pins": [
+    {
+      "at_mil": [
+        -1000,
+        -700
+      ],
+      "designator": "DAP",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "dap",
+      "interface": null,
+      "length_mil": 200,
+      "name": "DAP",
+      "original_name": "DAP",
+      "part_id": 1,
+      "power_domain": "CORE",
+      "side": "left",
+      "signal_role": "ground"
+    },
+    {
+      "at_mil": [
+        -1000,
+        -500
+      ],
+      "designator": "4",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "gnd",
+      "interface": null,
+      "length_mil": 200,
+      "name": "GND",
+      "original_name": "GND",
+      "part_id": 1,
+      "power_domain": "CORE",
+      "side": "left",
+      "signal_role": "ground"
+    },
+    {
+      "at_mil": [
+        -1000,
+        300
+      ],
+      "designator": "2",
+      "electrical_type": "input",
+      "hidden": false,
+      "id": "in",
+      "interface": null,
+      "length_mil": 200,
+      "name": "IN",
+      "original_name": "IN",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "left",
+      "signal_role": "input"
+    },
+    {
+      "at_mil": [
+        1000,
+        300
+      ],
+      "designator": "3",
+      "electrical_type": "output",
+      "hidden": false,
+      "id": "out",
+      "interface": null,
+      "length_mil": 200,
+      "name": "OUT",
+      "original_name": "OUT",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "right",
+      "signal_role": "output"
+    },
+    {
+      "at_mil": [
+        -1000,
+        700
+      ],
+      "designator": "1",
+      "electrical_type": "power",
+      "hidden": false,
+      "id": "vdd",
+      "interface": null,
+      "length_mil": 200,
+      "name": "VDD",
+      "original_name": "VDD",
+      "part_id": 1,
+      "power_domain": "CORE",
+      "side": "left",
+      "signal_role": "supply"
+    }
+  ],
+  "provenance": [
+    {
+      "citation_ids": [
+        "house-rules"
+      ],
+      "classification": "generic",
+      "id": "fixture",
+      "scope": "acceptance fixture only"
+    }
+  ],
+  "rules": {
+    "a3_envelope_mil": [
+      14500,
+      9500
+    ],
+    "body_fill_color": "#FFFFB0",
+    "body_line_color": "#800000",
+    "glyph_color": "#0000FF",
+    "grid_mil": 100,
+    "normal_fit_height_mil": 5400
+  },
+  "schema": "org.etch.symbol",
+  "symbol_kind": "chip",
+  "units": "mil",
+  "version": "0.1.0"
+}

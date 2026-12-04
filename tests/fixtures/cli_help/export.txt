@@ -1,0 +1,18 @@
+usage: etch export [-h] [--snapshot SNAPSHOT_HANDLE] [--out OUT] [--no-cache] [PROJECT]
+
+Write the design as JSON: components, placement, nets, BOM, board, stackup, rules
+
+positional arguments:
+  PROJECT               Local .PrjPcb (staged to the host) or host project path (omit with
+                        --snapshot)
+
+options:
+  -h, --help            show this help message and exit
+  --snapshot SNAPSHOT_HANDLE
+                        read from this `etch snapshot` handle; never contacts Altium (also
+                        ETCH_SNAPSHOT)
+  --out OUT             Write here instead of stdout
+  --no-cache            Re-read the design even when an export of these files is cached
+
+examples:
+  etch export boards/main/Main.PrjPcb --out design.json
