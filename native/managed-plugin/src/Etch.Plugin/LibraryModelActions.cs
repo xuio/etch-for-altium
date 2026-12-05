@@ -585,7 +585,7 @@ internal static partial class LibraryModelActions
             if (JsonFields.Bool(parameters, "clear_existing_board", false))
                 clearedPrimitiveCount = ClearBoardDesignContent(server, board);
             if (BoardComponents(board).Length != 0)
-                throw new ApiException(409, "MA1_BOARD_NOT_EMPTY", "M-A1 requires a scratch PcbDoc with no components after any declared candidate-template clear.", new
+                throw new ApiException(409, "MA1_BOARD_NOT_EMPTY", "The board export probe requires a scratch PcbDoc with no components after any declared candidate-template clear.", new
                 {
                     boardPath,
                     clear_existing_board = JsonFields.Bool(parameters, "clear_existing_board", false)
@@ -859,8 +859,8 @@ internal static partial class LibraryModelActions
                     restored.Focus();
                 }
             }
-            catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "M-A1 board export probe and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); }
-            throw new ApiException(422, "MA1_BOARD_EXPORT_PROBE_ROLLED_BACK", "M-A1 board export probe failed; scratch PcbDoc restored.", new
+            catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Board export probe and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); }
+            throw new ApiException(422, "MA1_BOARD_EXPORT_PROBE_ROLLED_BACK", "Board export probe failed; scratch PcbDoc restored.", new
             {
                 error = error.Message,
                 error_type = error.GetType().FullName,
@@ -1199,7 +1199,7 @@ internal static partial class LibraryModelActions
         // of that name anywhere else (e.g. in a release root) is not a calibration candidate.
         var allowed = new[] { "etch-operations-ma1", "etch-operations-ma2", "etch-operations-m18" };
         if (!allowed.Any(name => EtchPaths.HasRootSegment(full, "canaries\\" + name)))
-            throw new ApiException(403, "MODEL_CALIBRATION_CANDIDATE_SCOPE_REQUIRED", "Board-carrier calibration artifacts must live under an explicit M-A1, M-A2, or integrated M18 candidate directory (<work root>\\canaries\\etch-operations-*).", full);
+            throw new ApiException(403, "MODEL_CALIBRATION_CANDIDATE_SCOPE_REQUIRED", "Board-carrier calibration artifacts must live under an explicit calibration candidate directory (<work root>\\canaries\\etch-operations-*).", full);
     }
     private static void CloseDocument(IClient client, string path, string code)
     {

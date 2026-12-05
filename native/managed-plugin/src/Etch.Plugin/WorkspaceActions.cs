@@ -153,7 +153,17 @@ internal static class WorkspaceActions
         var workspace = (IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available."));
         var wasOpen = Enumerable.Range(0, workspace.DM_ProjectCount()).Select(index => IWorkspaceHelper.DM_Projects(workspace, index))
             .Any(project => project is not null && string.Equals(project.DM_ProjectFullPath(), path, StringComparison.OrdinalIgnoreCase));
+        var hashBeforeOpen = wasOpen ? null : DocumentLifecycleCore.TryFileSha256(path);
         var opened = workspace.DM_OpenProject(path, true) ?? throw new ApiException(422, "PROJECT_SHOWN_OPEN_FAILED", path);
+        // B8: report (and, under DocumentLifecycleCore.ProjectLoadTransientRefusal, clear) the project-file modified flag
+        // after each step of this open, so a later close_project does not meet a flag the open itself set.
+        var loadTransient = new List<object>();
+        void ProjectTransient(string stage)
+        {
+            if (ProjectLoadTransient.Clear(client, opened, path, wasOpen, hashBeforeOpen, stage) is { } step)
+                loadTransient.Add(step);
+        }
+        ProjectTransient("open");
         var documents = new List<object>();
         var retained = new List<string> { path };
         var sheets = new List<string>();
@@ -173,6 +183,7 @@ internal static class WorkspaceActions
                 sheets.Add(documentPath);
             documents.Add(new { path = documentPath, kind, loaded = document.DM_DocumentIsLoaded() });
         }
+        ProjectTransient("load-documents");
         bool? compiled = null;
         object[] compileTransient = [];
         string[] modifiedBeforeCompile = [];
@@ -186,7 +197,11 @@ internal static class WorkspaceActions
             var guards = sheets.Except(modifiedBeforeCompile, StringComparer.OrdinalIgnoreCase).Select(sheet => CaptureCompileSource(client, sheet, false)).ToArray();
             compiled = opened.DM_Compile();
             compileTransient = guards.Select(guard => VerifyCompileTransient(client, guard)).ToArray();
+            ProjectTransient("compile");
         }
+        // Altium may finish the project-file upgrade from its message queue after the calls above return.
+        System.Windows.Forms.Application.DoEvents();
+        ProjectTransient("idle");
         AutomationModule.RetainNativeDependencyPaths([.. retained]);
         return new
         {
@@ -198,6 +213,8 @@ internal static class WorkspaceActions
             documents,
             compile_transient_cleanup = compileTransient,
             modified_before_compile = modifiedBeforeCompile,
+            project_load_transient = loadTransient,
+            project_modified = ProjectLoadTransient.Modified(client, opened, path),
             retained = retained.Count,
             authority = "IWorkspace.DM_OpenProject(shown) + IDocument.DM_LoadDocument + optional IProject.DM_Compile (transient sheet dirty flag cleared as project.compile does); project and documents retained by the job lifecycle as native dependencies"
         };
@@ -387,7 +404,12 @@ internal static class WorkspaceActions
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "The project has modified open documents; save or close them first. Nothing was closed.", new
             {
                 project_path = path,
-                modified
+                modified,
+                // B8: only the project file is modified. etch clears the flag Altium's own load sets (see
+                // ProjectLoadTransient); a flag that survives came from an open outside etch or a real edit.
+                hint = modified.Length == 1 && projectModified
+                    ? "Only the project file is modified. If it was opened in Altium (an older project is marked modified when Altium loads it) or edited there, save or close it in Altium."
+                    : null
             });
         workspace.DM_CloseProject(path);
         for (var index = 0; index < workspace.DM_ProjectCount(); index++)
@@ -543,15 +565,27 @@ internal static class WorkspaceActions
             {
                 var candidate = IWorkspaceHelper.DM_Projects(workspace, index);
                 if (candidate is not null && string.Equals(candidate.DM_ProjectFullPath(), requested, StringComparison.OrdinalIgnoreCase))
+                {
+                    // ECO apply: a project left registered by an earlier job, with its .PrjPcb document closed, gets that
+                    // document reopened by the action, and an older project file comes up modified (B8).
+                    if (DXP.GlobalVars.Client is { } client && IClientHelper.GetDocumentByPath(client, requested) is null)
+                        ProjectLoadTransient.Record(candidate, requested, DocumentLifecycleCore.TryFileSha256(requested));
                     return candidate;
+                }
             }
         if (!string.IsNullOrWhiteSpace(requested))
         {
             if (!File.Exists(requested))
                 throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", requested);
+            var hashBeforeLoad = DocumentLifecycleCore.TryFileSha256(requested);
             var loaded = IWorkspaceHelper.DM_LoadProjectHidden(workspace, requested);
             if (loaded is not null)
+            {
+                // B8 / ECO apply: an older .PrjPcb comes up modified from the load alone; without the record the job
+                // lifecycle finds a modified job-opened project (MODIFIED_JOB_DOCUMENT_NOT_CLOSED) after a successful action.
+                ProjectLoadTransient.Record(loaded, requested, hashBeforeLoad);
                 return loaded;
+            }
             throw new ApiException(422, "PROJECT_LOAD_FAILED", requested);
         }
         return IWorkspaceHelper.DM_FocusedProject(workspace)
@@ -791,15 +825,18 @@ internal static class WorkspaceActions
                     break;
                 }
             }
+        string? hashBeforeLoad = null;
         if (project is null && !string.IsNullOrWhiteSpace(requestedPath))
         {
             if (!File.Exists(requestedPath))
                 throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", requestedPath);
+            hashBeforeLoad = DocumentLifecycleCore.TryFileSha256(requestedPath);
             project = loadMode == "hidden"
                 ? IWorkspaceHelper.DM_LoadProjectHidden(workspace, requestedPath)
                 : workspace.DM_OpenProject(requestedPath, loadMode is "shown" or "shown_loaded");
             if (project is null)
                 throw new ApiException(422, "PROJECT_LOAD_FAILED", requestedPath);
+            ProjectLoadTransient.Record(project, requestedPath, hashBeforeLoad);
         }
         else if (project is not null && !string.IsNullOrWhiteSpace(requestedPath) && (loadMode is "shown" or "shown_loaded"))
         {
@@ -1176,4 +1213,97 @@ internal static class WorkspaceActions
             authority = "AD26 EDP logical-document harness counts plus RT_Workspace IBoardProject/IHarnessDefinitionList typed definitions"
         };
     }
+}
+
+/// <summary>B8: the project-file modified flag that loading an older .PrjPcb sets by itself (Altium's project-file
+/// upgrade on load). <see cref="Clear"/> clears it WITHOUT saving only under
+/// DocumentLifecycleCore.ProjectLoadTransientRefusal; it never saves and never touches a project that was already
+/// loaded when the job's load call began.</summary>
+internal static class ProjectLoadTransient
+{
+    internal static bool Modified(IClient? client, IProject project, string path) =>
+        Documents(client, project, path).Any(document => document.GetModified());
+
+    /// <summary>Null when the project document is not modified after <paramref name="stage"/>; otherwise the step record
+    /// (stage, cleared, refusal) for the job result.</summary>
+    internal static object? Clear(IClient? client, IProject project, string path, bool loadedBeforeJob, string? hashBeforeLoad, string stage)
+    {
+        var documents = Documents(client, project, path);
+        var modified = documents.Where(document => document.GetModified()).ToArray();
+        if (modified.Length == 0)
+            return null;
+        var refusal = DocumentLifecycleCore.ProjectLoadTransientRefusal(loadedBeforeJob, true, hashBeforeLoad, DocumentLifecycleCore.TryFileSha256(path));
+        if (refusal is null)
+        {
+            foreach (var document in modified)
+                document.SetModified(false);
+            if (documents.Any(document => document.GetModified()))
+                refusal = "flag-not-cleared";
+        }
+        return new
+        {
+            stage,
+            cleared = refusal is null,
+            refusal,
+            handles = modified.Length
+        };
+    }
+
+    /// <summary>Record a project whose document this job is about to bring up (a fresh load, or a registered project
+    /// whose .PrjPcb document is not open), with the disk hash and in-memory fingerprint taken now. Altium may set
+    /// the project-file flag later, from its message queue; the job lifecycle then closes the document unsaved only
+    /// under DocumentLifecycleCore.ProjectOpenedModifiedRefusal (same hash, same fingerprint).</summary>
+    internal static void Record(IProject project, string path, string? hashBeforeLoad)
+    {
+        if (hashBeforeLoad is not null)
+            OpenedModifiedDocuments.Record(path, hashBeforeLoad, Fingerprint(project));
+    }
+
+    /// <summary>Read-only fingerprint of what a user or an action can change in a loaded project without touching the
+    /// file: logical documents, project parameters, variants, net-identifier scope and output path. Null when it
+    /// cannot be read (the lifecycle then refuses to discard).</summary>
+    internal static string? Fingerprint(IProject project)
+    {
+        try
+        {
+            // Document SET, not order: Altium may reorder the project's documents on compile. The in-memory
+            // "ActiveBOM.VirtualBOM" document that Altium adds to an older project after loading it (live B8 evidence:
+            // 33 -> 34 documents, the file lists 33) is that upgrade itself, not an edit, so VirtualBOM is left out.
+            var documentPaths = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
+                .Where(document => document is null || !string.Equals(document.DM_DocumentKind(), "VirtualBOM", StringComparison.OrdinalIgnoreCase))
+                .Select(document => document?.DM_FullPath() ?? "").Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            var documents = string.Join("\n", documentPaths);
+            var parameters = new System.Text.StringBuilder();
+            for (var index = 0; index < project.DM_ParameterCount(); index++)
+                if (project.DM_Parameters(index) is { } parameter)
+                    parameters.Append(parameter.DM_Name()).Append('=').Append(parameter.DM_RawText()).Append('\n');
+            var variants = new System.Text.StringBuilder();
+            for (var index = 0; index < project.DM_ProjectVariantCount(); index++)
+                if (IProjectHelper.DM_ProjectVariants(project, index) is { } variant)
+                    variants.Append(variant.DM_Description()).Append('|').Append(variant.DM_VariationCount()).Append('\n');
+            var options = project is RT_Workspace.IProject native ? native.DM_HierarchyMode() + "|" + native.DM_GetOutputPath() : "";
+            // One short hash per part, so a refusal names what changed (DocumentLifecycleCore.FingerprintChangedParts).
+            return "docn=" + documentPaths.Length + ";" + string.Join(";", new[] { ("doc", documents), ("par", parameters.ToString()), ("var", variants.ToString()), ("opt", options) }
+                .Select(part => part.Item1 + "=" + Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(part.Item2))).ToLowerInvariant()[..16]));
+        }
+        catch (Exception error) when (error is not ApiException) { return null; }
+    }
+
+    /// <summary>Host side: the fingerprint of the loaded project at <paramref name="path"/>, or null.</summary>
+    internal static string? Fingerprint(string path)
+    {
+        if (DXP.GlobalVars.DXPWorkSpace is not { } dxp)
+            return null;
+        var workspace = (IWorkspace)(object)dxp;
+        for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+            if (IWorkspaceHelper.DM_Projects(workspace, index) is { } project && string.Equals(project.DM_ProjectFullPath(), path, StringComparison.OrdinalIgnoreCase))
+                return Fingerprint(project);
+        return null;
+    }
+
+    /// <summary>The project's server document as the project reports it and as the client finds it by path (the handle
+    /// workspace.close_project reads); both are checked because they are not guaranteed to be the same object.</summary>
+    private static IServerDocument[] Documents(IClient? client, IProject project, string path) =>
+        new[] { IProjectHelper.DM_ServerDocument(project), client is null ? null : IClientHelper.GetDocumentByPath(client, path) }
+            .OfType<IServerDocument>().Distinct().ToArray();
 }

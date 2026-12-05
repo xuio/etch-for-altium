@@ -202,3 +202,63 @@ def test_attach_never_trusts_an_action_supplied_record() -> None:
             text = path.read_text(encoding="utf-8")
             assert "opened_modified_documents" not in text and "OpenedModifiedDocuments.ResultKey" not in text, path.name
     assert "opened_modified_documents" not in (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("values", "refusal"), [
+    ({"loaded_before_job": False, "modified": True, "hash_before_load": A, "hash_now": A}, None),
+    ({"loaded_before_job": False, "modified": False, "hash_before_load": A, "hash_now": A}, "not-modified"),
+    ({"loaded_before_job": True, "modified": True, "hash_before_load": A, "hash_now": A}, "loaded-before-job"),
+    ({"loaded_before_job": False, "modified": True, "hash_before_load": None, "hash_now": A}, "hash-unavailable"),
+    ({"loaded_before_job": False, "modified": True, "hash_before_load": A, "hash_now": B}, "file-hash-changed"),
+    ({"loaded_before_job": False, "modified": True, "hash_before_load": A, "hash_now": None}, "file-hash-changed"),
+])
+def test_project_load_transient_rule_is_fail_closed(tmp_path: Path, values: dict, refusal: str | None) -> None:
+    # B8: an older .PrjPcb comes up modified from Altium's own load. Only that flag (project not loaded before the
+    # job's load call, file unchanged on disk) may be cleared without saving; a project the operator already had
+    # loaded keeps its flag, so close_project still refuses real unsaved changes.
+    assert run_cli(tmp_path, "project-load-transient", values) == {"clear_without_saving": refusal is None, "refusal": refusal}
+
+
+@pytest.mark.parametrize(("values", "refusal"), [
+    ({"hash_at_load": A, "hash_now": A, "fingerprint_at_load": F, "fingerprint_now": F}, None),
+    ({"hash_at_load": A, "hash_now": B, "fingerprint_at_load": F, "fingerprint_now": F}, "file-hash-changed"),
+    ({"hash_at_load": None, "hash_now": A, "fingerprint_at_load": F, "fingerprint_now": F}, "hash-unavailable"),
+    ({"hash_at_load": A, "hash_now": A, "fingerprint_at_load": None, "fingerprint_now": F}, "in-memory-unverifiable"),
+    ({"hash_at_load": A, "hash_now": A, "fingerprint_at_load": F, "fingerprint_now": None}, "in-memory-unverifiable"),
+    ({"hash_at_load": A, "hash_now": A, "fingerprint_at_load": F, "fingerprint_now": G}, "in-memory-changed"),
+    ({"hash_at_load": A, "hash_now": A, "fingerprint_at_load": "doc=1;par=2;var=3;opt=4", "fingerprint_now": "doc=1;par=9;var=3;opt=4"}, "in-memory-changed:par:2>9"),
+    ({"hash_at_load": A, "hash_now": A, "fingerprint_at_load": "docn=3;doc=" + "a" * 16, "fingerprint_now": "docn=4;doc=" + "b" * 16}, "in-memory-changed:doc,docn:3>4"),
+    ({"hash_at_load": A, "hash_now": A, "fingerprint_at_load": "doc=1;par=2;var=3;opt=4", "fingerprint_now": "doc=1;par=2;var=3;opt=4"}, None),
+])
+def test_job_brought_up_project_closes_unsaved_only_when_unchanged(tmp_path: Path, values: dict, refusal: str | None) -> None:
+    # ECO apply: the action reopens a registered project's .PrjPcb and Altium flags it from its message queue. The
+    # lifecycle closes it unsaved only when the file and the in-memory project (documents, parameters, variants,
+    # options) are unchanged since the job resolved it; an action's or operator's unsaved project edit still fails.
+    assert run_cli(tmp_path, "project-opened-modified", values) == {"close_without_saving": refusal is None, "refusal": refusal}
+
+
+def test_project_loads_clear_only_their_own_transient_flag_and_never_save() -> None:
+    source = (PLUGIN / "WorkspaceActions.cs").read_text(encoding="utf-8")
+    helper = body(source, "internal static object? Clear(IClient? client, IProject project, string path, bool loadedBeforeJob")
+    assert "DocumentLifecycleCore.ProjectLoadTransientRefusal(loadedBeforeJob, true, hashBeforeLoad" in helper
+    assert "SetModified(false)" in helper and "Save" not in helper
+    open_project = body(source, "internal static object OpenProject(IClient client, JsonElement parameters)")
+    # The hash is taken before the open, and only when the project was not already loaded.
+    assert open_project.index("wasOpen ? null : DocumentLifecycleCore.TryFileSha256(path)") < open_project.index("workspace.DM_OpenProject(path, true)")
+    assert "ProjectLoadTransient.Clear(client, opened, path, wasOpen, hashBeforeOpen, stage)" in open_project
+    for stage in ('"open"', '"load-documents"', '"compile"', '"idle"'):
+        assert f"ProjectTransient({stage})" in open_project
+    # Altium sets the flag from its message queue after the calls return (live: stage "idle").
+    assert open_project.index("Application.DoEvents()") < open_project.index('ProjectTransient("idle")')
+    assert "project_load_transient = loadTransient" in open_project
+    resolve = body(source, "internal static IProject ResolveProject(JsonElement parameters)")
+    # A registered project is recorded only when its document is not open; a fresh load records the pre-load hash.
+    assert "IClientHelper.GetDocumentByPath(client, requested) is null" in resolve
+    assert resolve.index("TryFileSha256(requested);") < resolve.index("DM_LoadProjectHidden")
+    assert "ProjectLoadTransient.Record(loaded, requested, hashBeforeLoad)" in resolve
+    compile_action = body(source, "internal static object Compile(IClient client, JsonElement parameters, bool includeDiagnostics)")
+    assert compile_action.index("hashBeforeLoad = DocumentLifecycleCore.TryFileSha256(requestedPath)") < compile_action.index("IWorkspaceHelper.DM_LoadProjectHidden(workspace, requestedPath)")
+    assert "ProjectLoadTransient.Record(project, requestedPath, hashBeforeLoad)" in compile_action
+    lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
+    assert 'state.Path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)' in lifecycle
+    assert "DocumentLifecycleCore.ProjectOpenedModifiedRefusal(recorded.Sha256BeforeOpen" in lifecycle

@@ -560,8 +560,8 @@ stop.
   model's local B-Rep without its stored component-body placement. Therefore
   these exports are payload/geometry probes only and must never be treated as
   transform or seating authority without independent measurement.
-- `library.model_transform.board_export_probe`: `canary-required` M-A1/M-A2
-  calibration instrument. It accepts only hash-bound paths under an
+- `library.model_transform.board_export_probe`: `canary-required`
+  model-transform calibration instrument. It accepts only hash-bound paths under an
   `etch-operations-ma1` or `etch-operations-ma2` candidate root, replicates the
   exact source-library primitives without relying on ambient library
   registration, stages the embedded model in an empty scratch PcbDoc, and then
@@ -571,7 +571,7 @@ stop.
   OutJob must remain byte-identical, and the scratch PcbDoc is restored and
   reopened. The action reports `pose_authority=false`; only the independent
   STEP placement/centroid verifier can turn its artifact into calibration
-  evidence. M-A2's verifier requires an exact 18-case matrix, source-B-Rep
+  evidence. The board-STEP verifier requires an exact 18-case matrix, source-B-Rep
   inclusion, 24 lead centroids and seat extents per case, and rejects
   non-discriminating composition claims. It records that board STEP omits
   planar component rotation while IPC-2581 carries component placement. The
@@ -679,7 +679,7 @@ stop.
   using the same canonical core as the plugin, without Altium. The independent
   Python cross-check is `etch evidence sync-verify ARTIFACT` / `etch evidence
   sync-replay ARTIFACT`; it deliberately does not share the .NET implementation.
-- `ProviderDataCli benchmark-project-review ...`: Windows-host-only M-B1 referee that
+- `ProviderDataCli benchmark-project-review ...`: Windows-host-only benchmark referee that
   rebuilds a disposable real-project candidate, executes the declared seven-
   restart protocol, leaves the densest SchDoc visible, and writes the strict
   `org.etch.project-review-benchmark` receipt. `etch
@@ -691,7 +691,7 @@ stop.
 - `project.review`: promoted read-only single-snapshot review pipeline. It
   resolves one native project context, opens the target PcbDoc no more than
   once, invokes the native project compiler exactly once, then gives that same
-  compiled context and snapshot to Messages collection, M-S2 synchronization,
+  compiled context and snapshot to Messages collection, schematic/PCB synchronization,
   native PCB DRC, six-view visual inspection, and review-queue generation.
   The report binds each component gate by hash, records actual open/compile
   counts and fully attributed timings, proves all project/PcbDoc/SchDoc bytes
@@ -712,7 +712,7 @@ stop.
   atomically and immutable, and are keyed only by their raw bytes. Reference
   documents contain schema/version, qualified hash, byte length, media type
   and logical kind—never checkout paths. The compatibility resolver also reads
-  pre-M-F2 `{path, bytes, sha256}` references. There is no time-based expiry;
+  older path-based `{path, bytes, sha256}` references. There is no time-based expiry;
   missing or changed content returns a typed error and never a partial result.
 - `etch drift --input PROJECT_STATUS_INPUT [--output REPORT] [--cached-only]`:
   compose `org.etch.project-status/0.1.0` through the shared .NET core. Resource
@@ -1854,17 +1854,17 @@ difference and executes the resulting `IChangeManager` silently. The controller
 does not synthesize component, net, class, or room changes and never calls the
 modal `Action_CreateECOs` preview path.
 
-`pcb.eco.plan` persists the complete M-S2-ID-addressed difference set with
+`pcb.eco.plan` persists the complete difference set (addressed by synchronization IDs) with
 project, PCB, every SchDoc, policy, and provider hashes. Apply reproduces that
 plan, requires an ELEVATED Part-B approval, backs up the complete project-pair
 resource set, journals before mutation, runs the native translation/execution,
 saves and reopens the PCB, compiles, rejects unrelated resource churn, and
 requires an empty second plan. Any failure restores and byte-verifies every
-resource; approval attribution is committed only after convergence. The M-E1
-candidate proves a three-difference apply and a forced post-execution rollback
+resource; approval attribution is committed only after convergence. Acceptance runs
+proved a three-difference apply and a forced post-execution rollback
 without an ECO dialog or focus dependency.
 
-`design.annotation_swap.inspect|plan|apply` is the M-E2 mirror-first surface.
+`design.annotation_swap.inspect|plan|apply` is the mirror-first annotation swap surface.
 Inspection reports compiled logical and physical designators, stable source
 and part identities, all four native pin/part/pair swap identifiers, project
 swap policy, document annotation options, and typed PCB component swap flags.
@@ -1910,7 +1910,7 @@ library symbol codec also authors and round-trips `swap_id_part`,
 `swap_id_pin`, and `swap_id_part_pin`; equivalence validation is intentionally
 outside Etch.
 
-M-W6 promotes declared candidate pin swapping for provider-surface fingerprint
+Declared candidate pin swapping is promoted for provider-surface fingerprint
 `sha256:792dd4389445c69c2606d9adcd330686ae328dfc3f4ccc1ce3d2a6412fa24a56`
 (runtime provider binding
 `sha256:39925fe379d69a326d3b3379e10467047645e834fbdc1a35fa24cb4c360d173c`).
@@ -1918,10 +1918,9 @@ The realistic two-chip fixture has native source links, shared swap IDs,
 component-specific PCB swap enablement, exact pin-pair objects, unrouted pads,
 and two labels/two physical pins on each target net. Five fresh forward runs,
 one forward/inverse pair, and the forced `NETLIST_MISMATCH` rollback passed.
-See `docs/evidence/etch-mw6-native-pin-swap-acceptance.json`.
 
 This promotion is candidate-only. Production use needs a separate operator
-ruling for the exact plan and foreground synthesized-input action class. The
+decision for the exact plan and foreground synthesized-input action class. The
 automatic swap optimizer is not promoted by this result: its installed native
 surface still exposes no complete typed proposal set before mutation.
 
@@ -1957,8 +1956,7 @@ result is `SWAP_TRIAL_ROLLBACK_FAILED` (500, `failure: "in-memory-oracle"`); a
 rollback that throws is `SWAP_TRIAL_ROLLBACK_FAILED` with
 `failure: "rollback-exception"`.
 
-Root cause behind the oracle (primary job bd3a06cb; reproduced on a test machine
-2026-10-05): the save prompt failed with `FOREGROUND_BUSY`, and the rollback
+Root cause behind the oracle (reproduced on a test machine): the save prompt failed with `FOREGROUND_BUSY`, and the rollback
 closed the project with `IWorkspace.DM_CloseProject` while the ECO-modified
 SchDoc was still open (after `SetModified(false)`). That call removed the
 project and its documents from the client, SCH/PCB server and EDP inventories,
@@ -2067,22 +2065,14 @@ bytes, moves aside any sidecar Altium created (`.PrjPcbVariants`, `.Annotation`
 → `*.etch-rollback-<time>`), reopens and verifies the census:
 `VARIANT_DELETE_ROLLED_BACK` (422), or `VARIANT_ROLLBACK_FAILED` (500).
 
-Proofs. Pre-approval build (test machine): f124c75d non-tail, 1a50b66c tail, 019437f5
-sole, acae7a9b/0512a910 wrong target (refused, unchanged), ae3b22fd forced
-post-save rollback; primary 131b52fc non-tail. Approval-bound build (test machine,
-fixture PrjPCB 6a8f79f9): `delete_plan` 5a92a16d blocked (1924a41f) and
-040eef14 approved (357c4ac6). Refusals: e640cbe1 missing ledger
-`VARIANT_APPROVAL_INVALID`, 22662592 unapproved plan `VARIANT_PLAN_STALE`,
-afa7dd04 wrong `expected_plan_hash` `VARIANT_PLAN_STALE`, d095f964 approval
-replayed on a changed project (PrjPCB ddd54503)
-`VARIANT_APPROVAL_REQUEST_STALE`; the bytes were unchanged after each.
-Approved delete: 7c0fead7/aacb2c2e re-plan (1924a41f / 357c4ac6, unchanged),
-then 0c3c0ca4 `deleted` (Edit description check → Cancel → Delete Variant... →
-Yes → OK). Its count went 2 → 1, the survivor is a91263f9, PrjPCB 6a8f79f9 →
-62e4507c, and the 5 siblings are unchanged. Cold readback in separate jobs
-(close d2170bc7, open fafc4274, inspect 930635b2) shows only `B19 DNF C1`.
-Replaying the consumed approved plan (12e1c5f1) is refused with
-`NATIVE_STATE_STALE`.
+Proofs on a test machine: non-tail, tail and sole deletions; wrong-target requests
+refused with the project unchanged; a forced post-save rollback; a blocked and an
+approved `delete_plan`; refusals for a missing ledger (`VARIANT_APPROVAL_INVALID`),
+an unapproved plan and a wrong `expected_plan_hash` (both `VARIANT_PLAN_STALE`), and
+an approval replayed on a changed project (`VARIANT_APPROVAL_REQUEST_STALE`), each
+leaving the bytes unchanged. An approved delete removed exactly one variant, left
+the siblings unchanged and held on cold readback in separate jobs; replaying the
+consumed approved plan is refused with `NATIVE_STATE_STALE`.
 Contract tests: `tests/test_variant_delete_approval.py`.
 
 ### Approval-input refusals (`APPROVAL_INPUT_INVALID`)
@@ -2195,7 +2185,7 @@ first, then each missing parent folder is created after the same allowed-root
 check. A DRC report path must end in `.txt` (text) or `.html` (HTML):
 native batch DRC rewrites any other extension (live, test machine: `.htm` and `.json`
 became `.html`), so the report was never found and the action failed late with
-`DRC_EXECUTION_FAILED` after the mutation (op01, 2026-10-06). Such a path now
+`DRC_EXECUTION_FAILED` after the mutation. Such a path now
 refuses up front with 400 `DRC_REPORT_EXTENSION_UNSUPPORTED`, in `pcb.drc` and in
 every apply that takes `drc_report_path`. Wired: `design.annotation_swap.apply`
 and `.trial`, `design.pcb|draftsman|outjob|workspace|variant.apply`,
@@ -2240,7 +2230,7 @@ fingerprint_sha256}` says how a later action finds the object again: `unique_id`
 schematic kinds and for PCB components, pads and rooms (they survive save/reopen),
 `guid` (public `IPCB_Primitive2.GetGUID`) for other PCB objects (durable across
 save/reopen only for documents Altium has saved: a legacy file that stores no GUIDs gets new
-ones on every load, host 2026-10-04 NodeMCU, so its locators then report `missing`, never a
+ones on every load, so its locators then report `missing`, never a
 wrong object), `dimension_parent` for
 generated dimension tracks/text (their own GUIDs regenerate; resolve through the
 owning dimension), `fingerprint_only` when no usable id exists. The fingerprint hashes
@@ -2249,8 +2239,8 @@ re-validates it and refuses when it changed.
 
 ### Show an object (`design.show`)
 
-`design.show` selects and frames one known object in the live editor for the operator
-(B10, G2). Params: `document_path` (PcbDoc or SchDoc), `target` and optional
+`design.show` selects and frames one known object in the live editor for the operator.
+Params: `document_path` (PcbDoc or SchDoc), `target` and optional
 `selection:"replace"`. Target kinds: PCB `net` (`name` or `unique_id`), `pad`
 (`unique_id`, or `designator` + `pad`), `component` (`unique_id` or `designator`),
 `primitive` (`unique_id`), `drc-violation` (`violation`: one `pcb.drc` `violations[]`
@@ -2360,7 +2350,7 @@ source first, restore a clean document's modified flag and fail with
 
 ### Highlighted renders and camera tokens (`render.document`)
 
-`render.document` takes three optional, read-only extensions (C6 B2/B12). They render
+`render.document` takes three optional, read-only extensions. They render
 exactly one `2d` view without `layers`, and they cannot be combined with
 `selected_unique_ids` (`HIGHLIGHT_SELECTION_CONFLICT` / `RENDER_FRAMING_CONFLICT`) or with
 `resource_*` bindings. Their captures never come from the render cache: PCB frames are
@@ -2439,7 +2429,7 @@ a line belongs to the innermost group; an object without its own group is checke
 endpoint) within 0.5 mil; at least 4 points, all matched. Hidden pins and pins of another part or display mode are
 not drawn and are skipped (counted as "undrawn pins skipped" in the scan reason). The sheet size comes from
 GetState_SheetSizeX/Y (or GetState_CustomX/Y for a custom sheet), oriented to the drawn sheet rectangle; live Altium
-(2026-12-03) already returns a portrait sheet as portrait (A4 portrait 7600 x 11500 mil = 193.04 x 292.1 mm) and a custom
+already returns a portrait sheet as portrait (A4 portrait 7600 x 11500 mil = 193.04 x 292.1 mm) and a custom
 sheet as TCoord. A plausible side is 10..2000 mm. The capture is an `.svg` with `render_backend`
 "<overlay vector backend> (native scene, viewBox crop)" and `pixel_mapping`
 `kind:"sch_region_vector"`: `mils_to_svg`, `view_box`, `sheet_mils`, `scene_units_per_mil`, `region_mils`,
@@ -2724,10 +2714,10 @@ etch settings get [--engine] [key ...]
 etch settings set [section/]key=value ... [--dry-run]
 ```
 
-### Multi-board collision validation 3.0.0 and enclosure STEP parts (C3)
+### Multi-board collision validation 3.0.0 and enclosure STEP parts
 
 Design rule: `multiboard.assembly.validate` gates `passed` on an
-etch-side cross-board check (`MultiBoardBrepCheck.cs`, G7b recipe) and runs Altium's
+etch-side cross-board check (`MultiBoardBrepCheck.cs`) and runs Altium's
 native Check Collisions (command 27, about 700 s, misses same-component overlaps)
 only with `native_cross_check: true`. Both lists appear side by side in `findings`
 (`source: "etch-native-brep" | "native-check-collisions"`), and any unwaived native
@@ -2737,7 +2727,7 @@ read-only. The MbaDoc and every referenced PcbDoc must be saved
 PCB 3D-exporter options must be unchanged afterwards. The check opens no dialog
 and saves nothing.
 
-How the check works (G7b recipe; see `MultiBoardBrepCheck.cs`):
+How the check works (see `MultiBoardBrepCheck.cs`):
 
 - **World frame.** MBA's own `Export3DStep` world STEP is the frame reference and
   the default component body source. Each PCB part's world assembly is a STEP
@@ -2763,9 +2753,9 @@ How the check works (G7b recipe; see `MultiBoardBrepCheck.cs`):
   the world child; otherwise it is the world STEP child itself.
 - **Board bodies.** The board is the native PCB BREP label whose XY bounds equal
   the PCB outline (0.01 mm) and whose Z range equals the world STEP board child
-  (G7b label `0:1:1:2`; the unplaced definition `0:1:1:3` sits at +Z and a
+  (label `0:1:1:2`; the unplaced definition `0:1:1:3` sits at +Z and a
   component model also carries a `Board` label, so names are never used). The
-  MBA world board is not used as a body (its shell is invalid, G7b B1).
+  MBA world board is not used as a body (its shell is invalid).
 - **STEP parts.** A STEP part is loaded from its own file, placed with its part
   matrix and must coincide with the world STEP. The body is attributed like native
   Check Collisions does: Altium lists two `$BOARD$` components for a STEP part and
@@ -2945,4 +2935,4 @@ into the error details instead: `details.evidence.connectivity_refresh` carries
 `modified_flag_before_refresh`, `modified_flag_after_refresh`,
 `on_disk_file_unchanged` and `flag_flipped_by` (`before_refresh`,
 `connectivity_refresh`, or `null` = flipped after the refresh). Altium on a 4-layer test board
-(clean copy, 2026-12-03): the refresh leaves the flag clear.
+(clean copy): the refresh leaves the flag clear.

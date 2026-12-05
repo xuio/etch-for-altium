@@ -128,6 +128,54 @@ public static class DocumentLifecycleCore
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
+    /// <summary>B8 rule. Altium marks an older-format .PrjPcb modified while it loads it (its project-file upgrade):
+    /// nothing was edited and nothing was saved. A job that loads such a project may clear that flag WITHOUT saving
+    /// only when every condition holds: the project was not loaded when the job's load call began (so no operator edit
+    /// can be in memory), the flag is set right after the job's own load/open/compile step, and the file on disk is
+    /// still byte-identical to the hash taken before that load. Anything else returns the reason and the flag stays, so
+    /// close_project and the job lifecycle keep refusing real unsaved changes.</summary>
+    public static string? ProjectLoadTransientRefusal(bool loadedBeforeJob, bool modified, string? hashBeforeLoad, string? hashNow)
+    {
+        if (!modified)
+            return "not-modified";
+        if (loadedBeforeJob)
+            return "loaded-before-job";
+        if (string.IsNullOrWhiteSpace(hashBeforeLoad))
+            return "hash-unavailable";
+        if (string.IsNullOrWhiteSpace(hashNow) || !string.Equals(hashBeforeLoad, hashNow, StringComparison.OrdinalIgnoreCase))
+            return "file-hash-changed";
+        return null;
+    }
+
+    /// <summary>B8 rule at the end of a job, for a .PrjPcb document the job brought up (it was not open at job start)
+    /// that is now modified: close it WITHOUT saving only if ProjectLoadTransientRefusal allows it for the hash taken
+    /// when the job resolved the project, and the in-memory project fingerprint (documents, parameters, variants,
+    /// options) is unchanged since then, so an action's or operator's unsaved project change is never discarded.</summary>
+    public static string? ProjectOpenedModifiedRefusal(string? hashAtLoad, string? hashNow, string? fingerprintAtLoad, string? fingerprintNow)
+    {
+        var refusal = ProjectLoadTransientRefusal(false, true, hashAtLoad, hashNow);
+        if (refusal is not null)
+            return refusal;
+        if (string.IsNullOrWhiteSpace(fingerprintAtLoad) || string.IsNullOrWhiteSpace(fingerprintNow))
+            return "in-memory-unverifiable";
+        if (string.Equals(fingerprintAtLoad, fingerprintNow, StringComparison.Ordinal))
+            return null;
+        var changed = FingerprintChangedParts(fingerprintAtLoad, fingerprintNow);
+        return changed.Length == 0 ? "in-memory-changed" : "in-memory-changed:" + string.Join(",", changed);
+    }
+
+    /// <summary>Names of the "name=hash" parts (separated by ';') that differ between two fingerprints.</summary>
+    public static string[] FingerprintChangedParts(string before, string after)
+    {
+        static Dictionary<string, string> Parts(string value) => value.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => part.Split('=', 2)).Where(pair => pair.Length == 2).GroupBy(pair => pair[0]).ToDictionary(group => group.Key, group => group.Last()[1]);
+        var a = Parts(before);
+        var b = Parts(after);
+        // Short plain values (counts) are shown as before>after; hashes only by name.
+        return a.Keys.Union(b.Keys).Where(key => !a.TryGetValue(key, out var x) || !b.TryGetValue(key, out var y) || x != y).Order(StringComparer.Ordinal)
+            .Select(key => a.GetValueOrDefault(key) is { Length: <= 8 } x && b.GetValueOrDefault(key) is { Length: <= 8 } y ? $"{key}:{x}>{y}" : key).ToArray();
+    }
+
     /// <summary>workspace.close_project refusal set: the modified project document itself (not a logical document) plus
     /// every modified open member, sorted; empty means the project may close.</summary>
     public static string[] ProjectCloseModified(string projectPath, bool projectModified, IEnumerable<(string Path, bool Modified)> members) =>

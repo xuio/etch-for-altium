@@ -338,6 +338,18 @@ static int Run(string[] args)
                 var modified=DocumentLifecycleCore.ProjectCloseModified(raw["project_path"]!.GetValue<string>(),raw["project_modified"]!.GetValue<bool>(),members);
                 Console.WriteLine(new JsonObject{{"modified",new JsonArray(modified.Select(v=>(JsonNode?)v).ToArray())},{"may_close",modified.Length==0}}.ToJsonString());return 0;
             }
+            case "project-load-transient":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var refusal=DocumentLifecycleCore.ProjectLoadTransientRefusal(raw["loaded_before_job"]?.GetValue<bool>()??throw new ArgumentException("loaded_before_job required"),raw["modified"]?.GetValue<bool>()??throw new ArgumentException("modified required"),raw["hash_before_load"]?.GetValue<string>(),raw["hash_now"]?.GetValue<string>());
+                Console.WriteLine(new JsonObject{{"clear_without_saving",refusal is null},{"refusal",refusal}}.ToJsonString());return 0;
+            }
+            case "project-opened-modified":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var refusal=DocumentLifecycleCore.ProjectOpenedModifiedRefusal(raw["hash_at_load"]?.GetValue<string>(),raw["hash_now"]?.GetValue<string>(),raw["fingerprint_at_load"]?.GetValue<string>(),raw["fingerprint_now"]?.GetValue<string>());
+                Console.WriteLine(new JsonObject{{"close_without_saving",refusal is null},{"refusal",refusal}}.ToJsonString());return 0;
+            }
             case "capability-promoted":
             {
                 var raw=ProviderDocuments.Read(Required(options,"input"));

@@ -132,6 +132,9 @@ etch project complete boards/main/board.json     # after the first book: add Pcb
 etch sheets restore DIGITAL --project boards/main/Main.PrjPcb   # PLAN_STALE: discard a hand edit
 etch sheets keep DIGITAL --project boards/main/Main.PrjPcb      # PLAN_STALE: accept a hand edit (pull it first)
 etch open 'C:\...\P.PrjPcb' [--no-compile] [--close]   # live editor (host paths): open a project as you would and keep it open
+                                                       # --close refuses (UNSAVED_DOCUMENT_CHANGES) while the project or a sheet has unsaved edits; it never saves.
+                                                       # Altium marks an older project modified right after loading it (it also adds an in-memory ActiveBOM.VirtualBOM);
+                                                       # etch clears only that flag, only for a project it loaded itself with the file unchanged on disk.
 etch find 'C:\...\B.PcbDoc' "InNet('GND') and IsPad"    # Altium's own query language (PcbDoc or SchDoc) -> object records
 etch show 'C:\...\B.PcbDoc' --net GND | --designator C1 [--pad 1] | --pin U1.5 | --uid U | --drc-result r.json --index 3 | --record rec.json
                                                        # select + frame one object in Altium for you (view/selection only)

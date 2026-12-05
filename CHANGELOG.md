@@ -91,6 +91,11 @@ Also changed:
 
 ### Fixed
 
+- `etch open --close` and `etch eco --apply` no longer fail with `UNSAVED_DOCUMENT_CHANGES` or a lifecycle
+  reconciliation error when Altium marks a project modified while loading it (for example an older project
+  that gains an in-memory BOM document). etch clears only a flag that its own load caused, when the project
+  file and its contents are unchanged, and never saves the project. A project you already had open is never
+  touched.
 - `etch fetch` of a library that is not on this machine yet downloads it; `--overwrite-local` is only needed
   to replace a local file that differs from the last sync.
 - `etch render <SchLib> --only NAME` renders every part of a multi-part symbol. `options.symbols[].parts` is

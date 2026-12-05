@@ -55,7 +55,7 @@ def build_calibration_requests(
             request["ipc2581_output_directory"] = str(case_root / "ipc2581")
         rows[case["id"]] = request
     if len(rows) != 18:
-        raise ValueError("M-A2 request builder requires the exact 18-case matrix")
+        raise ValueError("calibration request builder requires the exact 18-case matrix")
     return rows
 
 
@@ -217,15 +217,15 @@ def _transform_equivalent(actual: dict[str, Any], expected: dict[str, Any]) -> b
 def _runtime_binding(path: Path) -> dict[str, Any]:
     value = json.loads(path.read_text(encoding="utf-8-sig"))
     if value.get("schema") != "org.etch.model-transform-calibration-runtime" or value.get("version") != "1.0.0":
-        raise ValueError("unsupported M-A2 runtime binding schema")
+        raise ValueError("unsupported calibration runtime binding schema")
     required_hashes = ("active_executable_sha256", "worker_sha256", "export_step_module_sha256",
                        "native_generator_module_set_sha256")
     for key in required_hashes:
         if not re.fullmatch(r"[0-9a-f]{64}", str(value.get(key, ""))):
-            raise ValueError(f"M-A2 runtime binding has no exact {key}")
+            raise ValueError(f"calibration runtime binding has no exact {key}")
     healing = value.get("healing_profile")
     if not isinstance(healing, dict) or healing.get("id") != "installed-native-default" or healing.get("explicit_api_settings") != []:
-        raise ValueError("M-A2 runtime binding has no exact installed-native-default healing profile")
+        raise ValueError("calibration runtime binding has no exact installed-native-default healing profile")
     return value
 
 
@@ -239,10 +239,10 @@ def verify_pose_calibration(
     runtime = _runtime_binding(runtime_path)
     matrix_spec = json.loads(matrix_file.read_text(encoding="utf-8-sig"))
     if matrix_spec.get("schema") != "org.etch.model-transform-calibration-matrix" or matrix_spec.get("version") != "1.0.0":
-        raise ValueError("unsupported M-A2 matrix schema")
+        raise ValueError("unsupported calibration matrix schema")
     cases = matrix_spec.get("cases")
     if not isinstance(cases, list) or len(cases) != 18 or len({case.get("id") for case in cases}) != 18:
-        raise ValueError("M-A2 requires the exact 18-case matrix")
+        raise ValueError("calibration requires the exact 18-case matrix")
     source = parse_step_geometry(source_path); source_signatures = Counter(tuple(sorted(set(solid.vertices_mm))) for solid in source.solids)
     source_points = [point for solid in source.solids for point in solid.vertices_mm]; local_leads = _source_leads(source)
     if len(local_leads) != 24:
@@ -253,29 +253,29 @@ def verify_pose_calibration(
         case_id = case["id"]; case_root = root / case_id
         artifact_path = case_root / "probe.json"; step_path = case_root / "candidate.step"
         if not artifact_path.is_file() or not step_path.is_file():
-            raise ValueError(f"M-A2 case {case_id} is incomplete")
+            raise ValueError(f"calibration case {case_id} is incomplete")
         native = json.loads(artifact_path.read_text(encoding="utf-8-sig"))
         if native.get("status") != "exported" or native.get("scratch_board_restored") is not True or native.get("scratch_outjob_preserved") is not True:
-            raise ValueError(f"M-A2 case {case_id} did not restore its candidates")
+            raise ValueError(f"calibration case {case_id} did not restore its candidates")
         if native.get("output_sha256") != _sha256(step_path):
-            raise ValueError(f"M-A2 case {case_id} STEP hash is stale")
+            raise ValueError(f"calibration case {case_id} STEP hash is stale")
         requested = native.get("requested_transform", native.get("staged_transform", native.get("stored_transform")))
         staged = native.get("staged_transform", native.get("stored_transform"))
         if requested != case["transform"] or native.get("component_placement", {}).get("rotation_deg") != case["component_placement"]["rotation_deg"] or native.get("component_placement", {}).get("bottom_side") != case["component_placement"]["bottom_side"]:
-            raise ValueError(f"M-A2 case {case_id} native readback is not the declared fixture")
+            raise ValueError(f"calibration case {case_id} native readback is not the declared fixture")
         if case_id == "planar_p37":
             expected_fold = {**case["transform"], "rotation_deg": 0, "model_rotation_deg": [0, 0, 37]}
             if not _transform_equivalent(staged, expected_fold) or native.get("transform_normalization", {}).get("code") != "PLANAR_ROTATION_FOLDED_TO_MODEL_RZ":
-                raise ValueError("M-A2 planar case did not expose the exact native field fold")
+                raise ValueError("calibration planar case did not expose the exact native field fold")
         elif not _transform_equivalent(staged, case["transform"]):
-            raise ValueError(f"M-A2 case {case_id} changed transform fields unexpectedly")
+            raise ValueError(f"calibration case {case_id} changed transform fields unexpectedly")
         if case["component_placement"]["bottom_side"]:
             placement_readback = native.get("live_native_readback", {}).get("component_placement", {})
             if placement_readback.get("layer") != 32 or placement_readback.get("bottom_side") is not False or native.get("component_side_normalization", {}).get("code") != "BOTTOM_LAYER_WITH_FALSE_FLIPPED_FLAG":
-                raise ValueError(f"M-A2 case {case_id} did not retain the characterized native Bottom Layer state")
+                raise ValueError(f"calibration case {case_id} did not retain the characterized native Bottom Layer state")
         board = parse_step_geometry(step_path); board_signatures = Counter(tuple(sorted(set(solid.vertices_mm))) for solid in board.solids)
         if any(board_signatures[signature] < count for signature, count in source_signatures.items()):
-            raise ValueError(f"M-A2 case {case_id} does not contain the exact source B-Rep")
+            raise ValueError(f"calibration case {case_id} does not contain the exact source B-Rep")
         placement = _product_placement(step_path)
         transformed = [_transform(point, placement) for point in source_points]
         leads = sorted(_round_point(_transform(point, placement)) for point in local_leads)
@@ -284,11 +284,11 @@ def verify_pose_calibration(
         if case.get("capture_ipc2581"):
             candidates = sorted(case_root.rglob("*.cvg"))
             if len(candidates) != 1:
-                raise ValueError(f"M-A2 case {case_id} has {len(candidates)} IPC-2581 carriers")
+                raise ValueError(f"calibration case {case_id} has {len(candidates)} IPC-2581 carriers")
             ipc = {"path": candidates[0].name, "sha256": _sha256(candidates[0]), "bytes": candidates[0].stat().st_size,
                    "component_records": _component_records(candidates[0])}
             if not ipc["component_records"]:
-                raise ValueError(f"M-A2 case {case_id} IPC-2581 carrier has no U1 component records")
+                raise ValueError(f"calibration case {case_id} IPC-2581 carrier has no U1 component records")
         native_hashes.add(_sha256(artifact_path)); board_hashes.add(native["scratch_board_input_sha256"])
         outjob_hashes.add(native["scratch_outjob_sha256"]); library_hashes.add(native["source_library_sha256"])
         rows.append({"id": case_id, "layer": case["layer"], "declared_transform": case["transform"], "native_staged_transform": staged,
@@ -298,7 +298,7 @@ def verify_pose_calibration(
                      "lead_centroid_count": len(leads), "lead_centroids_mm": leads,
                      "step_sha256": _sha256(step_path), "native_artifact_sha256": _sha256(artifact_path), "ipc2581": ipc})
     if len(board_hashes) != 1 or len(outjob_hashes) != 1 or len(library_hashes) != 1:
-        raise ValueError("M-A2 cases are not bound to one board/OutJob/library fixture")
+        raise ValueError("calibration cases are not bound to one board/OutJob/library fixture")
     by_id = {row["id"]: row for row in rows}
     identity_matrix = by_id["identity_all"]["measured_matrix"]
     model_rx = by_id["rx_p90"]["measured_matrix"]; component_r = by_id["comp_r90_only"]["measured_matrix"]
@@ -313,14 +313,14 @@ def verify_pose_calibration(
     model_ry = by_id["ry_p90"]["measured_matrix"]
     bottom = by_id["bottom_only"]["measured_matrix"]; bottom_composed = by_id["compose_ry90_bottom"]["measured_matrix"]
     if abs(_determinant(bottom) - 1.0) > 0.000001 or bottom[2][2] > -0.999999:
-        raise ValueError("M-A2 bottom-side carrier is not a measured 3D side flip")
+        raise ValueError("calibration bottom-side carrier is not a measured 3D side flip")
     bottom_residuals = {"bottom_then_model": _matrix_residual(bottom_composed, _multiply(bottom, model_ry)),
                         "model_then_bottom": _matrix_residual(bottom_composed, _multiply(model_ry, bottom))}
     bottom_order = min(bottom_residuals, key=bottom_residuals.get)
     if component_residuals[component_order if component_carried else "component_omitted"] > 0.000001 or bottom_residuals[bottom_order] > 0.000001:
-        raise ValueError("M-A2 composition order is not explained by either measured matrix order")
+        raise ValueError("calibration composition order is not explained by either measured matrix order")
     if abs(bottom_residuals["bottom_then_model"] - bottom_residuals["model_then_bottom"]) <= 0.000001:
-        raise ValueError("M-A2 bottom composition case does not discriminate matrix order")
+        raise ValueError("calibration bottom composition case does not discriminate matrix order")
     ipc_records = {case_id: by_id[case_id]["ipc2581"]["component_records"] for case_id in ("identity_all", "rx_p90", "comp_r90_only", "compose_rx90_comp_r90", "bottom_only")}
     ipc_semantics = {case_id: _ipc_component_semantics(records) for case_id, records in ipc_records.items()}
     ipc_model_body = ipc_semantics["identity_all"]["placement"] != ipc_semantics["rx_p90"]["placement"]

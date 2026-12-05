@@ -1734,7 +1734,7 @@ internal static partial class AnnotationSwapActions
         var foreground = GetForegroundWindow();
         GetWindowThreadProcessId(foreground, out var pid);
         if (pid != Environment.ProcessId)
-            throw new ApiException(422, "ALTIUM_FOREGROUND_REQUIRED", "The M-W6 synthesized-input exception requires the exact Altium process to own the foreground.", new
+            throw new ApiException(422, "ALTIUM_FOREGROUND_REQUIRED", "The synthesized-input exception requires the exact Altium process to own the foreground.", new
             {
                 expected_process_id = Environment.ProcessId,
                 foreground_process_id = pid,

@@ -246,8 +246,11 @@ internal sealed class DocumentLifecycleSession
                 // SCH-REFRESH-TITLE: modified by the job's own open call only (DocumentLifecycleCore.OpenedModifiedRefusal).
                 var recorded = resourceActuals.OpenedModified[Path.GetFullPath(state.Path)];
                 // Locked/unreadable file -> null -> file-hash-changed refusal; the loop continues for the other documents.
-                var refusal = DocumentLifecycleCore.OpenedModifiedRefusal(false, ReloadableWorkerHost.FindCapability(_job.Action)?.Mutating,
-                    recorded.Sha256BeforeOpen, DocumentLifecycleCore.TryFileSha256(state.Path), recorded.FingerprintAtOpen, OpenedModifiedDocuments.InMemoryFingerprint(state.Path));
+                // B8: a project file the job brought up has its own rule (Altium's load-time upgrade flag; any action).
+                var refusal = state.Path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)
+                    ? DocumentLifecycleCore.ProjectOpenedModifiedRefusal(recorded.Sha256BeforeOpen, DocumentLifecycleCore.TryFileSha256(state.Path), recorded.FingerprintAtOpen, ProjectLoadTransient.Fingerprint(state.Path))
+                    : DocumentLifecycleCore.OpenedModifiedRefusal(false, ReloadableWorkerHost.FindCapability(_job.Action)?.Mutating,
+                        recorded.Sha256BeforeOpen, DocumentLifecycleCore.TryFileSha256(state.Path), recorded.FingerprintAtOpen, OpenedModifiedDocuments.InMemoryFingerprint(state.Path));
                 if (refusal is null && DiscardOpenedModified(state.Path))
                 {
                     closed++;

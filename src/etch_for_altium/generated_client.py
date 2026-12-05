@@ -114,7 +114,7 @@ class EtchClient:
         return self.call("change_set.plan", params, timeout_s=timeout_s)
 
     def design_annotation_swap_apply(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:
-        """Apply declared annotation moves through Altium's native engines. Candidate pin swaps use the exact-provider native manual swapper with native-derived pad coordinates and bounded, fully receipted foreground input; immutable pad/net, compiled-delta, reverse-ECO, directional-sync, DRC and byte-exact rollback gates remain mandatory. Production foreground input requires a separate operator ruling. sync_artifact_path (and its .preflight.json) always receives the typed difference set; sync_report_path (and its .preflight.txt) is Altium's native comparator report, which Altium writes only when differences exist, so a converged apply leaves no file there."""
+        """Apply declared annotation moves through Altium's native engines. Candidate pin swaps use the exact-provider native manual swapper with native-derived pad coordinates and bounded, fully receipted foreground input; immutable pad/net, compiled-delta, reverse-ECO, directional-sync, DRC and byte-exact rollback gates remain mandatory. Production foreground input requires a separate operator decision. sync_artifact_path (and its .preflight.json) always receives the typed difference set; sync_report_path (and its .preflight.txt) is Altium's native comparator report, which Altium writes only when differences exist, so a converged apply leaves no file there."""
         return self.call("design.annotation_swap.apply", params, timeout_s=timeout_s)
 
     def design_annotation_swap_inspect(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:
@@ -178,7 +178,7 @@ class EtchClient:
         return self.call("design.outjob.pull", params, timeout_s=timeout_s)
 
     def design_pad_ownership_probe(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:
-        """Run the provider-bound, read-only M-W1 pad ownership acquisition/filter/handle/process matrix without coordinates or file side channels."""
+        """Run the provider-bound, read-only pad ownership acquisition/filter/handle/process matrix without coordinates or file side channels."""
         return self.call("design.pad_ownership.probe", params, timeout_s=timeout_s)
 
     def design_pcb_apply(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:
@@ -630,7 +630,7 @@ class EtchClient:
         return self.call("pcb.eco.describe", params, timeout_s=timeout_s)
 
     def pcb_eco_plan(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:
-        """Compile and persist the complete Altium-native schematic-to-PCB difference set as an M-S2-ID-addressed, provider-bound, ELEVATED plan."""
+        """Compile and persist the complete Altium-native schematic-to-PCB difference set as a provider-bound, ELEVATED plan addressed by synchronization IDs."""
         return self.call("pcb.eco.plan", params, timeout_s=timeout_s)
 
     def pcb_eco_preview(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:

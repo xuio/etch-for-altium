@@ -150,19 +150,19 @@ def verify_board_step_placement_probe(
     native_path, board_path, source_path, worker_path = map(Path, (native_artifact, board_step, source_step, worker_reload))
     for path in (native_path, board_path, source_path, worker_path):
         if not path.is_file():
-            raise ValueError(f"M-A1 evidence is missing: {path}")
+            raise ValueError(f"board-probe evidence is missing: {path}")
     native = json.loads(native_path.read_text(encoding="utf-8-sig"))
     worker_job = json.loads(worker_path.read_text(encoding="utf-8-sig"))
     worker = worker_job.get("result", {}).get("worker", worker_job.get("result", {}))
     if native.get("status") != "exported" or native.get("scratch_board_restored") is not True or native.get("scratch_outjob_preserved") is not True:
-        raise ValueError("native M-A1 transaction did not export and restore both candidate documents")
+        raise ValueError("native board-probe transaction did not export and restore both candidate documents")
     if native.get("output_sha256") != _sha256(board_path):
-        raise ValueError("native M-A1 receipt is not bound to the supplied board STEP")
+        raise ValueError("native board-probe receipt is not bound to the supplied board STEP")
     stored = native.get("stored_transform", {})
     if stored.get("model_rotation_deg") != [90, 0, 0] or native.get("component_placement") != {
         "x_internal": 0, "y_internal": 0, "rotation_deg": 0, "bottom_side": False,
     }:
-        raise ValueError("M-A1 did not stage the exact RX=90 / identity-component fixture")
+        raise ValueError("the board probe did not stage the exact RX=90 / identity-component fixture")
 
     source = parse_step_geometry(source_path); board = parse_step_geometry(board_path)
     source_signatures = sorted(tuple(sorted(set(solid.vertices_mm))) for solid in source.solids)
