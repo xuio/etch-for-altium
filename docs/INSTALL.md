@@ -64,7 +64,19 @@ plugin from Altium (Altium must be closed). The uninstaller then asks whether to
 well; the default is to keep them. Removing them runs `etch uninstall --remove-settings`, which deletes
 `%ProgramData%\Etch\Plugin` and your etch config folder. It never deletes a config named by `ETCH_CONFIG`.
 Unattended: `/REMOVESETTINGS=1`. If `etch uninstall` fails, nothing is removed, and the uninstaller offers to
-remove etch anyway (`/FORCEUNINSTALL=1` when unattended).
+remove etch anyway (`/FORCEUNINSTALL=1` when unattended). The uninstaller also deletes
+`C:\Program Files\etch\logs` and, for the account that runs it, removes:
+- the `etch` entry from Claude Desktop and Claude Code, but only when the entry runs
+  `C:\Program Files\etch\python\python.exe` (`etch mcp uninstall --only-command`);
+- the four agent skills in `%USERPROFILE%\.claude\skills`, but only those still unchanged and alone in their
+  folder (`etch skills uninstall`). An edited skill and any other file stay.
+Another account's entries stay: run `etch mcp uninstall --client claude-desktop` (or `claude-code`) there.
+
+**An older etch on PATH.** The installer adds `C:\Program Files\etch\bin` to the end of PATH and never
+reorders PATH. If an older etch was installed with `pip` into a Python that comes earlier on PATH (for example
+`Python312\Scripts`), a new terminal runs that one. The setup log and `etch doctor` then warn
+(doctor row "etch on PATH"). Remove the old one with `pip uninstall etch-for-altium`, or move
+`C:\Program Files\etch\bin` earlier in PATH yourself.
 
 ## Python package and plugin zip
 
@@ -107,3 +119,19 @@ use etch as a Claude Code plugin instead, see the README. More in [CLIENTS-AND-M
 
 Run `etch doctor`. It checks the config, network, authentication, the plugin and Altium, and gives each
 problem a fix hint. Where etch keeps its files and logs: [PRIVACY-AND-LOGS.md](PRIVACY-AND-LOGS.md).
+
+## After an Altium update
+
+etch keeps working after an Altium update, but native jobs carry an "unconfirmed Altium" warning until the
+behavioural canary has passed on the new Altium build. `etch upgrade check` runs it (about 8 minutes, Altium
+open). The canary uses test boards and libraries from the etch source tree, so it runs only from a source
+checkout: an installed etch (installer or wheel) stops with `UPGRADE_CHECK_NEEDS_SOURCE`. To confirm the new
+Altium:
+
+1. On any machine that reaches the Altium host (the host itself, or a laptop connected with
+   `etch setup --connect`), check out the etch repository at the tag of the installed version
+   (`git checkout v<version>`).
+2. Set the four canary inputs (`ETCH_CANARY_SCHLIB`, `ETCH_CANARY_PCBLIB`, `ETCH_CANARY_OUTJOB`,
+   `ETCH_CANARY_STEP`, or `upgrade_canary` in the etch config; see [STANDALONE.md](STANDALONE.md)). Without
+   them the check stops at once with `UPGRADE_CANARY_INPUTS_MISSING` and stages nothing.
+3. Run `etch upgrade check` from the checkout. When it is accepted, the warning goes away for this Altium build.

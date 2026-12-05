@@ -1,4 +1,4 @@
-"""S8-R1 security re-review fixes, MCP side: library convergence never auto-approves risk rows (F2 bypass),
+"""Security re-review fixes, MCP side: library convergence never auto-approves risk rows (F2 bypass),
 MCP never writes over or deletes design files (N4), cwd is not a blanket root and protected folders always lose (N5),
 every path param is confined and rules errors do not quote the file (N6). Each test is the re-review's attack."""
 
@@ -108,7 +108,7 @@ def test_work_remove_is_a_user_step_and_removing_actions_refuse_design_files(mon
         assert "etch clean" in json.dumps(result["value"])
     assert not recorder.ran()
     # Keyed by extension and the declared effect, not by tool name: any destructive name naming a design file is
-    # refused (S8-R5: "destructive" is declared per action; the completeness test makes every new action declare one).
+    # refused ("destructive" is declared per action; the completeness test makes every new action declare one).
     destructive = [name for name, decl in etch_mcp_catalog.caps.ACTIONS.items() if decl["effect"] == "destructive"]
     assert "work.remove" in destructive and "design.variant.delete" in destructive
     with pytest.raises(etch_mcp_catalog.PolicyRefusal) as caught:
@@ -212,7 +212,7 @@ def test_islands_rules_path_is_confined(monkeypatch, tmp_path):
 
 def test_every_path_like_param_is_confined():
     """Lists every verb and tool param whose name or type suggests a file: each must be declared with a path role
-    (S8-R5: roles are declared in etch_mcp_capabilities; authorize confines every local path role)."""
+    (roles are declared in etch_mcp_capabilities; authorize confines every local path role)."""
     hints = ("path", "file", "dir", "folder", "rules", "yaml", "book", "config", "manifest", "bundle")
     not_paths = {"verify_bundles": "a flag", "directive_ref": "free text quoting the user"}
     path_roles = {"input-path", "output-path", "design-doc", "path-or-value", "embedded-paths", "options"}

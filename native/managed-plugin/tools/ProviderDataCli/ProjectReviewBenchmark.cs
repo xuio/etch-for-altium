@@ -412,7 +412,7 @@ internal static class ProjectReviewBenchmark
     private static JsonObject RunReviewQueue(ProjectReviewBenchmarkOptions options, string report, string render, string output, string html)
     {
         var start = new ProcessStartInfo(options.Python) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
-        foreach (var value in new[] { "-m", "etch_for_altium.etch_cli", "review-queue", "--report", report, "--render-result", render, "--output", output, "--html", html }) start.ArgumentList.Add(value);
+        foreach (var value in new[] { "-P", "-m", "etch_for_altium.etch_cli", "review-queue", "--report", report, "--render-result", render, "--output", output, "--html", html }) start.ArgumentList.Add(value);
         start.Environment["PYTHONPATH"] = options.PythonRoot;
         using var process = Process.Start(start) ?? throw new InvalidOperationException("failed to start review-queue process");
         var stdout = process.StandardOutput.ReadToEnd(); var stderr = process.StandardError.ReadToEnd(); process.WaitForExit();

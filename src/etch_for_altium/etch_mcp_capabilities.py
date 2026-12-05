@@ -1,4 +1,4 @@
-"""Capability declarations for every name an MCP route can reach (S8-R5): native actions, client verbs and the
+"""Capability declarations for every name an MCP route can reach: native actions, client verbs and the
 hand-written ``etch_*`` MCP tools. This table is the only input of the MCP guard (``etch_mcp_catalog.authorize``):
 a name or a param that is not declared here is refused in every access mode (fail closed).
 
@@ -29,7 +29,7 @@ tool, or any of its params, has no declaration, and a lint fails when a role is 
 - ``reaches``: (verbs, tools) rows ``[action, *conditions]`` naming the native actions the wrapper runs on the host;
   conditions ``if:<param>``, ``unless:<param>``, ``if:<param>=<value>``, and the marker ``writes`` (the wrapper
   hands the action a host output). When a row holds, the wrapper inherits the action's person-only step
-  (restricted) and its host writes (read-only, etch_exec_read). ``tests/test_etch_s8_r8.py`` maps every wrapper
+  (restricted) and its host writes (read-only, etch_exec_read). ``tests/test_security_review_fixes_3.py`` maps every wrapper
   function that calls a person-only or host-writing action to the names that must declare it.
 
 A param spec is a role string, or ``{"role": ..., "pointers": [...]}`` when the file it names carries more paths
@@ -578,7 +578,7 @@ ACTIONS: dict[str, dict] = {
         "path": "design-doc",
     }),
     'pcb.drill_pairs.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
-    # Without report_path the native compare writes its report to etch's work root (WorkRoot\_eco-reports, S8-R10).
+    # Without report_path the native compare writes its report to etch's work root (WorkRoot\_eco-reports).
     'pcb.eco.describe': _d('read', {
         "expected_pcb_sha256": "handle", "expected_project_sha256": "handle", "pcb_path": "design-doc",
         "project_path": "design-doc", "report_path": "output-path",
@@ -1120,7 +1120,7 @@ VERBS: dict[str, dict] = {
         "keep": "value", "list": "value", "project": "input-path", "prune": "write-flag", "refresh": "value",
         "scope": "value", "show_handle": "value",
     }),
-    # selftest runs a no-op library.converge on its own fixture library in the work slot (S8-R10)
+    # Selftest runs a no-op library.converge on its own fixture library in the work slot
     'selftest': _d('write-host', {}, reaches=[["library.converge"]]),
     'upgrade check': _d('write-host', {}, reaches=[["system.upgrade_gate.accept_canary"]]),
     'job': _d('write-host', {"cancel": "value", "id": "handle", "wait": "value"}),

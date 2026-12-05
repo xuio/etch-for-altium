@@ -28,6 +28,7 @@ import time
 from typing import Any, Callable, Iterable
 from urllib.parse import parse_qs, urlparse
 
+from .etch_platform import python_module_command
 from .managed_bridge import ManagedBridge
 
 
@@ -1072,7 +1073,7 @@ class DecisionRelay:
 
     def _invoke(self, arguments: list[str], timeout: float) -> dict[str, Any]:
         command = [
-            sys.executable, "-m", "etch_for_altium.etch_cli",
+            *python_module_command("etch_for_altium.etch_cli"),
             "--url", self.config.altium_url,
             "--token-file", str(self.config.altium_token_file),
             "--timeout", str(timeout),

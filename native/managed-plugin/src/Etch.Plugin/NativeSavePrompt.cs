@@ -9,7 +9,7 @@ namespace Etch.Plugin;
 
 /// <summary>
 /// Close modified native documents through Altium's own save prompt and answer it with one
-/// declared control (G5/G5b/C5 live captures). One modified document: the WPF "Unsaved Changes"
+/// declared control (verified against live captures). One modified document: the WPF "Unsaved Changes"
 /// prompt after Document close, answered Save or Don’t Save after an exact-path check. N modified
 /// documents: the per-count "Confirm Save Locally for (N) Modified Documents" prompt after Project
 /// close, answered Save All or Save None, then OK only after every row is verified to list exactly

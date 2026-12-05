@@ -92,7 +92,7 @@ public static class ArtifactStoreCore
         }
         if (schema is not null)
             throw new ArtifactStoreException("ARTIFACT_REFERENCE_SCHEMA_UNSUPPORTED", schema);
-        // Compatibility reader for all receipts landed before M-F2.
+        // Compatibility reader for receipts written by older versions.
         var legacyPath = Required(reference, "path");
         if (!File.Exists(legacyPath))
             throw new ArtifactStoreException("LEGACY_ARTIFACT_MISSING", legacyPath);

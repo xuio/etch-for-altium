@@ -8,11 +8,11 @@ using DXP;
 namespace Etch.Plugin;
 
 /// <summary>
-/// <c>design.show</c>: select and frame one known object in the live editor (C6 §3.5/§5 item 5,
-/// B10 + G2). The document is shown without hiding the operator's other documents; selection and
+/// <c>design.show</c>: select and frame one known object in the live editor.
+/// The document is shown without hiding the operator's other documents; selection and
 /// camera are the purpose of the action and are not restored, but the source bytes and the
 /// modified flag must be unchanged. DRC is never run: a <c>pcb.drc</c> row whose objects are gone
-/// or moved frames the row's stored bounds and selects nothing (G2 job 2bb6214b).
+/// or moved frames the row's stored bounds and selects nothing (verified live).
 /// </summary>
 internal static class ShowActions
 {
@@ -181,7 +181,7 @@ internal static class ShowActions
         }
         if (members.Count == 0)
             throw new ApiException(404, "SHOW_TARGET_NOT_FOUND", "The net has no member objects to frame.", new { net = net.GetState_Name() });
-        // B10 (job 6b8be03f): select the members and the net object; frame the members (a net has no bounds).
+        // Select the members and the net object; frame the members (a net has no bounds).
         return new Plan("direct", true, new { kind = "net", name = net.GetState_Name(), unique_id = Empty(net.GetState_UniqueId()), member_count = members.Count, bounds_mm = (double[]?)null },
             [.. members, net], members, null, null, null);
     }
@@ -252,7 +252,7 @@ internal static class ShowActions
         var fallback = BoundsField(target, "fallback_bounds_mm", "target.fallback_bounds_mm");
         var frame = stored.Count > 0 ? Union(stored) : fallback
             ?? throw new ApiException(404, "SHOW_TARGET_NOT_FOUND", "The violation objects no longer resolve and the row carries no stored bounds.", detail);
-        // G2: frame the stored location, select nothing, never rerun DRC.
+        // Frame the stored location, select nothing, never rerun DRC.
         return new Plan("bounds-only", false, null, [], [], frame, stale, detail);
     }
 
@@ -491,7 +491,7 @@ internal static class ShowActions
             }
         }
 
-        // B10 (job 6b8be03f): deselect top-level objects, select the owner/targets, invalidate, Zoom_Selected.
+        // Deselect top-level objects, select the owner/targets, invalidate, Zoom_Selected.
         foreach (var value in TopLevel(document))
             try { value.SetState_Selection(false); }
             catch (Exception error) when (error is COMException or InvalidCastException) { }

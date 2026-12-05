@@ -19,7 +19,7 @@ using RTP = RT_PCB;
 namespace Etch.Plugin;
 
 /// <summary>
-/// M-E2 mirror/plan/apply surface. Etch records exact declared moves; Altium's
+/// Annotation and swap mirror/plan/apply surface. Etch records exact declared moves; Altium's
 /// physical annotator and pin-swap normalizer remain the only semantic writers.
 /// </summary>
 internal static partial class AnnotationSwapActions
@@ -603,7 +603,7 @@ internal static partial class AnnotationSwapActions
     /// <summary>
     /// In-memory oracle after a discard or rollback: open the same project path cold, compile, and rebuild
     /// the plan. The executed change is gone only if the re-plan reproduces the tried plan's content hash
-    /// and the baseline compiled netlist; restored bytes alone do not prove that (job bd3a06cb).
+    /// and the baseline compiled netlist; restored bytes alone do not prove that (seen live).
     /// </summary>
     private static JsonObject ColdReplan(IClient client, string projectPath, string pcbPath, JsonElement[] operations, JsonElement[] expectedDelta, string? updateMethod, string expectedPlanHash, JsonArray beforeNet)
     {
@@ -942,7 +942,7 @@ internal static partial class AnnotationSwapActions
                                 blockers.Add(Blocker("PCB_SWAP_PAD_OWNERSHIP_MISSING", $"{pairKey}/{pad.UniqueId}/{pad.Net}"));
                             else if (StableUid(owner["owner_source_unique_id"]?.GetValue<string>()).Equals(uid, StringComparison.OrdinalIgnoreCase))
                             {
-                                // G5c b1fdee54: a locked (non-moveable) pad of the swapped component must
+                                // A locked (non-moveable) pad of the swapped component must
                                 // block the plan; the swap rewrites exactly these pads' nets.
                                 if (owner["locked"]?.GetValue<bool>() != false)
                                     blockers.Add(Blocker("PCB_SWAP_PAD_LOCKED", $"{pairKey}/{pad.UniqueId}/{pad.Name}"));
@@ -1141,7 +1141,7 @@ internal static partial class AnnotationSwapActions
         for (var i = 0; i < manager.GetModificationCount(); i++)
         {
             var kind = manager.GetModification(i).GetModificationKind();
-            // G5c ee9f90e2: same-group pin pairs normalize to eModification_SwapPin (native 52).
+            // Same-group pin pairs normalize to eModification_SwapPin (native 52).
             if (kind is not (RT.TModificationKind.eModification_SwapPin or RT.TModificationKind.eModification_ChangePinName or RT.TModificationKind.eModification_ChangeSubPartID))
                 throw new ApiException(422, "NATIVE_SWAP_NORMALIZATION_FAILED", "Altium did not normalize every declared swap into native pin/part swap operations.", new
                 {
@@ -1155,7 +1155,7 @@ internal static partial class AnnotationSwapActions
     }
 
     /// <summary>Plan-time native normalization of the declared native-normalize swaps without
-    /// executing the change set (G5c ee9f90e2: the compiled map stays unchanged). Apply builds the
+    /// executing the change set (the compiled map stays unchanged). Apply builds the
     /// same records and executes them; a kind the type guard rejects becomes a plan blocker.</summary>
     private static JsonNode? NativeNormalizationPreflight(NativeContext context, JsonElement[] operations, JsonArray blockers)
     {

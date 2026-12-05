@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll"
 pytestmark = pytest.mark.skipif(not CLI.exists(), reason="ProviderDataCli not built")
 
-# Native values from test machine design.annotation_swap.inspect of c6-multipart01 (job 52317150): multipart G3FPGA01
+# Native values from test machine design.annotation_swap.inspect of a multipart fixture: multipart G3FPGA01
 # is schematic "U1A" (part 1 of 3) and PCB "U1"; its DM_LogicalDesignator (annotation_source_parts) is "U1".
 MULTI = "G3FPGA01=U1A,U1"
 SINGLE = "R7UID=R7,R7"

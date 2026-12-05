@@ -1,4 +1,4 @@
-"""Source assertions for design.show (ShowActions.cs, C6 §3.5 / §5 item 5, B10 + G2)."""
+"""Source assertions for design.show (ShowActions.cs)."""
 import re
 from pathlib import Path
 

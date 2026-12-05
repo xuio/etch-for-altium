@@ -1,8 +1,8 @@
-"""S8-R7: elevated writes never follow links, config-tree owner checks, native design-file backstop, C# leftovers,
-installer upgrade safety / hash-pinned dependencies / two-account elevation, --no-start, and the IT1 follow-ups.
+"""Elevated writes never follow links, config-tree owner checks, native design-file backstop, C# leftovers,
+installer upgrade safety / hash-pinned dependencies / two-account elevation, --no-start, and follow-ups from the first install test.
 
 There is no pwsh or ISCC on the build Mac: the PowerShell and Inno parts are checked statically (as R4 and S7 did).
-Every test here fails on the code before S8-R7.
+Every test here fails on the code before the fix.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def _block(text: str) -> str:
     return text[start:end]
 
 
-# --------------------------------------------------------------------------- task 1: elevated writes (Gemini 3)
+# --------------------------------------------------------------------------- task 1: elevated writes (finding 3)
 
 def test_every_elevated_writer_carries_the_same_nofollow_block():
     blocks = {name: _block(_ps(name)) for name in ELEVATED_WRITERS}
@@ -96,7 +96,7 @@ def test_dev_client_no_longer_points_the_elevated_scripts_at_c_etch():
     assert "-WorkRoot {incoming}" not in ops and '"-WorkRoot", str(folder)' not in ops
 
 
-# --------------------------------------------------------------------------- task 2: Protect-EtchConfigAcl (Gemini 4)
+# --------------------------------------------------------------------------- task 2: Protect-EtchConfigAcl (finding 4)
 
 def _function(text: str, name: str) -> str:
     start = text.index(f"function {name}(")
@@ -120,13 +120,13 @@ def test_protect_config_only_runs_the_admin_root_check_first():
 
 
 def test_protected_roots_are_scanned_for_links_on_every_run():
-    # IT1 Flag 3: the walk ran only while the root was not yet right, so a junction under a locked C:\Etch passed.
+    # Install test finding: the walk ran only while the root was not yet right, so a junction under a locked C:\Etch passed.
     body = _function(_ps("install-plugin"), "Protect-EtchTree")
     assert "if($plan.exists){Assert-EtchTreeOwners $Root (Get-EtchTreeEntries $Root)" in body
     assert "(-not $done -or $Writable.Count -gt 0)){Assert-EtchTreeOwners" not in body
 
 
-# --------------------------------------------------------------------------- task 3: native design-file backstop (Gemini 6)
+# --------------------------------------------------------------------------- task 3: native design-file backstop (finding 6)
 
 def test_native_writers_refuse_design_files():
     core = (NATIVE / "Etch.ProviderData" / "OutputFolderCore.cs").read_text()
@@ -151,7 +151,7 @@ def test_native_writers_refuse_design_files():
     assert library.rindex('RefuseDesignFile(bundlePath, "bundle_path")', 0, copy) > copy - 400
 
 
-# --------------------------------------------------------------------------- task 4: C# leftovers (Gemini 7)
+# --------------------------------------------------------------------------- task 4: C# leftovers (finding 7)
 
 def test_calibration_candidate_check_is_anchored_at_a_work_root():
     text = (NATIVE / "Etch.Plugin" / "LibraryModelActions.cs").read_text()
@@ -168,7 +168,7 @@ def test_legacy_variant_apply_writes_only_canary_seeds():
 
 
 def test_zero_change_applies_consume_the_approval():
-    # IT1 observation: a sealed apply of a zero-operation plan returned approval_consumed=false and could repeat.
+    # Install test finding: a sealed apply of a zero-operation plan returned approval_consumed=false and could repeat.
     for file in ("PcbEcoStateActions.cs", "ProjectOptionsActions.cs", "AnnotationSwapActions.cs"):
         text = (NATIVE / "Etch.Plugin" / file).read_text()
         body = text[text.index("private static object NoOp("):]
@@ -267,7 +267,7 @@ def test_setup_no_start_exits_zero_without_a_listener(fake_altium, monkeypatch):
     assert code == 0
 
 
-# --------------------------------------------------------------------------- IT1 follow-ups
+# --------------------------------------------------------------------------- install test follow-ups
 
 def test_stale_dev_staging_tree_is_removed(tmp_path):
     base = tmp_path / "Etch"
@@ -330,7 +330,7 @@ def test_deploy_worker_refusal_names_the_writable_folder():
 
 
 def test_no_code_line_starts_like_a_preprocessor_directive():
-    # S8-ISS: ISPP reads every line starting with # as a directive; a wrapped `#13#10 + ...` broke the compile.
+    # ISPP reads every line starting with # as a directive; a wrapped `#13#10 + ...` broke the compile.
     code = ISS[ISS.index("[Code]"):]
     assert not [line for line in code.splitlines() if re.match(r"\s*#\d", line)]
     directives = [line.strip().split()[0] for line in ISS.splitlines() if line.lstrip().startswith("#")]

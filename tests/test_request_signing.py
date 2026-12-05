@@ -1,4 +1,4 @@
-"""S8-H10: HMAC on every authenticated state-changing request and on the raw artifact/snapshot reads.
+"""HMAC on every authenticated state-changing request and on the raw artifact/snapshot reads.
 
 The client (managed_bridge.py) signs; the host's checker (RequestSignatureCore via the ProviderDataCli
 `request-signature-check` command) verifies. Fake secret only.
@@ -166,7 +166,7 @@ def test_upload_signature_binds_the_declared_hash_the_host_checks_against_receiv
 
 
 def test_s8d1_plugin_refuses_remote_clients_without_signing():
-    """S8-D1: with signing off, any non-loopback allowedClientAddresses entry makes server.json invalid, so the bearer
+    """With signing off, any non-loopback allowedClientAddresses entry makes server.json invalid, so the bearer
     token alone (sent in every request) never authorizes a remote client. Old code accepted every case below."""
     cases = [
         {"allowed": ["127.0.0.1", "::1"], "signed": False},          # loopback-only stays unsigned (local mode)

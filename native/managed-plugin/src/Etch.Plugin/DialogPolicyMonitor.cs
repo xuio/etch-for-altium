@@ -1157,7 +1157,7 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
         var ruling = root.GetProperty("operator_ruling");
         JsonFields.Only(ruling, "dialog-policy operator_ruling", "approved_date", "authority", "change_control");
         if (JsonFields.String(ruling, "approved_date") != "2026-08-23" || JsonFields.String(ruling, "change_control") != "operator-only")
-            throw new InvalidDataException("Dialog-policy registry lacks the operator-dated change-control ruling.");
+            throw new InvalidDataException("Dialog-policy registry lacks the operator-dated change-control approval.");
         var environment = root.GetProperty("environment");
         JsonFields.Only(environment, "dialog-policy environment", "scope", "candidate_only", "production_content_allowed", "allowed_roots");
         var roots = environment.GetProperty("allowed_roots").EnumerateArray().Select(value => value.GetString() ?? "").ToArray();
@@ -1199,7 +1199,7 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
             _ = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
         }
         if (safe.Any(rule => rule.FingerprintSha256.Length == 0 || rule.FingerprintSha256.Any(hash => !Regex.IsMatch(hash, "^sha256:[0-9a-f]{64}$", RegexOptions.CultureInvariant)) || rule.RequiredActions.Length == 0 || rule.RequiredActions.Any(string.IsNullOrWhiteSpace) || string.IsNullOrWhiteSpace(rule.MarkerPath) || rule.TimeoutMs is < 250 or > 5000 || rule.OperatorApproval.ApprovedBy != "operator" || rule.OperatorApproval.ApprovedDate != "2026-08-29"))
-            throw new InvalidDataException("Safe-ack rules require exact fingerprints, bounded candidate actions/markers and the 2026-08-29 operator ruling.");
+            throw new InvalidDataException("Safe-ack rules require exact fingerprints, bounded candidate actions/markers and the 2026-08-29 operator approval.");
         return new(deny, safe);
     }
 

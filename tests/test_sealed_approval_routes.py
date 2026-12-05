@@ -1,4 +1,4 @@
-"""S8-R2 (re-review N3, F1 partial): design.variant.apply/delete and schematic.sheet_plan.apply no longer accept an
+"""design.variant.apply/delete and schematic.sheet_plan.apply no longer accept an
 unsealed approval. The variant ledger only reproduces the approved plan and an echoed plan hash is no approval; each
 route needs a plugin-minted, sealed, single-use approval of the exact plan. The CLI runs the ProviderData code the
 plugin runs (approval-mint = plan.approve, verify-approval-authority = the attributed-apply checks)."""

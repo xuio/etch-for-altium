@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-"""Generate the provider-independent M-T1 declared-move compatibility fixture."""
+"""Generate the provider-independent declared-move compatibility fixture."""
 
 import argparse
 import json

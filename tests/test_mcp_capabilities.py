@@ -1,4 +1,4 @@
-"""S8-R5: the MCP guard is a capability model. Every native action, client verb and MCP tool declares an effect, a
+"""The MCP guard is a capability model. Every native action, client verb and MCP tool declares an effect, a
 role per param and its restricted user step (etch_mcp_capabilities); authorize() is the only guard. These tests
 fail when a name or a param has no declaration, and pin the three access modes over the whole catalogue."""
 
@@ -14,16 +14,16 @@ from etch_for_altium.etch_mcp_catalog import Allowed, Call, Refusal, authorize
 from test_mcp_server import Recorder, call
 
 ROOT = Path(__file__).parents[1]
-#: Today's person-only list (restricted mode), exactly as HUMAN_ONLY held it before S8-R5.
+#: Today's person-only list (restricted mode), exactly as HUMAN_ONLY held it before the capability model.
 PERSON_ONLY = {"model apply", "library.model_transform.apply", "release approve", "plan.approve", "etch_approve", "release reject",
                "plan.reject", "etch_reject", "convergence apply", "project.convergence.apply",
                "etch_convergence_apply", "release batch apply", "library.release.publish", "etch_apply_release",
                "library.converge", "etch_converge", "work.remove",
-               # S8-R6 (Gemini 8): sealed approvals are person-only in restricted mode too
+               # Sealed approvals are person-only in restricted mode too
                "system.upgrade_gate.accept_canary", "schematic.sheet_book.accept",
-               # S8-R8 (Gemini confirm 3, F5): wrappers that always run a person-only action inherit its step
+               # Wrappers that always run a person-only action inherit its step
                "sheets keep", "project complete", "etch_project_complete", "upgrade check",
-               # S8-R10: selftest runs a no-op library.converge on its fixture library
+               # Selftest runs a no-op library.converge on its fixture library
                "selftest", "etch_selftest"}
 
 
@@ -119,11 +119,11 @@ def test_read_only_refuses_every_non_read_name_and_restricted_exactly_the_person
     for kind, name in _names():
         decl = etch_mcp_catalog.declaration(kind, name)
         read_only = authorize(Call(kind, name, {}), "read-only")
-        native_writer = kind == "action" and decl["effect"] == "write-artifact"   # writes on the host (S8-R6)
+        native_writer = kind == "action" and decl["effect"] == "write-artifact"   # writes on the host
         reaches_writer = bool(decl.get("reaches")) and isinstance(read_only, Refusal) and \
-            "which writes on the Altium host" in read_only.message           # runs a host writer (S8-R8)
+            "which writes on the Altium host" in read_only.message           # runs a host writer
         forwarded = etch_mcp_catalog.declaration("action", str(decl["forwards"])) if decl.get("forwards") else None
-        forward_writer = forwarded is not None and forwarded["effect"] != "read"   # forwards a host writer (S8-R9)
+        forward_writer = forwarded is not None and forwarded["effect"] != "read"   # forwards a host writer
         if decl["effect"] in ("read", "write-artifact") and not native_writer and not reaches_writer \
                 and not forward_writer:
             assert not (isinstance(read_only, Refusal) and read_only.code == "READ_ONLY"), (kind, name)
@@ -150,11 +150,11 @@ def test_effect_counts_and_old_mutating_flag_differences_are_the_reviewed_ones()
     assert differ == {"plan.approve", "plan.reject", "system.upgrade_gate.accept_canary", "system.upgrade_gate.run",
                       "design.show", "workspace.open_project", "workspace.close_document", "workspace.close_documents",
                       "workspace.show_document", "system.worker.reload", "system.fault_canary",
-                      # S8-R6 (Gemini 1): they write a report, bundle or captures on the host by default
+                      # They write a report, bundle or captures on the host by default
                       "schematic.refresh", "schematic.project.refresh", "schematic.check", "pcb.drc",
-                      # S8-R9 (Gemini confirm 4, F4a): they refresh <lib>.assets\.provider-cache beside the library
+                      # They refresh <lib>.assets\.provider-cache beside the library
                       "library.state.plan", "library.state.review"}
-    # S8-R10: pcb.eco.preview/describe are read again (default report in etch's work root, not the config root)
+    # pcb.eco.preview/describe are read again (default report in etch's work root, not the config root)
 
 
 # --------------------------------------------------------------------------- mode setting

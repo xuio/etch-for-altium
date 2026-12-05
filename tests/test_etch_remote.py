@@ -222,7 +222,7 @@ def test_rotate_credentials_cli_parses_and_needs_allow_remote(monkeypatch):
     assert info.value.code == "ROTATE_NEEDS_ALLOW_REMOTE"
 
 
-# --------------------------------------------------------------------------- S8-H10: cert expiry, revoke, netsh
+# --------------------------------------------------------------------------- cert expiry, revoke, netsh
 
 
 def test_certificate_is_renewed_near_expiry_or_without_a_recorded_expiry(tmp_path):

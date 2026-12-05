@@ -1,6 +1,6 @@
-"""S8-R9: fixes from the fourth security confirmation (Gemini confirm 4) and the queued follow-ups.
+"""Fixes from the fourth security confirmation and the queued follow-ups.
 
-Each test is the review's attack (or a lint that keeps the fix in place) and fails on the code before R9.
+Each test is the review's attack (or a lint that keeps the fix in place) and fails on the code before the fix.
 """
 from __future__ import annotations
 
@@ -171,7 +171,7 @@ def test_written_outputs_formerly_listed_as_inputs_are_design_guarded():
              'RefuseDesignFile(output, "rollback_receipt_path")')]:
         assert re.search(rf'\["{re.escape(action)}"\]\s*=\s*\[[^\]]*"{key}"', body), action
         assert needle in (NATIVE / "Etch.Plugin" / file).read_text(), file
-    r8 = (ROOT / "tests" / "test_etch_s8_r8.py").read_text()
+    r8 = (ROOT / "tests" / "test_security_review_fixes_3.py").read_text()
     for listed in ("design.pin_swap_option.set:preference_result_path", "library.import:adoption_report_path",
                    "schema.migration.rollback:rollback_receipt_path"):
         assert listed not in r8                     # no longer waved through as a read-only input
@@ -238,15 +238,15 @@ def _calls_with_helpers(path: Path, helpers: dict[str, set[str]]) -> dict[str, s
 
 
 def test_lint_covers_every_module_and_the_managed_bridge_helpers():
-    """R8's wrapper lint scanned three files and only literal .call(): every module counts now, and a call through a
+    """The earlier wrapper lint scanned three files and only literal .call(): every module counts now, and a call through a
     ManagedBridge helper (bridge.plan_library_state -> library.state.plan) counts as calling its action. A person-only
-    action reached by any client function must be mapped in R8's _WRAPPERS (and declared in ``reaches``)."""
+    action reached by any client function must be mapped in _WRAPPERS (and declared in ``reaches``)."""
     from etch_for_altium import etch_mcp_capabilities as caps
-    from test_etch_s8_r8 import _WRAPPERS
-    # Reviewed callers (R9): the CLI dispatcher and the generated client run only what the user typed (MCP reaches
+    from test_security_review_fixes_3 import _WRAPPERS
+    # Reviewed callers: the CLI dispatcher and the generated client run only what the user typed (MCP reaches
     # them through declared verbs, which carry their own user step); apply/converge stop at electrical-risk rows in
-    # restricted mode (risk_stop); selftest declares its library.converge (S8-R10);
-    # _call_tool is the raw tool table (each row a forwarder, checked in R8).
+    # restricted mode (risk_stop); selftest declares its library.converge;
+    # _call_tool is the raw tool table (each row a forwarder, checked separately).
     reviewed = {("etch_cli.py", "_main"), ("etch_model.py", "apply"),
                 ("etch_ops.py", "apply_library"), ("etch_ops.py", "converge"), ("mcp_server.py", "_call_tool")}
     helpers = _bridge_helpers()

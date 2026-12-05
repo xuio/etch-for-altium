@@ -78,7 +78,7 @@ def test_apply_commit_through_prompt_is_opt_in():
 
 
 def test_rollback_closes_documents_before_the_project():
-    # Live root cause (test machine 2026-10-05, primary job bd3a06cb): IWorkspace.DM_CloseProject over
+    # Live root cause (test machine): IWorkspace.DM_CloseProject over
     # still-open ECO-modified documents left the executed change live for that path; a same-path
     # re-plan derived the reversed delta although every byte was restored.
     rollback = SWAP[SWAP.index("private static void Rollback(IClient client, BackupEntry[] backups)"):SWAP.index("private static JsonArray VerifyRestored(")]

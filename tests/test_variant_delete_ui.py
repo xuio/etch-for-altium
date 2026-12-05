@@ -27,7 +27,7 @@ def test_every_declared_variant_dialog_alias_is_an_audited_profile():
 
 
 def test_ui_route_only_with_explicit_uid_and_description_identity():
-    # The typed route is raw-byte unequal to the UI (G4): never used for deletion.
+    # The typed route is raw-byte unequal to the UI: never used for deletion.
     for forbidden in ("DM_RemoveVariant(", "DM_RemoveProjectVariant(", "DM_Export_ToFile(", "DM_SetWasSelected(", "CleanUpProjectOptions(", "File.WriteAllText"):
         assert forbidden not in SOURCE, forbidden
     assert '"variant_uid"' in SOURCE and '"expected_project_sha256"' in SOURCE

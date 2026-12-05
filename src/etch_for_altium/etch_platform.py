@@ -38,6 +38,42 @@ def is_windows() -> bool:
     return os.name == "nt"
 
 
+#: Characters that make a Windows command word need quoting in cmd.exe or PowerShell.
+_WINDOWS_QUOTE_CHARS = frozenset(' \t"\'&|<>()^;,=%!$`@{}#')
+
+
+def quote_arg(value: str) -> str:
+    """One command word, quoted for the shell of THIS machine (the client the user types the command on).
+
+    POSIX: ``shlex.quote`` (single quotes). Windows: double quotes, which both cmd.exe and PowerShell read
+    (an embedded ``"`` is doubled); single quotes would reach the program literally in cmd.exe.
+    """
+    if not is_windows():
+        import shlex
+        return shlex.quote(value)
+    if value and not any(ch in _WINDOWS_QUOTE_CHARS for ch in value):
+        return value
+    return '"' + value.replace('"', '""') + '"'
+
+
+def command_line(words: "list[str] | tuple[str, ...]") -> str:
+    """A command line the user can paste into this machine's shell (see :func:`quote_arg`)."""
+    return " ".join(quote_arg(str(word)) for word in words)
+
+
+def safe_path_flags() -> list[str]:
+    """Interpreter flags for a child ``python -m etch_for_altium...``: never weaker than this process and never with
+    the working folder on ``sys.path``. ``-m`` puts the cwd first on ``sys.path``, so without a flag a ``json.py``
+    in the folder an MCP client starts us in would run as the user. ``-I`` when this process is isolated (the
+    installer's Python), else ``-P`` (Python 3.11+): it drops the cwd but keeps ``PYTHONPATH`` for a source checkout."""
+    return ["-I"] if sys.flags.isolated else ["-P"]
+
+
+def python_module_command(module: str, *args: str) -> list[str]:
+    """argv that runs ``module`` with this interpreter and :func:`safe_path_flags`."""
+    return [sys.executable, *safe_path_flags(), "-m", module, *args]
+
+
 def _env(env: Mapping[str, str] | None) -> Mapping[str, str]:
     return os.environ if env is None else env
 

@@ -224,6 +224,53 @@ def prerequisites(*, from_source: bool, running: bool, admin: bool, sdks: list[s
     return rows
 
 
+# --------------------------------------------------------------------------- which etch a new terminal runs
+
+def own_launcher(executable: str | None = None) -> Path | None:
+    """``{app}\\bin\\etch.cmd`` when this etch runs from the installer layout (``{app}\\python\\python.exe``), else None."""
+    exe = Path(executable or sys.executable)
+    candidate = exe.parent.parent / "bin" / "etch.cmd"
+    return candidate if exe.parent.name.lower() == "python" and candidate.is_file() else None
+
+
+def path_launchers(env: Mapping[str, str] | None = None, *, windows: bool | None = None) -> list[Path]:
+    """Every ``etch`` a shell with this PATH could run, in PATH order (PATHEXT names on Windows)."""
+    env = os.environ if env is None else env
+    windows = etch_platform.is_windows() if windows is None else windows
+    names = ([f"etch{ext.lower()}" for ext in (env.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(";") if ext.strip()]
+             if windows else ["etch"])
+    found: list[Path] = []
+    for folder in (env.get("PATH") or "").split(";" if windows else os.pathsep):
+        folder = folder.strip().strip('"')
+        if not folder:
+            continue
+        for name in names:
+            candidate = Path(folder) / name
+            if candidate.is_file() and candidate not in found:
+                found.append(candidate)
+    return found
+
+
+def path_check(env: Mapping[str, str] | None = None, *, own: Path | None = None,
+               windows: bool | None = None) -> tuple[str, str, str, str] | None:
+    """`etch doctor` row and setup warning: does a new terminal run THIS installed etch? The installer appends
+    ``{app}\\bin`` to the end of PATH and never reorders it, so an older pip-installed etch (Python3xx\\Scripts)
+    earlier on PATH wins. None outside the installer layout."""
+    own = own or own_launcher()
+    if own is None:
+        return None
+    windows = etch_platform.is_windows() if windows is None else windows
+    key = (lambda path: str(path).lower()) if windows else str
+    found = path_launchers(env, windows=windows)
+    first = next((path for path in found if key(path.parent) != key(own.parent)), None)
+    mine = next((index for index, path in enumerate(found) if key(path.parent) == key(own.parent)), None)
+    if first is None or (mine is not None and found.index(first) > mine):
+        return "ok", "etch on PATH", f"a new terminal runs {own}", ""
+    return ("warn", "etch on PATH", f"a new terminal runs {first}, not this etch ({own})",
+            f"remove the other etch (a pip install: `pip uninstall etch-for-altium` with the Python that owns "
+            f"{first.parent}) or move {own.parent} before {first.parent} in PATH; etch never changes the PATH order")
+
+
 # --------------------------------------------------------------------------- package (etch plugin package)
 
 def _sha256(path: Path) -> str:
@@ -409,6 +456,9 @@ def verify_package(path: Path, *, expected_sha256: str | None = None, extract: b
         raise SetupError("PACKAGE_HASH_MISMATCH", f"{path} (sha256 {actual}) does not match {source} ({expected})",
                          "the file is damaged or not the official release asset: download it again from the release "
                          "page and check it with `gh attestation verify` (SECURITY.md)")
+    # One line for the setup log (the installer keeps it): which digest the zip was checked against.
+    log(f"plugin zip {path.name}: sha256 {actual} matches {source}" if expected
+        else f"plugin zip {path.name}: sha256 {actual} (not checked against any digest)")
     folder = private_temp_dir("etch-plugin-") if extract else None
     try:
         manifest, folder = _check_package(path, folder, data)
@@ -840,7 +890,7 @@ def _is_link(path: Path) -> bool:
 
 
 def legacy_dev_stages(base: Path = LEGACY_DEV_BASE) -> list[Path]:
-    """``<incoming>\\src`` trees that an `etch dev install` before the private staging (S8-R2) unpacked into the
+    """``<incoming>\\src`` trees that an `etch dev install` before the private staging unpacked into the
     runtime-user-writable ``C:\\Etch\\incoming\\etch-dev`` (or ``incoming-instances\\<id>``)."""
     roots = [base / "incoming" / "etch-dev"]
     instances = base / "incoming-instances"
@@ -985,6 +1035,8 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
         result["doctor"] = checks
         for line in format_doctor(checks):
             log(line)
+    if (row := path_check()) and row[0] != "ok":
+        log(f"WARNING: {row[2]}; {row[3]}")
     log("next: connect an MCP client - `etch mcp install --client claude-code` (or claude-desktop / generic)")
     if advisory := active_bar_advisory(result.get("doctor") or []):
         log(advisory)

@@ -1,4 +1,4 @@
-"""S8-H10: `etch setup --add-root/--remove-root` and the plugin-config ACL. Fake paths only."""
+"""`etch setup --add-root/--remove-root` and the plugin-config ACL. Fake paths only."""
 import argparse
 import json
 from pathlib import Path
@@ -88,7 +88,7 @@ def test_install_script_restricts_the_plugin_config_tree():
     assert "[switch]$ProtectConfigOnly" in script and "[switch]$DryRun" in script
     assert "Protect-EtchConfigAcl -Root $runtimeRoot -RuntimeUser $RuntimeUser" in script
     assert "/grant \"${RuntimeUser}:(OI)(CI)(M)\" /T" not in script   # the old additive-only grant is gone
-    # S8-R7: the root is re-owned alone (no /T), the children only after the second owner check.
+    # The root is re-owned alone (no /T), the children only after the second owner check.
     assert "@($Root,'/setowner','*S-1-5-32-544','/Q')" in script and "-not $_.owner_ok" in script
     assert "@((Join-Path $Root '*'),'/setowner','*S-1-5-32-544','/T','/L','/Q')" in script
     assert "'/C'" not in script and "Failed processing [1-9]" in script            # no skipped files

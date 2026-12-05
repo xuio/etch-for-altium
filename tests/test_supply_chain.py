@@ -1,4 +1,4 @@
-"""S8-SB: the installer stops vouching for itself (SEC-001/F7), the release build has no test approvals (F11), the
+"""The installer stops vouching for itself (SEC-001/F7), the release build has no test approvals (F11), the
 install folders are restricted (F5) and the runtime user is chosen explicitly (F6)."""
 import hashlib
 import json

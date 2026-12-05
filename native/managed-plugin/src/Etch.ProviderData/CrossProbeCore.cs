@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Etch.ProviderData;
 
-/// <summary>Portable, exact-key resolver for M-E3 sync cross-probing.</summary>
+/// <summary>Portable, exact-key resolver for sync cross-probing.</summary>
 public static class CrossProbeCore
 {
     public const string Schema = "org.etch.design-cross-probe";

@@ -165,7 +165,7 @@ def test_net_highlight_combines_with_part(tmp_path):
     assert params["highlight"] == {"mode": "net-color", "net_name": "VDD_3V3"}
     assert params["pcb_region_nm"] == [7_000_000, 17_000_000, 18_000_000, 27_000_000]
     assert manifest["documents"][0]["highlight_match_count"] == 7
-    assert manifest["documents"][0]["highlight"] == {"match_count": 7, "cleanup_proven": True}     # S8-R9
+    assert manifest["documents"][0]["highlight"] == {"match_count": 7, "cleanup_proven": True}
 
 
 def test_unknown_net_lists_close_matches(tmp_path):

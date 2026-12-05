@@ -7,14 +7,14 @@ using DXP;
 namespace Etch.Plugin;
 
 /// <summary>
-/// C3 PCB collision authority (spec C3 §3a/§3b, integration digest "C3 — collision" G1).
+/// PCB collision authority.
 /// <list type="bullet">
 /// <item><c>pcb.drc</c> collision pass: a dedicated native batch DRC restricted to rule kind 24
-/// (Component Clearance) with in-memory, unsaved DRC options (proven G1 b6cbd925/44fbfa7e/2890de01),
+/// (Component Clearance) with in-memory, unsaved DRC options (proven live),
 /// so a board whose batch rule set omits kind 24, or whose 500-violation limit is spent by other
 /// rules, can no longer report "passed" silently. By default only DRC <em>options</em> change;
 /// <c>collision_rule_policy=enforce-body</c> also enables every kind-24 rule in memory as a body
-/// check (proven on a test machine, C3-disabled-rule-enable c7dc2de8/ee4a4d8f). Every option and rule state is
+/// check (proven on a test machine). Every option and rule state is
 /// restored and re-read before the main pass runs.</item>
 /// <item><c>pcb.collision.check</c>: per component pair verdicts through the shared dominant-rule
 /// gate <see cref="GeometryDistanceActions.GatedActualCheck"/> (ActualCheck only when the
@@ -32,7 +32,7 @@ internal static class PcbCollisionActions
     internal const string ComponentBodyMode = "component-body";
 
     /// <summary>RT_PCB.TComponentCollisionCheckMode.eComponentBodyCheck; modes 0-2 are ignored by
-    /// the native setter and read back 3 (E09, G5 mode_readbacks).</summary>
+    /// the native setter and read back 3 (E09, mode readbacks).</summary>
     private const int ComponentBodyModeValue = 3;
 
     /// <summary>One coordinate step of slack per bound plus rounding; 1000 units = 2.54 µm.</summary>
@@ -64,7 +64,7 @@ internal static class PcbCollisionActions
         options.GetState_CheckExternalNetList(),
         ((PCB.IPCB_DesignRuleCheckerOptions)(object)options).GetState_InternalPlaneWarnings());
 
-    /// <summary>Restores every option the collision pass touches from the census (G1 Restore).
+    /// <summary>Restores every option the collision pass touches from the census.
     /// The online rule set and plane warnings are never written; they are only compared.</summary>
     private static void Restore(RT_PCB.IPCB_DesignRuleCheckerOptions options, DrcOptionsCensus census)
     {
@@ -98,7 +98,7 @@ internal static class PcbCollisionActions
     }
 
     /// <summary>Flags that change what "collision" means: boundary mode is envelope semantics (5
-    /// markers incl. clear contacts, G5), a mode other than body check is unexpected, and
+    /// markers incl. clear contacts), a mode other than body check is unexpected, and
     /// DoNotCheckWithout3DBody skips body-less components.</summary>
     private static object[] RuleWarnings(IEnumerable<ComponentClearanceRule> rules) => rules.Where(rule => rule.enabled).SelectMany(rule => new[]
     {
@@ -112,7 +112,7 @@ internal static class PcbCollisionActions
     /// <summary>Rule handling of the collision pass. <c>as-authored</c> (default): rules are never
     /// touched; disabled kind-24 rules give <c>kind_checked=false</c>. <c>enforce-body</c>: every
     /// kind-24 rule is enabled in memory with body mode and both envelope/missing-body flags false,
-    /// then restored by UID (live proof on a test machine, C3-disabled-rule-enable, batches c7dc2de8/ee4a4d8f).</summary>
+    /// then restored by UID (live proof on a test machine).</summary>
     internal static readonly string[] RulePolicies = ["as-authored", "enforce-body"];
 
     private sealed record RuleState(string unique_id, bool enabled, int mode, bool check_component_boundary, bool do_not_check_without_3d_body);
@@ -213,7 +213,7 @@ internal static class PcbCollisionActions
                 warnings,
                 violation_count = violations.Length,
                 violations,
-                // G1b: warnings are reported separately, never dropped or merged into violations.
+                // Warnings are reported separately, never dropped or merged into violations.
                 report_warning_count = summary.Warnings,
                 report_violation_count = summary.Violations,
                 report_rule_violation_count = summary.RuleViolations,
@@ -450,7 +450,7 @@ internal static class PcbCollisionActions
         string[] unavailable = [];
         try
         {
-            // Proven on the ActualCheck return path only (B13 4325f5ad/8fb135a8); RuleValue read 0
+            // Proven on the ActualCheck return path only (proven live); RuleValue read 0
             // there, so the threshold is reported from the persisted rule instead.
             var typed = (RT_PCB.IPCB_ComponentClearanceViolation)found;
             var p = typed.GetState_Point1();

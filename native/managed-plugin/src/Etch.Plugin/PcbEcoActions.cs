@@ -474,7 +474,7 @@ internal static partial class PcbEcoActions
         var differences = differenceService.CreateDocumentDifferenceManager();
         var report = JsonFields.String(parameters, "report_path");
         // Default report: etch's own work root (WorkRoot\_eco-reports), never the plugin config folder, so preview and
-        // describe stay read actions (S8-R10; R8 had made them write-host for the old ServerConfig.Root default).
+        // describe stay read actions (they were write-host while the default was the old ServerConfig.Root).
         var reportPath = report is null ? DefaultPreviewReportPath(pcbPath) : ServerConfig.Load().RequireAllowedPath(report);
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
         var comparisonReturned = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, TCompareMode.eCompareOnly, reportPath, string.Empty, differences);

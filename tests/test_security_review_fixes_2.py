@@ -1,5 +1,5 @@
-"""S8-R6: fixes from the second security confirmation (Gemini findings 1, 2, 5, 7, 8) and the MCP quality review
-(items 1-6). Each security test is the review's attack and fails on the code before S8-R6."""
+"""Fixes from the second security confirmation (findings 1, 2, 5, 7, 8) and the MCP quality review
+(items 1-6). Each security test is the review's attack and fails on the code before the fix."""
 
 import json
 import os
@@ -37,7 +37,7 @@ def _json(path, value):
     return str(path)
 
 
-# --------------------------------------------------------------------------- Gemini 1: read-only is read-only
+# --------------------------------------------------------------------------- finding 1: read-only is read-only
 
 @pytest.mark.parametrize("kind,name,params", [
     ("action", "library.refresh", {"path": "C:/Etch/work/a.PcbLib", "publication_registry_path": "C:/Etch/work/x.json"}),
@@ -103,7 +103,7 @@ def test_read_only_still_renders_a_local_document_into_the_artifact_folder(roots
     assert isinstance(decision, Allowed) and decision.params["output_directory"].startswith(roots[2].as_posix()[:4])
 
 
-# --------------------------------------------------------------------------- Gemini 2: embedded paths, options_file
+# --------------------------------------------------------------------------- finding 2: embedded paths, options_file
 
 def test_paths_inside_json_inputs_are_confined_in_every_mode(roots):
     project, outside, _ = roots
@@ -152,7 +152,7 @@ def test_options_file_is_confined_before_it_is_read(roots, monkeypatch):
     assert not reads
 
 
-# --------------------------------------------------------------------------- Gemini 5: change_set rows
+# --------------------------------------------------------------------------- finding 5: change_set rows
 
 def test_design_state_change_set_rows_are_authorized_like_calls(roots):
     row = {"operations": [{"action": "pcb.query", "params": {"bogus": 1}}]}
@@ -167,7 +167,7 @@ def test_design_state_change_set_rows_are_authorized_like_calls(roots):
     assert _refused(decision, "INVALID") and "two levels" in decision.message
 
 
-# --------------------------------------------------------------------------- Gemini 8: restricted gaps
+# --------------------------------------------------------------------------- finding 8: restricted gaps
 
 def test_restricted_stops_host_overwrites_and_sealed_approvals(roots):
     overwrite = (("tool", "etch_render", {"library": "a.PcbLib", "overwrite_host": True}),
@@ -254,7 +254,7 @@ def test_every_profile_lists_the_hints_its_declarations_give():
         assert not hybrid[name].get("readOnlyHint"), name
 
 
-# --------------------------------------------------------------------------- Gemini 7 (Python): no echoes
+# --------------------------------------------------------------------------- finding 7 (Python): no echoes
 
 def test_file_errors_name_codes_and_positions_never_file_content():
     with pytest.raises(ValueError) as caught:

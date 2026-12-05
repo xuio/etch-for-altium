@@ -166,7 +166,7 @@ def test_error_rendering_human_and_json(monkeypatch, capsys):
     ux.emit_error(payload, hint="do this", stream=stream)
     text = stream.getvalue()
     assert text.startswith('{\n  "error": {') and text.endswith("etch: do this\n")
-    monkeypatch.setenv("ETCH_ERRORS", "human")      # S8-R9: never overrides a pipe (agents, MCP read the envelope)
+    monkeypatch.setenv("ETCH_ERRORS", "human")      # never overrides a pipe (agents, MCP read the envelope)
     stream = io.StringIO()
     ux.emit_error(payload, hint="do this", stream=stream)
     assert stream.getvalue().startswith('{\n  "error": {')
@@ -348,7 +348,7 @@ def test_completion_shell_detection(capsys, monkeypatch):
                                       ("near", "pcb gaps"), ("under", "pcb under"), ("clearance", "pcb clearance"),
                                       ("geometri", "pcb geometry")])
 def test_bare_old_names_suggest_the_grouped_command(capsys, old, new):
-    """S8-R9 (Q4b): a bare old verb points at its new group path (`near` through the explicit renamed map)."""
+    """A bare old verb points at its new group path (`near` through the explicit renamed map)."""
     code, out, err = _run([old], capsys)
     assert code == 2 and out == ""
     assert err.splitlines()[0] == f"etch: error: unknown command '{old}'. Did you mean 'etch {new}'?"

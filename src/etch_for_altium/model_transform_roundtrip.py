@@ -141,7 +141,7 @@ def verify_board_step_placement_probe(
     source_step: str | Path,
     worker_reload: str | Path,
 ) -> dict[str, Any]:
-    """Decide M-A1 from native board STEP geometry and placement records.
+    """Decide the board probe from native board STEP geometry and placement records.
 
     The native receipt proves what was staged.  This verifier independently
     reads the STEP carrier, requires the source B-Rep to be present exactly,

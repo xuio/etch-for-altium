@@ -39,7 +39,7 @@ public static class RequestSignatureCore
     public static Kind Needed(bool requireSignedRequests, string method, string path) =>
         requireSignedRequests ? Classify(method, path) : Kind.None;
 
-    /// <summary>server.json rule (S8-D1): a config that allows any client address other than loopback must require
+    /// <summary>server.json rule: a config that allows any client address other than loopback must require
     /// signed requests, so the bearer token alone (sent in every request) never authorizes a remote client. Returns the
     /// refusal message, or null when the config is fine. An entry that does not parse counts as remote (fail closed).</summary>
     public static string? RemoteWithoutSigningProblem(IEnumerable<string?>? allowedClientAddresses, bool requireSignedRequests)

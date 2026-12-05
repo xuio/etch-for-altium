@@ -19,7 +19,8 @@
 ;
 ; Unattended: /ACCESS=full|restricted|read-only  /MCP=0|1  /SKILLS=0|1  /RUNTIMEUSER=DOMAIN\user
 ; Uninstall:  /REMOVESETTINGS=1 also removes the settings (default: kept); /FORCEUNINSTALL=1 removes etch even
-;             when `etch uninstall` fails (the plugin registration may stay in Altium).
+;             when `etch uninstall` fails (the plugin registration may stay in Altium). It always removes the MCP
+;             entries that run {app}\python\python.exe and the unchanged agent skills of the account running it.
 
 #ifndef AppVersion
   #error Pass /DAppVersion=X.Y.Z (use scripts/build-installer.ps1)
@@ -43,6 +44,11 @@
 #define SkillsArgs 'skills install --dir ""%USERPROFILE%\.claude\skills""'
 #define UninstallArgs "uninstall --remove-releases"
 #define RemoveSettingsArg "--remove-settings"
+; Uninstall, as the account that runs it: the client entries whose command is exactly {app}\python\python.exe
+; (the code below appends --only-command) and the shipped skills that are still unchanged. Nothing else is touched.
+#define McpRemoveDesktopArgs "mcp uninstall --client claude-desktop --yes --no-skills"
+#define McpRemoveCodeArgs "mcp uninstall --client claude-code --yes --no-skills"
+#define SkillsRemoveArgs "skills uninstall"
 
 [Setup]
 AppId={{6F0C9B52-3E1A-4C7D-9A8E-2B5D7E41C9A3}
@@ -94,6 +100,9 @@ Type: filesandordirs; Name: "{app}\python.old"
 Type: filesandordirs; Name: "{app}\plugin.old"
 Type: filesandordirs; Name: "{app}\python.new"
 Type: filesandordirs; Name: "{app}\plugin.new"
+; etch setup writes its log here (not in the uninstall log), and Python leaves __pycache__ folders behind.
+Type: filesandordirs; Name: "{app}\logs"
+Type: dirifempty; Name: "{app}"
 
 [Files]
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
@@ -442,7 +451,29 @@ begin
     'Remove etch anyway? The plugin registration may stay in Altium.', mbError, MB_YESNO or MB_DEFBUTTON2) = IDYES);
 end;
 
+procedure RunUninstallStep(const Params: String);
+var ResultCode: Integer;
+begin
+  Log('python ' + Params);
+  if not Exec(PythonExe(), Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    Log('  failed (exit code ' + IntToStr(ResultCode) + '); left as it is');
+end;
+
+// The MCP entries would point at the deleted Python and the skills would stay. Only entries whose command is exactly
+// this Python, and only skill folders that still hold the shipped SKILL.md alone, are removed; a failure never stops
+// the uninstall. These are the files of the account that runs the uninstaller (usually the one that installed).
+procedure RemoveClientEntries();
+var OnlyCommand: String;
+begin
+  if not FileExists(PythonExe()) then Exit;
+  OnlyCommand := ' --only-command "' + PythonExe() + '"';
+  RunUninstallStep('{#EtchCli} {#McpRemoveDesktopArgs} --path "' + ExpandConstant('{userappdata}\Claude\claude_desktop_config.json') + '"' + OnlyCommand);
+  RunUninstallStep('{#EtchCli} {#McpRemoveCodeArgs} --path "' + ExpandConstant('{%USERPROFILE}\.claude.json') + '"' + OnlyCommand);
+  RunUninstallStep('{#EtchCli} {#SkillsRemoveArgs} --dir "' + ExpandConstant('{%USERPROFILE}\.claude\skills') + '"');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  if CurUninstallStep = usUninstall then RemoveClientEntries();
   if CurUninstallStep = usPostUninstall then RemoveFromPath(ExpandConstant('{app}\bin'));
 end;

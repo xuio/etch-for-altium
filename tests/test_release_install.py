@@ -1,4 +1,4 @@
-"""S8-H2: release installs are safe and tidy (hot reload off, configurable policy roots, no test-only
+"""Release installs are safe and tidy (hot reload off, configurable policy roots, no test-only
 approval switch in public builds, job error log retention) without breaking the dev host."""
 import re
 from pathlib import Path
@@ -143,7 +143,7 @@ def test_test_host_approvals_compile_only_in_monorepo_builds():
     assert "<DefineConstants Condition=\"'$(EtchTestHostApprovals)' == 'true'\">" in targets
     overlay_props = ROOT.parent / "etch-overlay.props"   # monorepo only; a public tree has no overlay
     assert not overlay_props.is_file() or ("<EtchTestHostApprovals Condition=\"'$(EtchReleaseBuild)' != 'true'\">true</EtchTestHostApprovals>"
-                                           in overlay_props.read_text())   # S8-SB: the release profile drops it
+                                           in overlay_props.read_text())   # the release profile drops it
     plugin = (src / "Etch.Plugin/Etch.Plugin.csproj").read_text()
     channel_item = "<Compile Include=\"$(EtchReOverlayDir)plugin\\TestHostApproval.cs\" Link=\"TestHostApproval.cs\" Condition=\"'$(EtchTestHostApprovals)' == 'true'\" />"
     assert channel_item in plugin

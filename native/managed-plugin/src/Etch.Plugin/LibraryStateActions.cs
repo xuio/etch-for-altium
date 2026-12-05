@@ -860,14 +860,45 @@ internal static class LibraryStateActions
                     apply_error = error.Message,
                     rollback_error = rollback.Message
                 });
-            throw new ApiException(422, "LIBRARY_STATE_APPLY_ROLLED_BACK", "Autonomous library apply failed; published native state was restored.", new
+            var (rootCode, rootField) = RootCause(error);
+            throw new ApiException(422, "LIBRARY_STATE_APPLY_ROLLED_BACK",
+                rootCode is null
+                    ? "Autonomous library apply failed; published native state was restored."
+                    : $"Autonomous library apply failed with {rootCode}: {error.Message} Published native state was restored.", new
             {
                 journal_path = journalPath,
                 error = error.Message,
                 code = (error as ApiException)?.Code,
+                apply_code = rootCode,
+                field = rootField,
                 details = (error as ApiException)?.Details
             });
         }
+    }
+
+    /// <summary>Whitespace Altium trims from a component description on save (the plan blocks a desired description
+    /// that starts or ends with one; library_state.py uses the same set and reason).</summary>
+    private static readonly char[] DescriptionTrim = [' ', '\t', '\r', '\n'];
+    private const string DescriptionWhitespaceReason = "description starts or ends with whitespace, which Altium trims on save; remove it from the desired bundle";
+
+    /// <summary>The innermost product code (and the field it names) of a failed apply: a native rollback wraps the
+    /// readback mismatch in apply_code/apply_details, which a reader of the outer error would otherwise not see.</summary>
+    private static (string? Code, string? Field) RootCause(Exception error)
+    {
+        if (error is not ApiException api)
+            return (null, null);
+        string? code = api.Code, field = null;
+        if (api.Details is null)
+            return (code, field);
+        var details = JsonSerializer.SerializeToElement(api.Details);
+        if (details.ValueKind != JsonValueKind.Object)
+            return (code, field);
+        if (details.TryGetProperty("apply_code", out var inner) && inner.ValueKind == JsonValueKind.String)
+            code = inner.GetString();
+        if (details.TryGetProperty("apply_details", out var innerDetails) && innerDetails.ValueKind == JsonValueKind.Object
+            && innerDetails.TryGetProperty("field", out var innerField) && innerField.ValueKind == JsonValueKind.String)
+            field = innerField.GetString();
+        return (code, field);
     }
 
     private static JsonObject BuildBundle(IClient client, string path, string assetDirectory, JsonElement? layerProfile, bool requireLayerProfile = false)
@@ -1967,6 +1998,14 @@ internal static class LibraryStateActions
             {
                 action = "state-update";
                 reason = "approved lifecycle-only electrical change";
+            }
+            if (action is "create" or "update" && want?["spec"]?["description"] is JsonValue descriptionValue
+                && descriptionValue.TryGetValue<string>(out var description) && description != description.Trim(DescriptionTrim)
+                && !string.Equals(description, (have?["spec"]?["description"] as JsonValue)?.GetValue<string>(), StringComparison.Ordinal))
+            {
+                // Altium trims these on save, so the apply would read back a different description and roll back.
+                action = "blocked";
+                reason = DescriptionWhitespaceReason;
             }
             if (required.Count > 0 && ownership == "managed")
             {

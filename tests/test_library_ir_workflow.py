@@ -1,4 +1,4 @@
-"""S8-R11: library IR workflow gaps (model hashes, new SchLib, diff-friendly IR, older symbol IR)."""
+"""Library IR workflow gaps (model hashes, new SchLib, diff-friendly IR, older symbol IR)."""
 from __future__ import annotations
 
 import difflib

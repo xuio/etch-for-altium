@@ -159,7 +159,7 @@ PREFLIGHT_ORDER = [
 def test_every_attributed_apply_preflights_before_any_native_step(name, signature, later):
     source = (POC / name).read_text()
     body = source[source.index(signature):]
-    # The main path's Require (S8-R7: a zero-change NoOp may consume a supplied approval earlier, after the preflight).
+    # The main path's Require (a zero-change NoOp may consume a supplied approval earlier, after the preflight).
     start = body.index("var attribution =") if "var attribution =" in body else 0
     body = body[:body.index("ApprovalAttributionActions.Require(", start) + 40]
     preflight = body.index("ApprovalAttributionActions.Preflight(parameters);")

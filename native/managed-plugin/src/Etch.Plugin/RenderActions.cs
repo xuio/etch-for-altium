@@ -2321,7 +2321,7 @@ internal static partial class RenderActions
         foreach (var entry in entries)
             JsonFields.Only(entry, "render.library symbol", "name", "parts");
         RequireUnique(entries.Select(entry => RequiredString(entry, "name")).ToArray(), "symbols.name");
-        // S8-R13: an entry without "parts" renders every part of the symbol (its native part count), not only part 1.
+        // An entry without "parts" renders every part of the symbol (its native part count), not only part 1.
         var requested = entries.Select(entry => entry.TryGetProperty("parts", out var given) && given.ValueKind != JsonValueKind.Null
             ? IntValue(entry, "parts", 1, 1, 256) : (int?)null).ToArray();
         if (requested.Sum(value => value ?? 1) > MaxCaptures)

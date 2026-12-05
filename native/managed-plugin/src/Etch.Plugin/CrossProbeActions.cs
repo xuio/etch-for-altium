@@ -227,7 +227,7 @@ internal static class CrossProbeActions
                     rows.Add(new JsonObject { ["stable_address"] = $"pcb/{kind}/{id}", ["resource_hash"] = hash, ["unique_id"] = id, ["capture_unique_id"] = id, ["kind"] = kind, ["designator"] = designator, ["source_unique_id"] = sourceUid, ["terminal"] = terminal, ["net_name"] = net, ["layer"] = PCB.IPCB_PrimitiveHelper.GetState_Layer(value).ToString(), ["location_nm"] = location is null ? null : new JsonArray(location.Select(v => (JsonNode?)v).ToArray()), ["native_path"] = path });
                 }
                 // An unreadable object is left out of the index but counted: a "not found" next to a non-zero
-                // pcb_index_skipped_objects is not proof of absence (S8-R12).
+                // pcb_index_skipped_objects is not proof of absence.
                 catch (Exception) { skipped++; }
             }
         }

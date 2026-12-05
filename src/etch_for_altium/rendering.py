@@ -8,7 +8,7 @@ from pathlib import Path
 from .artifacts import artifact_record, atomic_json, sha256
 
 # Bump when inspect_png's fields or thresholds change: older manifests stop being reused.
-INSPECTION_VERSION = 2  # 2: salient_components_error / inspection_error say why a check failed (S8-R10)
+INSPECTION_VERSION = 2  # 2: salient_components_error / inspection_error say why a check failed
 
 
 def inspect_png(path: Path) -> dict:

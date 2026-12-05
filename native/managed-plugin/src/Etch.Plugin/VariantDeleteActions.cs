@@ -13,7 +13,7 @@ namespace Etch.Plugin;
 
 /// <summary>
 /// <c>design.variant.delete</c>: delete exactly one project variant through Altium's own Variant
-/// Management dialog (design rule: UI route; G4/C4 live ground truth). The typed
+/// Management dialog (design rule: UI route; verified against live ground truth). The typed
 /// <c>DM_RemoveVariant</c> route is semantically equal but not byte-equal to the UI, so it is not used.
 /// <para>
 /// The target is an explicit native variant UID. Grid navigation (VK_RIGHT on the exact owned

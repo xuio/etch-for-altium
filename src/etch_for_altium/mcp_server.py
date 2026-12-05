@@ -12,7 +12,7 @@ import sys
 from typing import Any, Callable
 
 from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
-from . import etch_mcp_catalog
+from . import etch_mcp_catalog, etch_platform
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -525,7 +525,7 @@ def _etch_check(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, A
                 value["new_since"] = design_query("new-since", report, previous=load_design(arguments["previous_report_path"]))["rows"]
             return value
         if not arguments.get("path"):
-            raise ValueError("design-check etch_check requires path")
+            raise etch_daily.InputError("ARGUMENT_REQUIRED", "design-check etch_check requires path")
         params = {"project_path": arguments["path"], "report_path": arguments["report_path"], **dict(arguments.get("options") or {})}
         if arguments.get("drc"):
             params["run_drc"] = True
@@ -543,7 +543,7 @@ def _etch_check(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, A
             value["new_since_count"] = len(value["new_since"])
         return value
     if not arguments.get("path") or not arguments.get("index_path"):
-        raise ValueError("etch_check requires path and index_path unless verify")
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_check requires path and index_path unless verify")
     params = {"path": arguments["path"], "index_path": arguments["index_path"], "report_path": arguments["report_path"]}
     if arguments.get("contract_path"):
         params["contract_path"] = arguments["contract_path"]
@@ -612,7 +612,7 @@ def _etch_pull(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
     lower = arguments["path"].lower()
     if not lower.endswith((".pcblib", ".schlib")):
         if arguments.get("background"):
-            raise ValueError("etch_pull background mode is the library session-end path only")
+            raise etch_daily.InputError("ARGUMENT_INVALID", "etch_pull background mode is the library session-end path only")
         action = (
             "design.pcb.pull" if lower.endswith(".pcbdoc") else
             "design.mba.pull" if lower.endswith(".mbadoc") else
@@ -621,7 +621,7 @@ def _etch_pull(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
             "design.workspace.pull" if lower.endswith(".dsnwrk") else None
         )
         if action is None:
-            raise ValueError(f"unsupported etch_pull path: {arguments['path']}")
+            raise etch_daily.InputError("PATH_TYPE_UNSUPPORTED", f"unsupported etch_pull path: {arguments['path']}")
         return bridge.call(action, {
             "path": arguments["path"], "output_directory": arguments["bundle_path"], **options,
         })
@@ -731,7 +731,7 @@ def _daily_apply(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, 
 def _daily_pull(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     library = arguments["library"]
     if not etch_daily.is_client_file(library):
-        raise ValueError(f"not a local library file: {library} (for a host path pass path + bundle_path)")
+        raise etch_daily.InputError("ARGUMENT_INVALID", f"not a local library file: {library} (for a host path pass path + bundle_path)")
     local = Path(library).expanduser()
     bundle = _local(arguments.get("bundle")) or local.with_name(local.stem + ".observed.json")
     stager = _stager(bridge, log, overwrite_host=bool(arguments.get("overwrite_host")))
@@ -749,14 +749,14 @@ def _daily_sheets(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
     if mode in ("keep", "restore"):
         pages = _strings(arguments.get("pages"))
         if not pages:
-            raise ValueError("keep/restore need pages (page keys such as DIGITAL)")
+            raise etch_daily.InputError("PAGES_REQUIRED", f"sheets mode={mode} needs pages (page keys such as DIGITAL)")
         handler = etch_ops.sheets_keep if mode == "keep" else etch_ops.sheets_restore
         value = handler(bridge, _stager(bridge, log), pages, project=arguments["project"],
                         target=arguments.get("target") or "Top.SchDoc")
         return {**value, "exit_code": 0}
     for key in ("book", "library", "library_hashes", "template"):
         if not arguments.get(key):
-            raise ValueError(f"{mode} needs {key}")
+            raise etch_daily.InputError("ARGUMENT_REQUIRED", f"{mode} needs {key}")
     arguments = {**arguments, "apply": mode == "apply"}
     summary = etch_ops.sheets(bridge, _stager(bridge, log), arguments["book"], project=arguments["project"],
                               target=arguments.get("target") or "Top.SchDoc", library=arguments["library"],
@@ -828,7 +828,7 @@ def _daily_mcad(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, A
         return {**etch_mcad.export(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"), destination=out,
                                    step=arguments.get("step", True), log=log), "exit_code": 0}
     if not arguments.get("exchange"):
-        raise ValueError("mode=import needs exchange (the org.etch.mcad-exchange JSON)")
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", "mode=import needs exchange (the org.etch.mcad-exchange JSON)")
     only = tuple(_strings(arguments.get("only"))) or etch_mcad.SECTIONS
     summary = etch_mcad.import_(bridge, _stager(bridge, log), project, Path(arguments["exchange"]).expanduser(),
                                 pcb=arguments.get("pcb"), sections=only, dry_run=bool(arguments.get("dry_run")), log=log)
@@ -851,7 +851,7 @@ def _design_document(bridge: Any, arguments: dict[str, Any], log: Log, *, use_ca
         return _snapshot_export(arguments)
     project = arguments.get("project")
     if not project:
-        raise ValueError("name project (.PrjPcb or saved export .json) or snapshot")
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", "name project (.PrjPcb or saved export .json) or snapshot")
     if str(project).lower().endswith(".json"):
         return json.loads(Path(project).expanduser().read_text(encoding="utf-8")), {"exit_code": 0}
     etch_ops.require_resolvable(project)
@@ -874,7 +874,7 @@ def _daily_export(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
     else:
         project = arguments.get("project")
         if not project:
-            raise ValueError("name project (.PrjPcb) or snapshot")
+            raise etch_daily.InputError("ARGUMENT_REQUIRED", "name project (.PrjPcb) or snapshot")
         etch_ops.require_resolvable(project)
         document, extras = etch_ops.export(bridge, _stager(bridge, log), project), {"exit_code": 0}
     if arguments.get("out"):
@@ -934,14 +934,14 @@ def _state_dir() -> Path | None:
 def _daily_describe_warning(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     text = etch_warnings.describe(str(arguments.get("code") or ""), _state_dir(), session=WARNING_SESSION)
     if text is None:
-        raise ValueError(f"no warning {arguments.get('code')!r} seen by this server or recorded on this machine")
+        raise etch_daily.InputError("WARNING_NOT_FOUND", f"no warning {arguments.get('code')!r} seen by this server or recorded on this machine")
     return {"code": arguments["code"], "text": text, "exit_code": 0}
 
 
 def _daily_spatial(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     query = arguments["query"]
     if query not in etch_spatial.QUERIES:
-        raise ValueError(f"query must be one of {', '.join(etch_spatial.QUERIES)}")
+        raise etch_daily.InputError("ARGUMENT_INVALID", f"query must be one of {', '.join(etch_spatial.QUERIES)}")
     result, provenance = etch_spatial.load_geometry(str(arguments["source"]), bridge_factory=(lambda: bridge) if bridge else None,
                                                     no_cache=bool(arguments.get("no_cache")), log=log)
     params = {key: value for key, value in arguments.items() if key not in (
@@ -1006,7 +1006,7 @@ def _render_document(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[s
     from . import etch_render_doc
     document = arguments["document"]
     if not etch_render_doc.is_document(document):
-        raise ValueError(f"document must be a .SchDoc, .PcbDoc or .PrjPcb: {document} (libraries: pass library)")
+        raise etch_daily.InputError("ARGUMENT_INVALID", f"document must be a .SchDoc, .PcbDoc or .PrjPcb: {document} (libraries: pass library)")
     etch_ops.require_resolvable(document)
     parts = [item.strip() for raw in _strings(arguments.get("part")) for item in raw.split(",") if item.strip()]
     manifest = etch_render_doc.render_documents(
@@ -1055,7 +1055,7 @@ def _daily_render(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
 def _daily_ipc(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     inputs = _strings(arguments["inputs"])
     if not inputs:
-        raise ValueError("etch_ipc needs at least one input file")
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_ipc needs at least one input file")
     for item in inputs:
         etch_ops.require_resolvable(item)
     destination = _local(arguments.get("out")) or Path("etch-ipc") / Path(inputs[0].replace("\\", "/")).stem
@@ -1078,7 +1078,7 @@ def _daily_outputs(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str
         return {**value, "exit_code": 0 if value["passed"] else 3}
     outjob = arguments.get("outjob")
     if not outjob:
-        raise ValueError("etch_outputs needs package or outjob")
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_outputs needs package or outjob")
     if "/" in outjob or "\\" in outjob:
         etch_ops.require_resolvable(outjob)
     value = etch_ops.outputs(bridge, _stager(bridge, log), project, outjob, medium=arguments.get("medium"),
@@ -1097,7 +1097,7 @@ def _daily_selftest(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[st
 def _daily_dialog(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     action = arguments.get("action") or "status"
     if action not in ("status", "dismiss", "clear"):
-        raise ValueError("etch_dialog action is status, dismiss or clear")
+        raise etch_daily.InputError("ARGUMENT_INVALID", "etch_dialog action is status, dismiss or clear")
     return {**etch_ops.dialog(bridge, action), "exit_code": 0}
 
 
@@ -1118,7 +1118,7 @@ def _daily_selection(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[s
     if arguments.get("validate"):
         return etch_live.validate(bridge, snapshot_id=arguments.get("snapshot_id"), objects=arguments.get("objects"))
     if arguments.get("objects") is not None:
-        raise ValueError("objects belong to validate=true")
+        raise etch_daily.InputError("ARGUMENT_INVALID", "objects belong to validate=true")
     return etch_live.selection(bridge, snapshot_id=arguments.get("snapshot_id"), page=arguments.get("page"),
                                page_size=arguments.get("page_size"))
 
@@ -1133,12 +1133,14 @@ def _daily_open(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, A
 def _daily_call(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     # The escape hatch returns the full job, exactly as `etch call` prints it.
     etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", str(arguments["action"]), arguments.get("params") or {}))
-    return bridge.call_job(arguments["action"], arguments.get("params"), idempotency_key=arguments.get("idempotency_key"))
+    # Actions with very large results (etch_ops.FILE_RESULT_ACTIONS) come back as a downloaded, sha256-checked file.
+    return etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), arguments["action"], arguments.get("params"),
+                                         idempotency_key=arguments.get("idempotency_key"))
 
 
 def _daily_status(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     if arguments.get("output_path") or arguments.get("cached_only"):
-        raise ValueError("output_path and cached_only belong to the offline report: pass input_path")
+        raise etch_daily.InputError("ARGUMENT_INVALID", "output_path and cached_only belong to the offline report: pass input_path")
     value = dict(bridge.sync_status())
     value["document_count"] = len(value.get("documents") or [])
     _cap(value, "documents", 100)
@@ -1290,7 +1292,7 @@ def run_cli(argv: list[str], *, timeout_s: float | None = None) -> tuple[int, st
         except ValueError:
             timeout_s = EXEC_TIMEOUT_S
     try:
-        process = subprocess.run([sys.executable, "-m", "etch_for_altium.etch_cli", *argv], stdin=subprocess.DEVNULL,
+        process = subprocess.run(etch_platform.python_module_command("etch_for_altium.etch_cli", *argv), stdin=subprocess.DEVNULL,
                                  capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
                                  timeout=timeout_s)
     except subprocess.TimeoutExpired as exc:
@@ -1388,7 +1390,7 @@ class McpServer:
     def __init__(self, bridge: ManagedBridge, daily_bridge_factory: Callable[[], Any] | None = None, *,
                  profile: str = "hybrid", cli_args: list[str] | None = None):
         if profile not in PROFILES:
-            raise ValueError(f"MCP profile must be one of {', '.join(PROFILES)}")
+            raise etch_daily.InputError("ARGUMENT_INVALID", f"MCP profile must be one of {', '.join(PROFILES)}")
         self.bridge = _LiveGuard(bridge)
         self._daily_bridge_factory = daily_bridge_factory
         self._daily_bridge: Any = None
@@ -1434,7 +1436,7 @@ class McpServer:
             return self._error(request_id, -32603, str(exc))
 
     def listed_tools(self) -> list[dict[str, Any]]:
-        """The profile's tools; read-only access hides every tool whose declared effect writes (S8-R5)."""
+        """The profile's tools; read-only access hides every tool whose declared effect writes."""
         tools = PROFILES[self.profile]
         if etch_mcp_catalog.access_mode() != "read-only":
             return tools
@@ -1460,7 +1462,7 @@ class McpServer:
                         kind=arguments.get("kind"), limit=int(30 if arguments.get("limit") is None else arguments["limit"])))
                 target = arguments.get("name") or arguments.get("action")
                 if not target:
-                    raise ValueError("etch_describe needs name")
+                    raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_describe needs name")
                 return _text_result(etch_mcp_catalog.describe(str(target), PROFILES["all"]))
             except etch_mcp_catalog.PolicyRefusal as exc:
                 return _refused(exc)
@@ -1468,7 +1470,7 @@ class McpServer:
                 message = str(exc.args[0]) if exc.args else str(exc)
                 return _text_result({"error": {"code": "INVALID_PARAMS", "message": message}, "exit_code": 2}, failed=True)
         if not isinstance(arguments, dict):
-            raise ValueError("arguments must be an object")
+            raise etch_daily.InputError("ARGUMENT_INVALID", "arguments must be an object")
         tool = next((tool for tool in PROFILES["all" if internal else self.profile] if tool["name"] == name), None)
         unknown = sorted(set(arguments) - set(((tool or {}).get("inputSchema") or {}).get("properties") or {}))
         if tool is not None and unknown:   # the listed schema of this profile is the tool's declared surface
@@ -1572,7 +1574,7 @@ class McpServer:
         if entry["kind"] == "action":
             return self._call_daily(_daily_call, {"action": name, "params": params, "idempotency_key": key})
         if key:
-            raise ValueError("idempotency_key applies to native actions; verbs and raw tools key their own jobs")
+            raise etch_daily.InputError("ARGUMENT_INVALID", "idempotency_key applies to native actions; verbs and raw tools key their own jobs")
         if entry["kind"] == "tool":
             return self._call_tool({"name": name, "arguments": params}, internal=True)
         argv = [*self.cli_args, *etch_mcp_catalog.command_words(name), *etch_mcp_catalog.verb_argv(name, params)]

@@ -374,7 +374,7 @@ static int Run(string[] args)
             }
             case "plugin-reliability":
             {
-                // PluginReliabilityCore, FileSha256 and AtomicDiagnosticFile (S8-R12); input {"op": "...", ...}
+                // PluginReliabilityCore, FileSha256 and AtomicDiagnosticFile; input {"op": "...", ...}
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 string? S(string k)=>raw[k]?.GetValue<string>();
                 JsonObject output=(raw["op"]?.GetValue<string>()) switch

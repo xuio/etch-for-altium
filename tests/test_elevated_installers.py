@@ -1,4 +1,4 @@
-"""S8-R2 (re-review N1, N2, F5/F6 partials): the elevated installers protect a folder before they write into it,
+"""The elevated installers protect a folder before they write into it,
 never import a certificate from a file and never run a script from a folder a non-admin can write."""
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def test_offline_installer_never_trusts_a_root_ca_file_and_protects_before_writi
     assert "-not $machineCertificate.HasPrivateKey" in s
     # No script runs from the extraction without a re-hash against release.json.
     assert "Join-Path $source 'windows\\" not in s
-    assert s.index("Copy-EtchFileNoFollow (Join-Path $work $name) (Join-Path $EvidenceRoot $name)") > protect   # S8-R7: no-follow
+    assert s.index("Copy-EtchFileNoFollow (Join-Path $work $name) (Join-Path $EvidenceRoot $name)") > protect   # no-follow
 
 
 def test_install_plugin_protect_roots_only_and_new_roots_are_born_protected():

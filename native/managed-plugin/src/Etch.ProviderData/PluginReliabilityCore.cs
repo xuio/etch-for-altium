@@ -16,7 +16,7 @@ public static class FileSha256
     public static string Prefixed(string path) => "sha256:" + Hex(path);
 }
 
-/// <summary>SDK-free rules behind the plugin reliability fixes of S8-R12, so ProviderDataCli tests can check them.</summary>
+/// <summary>SDK-free rules behind the plugin reliability fixes, so ProviderDataCli tests can check them.</summary>
 public static class PluginReliabilityCore
 {
     /// <summary>Library apply readback falls back to one full native observe when the incremental readback fails. It must

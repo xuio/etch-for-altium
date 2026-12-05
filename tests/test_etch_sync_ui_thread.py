@@ -1,6 +1,6 @@
 """GET /v1/etch/status and POST /v1/etch/sync run on HTTP ThreadPool threads; Altium's object model is
 single-threaded, so neither may reach DXPWorkSpace (FocusedManagedDocumentPath, DrainDebounce) there.
-They read the focused path the UI tick caches (quality review 2026-12-04, Gemini #3)."""
+They read the focused path the UI tick caches (quality review 2026-12-04)."""
 
 import re
 from pathlib import Path

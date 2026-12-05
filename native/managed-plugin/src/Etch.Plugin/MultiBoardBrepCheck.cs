@@ -10,11 +10,10 @@ using MBA2 = RT_MBA2.SDK;
 namespace Etch.Plugin;
 
 /// <summary>
-/// Etch-side cross-board collision check for <c>multiboard.assembly.validate</c> (C3 §3d, G7b recipe,
-/// design rule: this is the primary verdict; native MBA Check Collisions is an optional
+/// Etch-side cross-board collision check for <c>multiboard.assembly.validate</c> (design rule: this is the primary verdict; native MBA Check Collisions is an optional
 /// slow cross-check). Read-only; public typed SDK only; every Boolean runs in the installed OCC
 /// kernel (<c>IOccWrapper</c>/<c>IPCB3D_ShapeTool</c>).
-/// <para>Bodies (G7b §4): the MBA world STEP (<c>IMBA2_SDK_Document.Export3DStep</c>) is the frame
+/// <para>Bodies: the MBA world STEP (<c>IMBA2_SDK_Document.Export3DStep</c>) is the frame
 /// reference and the default component body source. Each PCB part is located in it as the world
 /// assembly whose component labels carry that part's SDK component names and whose children, placed
 /// with the SDK part matrix, coincide solid for solid with the world STEP solids (distinct-vertex
@@ -47,10 +46,10 @@ internal static class MultiBoardBrepCheck
 
     private const uint SolidKind = 2, VertexKind = 7;
     private const uint MaxSolidShapeType = 2;          // TopAbs: 0 compound, 1 compsolid, 2 solid
-    internal const double SuspectCommonVolumeMm3 = 1e-6; // G7b: rotated Board/U2 Commons <= 1.4e-7 mm^3 are numerically suspect
-    internal const double SuspectCommonThicknessMm = 1e-5; // coincident faces: Board/U2 sliver 1.4e-6 mm thick (sessionA coincident run 7272ffe9)
+    internal const double SuspectCommonVolumeMm3 = 1e-6; // rotated Board/U2 Commons <= 1.4e-7 mm^3 are numerically suspect
+    internal const double SuspectCommonThicknessMm = 1e-5; // coincident faces: Board/U2 sliver 1.4e-6 mm thick (coincident-face test run)
     private const double OutlineToleranceMm = 0.01;      // native PCB board label vs PCB outline
-    private const double WorldBoardToleranceMm = 0.05;   // MBA world board is expanded ~0.0105 mm (G7b B1)
+    private const double WorldBoardToleranceMm = 0.05;   // MBA world board is expanded ~0.0105 mm (measured)
     private const double ComponentRectToleranceMm = 0.05; // world STEP child XY vs PCB 3D-body bounds
     private const double PartBroadphaseMarginMm = 1.0;   // MBA part bounds come from MBA geometry, not the bodies checked here
     private sealed record Box(double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ)
@@ -162,7 +161,7 @@ internal static class MultiBoardBrepCheck
         var timings = new Dictionary<string, double>(StringComparer.Ordinal);
         try
         {
-            // World-frame reference: MBA's own STEP of the assembly (state-neutral, G7b 3b8bc540/f2563e6e).
+            // World-frame reference: MBA's own STEP of the assembly (state-neutral, verified live).
             var stage = Stopwatch.StartNew();
             var worldPath = Path.Combine(scratch, "mba-world.step");
             sdk.Export3DStep(worldPath, "");
@@ -389,7 +388,7 @@ internal static class MultiBoardBrepCheck
         if (unresolvedChildren.Length > 0 || missing.Length > 0)
             errors.Add(new { code = "MBA_OCC_GEOMETRY_UNSUPPORTED", part_id = id, reason = "world STEP children without a unique geometric identity (their pairs are not checked)", children = unresolvedChildren, sdk_components_without_body = missing });
         // 3. Board: the native label whose XY bounds equal the PCB outline and whose Z range equals the
-        //    world STEP board child (G7b label 0:1:1:2 "Board"; its unplaced definition 0:1:1:3 sits at
+        //    world STEP board child (label 0:1:1:2 "Board"; its unplaced definition 0:1:1:3 sits at
         //    +Z and a component model also carries a "Board" label, so names alone are unsafe).
         var boardCandidates = native.OutlineMm is not { } outline ? [] : native.Labels.Where(label => label.Solids.Count == 1 && Near(label.Solids[0].Bounds, outline, OutlineToleranceMm) &&
             label.Solids[0].Bounds.MaxZ - label.Solids[0].Bounds.MinZ > 0).ToArray();

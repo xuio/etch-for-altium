@@ -1,4 +1,4 @@
-"""S8-R8: fixes from the third security confirmation (Gemini confirm 3, findings 1-8).
+"""Fixes from the third security confirmation.
 
 Each test is the review's attack or a lint that keeps the fix in place. There is no pwsh or ISCC on the build Mac:
 the PowerShell and Inno parts are checked statically (as R4, R7 and S7 did).
@@ -23,7 +23,7 @@ WINDOWS = ROOT / "windows"
 SRC = ROOT / "src" / "etch_for_altium"
 NATIVE = ROOT / "native" / "managed-plugin" / "src"
 ISS = (WINDOWS / "installer" / "etch-for-altium.iss").read_text()
-# R7's twelve elevated writers plus the three scripts Gemini confirm 3 found without the block.
+# the twelve elevated writers plus the three scripts the third confirmation found without the block.
 ELEVATED_WRITERS = ["etch-dev-install-host", "etch-dev-reload", "run-managed-plugin-install", "install-plugin",
                     "deploy-managed-worker", "invoke-managed-action", "start-managed-altium", "etch-m0-restart-altium",
                     "install-offline-workstation", "new-managed-api-certificate", "configure-managed-http-listener",
@@ -214,7 +214,7 @@ def test_read_only_refuses_etch_check_drc_and_the_legacy_native_checks(roots):
 
 
 def test_eco_preview_and_describe_write_no_default_report_outside_the_work_root():
-    # S8-R10 superseded R8's write-host ruling: the default report moved from the plugin config root into etch's
+    # Superseded the earlier write-host decision: the default report moved from the plugin config root into etch's
     # work root (WorkRoot\_eco-reports), so both are read again; a caller-named report_path is still a host output.
     for action in ("pcb.eco.preview", "pcb.eco.describe"):
         assert caps.ACTIONS[action]["effect"] == "read"
@@ -271,7 +271,7 @@ _WRAPPERS = {   # function that calls a person-only or host-writing native actio
     ("mcp_server.py", "_etch_check"): {("tool", "etch_check")},
     # clean removes only fully pulled slots; --force (unpulled edits) is its own user step (clean-force).
     ("etch_ops.py", "clean"): {("verb", "clean"), ("tool", "etch_clean")},
-    # selftest: a no-op library.converge on its own fixture library (S8-R10: declared, was an R9 reviewed exception)
+    # selftest: a no-op library.converge on its own fixture library (declared, was a reviewed exception)
     ("etch_ops.py", "selftest"): {("verb", "selftest"), ("tool", "etch_selftest")},
 }
 

@@ -13,7 +13,7 @@ namespace Etch.Plugin;
 /// return the matches as shared object records (<see cref="ObjectRecords"/>) plus query-only
 /// <c>extra</c> values (lengths, widths, net lengths, schematic line-width enum). Read-only: the
 /// source is hashed before and after (ReadOnlyDocumentGuard; a flag set during the call fails it), the PCB selection is restored, nothing
-/// is saved. Ported from QueryResearchActions (B1, dossier 02) and the G2 parser-prompt proof.
+/// is saved. Ported from QueryResearchActions and the parser-prompt proof.
 /// </summary>
 internal static class QueryActions
 {
@@ -23,7 +23,7 @@ internal static class QueryActions
     private const int DefaultLimit = 200;
     private const int MaximumLimit = 5000;
 
-    /// <summary>Content-hash alias of the reviewed schematic parser prompt (G2 Cancel job 5554368e:
+    /// <summary>Content-hash alias of the reviewed schematic parser prompt (captured from a live Cancel:
     /// <c>#32770</c> "X2", OK/Cancel plus icon and message statics; structure
     /// <c>sha256:c1aba2eb7cff45473b5c1d554677a99ab3d0b13f4a0c936860ccd96a2ff6f953</c>).</summary>
     internal const string ParserPromptAlias = "sha256:ab8f16759af342d8ff87f27b245ab9cd503d90f738db583b3f17f70548f37be9";
@@ -294,7 +294,7 @@ internal static class QueryActions
             // Throws the session failure first (unknown dialog closed, delegation missing).
             events = policy.Complete(TimeSpan.FromMilliseconds(300));
         }
-        // After a cancelled prompt Aborted stays false (G2); the handled Cancel is the authority.
+        // After a cancelled prompt Aborted stays false; the handled Cancel is the authority.
         var cancelled = events.FirstOrDefault(value => value.Status == "handled" && value.DeclaredIdentityAlias == ParserPromptAlias);
         if (cancelled is not null)
         {

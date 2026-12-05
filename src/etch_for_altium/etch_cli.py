@@ -32,7 +32,7 @@ def _options(raw: str | None, path: Path | None) -> dict:
     text = path.read_text(encoding="utf-8-sig") if path else (raw or "{}")
     value = json.loads(text)
     if not isinstance(value, dict):
-        raise ValueError("options must decode to an object")
+        raise etch_daily.InputError("ARGUMENT_INVALID", "options must decode to an object")
     return value
 
 
@@ -54,7 +54,7 @@ def _pull_kind(path: str) -> str:
         return "workspace"
     if lower.endswith(".prjpcb"):
         return "project"
-    raise ValueError(f"unsupported etch pull path: {path}")
+    raise etch_daily.InputError("PATH_TYPE_UNSUPPORTED", f"unsupported etch pull path: {path}")
 
 
 def _schematic_desired(path: str) -> bool:
@@ -122,7 +122,7 @@ def _load_export(args: argparse.Namespace, project: str | None) -> dict:
         document = read.document
         args._snapshot_exit = read.exit_code
     elif not project:
-        raise ValueError("name the project (.PrjPcb), a saved export (.json) or --snapshot HANDLE")
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", "name the project (.PrjPcb), a saved export (.json) or --snapshot HANDLE")
     elif project.lower().endswith(".json"):
         document = json.loads(Path(project).expanduser().read_text(encoding="utf-8"))
     else:
@@ -376,7 +376,7 @@ _DOCUMENT_RENDER_FLAGS = ("part", "net", "region", "region_absolute", "layers", 
 def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
     if etch_render_doc.is_document(args.path):
         if args.only or args.strict or args.detach:
-            raise ValueError("--only/--strict/--detach apply to library renders, not documents")
+            raise etch_daily.InputError("ARGUMENT_INVALID", "--only/--strict/--detach apply to library renders, not documents")
         parts = [item.strip() for raw in args.part for item in raw.split(",") if item.strip()]
         value = etch_render_doc.render_documents(
             _with(bridge, detach=False), args.path, args.output_directory, size=etch_render_doc.parse_size(args.size),
@@ -387,7 +387,7 @@ def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
         return value, 0
     used = [flag for flag in _DOCUMENT_RENDER_FLAGS if getattr(args, flag, None)]
     if used:
-        raise ValueError("--" + ", --".join(flag.replace("_", "-") for flag in used) + " apply to SchDoc/PcbDoc/PrjPcb renders")
+        raise etch_daily.InputError("ARGUMENT_INVALID", "--" + ", --".join(flag.replace("_", "-") for flag in used) + " apply to SchDoc/PcbDoc/PrjPcb renders")
     return etch_ops.render(bridge, args.path, args.output_directory, only=args.only,
                            options=_options(args.options, args.options_file), strict=args.strict or args.release,
                            overwrite_host=args.overwrite_host, detach=args.detach, log=_note)
@@ -422,7 +422,7 @@ CORE_COMMANDS = ux.VISIBLE_COMMANDS
 
 
 #: Inputs that may be a local file or an absolute host path (etch_daily.require_input_path), per command.
-#: Not ``fetch``: its path is where the host copy lands, and a missing local file is simply fetched (S8-R13).
+#: Not ``fetch``: its path is where the host copy lands, and a missing local file is simply fetched.
 _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "outputs": ("project",),
                 "render": ("path",), "pull": ("path",), "apply": ("path", "desired", "desired_positional"),
                 "export": ("project",), "islands": ("project",), "trace": ("project",), "spice": ("project",),
@@ -1421,7 +1421,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     return 0
                 from .schematic_state import load, new_since, verify_report
                 if not args.index:
-                    raise ValueError("etch evidence check --verify requires --index")
+                    raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch evidence check --verify requires --index")
                 report = load(args.report)
                 index = load(args.index)
                 contract = load(args.contract) if args.contract else None
@@ -1435,10 +1435,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
                 return 2
         if args.design and not args.path:
-            ux.emit_error({"error": {"code": "VALUEERROR", "message": "etch evidence check --design requires a project path"}})
+            ux.emit_error({"error": {"code": "ARGUMENT_REQUIRED", "message": "etch evidence check --design requires a project path"}})
             return 2
         if not args.design and (not args.path or not args.index):
-            ux.emit_error({"error": {"code": "VALUEERROR", "message": "etch evidence check requires a project path and --index unless --verify"}})
+            ux.emit_error({"error": {"code": "ARGUMENT_REQUIRED", "message": "etch evidence check requires a project path and --index unless --verify"}})
             return 2
 
     if args.command == "review-queue":
@@ -1466,7 +1466,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 _print(value)
                 return 0
             if args.command in {"digest", "query"} and not args.index:
-                raise ValueError(f"etch {args.command} requires --index unless --design")
+                raise etch_daily.InputError("ARGUMENT_REQUIRED", f"etch {args.command} requires --index unless --design")
             from .library_state import dump
             from .schematic_state import load
             from .schematic_surfaces import bind_native_captures, digest, query, render_debug_skeleton
@@ -1713,7 +1713,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 return 0
             if args.command == "export":
                 if not args.project:
-                    raise ValueError("etch export needs the project (.PrjPcb) or --snapshot HANDLE")
+                    raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch export needs the project (.PrjPcb) or --snapshot HANDLE")
                 document = etch_ops.export(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), args.project,
                                            use_cache=not args.no_cache)
                 for line in etch_ops.partial_warnings(document):
@@ -1825,7 +1825,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 from . import etch_model
                 log = lambda line: print("etch: " + line, file=sys.stderr)  # noqa: E731
                 if args.model_action in ("inspect", "preview") and not args.footprint:
-                    raise ValueError(f"{args.model_action} needs a footprint")
+                    raise etch_daily.InputError("ARGUMENT_REQUIRED", f"{args.model_action} needs a footprint")
                 if args.model_action == "inspect":
                     _print(etch_model.inspect(bridge, args.library, args.footprint))
                 elif args.model_action == "preview":
@@ -1850,17 +1850,18 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     elif args.receipt and args.preview_id:
                         picks = [{"receipt": args.receipt, "id": args.preview_id}]
                     else:
-                        raise ValueError("apply needs --plan, or --receipt and --id")
+                        raise etch_daily.InputError("ARGUMENT_REQUIRED", "apply needs --plan, or --receipt and --id")
                     _print(etch_model.apply(bridge, args.library, picks))
                 return 0
             if args.command == "upgrade":
                 from . import etch_upgrade
-                etch_resources.require_source_checkout("etch upgrade check")
+                etch_upgrade.preflight()
                 result = etch_upgrade.check(bridge, etch_daily.load_settings().state_dir, lambda line: print(line, file=sys.stderr))
                 _print(result)
                 return 0 if result["status"] == "accepted" else 1
             if args.command == "call":
-                _print(bridge.call_job(args.action, _options(args.params, args.params_file)))
+                _print(etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action,
+                                                     _options(args.params, args.params_file)))
                 return 0
             result = etch_ops.selftest(bridge, etch_daily.load_settings(), lambda line: print(line, file=sys.stderr))
             if args.json or not sys.stdout.isatty():
@@ -2008,11 +2009,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             value = etch_daily.pull_library(stager, local, Path(args.bundle) if args.bundle else local.with_name(local.stem + ".observed.json"))
         elif args.command == "pull":
             if not args.bundle:
-                raise ValueError("etch pull of a host path needs --bundle <host bundle path>")
+                raise etch_daily.InputError("BUNDLE_REQUIRED", "etch pull of a host path needs --bundle <host bundle path>")
             options = _options(args.options, args.options_file)
             kind = _pull_kind(args.path)
             if args.background and kind != "library":
-                raise ValueError("etch pull --background is the library session-end path only")
+                raise etch_daily.InputError("ARGUMENT_INVALID", "etch pull --background is the library session-end path only")
             if args.background:
                 if not args.no_recycle:
                     options = {**options, "recycle_after": True}

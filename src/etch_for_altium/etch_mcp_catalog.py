@@ -20,12 +20,11 @@ import functools
 import json
 import os
 import re
-import shlex
 import uuid
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from . import etch_actions
+from . import etch_actions, etch_platform
 from . import etch_mcp_capabilities as caps
 
 #: Client verbs reachable through etch_exec (name -> read-only), from the capability declarations
@@ -234,7 +233,7 @@ def _person_only() -> dict[str, str]:
         for name, decl in table.items():
             if decl.get("restricted") and not _gating_flags(decl):
                 found[name] = str(decl["restricted"])
-            # A wrapper inherits the user step of a person-only action it always runs (S8-R8).
+            # A wrapper inherits the user step of a person-only action it always runs.
             for row in decl.get("reaches") or ():
                 if row[0] in found and name not in found and not row[1:]:
                     found[name] = found[row[0]]
@@ -249,9 +248,28 @@ HUMAN_STEP_VERB: dict[str, str] = _person_only()
 HUMAN_ONLY: dict[str, str] = {name: STEPS[step] for name, step in HUMAN_STEP_VERB.items()}
 
 
+#: Commands of user steps that have no plan-approval text of their own.
+_STEP_ONLY_COMMAND = {"clean-force": "etch clean --yes --force"}
+
+
+def _upload_command(params: dict[str, Any] | None) -> str:
+    """The user's own replacement of a host file (etch has no CLI upload): a copy on the Altium host."""
+    params = params or {}
+    source = params.get("source") if isinstance(params.get("source"), str) else None
+    if source is None or not etch_platform.is_windows():
+        source = "<the file, copied to the Altium host>"    # a Mac/Linux client path means nothing on the host
+    target = str(params.get("native_path") or params.get("native_bundle_path") or "<host path>")
+    # cmd /c copy runs the same in cmd.exe and PowerShell on the Altium host, so Windows quoting either way.
+    return "cmd /c copy /Y " + " ".join('"' + word.replace('"', '""') + '"' for word in (source, target))
+
+
 def human_command_for(name: str, params: dict[str, Any] | None, step: str | None = None) -> str | None:
     """The `etch` command the user runs instead (with the caller's params when they fit the verb)."""
     step = step or HUMAN_STEP_VERB.get(name)
+    if step == "upload-overwrite":
+        return _upload_command(params)
+    if step in _STEP_ONLY_COMMAND:
+        return _STEP_ONLY_COMMAND[step]
     if step not in HUMAN_STEP_COMMAND:
         return None
     if step == name and params:
@@ -445,7 +463,7 @@ def _authorize(call: Call, mode: str, read_only_route: bool, depth: int) -> dict
                                 f"{HUMAN_ONLY[inherited]}", "USER_STEP", command or human_command_for(inherited, None))
         if step:
             raise PolicyRefusal(f"{name} is not run over MCP (restricted mode): {STEPS[step]}", "USER_STEP",
-                                human_command_for(name, params if kind == "verb" else None, step))
+                                human_command_for(name, params if kind == "verb" or step == "upload-overwrite" else None, step))
         if decl.get("risk_rows"):
             params = _risk_rows(params)
     if mode == "read-only" and _option_writes(name, by_role, params):
@@ -509,7 +527,7 @@ def _reached_step(decl: dict[str, Any], keys: dict[str, str], params: dict[str, 
 
 def _reached(call: Call, decl: dict[str, Any], keys: dict[str, str], params: dict[str, Any], mode: str,
              read_only_route: bool, depth: int) -> None:
-    """The native actions a verb or tool runs on the host (S8-R8). ``forwards``: the tool passes its params (options
+    """The native actions a verb or tool runs on the host. ``forwards``: the tool passes its params (options
     merged) to that action, which gets the full authorize (read-only: no host output at all). ``reaches``: rows of
     [action, *conditions]; when the conditions hold, the wrapper inherits the action's host writes (read-only,
     etch_exec_read; the person-only step is inherited earlier, :func:`_reached_step`). ``writes`` marks an action the wrapper hands a host output."""
@@ -672,7 +690,7 @@ def force_risk_approval(arguments: dict[str, Any], *, options_key: str = "option
 def risk_stop(value: dict[str, Any], library: Any, desired: Any) -> dict[str, Any]:
     """A daily apply blocked on electrical risk: name the `etch apply` command the user runs."""
     if value.get("status") == "blocked" and value.get("reason") == "electrical-risk approval required":
-        command = "etch " + " ".join(shlex.quote(str(word)) for word in ("apply", library, desired) if word)
+        command = "etch " + etch_platform.command_line([str(word) for word in ("apply", library, desired) if word])
         value = {**value, "command": command, "user_step": _RISK_STOP.format(command=command)}
     return value
 
@@ -950,8 +968,7 @@ def command_words(name: str) -> list[str]:
 
 
 def human_command(name: str, params: dict[str, Any] | None) -> str:
-    return "etch " + " ".join(shlex.quote(word) for word in
-                              [*command_words(name), *verb_argv(name, params, json=False, readable=True)])
+    return "etch " + etch_platform.command_line([*command_words(name), *verb_argv(name, params, json=False, readable=True)])
 
 
 # --------------------------------------------------------------------------- client-local paths (decision D)

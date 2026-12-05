@@ -197,7 +197,7 @@ def test_setup_installs_through_the_dev_install_script_and_writes_config(fake_al
     script, arguments = calls[0]
     assert script.name == Path(product.INSTALL_SCRIPT).name
     assert arguments[arguments.index("-AltiumExtensionRoot") + 1].endswith("Extensions")
-    assert arguments[arguments.index("-RuntimeUser") + 1] == "PC\\alice" == result["runtime_user"]   # S8-SB: explicit, printed
+    assert arguments[arguments.index("-RuntimeUser") + 1] == "PC\\alice" == result["runtime_user"]   # explicit, printed
     config = json.loads((fake_altium.root / "cfg" / "config.json").read_text())
     assert config == {"mode": "local"} and result["doctor"][0]["check"] == "mode"
 
@@ -301,7 +301,7 @@ def test_mcp_entry_and_client_paths_per_os(os_kind, monkeypatch, tmp_path):
     env = {"ETCH_INSTANCE": "inst4", "ETCH_TOKEN": "s3cret", "APPDATA": str(tmp_path / "Roaming"),
            "XDG_CONFIG_HOME": str(tmp_path / "xdg")}
     entry = etch_mcp_config.server_entry(env=env, python=str(python), src=tmp_path / "src")
-    assert entry["command"] == str(python) and entry["args"] == ["-m", product.MCP_MODULE]
+    assert entry["command"] == str(python) and entry["args"] == ["-P", "-m", product.MCP_MODULE]
     assert entry["env"] == {"ETCH_INSTANCE": "inst4", "PYTHONPATH": str(tmp_path / "src")}
     assert "s3cret" not in json.dumps(entry)
     desktop = etch_mcp_config.desktop_config_path(env)
@@ -318,7 +318,7 @@ def test_mcp_entry_and_client_paths_per_os(os_kind, monkeypatch, tmp_path):
 def test_mcp_install_merges_shows_diff_and_needs_consent(tmp_path):
     path = tmp_path / "claude_desktop_config.json"
     path.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}))
-    entry = {"command": "/py", "args": ["-m", product.MCP_MODULE]}
+    entry = {"command": "/py", "args": ["-I", "-m", product.MCP_MODULE]}
     lines = []
     refused = etch_mcp_config.install("claude-desktop", entry, path=path, yes=False, confirm=lambda prompt: False, log=lines.append)
     assert not refused["changed"] and "after" in refused["change"] and json.loads(path.read_text())["mcpServers"].keys() == {"other"}
@@ -333,7 +333,8 @@ def test_cli_mcp_config_json(capsys, monkeypatch):
     monkeypatch.delenv("ETCH_INSTANCE", raising=False)
     assert etch_cli.main(["mcp", "config", "--json"]) == 0
     entry = json.loads(capsys.readouterr().out)["entry"]
-    assert entry["command"] == os.path.abspath(sys.executable) and entry["args"] == ["-m", product.MCP_MODULE]
+    assert entry["command"] == os.path.abspath(sys.executable) and entry["args"][1:] == ["-m", product.MCP_MODULE]
+    assert entry["args"][0] in ("-I", "-P")
 
 
 def test_cli_mcp_install_project_scope(tmp_path, capsys):

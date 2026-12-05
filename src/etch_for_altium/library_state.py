@@ -640,6 +640,13 @@ def _approval_rows(approvals: list[dict] | None) -> list[dict]:
     return rows
 
 
+#: Whitespace Altium trims from a component description on save; plan blocks a desired description that starts or
+#: ends with one (LibraryStateActions.cs uses the same set and reason).
+DESCRIPTION_TRIM = " \t\r\n"
+DESCRIPTION_WHITESPACE_REASON = ("description starts or ends with whitespace, which Altium trims on save; "
+                                 "remove it from the desired bundle")
+
+
 def plan(desired: dict, observed: dict, prior_state: dict | None = None, *, allow_delete: bool = False,
          approvals: list[dict] | None = None) -> dict:
     for label, bundle in (("desired", desired), ("observed", observed)):
@@ -735,6 +742,11 @@ def plan(desired: dict, observed: dict, prior_state: dict | None = None, *, allo
                 action, reason = ("conflict", "desired and native state both changed") if drifted and desired_changed else ("update", "semantic state differs")
         elif risks and not missing:
             action,reason="state-update","approved lifecycle-only electrical change"
+        description = ((want or {}).get("spec") or {}).get("description")
+        if (action in {"create", "update"} and isinstance(description, str) and description != description.strip(DESCRIPTION_TRIM)
+                and description != ((have or {}).get("spec") or {}).get("description")):
+            # Altium trims these on save, so the apply would read back a different description and roll back.
+            action, reason = "blocked", DESCRIPTION_WHITESPACE_REASON
         if missing and ownership=="managed": action,reason="blocked","electrical-risk approval required: "+", ".join(item["risk"] for item in missing)
         operations.append({"address": address, "name": (want or have or old)["name"], "action": action,
                            "reason": reason, "before_hash": before_hash, "after_hash": after_hash,

@@ -1,4 +1,4 @@
-"""S8-R13: small etch gaps found by the GIF lanes, R10 and R12 (the routed-length reason is in test_recheck_math_core)."""
+"""Small etch gaps found in live testing (the routed-length reason is in test_recheck_math_core)."""
 from __future__ import annotations
 
 import argparse

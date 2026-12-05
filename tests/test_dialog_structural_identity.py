@@ -171,7 +171,7 @@ def test_popup_menu_shadow_windows_are_decoration_only_while_a_menu_is_open(matc
 
 
 def test_menu_items_can_be_pressed_by_exact_item_messages(matcher_cases):
-    """Rules Editor menu items accept UIA Invoke without running the command (gap session G3c)."""
+    """Rules Editor menu items accept UIA Invoke without running the command (seen live)."""
     assert {"menu_item_mouse_targets_only_menu_items_in_menus", "mba_menu_class_is_a_menu"} <= matcher_cases
     source = (POC / "ActionDialogPolicy.cs").read_text()
     route = source[source.index("private async Task<(bool Delivered, bool ChildModalOpened, string Route)> ActivateMenuItem("):source.index("private static bool Contains(")]
@@ -187,7 +187,7 @@ def test_menu_items_can_be_pressed_by_exact_item_messages(matcher_cases):
 
 
 def test_declared_dialogs_may_name_audited_structure_variants(matcher_cases):
-    """A file dialog adds its address-bar rows after it opens (gap session G3c, Import File)."""
+    """A file dialog adds its address-bar rows after it opens (seen live, Import File)."""
     assert {"import_file_variant_is_the_audited_late_structure", "import_file_variant_differs_only_by_late_stable_names"} <= matcher_cases
     source = (POC / "ActionDialogPolicy.cs").read_text()
     assert "structural_identity_variants = Structures(value).Skip(1).Select(DialogStructuralIdentity.Encode).ToArray()" in source

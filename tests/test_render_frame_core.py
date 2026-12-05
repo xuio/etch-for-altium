@@ -1,4 +1,4 @@
-"""Recheck 2026-12-03 integration rulings: F9 sheet zones and the D9 region-frame refusal (pure cores via ProviderDataCli
+"""Recheck integration decisions: F9 sheet zones and the D9 region-frame refusal (pure cores via ProviderDataCli
 render-frame), plus source pins for the N10 net composite and the Active Bar hint."""
 from __future__ import annotations
 

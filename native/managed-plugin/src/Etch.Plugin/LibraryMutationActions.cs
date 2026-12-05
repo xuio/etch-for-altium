@@ -812,7 +812,11 @@ internal static class LibraryMutationActions
                         rollback_error = rollbackError.Message
                     });
             }
-            throw new ApiException(422, "LIBRARY_APPLY_ROLLED_BACK", "Library apply failed; the original file was restored.",
+            var applyCode = (applyError as ApiException)?.Code;
+            throw new ApiException(422, "LIBRARY_APPLY_ROLLED_BACK",
+                applyCode is null
+                    ? "Library apply failed; the original file was restored."
+                    : $"Library apply failed at {phase} with {applyCode} ({applyError.Message}); the original file was restored.",
                 new
                 {
                     phase,
@@ -1833,19 +1837,30 @@ internal static class LibraryMutationActions
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(readback));
         var components = document.RootElement.GetProperty("components");
         if (components.GetArrayLength() != 1)
-            throw new ApiException(422, "LIBRARY_READBACK_MISMATCH", operation.Name);
+            throw new ApiException(422, "LIBRARY_READBACK_MISMATCH", $"footprint {operation.Name}: the saved library does not read back exactly one footprint of that name", new
+            {
+                footprint = operation.Name,
+                field = "name",
+                actual_count = components.GetArrayLength()
+            });
         var component = components[0];
         var actual = component.GetProperty("primitives").EnumerateArray().Select(value => value.Clone()).ToList();
         var actualDescription = component.GetProperty("description").GetString() ?? "";
         if (!string.Equals(actualDescription, operation.Description, StringComparison.Ordinal))
-            throw new ApiException(422, "LIBRARY_COMPONENT_PROPERTY_MISMATCH", operation.Name, new
+            throw new ApiException(422, "LIBRARY_COMPONENT_PROPERTY_MISMATCH",
+                $"footprint {operation.Name}: description reads back as {JsonSerializer.Serialize(actualDescription)}, not {JsonSerializer.Serialize(operation.Description)} (Altium trims leading and trailing spaces)", new
             {
+                footprint = operation.Name,
+                field = "description",
                 expected_description = operation.Description,
                 actual_description = actualDescription
             });
         if (component.GetProperty("primitive_count").GetInt32() != operation.Primitives.Length)
-            throw new ApiException(422, "LIBRARY_PRIMITIVE_COUNT_MISMATCH", operation.Name, new
+            throw new ApiException(422, "LIBRARY_PRIMITIVE_COUNT_MISMATCH",
+                $"footprint {operation.Name}: {component.GetProperty("primitive_count").GetInt32()} primitives read back, the plan wrote {operation.Primitives.Length}", new
             {
+                footprint = operation.Name,
+                field = "primitive_count",
                 expected = operation.Primitives.Length,
                 actual = component.GetProperty("primitive_count").GetInt32()
             });
@@ -1855,8 +1870,11 @@ internal static class LibraryMutationActions
         {
             var match = actual.FindIndex(candidate => PrimitiveMatches(expected, candidate, originX, originY));
             if (match < 0)
-                throw new ApiException(422, "LIBRARY_PRIMITIVE_READBACK_MISMATCH", operation.Name, new
+                throw new ApiException(422, "LIBRARY_PRIMITIVE_READBACK_MISMATCH",
+                    $"footprint {operation.Name}: a {RequiredString(expected, "kind")} primitive does not read back as the plan wrote it", new
                 {
+                    footprint = operation.Name,
+                    field = "primitives",
                     expected,
                     actual_candidates = actual.Where(candidate => string.Equals(candidate.GetProperty("specific").GetProperty("kind").GetString(), RequiredString(expected, "kind"), StringComparison.OrdinalIgnoreCase)).ToArray(),
                     component_origin_internal = new[] { originX, originY }

@@ -1,4 +1,4 @@
-"""S8-R12 plugin reliability fixes. The SDK-free rules (PluginReliabilityCore, FileSha256, AtomicDiagnosticFile) are
+"""Plugin reliability fixes. The SDK-free rules (PluginReliabilityCore, FileSha256, AtomicDiagnosticFile) are
 checked on values through ProviderDataCli `plugin-reliability`; the Altium-bound wiring, which needs a live Altium,
 gets static checks here and a live check in the clean install test."""
 from __future__ import annotations

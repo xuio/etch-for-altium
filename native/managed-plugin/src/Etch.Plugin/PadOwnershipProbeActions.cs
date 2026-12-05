@@ -9,7 +9,7 @@ using DXP;
 namespace Etch.Plugin;
 
 /// <summary>
-/// M-W1 read-only matrix for the installed PCB pad/component ownership ABI.
+/// Read-only matrix for the installed PCB pad/component ownership ABI.
 /// It deliberately varies every acquisition, filter, transaction and board
 /// handle route without coordinates, descriptors, fuzzy matching or writes.
 /// </summary>

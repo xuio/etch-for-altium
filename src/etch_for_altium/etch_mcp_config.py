@@ -1,6 +1,7 @@
 """``etch mcp config`` / ``etch mcp install``: the MCP server entry for common clients.
 
-The entry runs the CURRENT interpreter by absolute path (``python -m etch_for_altium.mcp_server``),
+The entry runs the CURRENT interpreter by absolute path (``python -I -m etch_for_altium.mcp_server``; ``-P``
+for a source checkout, see :func:`entry_flags`),
 so it works from a venv, a source checkout and on Windows with spaces in paths. It never carries a
 token or secret: the server finds credentials through the normal etch config lookup (local mode: the
 plugin's own server.json). Only non-secret selectors (ETCH_INSTANCE, ETCH_MODE, ETCH_CONFIG, ETCH_MCP_PROFILE,
@@ -138,6 +139,14 @@ def set_access(mode: str | None, *, env: Mapping[str, str] | None = None,
     return {"mcp_access": effective, "config": str(path)}
 
 
+def entry_flags(installed: bool) -> list[str]:
+    """Interpreter flags of the entry. MCP clients start the server in the project folder and ``-m`` puts that
+    folder first on ``sys.path``: without a flag a ``json.py`` there would run as the user. An installed package
+    runs isolated (``-I``: no cwd, no PYTHONPATH, no user site); a source checkout needs PYTHONPATH, which ``-I``
+    ignores, so it gets ``-P`` (no cwd on ``sys.path``, Python 3.11+)."""
+    return ["-I"] if installed else ["-P"]
+
+
 def server_entry(*, instance: str | None = None, env: Mapping[str, str] | None = None,
                  python: str | None = None, src: Path | None = None, all_tools: bool = False,
                  roots: list[str] | None = None, restricted: bool = False,
@@ -152,11 +161,13 @@ def server_entry(*, instance: str | None = None, env: Mapping[str, str] | None =
         entry_env["ETCH_MCP_ACCESS"] = "read-only" if read_only else "restricted"
     if instance and instance != "default":
         entry_env["ETCH_INSTANCE"] = instance
-    if not _installed(src):
+    installed = _installed(src)
+    if not installed:
         entry_env["PYTHONPATH"] = str(src)
     # abspath, never resolve(): a venv's python is a symlink and must stay the venv's interpreter.
     entry: dict[str, Any] = {"command": os.path.abspath(python),
-                             "args": ["-m", product.MCP_MODULE, *(["--all-tools"] if all_tools else [])]}
+                             "args": [*entry_flags(installed), "-m", product.MCP_MODULE,
+                                      *(["--all-tools"] if all_tools else [])]}
     if entry_env:
         entry["env"] = dict(sorted(entry_env.items()))
     return entry
@@ -268,6 +279,50 @@ def install(client: str, entry: Mapping[str, Any], *, path: Path, yes: bool, con
     return {"client": client, "path": str(path), "changed": True}
 
 
+def _same_command(value: Any, command: str) -> bool:
+    if not isinstance(value, str):
+        return False
+    if etch_platform.is_windows() or "\\" in command:
+        return os.path.normpath(value.replace("/", "\\")).lower() == os.path.normpath(command.replace("/", "\\")).lower()
+    return os.path.normpath(value) == os.path.normpath(command)
+
+
+def uninstall(client: str, *, path: Path, yes: bool, confirm: Callable[[str], bool] | None,
+              log: Callable[[str], None] = print, name: str = product.MCP_SERVER_NAME,
+              only_command: str | None = None) -> dict:
+    """Remove ``mcpServers.<name>`` from a client config; every other key is kept. With ``only_command`` the entry is
+    removed only when its ``command`` is exactly that interpreter (the installer's uninstall: never an entry the user
+    pointed elsewhere). The old file is kept as ``<config>.etch-backup``."""
+    import stat
+    result: dict[str, Any] = {"client": client, "path": str(path), "changed": False}
+    if not path.is_file():
+        log(f"{path}: no client config; nothing to remove")
+        return result
+    before = path.read_text(encoding="utf-8-sig")
+    data = json.loads(before) if before.strip() else {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} must contain a JSON object")
+    servers = data.get("mcpServers")
+    previous = servers.get(name) if isinstance(servers, dict) else None
+    if previous is None:
+        log(f"{path} has no {name} entry")
+        return result
+    if only_command is not None and not _same_command(previous.get("command") if isinstance(previous, dict) else None,
+                                                      only_command):
+        log(f"kept the {name} entry in {path}: it does not run {only_command}")
+        return {**result, "kept": True}
+    del servers[name]
+    log(f"{path}:\nmcpServers.{name} before:\n{json.dumps(redacted(previous), indent=2)}\nmcpServers.{name} after:\n(none)")
+    if not yes and not (confirm and confirm(f"write {path}? [y/N] ")):
+        log("not written (pass --yes to write without asking)")
+        return result
+    mode = stat.S_IMODE(path.stat().st_mode)
+    _write_private(path.with_name(path.name + ".etch-backup"), before, None if etch_platform.is_windows() else 0o600)
+    _write_private(path, json.dumps(data, indent=2) + "\n", mode)
+    log(f"removed the {name} entry from {path}; restart the client")
+    return {**result, "changed": True}
+
+
 def add_arguments(sub: Any) -> None:
     mcp_p = sub.add_parser("mcp", help="Print or install the etch MCP server entry for Claude Code / Claude Desktop / generic clients")
     mcp_sub = mcp_p.add_subparsers(dest="mcp_command", required=True)
@@ -294,6 +349,18 @@ def add_arguments(sub: Any) -> None:
             parser.add_argument("--path", help="write this config file instead of the client's default")
             parser.add_argument("--no-skills", action="store_true",
                                 help="do not install the etch agent skills (default: installed next to the config)")
+    remove_p = mcp_sub.add_parser("uninstall", help="Remove the etch entry from the client's config (other servers stay)")
+    remove_p.add_argument("--client", choices=CLIENTS, default="claude-code",
+                          help="the client whose config to edit (generic needs --path)")
+    remove_p.add_argument("--name", default=product.MCP_SERVER_NAME, help="server name in the client config")
+    remove_p.add_argument("--project", help="claude-code: project folder of the .mcp.json (default: current folder)")
+    remove_p.add_argument("--path", help="edit this config file instead of the client's default")
+    remove_p.add_argument("--only-command", metavar="PYTHON",
+                          help="remove the entry only when it runs exactly this interpreter (used by the installer)")
+    remove_p.add_argument("--no-skills", action="store_true",
+                          help="keep the agent skills next to the config (default: remove the unchanged shipped ones)")
+    remove_p.add_argument("--yes", action="store_true", help="write without asking")
+    remove_p.add_argument("--json", action="store_true")
     access_p = mcp_sub.add_parser("access", help="Show or set what MCP agents may run: full (default), restricted "
                                                  "(approvals, risk rows, releases, model apply and clean stay yours) "
                                                  "or read-only (agents only read, check, list and render)")
@@ -304,6 +371,17 @@ def add_arguments(sub: Any) -> None:
 def run(args: Any, *, log: Callable[[str], None] = print, confirm: Callable[[str], bool] | None = None) -> dict:
     if args.mcp_command == "access":
         return set_access(args.mode, log=(lambda _line: None) if args.json else log)
+    if args.mcp_command == "uninstall":
+        log = (lambda line: print(line, file=sys.stderr)) if args.json else log
+        if args.client == "generic" and not args.path:
+            raise ValueError("generic clients have no default config file: pass --path")
+        path = Path(args.path) if args.path else target_path(args.client, project=Path(args.project) if args.project else None)
+        result = uninstall(args.client, path=path, yes=args.yes, confirm=confirm, log=log, name=args.name,
+                           only_command=args.only_command)
+        skills_dir = None if args.no_skills or not result["changed"] else etch_skills.default_directory(args.client, path)
+        if skills_dir is not None:
+            result["skills"] = etch_skills.uninstall(skills_dir, log=log)
+        return result
     path = None
     if args.mcp_command == "install":
         if args.client == "generic" and not args.path:

@@ -1,4 +1,4 @@
-"""S8-R3 confirm-pass fixes, MCP side: nested actions (bulk.execute, change_set.*) get the full guard on every route
+"""Confirm-pass fixes, MCP side: nested actions (bulk.execute, change_set.*) get the full guard on every route
 (finding 1), design files are never written through other keys (finding 4), path confinement bypasses (finding 6),
 parser errors do not echo content (finding 7), unpromoted actions are refused, and the access decision:
 full agent access by default, the person-only list only in restricted mode. Each test is the confirm pass's attack."""
@@ -151,7 +151,7 @@ def test_unpromoted_actions_are_refused_top_level_in_both_modes(monkeypatch):
 def test_mutating_actions_treat_every_unlisted_path_param_as_an_output(monkeypatch):
     for key in ("plan_path", "state_path", "summary_path", "snapshot_path", "pdf_path", "publication_registry_path",
                 "something_new_dir"):
-        # S8-R5: a key the action does not declare is refused before the path rules (UNDECLARED, fail closed).
+        # A key the action does not declare is refused before the path rules (UNDECLARED, fail closed).
         with pytest.raises(etch_mcp_catalog.PolicyRefusal) as caught:
             etch_mcp_catalog.guard_action("library.state.apply", {"path": "C:/w/a.PcbLib", key: "C:/w/Main.PcbDoc"})
         assert caught.value.code in ("DESIGN_FILE", "UNDECLARED"), key

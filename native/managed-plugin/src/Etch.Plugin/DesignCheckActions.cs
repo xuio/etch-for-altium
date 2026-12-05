@@ -203,7 +203,7 @@ internal static class DesignCheckActions
             ["capture_requests"] = captureRequests,
             ["phase_timings_ms"] = phaseTimings,
             ["compiled_snapshot_reused"] = compiledProject is not null,
-            ["authority"] = compiledProject is null ? "native project compiler + typed PCB geometry/plausibility + Altium ECO comparator + native PCB DRC + typed IMBA collision validation + verified IR-v2 cross-document hashes" : "caller-owned single native compile snapshot + typed PCB geometry/plausibility + compare-only M-S2 sync artifact + native PCB DRC + typed IMBA collision validation + verified IR-v2 cross-document hashes; no nested compile"
+            ["authority"] = compiledProject is null ? "native project compiler + typed PCB geometry/plausibility + Altium ECO comparator + native PCB DRC + typed IMBA collision validation + verified IR-v2 cross-document hashes" : "caller-owned single native compile snapshot + typed PCB geometry/plausibility + compare-only sync artifact + native PCB DRC + typed IMBA collision validation + verified IR-v2 cross-document hashes; no nested compile"
         };
         phaseTimings["report_assembly_ms"] = Elapsed(phaseTimer);
         phaseTimings["total_ms"] = Elapsed(totalTimer);

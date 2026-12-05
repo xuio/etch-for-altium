@@ -306,6 +306,14 @@ class InputPathError(ValueError):
     code = "PATH_NOT_FOUND"
 
 
+class InputError(ValueError):
+    """A refused command input with a stable product code (the CLI and MCP error envelopes read ``code``)."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
 def require_input_path(value: str) -> None:
     """One rule for every command input that may live here or on the Altium host.
 
@@ -708,7 +716,7 @@ def fetch_library(stager: "Stager", local: Path, *, overwrite_local: bool = Fals
     native = slot_path(stager.settings, local)
     remote = stager.remote_sha256(native)
     if remote is None:
-        raise ValueError(f"no host working copy at {native}")
+        raise InputError("HOST_COPY_NOT_FOUND", f"no host working copy at {native} (etch pull or etch apply puts one there)")
     current = sha256_file(local) if local.is_file() else None
     if current == remote:
         return {"library": str(local), "host_path": native, "sha256": remote, "changed": False}
@@ -728,17 +736,19 @@ ASSET_LIBRARY_KINDS = ("pcblib", "schlib")
 def find_asset_root(bundle: dict, desired_local: Path, library_local: Path | None,
                     explicit: Path | None) -> Path | None:
     """Local directory holding the bundle's model assets (relative ``path`` entries)."""
+    # library_kind is checked on every bundle, with or without assets: it may later name a folder.
+    raw_kind = bundle.get("library_kind")
+    kind = str(raw_kind or "").lower()
+    if raw_kind is not None and kind not in ASSET_LIBRARY_KINDS:
+        raise InputError("LIBRARY_KIND_INVALID",
+                         f"library_kind must be one of {', '.join(ASSET_LIBRARY_KINDS)} (any case), not {raw_kind!r}")
     assets = [asset for asset in bundle.get("assets") or [] if isinstance(asset, dict) and asset.get("path")]
     if not assets:
         return None
     for asset in assets:
         relative = PurePosixPath(str(asset["path"]).replace("\\", "/"))
         if relative.is_absolute() or ".." in relative.parts:
-            raise ValueError(f"model asset path must be relative and inside its root: {asset['path']}")
-    raw_kind = bundle.get("library_kind")
-    kind = str(raw_kind or "").lower()
-    if raw_kind is not None and kind not in ASSET_LIBRARY_KINDS:
-        raise ValueError(f"library_kind must be one of {', '.join(ASSET_LIBRARY_KINDS)} (any case), not {raw_kind!r}")
+            raise InputError("ASSET_PATH_INVALID", f"model asset path must be relative and inside its root: {asset['path']}")
     if explicit is not None:
         candidates = [explicit.expanduser()]
     else:
@@ -754,7 +764,7 @@ def find_asset_root(bundle: dict, desired_local: Path, library_local: Path | Non
         if all((candidate / str(asset["path"]).replace("\\", "/")).is_file() for asset in assets):
             return candidate
     where = explicit or ", ".join(str(value) for value in candidates)
-    raise ValueError(f"cannot find the {len(assets)} model assets of {desired_local} (looked in {where}); pass --assets DIR")
+    raise InputError("ASSETS_NOT_FOUND", f"cannot find the {len(assets)} model assets of {desired_local} (looked in {where}); pass --assets DIR")
 
 
 #: Model file suffixes the provider embeds as STEP assets.
@@ -860,14 +870,14 @@ def new_library(stager: "Stager", local: Path, *, template: str | None = None, o
     """
     suffix = local.suffix.lower()
     if suffix not in (".schlib", ".pcblib"):
-        raise ValueError(f"etch new makes a .SchLib or .PcbLib, not {local.name}")
+        raise InputError("LIBRARY_TYPE_UNSUPPORTED", f"etch new makes a .SchLib or .PcbLib, not {local.name}")
     if suffix == ".pcblib" and not template:
-        raise ValueError("a new PcbLib needs --template <host path of a native PcbLib to copy and clear>; a new SchLib needs none")
+        raise InputError("TEMPLATE_REQUIRED", "a new PcbLib needs --template <host path of a native PcbLib to copy and clear>; a new SchLib needs none")
     if local.exists() and not overwrite:
-        raise ValueError(f"{local} exists; pass --overwrite to replace it with an empty library")
+        raise InputError("FILE_EXISTS", f"{local} exists; pass --overwrite to replace it with an empty library")
     native = slot_path(stager.settings, local)
     if not overwrite and stager.remote_sha256(native) is not None:
-        raise ValueError(f"the host slot {native} already holds a library (etch fetch downloads it); "
+        raise InputError("HOST_SLOT_OCCUPIED", f"the host slot {native} already holds a library (etch fetch downloads it); "
                          "pass --overwrite to replace it with an empty library")
     result = stager.bridge.initialize_library(native, template, overwrite=overwrite)
     digest = str(result.get("sha256") or stager.remote_sha256(native) or "").lower()
@@ -1260,7 +1270,7 @@ def summarize_plan(plan: dict) -> dict:
     for operation in operations:
         action = operation.get("action")
         required = [node for node in operation.get("required_approvals") or [] if isinstance(node, dict)]
-        # S8-R13: the server marks a row held for electrical-risk approval "blocked". Daily apply approves it, so it
+        # The server marks a row held for electrical-risk approval "blocked". Daily apply approves it, so it
         # is tallied as "electrical-risk"; "blocked" in counts means a hard blocker only (= blocker_count).
         counts["electrical-risk" if action == "blocked" and required else str(action)] += 1
         if action == "blocked" and required:

@@ -511,7 +511,7 @@ internal static partial class SwapOptimizerActions
     }
 
     /// <summary>
-    /// Operator-approved M-O1 observe attempt.  The installed optimizer exposes
+    /// Operator-approved observe attempt.  The installed optimizer exposes
     /// only a zero-parameter editor command and an acknowledgement dialog.  The
     /// action therefore runs provisionally on a byte-snapshotted candidate,
     /// proves restoration, and records the provider wall instead of inventing a

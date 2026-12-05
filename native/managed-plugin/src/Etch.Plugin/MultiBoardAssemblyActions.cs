@@ -617,7 +617,7 @@ internal static partial class MultiBoardAssemblyActions
             }
             // Every mate that must exist after the save, by content: native mate IDs are renumbered
             // on reopen (removing mate 0 of {0,1} turns the survivor into 0), and UpdateAllParts
-            // after a transform can drop a remaining mate (session 4, P05-M, jobs 06bb4f1c, 968b7f08).
+            // after a transform can drop a remaining mate (seen live).
             var expectedMates = MateContents(sdk.GetDataModel().GetMates());
             phase = "save";
             if (Array(parameters, "part_transforms").Length > 0)
@@ -987,7 +987,7 @@ internal static partial class MultiBoardAssemblyActions
         return [.. result];
     }
     /// <summary>Cold readback of added STEP parts: one new ptSTEP part per request in order, same file
-    /// name, transform as applied (setter quantisation: 1e-4 mm translation, 1e-6 otherwise, G7),
+    /// name, transform as applied (setter quantisation: 1e-4 mm translation, 1e-6 otherwise),
     /// axis-aligned bounds equal to the preflight BREP bounds transformed (1e-3 mm), and every prior
     /// part's transform as intended.</summary>
     private static object[] StepReadback(MBA2.IMBA2_SDK_Document sdk, MBA.IMBA_ServerDocument document, Dictionary<int, MBA2.TMBAMat4> before, JsonElement parameters, StepPart[] steps, List<MultiBoardBrepCheck.StepInfo> info)

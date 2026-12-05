@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Independent M-A2 board-carrier pose-semantics calibration.
+"""Independent board-carrier pose-semantics calibration.
 
 Altium creates the carrier; this module only reads the resulting STEP and
 IPC-2581 files.  It deliberately derives the transform convention from

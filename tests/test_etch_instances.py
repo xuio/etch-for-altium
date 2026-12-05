@@ -80,7 +80,7 @@ def test_host_lease_precedes_markers_cleanup_and_selected_paths():
     assert 'Path.Combine(baseRoot, "instances", id)' in config
     http = (root / "ManagedHttpHost.cs").read_text()
     assert http.index('"INSTANCE_MISMATCH"') < http.index('path == "/v1/jobs"')
-    assert "RequestSignatureCore.RoutePath(absolutePath, routeBase)" in http          # S8-H10: shared with the signer
+    assert "RequestSignatureCore.RoutePath(absolutePath, routeBase)" in http          # shared with the signer
     core = (root.parent / "Etch.ProviderData/RequestSignatureCore.cs").read_text()
     assert "absolutePath[routeBase.Length..]" in core
 

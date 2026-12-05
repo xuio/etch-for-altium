@@ -70,7 +70,9 @@ idempotency key.
 
 Run the newline-delimited stdio server, or let `etch mcp install --client
 claude-code|claude-desktop` write the entry (it runs the current interpreter
-and never copies a token or secret into the client config). `--root <dir>`
+with `-I`, or `-P` from a source checkout, so no module in the client's working
+folder is imported, and it never copies a token or secret into the client
+config). `--root <dir>`
 (repeatable) writes the folders MCP may use as `ETCH_MCP_ROOTS` in the entry;
 re-running merges them. Without `--root` the current folder (or `--project`)
 is written when it is a project folder; otherwise none, with a one-line hint.
@@ -256,7 +258,11 @@ Every refusal has the same shape on every route:
 `{"error": {"code": "<CODE>", "message": "..."}, "exit_code": 2}` (a
 `USER_STEP` exits 3 and adds `command`). The code is only in `code`. Codes:
 `UNDECLARED`, `INVALID`, `TEST_ONLY`, `NOT_PROMOTED`, `READ_ONLY`,
-`NOT_READ_ONLY`, `USER_STEP`, `DESIGN_FILE`, `PATH_OUTSIDE_ROOTS`.
+`NOT_READ_ONLY`, `USER_STEP`, `DESIGN_FILE`, `PATH_OUTSIDE_ROOTS`. The `command` of a
+`USER_STEP` is quoted for the shell of the machine that runs etch-mcp (double quotes on Windows, which
+cmd.exe and PowerShell both read; single quotes elsewhere). An input error in a tool's arguments uses the
+same shape with the CLI's input codes (`ARGUMENT_REQUIRED`, `ARGUMENT_INVALID`, `PAGES_REQUIRED`,
+`LIBRARY_KIND_INVALID`, `WARNING_NOT_FOUND`, ...; see [CLI-REFERENCE.md](CLI-REFERENCE.md)).
 
 To add a native action:
 
@@ -270,7 +276,7 @@ New verbs go into `VERBS`, new MCP tools into `TOOLS`; tool hints
 (`readOnlyHint`) are derived from the declaration in every profile.
 `tests/test_mcp_capabilities.py` fails until every action, verb, tool and
 parameter has a declaration, and its messages name the file and step to fix;
-`tests/test_mcp_r6.py` fails when a role does not fit the name (`*_path` needs a
+`tests/test_security_review_fixes_2.py` fails when a role does not fit the name (`*_path` needs a
 path role, `fault_*`/`test_*` needs `test-only`).
 
 Results are one compact JSON text block per call (no duplicate

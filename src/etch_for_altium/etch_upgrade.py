@@ -343,6 +343,38 @@ def _stage_at(run: Run, source: Path, native: str) -> str:
     return native
 
 
+class UpgradeCheckNeedsSource(ValueError):
+    """`etch upgrade check` from an installed etch: the canary runs on source fixtures the package does not carry."""
+    code = "UPGRADE_CHECK_NEEDS_SOURCE"
+
+
+class UpgradeCanaryInputsMissing(ValueError):
+    """`etch upgrade check` from a checkout without the site canary inputs (it would fail two of six groups)."""
+    code = "UPGRADE_CANARY_INPUTS_MISSING"
+
+
+def preflight(env: dict[str, str] | None = None) -> None:
+    """Refuse before staging anything when the check cannot pass here: an installed etch has no fixtures
+    (the NODEMCU board, the render library, the pose matrix), and a checkout needs the four site inputs."""
+    from . import etch_resources, __version__
+    if etch_resources.source_checkout() is None:
+        raise UpgradeCheckNeedsSource(
+            "`etch upgrade check` needs a source checkout of etch: the canary runs on test boards and libraries "
+            "that the installed package does not carry. Until it runs, etch keeps working and native jobs carry "
+            "the unconfirmed-Altium warning. To confirm this Altium: on any machine that reaches this host, check "
+            f"out the etch repository at tag v{__version__}, set the four canary inputs (ETCH_CANARY_SCHLIB, "
+            "ETCH_CANARY_PCBLIB, ETCH_CANARY_OUTJOB, ETCH_CANARY_STEP; docs/STANDALONE.md) and run "
+            "`etch upgrade check` there (docs/INSTALL.md, \"After an Altium update\")")
+    missing = []
+    for key in CANARY_INPUTS:
+        try:
+            canary_input(key, env)
+        except FileNotFoundError as error:
+            missing.append(str(error))
+    if missing:
+        raise UpgradeCanaryInputsMissing("; ".join(missing) + " (nothing was staged)")
+
+
 def check(bridge: ManagedBridge, state_dir: Path, log: Log, *, pose: Callable[[Run], dict[str, dict]] | None = None) -> dict:
     """Run every case; on success record the receipt on the host. Returns a summary."""
     run = Run(bridge, state_dir, log)

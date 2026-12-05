@@ -1,4 +1,4 @@
-"""S8-R10: CLI and Python bugs found by the GIF lanes, R9 and the quality triage."""
+"""CLI and Python bugs found in live testing and the quality triage."""
 from __future__ import annotations
 
 import hashlib

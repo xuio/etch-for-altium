@@ -233,6 +233,11 @@ address.
   `generated/actions.json`). One function, `authorize`, applies them on every MCP route, nested rows included.
   A name or parameter without a declaration is refused in every mode, and a test fails until a new action,
   verb or tool declares itself.
+- **The server runs only etch's code.** MCP clients start `etch-mcp` in your project folder, and
+  `python -m` would put that folder first on Python's module path, so a `json.py` there would run as you. The
+  entry that `etch mcp install` and the installer write therefore runs `python -I -m etch_for_altium.mcp_server`
+  (isolated: no current folder, no `PYTHONPATH`, no user site-packages); from a source checkout, which needs
+  `PYTHONPATH`, it runs `python -P` (no current folder). Every `etch` the server starts uses the same flags.
 - **Your MCP client asks too.** The per-tool permission prompts of your MCP client (Claude Code, Claude
   Desktop, ...) are a human gate of their own in every mode. Keep them on for tools that change things.
 

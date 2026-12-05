@@ -17,7 +17,7 @@ using RT_Workspace;
 namespace Etch.Plugin;
 
 /// <summary>
-/// M-E1's deliberately document-pair-scoped state engine. Altium owns comparison,
+/// A deliberately document-pair-scoped state engine. Altium owns comparison,
 /// native difference-to-change translation and ECO execution. Etch owns immutable review, approval, journaling,
 /// rollback and convergence proof.
 /// </summary>
@@ -488,7 +488,7 @@ internal static class PcbEcoStateActions
     private static void Fault(string? supplied, string phase)
     {
         if (supplied == phase)
-            throw new ApiException(422, "ECO_FORCED_FAULT", "Forced M-E1 rollback canary at " + phase);
+            throw new ApiException(422, "ECO_FORCED_FAULT", "Forced rollback canary at " + phase);
     }
     private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
     private static string ResourceId(string projectPath, string path) => Path.GetFullPath(path).Equals(Path.GetFullPath(projectPath), StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(projectPath) : Relative(Path.GetDirectoryName(projectPath)!, path);

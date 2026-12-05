@@ -542,7 +542,7 @@
         "Utils\\.Show[A-Za-z]*\\("
       ],
       "reason": "Export-on-save runs on every operator save: a blocking sleep starves the thread pool or the UI thread and a dialog interrupts the operator, so failures go to the panel, status error state and receipts and waits use async delays.",
-      "source": "S8-H7 export-on-save"
+      "source": "export-on-save"
     },
     {
       "id": "evidence-replay-checkout-disables-lfs-filter",

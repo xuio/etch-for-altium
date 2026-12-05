@@ -668,8 +668,10 @@ def default_port(url) -> int:
 def server_proof_row(bridge_factory: Callable[[], ManagedBridge], settings, add) -> ManagedBridge | None | bool:
     """The same server identity check `etch status` runs before it sends the token (F4): an open port is not
     enough, the listener must prove it holds this client's token. Returns the bridge, None when the check does
-    not apply (https with a pinned CA) or the client cannot be built yet, False after a red row."""
+    not apply (https with a pinned CA; an ok row says so) or the client cannot be built yet, False after a red row."""
     if not managed_bridge.server_proof_needed(settings.url, settings.ca_file):
+        add("ok", "server proof", "not needed: https with the pinned host certificate, so TLS already proves the "
+            "listener (the token proof is for other URLs)")
         return None
     try:
         bridge = bridge_factory()
@@ -708,6 +710,9 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
     from .etch_mcp_config import access_check, roots_check
     add(*roots_check())
     add(*access_check())
+    from .etch_setup import path_check
+    if row := path_check():
+        add(*row)
     if not settings.url:
         add("fail", "config", "no host url" if not settings.local else f"no listener url ({settings.server_config})",
             "run `etch setup`" if settings.local else config_hint)
@@ -1692,7 +1697,7 @@ def render(bridge: ManagedBridge, library: str, output_directory: str | None, *,
     return value, 0
 
 
-# --------------------------------------------------------------------------- board project completion (G1)
+# --------------------------------------------------------------------------- board project completion
 
 def _outline_nm(outline_mm: list) -> list[list[int]]:
     if not isinstance(outline_mm, list) or len(outline_mm) < 3:
@@ -1703,7 +1708,7 @@ def _outline_nm(outline_mm: list) -> list[list[int]]:
 
 def _board_name(board: dict, *keys: str) -> None:
     """board.json names that etch joins onto the host project folder (pcb.file, outjob.file, book_target) are plain
-    file names, and the project path has no ``..`` (S8-R8): no separator, drive, stream or parent step."""
+    file names, and the project path has no ``..``: no separator, drive, stream or parent step."""
     value: Any = board
     for key in keys:
         value = value.get(key) if isinstance(value, dict) else None
@@ -1910,14 +1915,56 @@ def inspect_design_state(bridge: ManagedBridge, settings: etch_daily.EtchSetting
     artifact = ntpath.join(str(settings.host_work_root).rstrip("\\/"), EXPORT_SCRATCH_DIR, key, "design-state.json")
     reply = bridge.call("design.state.inspect", {"project_path": native, "scopes": EXPORT_SCOPES, "artifact_path": artifact})
     reply = reply.get("result", reply)
-    meta = reply.get("artifact")
-    if reply.get("response_embedded") is not False or not isinstance(meta, dict):
+    result = _download_file_result(bridge, reply)
+    if result is None:
         return reply                      # the result came inline (a host that ignores artifact_path)
-    with tempfile.TemporaryDirectory(prefix="etch-export-") as scratch:
-        local = Path(scratch) / "design-state.json"
-        bridge.download_artifact(str(meta["path"]), str(meta["sha256"]), local)
-        result = json.loads(local.read_text(encoding="utf-8"))
     return result.get("result", result)
+
+
+def _download_file_result(bridge: ManagedBridge, reply: dict) -> dict | None:
+    """The result an inspection action wrote to its ``artifact_path`` file, downloaded with a sha256 check.
+
+    None when the reply carries the result inline (no file reference), e.g. a host that ignored ``artifact_path``.
+    """
+    meta = reply.get("artifact") if isinstance(reply, dict) else None
+    if not isinstance(meta, dict) or reply.get("response_embedded") is not False:
+        return None
+    with tempfile.TemporaryDirectory(prefix="etch-result-") as scratch:
+        local = Path(scratch) / "result.json"
+        bridge.download_artifact(str(meta["path"]), str(meta["sha256"]), local)
+        return json.loads(local.read_text(encoding="utf-8"))
+
+
+#: Read actions whose result can be far over the plugin's 16 MiB in-memory job-result limit on a large board
+#: (``design.annotation_swap.inspect`` was 242 MB on a 1000-part board: RESULT_TOO_LARGE). ``etch call`` and the MCP
+#: ``etch_call`` ask for these as a file result and download it (:func:`call_job_file_result`).
+FILE_RESULT_ACTIONS = frozenset({"design.annotation_swap.inspect"})
+#: Host scratch folder (under host_work_root, beside _export) for those result files.
+RESULT_SCRATCH_DIR = "_results"
+
+
+def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
+                         *, idempotency_key: str | None = None) -> dict:
+    """``bridge.call_job``; for :data:`FILE_RESULT_ACTIONS` the result comes back as a file, never in the job reply.
+
+    Without a caller ``artifact_path`` the plugin writes the result to
+    ``<host_work_root>\\_results\\<key>\\<action>.json`` (key = sha256 of action and params; the next identical
+    call overwrites it) and the client downloads it, checking its sha256. The job then carries the downloaded result
+    as ``result`` and the file reference as ``result_file``, so callers see the same shape as a small inline result.
+    A caller ``artifact_path`` is left alone: the reply then names the file (fetch it with ``etch_download_artifact``).
+    """
+    if action not in FILE_RESULT_ACTIONS or (isinstance(params, dict) and "artifact_path" in params):
+        return bridge.call_job(action, params, idempotency_key=idempotency_key)
+    params = dict(params or {})
+    key = hashlib.sha256(json.dumps({"action": action, "params": params}, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+    params["artifact_path"] = ntpath.join(str(settings.host_work_root).rstrip("\\/"), RESULT_SCRATCH_DIR, key,
+                                          action + ".json")
+    job = bridge.call_job(action, params, idempotency_key=idempotency_key)
+    reply = job.get("result")
+    result = _download_file_result(bridge, reply)
+    if result is None:
+        return job                        # inline after all (a host that ignores artifact_path)
+    return {**job, "result": result, "result_file": reply["artifact"]}
 
 
 def export(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, use_cache: bool = True) -> dict:

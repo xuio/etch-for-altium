@@ -1,4 +1,4 @@
-"""S8-R4 (security confirm pass, findings 2, 3, 5 and the native part of 4).
+"""Security confirm pass (findings 2, 3, 5 and the native part of 4).
 
 - install-plugin.ps1: the admin root is never accepted from the runtime user, planted files are refused instead of being
   re-owned into trust, and no recursive icacls follows a junction or symbolic link.
@@ -64,7 +64,7 @@ def test_planted_files_below_the_admin_root_are_refused_before_anything_is_re_ow
     child_owner = TREE.index("& $run @($child.FullName,'/setowner','*S-1-5-32-544','/T','/L','/Q')")
     assert first_check < create < root_run < second_check < child_owner
     # -Writable (provider-assets) is reset on every run, so the walk runs whenever a -Writable child exists.
-    assert "if($plan.exists){Assert-EtchTreeOwners" in TREE              # S8-R7: on every run
+    assert "if($plan.exists){Assert-EtchTreeOwners" in TREE              # on every run
     # Both callers protect the admin root as RX with the Plugin tree kept and provider-assets writable.
     assert INSTALL.count("Protect-EtchTree -Root $programDataEtch -RuntimeUser $RuntimeUser -UserRights RX -Keep @('Plugin') -Writable @('provider-assets')") == 3
 
@@ -84,7 +84,7 @@ def test_no_recursive_icacls_can_follow_a_junction_or_symbolic_link():
 
 def test_config_acl_walks_the_tree_before_its_recursive_icacls():
     config = _function(INSTALL, "Protect-EtchConfigAcl")
-    # S8-R7: the owner check (which walks the tree) runs first; the root is locked without /T; each recursive
+    # The owner check (which walks the tree) runs first; the root is locked without /T; each recursive
     # command walks the tree again right before it runs.
     walk = config.index("Assert-EtchConfigOwners $Root $allowed")
     assert walk < config.index("$commands=@(,@($Root,'/setowner','*S-1-5-32-544','/Q'))")

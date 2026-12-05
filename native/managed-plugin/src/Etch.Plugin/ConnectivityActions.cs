@@ -720,7 +720,7 @@ internal static class ConnectivityActions
     /// net's free copper track and arc centre-line lengths (polygon children, keepouts and non-copper layers excluded; vias
     /// and pours add nothing).</summary>
     /// A primitive that throws on read is counted in Unreadable; then track_length_mm is null with track_length_reason
-    /// instead of a silently short sum (S8-R12).
+    /// instead of a silently short sum.
     internal sealed record NetCopper(double TrackLengthMm, int TrackCount, int ArcCount, int PourCount, int Unreadable = 0);
 
     internal static Dictionary<string, NetCopper> NetCopperStats(PCB.IPCB_Primitive[] objects)

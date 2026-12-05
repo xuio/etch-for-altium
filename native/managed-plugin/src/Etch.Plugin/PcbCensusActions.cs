@@ -90,7 +90,7 @@ internal static class PcbCensusActions
                     var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(primitive);
                     component = owner?.GetState_SourceDesignator();
                 }
-                // An unreadable owner is counted as unknown, never as free routing (S8-R12).
+                // An unreadable owner is counted as unknown, never as free routing.
                 catch (COMException) { ownerUnreadable = true; }
                 catch (InvalidCastException) { ownerUnreadable = true; }
                 if (family == "component")

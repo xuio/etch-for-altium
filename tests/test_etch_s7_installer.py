@@ -220,7 +220,7 @@ def _inputs(tmp_path: Path, *, version: str = "1.2.3", pin: dict | None | bool =
     wheel = tmp_path / f"etch_for_altium-{version}-py3-none-any.whl"
     with zipfile.ZipFile(wheel, "w") as archive:
         archive.writestr("etch_for_altium/__init__.py", "")
-        archive.writestr(f"etch_for_altium-{version}.dist-info/METADATA",   # S8-R7: dependencies must be hash-pinned
+        archive.writestr(f"etch_for_altium-{version}.dist-info/METADATA",   # dependencies must be hash-pinned
                          "Metadata-Version: 2.1\nName: etch-for-altium\nRequires-Dist: Pillow>=10\nRequires-Dist: resvg-py<0.6,>=0.5\n")
         if pin is True:
             pin = {"sha256": digest, "etch_version": version}

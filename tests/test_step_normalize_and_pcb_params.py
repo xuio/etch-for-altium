@@ -1,4 +1,4 @@
-"""S8-V2: vendor STEP normalization on apply, PCB-side component parameters in etch export/diff."""
+"""Vendor STEP normalization on apply, PCB-side component parameters in etch export/diff."""
 from __future__ import annotations
 
 import json
@@ -6,7 +6,7 @@ from pathlib import Path
 
 from etch_for_altium import etch_design, library_state
 from test_etch_daily_cli import WORK, _fake_normalize, actions, env, host, run  # noqa: F401  (fixtures)
-from test_etch_s8_r11 import STEP, _model_repo
+from test_library_ir_workflow import STEP, _model_repo
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "native/managed-plugin/src/Etch.Plugin"

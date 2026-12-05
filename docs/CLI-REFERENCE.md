@@ -142,7 +142,7 @@ etch selection [--json] [--selection-id ID] [--validate ID|file.json]   # what y
 etch ipc footprints/out/QFN-batch.csv [--per-footprint] # Altium IPC batch generator -> new PcbLib(s) in ./etch-ipc/
 etch job <id> --wait | --cancel                        # after --detach or --wait-timeout
 etch selftest                                          # host smoke test (~8 s): ready, dialogs, catalog, refresh/converge/render
-etch upgrade check                                     # after an Altium update (after etch dev install): behavioral canary, ~8 min; clears the unconfirmed-Altium warning
+etch upgrade check                                     # after an Altium update (after etch dev install): behavioral canary, ~8 min; clears the unconfirmed-Altium warning; source checkout only (INSTALL.md)
 etch dialog status | dismiss | clear                 # guard health; close a blocking Altium dialog (screenshots); clear the latch
 etch call <action> --params '{...}'                    # any managed action, signed and idempotent
 etch dev reload | install                              # plugin dev loop: worker hot reload (~25 s) / host install + restart (~50 s)
@@ -205,7 +205,10 @@ drift-report arguments) still select the audited tools. See [`CLIENTS-AND-MCP.md
 keeps approvals, risk rows, releases, `model apply` and `etch clean --force` as your steps; `read-only` lets agents
 only read, check, list and render, with renders in etch's artifact folder and nothing written on the host); `etch mcp install --restricted` or
 `--read-only` writes `ETCH_MCP_ACCESS` into the entry instead (it can only tighten the config). See
-[`SECURITY.md`](../SECURITY.md).
+[`SECURITY.md`](../SECURITY.md). `etch mcp uninstall --client claude-code|claude-desktop` removes the entry
+again (other servers stay; `--only-command <python>` removes it only when it runs that interpreter) and the
+unchanged shipped skills next to it; `etch skills uninstall --dir <folder>` removes the skills that
+`etch skills install` put there and leaves edited ones.
 
 etch has three parts: the `etch` CLI, the `etch-mcp` MCP server, and the plugin,
 which hosts an authenticated HTTP job service directly inside `X2.exe`. IR schema
@@ -264,6 +267,13 @@ Project snapshot v1.1 remains compatible for existing callers.
   When stderr is not a terminal (agents, scripts, the MCP server) etch prints the JSON envelope
   `{"error": {"code": ..., "message": ...}}` as before, followed by `etch: <hint>`. `--json` (or a command's own
   `--json`, or `--verbose`) prints the envelope on a terminal too; `ETCH_ERRORS=json` forces the envelope; `ETCH_ERRORS=human` applies on a terminal only and never overrides `--json`, a pipe or MCP.
+  Input errors found before anything is sent to Altium have their own codes: `PATH_NOT_FOUND`,
+  `ARGUMENT_REQUIRED` (an option the command needs is missing), `ARGUMENT_INVALID` (a value or a combination
+  of options is not accepted), `PATH_TYPE_UNSUPPORTED`, `TEMPLATE_REQUIRED` (`etch new x.PcbLib` needs
+  `--template`), `BUNDLE_REQUIRED` (`etch pull` of a host path needs `--bundle`), `HOST_COPY_NOT_FOUND`
+  (`etch fetch` with no host working copy), `FILE_EXISTS` and `HOST_SLOT_OCCUPIED` (`etch new` without
+  `--overwrite`), `LIBRARY_TYPE_UNSUPPORTED`, `LIBRARY_KIND_INVALID` (a bundle's `library_kind` is not
+  PcbLib or SchLib), `ASSET_PATH_INVALID` and `ASSETS_NOT_FOUND` (bundle model assets).
   Exit codes: 0 ok, 2 usage or input error, 3 the check found problems (or a result is incomplete), 124 a job
   wait timed out, 130 interrupted.
 - **Colour.** Only on a terminal: errors red, warnings yellow, passes green, hints dim, `etch doctor` rows
@@ -453,7 +463,11 @@ These routes are also reachable from the low-level protocol client
 optional `--idempotency-key`; repeated identical submissions return the same
 durable job. With `etch`, use `etch doctor` / `etch status` for health and
 readiness, `etch actions` / `etch describe` for capabilities, and `etch call` /
-`etch job` for jobs.
+`etch job` for jobs. Results that can be far over the 16 MiB job reply
+(`design.annotation_swap.inspect`) are written by the plugin to a file under
+`<host work root>\_results\` and downloaded with a sha256 check; `etch call` then
+prints them as `result` and names the file in `result_file`. Pass your own
+`artifact_path` to keep the file on the host instead.
 
 Released actions include native liveness/capabilities; PcbLib and SchLib
 enumeration; fail-closed footprint inspection; direct editor rendering; project

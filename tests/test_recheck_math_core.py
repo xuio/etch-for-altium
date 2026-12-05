@@ -118,7 +118,7 @@ def test_region_absolute_needs_region():
 
 
 def test_routed_length_reason_does_not_point_at_a_null_track_length(tmp_path):
-    """S8-R13: Altium 0 and unreadable primitives: track_length_mm is null on that row, so the reason must not say
+    """Altium 0 and unreadable primitives: track_length_mm is null on that row, so the reason must not say
     "use track_length_mm" (old text did)."""
     base = dict(op="routed-length", tracks=3, arcs=0, pours=1, have_copper=True, native_mm=0, unreadable=2)
     out = run(tmp_path, **base)

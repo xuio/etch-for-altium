@@ -56,7 +56,7 @@ def _transform(point: tuple[float, float, float], value: dict) -> tuple[float, f
     planar = math.radians(float(value.get("rotation_deg", 0)))
     x, y = x * math.cos(planar) - y * math.sin(planar), x * math.sin(planar) + y * math.cos(planar)
     origin = value["origin_mm"]
-    # M-A2's native board carrier proved that model_dz is geometric while the
+    # The native board-carrier calibration proved that model_dz is geometric while the
     # ComponentBody standoff field is metadata and does not translate STEP.
     return (x + float(origin[0]), y + float(origin[1]), z + float(value.get("model_dz_mm", 0)))
 

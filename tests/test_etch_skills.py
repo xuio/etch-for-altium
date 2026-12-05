@@ -61,7 +61,7 @@ def test_cli_skills_install_dir(tmp_path, capsys):
     assert etch_cli.main(["skills", "install", "--dir", str(tmp_path / "anywhere"), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert len(result["written"]) == 4
-    assert sorted(path.name for path in (tmp_path / "anywhere").iterdir()) == sorted(etch_skills.SKILL_NAMES)
+    assert sorted(path.name for path in (tmp_path / "anywhere").iterdir()) == sorted([*etch_skills.SKILL_NAMES, etch_skills.MANIFEST])
 
 
 def test_cli_skills_install_requires_dir():

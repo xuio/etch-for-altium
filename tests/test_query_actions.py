@@ -10,7 +10,7 @@ POC = ROOT / "native/managed-plugin/src/Etch.Plugin"
 SOURCE = (POC / "QueryActions.cs").read_text(encoding="utf-8")
 DIALECT = json.loads((ROOT / "config/sch-query-dialect.json").read_text(encoding="utf-8"))
 
-# Valid schematic predicates proven live (dossier 02, G2) or plainly schematic-only.
+# Valid schematic predicates proven live or plainly schematic-only.
 SCHEMATIC_IDENTIFIERS = {"IsSchComponent", "IsWire", "IsNetLabel", "IsPin", "IsPort", "IsPowerObject", "IsBus",
                          "IsJunction", "IsSheetSymbol", "IsSheetEntry", "IsParameter", "IsLine", "IsArc", "IsPolygon"}
 

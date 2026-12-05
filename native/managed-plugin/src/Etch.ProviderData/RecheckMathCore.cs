@@ -24,8 +24,8 @@ public static class RecheckMathCore
     }
 
     /// <summary>N4: Altium's routed length, or null with the reason when Altium reports 0 for a net that has free tracks/arcs.
-    /// When some of the net's copper primitives could not be read, track_length_mm is null too (S8-R12), so the reason
-    /// says that no length is available instead of pointing at track_length_mm (S8-R13).</summary>
+    /// When some of the net's copper primitives could not be read, track_length_mm is null too, so the reason
+    /// says that no length is available instead of pointing at track_length_mm.</summary>
     public static (double? Mm, string? Reason) RoutedLength(double nativeMm, int tracks, int arcs, int pours, bool haveCopper,
         int unreadable = 0)
     {

@@ -51,7 +51,7 @@ internal static partial class CamVerificationActions
                 used = false,
                 reason_not_used = "No compliant non-coordinate route reached the first dialog, so exact dialog fingerprints could not be established."
             },
-            authority = "typed native CAM inspection is the sole gate; absent bitmap evidence is explicit degradation under the operator ruling"
+            authority = "typed native CAM inspection is the sole gate; absent bitmap evidence is explicit degradation under the operator decision"
         });
     }
 

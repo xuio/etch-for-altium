@@ -1,4 +1,4 @@
-"""S8-SC security fixes: MCP user steps (F2 / decision A), MCP local-path confinement (F9 / decision D), loopback
+"""Security fixes: MCP user steps (F2 / decision A), MCP local-path confinement (F9 / decision D), loopback
 without proxies (F3) and the server identity proof before the bearer token (F4). Each test is the review's attack."""
 
 import json

@@ -94,6 +94,13 @@ Also changed:
 
 ### Fixed
 
+- The Windows uninstaller removes `Program Files\etch\logs`, the Claude Desktop and Claude Code entries that run
+  its own Python, and the unchanged agent skills (new `etch mcp uninstall` and `etch skills uninstall`).
+- `etch upgrade check` from an installed etch stops with `UPGRADE_CHECK_NEEDS_SOURCE` and says how to confirm a
+  new Altium; from a checkout without the canary inputs it stops with `UPGRADE_CANARY_INPUTS_MISSING` before
+  staging anything.
+- `etch setup` (and so the installer's setup log) prints the plugin zip's sha256 and the digest it matched, and
+  warns when an older etch comes first on PATH; `etch doctor` shows an `etch on PATH` row for an installed etch.
 - `etch open --close` and `etch eco --apply` no longer fail with `UNSAVED_DOCUMENT_CHANGES` or a lifecycle
   reconciliation error when Altium marks a project modified while loading it (for example an older project
   that gains an in-memory BOM document). etch clears only a flag that its own load caused, when the project
@@ -107,6 +114,8 @@ Also changed:
   `blocked`, so `counts.blocked` equals `blocker_count` and no longer contradicts `auto_approved`.
 - `etch snapshot` and `etch_snapshot` fetch the design state as a file (as `etch export` does), so a snapshot
   of a large board no longer fails with `RESULT_TOO_LARGE`.
+- `etch call design.annotation_swap.inspect` (and the MCP `etch_call` / `etch_exec_read`) fetch the result as a
+  file with a sha256 check, so a large board no longer fails with `RESULT_TOO_LARGE`.
 - `pcb.connectivity.inspect`: when Altium reports 0 and a copper primitive on the net could not be read,
   `routed_length_reason` says that no length is available instead of pointing at `track_length_mm` (null on
   that row).
@@ -129,9 +138,25 @@ Also changed:
   `design.cross_probe.inspect` reports `pcb_index_skipped_objects`.
 - Capture checks record why a check failed (`salient_components_error`, `inspection_error`).
 - Diagnostics and job error logs are written atomically and never through a link.
+- Input errors have product codes instead of `VALUEERROR`: `TEMPLATE_REQUIRED` (`etch new x.PcbLib` without
+  `--template`), `BUNDLE_REQUIRED` (`etch pull` of a host path without `--bundle`), `HOST_COPY_NOT_FOUND`
+  (`etch fetch` with no host copy), `PAGES_REQUIRED` (`etch_sheets` keep/restore without pages),
+  `LIBRARY_KIND_INVALID`, and `ARGUMENT_REQUIRED` / `ARGUMENT_INVALID` for missing or conflicting options.
+- A bundle's `library_kind` is checked on every apply, not only when the bundle has model assets.
+- A library apply that rolls back after readback names the inner code and field (for example
+  `LIBRARY_COMPONENT_PROPERTY_MISMATCH`, `field: description`), not only the footprint name. The plan now
+  blocks a new or changed description that starts or ends with whitespace, which Altium trims on save.
+- `USER_STEP` commands are quoted for the client's shell (double quotes on Windows, for cmd.exe and
+  PowerShell); the restricted-mode refusal of an upload with `overwrite` and of `etch clean --force` now
+  names a command.
+- `etch doctor` shows an ok `server proof` row when https with the pinned certificate already proves the
+  listener (local mode), instead of leaving the row out.
 
 ### Security
 
+- **MCP entry:** the entry that `etch mcp install` and the installer write runs `python -I -m
+  etch_for_altium.mcp_server` (`-P` from a source checkout), and every `etch` the server starts uses the same
+  flag, so a module in the client's project folder (a `json.py`, for example) is never imported.
 - **Approvals** are sealed by a host-only plugin key, checked against the pinned assertion on every apply, and
   each works once (plugin-owned ledger). `design.variant.apply`/`delete` and production
   `schematic.sheet_plan.apply` need a sealed, single-use `etch release approve` approval too.

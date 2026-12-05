@@ -256,7 +256,7 @@ def test_call_runs_on_the_daily_client_and_returns_the_full_job():
     server, legacy = daily_server(daily)
     assert call(server, "etch_call", {"action": "pcb.query", "params": {"limit": 1}})["value"]["result"] == {"ok": True}
     daily.call_job.assert_called_once_with("pcb.query", {"limit": 1}, idempotency_key=None)
-    # Allowlist: an action outside the generated catalogue never reaches the host (S8-SC).
+    # Allowlist: an action outside the generated catalogue never reaches the host.
     assert call(server, "etch_call", {"action": "a", "params": {}})["isError"]
     assert daily.call_job.call_count == 1
     call(server, "etch_call", {"action": "pcb.components.inspect", "idempotency_key": "k"})
@@ -618,7 +618,7 @@ def test_exec_runs_native_actions_on_the_daily_client_with_idempotency_keys():
     server, legacy = daily_server(daily)
     read = next(row["action"] for row in mcp_server.etch_actions.catalogue() if not row["mutating"])
     write = next(row["action"] for row in mcp_server.etch_actions.catalogue() if row["mutating"])
-    call(server, "etch_exec_read", {"name": read, "params": {"page": 1}})   # S8-R5: only declared params pass
+    call(server, "etch_exec_read", {"name": read, "params": {"page": 1}})   # only declared params pass
     daily.call_job.assert_called_with(read, {"page": 1}, idempotency_key=None)
     call(server, "etch_exec", {"name": write, "params": {}, "idempotency_key": "k1"})
     daily.call_job.assert_called_with(write, {}, idempotency_key="k1")
@@ -854,7 +854,7 @@ def test_positional_values_cannot_become_options(monkeypatch):
 
 def test_bad_exec_input_is_a_tool_error_not_a_protocol_error(monkeypatch):
     recorder = Recorder(monkeypatch)
-    # S8-R8: etch_exec authorizes first, so non-object params get the guard's own code (INVALID).
+    # etch_exec authorizes first, so non-object params get the guard's own code (INVALID).
     result = call(recorder.server, "etch_exec_read", {"name": "islands", "params": "nope"})
     assert result["isError"] and result["value"]["error"]["code"] == "INVALID" and not recorder.ran()
     for tool, arguments in (("etch_describe", {}),
@@ -898,5 +898,7 @@ def test_url_equals_form_is_explicit_and_forwarded(monkeypatch):
     monkeypatch.delenv("ETCH_URL", raising=False)
     monkeypatch.delenv("ETCH_MCP_PROFILE", raising=False)
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    # main() sets the confine variable for the process; register it so it is undone after this test.
+    monkeypatch.setenv("ETCH_MCP_CONFINE", "0")
     assert mcp_server.main(["--url=https://h:9", "--all-tools"]) == 0
     assert seen == {"url": "https://h:9", "explicit": True, "profile": "all", "cli_args": ["--url", "https://h:9"]}
