@@ -439,6 +439,11 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "upgrade-gate-run": ("project",)}
 
 
+#: Inputs these protocol verbs pass to the plugin unchanged: they must be absolute host paths (nothing is staged).
+_HOST_ONLY_PATHS = {"cross-probe": ("project", "pcb"), "upgrade-gate-run": ("project", "pcb", "pcblib", "schlib"),
+                    "swap-optimize-probe": ("project", "pcb"), "pin-swap-option-set": ("pcb",)}
+
+
 def _require_input_paths(args: argparse.Namespace) -> None:
     """A missing relative/POSIX input fails here ("file not found") instead of reaching the host."""
     if getattr(args, "snapshot_handle", None):
@@ -456,6 +461,8 @@ def _require_input_paths(args: argparse.Namespace) -> None:
         for item in value if isinstance(value, list) else [value]:
             if item is not None:
                 etch_daily.require_input_path(str(item))
+    for name in _HOST_ONLY_PATHS.get(args.command, ()):
+        etch_daily.require_host_path(getattr(args, name, None), name)
 
 
 def _ask(prompt: str) -> str:
@@ -647,6 +654,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     call_p.add_argument("action")
     call_p.add_argument("--params", help="JSON object")
     call_p.add_argument("--params-file", type=Path)
+    call_p.add_argument("--inline", action="store_true",
+                        help="print a file result in full even when it is over 16 MiB (default: print its reference)")
     find_p = sub.add_parser("find", help="Find objects in a host PcbDoc/SchDoc with Altium's own query language (pcb.query/sch.query)")
     find_p.add_argument("document", help="host path of the .PcbDoc or .SchDoc")
     find_p.add_argument("expression", help="e.g. \"InNet('GND') and IsPad\" or IsSchComponent")
@@ -1860,8 +1869,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 _print(result)
                 return 0 if result["status"] == "accepted" else 1
             if args.command == "call":
-                _print(etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action,
-                                                     _options(args.params, args.params_file)))
+                job = etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action,
+                                                    _options(args.params, args.params_file), inline=args.inline)
+                if job.get("result_inline") is False:
+                    print("etch call: " + job["hint"], file=sys.stderr)
+                _print(job)
                 return 0
             result = etch_ops.selftest(bridge, etch_daily.load_settings(), lambda line: print(line, file=sys.stderr))
             if args.json or not sys.stdout.isatty():

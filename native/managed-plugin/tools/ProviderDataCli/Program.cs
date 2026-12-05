@@ -65,6 +65,36 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "schlib-placeholder-check":
+            {
+                // SchLibPlaceholderCore for a JSON array of cases: {initialized: [{name, spec}]} -> {initialized, placeholder};
+                // {replace: {have, before?, native_count, desired_creates}} -> bool.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    if (item!["initialized"] is JsonArray components)
+                    {
+                        var (initialized, placeholder) = Etch.SchLibPlaceholderCore.Initialized(components);
+                        results.Add(new JsonObject { ["initialized"] = initialized, ["placeholder"] = placeholder });
+                    }
+                    else
+                    {
+                        var replace = item["replace"]!.AsObject();
+                        results.Add((JsonNode?)Etch.SchLibPlaceholderCore.ReplaceOnApply(replace["have"]!.AsObject(), replace["before"] as JsonObject,
+                            replace["native_count"]!.GetValue<int>(), replace["desired_creates"]!.GetValue<bool>()));
+                    }
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "artifact-download-limit":
+            {
+                // ArtifactDownloadLimitCore for a JSON array of {path, work_root} -> maximum bytes.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)Etch.ArtifactDownloadLimitCore.MaximumFor(item!["path"]!.GetValue<string>(),
+                        item["work_root"]?.GetValue<string>()));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "step-semantic-hash":
             {
                 // StepSemanticIdentity.HashFile (the provider's STEP model identity) for a JSON array of file paths;

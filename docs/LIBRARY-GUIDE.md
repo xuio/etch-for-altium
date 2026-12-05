@@ -75,8 +75,15 @@ etch render libs/work/my-parts.SchLib --only MYPART           # check the symbol
 
 Bundles from older etch versions are upgraded on apply: a symbol text's `font_id` 1 becomes the
 `font_spec` of Altium's default font (Times New Roman 10), auto-positioned text loses its derived
-`at_internal`, and pin maps are sorted. etch prints one line per kind of change. Other font IDs depend
-on the old library's font table; they are kept and named, so you can add a `font_spec` by hand.
+`at_internal`, and pin maps are sorted. Altium keeps one designator and one Comment per symbol and no
+area colour on text, so a repeated designator or Comment that matches the first copy is removed, and text
+area colours become Altium's default (12632256). A parameter without a value gets the empty value,
+which is what Altium reads back. etch prints one line per kind of change.
+
+Two cases stop `etch apply` before anything is sent, because the library could never match them:
+- `SCHLIB_FONT_ID_UNRESOLVED`: a text has another `font_id` and no `font_spec`. That ID depends on the old
+  library's font table. Add a `font_spec` by hand, or pull the old library again with this etch.
+- `SYMBOL_DUPLICATE_BUILTIN_TEXT`: a symbol has two designators or two Comment texts that differ. Keep one.
 
 `etch pull` writes the bundle with sorted keys, two-space indent and LF line endings, so editing one field
 changes one line of the diff.

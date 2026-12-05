@@ -95,6 +95,7 @@ internal static class PcbExchangeActions
     internal static object Import(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.import params", "path", "expected_sha256", "format", "source_path", "units", "origin", "layer_map", "command_parameters", "default_line_width_nm", "point_diameter_nm", "curve_tolerance_nm", "offset_nm", "unmapped_layer_policy", "unsupported_entity_policy");
+        ValidateCommandParameters(parameters);
         var boardPath = Path(parameters, "path");
         var expected = Required(parameters, "expected_sha256");
         var before = Hash(boardPath);
@@ -192,6 +193,7 @@ internal static class PcbExchangeActions
             return OutJobActions.Run(client, JsonSerializer.SerializeToElement(request, JsonOptions.Default));
         }
         JsonFields.Only(parameters, "pcb.export params", "format", "path", "output_path", "units", "origin", "layer_map", "command_parameters");
+        ValidateCommandParameters(parameters);
         var boardPath = Path(parameters, "path");
         if (!ExportCommands.TryGetValue(format, out var aliases))
             throw new ApiException(400, "PCB_EXPORT_FORMAT_UNSUPPORTED", format, new
@@ -304,21 +306,31 @@ internal static class PcbExchangeActions
             throw new ApiException(409, "NATIVE_DXF_IMPORT_DISABLED", "AD26 registered DXF/DWG import, but it is disabled for the active document.", entry);
         return ("PCB:Import", "PCB", "Import", new Dictionary<string, string> { { "Index", entry.Index.ToString(System.Globalization.CultureInfo.InvariantCulture) } });
     }
+    /// <summary>The command_parameters guard. Import and Export run it first, before a document is opened, a folder
+    /// is created or an exporter command is looked up, so it holds on a host without that command too.</summary>
+    private static void ValidateCommandParameters(JsonElement request)
+    {
+        if (!request.TryGetProperty("command_parameters", out var values))
+            return;
+        if (values.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "INVALID_FIELD_TYPE", "command_parameters must be an object.");
+        foreach (var pair in values.EnumerateObject())
+        {
+            if (pair.Value.ValueKind != JsonValueKind.String)
+                throw new ApiException(400, "INVALID_COMMAND_PARAMETER", pair.Name);
+            if (Etch.ProviderData.OutputFolderCore.IsPathProcessParameter(pair.Name))
+                throw new ApiException(400, "COMMAND_PARAMETER_PATH_FORBIDDEN", $"command_parameters may not set {pair.Name}: the action sets file and folder parameters from its checked output_path or source.");
+            if (pair.Name.Contains('|') || (pair.Value.GetString() ?? "").IndexOfAny(['|', '\r', '\n']) >= 0)
+                throw new ApiException(400, "PROCESS_PARAMETER_DELIMITER_FORBIDDEN", pair.Name);
+        }
+    }
+
     private static string Parameters(JsonElement request, Dictionary<string, string> defaults)
     {
+        ValidateCommandParameters(request);
         if (request.TryGetProperty("command_parameters", out var values))
-        {
-            if (values.ValueKind != JsonValueKind.Object)
-                throw new ApiException(400, "INVALID_FIELD_TYPE", "command_parameters must be an object.");
             foreach (var pair in values.EnumerateObject())
-            {
-                if (pair.Value.ValueKind != JsonValueKind.String)
-                    throw new ApiException(400, "INVALID_COMMAND_PARAMETER", pair.Name);
-                if (Etch.ProviderData.OutputFolderCore.IsPathProcessParameter(pair.Name))
-                    throw new ApiException(400, "COMMAND_PARAMETER_PATH_FORBIDDEN", $"command_parameters may not set {pair.Name}: the action sets file and folder parameters from its checked output_path or source.");
                 defaults[pair.Name] = pair.Value.GetString() ?? "";
-            }
-        }
         foreach (var pair in defaults)
             if (pair.Key.Contains('|') || pair.Value.Contains('|') || pair.Value.Contains('\r') || pair.Value.Contains('\n'))
                 throw new ApiException(400, "PROCESS_PARAMETER_DELIMITER_FORBIDDEN", pair.Key);

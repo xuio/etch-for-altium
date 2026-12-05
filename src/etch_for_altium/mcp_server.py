@@ -335,7 +335,7 @@ DAILY_TOOLS = [
         "LIVE, like `etch find`: find objects in a host .PcbDoc/.SchDoc with Altium's own query language (pcb.query: "
         "e.g. \"InNet('GND') and IsPad\"; sch.query: e.g. IsSchComponent). Read-only; returns object records "
         "(kind, designator, pad, net, layer, bounds_mm, locator) usable by etch_show and etch_selection validate."),
-     "inputSchema": _schema({"document": {"type": "string", "description": "host path of the .PcbDoc or .SchDoc"},
+     "inputSchema": _schema({"document": {"type": "string", "description": "host path of the .PcbDoc or .SchDoc (a local file is staged into its host slot)"},
                              "expression": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 5000}},
                             ["document", "expression"])},
     {"name": "etch_show", "description": (
@@ -343,7 +343,7 @@ DAILY_TOOLS = [
         "Exactly one of net, designator (+pad: PCB pad / SCH pin), pin (U1.5), uid (+kind), violation (a pcb.drc "
         "violations[] row) or record (an object record/locator from etch_find or etch_selection). keep_open opens a "
         "document that is not open and keeps it open. Changes only the view and selection, never the document."),
-     "inputSchema": _schema({"document": {"type": "string", "description": "host path of the .PcbDoc or .SchDoc"},
+     "inputSchema": _schema({"document": {"type": "string", "description": "host path of the .PcbDoc or .SchDoc (a local file is staged into its host slot)"},
                              "net": {"type": "string"}, "designator": {"type": "string"}, "pad": {"type": "string"},
                              "pin": {"type": "string"}, "uid": {"type": "string"},
                              "kind": {"enum": ["net", "pad", "component", "primitive", "schematic-pin", "schematic-component"]},
@@ -360,9 +360,9 @@ DAILY_TOOLS = [
     {"name": "etch_open", "description": (
         "LIVE, like `etch open`: open a host .PrjPcb as an operator would (shown in Projects, schematic and PCB loaded, "
         "compiled unless compile=false) and keep it open after the job; close=true closes it instead."),
-     "inputSchema": _schema({"project": {"type": "string", "description": "host path of the .PrjPcb"},
+     "inputSchema": _schema({"project": {"type": "string", "description": "host path of the .PrjPcb (a local project is staged into its host slot)"},
                              "compile": {"type": "boolean"}, "close": {"type": "boolean"}}, ["project"])},
-    {"name": "etch_call", "description": "Like `etch call`: submit any promoted native action through the daily host client and wait for its durable terminal receipt; returns the full job. An idempotency key is generated when none is given; pass one to make a mutation retry-safe.", "inputSchema": _schema({"action": {"type": "string"}, "params": {"type": "object"}, "idempotency_key": {"type": "string"}}, ["action"])},
+    {"name": "etch_call", "description": "Like `etch call`: submit any promoted native action through the daily host client and wait for its durable terminal receipt; returns the full job (a result file over 16 MiB comes back as result_file.local_path, not inline). An idempotency key is generated when none is given; pass one to make a mutation retry-safe.", "inputSchema": _schema({"action": {"type": "string"}, "params": {"type": "object"}, "idempotency_key": {"type": "string"}}, ["action"])},
     {"name": "etch_describe_warning", "description": (
         "Full text of a long warning that came back as a short code (e.g. SNAP-LIBS-3f2a1c): long warnings are "
         "returned in full once per server session, then abbreviated."),
@@ -548,6 +548,24 @@ def _etch_check(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, A
     if arguments.get("contract_path"):
         params["contract_path"] = arguments["contract_path"]
     return bridge.call("schematic.check", params)
+
+
+def _offline_report(read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """Offline report tools (etch_digest, etch_query, etch_design_review_queue): a bad input is a product refusal
+    (PATH_NOT_FOUND, PATH_NOT_READABLE, INVALID_REPORT), never a JSON-RPC error with raw errno text."""
+    try:
+        return read()
+    except etch_daily.InputError:
+        raise
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError) as exc:
+        raise etch_daily.InputError("PATH_NOT_FOUND", f"file not found: {exc.filename or 'an input file'}") from None
+    except PermissionError as exc:
+        raise etch_daily.InputError("PATH_NOT_READABLE", f"cannot read: {exc.filename or 'an input file'}") from None
+    except KeyError as exc:
+        raise etch_daily.InputError("INVALID_REPORT", f"an input report is missing the field {exc.args[0]!r}"
+                                    if exc.args else "an input report is incomplete") from None
+    except (TypeError, ValueError) as exc:
+        raise etch_daily.InputError("INVALID_REPORT", f"an input report is not valid: {exc}") from None
 
 
 def _etch_digest(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -1130,10 +1148,18 @@ def _daily_open(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, A
     return etch_live.open_project(bridge, arguments["project"], compile=arguments.get("compile", True))
 
 
+def _host_paths(arguments: dict[str, Any], *names: str) -> dict[str, Any]:
+    """``arguments`` unchanged once each named design path is an absolute host path (these tools stage nothing)."""
+    for name in names:
+        etch_daily.require_host_path(arguments.get(name), name)
+    return arguments
+
+
 def _daily_call(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     # The escape hatch returns the full job, exactly as `etch call` prints it.
     etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", str(arguments["action"]), arguments.get("params") or {}))
-    # Actions with very large results (etch_ops.FILE_RESULT_ACTIONS) come back as a downloaded, sha256-checked file.
+    # Actions with very large results (etch_ops.FILE_RESULT_ACTIONS) come back as a downloaded, sha256-checked file;
+    # over 16 MiB the reply names the local copy (result_file.local_path) instead of carrying the result.
     return etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), arguments["action"], arguments.get("params"),
                                          idempotency_key=arguments.get("idempotency_key"))
 
@@ -1513,16 +1539,20 @@ class McpServer:
             "etch_render": lambda: self.bridge.render_library(arguments["path"],arguments["output_directory"],**arguments.get("options",{})),
             "etch_pull": lambda: _etch_pull(self.bridge, arguments),
             "etch_check": lambda: _etch_check(self.bridge, arguments),
-            "etch_digest": lambda: _etch_digest(arguments),
-            "etch_query": lambda: _etch_query(arguments),
+            "etch_digest": lambda: _offline_report(lambda: _etch_digest(arguments)),
+            "etch_query": lambda: _offline_report(lambda: _etch_query(arguments)),
             "etch_actions": lambda: etch_actions.listing(arguments.get("filter"), family=arguments.get("family"), read_only=bool(arguments.get("read_only"))),
-            "etch_design_review_queue": lambda: _etch_design_review_queue(arguments),
-            "etch_cross_probe": lambda: self.bridge.call("design.cross_probe.inspect", {key: value for key, value in arguments.items() if value is not None}),
-            "etch_swap_optimize_probe": lambda: self.bridge.call("design.swap_optimizer.probe", arguments),
-            "etch_pin_swap_option_set": lambda: self.bridge.call("design.pin_swap_option.set", arguments),
+            "etch_design_review_queue": lambda: _offline_report(lambda: _etch_design_review_queue(arguments)),
+            "etch_cross_probe": lambda: self.bridge.call("design.cross_probe.inspect", _host_paths(
+                {key: value for key, value in arguments.items() if value is not None}, "project_path", "pcb_path")),
+            "etch_swap_optimize_probe": lambda: self.bridge.call("design.swap_optimizer.probe", _host_paths(
+                arguments, "project_path", "pcb_path")),
+            "etch_pin_swap_option_set": lambda: self.bridge.call("design.pin_swap_option.set", _host_paths(
+                arguments, "pcb_path")),
             "etch_upgrade_gate_fingerprint": lambda: self.bridge.call("system.upgrade_gate.fingerprint", arguments),
             "etch_upgrade_gate_status": lambda: self.bridge.call("system.upgrade_gate.status", {}),
-            "etch_upgrade_gate_run": lambda: self.bridge.call("system.upgrade_gate.run", arguments),
+            "etch_upgrade_gate_run": lambda: self.bridge.call("system.upgrade_gate.run", _host_paths(
+                arguments, "project_path", "pcb_path", "pcblib_path", "schlib_path")),
             "etch_process_policy_inspect": lambda: self.bridge.call("system.process_policy.inspect", arguments),
             "etch_si_pi_manifest": lambda: _etch_si_pi_manifest(arguments),
             "etch_import": lambda: self.bridge.import_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["state_path"],arguments["adoption_report_path"],**arguments.get("options",{})),
@@ -1546,6 +1576,8 @@ class McpServer:
             return _text_result(handlers[name]())
         except etch_mcp_catalog.PolicyRefusal as exc:
             return _refused(exc)
+        except etch_daily.InputError as exc:
+            return _refusal_result(exc.code, str(exc))
         except ManagedBridgeError as exc:
             return _text_result({"status": exc.status, **exc.payload}, failed=True)
 

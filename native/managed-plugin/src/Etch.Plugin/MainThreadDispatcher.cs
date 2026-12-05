@@ -312,6 +312,7 @@ internal sealed class MainThreadDispatcher
             });
             var elapsed = Stopwatch.StartNew();
             var outcome = "succeeded";
+            object? nativeResult = null;      // the action's own result (lifecycle reads its resource_actuals)
             var stage = Stopwatch.StartNew();
             var messagesBefore = AltiumMessageCapture.Capture();
             job.TimingsMs["messages_before"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
@@ -353,13 +354,17 @@ internal sealed class MainThreadDispatcher
                 };
                 job.TimingsMs["native_action"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                 stage.Restart();
-                var resultBytes = JsonSerializer.SerializeToUtf8Bytes(result).LongLength;
+                nativeResult = result;
+                var serialized = JsonSerializer.SerializeToUtf8Bytes(result);
+                var resultBytes = serialized.LongLength;
                 if (resultBytes > MaxSingleResultBytes)
-                    throw new ApiException(413, "RESULT_TOO_LARGE", "The action result exceeds the 16 MiB in-memory job limit. Use paging and artifact_path for inspection output.", new
-                    {
-                        result_bytes = resultBytes,
-                        max_result_bytes = MaxSingleResultBytes
-                    });
+                {
+                    // Over the in-memory job limit: the action already ran (a converge has committed its write), so it
+                    // must not be reported as failed. The result goes to a job result file under <work root>\_results\
+                    // and the reply names it; the client downloads it with its sha256.
+                    result = InspectionArtifacts.SpillJobResult(job.Id, serialized);
+                    resultBytes = JsonSerializer.SerializeToUtf8Bytes(result).LongLength;
+                }
                 job.Result = result;
                 job.ResultBytes = resultBytes;
                 Interlocked.Add(ref _retainedResultBytes, resultBytes);
@@ -378,7 +383,7 @@ internal sealed class MainThreadDispatcher
                 {
                     try
                     {
-                        lifecycle?.Finish(job.Result, outcome);
+                        lifecycle?.Finish(nativeResult, outcome);
                     }
                     catch (Exception lifecycleError)
                     {

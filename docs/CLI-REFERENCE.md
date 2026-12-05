@@ -100,6 +100,7 @@ etch render path/to/project.PrjPcb --all-sheets --pdf   # every SchDoc (+ PcbDoc
 etch pull libs/work/mylib.PcbLib         # host-observed bundle + models -> mylib.observed.json(+.assets), edit and apply it
 etch fetch libs/work/mylib.PcbLib        # host working copy -> local (after --detach / Ctrl-C)
 etch new libs/work/mylib.SchLib          # empty SchLib made by Altium (native API), downloaded; --overwrite replaces
+                                         # (Altium 26 keeps one default symbol, Component_1; the first etch apply that adds a symbol removes it)
 etch new libs/work/mylib.PcbLib --template C:\Etch\templates\seed.PcbLib   # a PcbLib is copied from a native template and cleared
 etch check path/to/project.PrjPcb [--drc]              # compile/ERC (+ native DRC) table; exit 3 on errors/violations
 # check counts errors/warnings as Altium does: violations suppressed by No-ERC directives or the project's
@@ -131,7 +132,10 @@ etch project pull boards/main/Main.PrjPcb       # changed + newly generated docu
 etch project complete boards/main/board.json     # after the first book: add PcbDoc, OutJob, parameters (board.json)
 etch sheets restore DIGITAL --project boards/main/Main.PrjPcb   # PLAN_STALE: discard a hand edit
 etch sheets keep DIGITAL --project boards/main/Main.PrjPcb      # PLAN_STALE: accept a hand edit (pull it first)
-etch open 'C:\...\P.PrjPcb' [--no-compile] [--close]   # live editor (host paths): open a project as you would and keep it open
+etch open 'C:\...\P.PrjPcb' [--no-compile] [--close]   # live editor: open a project as you would and keep it open
+                                                       # a local project (relative or absolute) is staged into its host slot first, as etch eco does;
+                                                       # --close of a local project closes that slot copy (nothing is uploaded).
+                                                       # find and show stage a local PcbDoc/SchDoc into the same slot (never over a host-side edit).
                                                        # --close refuses (UNSAVED_DOCUMENT_CHANGES) while the project or a sheet has unsaved edits; it never saves.
                                                        # Altium marks an older project modified right after loading it (it also adds an in-memory ActiveBOM.VirtualBOM);
                                                        # etch clears only that flag, only for a project it loaded itself with the file unchanged on disk.
@@ -465,8 +469,13 @@ durable job. With `etch`, use `etch doctor` / `etch status` for health and
 readiness, `etch actions` / `etch describe` for capabilities, and `etch call` /
 `etch job` for jobs. Results that can be far over the 16 MiB job reply
 (`design.annotation_swap.inspect`) are written by the plugin to a file under
-`<host work root>\_results\` and downloaded with a sha256 check; `etch call` then
-prints them as `result` and names the file in `result_file`. Pass your own
+`<host work root>\_results\` and streamed to `<state dir>/results/` with a sha256
+check (the host allows up to 2 GiB for these files; other artifacts stay at
+256 MiB). `etch call` then prints them as `result` and names the file in
+`result_file` (`local_path` is the local copy). A result over 16 MiB is not
+printed: `result` is left out, `result_inline` is `false`, and stderr says where
+the file is. Add `--inline` to print it anyway. The MCP `etch_call` and
+`etch_exec_read` behave the same way, without `--inline`. Pass your own
 `artifact_path` to keep the file on the host instead.
 
 Released actions include native liveness/capabilities; PcbLib and SchLib

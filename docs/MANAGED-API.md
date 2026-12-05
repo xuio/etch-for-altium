@@ -380,7 +380,12 @@ stop.
 - `library.initialize`: atomically create an empty PcbLib from an allowlisted
   native template, or an empty SchLib (from a SchLib template, or without one
   through Altium's `OpenNewDocument`), clear it through the typed API and prove
-  save/close/reopen typed readback.
+  save/close/reopen typed readback. Altium 26 never keeps a SchLib without
+  symbols: it reopens a cleared one with a default `Component_1` (one part, no
+  pins or graphics, only its designator and Comment). The readback accepts
+  exactly that state and names it in `placeholder_component`; the first
+  library-state apply that creates a symbol deletes it (plan reason "Altium's
+  default symbol in a new SchLib", no `allow_delete` needed for that row only).
 - `library.plan` / `library.apply`: hash-bound PcbLib/SchLib create, update and
   explicitly confirmed delete, with backup, native safe save, close/reopen
   read-back and verified rollback. PcbLib applies through a staged file and
@@ -1022,7 +1027,9 @@ stop.
   process depth and no visible modal popup; a recovery/error dialog therefore
   cannot contaminate a render or mutation.
 - `/v1/artifacts/content`: streams only allowlisted files with a caller-supplied
-  SHA-256. A changed artifact returns an error instead of stale evidence.
+  SHA-256. A changed artifact returns an error instead of stale evidence. The
+  limit is 256 MiB, and 2 GiB for a job result file under
+  `<work root>\_results\`; a larger file is refused with `ARTIFACT_TOO_LARGE`.
 - `/v1/jobs/{id}/artifacts`: discovers only hash-bound files explicitly attached
   to that authenticated job's result or message diagnostics. Downloads use an
   opaque per-artifact identifier and revalidate SHA-256 before streaming.
@@ -2884,8 +2891,11 @@ Every mutating family must pass on an isolated copy:
   `FootprintName`, preserves source line numbers, and rejects duplicate headers,
   duplicate footprint names, malformed quoting and unterminated fields.
 - Completed jobs publish result/error, timings and completion timestamp before
-  their terminal status. A result is limited to 16 MiB; retained job results
-  are bounded by both 512 jobs and a 64 MiB aggregate budget.
+  their terminal status. A result over 16 MiB is written to
+  `<work root>\_results\job-<id>\result.json` and the job reply carries its
+  reference (`result_spilled: true`, `artifact` with path, bytes and sha256);
+  the client downloads it. Retained job results are bounded by both 512 jobs
+  and a 64 MiB aggregate budget.
 ## Reusable block actions
 
 The released managed surface includes `schematic.block.inspect`,

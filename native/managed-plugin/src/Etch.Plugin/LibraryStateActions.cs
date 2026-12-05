@@ -718,7 +718,10 @@ internal static class LibraryStateActions
                     nativeOperations.Add(operation);
                 }
             }
-            var nativeRequest = new JsonObject { { "path", staging }, { "expected_sha256", HashFile(staging) }, { "operations", nativeOperations }, { "allow_delete", allowDelete } };
+            // The only delete that needs no allow_delete is Altium's new-SchLib placeholder (planned above).
+            var deletes = changes.Where(value => value!["action"]!.GetValue<string>() == "delete").ToArray();
+            var placeholderOnly = deletes.Length > 0 && deletes.All(value => value!["reason"]?.GetValue<string>() == SchLibPlaceholderCore.PlanReason);
+            var nativeRequest = new JsonObject { { "path", staging }, { "expected_sha256", HashFile(staging) }, { "operations", nativeOperations }, { "allow_delete", allowDelete || placeholderOnly } };
             Mark("prepare_operations");
             var nativeResult = LibraryMutationActions.Apply(client, JsonSerializer.SerializeToElement(nativeRequest, JsonOptions.Default));
             Mark("native_mutation");
@@ -1920,6 +1923,8 @@ internal static class LibraryStateActions
                 blockers.Add(row.DeepClone());
             operations.Add(row);
         }
+        // Altium's default symbol in a new SchLib (etch new) goes once the first real symbol is created.
+        var desiredCreatesSymbol = wanted.Any(pair => pair.Key.StartsWith("schlib.symbol.", StringComparison.Ordinal) && !actual.ContainsKey(pair.Key) && (pair.Value["ownership"]?.GetValue<string>() ?? "managed") == "managed");
         foreach (var address in wanted.Keys.Union(actual.Keys).Union(old.Keys).Except(movedFrom).Except(movedTo).OrderBy(value => value, StringComparer.Ordinal))
         {
             wanted.TryGetValue(address, out var want);
@@ -1950,7 +1955,12 @@ internal static class LibraryStateActions
             }
             else if (want is null && have is not null)
             {
-                if (before is null || before["ownership"]?.GetValue<string>() != "managed")
+                if (SchLibPlaceholderCore.ReplaceOnApply(have, before, actual.Count, desiredCreatesSymbol))
+                {
+                    action = "delete";
+                    reason = SchLibPlaceholderCore.PlanReason;
+                }
+                else if (before is null || before["ownership"]?.GetValue<string>() != "managed")
                 {
                     action = "preserve";
                     reason = "unmanaged native resource";

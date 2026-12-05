@@ -635,10 +635,11 @@ internal sealed class ManagedHttpHost : IDisposable
 
     private static async Task WriteArtifact(HttpListenerContext context, string path, string expectedSha256)
     {
-        const long maximum = 256L * 1024 * 1024;
+        // Streamed from disk (never buffered); job result files under <work root>\_results\ get a higher bound.
+        var maximum = ArtifactDownloadLimitCore.MaximumFor(Path.GetFullPath(path), ServerConfig.DailyWorkRoot);
         var info = new FileInfo(path);
         if (info.Length > maximum)
-            throw new ApiException(413, "ARTIFACT_TOO_LARGE", "Artifact exceeds the 256 MiB download limit.", new
+            throw new ApiException(413, "ARTIFACT_TOO_LARGE", $"Artifact exceeds the {maximum / (1024 * 1024)} MiB download limit.", new
             {
                 bytes = info.Length,
                 maximum

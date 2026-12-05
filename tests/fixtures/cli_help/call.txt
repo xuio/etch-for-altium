@@ -1,4 +1,4 @@
-usage: etch call [-h] [--params PARAMS] [--params-file PARAMS_FILE] ACTION
+usage: etch call [-h] [--params PARAMS] [--params-file PARAMS_FILE] [--inline] ACTION
 
 Run any managed action and print its job result
 
@@ -10,6 +10,8 @@ options:
   --params PARAMS       JSON object
   --params-file PARAMS_FILE
                         Action parameters from a JSON file (portable across shells)
+  --inline              print a file result in full even when it is over 16 MiB (default: print
+                        its reference)
 
 examples:
   etch call design.state.export --params-file params.json

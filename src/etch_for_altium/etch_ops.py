@@ -1362,6 +1362,8 @@ def _upgrade_desired(document: dict, asset_root: Path | None, prepared: "Prepare
     """Migrate older symbol IR and fill missing model hashes in ``document`` (in place); True if it changed."""
     from . import library_state
     migrated = library_state.migrate_symbol_ir(document)
+    for code, message in library_state.symbol_ir_refusals(document):
+        raise etch_daily.InputError(code, message)
     filled = etch_daily.fill_asset_hashes(document, asset_root) if asset_root is not None else []
     for line in migrated:
         log(f"upgraded older symbol IR: {line}")
@@ -1370,8 +1372,7 @@ def _upgrade_desired(document: dict, asset_root: Path | None, prepared: "Prepare
     if filled:
         prepared.notes["asset_hashes_filled"] = filled
         log(f"filled {len(filled)} model hash(es) from the local asset files")
-    # A report-only line (font IDs left as they are) changes nothing.
-    return bool(filled) or any("keep a SchLib-local" not in line for line in migrated)
+    return bool(filled) or bool(migrated)
 
 
 def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: dict, *, restamp: bool,
@@ -1943,14 +1944,30 @@ FILE_RESULT_ACTIONS = frozenset({"design.annotation_swap.inspect"})
 RESULT_SCRATCH_DIR = "_results"
 
 
+#: Above this size a file result stays on disk: ``etch call`` and the MCP routes return its reference
+#: (``result_file.local_path``) instead of the parsed result, unless the caller asks for it inline. The same bound as
+#: the plugin's in-memory job-result limit, so anything that would have fit inline still comes back inline.
+INLINE_RESULT_MAX_BYTES = 16 * 1024 * 1024
+
+
+def _local_result_path(settings: etch_daily.EtchSettings, native: str) -> Path:
+    """Where the client keeps a downloaded result file: ``<state_dir>/results/<key>/<name>`` (one per call key,
+    overwritten by the next identical call). A Windows client in local mode reads the host file in place."""
+    if os.name == "nt" and Path(native).is_file():
+        return Path(native)
+    return Path(settings.state_dir) / "results" / ntpath.basename(ntpath.dirname(native)) / ntpath.basename(native)
+
+
 def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
-                         *, idempotency_key: str | None = None) -> dict:
+                         *, idempotency_key: str | None = None, inline: bool = False) -> dict:
     """``bridge.call_job``; for :data:`FILE_RESULT_ACTIONS` the result comes back as a file, never in the job reply.
 
     Without a caller ``artifact_path`` the plugin writes the result to
     ``<host_work_root>\\_results\\<key>\\<action>.json`` (key = sha256 of action and params; the next identical
-    call overwrites it) and the client downloads it, checking its sha256. The job then carries the downloaded result
-    as ``result`` and the file reference as ``result_file``, so callers see the same shape as a small inline result.
+    call overwrites it) and the client streams it to ``<state_dir>/results/<key>/``, checking its sha256. The job then
+    carries ``result_file`` (the host reference plus ``local_path``). Up to :data:`INLINE_RESULT_MAX_BYTES` (or with
+    ``inline``) it also carries the parsed result as ``result``, so callers see the same shape as a small inline
+    result; above it ``result`` is left out and ``result_inline`` is false (a 324 MB result is not parsed or printed).
     A caller ``artifact_path`` is left alone: the reply then names the file (fetch it with ``etch_download_artifact``).
     """
     if action not in FILE_RESULT_ACTIONS or (isinstance(params, dict) and "artifact_path" in params):
@@ -1961,10 +1978,20 @@ def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSetting
                                           action + ".json")
     job = bridge.call_job(action, params, idempotency_key=idempotency_key)
     reply = job.get("result")
-    result = _download_file_result(bridge, reply)
-    if result is None:
+    meta = reply.get("artifact") if isinstance(reply, dict) and reply.get("response_embedded") is False else None
+    if not isinstance(meta, dict):
         return job                        # inline after all (a host that ignores artifact_path)
-    return {**job, "result": result, "result_file": reply["artifact"]}
+    local = _local_result_path(settings, str(meta["path"]))
+    local.parent.mkdir(parents=True, exist_ok=True)
+    bridge.download_artifact(str(meta["path"]), str(meta["sha256"]), local)
+    size = local.stat().st_size
+    result_file = {**meta, "local_path": str(local)}
+    if inline or size <= INLINE_RESULT_MAX_BYTES:
+        return {**job, "result": json.loads(local.read_text(encoding="utf-8")), "result_file": result_file}
+    rest = {name: value for name, value in job.items() if name != "result"}
+    return {**rest, "result_file": result_file, "result_inline": False,
+            "hint": f"the result is {size} bytes (over {INLINE_RESULT_MAX_BYTES // (1024 * 1024)} MiB); "
+                    "read result_file.local_path, or ask for it inline (etch call --inline)"}
 
 
 def export(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, use_cache: bool = True) -> dict:

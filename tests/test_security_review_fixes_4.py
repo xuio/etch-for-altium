@@ -154,9 +154,10 @@ def test_exchange_command_parameters_may_not_name_files_or_folders():
              "Directory", "Units", "Origin", "DisableDialog", "ExportProfile"]
     assert run_json("process-parameter-check", names) == [True] * 8 + [False] * 4
     exchange = (NATIVE / "Etch.Plugin" / "PcbExchangeActions.cs").read_text()
+    guard = exchange[exchange.index("private static void ValidateCommandParameters("):exchange.index("private static string Parameters(")]
+    assert "IsPathProcessParameter(pair.Name)" in guard and "COMMAND_PARAMETER_PATH_FORBIDDEN" in guard
     body = exchange[exchange.index("private static string Parameters("):]
-    assert body.index("IsPathProcessParameter(pair.Name)") < body.index("defaults[pair.Name] =")
-    assert "COMMAND_PARAMETER_PATH_FORBIDDEN" in body
+    assert body.index("ValidateCommandParameters(request);") < body.index("defaults[pair.Name] =")
 
 
 def test_written_outputs_formerly_listed_as_inputs_are_design_guarded():

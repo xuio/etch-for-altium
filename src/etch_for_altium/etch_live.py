@@ -1,8 +1,10 @@
 """Live-editor verbs (C6): find objects with Altium's query languages, show one in the
 operator's editor, read or re-check the operator's selection, open a project and keep it open.
 
-All of them work on host paths of documents Altium has (or will keep) open; nothing is staged
-or downloaded. Each is one native action; the result is the action's result unchanged.
+They work on host paths of documents Altium has (or will keep) open. A path that names a file on this machine
+(relative or absolute) is staged first, into the same host slot `etch eco` and `etch check` use: `open` stages the
+project folder, `find` and `show` the one document (never over a host-side edit). Nothing is downloaded. Each is one
+native action; the result is the action's result unchanged.
 """
 from __future__ import annotations
 
@@ -15,12 +17,33 @@ def _suffix(path: str) -> str:
     return PureWindowsPath(path).suffix.lower()
 
 
+def _host_document(bridge: Any, document: str) -> str:
+    """The host path of ``document``: unchanged for a host path; a local file is staged into its host slot."""
+    from . import etch_daily
+    if not etch_daily.is_local_file(document):
+        return document
+    settings = etch_daily.load_settings()
+    local = Path(document).expanduser().resolve()
+    return etch_daily.Stager(bridge, settings).push_library(local, etch_daily.slot_path(settings, local)).native
+
+
+def _host_project(bridge: Any, project: str, *, stage: bool) -> str:
+    """The host path of ``project``; a local project is staged (``stage``) or only mapped to its slot (close)."""
+    from . import etch_daily, etch_ops
+    if not etch_daily.is_local_file(project):
+        return project
+    settings = etch_daily.load_settings()
+    if not stage:
+        return etch_daily.slot_path(settings, Path(project))
+    return etch_ops._native_project(etch_daily.Stager(bridge, settings), project)[0]
+
+
 def find(bridge: Any, document: str, expression: str, *, limit: int | None = None) -> dict:
     """pcb.query / sch.query by extension: the native query language of that editor."""
     action = {".pcbdoc": "pcb.query", ".schdoc": "sch.query"}.get(_suffix(document))
     if action is None:
         raise ValueError(f"find needs a .PcbDoc or .SchDoc host path, got {document}")
-    params: dict[str, Any] = {"path": document, "expression": expression}
+    params: dict[str, Any] = {"path": _host_document(bridge, document), "expression": expression}
     if limit is not None:
         params["limit"] = limit
     return bridge.call(action, params)
@@ -62,6 +85,7 @@ def show_target(document: str, *, net: str | None = None, designator: str | None
 
 def show(bridge: Any, document: str, target: dict, *, keep_open: bool = False) -> dict:
     """design.show; keep_open retains a document that is not open yet (else SHOW_DOCUMENT_NOT_OPEN)."""
+    document = _host_document(bridge, document)
     params: dict[str, Any] = {"document_path": document, "target": target}
     if keep_open:
         params["retain_document_path"] = document
@@ -102,11 +126,12 @@ def selection_objects(path: Path) -> list:
 def open_project(bridge: Any, project: str, *, compile: bool = True) -> dict:
     if _suffix(project) != ".prjpcb":
         raise ValueError(f"open needs a .PrjPcb host path, got {project}")
-    return bridge.call("workspace.open_project", {"project_path": project, "compile": compile})
+    return bridge.call("workspace.open_project", {"project_path": _host_project(bridge, project, stage=True),
+                                                  "compile": compile})
 
 
 def close_project(bridge: Any, project: str) -> dict:
-    return bridge.call("workspace.close_project", {"project_path": project})
+    return bridge.call("workspace.close_project", {"project_path": _host_project(bridge, project, stage=False)})
 
 
 def format_find(result: dict, *, limit: int = 40) -> list[str]:

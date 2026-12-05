@@ -165,6 +165,24 @@ DEFAULT_SCH_FONT_SPEC = {"name": "Times New Roman", "size_internal": 10, "rotati
                          "italic": False, "bold": False, "strikeout": False}
 
 
+#: The area colour Altium 26 keeps on every parameter and designator. Text has no fill, and AD26 reopens
+#: a saved SchLib with this value whatever was written (0 and 255 were both read back as this colour).
+DEFAULT_SCH_TEXT_AREA_COLOR = 12632256
+
+#: Fields of a second designator or Comment that may differ from the first and still be the same text:
+#: identity and fields Altium owns or derives (read-only state, area colour, auto-placed position).
+_BUILTIN_COPY_FIELDS = frozenset({"unique_id", "read_only_state", "area_color", "at_internal"})
+
+
+def _builtin_text_key(primitive: dict) -> str | None:
+    """'designator' or 'comment' for the two texts Altium keeps once per symbol, else None."""
+    if primitive.get("kind") == "designator":
+        return "designator"
+    if primitive.get("kind") == "parameter" and str(primitive.get("name") or "").lower() == "comment":
+        return "comment"
+    return None
+
+
 def migrate_symbol_ir(document: dict) -> list[str]:
     """Upgrade older SchLib symbol IR in place to the current form; return one plain line per change kind.
 
@@ -172,12 +190,18 @@ def migrate_symbol_ir(document: dict) -> list[str]:
     derived ``at_internal`` of auto-positioned text, and write pin maps in source order. The host
     observes ``font_spec`` and sorted pin maps, so such a bundle never converges as written. Font 1 is
     Altium's default font (:data:`DEFAULT_SCH_FONT_SPEC`); other font IDs depend on the source
-    library's font table, so they are left as they are and reported.
+    library's font table, so they are left as they are (:func:`symbol_ir_refusals` names them).
+
+    Altium keeps one designator and one Comment per symbol and no area colour on text. A second copy
+    of either text that matches the first (apart from :data:`_BUILTIN_COPY_FIELDS`) is dropped, and
+    text area colours are set to :data:`DEFAULT_SCH_TEXT_AREA_COLOR`; a text without ``value`` gets the
+    empty value Altium reads back. Copies that differ are left for
+    :func:`symbol_ir_refusals`.
     """
     if str(document.get("library_kind") or "").lower() != "schlib":
         return []
-    fonts = dropped_ids = positions = maps = 0
-    unknown: list[str] = []
+    fonts = dropped_ids = positions = maps = areas = values = 0
+    copies: list[str] = []
     for resource in document.get("resources") or []:
         spec = resource.get("spec") if isinstance(resource, dict) else None
         if not isinstance(spec, dict):
@@ -198,13 +222,33 @@ def migrate_symbol_ir(document: dict) -> list[str]:
                 del primitive["font_id"]
                 primitive["font_spec"] = dict(DEFAULT_SCH_FONT_SPEC)
                 fonts += 1
-            elif "font_id" in primitive:
-                unknown.append(f"{resource.get('name')} {primitive.get('kind')} {primitive.get('name') or ''}".strip()
-                               + f" (font_id {primitive['font_id']})")
             if primitive.get("kind") in {"parameter", "designator"} and primitive.get("autoposition") is True \
                     and "at_internal" in primitive:
                 del primitive["at_internal"]
                 positions += 1
+            if primitive.get("kind") in {"parameter", "designator"} and "area_color" in primitive \
+                    and primitive["area_color"] != DEFAULT_SCH_TEXT_AREA_COLOR:
+                primitive["area_color"] = DEFAULT_SCH_TEXT_AREA_COLOR
+                areas += 1
+            if primitive.get("kind") in {"parameter", "designator"} and "value" not in primitive:
+                primitive["value"] = ""
+                values += 1
+        # Second pass, on the upgraded texts: drop a later designator/Comment that matches the first copy.
+        first: dict[str, dict] = {}
+        kept: list = []
+        for primitive in spec.get("primitives") or []:
+            key = _builtin_text_key(primitive) if isinstance(primitive, dict) else None
+            if key is not None and key in first:
+                original = first[key]
+                if all(primitive.get(field) == original.get(field)
+                       for field in (set(primitive) | set(original)) - _BUILTIN_COPY_FIELDS):
+                    copies.append(f"{resource.get('name')} {key}")
+                    continue
+            elif key is not None:
+                first[key] = primitive
+            kept.append(primitive)
+        if isinstance(spec.get("primitives"), list) and len(kept) != len(spec["primitives"]):
+            spec["primitives"] = kept
     lines = []
     if fonts:
         lines.append(f"{fonts} text font(s): font_id 1 -> font_spec (Altium's default Times New Roman 10)")
@@ -214,10 +258,56 @@ def migrate_symbol_ir(document: dict) -> list[str]:
         lines.append(f"{positions} at_internal of auto-positioned text removed (Altium places that text)")
     if maps:
         lines.append(f"{maps} pin map(s) sorted to the canonical (pin:pad) order")
-    if unknown:
-        lines.append(f"{len(unknown)} text(s) keep a SchLib-local font_id; add font_spec if apply reports drift: "
-                     + "; ".join(unknown[:5]) + (" ..." if len(unknown) > 5 else ""))
+    if areas:
+        lines.append(f"{areas} text area colour(s) set to Altium's default {DEFAULT_SCH_TEXT_AREA_COLOR} "
+                     "(Altium keeps no other area colour on parameters and designators)")
+    if values:
+        lines.append(f"{values} text(s) without a value given the empty value (Altium reads them back as \"\")")
+    if copies:
+        lines.append(f"{len(copies)} repeated designator/Comment text(s) removed (Altium keeps one of each per "
+                     "symbol; the first is kept): " + "; ".join(copies[:5]) + (" ..." if len(copies) > 5 else ""))
     return lines
+
+
+def symbol_ir_refusals(document: dict) -> list[tuple[str, str]]:
+    """``(code, message)`` for SchLib symbol IR that cannot converge as written; run after :func:`migrate_symbol_ir`.
+
+    ``SCHLIB_FONT_ID_UNRESOLVED``: a text names a SchLib-local ``font_id`` without ``font_spec``. The
+    host reads every font back as ``font_spec``, and the ID means a different font in another library.
+    ``SYMBOL_DUPLICATE_BUILTIN_TEXT``: a symbol has two designators or two Comment parameters that
+    differ. Altium keeps one of each, so one of them would be lost.
+    """
+    if str(document.get("library_kind") or "").lower() != "schlib":
+        return []
+    fonts: list[str] = []
+    duplicates: list[str] = []
+    for resource in document.get("resources") or []:
+        spec = resource.get("spec") if isinstance(resource, dict) else None
+        if not isinstance(spec, dict):
+            continue
+        seen: dict[str, int] = {}
+        for primitive in spec.get("primitives") or []:
+            if not isinstance(primitive, dict):
+                continue
+            if "font_id" in primitive and not isinstance(primitive.get("font_spec"), dict):
+                fonts.append(f"{resource.get('name')} {primitive.get('kind')} {primitive.get('name') or ''}".strip()
+                             + f" (font_id {primitive['font_id']})")
+            key = _builtin_text_key(primitive)
+            if key is not None:
+                seen[key] = seen.get(key, 0) + 1
+                if seen[key] == 2:
+                    duplicates.append(f"{resource.get('name')} {key}")
+    refusals = []
+    if fonts:
+        refusals.append(("SCHLIB_FONT_ID_UNRESOLVED",
+                         f"{len(fonts)} text(s) name a SchLib-local font_id without font_spec, so the library can never "
+                         "match them: add font_spec (pull the source library with this etch to get it): "
+                         + "; ".join(fonts[:5]) + (" ..." if len(fonts) > 5 else "")))
+    if duplicates:
+        refusals.append(("SYMBOL_DUPLICATE_BUILTIN_TEXT",
+                         f"{len(duplicates)} symbol(s) have two different designator or Comment texts; Altium keeps "
+                         "one of each, so keep one: " + "; ".join(duplicates[:5]) + (" ..." if len(duplicates) > 5 else "")))
+    return refusals
 
 
 def semantic_step_hash(payload: bytes | str) -> str:

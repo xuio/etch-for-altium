@@ -124,6 +124,16 @@ class JobDetached(Exception):
 #: Route-signature tag and empty-body hash (RequestSignatureCore.cs carries the same values).
 ROUTE_SIGNATURE_TAG = "etch-route-v1"
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+#: Read size for streamed downloads (artifact and job-artifact bodies go to disk, never into memory whole).
+DOWNLOAD_CHUNK_BYTES = 1024 * 1024
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while chunk := handle.read(DOWNLOAD_CHUNK_BYTES):
+            digest.update(chunk)
+    return digest.hexdigest()
 _RAW_READ_ROUTES = frozenset({"/v1/artifacts/content", "/v1/ui/snapshot.png"})
 
 
@@ -388,6 +398,47 @@ class ManagedBridge:
             raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR",
                                      "message": str(exc.reason)}}) from exc
 
+    def _request_to_file(self, path: str, destination: Path, *, expected_sha256: str | None = None,
+                         announced_header: str | None = None) -> tuple[str, int, dict[str, str]]:
+        """GET ``path`` streamed into ``destination`` (atomic replace), hashed while it is written.
+
+        Never holds the body in memory. The file is replaced only when the sha256 equals ``expected_sha256`` and, if
+        ``announced_header`` is given, that response header's value; otherwise the temporary file is removed and
+        ValueError is raised.
+        """
+        headers = {"Authorization": "Bearer " + self.token}
+        if self.instance_id is not None:
+            headers["X-Etch-Instance"] = self.instance_id
+        headers.update(self._route_signed_headers("GET", path, EMPTY_SHA256))
+        request = Request(self.base_url.rstrip("/") + path, headers=headers)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name("." + destination.name + ".tmp")
+        digest, size = hashlib.sha256(), 0
+        try:
+            with self._urlopen(request, timeout=self.timeout_s) as response, open(temporary, "wb") as sink:
+                received = {key.lower(): value for key, value in response.headers.items()}
+                while chunk := response.read(DOWNLOAD_CHUNK_BYTES):
+                    digest.update(chunk)
+                    sink.write(chunk)
+                    size += len(chunk)
+            actual = digest.hexdigest()
+            if expected_sha256 is not None and actual != expected_sha256.lower():
+                raise ValueError(f"artifact hash mismatch: expected {expected_sha256}, got {actual}")
+            announced = received.get(announced_header) if announced_header else None
+            if announced and announced.lower() != actual:
+                raise ValueError("job artifact hash did not match its response header")
+            temporary.replace(destination)
+            return actual, size, received
+        except HTTPError as exc:
+            try: body = json.loads(exc.read())
+            except Exception: body = {"error": {"code": "HTTP_ERROR", "message": str(exc)}}
+            raise ManagedBridgeError(exc.code, body) from exc
+        except URLError as exc:
+            raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR",
+                                     "message": str(exc.reason)}}) from exc
+        finally:
+            temporary.unlink(missing_ok=True)
+
     def _urlopen(self, request: Request, timeout: float):
         return open_request(request, timeout=timeout, ca_file=self.ca_file, instance_id=self.instance_id)
 
@@ -450,24 +501,22 @@ class ManagedBridge:
 
     def download_artifact(self, native_path: str, expected_sha256: str,
                           destination: Path) -> dict:
-        """Download one allowlisted native artifact and verify its content address."""
+        """Download one allowlisted native artifact and verify its content address.
+
+        The body is streamed to a temporary file beside ``destination`` and hashed while it arrives (a job result file
+        can be hundreds of MB); ``destination`` is replaced only when the sha256 matches.
+        """
         from .etch_platform import same_path
         if same_path(destination, native_path) and destination.is_file():   # local mode: already in place
-            actual = hashlib.sha256(destination.read_bytes()).hexdigest()
+            actual = _sha256_file(destination)
             if actual.lower() != expected_sha256.lower():
                 raise ValueError(f"artifact hash mismatch: expected {expected_sha256}, got {actual}")
             return {"path": str(destination), "sha256": actual, "size": destination.stat().st_size,
                     "media_type": None, "in_place": True}
         query = urlencode({"path": native_path, "sha256": expected_sha256})
-        payload, headers = self._request_bytes("/v1/artifacts/content?" + query)
-        actual = hashlib.sha256(payload).hexdigest()
-        if actual.lower() != expected_sha256.lower():
-            raise ValueError(f"artifact hash mismatch: expected {expected_sha256}, got {actual}")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        temporary = destination.with_name("." + destination.name + ".tmp")
-        temporary.write_bytes(payload)
-        temporary.replace(destination)
-        return {"path": str(destination), "sha256": actual, "size": len(payload),
+        actual, size, headers = self._request_to_file("/v1/artifacts/content?" + query, destination,
+                                                      expected_sha256=expected_sha256)
+        return {"path": str(destination), "sha256": actual, "size": size,
                 "media_type": headers.get("content-type")}
 
     def upload_artifact(self, source: Path, native_path: str, *, overwrite: bool = False,
@@ -609,16 +658,9 @@ class ManagedBridge:
 
     def download_job_artifact(self, job_id: str, artifact_id: str,
                               destination: Path) -> dict:
-        payload, headers = self._request_bytes(f"/v1/jobs/{job_id}/artifacts/{artifact_id}")
-        actual = hashlib.sha256(payload).hexdigest()
-        announced = headers.get("x-etch-sha256")
-        if announced and announced.lower() != actual:
-            raise ValueError("job artifact hash did not match its response header")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        temporary = destination.with_name("." + destination.name + ".tmp")
-        temporary.write_bytes(payload)
-        temporary.replace(destination)
-        return {"path": str(destination), "sha256": actual, "size": len(payload),
+        actual, size, headers = self._request_to_file(f"/v1/jobs/{job_id}/artifacts/{artifact_id}", destination,
+                                                      announced_header="x-etch-sha256")
+        return {"path": str(destination), "sha256": actual, "size": size,
                 "media_type": headers.get("content-type")}
 
     def _wait_deadline_s(self) -> float | None:
@@ -683,7 +725,21 @@ class ManagedBridge:
         if job["status"] != "succeeded":
             raise ManagedBridgeError(500, {"error": job.get("error") or {
                 "code": "JOB_NOT_SUCCEEDED", "message": f"job ended as {job['status']}"}})
-        return job
+        return self._expand_spilled(job)
+
+    def _expand_spilled(self, job: dict) -> dict:
+        """A result over the plugin's 16 MiB in-memory job limit comes back as a file (``result_spilled``, under
+        ``<work root>\\_results\\job-<id>\\``): download it (streamed, sha256-checked) and return the job with
+        the full result as ``result`` and the file reference as ``result_file``."""
+        reply = job.get("result")
+        if not (isinstance(reply, dict) and reply.get("result_spilled") is True and isinstance(reply.get("artifact"), dict)):
+            return job
+        meta = reply["artifact"]
+        with tempfile.TemporaryDirectory(prefix="etch-job-result-") as scratch:
+            local = Path(scratch) / "result.json"
+            self.download_artifact(str(meta["path"]), str(meta["sha256"]), local)
+            result = json.loads(local.read_text(encoding="utf-8"))
+        return {**job, "result": result, "result_file": meta}
 
     def call(self, action: str, params: dict | None = None,
              *, idempotency_key: str | None = None) -> dict:

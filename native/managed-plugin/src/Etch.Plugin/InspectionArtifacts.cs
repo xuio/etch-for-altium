@@ -40,6 +40,39 @@ internal static class InspectionArtifacts
         };
     }
 
+    /// <summary>A job result over the in-memory job limit, written to
+    /// <c>&lt;work root&gt;\_results\job-&lt;id&gt;\result.json</c> (atomic; one file per job, beside the client's
+    /// file results so the 2 GiB download limit applies). The reply carries <c>result_spilled: true</c> and the file
+    /// reference; the client downloads and returns the full result.</summary>
+    internal static object SpillJobResult(string jobId, byte[] bytes)
+    {
+        if (string.IsNullOrEmpty(jobId) || jobId.Any(value => !char.IsAsciiLetterOrDigit(value) && value != '-'))
+            throw new ApiException(500, "JOB_ID_INVALID", "A spilled job result needs an opaque job id.");
+        var path = Path.Combine(ServerConfig.DailyWorkRoot, ArtifactDownloadLimitCore.ResultsFolder, "job-" + jobId, "result.json");
+        path = ServerConfig.Load().RequireAllowedPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temporary, bytes);
+            File.Move(temporary, path, true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        return new
+        {
+            artifact = new
+            {
+                path,
+                bytes = bytes.LongLength,
+                sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
+                media_type = "application/json"
+            },
+            response_embedded = false,
+            result_spilled = true,
+            authority = "job result over the in-memory job limit, written as an atomic allowlisted JSON file"
+        };
+    }
+
     internal static (int Offset, int Limit) Page(JsonElement parameters, int defaultLimit = 500, int maximumLimit = 5000)
     {
         if (parameters.ValueKind != JsonValueKind.Object)

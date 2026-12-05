@@ -141,7 +141,6 @@ def _old_symbol():
                 "primitives": [
                     {"kind": "parameter", "name": "Value", "font_id": 1, "autoposition": True, "at_internal": [0, 0]},
                     {"kind": "designator", "font_id": 1, "autoposition": False, "at_internal": [5, 5]},
-                    {"kind": "parameter", "name": "Note", "font_id": 3},
                     {"kind": "label", "font_id": 2, "font_spec": dict(library_state.DEFAULT_SCH_FONT_SPEC)}]}}]}
 
 
@@ -149,16 +148,16 @@ def test_older_symbol_ir_is_upgraded_with_a_plain_report():
     document = _old_symbol()
     lines = library_state.migrate_symbol_ir(document)
     spec = document["resources"][0]["spec"]
-    value, designator, note, label = spec["primitives"]
+    value, designator, label = spec["primitives"]
     assert spec["implementations"][0]["map_as_string"] == "(1:1),(2:2),(3:3),(SH:SH)"
-    assert value == {"kind": "parameter", "name": "Value", "autoposition": True, "font_spec": library_state.DEFAULT_SCH_FONT_SPEC}
+    assert value == {"kind": "parameter", "name": "Value", "value": "", "autoposition": True,
+                     "font_spec": library_state.DEFAULT_SCH_FONT_SPEC}
     assert designator["at_internal"] == [5, 5] and designator["font_spec"]["name"] == "Times New Roman"
-    assert note["font_id"] == 3 and "font_spec" not in note
     assert "font_id" not in label
     text = "\n".join(lines)
     assert "2 text font(s): font_id 1 -> font_spec" in text and "1 pin map(s) sorted" in text
-    assert "1 at_internal" in text and "Note" in text and "font_id 3" in text
-    assert library_state.migrate_symbol_ir(document) == [line for line in lines if "SchLib-local" in line]   # idempotent
+    assert "1 at_internal" in text
+    assert library_state.migrate_symbol_ir(document) == []   # idempotent
     pcblib = deepcopy(document); pcblib["library_kind"] = "PcbLib"
     assert library_state.migrate_symbol_ir(pcblib) == []
 

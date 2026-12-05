@@ -116,6 +116,24 @@ Also changed:
   of a large board no longer fails with `RESULT_TOO_LARGE`.
 - `etch call design.annotation_swap.inspect` (and the MCP `etch_call` / `etch_exec_read`) fetch the result as a
   file with a sha256 check, so a large board no longer fails with `RESULT_TOO_LARGE`.
+- A result file of several hundred MB (a post-ECO `design.annotation_swap.inspect` on a large board) downloads
+  instead of failing with `ARTIFACT_TOO_LARGE`: the plugin allows up to 2 GiB for files under
+  `<work root>\_results\` (other artifacts keep the 256 MiB limit), and the client streams every artifact
+  download to disk while checking its sha256. Over 16 MiB, `etch call` and the MCP `etch_call` print the file
+  reference (`result_file.local_path`) instead of the result; `etch call --inline` prints it anyway.
+- A job result over the plugin's 16 MiB in-memory limit no longer fails the job: the plugin writes it to
+  `<work root>\_results\job-<id>\result.json` and replies with the file reference, and the client downloads it.
+  A converge of a large SchLib (about 25 MB of result) used to commit its write but fail with `RESULT_TOO_LARGE`,
+  which left the local copy stale and the next `etch apply` stopped with a slot conflict.
+- `etch open`, `etch find` and `etch show` (and the MCP `etch_open`, `etch_find`, `etch_show`) stage a local path
+  into its host slot, as `etch eco` does, instead of sending it as is (Altium resolved a relative path against its
+  own working folder and refused it with `PATH_NOT_ALLOWED`). `etch cross-probe`, `etch upgrade-gate-run`,
+  `etch swap-optimize-probe` and `etch pin-swap-option-set` (and their MCP tools), which stage nothing, refuse a path that is not an absolute host path with `HOST_PATH_REQUIRED`.
+- The MCP `etch_digest`, `etch_query` and `etch_design_review_queue` refuse a bad input with the usual error
+  (`PATH_NOT_FOUND`, `PATH_NOT_READABLE`, `INVALID_REPORT`) instead of a JSON-RPC error with the raw system message.
+- `pcb.import` and `pcb.export` check `command_parameters` (no `FileName`, `OutputFile` or other path parameter, no
+  `|` or line breaks) before they open the board, create the output folder or look up the exporter, so the check
+  also holds on a host without that exporter.
 - `pcb.connectivity.inspect`: when Altium reports 0 and a copper primitive on the net could not be read,
   `routed_length_reason` says that no length is available instead of pointing at `track_length_mm` (null on
   that row).
@@ -151,6 +169,15 @@ Also changed:
   names a command.
 - `etch doctor` shows an ok `server proof` row when https with the pinned certificate already proves the
   listener (local mode), instead of leaving the row out.
+- `etch new x.SchLib` works on Altium 26: Altium keeps one default symbol (`Component_1`) in a new SchLib.
+  etch accepts exactly that symbol, reports it as `placeholder_component`, and the first `etch apply` that
+  creates a symbol removes it. SchLib applies now create and update symbols before deleting any.
+- A large older SchLib bundle applies into a new SchLib instead of rolling back. The older-IR upgrade now
+  removes a repeated designator or Comment that matches the first copy, sets text area colours to Altium's
+  default and gives a parameter without a value the empty value: that is all Altium keeps. A SchLib-local
+  `font_id` without `font_spec` stops `etch apply` up front with `SCHLIB_FONT_ID_UNRESOLVED`, and two different
+  designator or Comment texts in one symbol stop it with `SYMBOL_DUPLICATE_BUILTIN_TEXT` (the host also
+  refuses them before any write).
 
 ### Security
 

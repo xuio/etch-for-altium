@@ -314,6 +314,19 @@ class InputError(ValueError):
         self.code = code
 
 
+def require_host_path(value: str | None, name: str) -> None:
+    """Inputs passed to the plugin unchanged (nothing is staged) must be absolute host paths.
+
+    A relative or POSIX path would reach Altium, which resolves it against its own working folder
+    (C:\\WINDOWS\\system32) and refuses it with PATH_NOT_ALLOWED; refuse it here with the reason instead.
+    """
+    if value is None or is_native_path(str(value)):
+        return
+    raise InputError("HOST_PATH_REQUIRED", f"{name} must be an absolute path on the Altium host, got {value} "
+                     f"(this command does not stage local files; copy the project to the host first, e.g. with "
+                     f"`etch open <local .PrjPcb>`, and pass the host path it reports)")
+
+
 def require_input_path(value: str) -> None:
     """One rule for every command input that may live here or on the Altium host.
 
@@ -888,7 +901,9 @@ def new_library(stager: "Stager", local: Path, *, template: str | None = None, o
         stager.bridge.download_artifact(native, digest, local)
     stager.manifest.set(native, digest, local)
     return {"library": str(local), "host_path": native, "library_kind": result.get("library_kind"),
-            "sha256": digest, "template": result.get("template"), "removed_component_count": result.get("removed_component_count")}
+            "sha256": digest, "template": result.get("template"), "removed_component_count": result.get("removed_component_count"),
+            # AD26 keeps one default symbol in a new SchLib; the first `etch apply` that creates a symbol removes it.
+            "placeholder_component": result.get("placeholder_component")}
 
 
 def stage_assets(stager: Stager, bundle: dict, root: Path, native_directory: str) -> dict:

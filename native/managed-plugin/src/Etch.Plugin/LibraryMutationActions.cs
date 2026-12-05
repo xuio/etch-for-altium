@@ -392,9 +392,33 @@ internal static class LibraryMutationActions
                 path,
                 include_primitives = false
             })).RootElement);
-            using (var readbackJson = JsonDocument.Parse(JsonSerializer.Serialize(readback)))
-                if (readbackJson.RootElement.GetProperty("component_count").GetInt32() != 0)
-                    throw new ApiException(422, "LIBRARY_INITIALIZE_READBACK_MISMATCH", $"Initialized {extension[1..]} is not empty.", readback);
+            string? placeholder = null;
+            if (schLib)
+            {
+                // AD26 reopens an emptied SchLib with one default symbol; that exact state counts as initialized.
+                var census = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(LibraryActions.InspectSchLib(path, null, true, 0, int.MaxValue)))!.AsObject();
+                var symbols = new System.Text.Json.Nodes.JsonArray();
+                foreach (var node in census["components"]!.AsArray())
+                {
+                    var component = node!.AsObject();
+                    var name = component["name"]!.GetValue<string>();
+                    var blockers = new List<System.Text.Json.Nodes.JsonObject>();
+                    var spec = LibraryStateActions.ProjectNativeSchSymbol(name, component, blockers);
+                    symbols.Add(new System.Text.Json.Nodes.JsonObject { ["name"] = name, ["spec"] = blockers.Count == 0 ? spec : null });
+                }
+                var (initialized, found) = SchLibPlaceholderCore.Initialized(symbols);
+                if (!initialized)
+                    throw new ApiException(422, "LIBRARY_INITIALIZE_READBACK_MISMATCH", "Initialized SchLib holds more than Altium's default symbol.", new
+                    {
+                        readback,
+                        symbols
+                    });
+                placeholder = found;
+            }
+            else
+                using (var readbackJson = JsonDocument.Parse(JsonSerializer.Serialize(readback)))
+                    if (readbackJson.RootElement.GetProperty("component_count").GetInt32() != 0)
+                        throw new ApiException(422, "LIBRARY_INITIALIZE_READBACK_MISMATCH", $"Initialized {extension[1..]} is not empty.", readback);
             return new
             {
                 status = "initialized",
@@ -403,6 +427,7 @@ internal static class LibraryMutationActions
                 template,
                 backup,
                 removed_component_count = removed,
+                placeholder_component = placeholder,
                 sha256 = HashFile(path),
                 readback,
                 authority = template is not null

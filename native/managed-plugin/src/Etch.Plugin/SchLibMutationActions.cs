@@ -62,7 +62,9 @@ internal static class SchLibMutationActions
             var document = openDocument ?? IClientHelper.OpenDocument(client, "SCHLIB", request.Path) ?? throw new ApiException(422, "SCHLIB_OPEN_FAILED", request.Path);
             var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
             var library = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, request.Path) as SCH.ISch_Lib ?? throw new ApiException(422, "SCHLIB_NATIVE_UNAVAILABLE", request.Path);
-            foreach (var operation in request.Operations)
+            // Deletes run last: a new symbol is seeded by replicating an existing one, and AD26 cannot seed
+            // from an empty library (deleting a new SchLib's placeholder first threw a NullReferenceException).
+            foreach (var operation in request.Operations.OrderBy(operation => operation.Action == "delete" ? 1 : 0))
                 applied.Add(ApplyOperation(server, library, operation));
             // Altium owns the internal registration pair behind the visible
             // Comment/designator objects.  Removing either object before save
@@ -971,9 +973,17 @@ internal static class SchLibMutationActions
             {
                 var primitiveIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var pinIdentities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var builtinTexts = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var primitive in primitives)
                 {
                     ValidatePrimitiveSpec(primitive, partCount, displayModeCount);
+                    // Altium keeps one designator and one Comment per symbol: a second one is merged
+                    // into the first on save, so it could never read back. Refuse before any write.
+                    var primitiveKind = RequiredString(primitive, "kind");
+                    var builtin = primitiveKind.Equals("designator", StringComparison.OrdinalIgnoreCase) ? "designator"
+                        : primitiveKind.Equals("parameter", StringComparison.OrdinalIgnoreCase) && RequiredString(primitive, "name").Equals("Comment", StringComparison.OrdinalIgnoreCase) ? "Comment" : null;
+                    if (builtin is not null && !builtinTexts.Add(builtin))
+                        throw new ApiException(400, "SYMBOL_DUPLICATE_BUILTIN_TEXT", $"{name}: a symbol holds one {builtin}; remove the second one.");
                     var primitiveId = RequiredString(primitive, "unique_id");
                     if (!primitiveIds.Add(primitiveId))
                         throw new ApiException(400, "DUPLICATE_PRIMITIVE_ID", $"{name}: {primitiveId}");
