@@ -92,7 +92,7 @@ Total actions: **284**.
 | `ipc_footprint.status` | `available` | no | yes | Read an asynchronous IPC batch dialog session result. |
 | `library.apply` | `available` | yes | yes | Backup-first managed PcbLib/SchLib create/update/delete with exact primitive-property guards, safe-save, close/reopen read-back and rollback. |
 | `library.component_rule_check` | `canary-required` | no | yes | Run Altium's native file-library Component Rule Check on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation. |
-| `library.initialize` | `available` | yes | yes | Create a clean PcbLib from an allowlisted native template with typed empty-library readback. |
+| `library.initialize` | `available` | yes | yes | Create a clean SchLib (Altium OpenNewDocument, or a template) or PcbLib (from an allowlisted native template) with typed empty-library readback. |
 | `library.inspect` | `available` | no | yes | Extract promoted SchLib/PcbLib object summaries through managed typed APIs. |
 | `library.model_transform.apply` | `available` | yes | yes | Apply one previewed transform to the source PcbLib: stamped preview receipt on the exact source bytes, backup-first typed IPCB_Model write, safe-save/reopen readback and rollback. |
 | `library.model_transform.board_export_probe` | `canary-required` | no | yes | Stage one exact footprint in an empty disposable PcbDoc, export it through the registered ExportSTEP and optional IPC2581 outputers, and restore both candidate documents byte-exactly; independent measurement alone decides placement semantics. |

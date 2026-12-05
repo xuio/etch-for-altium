@@ -8,7 +8,7 @@ from pathlib import Path
 from .artifacts import artifact_record, atomic_json, sha256
 
 # Bump when inspect_png's fields or thresholds change: older manifests stop being reused.
-INSPECTION_VERSION = 1
+INSPECTION_VERSION = 2  # 2: salient_components_error / inspection_error say why a check failed (S8-R10)
 
 
 def inspect_png(path: Path) -> dict:
@@ -63,8 +63,9 @@ def inspect_png(path: Path) -> dict:
                                         seen.add((nx,ny)); stack.append((nx,ny))
                             if count >= 6: components.append(count)
                     result["salient_components"] = len(components)
-                except Exception:
-                    pass
+                except (ImportError, ValueError, OSError, MemoryError) as error:
+                    # salient_components stays null; say why instead of silently dropping the check
+                    result["salient_components_error"] = f"{type(error).__name__}: {error}"
                 border_fraction = sum(margin <= 2 for margin in margins) / 4
                 result["frame_likely"] = border_fraction >= .75 and result["content_fraction"] >= .8
             gray = image.resize((17, 16)).convert("L")
@@ -74,8 +75,8 @@ def inspect_png(path: Path) -> dict:
                 row = pixels[y * 17:(y + 1) * 17]
                 bits.extend(a > b for a, b in zip(row, row[1:]))
             result["perceptual_hash"] = f"{sum(int(bit) << i for i, bit in enumerate(bits)):064x}"
-    except Exception:
-        return result
+    except Exception as error:    # an unreadable or odd capture: QA fields stay null, the reason is recorded
+        result["inspection_error"] = f"{type(error).__name__}: {error}"
     return result
 
 

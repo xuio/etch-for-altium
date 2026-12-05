@@ -23,13 +23,8 @@ internal static class JobErrorLog
     /// <summary><paramref name="kind"/> is "error" or "lifecycle-error".</summary>
     internal static void Write(string jobId, string kind, string content)
     {
-        try
-        {
-            var folder = Folder;
-            Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, $"job-{jobId}-{kind}.txt"), content);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        // Atomic and no-follow (AtomicDiagnosticFile); I/O errors stay inside the helper.
+        Etch.ProviderData.AtomicDiagnosticFile.Write(Folder, $"job-{jobId}-{kind}.txt", content);
         if (Interlocked.Increment(ref _writes) % PruneEvery == 0)
             Prune();
     }

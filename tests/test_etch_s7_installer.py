@@ -367,9 +367,8 @@ def test_remove_settings_refuses_a_link(tmp_path: Path, monkeypatch: pytest.Monk
     assert (target / "keep.txt").is_file() and etch_setup.settings_folders(env)[1].is_dir()
 
 
-@pytest.mark.monorepo  # docs/DISTRIBUTION.md is not exported (export-manifest.json)
-def test_distribution_doc_names_the_installer_switches() -> None:
-    distribution = (ROOT / "docs" / "DISTRIBUTION.md").read_text(encoding="utf-8")
+def test_install_doc_names_the_installer_switches() -> None:
+    distribution = (ROOT / "docs" / "INSTALL.md").read_text(encoding="utf-8")
     assert "/ACCESS=" in distribution and "/REMOVESETTINGS=1" in distribution
     for mode in INSTALLER_MODES:
         assert mode in distribution.split("## Windows installer", 1)[1].split("\n## ", 1)[0]

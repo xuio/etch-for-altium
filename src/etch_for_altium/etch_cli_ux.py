@@ -41,6 +41,7 @@ GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("drift", "Hash-bound project drift report (no Altium)"),
     )),
     ("Libraries", (
+        ("new", "Create an empty SchLib (or a PcbLib from a template)"),
         ("ipc", "Generate footprints with Altium's IPC footprint generator"),
         ("model", "Place 3D models: inspect, preview, apply"),
     )),
@@ -94,6 +95,7 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
     "apply": ("etch apply libs/work/mylib.PcbLib libs/desired/mylib.pcblib.json --dry-run",
               "etch apply libs/work/mylib.PcbLib libs/desired/mylib.pcblib.json"),
     "fetch": ("etch fetch libs/work/mylib.PcbLib",),
+    "new": ("etch new libs/work/mylib.SchLib", "etch new libs/work/mylib.PcbLib --template C:\\Etch\\templates\\empty.PcbLib"),
     "render": ("etch render libs/work/mylib.PcbLib --only SOD-323",
                "etch render boards/main/Main.PrjPcb --all-sheets"),
     "check": ("etch check boards/main/Main.PrjPcb --drc",
@@ -173,6 +175,7 @@ ARG_HELP: dict[str, str] = {
     "release apply attribution_ledger": "The attribution ledger to append to",
     "pull path": "Library or schematic: a local file or an absolute host path",
     "fetch path": "The local library to overwrite with the host working copy",
+    "new path": "The local .SchLib or .PcbLib to create (it must not exist unless --overwrite)",
     "render path": "Library, sheet, board or project: a local file or an absolute host path",
     "render output_directory": "Where to write the images (default next to the input)",
     "check path": "The project: a local .PrjPcb or an absolute host path",
@@ -216,7 +219,7 @@ ARG_HELP: dict[str, str] = {
 
 #: Positional metavars for user help (dest names are kept for the MCP catalogue and code).
 METAVARS: dict[str, str] = {
-    "apply path": "LIBRARY", "apply desired_positional": "DESIRED", "pull path": "LIBRARY", "fetch path": "LIBRARY",
+    "apply path": "LIBRARY", "apply desired_positional": "DESIRED", "pull path": "LIBRARY", "fetch path": "LIBRARY", "new path": "LIBRARY",
     "render path": "DOCUMENT", "render output_directory": "OUT_DIR", "check path": "PROJECT", "sync project": "PROJECT",
     "eco project": "PROJECT", "export project": "PROJECT", "islands project": "PROJECT", "trace project": "PROJECT",
     "spice project": "PROJECT", "diff project": "PROJECT", "outputs project": "PROJECT", "open project": "PROJECT",
@@ -636,7 +639,7 @@ _EXTENSIONS: dict[str, tuple[str, ...]] = {
     "pcb": (".PcbDoc",), "outjob": (".OutJob",), "inputs": (".csv",), "plugin_zip": (".zip",),
     "render path": (".PrjPcb", ".PcbLib", ".SchLib", ".SchDoc", ".PcbDoc"), "check path": (".PrjPcb",),
     "apply path": (".PcbLib", ".SchLib"), "pull path": (".PcbLib", ".SchLib", ".SchDoc", ".PrjPcb"),
-    "fetch path": (".PcbLib", ".SchLib"), "sync project": (".PrjPcb",), "eco project": (".PrjPcb",),
+    "fetch path": (".PcbLib", ".SchLib"), "new path": (".PcbLib", ".SchLib"), "sync project": (".PrjPcb",), "eco project": (".PrjPcb",),
     "outputs project": (".PrjPcb",), "open project": (".PrjPcb",), "diff project": (".PrjPcb",),
     "snapshot project": (".PrjPcb",), "project project": (".PrjPcb", ".json"),
 }

@@ -115,3 +115,15 @@ def test_region_frame_sent_only_for_board(monkeypatch):
 def test_region_absolute_needs_region():
     with pytest.raises(ValueError, match="--region-absolute needs --region"):
         etch_render_doc.render_documents(_Bridge(), r"C:\x\B.PcbDoc", None, region_absolute=True)
+
+
+def test_routed_length_reason_does_not_point_at_a_null_track_length(tmp_path):
+    """S8-R13: Altium 0 and unreadable primitives: track_length_mm is null on that row, so the reason must not say
+    "use track_length_mm" (old text did)."""
+    base = dict(op="routed-length", tracks=3, arcs=0, pours=1, have_copper=True, native_mm=0, unreadable=2)
+    out = run(tmp_path, **base)
+    assert out["mm"] is None and out["reason"].startswith("altium-zero-with-pour")
+    assert "use track_length_mm" not in out["reason"] and "2 copper primitive(s) could not be read" in out["reason"]
+    assert "use track_length_mm" not in run(tmp_path, **{**base, "pours": 0})["reason"]
+    assert run(tmp_path, **{**base, "native_mm": 7.5}) == {"mm": 7.5, "reason": None}
+    assert run(tmp_path, **{**base, "unreadable": 0})["reason"].endswith("; use track_length_mm")

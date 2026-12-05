@@ -5,7 +5,7 @@ is a separate tool that reads the export and writes the import file. The two sid
 but this file format and the board STEP.
 
 <!-- etch-cli:skip-block (data-flow diagram) -->
-```
+```text
 etch mcad export <PrjPcb>   ->  <PcbDoc>.mcad.json + <PcbDoc>.step   ->  mechanical tool
 etch mcad import <PrjPcb> <file>  <-  org.etch.mcad-exchange JSON     <-  mechanical tool
 ```

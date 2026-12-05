@@ -134,11 +134,7 @@ public static class ManagedDocumentSyncContract
         return full.ToLowerInvariant();
     }
 
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => FileSha256.Hex(path);
 
     private static string HashText(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();

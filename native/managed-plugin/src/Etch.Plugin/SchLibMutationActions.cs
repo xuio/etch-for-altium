@@ -1087,11 +1087,7 @@ internal static class SchLibMutationActions
         return result;
     }
     private static bool Bool(JsonElement value, string name, bool fallback) => JsonFields.Bool(value, name, fallback);
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private sealed record Request(string Path, string ExpectedSha256, Operation[] Operations, bool AllowDelete);
     private sealed record Operation(string Action, string Name, string? TargetName, string Description, int PartCount, int DisplayModeCount, bool ShowHiddenPins, JsonElement[] Implementations, JsonElement[] Primitives)
     {

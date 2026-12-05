@@ -22,13 +22,14 @@ machines below; you can read, archive or delete them.
 | `%ProgramData%\Etch\Plugin\jobs\`, `transactions\` | job records and transaction journals (used for recovery after a crash) |
 | `%ProgramData%\Etch\Plugin\etch-sync\` | save/sync receipts ([IN-ALTIUM-SYNC.md](IN-ALTIUM-SYNC.md)) |
 | `%ProgramData%\Etch\Plugin\dialog-incidents\` | records of blocking Altium dialogs etch closed, with screenshots |
-| `%ProgramData%\Etch\Plugin\worker\`, `upgrade-gate\`, `eco-reports\`, `lifecycle\` | worker state, upgrade canary results, ECO reports, document lifecycle records |
+| `%ProgramData%\Etch\Plugin\worker\`, `upgrade-gate\`, `eco-reports\`, `lifecycle\` | worker state, upgrade canary results, ECO apply reports, document lifecycle records |
 | `%ProgramData%\Etch\Plugin\message-artifacts\` | captured Altium Messages panel output; can contain design data (net, part and file names) |
 | `%ProgramData%\Etch\Plugin\document-locks\` | document leases while a job holds a file |
 | `%ProgramData%\Etch\Plugin\action-dialog-expectations\`, `ipc-batch-dialog-expectations\` | which Altium dialogs an action expects (dialog guard) |
 | `%ProgramData%\Etch\Plugin\instances\<id>\watchdog\`, `C:\Etch\evidence\managed-watchdog\` | watchdog records of the plugin's health checks |
 | `%ProgramData%\Etch\Plugin\instances\<id>\` | the same layout for a named instance |
 | `C:\Etch\work\` | working copies of files sent from a client (one slot per repository path) |
+| `C:\Etch\work\_export\`, `_eco-reports\`, `_render\` | etch scratch output: the last `etch export` design state per project (contains the full design data), ECO preview reports, renders of host-path targets |
 | `C:\Etch\evidence\` | watchdog and native evidence records |
 | `<document>.assets\` next to a library or design | 3D model assets and the sync export cache (`.provider-cache\`) |
 

@@ -84,13 +84,15 @@ internal static class PcbCensusActions
                 }
 
                 string? component = null;
+                var ownerUnreadable = false;
                 try
                 {
                     var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(primitive);
                     component = owner?.GetState_SourceDesignator();
                 }
-                catch (COMException) { }
-                catch (InvalidCastException) { }
+                // An unreadable owner is counted as unknown, never as free routing (S8-R12).
+                catch (COMException) { ownerUnreadable = true; }
+                catch (InvalidCastException) { ownerUnreadable = true; }
                 if (family == "component")
                 {
                     var designator = ((PCB.IPCB_Component)primitive).GetState_SourceDesignator() ?? "";
@@ -101,7 +103,7 @@ internal static class PcbCensusActions
                 {
                     if (!routeByNet.TryGetValue(net, out var route))
                         routeByNet[net] = route = new RouteCount();
-                    route.Add(family, component is not null);
+                    route.Add(family, component is not null, ownerUnreadable);
                 }
 
                 if (!samples.TryGetValue(family, out var rows))
@@ -387,7 +389,8 @@ internal static class PcbCensusActions
         private int Arcs;
         private int Vias;
         private int ComponentOwned;
-        internal void Add(string family, bool owned)
+        private int OwnerUnreadable;
+        internal void Add(string family, bool owned, bool ownerUnreadable)
         {
             if (family == "track")
                 Tracks++;
@@ -395,9 +398,11 @@ internal static class PcbCensusActions
                 Arcs++;
             else
                 Vias++;
-            if (owned)
+            if (ownerUnreadable)
+                OwnerUnreadable++;
+            else if (owned)
                 ComponentOwned++;
         }
-        internal object Row(string net) => new { net, tracks = Tracks, arcs = Arcs, vias = Vias, component_owned = ComponentOwned, free = Tracks + Arcs + Vias - ComponentOwned, ownership = "observed-only; not adopted" };
+        internal object Row(string net) => new { net, tracks = Tracks, arcs = Arcs, vias = Vias, component_owned = ComponentOwned, owner_unreadable = OwnerUnreadable, free = Tracks + Arcs + Vias - ComponentOwned - OwnerUnreadable, ownership = "observed-only; not adopted" };
     }
 }

@@ -436,6 +436,11 @@ internal static partial class PcbEcoActions
         return PreviewCore(client, project, parameters, false);
     }
 
+    internal const string PreviewReportFolder = "_eco-reports";
+
+    internal static string DefaultPreviewReportPath(string pcbPath) =>
+        Path.Combine(ServerConfig.DailyWorkRoot, PreviewReportFolder, $"{Path.GetFileNameWithoutExtension(pcbPath)}-{Guid.NewGuid():N}.txt");
+
     private static object PreviewCore(IClient client, EDP.IProject project, JsonElement parameters, bool compile)
     {
         var projectPath = project.DM_ProjectFullPath();
@@ -468,7 +473,9 @@ internal static partial class PcbEcoActions
         differenceService.SetChangeService(changeService);
         var differences = differenceService.CreateDocumentDifferenceManager();
         var report = JsonFields.String(parameters, "report_path");
-        var reportPath = report is null ? Path.Combine(ServerConfig.Root, "eco-reports", $"{Path.GetFileNameWithoutExtension(pcbPath)}-{Guid.NewGuid():N}.txt") : ServerConfig.Load().RequireAllowedPath(report);
+        // Default report: etch's own work root (WorkRoot\_eco-reports), never the plugin config folder, so preview and
+        // describe stay read actions (S8-R10; R8 had made them write-host for the old ServerConfig.Root default).
+        var reportPath = report is null ? DefaultPreviewReportPath(pcbPath) : ServerConfig.Load().RequireAllowedPath(report);
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
         var comparisonReturned = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, TCompareMode.eCompareOnly, reportPath, string.Empty, differences);
         differences.SetProject1((RT_Workspace.IProject)project);

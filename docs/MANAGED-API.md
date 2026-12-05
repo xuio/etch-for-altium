@@ -1,10 +1,14 @@
-# In-process managed API
+# Plugin API (in-process)
 
-The managed extension hosts an authenticated HTTP service inside `X2.exe`.
+The plugin hosts an authenticated HTTP service inside `X2.exe`.
 HTTP work runs on background threads; every Altium API call is serialized onto
 UI thread 1 by a WPF dispatcher timer. The service is intentionally typed and
 does not expose reflection, shell execution, arbitrary process names, or raw
 Altium methods.
+
+Commands written `ProviderDataCli <verb>` below belong to the standalone .NET tool in
+`native/managed-plugin/tools/ProviderDataCli` (build it as in [BUILDING.md](../BUILDING.md), then run
+`dotnet <build output>/etch.dll <verb>`); they are not `etch` CLI verbs.
 
 ## Routes
 
@@ -65,7 +69,7 @@ applies a plan.
   restores a requested operator-visible document, and compares actual resource
   use with the announced budget. Canonical lifecycle hashes exclude advisory
   paths, timestamps, process/session identifiers and other machine-local
-  metadata. `etch verify-document-lifecycle --input REPORT` verifies them <!-- etch-cli:skip (ProviderDataCli, the standalone .NET tool, not the Python etch) -->
+  metadata. `ProviderDataCli verify-document-lifecycle --input REPORT` verifies them
   without Altium.
 - `POST /v1/jobs/{id}/cancel` cancels only work that has not entered Altium.
 - `GET /v1/events?after=N` reads ordered lifecycle events.
@@ -83,7 +87,7 @@ applies a plan.
   serially. Background SchDoc refresh disables optional native captures so
   visible/focused editor state is never a mirror precondition.
 
-All routes except health and ready require a bearer token. The extension also
+All routes except health and ready require a bearer token. The plugin also
 canonicalizes every supplied path against its own `allowedRoots`; security does
 not depend on the calling controller.
 
@@ -209,9 +213,9 @@ required because the installed VCL provider paints the message body without
 exposing it through HWND text, UIA TextPattern or MSAA; a generic Information
 shape alone is never sufficient. A fixed startup canary is available only via
 the explicit candidate-root `dialog-policy-observation-canary.requested`
-marker and is receipted with context mode `fixed-canary`. On the candidate host,
-new entries may be landed under the standing 2026-08-26 autonomy ruling and are
-enumerated for review at the next goal stop; production dialogs always stop.
+marker and is receipted with context mode `fixed-canary`. On a candidate host,
+new entries may be added and are listed for review; production dialogs always
+stop.
 
 ## Promoted Altium operations
 
@@ -230,7 +234,7 @@ enumerated for review at the next goal stop; production dialogs always stop.
   native layer inventory, aperture/tool summary, primitive counts and extents
   through an exact CAM module-hash binding (private overlay). `cam.verify.capture` returns the
   same authoritative inspection plus optional visual evidence status.
-- The operator-dated 2026-08-23 exception permits only process-owned,
+- A narrow exception permits only process-owned,
   in-process, exact class/title/control-layout handling of CAMtastic's Export
   Bitmap and Save As dialogs. It forbids global input, screen coordinates,
   pixels, clipboard and OS foreground manipulation; mismatch/timeout requires
@@ -368,7 +372,9 @@ enumerated for review at the next goal stop; production dialogs always stop.
   dimensions for one named resource. Detailed extraction without a component
   selector is rejected to prevent unbounded COM traversal and response growth.
 - `library.initialize`: atomically create an empty PcbLib from an allowlisted
-  native template and prove save/close/reopen typed readback.
+  native template, or an empty SchLib (from a SchLib template, or without one
+  through Altium's `OpenNewDocument`), clear it through the typed API and prove
+  save/close/reopen typed readback.
 - `library.plan` / `library.apply`: hash-bound PcbLib/SchLib create, update and
   explicitly confirmed delete, with backup, native safe save, close/reopen
   read-back and verified rollback. PcbLib applies through a staged file and
@@ -521,8 +527,7 @@ enumerated for review at the next goal stop; production dialogs always stop.
   identity and reports the legacy volatile body name separately.
 - `library.model_transform.preview` and `library.model_transform.apply`: the
   LLM-in-the-loop placement flow behind `etch model inspect|preview|apply`
-  (2026-09-27; replaces the retired M11-M13 solver/review/status/intake
-  actions). `preview` takes `path`, `expected_sha256`, `component`, optional
+  `preview` takes `path`, `expected_sha256`, `component`, optional
   `body_unique_id`, 1..24 `transforms` (`{id, transform}`), a fresh
   `output_directory` and optional `views` (`top`, `front`, `right`, `2d`) and
   size. It writes each candidate onto a disposable copy of the PcbLib, renders
@@ -665,16 +670,16 @@ enumerated for review at the next goal stop; production dialogs always stop.
   resolution, compilation or any Altium object-model access; invalidation is
   input-hash-only. On a miss the worker registers every project-discovered
   SchDoc with the stable document-lifecycle host before native comparison.
-- `etch sync-cache-store ...` and `etch sync-cache-replay ...`: standalone <!-- etch-cli:skip (ProviderDataCli, the standalone .NET tool, not the Python etch) -->
+- `ProviderDataCli sync-cache-store ...` and `ProviderDataCli sync-cache-replay ...`: standalone
   shared-.NET cache population and replay. Replay re-hashes the project, PCB,
   every SchDoc and the native report before returning the portable sync
   artifact; an input mismatch is a typed miss, never stale data.
-- `etch verify-sync-result --input ARTIFACT` and `etch replay-sync-result <!-- etch-cli:skip (ProviderDataCli, the standalone .NET tool, not the Python etch) -->
+- `ProviderDataCli verify-sync-result --input ARTIFACT` and `ProviderDataCli replay-sync-result
   --input ARTIFACT [--output RESULT]`: standalone .NET verification and replay
   using the same canonical core as the plugin, without Altium. The independent
   Python cross-check is `etch evidence sync-verify ARTIFACT` / `etch evidence
   sync-replay ARTIFACT`; it deliberately does not share the .NET implementation.
-- `etch benchmark-project-review ...`: Windows-host-only M-B1 referee that <!-- etch-cli:skip (ProviderDataCli, the standalone .NET tool, not the Python etch) -->
+- `ProviderDataCli benchmark-project-review ...`: Windows-host-only M-B1 referee that
   rebuilds a disposable real-project candidate, executes the declared seven-
   restart protocol, leaves the densest SchDoc visible, and writes the strict
   `org.etch.project-review-benchmark` receipt. `etch
@@ -697,12 +702,12 @@ enumerated for review at the next goal stop; production dialogs always stop.
   collection, review artifact and capture into an immutable raw-SHA-256 store.
   Its path-free artifact set is part of the primary report's canonical hash and
   records both within-set uniqueness and new-versus-reused object bytes.
-  `etch verify-project-review --input REPORT` verifies the compact primary <!-- etch-cli:skip (ProviderDataCli, the standalone .NET tool, not the Python etch) -->
+  `ProviderDataCli verify-project-review --input REPORT` verifies the compact primary
   report and its one-resolution/one-compile/shared-snapshot contract without
   Altium; adding `--store DIR` also resolves and hash/size-verifies every
   referenced object. Advisory paths and timestamps are not part of the
   canonical hash.
-- `etch artifact-store-put|build-set|verify|verify-set`: standalone .NET CAS <!-- etch-cli:skip (ProviderDataCli, the standalone .NET tool, not the Python etch) -->
+- `ProviderDataCli artifact-store-put|build-set|verify|verify-set`: standalone .NET CAS
   operations. Objects live at `objects/sha256/<prefix>/<raw-hash>`, are created
   atomically and immutable, and are keyed only by their raw bytes. Reference
   documents contain schema/version, qualified hash, byte length, media type
@@ -731,7 +736,7 @@ enumerated for review at the next goal stop; production dialogs always stop.
   convention. Planning invokes members serially, verifies every member plan
   document/hash, records no-op members separately, and binds active member
   hashes, parameters, aggregate summary, blockers and tier escalation into one
-  composite hash. `etch convergence-verify --input PLAN` performs the same <!-- etch-cli:skip (ProviderDataCli, the standalone .NET tool, not the Python etch) -->
+  composite hash. `ProviderDataCli convergence-verify --input PLAN` performs the same
   verification without Altium.
 
   Apply requires one exact Part-B approval at ELEVATED minimum; a TOP member
@@ -888,9 +893,9 @@ enumerated for review at the next goal stop; production dialogs always stop.
   primitive, and body read-back. Seven legacy THT families create embedded
   component bodies but do not emit separate STEP files; options reports native
   body and STEP capabilities independently.
-  `windows/test-managed-ipc-all-families.ps1` checkpoints after every family;
-  `-Resume` continues an interrupted VM run only when the requested family set,
-  strategy, and 3D policy match the checkpoint. Native report errors terminate
+  The all-families acceptance run (maintainer test host) checkpoints after
+  every family and resumes an interrupted run only when the requested family
+  set, strategy, and 3D policy match the checkpoint. Native report errors terminate
   immediately. `/v1/ipc-sessions/{id}/cancel` remains directly available while
   the wizard owns the dispatcher. `ipc_footprint.control_profile` reports the
   control profile that is validated and hot-reloaded for every batch session.
@@ -1474,7 +1479,7 @@ enumerated for review at the next goal stop; production dialogs always stop.
   `compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable`.
   Unknown dialogs hard-stop; component-set and net-class scopes fail before
   invocation rather than being inferred from selection state.
-- Daily write gate (2026-09-27, version-agnostic): every build embeds the
+- Daily write gate (version-agnostic): every build embeds the
   SHA-256 of each Altium module it compiles against (`NativeBuildStamp.targets`).
   A mutating action runs when the loaded host and the active worker were both
   built against the installed modules and a behavioral canary receipt keyed on
@@ -1501,7 +1506,7 @@ enumerated for review at the next goal stop; production dialogs always stop.
   behavior, cold sync comparison, post-move pin framing, inter-stage compile
   state, render-cache cold hashes, typed RenderToDC bounds/retries, reserved
   storage keys, and the complete 18-case board-STEP/IPC-2581 pose matrix. The
-  standalone `etch verify-behavioral-canary` command checks that receipt without <!-- etch-cli:skip (ProviderDataCli, the standalone .NET tool, not the Python etch) -->
+  standalone `ProviderDataCli verify-behavioral-canary` command checks that receipt without
   Altium. Every mutating action calls the same dispatcher preflight before
   document leasing, writer serialization, or native setters; it passes on the
   daily policy above or on a passing run for this exact build, and otherwise
@@ -1601,7 +1606,7 @@ MbaDoc changes save the same way. `multiboard.author` removes connections and
 connection-free modules as paired logical and graphical objects, with
 close/reopen readback. Module cloning, connection cloning and removing a module
 that still has attached connections are disabled
-(`MULTIBOARD_AUTHOR_OPERATION_DISABLED`, owner decision 2026-10-04): live proofs
+(`MULTIBOARD_AUTHOR_OPERATION_DISABLED`, on purpose): live proofs
 showed a module clone dropping 9 pins/maps and 4 descendants, a connection clone
 failing `AddModuleEntry`, and a module removal leaving references to its deleted
 entries and pins. Remove the attached connections first.
@@ -1834,9 +1839,9 @@ is explicit and fail-closed by default. The disposable canary proves metric
 dimensions and primitive families after PcbDoc close/reopen. No UI automation
 is part of the productive path.
 
-The construction request example in `examples/managed-pcb-construction.json`
-shows the combined stackup, controlled-impedance, design-rule, board-outline
-and cutout contract. `pcb.eco_from_schematic` is separate so schematic import
+Physical construction is split per concern: `pcb.stackup.apply`,
+`pcb.impedance.apply`, `pcb.rules.apply`, `pcb.board_shape.apply` and
+`pcb.cutouts.apply` (`generated/actions.json` lists each request's params). `pcb.eco_from_schematic` is separate so schematic import
 can preserve routing and placement independently of physical construction.
 
 The ECO path is entirely Altium-native and non-UI. `ProjectHelper.DoCompare`
@@ -1857,8 +1862,7 @@ saves and reopens the PCB, compiles, rejects unrelated resource churn, and
 requires an empty second plan. Any failure restores and byte-verifies every
 resource; approval attribution is committed only after convergence. The M-E1
 candidate proves a three-difference apply and a forced post-execution rollback
-without an ECO dialog or focus dependency. See
-`etch-d3-me1-native-eco-apply.json`.
+without an ECO dialog or focus dependency.
 
 `design.annotation_swap.inspect|plan|apply` is the M-E2 mirror-first surface.
 Inspection reports compiled logical and physical designators, stable source
@@ -2012,7 +2016,7 @@ reproduces the approved plan; the sealed approval is the authority.
    census row (before hash, no after hash). Without a ledger the plan is
    `blocked` ("exact approval tuple is absent"). Project and sibling bytes are
    verified unchanged (`VARIANT_DELETE_PLAN_MUTATED_FILE`).
-2. Approve the request: `etch approve-variant-plan --request <request.json>
+2. Approve the request: `ProviderDataCli approve-variant-plan --request <request.json>
    --approved-by <identity> --output <ledger.json>`. Then re-run
    `delete_plan` with `approval_ledger_path` and `approval_subject_path` to
    write the approved plan and its approval subject. A person approves the
@@ -2199,7 +2203,7 @@ and `.trial`, `design.pcb|draftsman|outjob|workspace|variant.apply`,
 `design.swap_optimizer.run`, `library.state.apply`/`library.converge`,
 `library.release.prepare|publish`, `library.schema.apply`,
 `schema.migration.apply|rollback`, `schematic.sheet_book|sheet_plan.apply`.
-Offline: `etch output-folders-prepare --root <dir> --field name=path ...`. <!-- etch-cli:skip (ProviderDataCli, the standalone .NET tool, not the Python etch) -->
+Offline: `ProviderDataCli output-folders-prepare --root <dir> --field name=path ...`.
 
 ### Open a project (`workspace.open_project`)
 

@@ -585,11 +585,7 @@ internal static class LibraryTransferActions
         }
         throw new ApiException(422, "LIBRARY_TRANSFER_CLOSE_FAILED", path);
     }
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
     private sealed record Item(string SourceName, string TargetName, string OnConflict);
     private sealed record Request(string SourcePath, string DestinationPath, string Kind, string ExpectedSourceSha256, string ExpectedDestinationSha256, Item[] Components);

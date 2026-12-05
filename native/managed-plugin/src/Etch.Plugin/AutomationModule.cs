@@ -174,9 +174,8 @@ public sealed class AutomationModule : ServerModule
 
     internal static void WriteDiagnostic(string name, string content)
     {
-        var root = ServerConfig.Root;
-        Directory.CreateDirectory(root);
-        File.WriteAllText(Path.Combine(root, $"{name}.txt"), content);
+        // Atomic (temp + move) and no-follow: a reader never sees a half-written file, and a linked folder or target is refused.
+        Etch.ProviderData.AtomicDiagnosticFile.Write(ServerConfig.Root, $"{name}.txt", content);
     }
 
     internal static T InvokeOnMainThread<T>(Func<T> operation)

@@ -309,11 +309,7 @@ internal static class ChangeSetActions
         throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
     }
     private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? field.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
     private sealed record Resource(string id, string kind, string path, string sha256, bool modified);
     private sealed record Operation(string id, string action, string[] resources, string[] depends_on, JsonElement parameters);

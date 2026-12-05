@@ -1,13 +1,13 @@
 # Sheet drawing plan — interchange spec
 
-Status: **FINAL 0.1.1, 2026-08-20.** (0.1.1 is additive over 0.1.0: optional
+Status: **final, 0.1.1.** (0.1.1 is additive over 0.1.0: optional
 symbol `comment`; `no_erc` added; §binding-hash defined.) Defined by etch and
 consumed by `etch sheets plan|apply`; any schematic layout generator can emit it.
 
 Machine schema: [`sheet-drawing-plan.schema.json`](sheet-drawing-plan.schema.json)
 (`org.etch.sheet-drawing-plan` v0.1.1; 0.1.0 plans remain valid).
 
-## Binding-hash definition (resolves sch-layout ask 2)
+## Binding-hash definition
 
 `bindings.schlib_content_hash` is the **canonical observed-bundle
 content_hash of the managed SchLib** (the semantic hash etch's mirror
@@ -22,7 +22,7 @@ fail-closed behavior.
 
 ## Division of responsibility
 
-- **sch-layout** computes geometry (placement + routing) from CSV design
+- **The layout generator** computes geometry (placement + routing) from CSV design
   intent and emits one plan per sheet, including an explicit
   `expected_netlist`.
 - **etch** owns all Altium contact: validates the plan host-side, applies it
@@ -39,7 +39,7 @@ architecture forbids reimplementing Altium semantics). Instead:
 > `expected_netlist` (local scope per sheet; `hierarchical` rows checked
 > against the flattened project). Rollback is byte-exact.
 
-sch-layout must therefore follow the conservative geometry discipline below,
+The layout generator must therefore follow the conservative geometry discipline below,
 inside which Altium's behavior is empirically unambiguous:
 
 1. Electrical contact happens only at coinciding **on-grid points**: a wire
@@ -95,10 +95,10 @@ Violation → `PLAN_INVALID:GRID_VIOLATION`, never applied.
 etch resolves terminals natively at apply: place, then read sheet-absolute
 pin locations from the placed instance (Altium fact: post-placement
 `GetState_Location` is sheet-absolute); free end = location ± pin length
-along orientation. Guarantee sch-layout may rely on: **symbol origin
+along orientation. Guarantee the generator may rely on: **symbol origin
 on-grid + SchLib symbol with on-grid pins and 100-mil-multiple lengths ⇒
 all terminals on-grid.** The managed production SchLib is held to that
-standard as a library gate. sch-layout MAY plan from
+standard as a library gate. The generator MAY plan from
 the library's symbol CSVs, but the trust anchor is the plan's
 `schlib_content_hash` binding (library drift → `PLAN_STALE`) plus the
 expected-netlist verification.
@@ -120,10 +120,10 @@ ambiguous), `APPLY_FAULT` (native failure, rolled back), `NETLIST_MISMATCH`
 ordered sheet transactions; failure stops the sequence and reports which
 sheets landed (each individually consistent).
 
-### f. Verification surfaces (sch-layout Gate 1)
+### f. Verification surfaces (generator Gate 1)
 Per applied sheet, hash-bound, consumable off-VM: (i) the compiled
 connectivity contract plus a normalized netlist export — field-level
-compatibility with `hardware/scripts/check_netlist_contract.py` is pending
+compatibility with the consumer's netlist contract checker is pending
 the format sample (open ask 1); (ii) the `etch check` ERC/compile report
 (IR-addressed rows, stable identities, duplicate-net-name findings
 first-class).
@@ -141,10 +141,9 @@ through this schema; hand-drawn objects mirror back with empty `meta`
 - **Buses + bus entries: excluded from v1** (not in the promoted mirror
   set; known adjacent AD quirks; nothing near-term needs them). Additive in
   0.2.0 — the object `oneOf` is closed, so v1 consumers are unaffected.
-- **`no_erc`**: promoted into M8 scope (consumer need: MAIN-29 carries 15
-  markers under the no-placeholder-NC ruling). M8 promotes the codec kind
-  and applies markers; until M8 lands, apply rejects with
-  `PLAN_INVALID:unsupported_kind`.
+- **`no_erc`**: supported. Apply places the markers and verifies them on
+  readback; a page that marks unconnected pins with `no_erc` needs no
+  placeholder NC nets.
 - **`meta`** (opaque provenance, per object): round-tripped byte-exact,
   hashed as part of the plan, never interpreted by etch.
 - **Nothing uses SetState_HiddenNetName** (permanent footgun ban).
@@ -152,11 +151,11 @@ through this schema; hand-drawn objects mirror back with empty `meta`
   structural (consecutive vertices differ in exactly one axis), rotations
   are enums, connective coordinates are grid-validated, object ids unique.
 
-## Resolved finalization points (2026-08-20)
+## Resolved finalization points
 
 1. **Netlist export format** (surface f(i)): normalized CSV with exact
    columns `board,designator,pin_number,pin_name,net,sheet` per
-   `hardware/scripts/check_netlist_contract.py`. NC pins carry no net and
+   the consumer's netlist contract checker. NC pins carry no net and
    are omitted entirely; an `NC`/`NC_*` placeholder net in a plan's
    expected_netlist is a `PLAN_INVALID` error; every connected pin appears
    exactly once.
@@ -168,27 +167,27 @@ through this schema; hand-drawn objects mirror back with empty `meta`
    Revision, GeneratedBy, Date` — closed set in the schema.
 4. **`meta` envelope confirmed**: observed max 88 B / avg 63 B per object
    (~70 KB worst-case sheet) — digest-budget-neutral.
-5. **Multi-unit supported in v1**: `part` stays active (the managed SchLib
-   has real multi-unit symbols, e.g. the RK806 A/B/C split used on MAIN
-   pages). M8 acceptance includes one multi-unit placement.
-6. **Golden fixtures**: `audio-17` (delivered, owner-approved: plan + SVG +
-   148-row expected-netlist CSV + provenance), `main-19` (scale, 1146
-   objects), and `main-29` (label-first page, 15 no_erc markers) are the
-   standing cross-tool acceptance set. M8 additionally cross-checks etch's
-   §f netlist export against all three expected_netlists under
-   `check_netlist_contract.py` field rules (sch-layout ask 5).
-7. **Symbol `comment` (0.1.1, sch-layout ask 1)**: optional display-only
+5. **Multi-unit supported in v1**: `part` selects the unit of a multi-unit
+   symbol (for example a PMIC split into A/B/C units). Acceptance includes
+   one multi-unit placement.
+6. **Golden fixtures**: the cross-tool acceptance set is three real pages
+   (a small page with a 148-row expected netlist, a 1146-object page for
+   scale, and a label-first page with 15 `no_erc` markers). They come from a
+   private design and are not part of this repository; the public tests use
+   the synthetic plans under `fixtures/`. Acceptance also cross-checks etch's
+   §f netlist export against each page's expected netlist.
+7. **Symbol `comment` (0.1.1)**: optional display-only
    string on `symbol` — the instance Comment value (e.g. "100nF 10% X7R
    25V"). Never netlist identity; pairs with `comment_text` for
    visibility/placement.
 
-## Apply policy (operator-decided 2026-08-20)
+## Apply policy
 
 - **Candidates**: a structurally valid plan that applies cleanly and passes
   expected-netlist verification auto-applies — no per-sheet approval.
-- **Production documents**: every apply requires explicit operator approval.
-- **M8 acceptance bar is strict**: both golden fixtures apply and pass the
+- **Production documents**: every apply requires an explicit approval.
+- **The acceptance bar is strict**: the golden fixtures apply and pass the
   native Gate 1 (netlist CSV + ERC), PLUS a regenerate→re-apply round on a
   changed page proving the plan touches only changed objects and Gate 1
   stays green — the incremental redraw workflow is proven before the
-  capture campaign relies on it.
+  real designs rely on it.

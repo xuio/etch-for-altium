@@ -1,4 +1,4 @@
-# Portable clients and MCP
+# MCP server, clients and skills
 
 The Python package contains one authenticated client core. The command-line
 interface and MCP server are thin adapters over that core, so they share job
@@ -275,7 +275,7 @@ path role, `fault_*`/`test_*` needs `test-only`).
 
 Results are one compact JSON text block per call (no duplicate
 `structuredContent`). Long warnings come back once in full, then as a short
-code (`etch_exec_read` name `describe-warning`). The extension remains the
+code (`etch_exec_read` name `describe-warning`). The plugin remains the
 security and capability authority; MCP exposes no shell or filesystem bypass.
 Agents should read before they write, keep idempotency keys for mutations, and
 inspect job messages and artifacts before accepting a result.

@@ -39,6 +39,17 @@ internal static partial class RenderActions
     private sealed record CameraOrientation(float QuatX, float QuatY, float QuatZ, float QuatW, float UpX, float UpY, float UpZ);
     private sealed record ComponentBounds3D(double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ);
     [ThreadStatic] private static FullPcbDisplayScope? activePcbDisplayScope;
+    // FullPcbDisplayScope.Dispose never throws (a throw there would replace the action's own exception). A restore
+    // failure is parked here and ManagedActions.Execute raises it once the action has otherwise succeeded.
+    [ThreadStatic] private static ApiException? pendingDisplayRestoreFailure;
+    internal static void ResetDisplayRestoreFailure() => pendingDisplayRestoreFailure = null;
+    internal static void ThrowIfDisplayRestoreFailed()
+    {
+        var failure = pendingDisplayRestoreFailure;
+        pendingDisplayRestoreFailure = null;
+        if (failure is not null)
+            throw failure;
+    }
 
     private sealed class ViewConfigurationSnapshot(GraphicalViewConfigurationInterface.IPCBGraphicalViewConfiguration1 value)
     {
@@ -2306,18 +2317,26 @@ internal static partial class RenderActions
         var wantsVector = formats.Contains("emf");
         var entries = parameters.TryGetProperty("symbols", out var symbols) ? symbols.ValueKind == JsonValueKind.Array ? symbols.EnumerateArray().ToArray() : throw new ApiException(400, "INVALID_FIELD_TYPE", "symbols must be an array.") : [];
         if (entries.Length == 0)
-            throw new ApiException(400, "SYMBOLS_REQUIRED", "SchLib rendering requires symbols: [{name, parts}].");
+            throw new ApiException(400, "SYMBOLS_REQUIRED", "SchLib rendering requires symbols: [{name, parts?}] (parts defaults to every part of the symbol).");
         foreach (var entry in entries)
             JsonFields.Only(entry, "render.library symbol", "name", "parts");
         RequireUnique(entries.Select(entry => RequiredString(entry, "name")).ToArray(), "symbols.name");
-        var count = entries.Sum(value => IntValue(value, "parts", 1, 1, 256));
-        if (count > MaxCaptures)
+        // S8-R13: an entry without "parts" renders every part of the symbol (its native part count), not only part 1.
+        var requested = entries.Select(entry => entry.TryGetProperty("parts", out var given) && given.ValueKind != JsonValueKind.Null
+            ? IntValue(entry, "parts", 1, 1, 256) : (int?)null).ToArray();
+        if (requested.Sum(value => value ?? 1) > MaxCaptures)
             throw new ApiException(400, "TOO_MANY_CAPTURES", $"Maximum is {MaxCaptures}.");
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCHLIB", path)
             ?? throw new ApiException(422, "SCHLIB_OPEN_FAILED", path);
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable after opening SchLib.");
         var library = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) as SCH.ISch_Lib
             ?? throw new ApiException(422, "SCHLIB_NATIVE_UNAVAILABLE", "The opened SchLib is unavailable through the schematic server.");
+        var partCounts = entries.Select((entry, index) => requested[index] ?? Math.Clamp(
+            (SCH.ISch_LibHelper.GetState_SchComponentByLibRef(library, RequiredString(entry, "name"))
+                ?? throw new ApiException(404, "SYMBOL_NOT_FOUND", RequiredString(entry, "name"))).GetState_PartCountNoPart0(), 1, 256)).ToArray();
+        var count = partCounts.Sum();
+        if (count > MaxCaptures)
+            throw new ApiException(400, "TOO_MANY_CAPTURES", $"Maximum is {MaxCaptures}.");
         var sourceHash = HashFile(path);
         _componentHashes = LibraryStateActions.CachedComponentHashes(path, sourceHash);
         var captures = new List<object>();
@@ -2331,10 +2350,11 @@ internal static partial class RenderActions
             path,
             restart_safe = false
         });
-        foreach (var entry in entries)
+        for (var entryIndex = 0; entryIndex < entries.Length; entryIndex++)
         {
+            var entry = entries[entryIndex];
             var name = RequiredString(entry, "name");
-            var parts = IntValue(entry, "parts", 1, 1, 256);
+            var parts = partCounts[entryIndex];
             SCH.ISch_Component? component = null;
             for (var part = 1; part <= parts; part++)
             {
@@ -3528,7 +3548,20 @@ internal static partial class RenderActions
             bigVisibleGrid = board.GetState_BigVisibleGridSize();
             previousActive = activePcbDisplayScope;
             activePcbDisplayScope = this;
-            originalThreeD = graphical.Is3D();
+            try
+            {
+                originalThreeD = graphical.Is3D();
+                ApplyProfile();
+            }
+            catch
+            {
+                // A failed constructor gets no Dispose from `using`: restore what was already changed here.
+                Dispose();
+                throw;
+            }
+        }
+        private void ApplyProfile()
+        {
             CaptureView(graphical, originalThreeD);
             options.SetState_SingleLayerMode(false);
             options.SetState_ShowInvisibleObjects(false);
@@ -3557,13 +3590,20 @@ internal static partial class RenderActions
                 return;
             open = false;
             activePcbDisplayScope = previousActive;
-            try
+            // Every step runs even when an earlier one fails, and Dispose never throws: see pendingDisplayRestoreFailure.
+            Exception? failure = null;
+            void Step(Action restore)
             {
-                options.SetState_SingleLayerMode(false);
-                foreach (var state in layers)
-                    PCB.IPCB_LayerObject_V7Helper.SetState_IsDisplayed(state.Layer, board, state.Displayed);
-                board.SetState_VisibleGridSize(visibleGrid);
-                board.SetState_BigVisibleGridSize(bigVisibleGrid);
+                try { restore(); }
+                catch (Exception error) { failure ??= error; }
+            }
+            Step(() => options.SetState_SingleLayerMode(false));
+            foreach (var state in layers)
+                Step(() => PCB.IPCB_LayerObject_V7Helper.SetState_IsDisplayed(state.Layer, board, state.Displayed));
+            Step(() => board.SetState_VisibleGridSize(visibleGrid));
+            Step(() => board.SetState_BigVisibleGridSize(bigVisibleGrid));
+            Step(() =>
+            {
                 gridManager.BeginUpdate();
                 try
                 {
@@ -3572,28 +3612,38 @@ internal static partial class RenderActions
                     gridManager.ResolveGridPriorities();
                 }
                 finally { gridManager.EndUpdate(); }
-                PCB.IPCB_SystemOptionsHelper.SetState_PadTypesDisplayMode(options, padTypesDisplayMode);
-                options.SetState_DisplaySpecialStrings(displaySpecialStrings);
-                options.SetState_ShowPadNets(showPadNets);
-                options.SetState_ShowPadNumbers(showPadNumbers);
-                options.SetState_ShowComponentRefPoint(showComponentRefPoint);
-                options.SetState_WorkspaceColor1(workspaceColor1);
-                options.SetState_WorkspaceColor2(workspaceColor2);
-                options.SetState_LayerColors((int)PCB.TV6_Layer.eV6_GridColor1, gridColor1);
-                options.SetState_LayerColors((int)PCB.TV6_Layer.eV6_GridColor10, gridColor10);
-                options.SetState_ShowInvisibleObjects(showInvisible);
-                options.SetState_SingleLayerMode(singleLayer);
-                foreach (var snapshot in viewConfigurations.Where(value => value.Key != originalThreeD).Select(value => value.Value))
-                    graphical.SetState_ViewConfiguration(snapshot.Restore());
-                if (viewConfigurations.TryGetValue(originalThreeD, out var original))
-                    graphical.SetState_ViewConfiguration(original.Restore());
-                graphical.RebuildColors();
+            });
+            Step(() => PCB.IPCB_SystemOptionsHelper.SetState_PadTypesDisplayMode(options, padTypesDisplayMode));
+            Step(() => options.SetState_DisplaySpecialStrings(displaySpecialStrings));
+            Step(() => options.SetState_ShowPadNets(showPadNets));
+            Step(() => options.SetState_ShowPadNumbers(showPadNumbers));
+            Step(() => options.SetState_ShowComponentRefPoint(showComponentRefPoint));
+            Step(() => options.SetState_WorkspaceColor1(workspaceColor1));
+            Step(() => options.SetState_WorkspaceColor2(workspaceColor2));
+            Step(() => options.SetState_LayerColors((int)PCB.TV6_Layer.eV6_GridColor1, gridColor1));
+            Step(() => options.SetState_LayerColors((int)PCB.TV6_Layer.eV6_GridColor10, gridColor10));
+            Step(() => options.SetState_ShowInvisibleObjects(showInvisible));
+            Step(() => options.SetState_SingleLayerMode(singleLayer));
+            foreach (var snapshot in viewConfigurations.Where(value => value.Key != originalThreeD).Select(value => value.Value))
+                Step(() => graphical.SetState_ViewConfiguration(snapshot.Restore()));
+            if (viewConfigurations.TryGetValue(originalThreeD, out var original))
+                Step(() => graphical.SetState_ViewConfiguration(original.Restore()));
+            Step(() => graphical.RebuildColors());
+            Step(() =>
+            {
                 board.Update_PCBGraphicalView(true, true);
                 System.Windows.Forms.Application.DoEvents();
+            });
+            Step(() =>
+            {
                 if (options.GetState_SingleLayerMode() != singleLayer || options.GetState_ShowInvisibleObjects() != showInvisible || options.GetState_DisplaySpecialStrings() != displaySpecialStrings || options.GetState_ShowPadNets() != showPadNets || options.GetState_ShowPadNumbers() != showPadNumbers || options.GetState_ShowComponentRefPoint() != showComponentRefPoint || board.GetState_VisibleGridSize() != visibleGrid || board.GetState_BigVisibleGridSize() != bigVisibleGrid || grids.Any(state => state.Grid.GetProperty_Enabled() != state.Enabled))
                     throw new ApiException(500, "PCB_DISPLAY_RESTORE_FAILED", "Altium did not restore the pre-render PCB display profile.");
-            }
-            catch (Exception error) { AutomationModule.WriteDiagnostic("pcb-display-restore-failed", error.ToString()); throw; }
+            });
+            if (failure is null)
+                return;
+            try { AutomationModule.WriteDiagnostic("pcb-display-restore-failed", failure.ToString()); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            pendingDisplayRestoreFailure ??= failure as ApiException ?? new ApiException(500, "PCB_DISPLAY_RESTORE_FAILED", "Altium did not restore the pre-render PCB display profile.", new { error = failure.Message });
         }
         public void CaptureView(GraphicalInterface.IPCBGraphicalViewInterface value, bool threeD)
         {
@@ -3855,11 +3905,7 @@ internal static partial class RenderActions
     }
     private static string Slug(string value) => string.Concat(value.Select(character => char.IsLetterOrDigit(character) || "._-".Contains(character) ? character : '-')).Trim('-');
     private static string CaptureHash(object value) => ((CaptureResult)value).sha256;
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private static string HashText(string value) => HashBytes(Encoding.UTF8.GetBytes(value)); private static string HashBytes(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
     private delegate bool EnumWindowsProc(IntPtr handle, IntPtr value); [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr value); [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr value); [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr handle, out int processId); [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr handle); [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr handle); [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr handle, uint flags); [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr handle, int command); [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr handle); [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr handle, StringBuilder value, int count); [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr handle, StringBuilder value, int count); [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr handle, out NativeRect rect); [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr handle, ref NativePoint point); [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr handle); private struct NativeRect
     {

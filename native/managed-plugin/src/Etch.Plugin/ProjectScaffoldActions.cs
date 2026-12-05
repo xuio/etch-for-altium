@@ -671,11 +671,7 @@ internal static class ProjectScaffoldActions
         return value;
     }
 
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private sealed record SheetFormat(SCH.TSheetStyle Style, SCH.TSheetOrientation Orientation, bool UseCustom, int? CustomX, int? CustomY);
 }
 

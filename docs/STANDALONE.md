@@ -6,7 +6,7 @@ optional site file. Missing values fail with a message naming the env var / conf
 On Windows the config folder is `%APPDATA%\etch` unless `~/.config/etch` already exists; the cache is
 `%LOCALAPPDATA%\etch\cache` unless `~/.cache/etch` exists.
 
-In local mode (etch on the Altium machine, README "Install") none of the host values below are
+In local mode (etch on the Altium PC, [INSTALL.md](INSTALL.md)) none of the host values below are
 needed: url, token and signing secret come from the plugin's own `server.json`
 (`ETCH_SERVER_CONFIG` / `server_config` to point elsewhere), the CA from
 `C:\Etch\certificates\etch-host-only.cer` when the listener uses https.

@@ -577,8 +577,8 @@ ACTIONS: dict[str, dict] = {
         "path": "design-doc",
     }),
     'pcb.drill_pairs.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
-    # Without report_path the native compare writes its report under the plugin's config root (eco-reports).
-    'pcb.eco.describe': _d('write-host', {
+    # Without report_path the native compare writes its report to etch's work root (WorkRoot\_eco-reports, S8-R10).
+    'pcb.eco.describe': _d('read', {
         "expected_pcb_sha256": "handle", "expected_project_sha256": "handle", "pcb_path": "design-doc",
         "project_path": "design-doc", "report_path": "output-path",
     }),
@@ -587,7 +587,7 @@ ACTIONS: dict[str, dict] = {
         "expected_project_sha256": "handle", "pcb_path": "design-doc", "plan_path": "output-path", "policy": "value",
         "project_path": "design-doc", "report_path": "output-path", "selected_difference_ids": "handle",
     }),
-    'pcb.eco.preview': _d('write-host', {
+    'pcb.eco.preview': _d('read', {
         "expected_pcb_sha256": "handle", "expected_project_sha256": "handle", "pcb_path": "design-doc",
         "project_path": "design-doc", "report_path": "output-path",
     }),
@@ -1023,6 +1023,8 @@ VERBS: dict[str, dict] = {
         "options_file": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
     }),
     'fetch': _d('write-design', {"overwrite_local": "value", "path": "input-path"}),
+    'new': _d('write-design', {"overwrite": "replace-flag", "path": "output-path", "template": "design-doc"},
+              reaches=[["library.initialize"]]),
     'apply': _d('write-design', {
         "assets": "input-path",
         "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_positional": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
@@ -1117,7 +1119,8 @@ VERBS: dict[str, dict] = {
         "keep": "value", "list": "value", "project": "input-path", "prune": "write-flag", "refresh": "value",
         "scope": "value", "show_handle": "value",
     }),
-    'selftest': _d('write-host', {}),
+    # selftest runs a no-op library.converge on its own fixture library in the work slot (S8-R10)
+    'selftest': _d('write-host', {}, reaches=[["library.converge"]]),
     'upgrade check': _d('write-host', {}, reaches=[["system.upgrade_gate.accept_canary"]]),
     'job': _d('write-host', {"cancel": "value", "id": "handle", "wait": "value"}),
     'settings get': _d('read', {"engine": "value", "keys": "value"}),
@@ -1354,7 +1357,7 @@ TOOLS: dict[str, dict] = {
         "allow_project_changes": "value", "kind": "value", "medium": "value", "out": "output-path",
         "outjob": "input-path", "package": "value", "project": "input-path", "templates": "input-path",
     }),
-    'etch_selftest': _d('write-host', {}),
+    'etch_selftest': _d('write-host', {}, reaches=[["library.converge"]]),
     'etch_dialog': _d('write-host', {"action": "value"}),
     'etch_status': _d('read', {"cached_only": "value", "input_path": {"role": "embedded-paths", "pointers": [["/resources/*/native_path", "cwd"], ["/resources/*/mirror_path", "cwd"], ["/resources/*/freshness_path", "cwd"], ["/resources/*/plan_path", "cwd"], ["/resources/*/last_apply_path", "cwd"], ["/resources/*/last_approval_path", "cwd"], ["/sync/*/artifact_path", "cwd"], ["/caches/*/status_path", "cwd"], ["/calibrations/*/status_path", "cwd"]]}, "output_path": "output-path"}),
     'etch_find': _d('read', {"document": "input-path", "expression": "value", "limit": "value"}),

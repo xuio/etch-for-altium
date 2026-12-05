@@ -269,11 +269,7 @@ internal static class SchemaMigrationActions
     private static string Required(JsonElement value, string key) => JsonFields.String(value, key) ?? throw new ApiException(400, "MISSING_PARAMETER", key);
     private static string Required(JsonObject value, string key) => value[key]?.GetValue<string>() is { Length: > 0 } result ? result : throw new ApiException(400, "INVALID_SCHEMA_DOCUMENT", "Missing string: " + key);
     private static string ExistingString(JsonObject value, string key) => ExistingPath(Required(value, key));
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return "sha256:" + Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Prefixed(path);
     private static string Bare(string value) => value.StartsWith("sha256:", StringComparison.Ordinal) ? value[7..] : value;
     private static void RequireHash(string actual, string expected, string code, string message)
     {

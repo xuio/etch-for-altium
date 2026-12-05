@@ -245,9 +245,9 @@ def test_lint_covers_every_module_and_the_managed_bridge_helpers():
     from test_etch_s8_r8 import _WRAPPERS
     # Reviewed callers (R9): the CLI dispatcher and the generated client run only what the user typed (MCP reaches
     # them through declared verbs, which carry their own user step); apply/converge stop at electrical-risk rows in
-    # restricted mode (risk_stop); selftest converges its own fixture library in the work slot (Flagged in R9);
+    # restricted mode (risk_stop); selftest declares its library.converge (S8-R10);
     # _call_tool is the raw tool table (each row a forwarder, checked in R8).
-    reviewed = {("etch_cli.py", "_main"), ("etch_model.py", "apply"), ("etch_ops.py", "selftest"),
+    reviewed = {("etch_cli.py", "_main"), ("etch_model.py", "apply"),
                 ("etch_ops.py", "apply_library"), ("etch_ops.py", "converge"), ("mcp_server.py", "_call_tool")}
     helpers = _bridge_helpers()
     assert helpers["plan_library_state"] == {"library.state.plan"}

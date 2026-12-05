@@ -1096,11 +1096,7 @@ internal static class SheetDrawingPlanActions
         return (int)number;
     }
     private static string Csv(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private static string PublishedLibrarySha256(Request request)
     {
         if (request.Publication is null)

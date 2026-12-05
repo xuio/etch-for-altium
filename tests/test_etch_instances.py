@@ -74,7 +74,7 @@ def test_host_lease_precedes_markers_cleanup_and_selected_paths():
     root = Path(__file__).parents[1] / "native/managed-plugin/src/Etch.Plugin"
     module = (root / "AutomationModule.cs").read_text()
     assert module.index("InstanceConfiguration.AcquireLease(ServerConfig.Root)") < module.index("WriteLoadMarker();") < module.index("ReloadableWorkerHost.Initialize")
-    assert "var root = ServerConfig.Root;" in module
+    assert 'AtomicDiagnosticFile.Write(ServerConfig.Root, $"{name}.txt", content);' in module  # diagnostics stay per instance
     config = (root / "InstanceConfiguration.cs").read_text()
     assert "FileShare.Read" in config
     assert 'Path.Combine(baseRoot, "instances", id)' in config

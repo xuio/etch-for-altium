@@ -99,6 +99,8 @@ etch render path/to/Board.PcbDoc --region 10,20,40,45 | --layers "Top Layer,Top 
 etch render path/to/project.PrjPcb --all-sheets --pdf   # every SchDoc (+ PcbDocs) as PNGs and one <stem>.pdf; read-only, no OutJob
 etch pull libs/work/mylib.PcbLib         # host-observed bundle + models -> mylib.observed.json(+.assets), edit and apply it
 etch fetch libs/work/mylib.PcbLib        # host working copy -> local (after --detach / Ctrl-C)
+etch new libs/work/mylib.SchLib          # empty SchLib made by Altium (native API), downloaded; --overwrite replaces
+etch new libs/work/mylib.PcbLib --template C:\Etch\templates\seed.PcbLib   # a PcbLib is copied from a native template and cleared
 etch check path/to/project.PrjPcb [--drc]              # compile/ERC (+ native DRC) table; exit 3 on errors/violations
 # check counts errors/warnings as Altium does: violations suppressed by No-ERC directives or the project's
 # error reporting are shown apart ("suppressed: N") and do not fail the check; every counted violation is listed.
@@ -202,17 +204,15 @@ only read, check, list and render, with renders in etch's artifact folder and no
 `--read-only` writes `ETCH_MCP_ACCESS` into the entry instead (it can only tighten the config). See
 [`SECURITY.md`](../SECURITY.md).
 
-Offline-first, typed automation for the supported Altium Designer major family.
-Provider v1 is now **etch**: the public HTTP CLI is `etch`, the MCP server is
-`etch-mcp`, and IR schema IDs are `org.etch.*`. The production
-extension hosts an authenticated HTTP job service directly inside `X2.exe`.
-Clients can run on the same Windows machine or across an isolated host-only VM
-network; Altium API work is serialized on its UI thread.
+etch has three parts: the `etch` CLI, the `etch-mcp` MCP server, and the plugin,
+which hosts an authenticated HTTP job service directly inside `X2.exe`. IR schema
+IDs are `org.etch.*`. Clients run on the Altium PC itself or on another machine
+(remote mode); Altium API work is serialized on its UI thread.
 
 The current production capability map, native limitations, transaction model,
 security posture and native evidence are summarized in
 [`PRODUCTION-WORKFLOWS.md`](PRODUCTION-WORKFLOWS.md).
-Installation, upgrade and removal are `etch setup` and `etch uninstall` (see the README, "Install").
+Installation, upgrade and removal are `etch setup` and `etch uninstall` (see [INSTALL.md](INSTALL.md)).
 The stable Python CLI and stdio MCP adapter are documented in
 [`CLIENTS-AND-MCP.md`](CLIENTS-AND-MCP.md).
 
@@ -228,7 +228,7 @@ families remain explicitly canary-gated. See `MANAGED-API.md`.
 Complete symbols and footprints can also be selectively copied between native
 same-kind libraries with hash-bound planning, rename/collision policy,
 save/reopen verification and rollback through `library.transfer.*`.
-The extension also discovers Altium's installed IPC Footprint Generator through
+The plugin also discovers Altium's installed IPC Footprint Generator through
 its typed server record. `ipc_footprint.batch` drives Altium's built-in native
 batch creator as the primary path, with a managed queue of built-in single
 wizards only for explicit fallback families. Native 3D generation defaults on
@@ -365,11 +365,11 @@ in the screenshot.
 - OutJobs are parsed and configured through typed generator profiles, then run
   through Altium's native OutputBatch processes. The acceptance fixture
   covers Gerber, NC drill and ODB++ generation with fresh-file hashes.
-- The Windows VM does not need internet access.
+- The Altium PC does not need internet access.
 
 ## Reliability contract
 
-- Every request and result is bound to the in-process extension generation and
+- Every request and result is bound to the in-process plugin generation and
   native Altium process identity. Stale results from a prior generation are rejected.
 - Native sessions are bounded by call count and age. Unsafe research probes use
   one cold Altium process per property family.
@@ -390,20 +390,23 @@ in the screenshot.
 ## Layout
 
 ```text
-src/etch_for_altium/       portable HTTP client, MCP adapter and offline IR tools
-native/managed-plugin/       in-process managed Altium extension
-windows/                     extension install, launch, validation and packaging scripts
-schemas/                     public JSON Schema contracts
-fixtures/                    canonical IR acceptance corpus and hashed assets
-examples/                    request fixtures for the isolated VM
-tests/                       local deterministic tests
-docs/                        architecture, release gates and native evidence
+src/etch_for_altium/    the etch CLI, the MCP server, the agent skills and offline IR tools
+native/managed-plugin/  the in-process Altium plugin and the .NET tools (ProviderDataCli)
+windows/                plugin install, launch, validation and packaging scripts; the installer
+config/                 shipped policy and binding data the plugin and client read
+generated/              the action catalogue and API surface (generated; see CONTRIBUTING.md)
+schemas/                public JSON Schema contracts
+fixtures/               canonical IR acceptance corpus, hashed assets and the NodeMCU sample
+examples/               example action requests and a sample plugin server.json
+scripts/                generators and maintainer tools
+tests/                  local deterministic tests
+docs/                   user guides and reference (index: docs/README.md)
 ```
 
 ## Install on Windows
 
 `etch setup` (Quick start) runs the build/install steps below for you. By hand: build and install the
-native extension while Altium is closed, configure its
+plugin while Altium is closed, configure its
 loopback listener, then start Altium in the interactive Windows session:
 
 ```powershell
@@ -419,7 +422,7 @@ The default endpoint is `http://127.0.0.1:8766`. Host-only mode requires TLS,
 an exact client allowlist and a Windows Firewall rule generated by the same
 configuration script. The portable Python client can run on Windows, macOS or Linux.
 
-The managed extension starts with no bootstrap document and requires no script
+The plugin starts with no bootstrap document and requires no script
 project or startup UI step. `windows/start-managed-altium.ps1`
 requires PID-bound load/listener markers and HTTP health. An `X2.exe` process
 without an accessible main window is never accepted as ready. A virtual machine
@@ -432,7 +435,7 @@ session-0 launches are rejected.
 `etch describe <action>` shows its params, errors and an example `etch call` (MCP: `etch_search`, `etch_describe`).
 How to explore an existing design step by step: the etch-review skill ([SKILL.md](../src/etch_for_altium/skills/etch-review/SKILL.md)).
 
-- `GET /v1/health` — in-process extension liveness
+- `GET /v1/health` — in-process plugin liveness
 - `GET /v1/ready` — worker heartbeat plus exact AD version
 - `GET /v1/capabilities` — actions and per-action maturity
 - `GET /v1/openapi.json` — machine-readable public contract
@@ -455,14 +458,14 @@ and ASCII OutJob inspection/configuration; native OutJob execution; project and
 LibPkg-to-IntLib compile; render comparison; and reviewed baseline approval.
 Specialized netlist, BOM, PDF, ERC and DRC actions perform fail-closed semantic
 validation. The authoritative action and maturity catalog is generated from the
-native extension at [`generated/actions.json`](../generated/actions.json).
+plugin at [`generated/actions.json`](../generated/actions.json).
 `ir.migrate` performs deterministic, schema-aware desired-state migrations;
 it defaults to dry-run and never overwrites either its source or an existing
 destination.
 
 Local library metadata additionally uses `library.template.validate`,
 `library.template.plan`, `library.template.apply`, `library.schema.plan` and
-`library.schema.apply`. These native-extension actions provide hash-pinned
+`library.schema.apply`. These plugin actions provide hash-pinned
 template inheritance, typed and locked parameter policy, canonical Component
 IR create/update/no-op plans, and lossless versioned symbol/component/release
 migrations. Apply is bound to the approved plan and input hashes, publishes
@@ -547,7 +550,10 @@ native creation covers schematic harness connectivity and graphics.
   `--sheet` then asks for `--no-cache`.
 - **`etch diff`** writes each revision's project folder (Git LFS resolved) under
   `~/.cache/etch/revisions/<commit>`, exports it and reports parts added/removed/changed,
-  moved parts, net pin changes, BOM line changes and board sections that changed.
+  moved parts, net pin changes, BOM line changes and board sections that changed. Rotations compare
+  modulo 360 (Altium saves 360 as 0, which is not a move). Component parameter changes are listed per
+  parameter: added, removed and changed. The parameters are the schematic/BOM ones; PCB-side component
+  parameters are not part of the export.
 - **`etch board pull|apply`** round-trips a PcbDoc's board setup through
   `<PcbDoc>.board-setup.json` in the exact input shapes of the typed writers
   (`pcb.stackup.apply`, `pcb.rules.apply`, `pcb.connectivity.apply`, `pcb.impedance.apply`,
@@ -594,23 +600,23 @@ agent surfaces without requiring Altium or resolving VM-local paths.
 Native PCB topology is available through `pcb.routing.topology.*`,
 `pcb.planes.*`, `pcb.teardrops.*` and `pcb.testpoints.*`. The implementation
 uses hash-bound desired state, durable ownership, rollback and exact
-safe-save/close/reopen verification; it never replaces unowned copper. Run
-`windows/test-managed-pcb-topology.ps1` for the production gate.
+safe-save/close/reopen verification; it never replaces unowned copper. Its
+production gate runs on the maintainers' Altium test host.
 `pcb.copper.inspect` is the read-only bulk copper view for analysis (EMC, SI,
 clearance): every pad, via and the board outline in mm (`frame` board origin
 by default, or `absolute` like `pcb.query`), with board layer names, plane and
 removed-pad layers, filters (`layers`, `nets`, `designators`, `region_mm`) and a
 `limit` + `truncated` flag.
 Native drill-pair and backdrill desired state is exposed through
-`pcb.drill_pairs.inspect/apply`; run `windows/test-managed-drill-pairs.ps1` for
-its create/no-op/update/delete gate.
+`pcb.drill_pairs.inspect/apply`; a create/no-op/update/delete gate on the
+maintainers' Altium test host covers it.
 
 ## Rendering
 
 `render.pcblib` accepts one `footprint` or a `footprints` array. `views` accepts
 `2d`, `top`, `bottom`, `front`, `back`, `left`, `right` and `isometric`.
 `layers` accepts the fourteen released layer names above. A batch is checkpointed
-after each component and resumes after an extension restart if its source hash
+after each component and resumes after a plugin restart if its source hash
 and request signature still match. Every job writes PNG QA metadata, a JSON
 manifest and an HTML gallery.
 
@@ -622,7 +628,7 @@ hash-verified native captures and creates an explicit review receipt.
 render the whole library. It reads the native part count and renders every unit
 of multipart devices; no part is silently omitted.
 
-The extension sets camera direction, projection and fit through native editor
+The plugin sets camera direction, projection and fit through native editor
 APIs and verifies the resulting native state before capture. Rendering never
 uses fixed screen coordinates or an unverified click as acceptance evidence.
 
@@ -687,12 +693,12 @@ maps. It preserves explicitly ignored manual geometry across regeneration.
 The managed multi-board tests copy their fixtures to local NTFS, compile the
 child projects and require zero native schematic or assembly blockers.
 
-`windows/run-managed-end-to-end-golden.ps1` is the release-scale managed API
-gate: IR component authoring, native project compile and Difference/Change ECO,
+The release-scale managed API gate (a maintainer test-host script, not shipped)
+covers IR component authoring, native project compile and Difference/Change ECO,
 project variables, PCB grids/stackup/rules, DRC, Draftsman PDF, variant OutJob,
 native editor views/single-layer captures and typed SchDoc/PcbDoc readback. It
-writes one hash-bound aggregate receipt and accepts `-ResumeEcoReceipt` only to
-reuse an already passing ECO receipt during development. Direct CAD capability
+writes one hash-bound aggregate receipt and can reuse an already passing ECO
+receipt only during development. Direct CAD capability
 discovery is separately rerunnable through `pcb.exchange.discover` without
 opening the Importer Manager dialog.
 
@@ -748,8 +754,8 @@ unverified footprint association or absent mapped pads.
 The compact production-hardening and memory fixture is the pinned open-source
 NodeMCU Altium project under `fixtures/open-source/nodemcu-devkit`. Canaries
 verify its upstream hashes, copy it to a disposable allowlisted directory, and
-never save into the vendored source. Run `windows/test-managed-project-soak.ps1`
-for repeated compile/inspect memory slopes, worker stability, bounded Messages
+never save into the vendored source. A soak run on the maintainers' test host
+checks repeated compile/inspect memory slopes, worker stability, bounded Messages
 artifacts, and native document/project cleanup.
 
 ## Native project environment and Git

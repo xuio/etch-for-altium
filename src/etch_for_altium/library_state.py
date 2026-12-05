@@ -160,6 +160,66 @@ def content_hash(value: Any) -> str:
     return "sha256:" + hashlib.sha256(canonical_bytes(value)).hexdigest()
 
 
+#: Font 1 of a new SchLib: Altium's default system font, in the current ``font_spec`` form.
+DEFAULT_SCH_FONT_SPEC = {"name": "Times New Roman", "size_internal": 10, "rotation": 0, "underline": False,
+                         "italic": False, "bold": False, "strikeout": False}
+
+
+def migrate_symbol_ir(document: dict) -> list[str]:
+    """Upgrade older SchLib symbol IR in place to the current form; return one plain line per change kind.
+
+    Older bundles carry a SchLib-local ``font_id`` instead of the portable ``font_spec``, keep the
+    derived ``at_internal`` of auto-positioned text, and write pin maps in source order. The host
+    observes ``font_spec`` and sorted pin maps, so such a bundle never converges as written. Font 1 is
+    Altium's default font (:data:`DEFAULT_SCH_FONT_SPEC`); other font IDs depend on the source
+    library's font table, so they are left as they are and reported.
+    """
+    if str(document.get("library_kind") or "").lower() != "schlib":
+        return []
+    fonts = dropped_ids = positions = maps = 0
+    unknown: list[str] = []
+    for resource in document.get("resources") or []:
+        spec = resource.get("spec") if isinstance(resource, dict) else None
+        if not isinstance(spec, dict):
+            continue
+        for implementation in spec.get("implementations") or []:
+            if isinstance(implementation, dict) and isinstance(implementation.get("map_as_string"), str):
+                ordered = _normalize(implementation["map_as_string"], "map_as_string")
+                if ordered != implementation["map_as_string"]:
+                    implementation["map_as_string"] = ordered
+                    maps += 1
+        for primitive in spec.get("primitives") or []:
+            if not isinstance(primitive, dict):
+                continue
+            if "font_id" in primitive and isinstance(primitive.get("font_spec"), dict):
+                del primitive["font_id"]
+                dropped_ids += 1
+            elif "font_id" in primitive and primitive["font_id"] == 1:
+                del primitive["font_id"]
+                primitive["font_spec"] = dict(DEFAULT_SCH_FONT_SPEC)
+                fonts += 1
+            elif "font_id" in primitive:
+                unknown.append(f"{resource.get('name')} {primitive.get('kind')} {primitive.get('name') or ''}".strip()
+                               + f" (font_id {primitive['font_id']})")
+            if primitive.get("kind") in {"parameter", "designator"} and primitive.get("autoposition") is True \
+                    and "at_internal" in primitive:
+                del primitive["at_internal"]
+                positions += 1
+    lines = []
+    if fonts:
+        lines.append(f"{fonts} text font(s): font_id 1 -> font_spec (Altium's default Times New Roman 10)")
+    if dropped_ids:
+        lines.append(f"{dropped_ids} redundant font_id(s) removed (font_spec is the font)")
+    if positions:
+        lines.append(f"{positions} at_internal of auto-positioned text removed (Altium places that text)")
+    if maps:
+        lines.append(f"{maps} pin map(s) sorted to the canonical (pin:pad) order")
+    if unknown:
+        lines.append(f"{len(unknown)} text(s) keep a SchLib-local font_id; add font_spec if apply reports drift: "
+                     + "; ".join(unknown[:5]) + (" ..." if len(unknown) > 5 else ""))
+    return lines
+
+
 def semantic_step_hash(payload: bytes | str) -> str:
     """Hash stable STEP geometry while retaining raw bytes as a separate asset hash.
 
@@ -209,13 +269,36 @@ def load(path: str | Path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
 
 
-def dump(path: str | Path, value: dict) -> dict:
-    result = canonical(value)
+def _text_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(key): _text_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_text_value(item) for item in value]
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return int(value)              # 1.0 and 1 are one canonical value; write the integer
+    return value
+
+
+def dump_text(value: Any) -> str:
+    """The diff-friendly IR text: sorted keys, two-space indent, UTF-8 (no escapes), LF, final newline.
+
+    Every IR file etch writes uses it, so an edit of one field changes one line, and reading
+    and rewriting an unchanged document gives the same bytes.
+    """
+    return json.dumps(_text_value(value), ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+
+
+def write_text(path: str | Path, value: Any) -> None:
+    """Write :func:`dump_text` atomically, with LF line endings on every platform."""
     target = Path(path); target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name + ".tmp")
-    temporary.write_text(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-                         encoding="utf-8")
+    temporary.write_bytes(dump_text(value).encode("utf-8"))
     temporary.replace(target)
+
+
+def dump(path: str | Path, value: dict) -> dict:
+    result = canonical(value)
+    write_text(path, result)
     return result
 
 
@@ -227,10 +310,7 @@ def dump_transport(path: str | Path, value: dict) -> dict:
     envelope for the native provider.
     """
     identity=canonical(value);result=deepcopy(value);result["content_hash"]=identity["content_hash"]
-    target=Path(path);target.parent.mkdir(parents=True,exist_ok=True)
-    temporary=target.with_name(target.name+".tmp")
-    temporary.write_text(json.dumps(result,ensure_ascii=False,sort_keys=True,indent=2)+"\n",encoding="utf-8")
-    temporary.replace(target)
+    write_text(path,result)
     return result
 
 

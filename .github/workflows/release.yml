@@ -21,8 +21,7 @@ on:
 permissions:
   contents: read
 
-# TODO(S7): a windows-latest job that builds the Inno Setup installer from the wheel above, attests it and uploads
-# it to the same draft release (owned by the installer lane; it needs no Altium DLLs).
+# The Windows installer is built from this draft release afterwards by installer.yml (docs/RELEASING.md).
 jobs:
   release:
     runs-on: ubuntu-latest

@@ -65,6 +65,15 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "step-semantic-hash":
+            {
+                // StepSemanticIdentity.HashFile (the provider's STEP model identity) for a JSON array of file paths;
+                // tests cross-check the client port library_state.semantic_step_hash against it.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)Etch.Plugin.StepSemanticIdentity.HashFile(item!.GetValue<string>()));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "process-parameter-check":
             {
                 // pcb.export/pcb.import command_parameters names refused as file/folder parameters (JSON array of names).
@@ -351,6 +360,22 @@ static int Run(string[] args)
                 if(raw["region_frame"] is JsonObject f){long[] L(string k)=>f[k]!.AsArray().Select(v=>v!.GetValue<long>()).ToArray();output["looks_absolute"]=RegionFrameCore.LooksAbsolute(L("region_nm"),L("origin_nm"),L("board_bounds_nm"));}
                 Console.WriteLine(output.ToJsonString());return 0;
             }
+            case "plugin-reliability":
+            {
+                // PluginReliabilityCore, FileSha256 and AtomicDiagnosticFile (S8-R12); input {"op": "...", ...}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                string? S(string k)=>raw[k]?.GetValue<string>();
+                JsonObject output=(raw["op"]?.GetValue<string>()) switch
+                {
+                    "readback-fallback"=>new JsonObject{{"falls_back",PluginReliabilityCore.ApplyReadbackFallsBack(S("code"))}},
+                    "bom-template"=>new JsonObject{{"resolved",PluginReliabilityCore.ResolveBomTemplate(S("project")!,S("template"))}},
+                    "track-length"=>PluginReliabilityCore.TrackLength(raw["mm"]!.GetValue<double>(),raw["unreadable"]!.GetValue<int>()) is var (mm,why)?new JsonObject{{"mm",mm},{"reason",why}}:new JsonObject(),
+                    "file-sha256"=>new JsonObject{{"hex",FileSha256.Hex(S("path")!)},{"prefixed",FileSha256.Prefixed(S("path")!)}},
+                    "diagnostic-write"=>new JsonObject{{"written",AtomicDiagnosticFile.Write(S("folder")!,S("name")!,S("content")!)}},
+                    var op=>throw new ArgumentException("unknown op "+op)
+                };
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
             case "recheck-math":
             {
                 // RecheckMathCore (pure); input {"op": "...", ...}
@@ -360,7 +385,7 @@ static int Run(string[] args)
                 JsonObject output=(raw["op"]?.GetValue<string>()) switch
                 {
                     "arc-length"=>new JsonObject{{"length",RecheckMathCore.ArcLength(D("radius"),D("start_deg"),D("end_deg"))}},
-                    "routed-length"=>RecheckMathCore.RoutedLength(D("native_mm"),I("tracks"),I("arcs"),I("pours"),raw["have_copper"]!.GetValue<bool>()) is var (mm,why)?new JsonObject{{"mm",mm},{"reason",why}}:new JsonObject(),
+                    "routed-length"=>RecheckMathCore.RoutedLength(D("native_mm"),I("tracks"),I("arcs"),I("pours"),raw["have_copper"]!.GetValue<bool>(),raw["unreadable"]?.GetValue<int>()??0) is var (mm,why)?new JsonObject{{"mm",mm},{"reason",why}}:new JsonObject(),
                     "stable-id"=>new JsonObject{{"id",RecheckMathCore.StableId(raw["parts"]!.AsArray().Select(v=>v!.GetValue<string>()))},{"num",RecheckMathCore.Num(D("number"))}},
                     "viewport"=>RecheckMathCore.ViewportSuggestion(I("width"),I("height"),I("actual_width"),I("actual_height")) is { } s?new JsonObject{{"width",s.Width},{"height",s.Height}}:new JsonObject{{"suggested",null}},
                     "pixel-arc"=>RecheckMathCore.PixelArc(A(),D("cx"),D("cy"),D("radius"),D("start_deg"),D("end_deg")) is var (x,y,r,a,w)?new JsonObject{{"cx",x},{"cy",y},{"r",r},{"start_deg",a},{"sweep_deg",w}}:new JsonObject(),

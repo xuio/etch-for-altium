@@ -1353,6 +1353,22 @@ class PreparedLibrary:
             self._temporary.cleanup()
 
 
+def _upgrade_desired(document: dict, asset_root: Path | None, prepared: "PreparedLibrary", log) -> bool:
+    """Migrate older symbol IR and fill missing model hashes in ``document`` (in place); True if it changed."""
+    from . import library_state
+    migrated = library_state.migrate_symbol_ir(document)
+    filled = etch_daily.fill_asset_hashes(document, asset_root) if asset_root is not None else []
+    for line in migrated:
+        log(f"upgraded older symbol IR: {line}")
+    if migrated:
+        prepared.notes["migrated"] = migrated
+    if filled:
+        prepared.notes["asset_hashes_filled"] = filled
+        log(f"filled {len(filled)} model hash(es) from the local asset files")
+    # A report-only line (font IDs left as they are) changes nothing.
+    return bool(filled) or any("keep a SchLib-local" not in line for line in migrated)
+
+
 def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: dict, *, restamp: bool,
                     overwrite_host: bool = False, assets: Path | None = None,
                     log: Callable[[str], None]) -> PreparedLibrary:
@@ -1376,23 +1392,30 @@ def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: 
         else:
             prepared.library = library
         if local_desired is not None:
+            from . import library_state
             source = local_desired
-            if restamp:
+            document = library_state.load(local_desired)
+            root = etch_daily.find_asset_root(document, local_desired, local_library, assets)
+            upgraded = restamp and etch_daily._is_library_bundle(document) and _upgrade_desired(document, root, prepared, log)
+            if upgraded:
+                # Filled hashes and migrated fields go into a scratch copy, restamped so its content_hash covers them.
+                source = prepared.scratch() / local_desired.name
+                supplied = document.get("content_hash")
+                document = library_state.dump_transport(source, document)
+                prepared.notes["restamped"] = True
+                log(f"restamped {local_desired}: content_hash {supplied} -> {document['content_hash']}")
+            elif restamp:
                 info = etch_daily.restamp_bundle(local_desired, prepared.scratch() / local_desired.name)
                 if info["restamped"]:
                     source = prepared.scratch() / local_desired.name
                     prepared.notes["restamped"] = True
                     log(f"restamped {local_desired}: content_hash {info['supplied']} -> {info['content_hash']}")
                 document = info["document"]
-            else:
-                from .library_state import load
-                document = load(local_desired)
             native = etch_daily.slot_path(settings, local_desired)
             staged = prepared.stager.push_input(source, native)
             prepared.desired = native
             prepared.notes["staged"].append({"local": str(local_desired), "host": native, "uploaded": staged.uploaded})
             log(f"staged {local_desired} -> {native} ({'uploaded' if staged.uploaded else 'unchanged'})")
-            root = etch_daily.find_asset_root(document, local_desired, local_library, assets)
             if root is not None:
                 directory = options.get("asset_directory") or etch_daily.native_asset_directory(prepared.library)
                 staged_assets = etch_daily.stage_assets(prepared.stager, document, root, directory)
@@ -1862,10 +1885,37 @@ def _project_content_key(project: Path, build_id: str = "", native_modules: str 
     return digest.hexdigest()
 
 
+#: Host scratch folder (under host_work_root, beside _render) for the design.state.inspect result file.
+EXPORT_SCRATCH_DIR = "_export"
+
+
+def inspect_design_state(bridge: ManagedBridge, settings: etch_daily.EtchSettings, native: str) -> dict:
+    """One ``design.state.inspect`` of ``native`` whose result comes back as a file, never in the job reply.
+
+    A large board's result (20.5 MB on a real one) is over the plugin's 16 MiB in-memory job-result limit
+    (RESULT_TOO_LARGE), which broke export and with it diff, trace and view. So the plugin always writes the result
+    to ``<host_work_root>\\_export\\<sha256(project)[:12]>\\design-state.json`` (etch's own work root, never beside
+    the design; one file per project, overwritten by the next export) and the client downloads it, checking its sha256.
+    """
+    key = hashlib.sha256(ntpath.normcase(native).encode("utf-8")).hexdigest()[:12]
+    artifact = ntpath.join(str(settings.host_work_root).rstrip("\\/"), EXPORT_SCRATCH_DIR, key, "design-state.json")
+    reply = bridge.call("design.state.inspect", {"project_path": native, "scopes": EXPORT_SCOPES, "artifact_path": artifact})
+    reply = reply.get("result", reply)
+    meta = reply.get("artifact")
+    if reply.get("response_embedded") is not False or not isinstance(meta, dict):
+        return reply                      # the result came inline (a host that ignores artifact_path)
+    with tempfile.TemporaryDirectory(prefix="etch-export-") as scratch:
+        local = Path(scratch) / "design-state.json"
+        bridge.download_artifact(str(meta["path"]), str(meta["sha256"]), local)
+        result = json.loads(local.read_text(encoding="utf-8"))
+    return result.get("result", result)
+
+
 def export(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, use_cache: bool = True) -> dict:
     """``etch export``: the design as structured JSON (components, nets, BOM, board, rules).
 
-    One ``design.state.inspect`` job on the host, normalized on the client. Exports of local
+    One ``design.state.inspect`` job on the host (result fetched as a file, :func:`inspect_design_state`), normalized
+    on the client. Exports of local
     projects are cached by the content of their design and library files plus the staging layout
     version and the host plugin build; a partial export, one with 0 components or one of a project
     with a missing library is never cached. The key includes the Altium build (no cache when the host
@@ -1888,8 +1938,7 @@ def export(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, us
             return json.loads(cache.read_text(encoding="utf-8"))
     # Read-only: a library missing locally does not change the design state; it is warned about, not fatal.
     native, _directory, _local = _native_project(stager, project, allow_missing_libraries=True)
-    result = bridge.call("design.state.inspect", {"project_path": native, "scopes": EXPORT_SCOPES})
-    result = result.get("result", result)
+    result = inspect_design_state(bridge, stager.settings, native)
     document = etch_design.normalize(result)
     failed = [row for row in result.get("failed_scopes") or [] if isinstance(row, dict)]
     if failed or result.get("partial"):

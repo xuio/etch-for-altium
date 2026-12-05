@@ -772,11 +772,7 @@ internal static class EtchLibrarySync
                 .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
             : null;
 
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
 
     private static string? OutputIdentity(string path)
     {

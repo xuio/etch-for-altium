@@ -1078,9 +1078,5 @@ internal static class SheetDrawingBookActions
     private static string Allowed(string path) => ServerConfig.Load().RequireAllowedPath(path);
     // Owner decision 2026-09-26: the daily work root is as eligible as canaries; release roots are not.
     private static bool IsCandidate(string path) => ServerConfig.IsCandidateOrDaily(path);
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
 }

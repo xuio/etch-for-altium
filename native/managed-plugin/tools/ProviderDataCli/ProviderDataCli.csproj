@@ -14,6 +14,8 @@
     <!-- Private overlay members (etch-re-overlay/provider-data-cli: dormant OLE stream commands, guarded by ETCH_OLE_READER). -->
     <Compile Include="$(EtchReOverlayDir)provider-data-cli\*.cs" LinkBase="ReOverlay" Condition="'$(_EtchOverlayUsable)' == 'true'" />
     <ProjectReference Include="..\..\src\Etch.ProviderData\Etch.ProviderData.csproj" />
+    <!-- The provider's STEP model identity, compiled in so tests can cross-check the Python port. -->
+    <Compile Include="..\..\src\Etch.Plugin\StepSemanticIdentity.cs" Link="Shared\StepSemanticIdentity.cs" />
   </ItemGroup>
   <Import Project="..\..\src\EtchReOverlay.targets" />
 </Project>

@@ -1110,7 +1110,7 @@ internal static class DialogPolicyMonitor
     private static long Style(IntPtr window) => GetWindowLongPtr(window, -16).ToInt64();
     private static long ExtendedStyle(IntPtr window) => GetWindowLongPtr(window, -20).ToInt64();
     internal static string HashFingerprint(DialogWindowFingerprint value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions.Default))).ToLowerInvariant();
-    private static string HashFile(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
 
     private delegate bool WindowCallback(IntPtr window, IntPtr parameter);
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, IntPtr parameter);

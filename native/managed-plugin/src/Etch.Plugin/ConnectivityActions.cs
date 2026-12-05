@@ -719,11 +719,13 @@ internal static class ConnectivityActions
     /// next to free copper tracks/arcs becomes null with routed_length_reason. track_length_mm is etch's own sum of the
     /// net's free copper track and arc centre-line lengths (polygon children, keepouts and non-copper layers excluded; vias
     /// and pours add nothing).</summary>
-    internal sealed record NetCopper(double TrackLengthMm, int TrackCount, int ArcCount, int PourCount);
+    /// A primitive that throws on read is counted in Unreadable; then track_length_mm is null with track_length_reason
+    /// instead of a silently short sum (S8-R12).
+    internal sealed record NetCopper(double TrackLengthMm, int TrackCount, int ArcCount, int PourCount, int Unreadable = 0);
 
     internal static Dictionary<string, NetCopper> NetCopperStats(PCB.IPCB_Primitive[] objects)
     {
-        var sums = new Dictionary<string, (double Coord, int Tracks, int Arcs, int Pours)>(StringComparer.OrdinalIgnoreCase);
+        var sums = new Dictionary<string, (double Coord, int Tracks, int Arcs, int Pours, int Unreadable)>(StringComparer.OrdinalIgnoreCase);
         foreach (var value in objects)
         {
             var id = value.Internal_GetState_ObjectID();
@@ -753,16 +755,22 @@ internal static class ConnectivityActions
                     sum.Pours++;
                 sums[net] = sum;
             }
-            catch (COMException) { }
+            catch (COMException)
+            {
+                sums.TryGetValue(net, out var failed);
+                failed.Unreadable++;
+                sums[net] = failed;
+            }
         }
-        return sums.ToDictionary(pair => pair.Key, pair => new NetCopper(NativeUnits.CoordToMillimeters((long)Math.Round(pair.Value.Coord)), pair.Value.Tracks, pair.Value.Arcs, pair.Value.Pours), StringComparer.OrdinalIgnoreCase);
+        return sums.ToDictionary(pair => pair.Key, pair => new NetCopper(NativeUnits.CoordToMillimeters((long)Math.Round(pair.Value.Coord)), pair.Value.Tracks, pair.Value.Arcs, pair.Value.Pours, pair.Value.Unreadable), StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Centre-line length of an arc (internal units); pure maths in RecheckMathCore (tested via ProviderDataCli).</summary>
     internal static double ArcLength(double radius, double startDeg, double endDeg) => ProviderData.RecheckMathCore.ArcLength(radius, startDeg, endDeg);
 
     internal static (double? Mm, string? Reason) RoutedLength(double nativeMm, NetCopper? copper) =>
-        ProviderData.RecheckMathCore.RoutedLength(nativeMm, copper?.TrackCount ?? 0, copper?.ArcCount ?? 0, copper?.PourCount ?? 0, copper is not null);
+        ProviderData.RecheckMathCore.RoutedLength(nativeMm, copper?.TrackCount ?? 0, copper?.ArcCount ?? 0, copper?.PourCount ?? 0, copper is not null,
+            copper?.Unreadable ?? 0);
 
     private static Dictionary<string, object?> NetRow(PCB.IPCB_Net net, Dictionary<string, NetCopper> copper, bool includeInternal)
     {
@@ -770,6 +778,7 @@ internal static class ConnectivityActions
         var internalLength = net.GetState_RoutedLength();
         copper.TryGetValue(name, out var stats);
         var (routed, reason) = RoutedLength(NativeUnits.CoordToMillimeters(internalLength), stats);
+        var (track, trackReason) = ProviderData.PluginReliabilityCore.TrackLength(stats?.TrackLengthMm ?? 0, stats?.Unreadable ?? 0);
         var row = new Dictionary<string, object?>
         {
             ["name"] = name,
@@ -780,10 +789,12 @@ internal static class ConnectivityActions
             ["via_count"] = net.GetState_ViaCount(),
             ["routed_length_mm"] = routed,
             ["routed_length_reason"] = reason,
-            ["track_length_mm"] = Math.Round(stats?.TrackLengthMm ?? 0, 6),
+            ["track_length_mm"] = track,
             ["connectively_invalid"] = net.GetState_ConnectivelyInvalid(),
             ["in_differential_pair"] = net.GetState_InDifferentialPair()
         };
+        if (trackReason is not null)
+            row["track_length_reason"] = trackReason;   // only when set: rows of fully readable nets are unchanged
         if (includeInternal)
             row["routed_length_internal"] = internalLength;   // D4: internal units only on request
         return row;
@@ -808,11 +819,7 @@ internal static class ConnectivityActions
             });
     }
     private static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
     private static string Backup(string path)
     {

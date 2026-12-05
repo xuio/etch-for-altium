@@ -1,0 +1,36 @@
+name: Feature request
+description: Suggest a new command, action or improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For open questions or early ideas, GitHub Discussions is often the better place. Please leave out
+        anything from your designs you do not want public.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The task in Altium you want etch (or your agent) to do, and why.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How you do it today
+      description: The etch commands you tried, or the manual steps in Altium.
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: A command, flag, MCP tool or output you have in mind (optional).
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where you would use it
+      multiple: true
+      options:
+        - CLI
+        - MCP / agent
+        - In Altium (status panel, Sync)
+        - Not sure

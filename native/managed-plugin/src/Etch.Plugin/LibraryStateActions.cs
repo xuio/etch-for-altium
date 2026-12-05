@@ -1293,7 +1293,8 @@ internal static class LibraryStateActions
             });
             return new Observation(null, nativeSha, false, timer.ElapsedMilliseconds, cachePath, contentHash, shards.Count, loss, stepExtracts, stepHits, bytesHashed, export.Count, resources.Count - export.Count, remove.Count, true);
         }
-        catch (Exception exception) when (exception is not ApiException { Code: "UNSAVED_DOCUMENT_CHANGES" })
+        // A refusal or a MEMORY_BUDGET_* ceiling propagates: a full observe would need more memory than this pass.
+        catch (Exception exception) when (Etch.ProviderData.PluginReliabilityCore.ApplyReadbackFallsBack((exception as ApiException)?.Code))
         {
             AutomationModule.ReportActivity("library.apply.readback-fail-closed", "Apply readback fell back to full observe: " + exception.Message, 0, 1, new
             {
@@ -2477,11 +2478,7 @@ internal static class LibraryStateActions
                 memory_ceiling_bytes = ceiling
             });
     }
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private static string HashText(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
     /// <summary>The open document for <paramref name="path"/> (Altium's lookup, then a case-insensitive full-path
     /// census over every server module, so a library open in another project or as a free document is found).</summary>

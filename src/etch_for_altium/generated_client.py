@@ -354,7 +354,7 @@ class EtchClient:
         return self.call("library.import", params, timeout_s=timeout_s)
 
     def library_initialize(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:
-        """Create a clean PcbLib from an allowlisted native template with typed empty-library readback."""
+        """Create a clean SchLib (Altium OpenNewDocument, or a template) or PcbLib (from an allowlisted native template) with typed empty-library readback."""
         return self.call("library.initialize", params, timeout_s=timeout_s)
 
     def library_inspect(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:

@@ -946,11 +946,7 @@ internal static class LibrarySchemaActions
         File.Copy(path, backup, false);
         return backup;
     }
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private static string HashBytes(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
     private static string HashJson(JsonElement value) => HashBytes(Encoding.UTF8.GetBytes(value.GetRawText()));
     private static string HashJsonNode(JsonObject value) => HashBytes(Encoding.UTF8.GetBytes(CanonicalNode(value, null, true).ToJsonString(CanonicalJsonOptions)));

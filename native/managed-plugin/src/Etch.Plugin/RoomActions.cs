@@ -1437,11 +1437,7 @@ internal static class RoomActions
         if (IClientHelper.GetDocumentByPath(client, path) is not null)
             throw new ApiException(422, "PCBDOC_CLOSE_FAILED", path);
     }
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     // Room ownership index persisted as the native union index. New objects use the etch seed; objects written by
     // earlier builds carry the legacy seed, so lookups take an existing object under either seed (no re-indexing).
     internal const string RoomSeed = "etch-room:";

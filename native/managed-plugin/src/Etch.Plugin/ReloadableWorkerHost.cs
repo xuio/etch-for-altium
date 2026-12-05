@@ -186,7 +186,8 @@ internal static class ReloadableWorkerHost
     internal static ActionCapability[] Capabilities()
     {
         lock (Gate)
-            return _active is null ? CapabilityCatalog.All : ParseCapabilities(_active.CapabilitiesJson);
+            // Parsed once per loaded worker generation (a reload, i.e. a new worker file, brings a new generation).
+            return _active is null ? CapabilityCatalog.All : _active.CapabilityList;
     }
 
     internal static ActionCapability? FindCapability(string action) => Capabilities().FirstOrDefault(item => item.Action == action);
@@ -300,8 +301,8 @@ internal static class ReloadableWorkerHost
             var entry = Activator.CreateInstance(type) ?? throw new InvalidOperationException("Worker entry construction returned null.");
             var capabilities = type.GetMethod("Capabilities", BindingFlags.Instance | BindingFlags.Public)?.Invoke(entry, null) as string // etch-self-reflection
                 ?? throw new MissingMethodException(type.FullName, "Capabilities");
-            _ = ParseCapabilities(capabilities);
-            return new WorkerGeneration(generation, hash, assembly.GetName().Version?.ToString() ?? "unknown", source, shadowRoot, context, entry, type, capabilities, DateTimeOffset.UtcNow);
+            var parsed = ParseCapabilities(capabilities);
+            return new WorkerGeneration(generation, hash, assembly.GetName().Version?.ToString() ?? "unknown", source, shadowRoot, context, entry, type, capabilities, parsed, DateTimeOffset.UtcNow);
         }
         catch { context.Unload(); throw; }
     }
@@ -448,7 +449,7 @@ internal static class ReloadableWorkerHost
     }
 
     private sealed class WorkerGeneration(long generation, string sha256, string version, string sourcePath, string shadowRoot,
-        WorkerLoadContext context, object entry, Type entryType, string capabilitiesJson, DateTimeOffset loadedUtc)
+        WorkerLoadContext context, object entry, Type entryType, string capabilitiesJson, ActionCapability[] capabilityList, DateTimeOffset loadedUtc)
     {
         private WorkerLoadContext? _context = context;
         private object? _entry = entry;
@@ -459,6 +460,7 @@ internal static class ReloadableWorkerHost
         internal string SourcePath { get; } = sourcePath;
         internal string ShadowRoot { get; } = shadowRoot;
         internal string CapabilitiesJson { get; } = capabilitiesJson;
+        internal ActionCapability[] CapabilityList { get; } = capabilityList;
         internal DateTimeOffset LoadedUtc { get; } = loadedUtc;
         internal Stream? Resource(string name) => _entryType?.Assembly.GetManifestResourceStream(name);
         internal object? Invoke(string method, params object?[] arguments)

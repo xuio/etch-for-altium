@@ -1,6 +1,6 @@
 # Validation record
 
-The production architecture is the managed extension loaded directly into
+The production architecture is the plugin loaded directly into
 Altium plus the portable HTTP client. Validation never accepts reconstructed
 CAD state as authority: native inspection, native editor renders, native
 save/close/reopen read-back, project compilation and fresh output artifacts are
@@ -81,9 +81,8 @@ save/close/reopen re-export, atomic publication and an empty second plan. The
 portable Python implementation must produce the same canonical SHA-256 as the
 native provider; transport paths and raw model bytes are verified separately.
 
-Run `windows/test-library-import.ps1` for read-only adoption,
-`windows/test-library-state.ps1` for refresh and
-`windows/test-library-state-roundtrip.ps1` for plan or converge. The pragmatic
+The maintainers' Altium test host runs the read-only adoption, refresh and
+plan/converge round-trip gates. The pragmatic
 project gate exercises the full production PcbLib and SchLib plus one isolated
 changed apply; deeper property matrices can grow as future projects encounter
 new native state.

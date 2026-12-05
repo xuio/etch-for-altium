@@ -174,9 +174,5 @@ public static class ProjectReviewCore
     private static string Required(JsonObject value, string name) => value[name]?.GetValue<string>() is { Length: > 0 } text ? text : throw new InvalidDataException(name + " is required");
     private static int Int(JsonObject value, string name) => value[name]?.GetValue<int>() ?? throw new InvalidDataException(name + " integer is required");
     private static string Qualified(string value) => value.StartsWith("sha256:", StringComparison.Ordinal) ? value : "sha256:" + value;
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => FileSha256.Hex(path);
 }

@@ -168,9 +168,5 @@ internal static partial class CamVerificationActions
     }
 
     private static bool SameHash(string left, string right) => left.Trim().Replace("sha256:", "", StringComparison.OrdinalIgnoreCase).Equals(right, StringComparison.OrdinalIgnoreCase);
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
 }

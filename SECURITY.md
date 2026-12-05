@@ -98,6 +98,10 @@ marker in `C:\Etch\evidence`, the worker DLLs and `server.json` in the plugin co
 without following a link: the file and every folder above it must not be a junction or symbolic link, and
 the file is created new and then moved into place with a plain rename (`MoveFileEx`), which replaces a link
 itself and never its target and fails on a folder or junction; the link check runs again on every retry.
+The plugin itself is never elevated. It writes its diagnostics (status files in the config folder and the
+per-job error logs in `logs\jobs`) the same way: a new temporary file in the same folder, then a move over the
+target, so a reader never sees half a file; when the folder or the file is a junction or symbolic link it writes
+nothing.
 The https certificate receipt that `etch setup --allow-remote` trusts lives in
 `%ProgramData%\Etch\receipts\managed-api-certificate.json` (an older receipt in `C:\Etch\evidence` is not
 trusted: the next `--allow-remote` makes a new certificate, and each client runs `etch setup --connect` again).

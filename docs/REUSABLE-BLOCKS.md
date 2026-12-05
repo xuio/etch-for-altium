@@ -20,7 +20,7 @@ only by its current designator.
 4. Materialize repeated-channel or explicit schematic instances.
 5. Plan room replication against the freshly inspected target PCB state.
 6. Review conflicts and the hash-bound operation plan.
-7. Apply through the managed extension, save, close, reopen and verify.
+7. Apply through the plugin, save, close, reopen and verify.
 8. Compile, run connectivity/DRC gates and render the affected native layers.
 
 Offline actions are:

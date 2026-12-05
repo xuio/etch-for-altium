@@ -414,11 +414,7 @@ internal static class ReusableBlockActions
         if (IClientHelper.GetDocumentByPath(client, path) is not null)
             throw new ApiException(422, "SCHDOC_CLOSE_FAILED", path);
     }
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
 
     private sealed record EntrySpec(string StableId, string Name, string Side, int IoType, long[] AtNm, string? HarnessType);
     private sealed record InstanceSpec(string StableId, string Mode, string Name, string FileName, long[] AtNm, long[] SizeNm, Dictionary<string, string> Parameters, EntrySpec[] Entries);

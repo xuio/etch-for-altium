@@ -22,7 +22,9 @@ PERSON_ONLY = {"model apply", "library.model_transform.apply", "release approve"
                # S8-R6 (Gemini 8): sealed approvals are person-only in restricted mode too
                "system.upgrade_gate.accept_canary", "schematic.sheet_book.accept",
                # S8-R8 (Gemini confirm 3, F5): wrappers that always run a person-only action inherit its step
-               "sheets keep", "project complete", "etch_project_complete", "upgrade check"}
+               "sheets keep", "project complete", "etch_project_complete", "upgrade check",
+               # S8-R10: selftest runs a no-op library.converge on its fixture library
+               "selftest", "etch_selftest"}
 
 
 def _all_tools():
@@ -151,9 +153,8 @@ def test_effect_counts_and_old_mutating_flag_differences_are_the_reviewed_ones()
                       # S8-R6 (Gemini 1): they write a report, bundle or captures on the host by default
                       "schematic.refresh", "schematic.project.refresh", "schematic.check", "pcb.drc",
                       # S8-R9 (Gemini confirm 4, F4a): they refresh <lib>.assets\.provider-cache beside the library
-                      "library.state.plan", "library.state.review",
-                      # S8-R8 (Gemini confirm 3, F4): the default compare report lands in the plugin config root
-                      "pcb.eco.preview", "pcb.eco.describe"}
+                      "library.state.plan", "library.state.review"}
+    # S8-R10: pcb.eco.preview/describe are read again (default report in etch's work root, not the config root)
 
 
 # --------------------------------------------------------------------------- mode setting

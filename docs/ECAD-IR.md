@@ -132,8 +132,8 @@ migration registry supports the development `0.0.1` form (`nanometer` and
 degree rotation), and upgrades 0.1.0 documents to 0.2.0 without inventing
 native properties. Lossy migration is forbidden.
 
-Board-scale IR v2 adds an M9 compatibility registry for existing whole-library
-and SchDoc state. `etch migrate --input V1_JSON --address STABLE_ADDRESS
+Board-scale IR v2 adds a compatibility registry for existing whole-library
+and SchDoc state. `ProviderDataCli migrate --input V1_JSON --address STABLE_ADDRESS
 --output V2_JSON --receipt RECEIPT_JSON` wraps the entire canonical v1 document
 as one `org.etch.wrapped-v1-resource` content leaf. The source payload,
 including its legacy `content_hash`, is retained whole. The receipt binds old

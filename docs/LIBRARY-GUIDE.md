@@ -73,6 +73,14 @@ etch render libs/work/my-parts.SchLib --only MYPART           # check the symbol
 `--only` is required when rendering a SchLib. The bundle format is `org.etch.library-bundle`
 (`schemas/library-bundle.schema.json`, [LIBRARY-IR.md](LIBRARY-IR.md)).
 
+Bundles from older etch versions are upgraded on apply: a symbol text's `font_id` 1 becomes the
+`font_spec` of Altium's default font (Times New Roman 10), auto-positioned text loses its derived
+`at_internal`, and pin maps are sorted. etch prints one line per kind of change. Other font IDs depend
+on the old library's font table; they are kept and named, so you can add a `font_spec` by hand.
+
+`etch pull` writes the bundle with sorted keys, two-space indent and LF line endings, so editing one field
+changes one line of the diff.
+
 ## 6. Change a footprint the same way
 
 `etch pull` / edit / `etch apply` works for PcbLibs too (parameters, primitives, model links). Apply is
@@ -86,6 +94,17 @@ libraries open on the host.
 Put the manufacturer STEP next to the bundle as an asset (`<bundle stem>.assets/`) and reference it from
 the footprint's body in the desired bundle, then `etch apply ... --assets <dir>`. Manufacturer models
 take precedence over generated ones ([ECAD-IR.md](ECAD-IR.md)).
+
+You do not type model hashes. When an asset has no `sha256`, or a `component-body` has no `model_sha256`,
+`etch apply` computes them from the local file (the same STEP identity the host uses) and restamps the copy
+it sends; your bundle file is not rewritten. A body takes the asset its `model_path` names, or the only
+asset when there is one.
+
+Altium re-exports an embedded STEP through its own writer, so a vendor file and Altium's copy of it can have
+different identities. If the first apply of a new vendor model ends in `LIBRARY_STATE_DRIFT_REMAINS` on the
+body, the error's `failed_observed_path` bundle names Altium's copy in the host's `<library stem>.assets`
+folder. Use that file as the asset (and drop the old hashes so apply fills them again): from then on the
+model round-trips unchanged.
 
 Then place the body on the pads with `etch model inspect | preview | apply`: you (or an LLM) look at
 Altium's own renders of candidate poses and apply the one that fits. See

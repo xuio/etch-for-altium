@@ -34,7 +34,7 @@ internal static class CrossProbeActions
             });
         VerifySources(sync, projectPath, pcbPath, project);
         var schematic = SchematicObjects(client, project);
-        var pcb = PcbObjects(client, pcbPath);
+        var pcb = PcbObjects(client, pcbPath, out var pcbSkipped);
         var result = CrossProbeCore.Build(sync, differenceId, schematic, pcb);
         var canonical = result["canonical"]!.AsObject();
         var captureRoot = JsonFields.String(parameters, "capture_directory");
@@ -86,6 +86,7 @@ internal static class CrossProbeActions
             ["captures"] = captures,
             ["read_only"] = true,
             ["source_hashes_verified_after"] = true,
+            ["pcb_index_skipped_objects"] = pcbSkipped,
             ["selection_authority"] = "exact native UniqueID after hash-bound semantic resolution; no coordinates, pointer addresses, descriptor tokenization, or fuzzy matching"
         };
         return InspectionArtifacts.Complete(parameters, result);
@@ -179,8 +180,9 @@ internal static class CrossProbeActions
         finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(container, ref owned); }
     }
 
-    private static JsonArray PcbObjects(IClient client, string path)
+    private static JsonArray PcbObjects(IClient client, string path, out int skipped)
     {
+        skipped = 0;
         _ = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
         var hash = "sha256:" + Hash(path);
@@ -224,7 +226,9 @@ internal static class CrossProbeActions
                         net = ((PCB.IPCB_Net)value).GetState_Name() ?? "";
                     rows.Add(new JsonObject { ["stable_address"] = $"pcb/{kind}/{id}", ["resource_hash"] = hash, ["unique_id"] = id, ["capture_unique_id"] = id, ["kind"] = kind, ["designator"] = designator, ["source_unique_id"] = sourceUid, ["terminal"] = terminal, ["net_name"] = net, ["layer"] = PCB.IPCB_PrimitiveHelper.GetState_Layer(value).ToString(), ["location_nm"] = location is null ? null : new JsonArray(location.Select(v => (JsonNode?)v).ToArray()), ["native_path"] = path });
                 }
-                catch { }
+                // An unreadable object is left out of the index but counted: a "not found" next to a non-zero
+                // pcb_index_skipped_objects is not proof of absence (S8-R12).
+                catch (Exception) { skipped++; }
             }
         }
         finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }

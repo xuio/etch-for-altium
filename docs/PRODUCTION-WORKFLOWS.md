@@ -1,6 +1,6 @@
 # Production workflows
 
-This document is the release boundary for the managed extension and
+This document is the release boundary for the plugin and
 the offline controller. A capability is production-supported only when its
 native writer performs backup, save, close, reopen, typed readback and rollback,
 and its capability catalogue entry is `available`.
@@ -86,7 +86,7 @@ Extension installs are immutable, content-addressed releases with receipts and
 registry backups. Rollback consumes an exact receipt. The watchdog records
 health samples; control profiles, server configuration and job data are loaded
 without rebuilding the DLL, while a DLL update still requires one controlled
-Altium restart because the CLR cannot unload the extension assembly safely.
+Altium restart because the CLR cannot unload the plugin assembly safely.
 
 Loopback mode uses bearer authentication. Host-only mode requires HTTPS, an
 explicit machine certificate, exact client-address and filesystem-root

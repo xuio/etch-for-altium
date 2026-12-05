@@ -1634,9 +1634,5 @@ internal static class SchematicActions
     }
     private sealed record Request(string Path, string ExpectedSha256, Operation[] Operations, bool AllowDelete);
     private sealed record Operation(string Action, string StableId, string Kind, JsonElement Properties);
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
 }

@@ -15,8 +15,19 @@ internal static class ManagedActions
         OutputFolders.RefuseDesignOutputs(action, parameters);
         if (PCB.GlobalVars.PCBServer is null)
             client.StartServer("PCB");
-        return OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));
+        // A PCB display-restore failure (parked by FullPcbDisplayScope.Dispose, which never throws) fails the outermost
+        // action once it has otherwise succeeded; nested Execute calls (bulk, change sets, convergence) leave it parked.
+        var outermost = _executeDepth++ == 0;
+        if (outermost)
+            RenderActions.ResetDisplayRestoreFailure();
+        object result;
+        try { result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters)); }
+        finally { _executeDepth--; }
+        if (outermost)
+            RenderActions.ThrowIfDisplayRestoreFailed();
+        return result;
     }
+    [ThreadStatic] private static int _executeDepth;
 
     private static object Dispatch(IClient client, string action, JsonElement parameters) => action switch
     {

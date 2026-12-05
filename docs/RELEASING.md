@@ -36,3 +36,21 @@ every asset it finds. Give users the bundle's sha256 for `install.ps1 -ExpectedB
 
 Never re-upload a different zip under the same version: the wheel already pins the first one. Build a new
 version instead.
+
+**Building the installer locally.** On Windows with Inno Setup 6, Python 3.12 and `gh`:
+
+```powershell
+.\scripts\build-installer.ps1 -Version X.Y.Z -Repo xuio/etch-for-altium `
+  -Wheel etch_for_altium-X.Y.Z-py3-none-any.whl -PluginZip etch-plugin-X.Y.Z.zip
+```
+
+Next to each file there must be `<file>.attestation.jsonl`, saved from
+`gh attestation download <file> --repo xuio/etch-for-altium`. The script builds nothing in any of these cases:
+- the wheel does not embed the zip's sha256 and version;
+- a sidecar is missing or does not name its file;
+- `gh attestation verify` fails for either file;
+- `windows/installer/requirements-installer.txt` has an entry without an exact version and a sha256, or does
+  not pin a dependency of the wheel.
+
+The dependencies (Pillow, resvg-py) are installed with `pip --require-hashes` from that file only, and the
+etch wheel itself with `--no-deps`. There is no override.

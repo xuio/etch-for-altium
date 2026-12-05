@@ -46,7 +46,7 @@ Orthographic PcbDoc and PcbLib 3D captures are promoted with native projection
 verification. Focused captures may select exact primitive UniqueIDs; native
 single-layer captures restore all released visibility flags in `finally`.
 
-## Extension deployment
+## Plugin deployment
 
 The small managed host DLL is content-addressed and immutable. Install receipts
 bind its hash, release directory, registry path and exact registry backup.

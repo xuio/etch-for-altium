@@ -213,10 +213,14 @@ def test_read_only_refuses_etch_check_drc_and_the_legacy_native_checks(roots):
                       Allowed)
 
 
-def test_eco_preview_and_describe_are_host_writers():
+def test_eco_preview_and_describe_write_no_default_report_outside_the_work_root():
+    # S8-R10 superseded R8's write-host ruling: the default report moved from the plugin config root into etch's
+    # work root (WorkRoot\_eco-reports), so both are read again; a caller-named report_path is still a host output.
     for action in ("pcb.eco.preview", "pcb.eco.describe"):
-        assert caps.ACTIONS[action]["effect"] == "write-host"
+        assert caps.ACTIONS[action]["effect"] == "read"
         params = {"project_path": "C:\\Etch\\p\\B.PrjPcb", "pcb_path": "C:\\Etch\\p\\B.PcbDoc"}
+        assert isinstance(authorize(Call("action", action, params), "read-only"), Allowed)
+        params["report_path"] = "C:\\Etch\\p\\r.txt"
         assert _refused(authorize(Call("action", action, params), "read-only"), "READ_ONLY")
 
 
@@ -267,6 +271,8 @@ _WRAPPERS = {   # function that calls a person-only or host-writing native actio
     ("mcp_server.py", "_etch_check"): {("tool", "etch_check")},
     # clean removes only fully pulled slots; --force (unpulled edits) is its own user step (clean-force).
     ("etch_ops.py", "clean"): {("verb", "clean"), ("tool", "etch_clean")},
+    # selftest: a no-op library.converge on its own fixture library (S8-R10: declared, was an R9 reviewed exception)
+    ("etch_ops.py", "selftest"): {("verb", "selftest"), ("tool", "etch_selftest")},
 }
 
 

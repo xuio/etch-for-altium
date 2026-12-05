@@ -16,10 +16,14 @@ internal static class AutomationModule
     private static Action<string[]>? _nativeDependencyRetentionRegistrar;
     private static HashSet<string>? _openAtInvocation;
     private static int _exclusiveOperations;
+    // 1 between BeginInvocation and EndInvocation. An exclusive (asynchronous) operation can outlive its invocation; the
+    // last of the two to finish clears the invocation state, and a lease never clears the state of a newer invocation.
+    private static int _invocationActive;
     private static WorkerActivityState _activity = new("idle", null, null, null, null, DateTimeOffset.UtcNow, null);
 
     internal static void BeginInvocation(IClient client, Dispatcher dispatcher, Action<string[]> documentLeaseRegistrar, Action<string[]> nativeDependencyRetentionRegistrar)
     {
+        Interlocked.Exchange(ref _invocationActive, 1);
         _client = client;
         _dispatcher = dispatcher;
         _documentLeaseRegistrar = documentLeaseRegistrar;
@@ -41,17 +45,15 @@ internal static class AutomationModule
     }
     internal static void EndInvocation()
     {
+        Interlocked.Exchange(ref _invocationActive, 0);
         if (!HasExclusiveOperation)
         {
             ReportActivity("idle", null, null, null);
-            _client = null;
-            _dispatcher = null;
-            _documentLeaseRegistrar = null;
-            _nativeDependencyRetentionRegistrar = null;
-            _openAtInvocation = null;
+            ClearInvocationState();
         }
     }
-    internal static void ShutdownWorker()
+    internal static void ShutdownWorker() => ClearInvocationState();
+    private static void ClearInvocationState()
     {
         _client = null;
         _dispatcher = null;
@@ -87,20 +89,23 @@ internal static class AutomationModule
     }
     internal static void WriteDiagnostic(string name, string content)
     {
-        var root = ServerConfig.Root;
-        Directory.CreateDirectory(root);
-        File.WriteAllText(Path.Combine(root, $"{name}.txt"), content);
+        // Atomic (temp + move) and no-follow: a reader never sees a half-written file, and a linked folder or target is refused.
+        Etch.ProviderData.AtomicDiagnosticFile.Write(ServerConfig.Root, $"{name}.txt", content);
     }
     private sealed class ExclusiveLease : IDisposable
     {
         private int _disposed;
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+            Interlocked.Exchange(ref _exclusiveOperations, 0);
+            // The invocation already ended (EndInvocation kept its state for this operation): release all of it, not
+            // just the client and dispatcher. An invocation still running keeps its state; its EndInvocation clears it.
+            if (Volatile.Read(ref _invocationActive) == 0)
             {
-                Volatile.Write(ref _exclusiveOperations, 0);
-                _client = null;
-                _dispatcher = null;
+                ReportActivity("idle", null, null, null);
+                ClearInvocationState();
             }
         }
     }

@@ -15,11 +15,13 @@ NATIVE = ROOT / "native/managed-plugin"
 PROJECT = NATIVE / "tools/ProviderDataCli/ProviderDataCli.csproj"
 CLI = NATIVE / "tools/ProviderDataCli/bin/Release/net8.0/etch.dll"
 SOURCES = (NATIVE / "src/Etch.ProviderData", NATIVE / "tools/ProviderDataCli")
+#: Single plugin files the CLI compiles in (Link items in ProviderDataCli.csproj).
+LINKED = (NATIVE / "src/Etch.Plugin/StepSemanticIdentity.cs",)
 
 
 def _newest_source() -> float:
     files = [path for folder in SOURCES for pattern in ("*.cs", "*.csproj")
-             for path in folder.rglob(pattern) if "/bin/" not in str(path) and "/obj/" not in str(path)]
+             for path in folder.rglob(pattern) if "/bin/" not in str(path) and "/obj/" not in str(path)] + list(LINKED)
     return max(path.stat().st_mtime for path in files)
 
 

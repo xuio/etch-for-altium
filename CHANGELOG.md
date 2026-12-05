@@ -1,128 +1,153 @@
 # Changelog
 
+All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
+which always share one version number.
+
 ## 1.8.0 (first public release)
 
 First public release of etch for Altium Designer as its own repository.
 
-### Security fixes (S8-D1)
+### Added
 
-- The plugin refuses a `server.json` that allows a non-loopback client without `requireSignedRequests`, so the
-  bearer token alone never authorizes a remote client (`etch setup --allow-remote` already turned signing on;
-  this also covers hand-edited files). `etch doctor` fails a `signing` row for such a host, and for an https
-  client without a signing secret.
-- SECURITY.md has a new Cryptography section: which primitives etch uses and what an RSA/ECC break would affect.
+- **Plugin** inside Altium Designer with an authenticated HTTP job service; all Altium API work runs on
+  Altium's UI thread.
+- **Client:** the `etch` CLI and the `etch-mcp` stdio MCP server (Python 3.11+). The wheel on the GitHub
+  release is self-contained: it carries the action catalogue, the host scripts and the selftest library, and
+  pulls in Pillow and `resvg-py` at install time; nothing is downloaded at run time.
+- **Windows installer** (`etch-for-altium-setup-<version>.exe`) with its own Python, the plugin zip, an
+  unattended mode, rollback on a failed upgrade, and a choice of agent access mode
+  ([docs/INSTALL.md](docs/INSTALL.md)).
+- **Local and remote mode:** etch on the Altium PC (`etch setup --plugin-zip`), or on another machine over
+  HTTPS with a pinned certificate, a token, signed requests and a client allowlist
+  (`etch setup --allow-remote`, `etch setup --connect -`, `--add-root`, `--revoke-remote`).
+- **Library workflow:** `etch new` (an empty SchLib, or a PcbLib from a template), IPC footprint generation
+  (`etch ipc`), pull, edit and apply of library bundles, native renders, quality checks, and 3D model
+  alignment with receipt-bound apply (`etch model inspect|preview|apply`).
+- **Design workflow:** compile, ERC and DRC (`etch check`), ECO both ways (`etch eco`), output jobs
+  (`etch outputs`), the daily round trip (`etch sync`), design export and compact views (`etch export`,
+  `etch view`, `etch trace`, `etch islands`, `etch spice`), semantic diffs between git revisions
+  (`etch diff`), board setup as JSON (`etch board`), the MCAD round trip (`etch mcad`), schematic sheet books
+  (`etch sheets`), copper queries (`etch pcb gaps|net|clearance|pair|...`) and offline snapshots
+  (`etch snapshot`).
+- **In-Altium sync:** each save exports the document in the background (on by default, switchable in the
+  panel), plus an **etch status** panel and a **Sync to etch** command ([docs/IN-ALTIUM-SYNC.md](docs/IN-ALTIUM-SYNC.md)).
+- **MCP server** with a compact default tool list: direct daily tools (`etch_status`, `etch_pull`,
+  `etch_apply`, `etch_check`, `etch_render`, `etch_find`, `etch_show`, `etch_plan`, `etch_review`), one
+  searchable catalogue over verbs, actions and tools (`etch_search`, `etch_describe`), and `etch_exec_read` /
+  `etch_exec` for everything else ([docs/CLIENTS-AND-MCP.md](docs/CLIENTS-AND-MCP.md)).
+- **Three agent access modes:** full (default), restricted and read-only (`etch mcp access`,
+  `etch mcp install --restricted|--read-only`); `etch doctor` shows the mode.
+- **Four agent skills** shipped in the package (etch core, library, 3D model alignment, review), installed by
+  `etch mcp install` or `etch skills install --dir`. A Claude Code plugin manifest is included.
+- **Release builds and source builds:** the plugin zip on the release page is built with a private overlay
+  and applies ECOs headlessly. A plugin built from this source shows and plans ECOs, and you apply them with
+  Altium's Design > Update PCB. The other release-only actions are marked in
+  [docs/CAPABILITY-MATRIX.md](docs/CAPABILITY-MATRIX.md); in a source build they return 501
+  `OPTIONAL_RE_NOT_IN_BUILD`.
 
 ### Command line
 
 - `etch --help` lists the commands in groups, one line each; `--help-all` adds the release, evidence and lab
   commands. Every option has help text and every command's help ends with examples.
 - A mistyped command or subcommand gets "Did you mean ...?".
-- On a terminal an error is one line (`error CODE: message`) plus a `hint:` line; pipes, agents and the MCP
-  server still get the JSON envelope, and `--json` or `ETCH_ERRORS=json` asks for it on a terminal.
-- A relative or POSIX input path that does not exist on this machine now fails locally with `PATH_NOT_FOUND`
-  instead of being sent to the host (where it failed with `PATH_NOT_ALLOWED`). Host paths stay absolute.
+- On a terminal an error is one line (`error CODE: message`) plus a `hint:` line. Pipes, agents and the MCP
+  server get the JSON envelope; `--json` or `ETCH_ERRORS=json` asks for it on a terminal.
+- A relative or POSIX input path that does not exist on this machine fails locally with `PATH_NOT_FOUND`
+  instead of being sent to the host. Host paths stay absolute.
 - Colour on terminals (`--color auto|always|never`, `NO_COLOR`, `FORCE_COLOR`), including Windows Terminal and
   the PowerShell console.
 - `etch completion zsh|bash|powershell` prints a completion script generated from the CLI.
 
-### Renamed
+### Changed
 
-Old names are gone (no aliases); a mistyped or old name gets the usual "Did you mean ...?". MCP tool names
-are unchanged; the `etch_exec` verb names follow the CLI, and the `etch_spatial` query `near` is now `gaps`
-and `net-summary` is now `net`.
+Commands were regrouped before the first release. Old names are gone (no aliases); a mistyped or old name gets
+the usual "Did you mean ...?". MCP tool names are unchanged; the `etch_exec` verb names follow the CLI, and the
+`etch_spatial` query `near` is now `gaps` and `net-summary` is now `net`.
 
 | Old | New |
 |---|---|
-| `etch geometry` | `etch pcb geometry` |
-| `etch copper-at` | `etch pcb copper-at` |
-| `etch under` | `etch pcb under` |
+| `etch geometry`, `copper-at`, `under`, `clearance`, `distance`, `pair`, `reference` | `etch pcb geometry`, `pcb copper-at`, `pcb under`, `pcb clearance`, `pcb distance`, `pcb pair`, `pcb reference` |
 | `etch near` | `etch pcb gaps` |
 | `etch net-summary` | `etch pcb net` |
-| `etch clearance` | `etch pcb clearance` |
-| `etch distance` | `etch pcb distance` |
-| `etch pair` | `etch pcb pair` |
-| `etch reference` | `etch pcb reference` |
 | `etch status --input ...` | `etch drift --input ...` |
 | `etch check --report/--index/--contract/--verify/--previous/--design ...` | `etch evidence check ...` |
-| `etch plan` | `etch release plan` |
-| `etch review`, `etch review-plan` | `etch release review`, `etch release review-plan` |
-| `etch approve`, `etch reject` | `etch release approve`, `etch release reject` |
+| `etch plan`, `review`, `review-plan`, `approve`, `reject`, `attribution`, `verify` | `etch release plan`, `release review`, `release review-plan`, `release approve`, `release reject`, `release attribution`, `release verify` |
 | `etch apply --plan P --approval A --attribution-ledger L` | `etch release apply --plan P --approval A --attribution-ledger L` |
 | `etch release compile`, `etch release apply MANIFEST` | `etch release batch compile`, `etch release batch apply MANIFEST` |
-| `etch attribution`, `etch verify` | `etch release attribution`, `etch release verify` |
 | `etch sync-verify`, `etch sync-replay` | `etch evidence sync-verify`, `etch evidence sync-replay` |
 
-### Security fixes (S8-R7)
+Also changed:
 
-- Elevated scripts never write through a junction or symbolic link: receipts and evidence go to the admin-only
-  `%ProgramData%\Etch\receipts`, and every elevated write (including the watchdog marker in `C:\Etch`, the
-  worker DLLs and `server.json`) refuses a link in the file or any folder above it and creates the file new.
-- `install-plugin.ps1`: the plugin config folder refuses entries owned by another account and is locked before
-  anything below it is re-owned; `-ProtectConfigOnly` checks `%ProgramData%\Etch` first; links under an
-  already-protected `C:\Etch` are refused on every run.
-- The plugin refuses design-file names for `bundle_path`, `review_path`, `netlist_path`, the BOM export, the
-  sheet-plan pull and bundle writes for every caller. The calibration candidate check is anchored at the work
-  root, the legacy `variant.apply` writes only canary seeds, and an approval of a plan with no changes is used up.
-- Windows installer: an upgrade that fails puts the previous Python and plugin back; Pillow and resvg-py are
-  installed by exact version and sha256; the local etch config goes to the user who started setup
-  (`etch setup --user-config-only`), also when another admin account elevates it.
-- `etch setup` removes a stale dev source tree in `C:\Etch\incoming\etch-dev\src`, refuses a running Altium
-  before a `--from-source` build, and `--allow-remote --dry-run` plans from the certificate receipt it would copy.
+- `etch apply` fills missing model hashes (`assets[*].sha256`, `component-body.model_sha256`) from the local
+  STEP files before it restamps the bundle, so `--assets` works without hand-typed hashes.
+- Every IR file etch writes, including the bundle from `etch pull`, uses one diff-friendly form (sorted keys,
+  two-space indent, UTF-8, LF); rewriting an unchanged bundle gives the same bytes.
+- Older symbol IR is upgraded on apply (`font_id` 1 to `font_spec`, derived `at_internal` dropped, sorted pin
+  maps), with one line per kind of change.
+- `etch diff` reports component parameter changes per parameter (added, removed, changed) in text and JSON
+  (`design-diff` version 1.3.0).
+- `pcb.eco.preview` and `pcb.eco.describe` write their default report to the work root (`_eco-reports\`), so
+  they are read actions (allowed in read-only mode without `report_path`).
 
-- In-process Altium plugin with an authenticated HTTP job service; Altium API work runs on its UI thread.
-- `etch` CLI and `etch-mcp` stdio MCP server (Python 3.11+). The wheel on the GitHub release is
-  self-contained: it carries the action catalogue, the host scripts and the selftest library, and pulls in
-  Pillow and `resvg-py` at install time; nothing is downloaded at run time. The wheel is built from the
-  public export tree only (BUILDING.md, "Release wheel"); the sdist is not published.
-- Local mode on the Altium PC (`etch setup --plugin-zip`), opt-in remote mode over HTTPS with a pinned
-  certificate, token, request signing and a client allowlist (`etch setup --allow-remote` /
-  `etch setup --connect -`).
-- Library workflow: IPC footprint generation (`etch ipc`), pull/edit/apply of library bundles, native
-  renders, 3D model alignment with receipt-bound apply (`etch model`).
-- Design workflow: compile/ERC/DRC (`etch check`), ECO both ways, outputs, design export and views,
-  board setup and MCAD round trip, semantic diff.
-- Release plugin and source builds: the plugin zip on the release is built with a private overlay. The
-  release plugin applies ECOs; a plugin built from this source shows and plans them. The other overlay-only
-  actions (Draftsman, multi-board model edits, CAM reader, annotation swap, schematic vector export) are
-  marked **release only** in [docs/CAPABILITY-MATRIX.md](docs/CAPABILITY-MATRIX.md); in a source build they
-  return 501 `OPTIONAL_RE_NOT_IN_BUILD`.
-- In-Altium sync: save tracking, an etch status panel and a Sync to etch command.
-- Security: approvals are sealed by a host-only plugin key and checked against the pinned assertion on
-  every apply, and each approval works once (plugin-owned ledger). **Approvals made by an earlier build
-  are refused (`APPROVAL_DECISION_UNSEALED`): re-approve with this version.** `etch evidence replay` runs
-  only allowed command templates and needs `--execute` to run anything; locks with a raw argv that matches
-  no template are refused. `--execute` runs Python code from the candidate's own repository and says so;
-  use it only on candidates you trust. Sync paths are checked against the allowed roots before any file
-  access.
-- Security: `design.variant.apply`/`delete` and production `schematic.sheet_plan.apply` need a sealed,
-  single-use `etch release approve` approval too. **The variant approval ledger alone and the sheet-plan
-  `operator_approval` plan hash are refused (`APPROVAL_DECISION_UNSEALED`): re-approve with this
-  version.** Variant changes are now two steps: the variant approval ledger rebuilds the approved plan, then
-  a person runs `etch release approve` on its approval subject (new `approval_subject_path` on
-  `design.variant.plan`/`delete_plan`, or the CLI command `variant-approval-subject`), and apply/delete get
-  `approval_path` and `attribution_ledger_path`. **Sheet plans made before this version must be planned
-  again** (the native plan now carries `policy_hash` and `provider_fingerprint`, so its hash changed), and a
-  production `schematic.sheet_plan.apply` now requires `receipt_path`. The sheet plan's approval tier is
-  `low`: the sealed approval is the gate.
-- Security: the elevated Windows installers protect `%ProgramData%\Etch` and `C:\Etch` before writing
-  into them, unpack and run their scripts only from a private, re-hashed copy, and trust the host-only API
-  certificate from the machine store, never from a file. `etch dev install|reload` stages its entry
-  script and archive in the ssh user's own profile (or the local user's temp folder), not `C:\Etch\incoming`,
-  and the host scripts unpack, build and run only from a private staging folder; `run-managed-plugin-install.ps1` (and `deploy-managed-worker.ps1`
-  when elevated) refuse a source folder a non-admin can change unless `-AllowWritableSourceRoot` (dev only,
-  loud). `etch setup` makes its unpack folder owner-only with icacls before writing into it, on every
-  Python version and also as SYSTEM.
-- Security: the installer refuses a `%ProgramData%\Etch` that does not belong to SYSTEM or Administrators,
-  or that holds files someone else owns. It never follows a junction or symbolic link while it changes ACLs.
-  The `etch dev` host scripts stage in the installing account's own `%TEMP%` under a random name and remove
-  the folder afterwards. The source-folder check covers every parent folder and `-BuildOutput`. **`etch
-  setup --from-source` refuses a source tree a non-admin can change** (`--allow-writable-source`, dev only).
-- Security: candidate checks are anchored at a work root. **A production `schematic.sheet_plan.apply` on
-  a release folder named like a candidate (`...\release\candidate_rev2\`) now needs the sealed
-  approval.** The sheet plan uses the sheet book's rule (canaries, or the daily work root outside every
-  release root). `project.options.apply`, `project.convergence` resources and the pin-swap actions accept
-  only `<work root>\canaries\`. Native output paths (`plan_path`, `state_path`, `summary_path`,
-  `snapshot_path`, `pdf_path`, `publication_registry_path`, every prepared output and every plugin JSON
-  write) that name an Altium design file are refused (`OUTPUT_IS_DESIGN_FILE`).
-- Four agent skills shipped in the package (etch core, library, 3D model alignment, review), installed by
-  `etch mcp install` or `etch skills install --dir`.
+### Fixed
+
+- `etch fetch` of a library that is not on this machine yet downloads it; `--overwrite-local` is only needed
+  to replace a local file that differs from the last sync.
+- `etch render <SchLib> --only NAME` renders every part of a multi-part symbol. `options.symbols[].parts` is
+  optional in `render.library` and defaults to the symbol's part count (an explicit count still wins).
+- The daily `etch apply` plan counts a row held for electrical-risk approval as `electrical-risk`, not
+  `blocked`, so `counts.blocked` equals `blocker_count` and no longer contradicts `auto_approved`.
+- `etch snapshot` and `etch_snapshot` fetch the design state as a file (as `etch export` does), so a snapshot
+  of a large board no longer fails with `RESULT_TOO_LARGE`.
+- `pcb.connectivity.inspect`: when Altium reports 0 and a copper primitive on the net could not be read,
+  `routed_length_reason` says that no length is available instead of pointing at `track_length_mm` (null on
+  that row).
+- `etch diff` compares rotations modulo 360 with a 0.001° tolerance: a part Altium saved as 0° instead of 360°
+  is no longer reported as "moved 0.0 mm".
+- `etch export` (and with it `diff`, `trace` and `view`) works on large boards: the design state comes back as
+  a file under the host work root and is downloaded with a hash check, instead of a job reply that failed over
+  16 MiB (`RESULT_TOO_LARGE`).
+- `etch selftest` and `etch_selftest` declare the no-op `library.converge` they run on their fixture library,
+  so restricted mode asks for the user step.
+- A library apply whose readback hits the memory ceiling (`MEMORY_BUDGET_EXCEEDED_*`) fails with that error
+  instead of falling back to a full readback, which needs more memory.
+- After an asynchronous native operation (the IPC footprint wizard), the worker releases all of the
+  invocation's state and no longer clears the state of a newer invocation.
+- `outjob.inspect` reports `bom_template_resolved` as the resolved path.
+- A failed render no longer has its error replaced while the PCB display is restored; every restore step runs
+  even when an earlier one fails.
+- Results no longer hide unreadable objects: `pcb.connectivity.inspect` gives `track_length_mm: null` with
+  `track_length_reason`, `design.pcb.census` counts `owner_unreadable` primitives separately, and
+  `design.cross_probe.inspect` reports `pcb_index_skipped_objects`.
+- Capture checks record why a check failed (`salient_components_error`, `inspection_error`).
+- Diagnostics and job error logs are written atomically and never through a link.
+
+### Security
+
+- **Approvals** are sealed by a host-only plugin key, checked against the pinned assertion on every apply, and
+  each works once (plugin-owned ledger). `design.variant.apply`/`delete` and production
+  `schematic.sheet_plan.apply` need a sealed, single-use `etch release approve` approval too.
+- **Remote clients:** the plugin refuses a `server.json` that allows a non-loopback client without
+  `requireSignedRequests`, so the bearer token alone never authorizes a remote client. `etch doctor` fails a
+  `signing` row for such a host, and for an https client without a signing secret.
+- **MCP:** local paths are confined to the allowed roots and the project folder, a protected-file deny list
+  covers etch's own settings, and `etch_exec_read` is truly read-only. Nested `bulk.execute` operations are
+  checked like top-level ones.
+- **Supply chain:** the wheel embeds the sha256 of the plugin zip of the same version, and `etch setup`
+  accepts only that zip (a `.sha256` file next to it only with `--allow-unverified` or `--sha256`). Every
+  release asset carries a GitHub artifact attestation (`gh attestation verify`). The installer installs its
+  dependencies by exact version and sha256.
+- **Evidence replay** runs only config-owned command templates and needs `--execute`, which prints the
+  commands first. It runs Python code from the candidate's own repository; use it only on candidates you
+  trust.
+- **Design files:** native output paths (`plan_path`, `state_path`, `pdf_path`, every prepared output and
+  every plugin JSON write) that name an Altium design file are refused (`OUTPUT_IS_DESIGN_FILE`), as are
+  design-file names for `bundle_path`, `review_path`, `netlist_path`, the BOM export and bundle writes.
+  Candidate checks are anchored at a work root.
+- **Windows host:** elevated scripts and the installers protect `%ProgramData%\Etch` and `C:\Etch` before
+  writing into them, never write through a junction or symbolic link, unpack and run their scripts only from
+  a private, re-hashed copy, and trust the host-only API certificate from the machine store, never from a
+  file. `etch setup --from-source` refuses a source tree a non-admin can change.
+- The release plugin is built without the test-only approval channel.
+- SECURITY.md describes the threat model, what each protection covers, how to verify a release, and the
+  cryptography etch uses.

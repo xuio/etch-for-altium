@@ -24,6 +24,7 @@ Project and board files:
   drift       Hash-bound project drift report (no Altium)
 
 Libraries:
+  new         Create an empty SchLib (or a PcbLib from a template)
   ipc         Generate footprints with Altium's IPC footprint generator
   model       Place 3D models: inspect, preview, apply
 

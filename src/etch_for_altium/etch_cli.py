@@ -422,8 +422,9 @@ CORE_COMMANDS = ux.VISIBLE_COMMANDS
 
 
 #: Inputs that may be a local file or an absolute host path (etch_daily.require_input_path), per command.
+#: Not ``fetch``: its path is where the host copy lands, and a missing local file is simply fetched (S8-R13).
 _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "outputs": ("project",),
-                "render": ("path",), "pull": ("path",), "fetch": ("path",), "apply": ("path", "desired", "desired_positional"),
+                "render": ("path",), "pull": ("path",), "apply": ("path", "desired", "desired_positional"),
                 "export": ("project",), "islands": ("project",), "trace": ("project",), "spice": ("project",),
                 "snapshot": ("project",), "find": ("document",), "show": ("document",), "open": ("project",),
                 "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project",),
@@ -931,6 +932,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     fetch_p = sub.add_parser("fetch", help="Download the host working copy of a local library over it (after --detach or Ctrl-C)")
     fetch_p.add_argument("path")
     fetch_p.add_argument("--overwrite-local", action="store_true", help="Replace a local file that changed since the last sync")
+    new_p = sub.add_parser("new", help="Create an empty library with Altium's native API: a SchLib needs nothing, "
+                                         "a PcbLib needs --template (a native PcbLib on the host to copy and clear)")
+    new_p.add_argument("path")
+    new_p.add_argument("--template", help="Host path of a native library to copy and clear (required for a PcbLib)")
+    new_p.add_argument("--overwrite", action="store_true", help="Replace an existing local file or host working copy")
     dev_p = sub.add_parser("dev", help="Ship the plugin source to the host: reload = worker hot reload, install = host release + Altium restart")
     dev_p.add_argument("dev_mode", choices=("reload", "install"))
     model_p = sub.add_parser("model", help="3D model placement, LLM in the loop: inspect a footprint, preview candidate "
@@ -1230,7 +1236,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     render.add_argument("--pdf", action="store_true", help="Documents: also assemble all PNGs into <stem>.pdf (Pillow, on this machine)")
     render.add_argument("--force", action="store_true", help="Documents: bypass the host capture cache")
     render.add_argument("--only", action="append", default=[], metavar="NAME",
-                        help="Render only this footprint/symbol (repeatable; required for SchLib)")
+                        help="Render only this footprint/symbol (repeatable; required for SchLib; a symbol renders all its parts)")
     render.add_argument("--strict", action="store_true", help="Fail (exit 3) on render quality findings")
     render.add_argument("--options", default="{}")
     render.add_argument("--options-file", type=Path)
@@ -1649,7 +1655,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             _print(etch_live.close_project(bridge, args.project) if args.close
                    else etch_live.open_project(bridge, args.project, compile=not args.no_compile))
             return 0
-        if args.command in {"dialog", "call", "selftest", "snapshot", "upgrade", "model", "fetch", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
+        if args.command in {"dialog", "call", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
                             "export", "diff", "board", "mcad", "settings"}:
             bridge = _bridge(args)
             if args.command == "settings":
@@ -1803,6 +1809,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     _print(etch_ops.ipc(bridge, stager, args.inputs, destination=args.out or Path("etch-ipc") / stem,
                                         per_footprint=args.per_footprint, no_3d=args.no_3d, probe=args.probe,
                                         log=lambda line: print(line, file=sys.stderr)))
+                return 0
+            if args.command == "new":
+                stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite)
+                _print(etch_daily.new_library(stager, Path(args.path), template=args.template, overwrite=args.overwrite))
                 return 0
             if args.command == "fetch":
                 stager = etch_daily.Stager(bridge, etch_daily.load_settings())

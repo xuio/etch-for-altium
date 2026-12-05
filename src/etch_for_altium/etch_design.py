@@ -22,6 +22,9 @@ VERSION = "1.2.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BO
 # 1.2.0: components carry "pin_names" and "sheet_position"; placement and board outline are relative to the board
 # origin (board "origin_mm", "coordinate_frame": "board-origin"; "absolute" when the scope reports no origin)
 DIFF_SCHEMA = "org.etch.design-diff"
+#: 1.3.0: component parameter changes are per parameter ({"added", "removed", "changed"}), rotations compare mod 360
+DIFF_VERSION = "1.3.0"
+ROTATION_TOLERANCE_DEG = 0.001
 #: BOM parameters that are fields of the component itself, not user parameters.
 _STANDARD_PARAMETERS = {"Comment", "Description", "Footprint", "Library Name", "Library Reference", "Component Kind",
                         "Ibis Model", "PCB3D", "Pin Info", "Signal Integrity", "Simulation"}
@@ -193,7 +196,7 @@ def _absolute_frame(document: dict, label: str) -> tuple[Callable[[dict], tuple[
 
 def diff(before: dict, after: dict, *, move_tolerance_mm: float = 0.001) -> dict:
     """What changed between two ``normalize`` documents."""
-    changes: dict[str, Any] = {"schema": DIFF_SCHEMA, "version": VERSION,
+    changes: dict[str, Any] = {"schema": DIFF_SCHEMA, "version": DIFF_VERSION,
                                "before": before.get("content_sha256"), "after": after.get("content_sha256")}
     old, new = before.get("components") or {}, after.get("components") or {}
     # Positions compare in absolute board coordinates (board-origin positions + origin_mm), so a moved origin is one
@@ -208,15 +211,19 @@ def diff(before: dict, after: dict, *, move_tolerance_mm: float = 0.001) -> dict
     changed, moved = [], []
     for designator in sorted(set(old) & set(new), key=_natural):
         a, b = old[designator], new[designator]
-        fields = {key: {"before": a.get(key), "after": b.get(key)}
-                  for key in ("comment", "description", "library_reference", "footprint", "source_library", "fitted", "parameters")
-                  if a.get(key) != b.get(key)}
+        fields: dict[str, Any] = {key: {"before": a.get(key), "after": b.get(key)}
+                                  for key in ("comment", "description", "library_reference", "footprint", "source_library", "fitted")
+                                  if a.get(key) != b.get(key)}
+        if parameters := parameter_changes(a.get("parameters"), b.get("parameters")):
+            fields["parameters"] = parameters
         if fields:
             changed.append({"designator": designator, "changes": fields})
         pa, pb = a.get("placement"), b.get("placement")
         if pa and pb:
             distance = math.dist(to_abs_before(pa), to_abs_after(pb))
-            if distance > move_tolerance_mm or pa.get("rotation_deg") != pb.get("rotation_deg") or pa.get("side") != pb.get("side"):
+            # Altium rewrites 360 as 0 on save: a same-angle, same-place part is not a move.
+            if (distance > move_tolerance_mm or not same_rotation(pa.get("rotation_deg"), pb.get("rotation_deg"))
+                    or pa.get("side") != pb.get("side")):
                 moved.append({"designator": designator, "before": pa, "after": pb, "distance_mm": round(distance, 4)})
     changes["components_changed"] = changed
     changes["components_moved"] = moved
@@ -241,6 +248,32 @@ def diff(before: dict, after: dict, *, move_tolerance_mm: float = 0.001) -> dict
     return changes
 
 
+def same_rotation(before: Any, after: Any, tolerance_deg: float = ROTATION_TOLERANCE_DEG) -> bool:
+    """Whether two rotations are the same angle (mod 360, within ``tolerance_deg``); a missing one equals only a missing one."""
+    if before is None or after is None:
+        return before is None and after is None
+    delta = (float(before) - float(after)) % 360.0
+    return min(delta, 360.0 - delta) <= tolerance_deg
+
+
+def parameter_changes(before: dict | None, after: dict | None) -> dict:
+    """Per-parameter difference of two component parameter maps: ``{"added": {name: value}, "removed": {name: value},
+    "changed": {name: {"before", "after"}}}`` with only the non-empty groups; ``{}`` when they are equal."""
+    old, new = before or {}, after or {}
+    groups = {"added": {name: new[name] for name in sorted(set(new) - set(old))},
+              "removed": {name: old[name] for name in sorted(set(old) - set(new))},
+              "changed": {name: {"before": old[name], "after": new[name]}
+                          for name in sorted(set(old) & set(new)) if old[name] != new[name]}}
+    return {group: rows for group, rows in groups.items() if rows}
+
+
+def _format_parameters(changes: dict) -> str:
+    rows = [f"+{name}={json.dumps(value)}" for name, value in changes.get("added", {}).items()]
+    rows += [f"-{name}" for name in changes.get("removed", {})]
+    rows += [f"{name} {json.dumps(row['before'])} -> {json.dumps(row['after'])}" for name, row in changes.get("changed", {}).items()]
+    return "parameters " + ", ".join(rows)
+
+
 def format_diff(changes: dict, *, limit: int = 40) -> list[str]:
     if changes["identical"]:
         return ["no design changes"]
@@ -256,11 +289,12 @@ def format_diff(changes: dict, *, limit: int = 40) -> list[str]:
     section("components added", changes["components_added"])
     section("components removed", changes["components_removed"])
     section("components changed", [f"{row['designator']}: " + "; ".join(
-        f"{key} {json.dumps(value['before'])} -> {json.dumps(value['after'])}" for key, value in row["changes"].items())
+        _format_parameters(value) if key == "parameters" and "before" not in value
+        else f"{key} {json.dumps(value['before'])} -> {json.dumps(value['after'])}" for key, value in row["changes"].items())
         for row in changes["components_changed"]])
     section("components moved", [f"{row['designator']}: {row['distance_mm']} mm"
                                  + (f", rotation {row['before'].get('rotation_deg')} -> {row['after'].get('rotation_deg')}"
-                                    if row["before"].get("rotation_deg") != row["after"].get("rotation_deg") else "")
+                                    if not same_rotation(row["before"].get("rotation_deg"), row["after"].get("rotation_deg")) else "")
                                  + (f", side {row['after'].get('side')}" if row["before"].get("side") != row["after"].get("side") else "")
                                  for row in changes["components_moved"]])
     section("nets added", [f"{name}: {', '.join(pins)}" for name, pins in changes["nets_added"].items()])

@@ -1493,10 +1493,15 @@ class ManagedBridge:
             "manifest_path": manifest_path,
             "semantic_artifact_path": semantic_artifact_path, **options})
 
-    def initialize_library(self, path: str, template_path: str, *, overwrite: bool = False) -> dict:
-        """Create an empty native PcbLib and return its close/reopen state hash."""
-        return self.call("library.initialize", {
-            "path": path, "template_path": template_path, "overwrite": overwrite})
+    def initialize_library(self, path: str, template_path: str | None = None, *, overwrite: bool = False) -> dict:
+        """Create an empty native SchLib or PcbLib and return its close/reopen state hash.
+
+        A PcbLib needs ``template_path``; a SchLib without one is created by Altium (OpenNewDocument).
+        """
+        params = {"path": path, "overwrite": overwrite}
+        if template_path:
+            params["template_path"] = template_path
+        return self.call("library.initialize", params)
 
     def refresh_library_state(self, path: str, bundle_path: str, **options) -> dict:
         """Export exact whole-library native state and its fail-closed loss report."""

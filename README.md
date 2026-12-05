@@ -6,13 +6,24 @@ every change planned, applied by Altium and read back.**
 [![License: MIT-0](https://img.shields.io/badge/license-MIT--0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![Platform](https://img.shields.io/badge/platform-Altium%20Designer%20on%20Windows%20%7C%20client%20macOS%2FLinux%2FWindows-lightgrey.svg)](#requirements)
-<!-- CI badge: add once a public CI workflow exists -->
 
-<!-- hero: docs/media/hero.gif (pending owner approval) -->
+<!-- GIF SLOT hero: one short loop of an agent checking and rendering the NodeMCU sample (owner picks the file; do not embed until approved) -->
 
-etch is a CLI, an MCP server and four agent skills for Altium Designer. You, your scripts and LLM agents
-(Claude Code, Claude Desktop or any MCP client) create and fix library parts, check and compare designs,
-run ECOs and outputs, and look at any document as Altium renders it.
+etch connects you, your scripts and LLM agents (Claude Code, Claude Desktop or any MCP client) to the
+Altium Designer you already have. It is a CLI (`etch`), an MCP server (`etch-mcp`) and four agent skills,
+talking to a small plugin inside Altium. With it you create and fix library parts, compile and check
+projects, compare designs, run ECOs and outputs, and look at any document as Altium renders it. Altium does
+all of the CAD work; etch plans each change against a file hash, has Altium apply and save it, and reads
+the result back.
+
+## What etch is, and what it is not
+
+| etch is | etch is not |
+|---|---|
+| A remote control for your licensed Altium Designer on Windows | A replacement for Altium, or a file-format parser that works without it |
+| A CLI, an MCP server and agent skills that share one command set | A cloud service: everything runs on your machines |
+| Hash-bound plans that Altium applies, saves and reads back | A tool that writes Altium binary files itself |
+| Altium's own renders, ERC, DRC, ECOs and output jobs | Its own re-implementation of ERC, DRC or netlists |
 
 ## Things you can ask your agent
 
@@ -29,109 +40,132 @@ run ECOs and outputs, and look at any document as Altium renders it.
 Each prompt maps to `etch` verbs (`check`, `render`, `trace`, `pcb gaps`, `ipc`, `model`, `diff`, `eco`)
 that the agent calls through MCP or the CLI; the skills teach it which one to use.
 
+<!-- GIF SLOT feature-check: `etch check --drc` with grouped findings (owner picks) -->
+<!-- GIF SLOT feature-render: an agent rendering a sheet and zooming to one net (owner picks) -->
+<!-- GIF SLOT feature-library: IPC footprint, check, render (owner picks) -->
+
 ## Requirements
 
 - **Altium Designer on Windows**, installed and licensed. etch automates your existing Altium; it does
   not replace it.
-- Python 3.11 or newer on the Altium PC (and on any other client machine).
-- An administrator terminal on the Altium PC for the one-time setup.
+- Python 3.11 or newer on the Altium PC and on any other client machine (the Windows installer brings its
+  own Python).
+- An administrator account on the Altium PC for the one-time setup.
 
-## Quick start (5 minutes, on the Altium PC)
+## Install
 
-1. From the [latest release](https://github.com/xuio/etch-for-altium/releases/latest) download the
-   Python package `etch_for_altium-1.8.0-py3-none-any.whl` and the plugin `etch-plugin-1.8.0.zip` into one
-   folder. Optional: check both with `gh attestation verify <file> --repo xuio/etch-for-altium`
-   ([SECURITY.md](SECURITY.md#verify-a-release)).
-2. In a terminal opened with **Run as administrator**, close Altium, then:
+Pick one of the two ways. Both run the same `etch setup` with the same checks. Details, upgrades and
+unattended installs: [docs/INSTALL.md](docs/INSTALL.md).
+
+### Windows installer
+
+Download `etch-for-altium-setup-<version>.exe` from the
+[latest release](https://github.com/xuio/etch-for-altium/releases/latest), close Altium and run it. It
+bundles its own Python, etch and the plugin zip, needs no network access, installs for all users into
+`C:\Program Files\etch` and adds `etch` to `PATH`. It asks three things:
+
+- **Set up etch's MCP server for Claude Desktop / Claude Code** (on): runs `etch mcp install` for each of the
+  two clients it finds, with `C:\Etch` as the root.
+- **Install the etch agent skills** (on): copies the four skills into `%USERPROFILE%\.claude\skills`.
+- **What AI agents may do** (see [Agent access](#agent-access) below): **Full** (preselected,
+  `etch mcp access full`), **Restricted** (`etch mcp access restricted`) or **Read-only**
+  (`etch mcp access read-only`).
+
+The installer is unsigned for now; signing follows. Windows SmartScreen therefore warns the first time.
+Check the file first with `gh attestation verify etch-for-altium-setup-<version>.exe --repo xuio/etch-for-altium`,
+then choose *More info > Run anyway*. To remove etch, use *Settings > Apps*.
+
+### Python package and plugin zip
+
+From the [latest release](https://github.com/xuio/etch-for-altium/releases/latest) download
+`etch_for_altium-1.8.0-py3-none-any.whl` and `etch-plugin-1.8.0.zip` into one folder (optional: check both
+with `gh attestation verify <file> --repo xuio/etch-for-altium`, see
+[SECURITY.md](SECURITY.md#verify-a-release)). In a terminal opened with **Run as administrator**, close
+Altium, then:
+
+```powershell
+pip install etch_for_altium-1.8.0-py3-none-any.whl
+etch setup --plugin-zip etch-plugin-1.8.0.zip    # registers the plugin, starts Altium, runs etch doctor
+etch mcp install --client claude-code            # MCP server + the four skills; or --client claude-desktop
+```
+
+`etch setup` accepts only the plugin zip whose sha256 is built into the etch package of the same version
+(nothing is unpacked or run before that check). Re-run it to repair or upgrade; `--dry-run` shows the plan
+and `etch uninstall` removes the plugin.
+
+**As a Claude Code plugin.** Instead of `etch mcp install` you can add the skills and the MCP server as one
+plugin: `/plugin marketplace add xuio/etch-for-altium`, then `/plugin install etch@etch-for-altium`. The
+plugin starts the `etch-mcp` command, so the wheel must be installed and `etch-mcp` on your `PATH`. Use
+either the plugin or `etch mcp install`, not both.
+
+## Quick start (60 seconds)
+
+1. Copy the sample board [`fixtures/open-source/nodemcu-devkit`](fixtures/open-source/nodemcu-devkit)
+   (the MIT-licensed NodeMCU devkit) from this repository to `C:\Etch\nodemcu`. etch works on files under
+   `C:\Etch` by default.
+2. Check that everything is ready, then compile, check and render from the terminal:
 
    ```powershell
-   pip install etch_for_altium-1.8.0-py3-none-any.whl
-   etch setup --plugin-zip etch-plugin-1.8.0.zip    # registers the plugin, starts Altium, runs etch doctor
-   etch doctor                                      # every check etch needs, each problem with a fix hint
-   ```
-
-3. Get a sample board: copy [`fixtures/open-source/nodemcu-devkit`](fixtures/open-source/nodemcu-devkit)
-   from this repository (the MIT-licensed NodeMCU devkit) to `C:\Etch\nodemcu`. etch works on files
-   under `C:\Etch` by default.
-4. Connect your agent. For Claude Code, in your project folder:
-
-   ```powershell
-   etch mcp install --client claude-code   # MCP server + the four skills; or --client claude-desktop
-   ```
-
-   The agent may use local files only inside its roots. Run the command in your project folder, or name the
-   folders with `--root <dir>` (repeatable). Claude Desktop starts the server in `/` or your home folder,
-   which never count, so it needs a root: `etch mcp install --client claude-desktop --root C:\Etch`.
-
-   **Agent access.** By default the agent has full access: it may run every etch action, including approving
-   plans, electrical-risk library rows, releases and `etch clean --force`. In this mode approvals guard against
-   stale or swapped plans and mistakes, not against an agent tricked by instructions hidden in what it reads.
-   When your agent reads untrusted content (vendor libraries, datasheets, candidate repositories), switch to
-   restricted mode: `etch mcp access restricted` (or `etch mcp install --restricted`). Those steps then stay
-   yours, and the agent hands you the `etch` command to run. For an agent that should only look,
-   `etch mcp access read-only` (or `etch mcp install --read-only`) lets it read, check, list and render (renders
-   go to etch's own artifact folder) and nothing else: no reports, plans or captures on the host, no project
-   opened or closed. Your MCP client's own permission prompts are a human gate
-   in every mode. `etch doctor` shows the mode; see [SECURITY.md](SECURITY.md).
-
-5. Ask: *"Check `C:\Etch\nodemcu\NODEMCU_ESP12.PrjPCB` with DRC and render the schematic."*
-   The same from the terminal:
-
-   ```powershell
+   etch doctor                                              # each problem comes with a fix hint
    etch check C:\Etch\nodemcu\NODEMCU_ESP12.PrjPCB --drc
    etch render C:\Etch\nodemcu\NODEMCU_ESP12.PrjPCB --all-sheets
    ```
 
-`etch setup` accepts only the plugin zip whose sha256 is built into the etch package of the same version
-(nothing is unpacked or run before that check), refuses a zip built for a different Altium build, and can be
-re-run to repair or upgrade (`--dry-run` shows the plan, `etch uninstall` removes the plugin).
-All flags and the daily verbs: [docs/CLI-REFERENCE.md](docs/CLI-REFERENCE.md).
+3. Or ask your agent: *"Check `C:\Etch\nodemcu\NODEMCU_ESP12.PrjPCB` with DRC and render the schematic."*
 
-**As a Claude Code plugin.** Instead of step 4 you can install the skills and the MCP server as one
-plugin: `/plugin marketplace add xuio/etch-for-altium`, then `/plugin install etch@etch-for-altium`. The
-plugin starts the `etch-mcp` command, so the wheel from step 2 must be installed and `etch-mcp` on your
-`PATH`. Use either the plugin or `etch mcp install`, not both.
+The agent may use local files only inside its roots. Run `etch mcp install` in your project folder, or name
+the folders with `--root <dir>` (repeatable). Claude Desktop starts the server in `/` or your home folder,
+which never count, so it needs a root: `etch mcp install --client claude-desktop --root C:\Etch`.
 
-**Release plugin and source builds.** The plugin zip on the release page applies ECOs headlessly. A
-plugin built from this source shows and plans ECOs (`etch eco`), and you apply them with Altium's
-Design > Update PCB; the few other release-only actions are marked in
-[docs/CAPABILITY-MATRIX.md](docs/CAPABILITY-MATRIX.md). Building the plugin: [BUILDING.md](BUILDING.md).
+Every command and flag: [docs/CLI-REFERENCE.md](docs/CLI-REFERENCE.md).
 
-### Windows installer (instead of steps 1, 2 and 4)
+## Agent access
 
-The release page also has `etch-for-altium-setup-<version>.exe`. It bundles its own Python, etch and the
-plugin zip, needs no network access, and installs for all users into `C:\Program Files\etch` (it asks for
-administrator rights). Close Altium first. The installer runs `etch setup` with the bundled plugin zip, with
-the same checks as above, and adds `etch` to `PATH`. It asks three things:
+You choose how much an agent may do over MCP. Only you can change the mode (the agent cannot), `etch doctor`
+shows it, and your MCP client's own permission prompts stay a human gate in every mode.
 
-- **Set up etch's MCP server for Claude Desktop / Claude Code** (on): runs `etch mcp install` for each of the
-  two clients it finds on the PC, with `C:\Etch` as the root.
-- **Install the etch agent skills** (on): copies the four skills into `%USERPROFILE%\.claude\skills`.
-- **What AI agents may do** (see *Agent access* above):
-  - **Full** (preselected): agents may run every etch action, including approvals and releases
-    (`etch mcp access full`). Approvals then guard against mistakes, not against a prompt-injected agent.
-  - **Restricted**: a person approves and releases (`etch mcp access restricted`).
-  - **Read-only**: agents can only read, inspect, check and render (`etch mcp access read-only`).
+| Mode | The agent may | Set it with |
+|---|---|---|
+| **Full** (default) | run every etch action, including approving plans, electrical-risk library rows, releases and `etch clean --force` | `etch mcp access full` |
+| **Restricted** | everything except those steps: approvals, releases, raw converge and removing host work slots stay yours, and the agent hands you the `etch` command to run | `etch mcp access restricted` or `etch mcp install --restricted` |
+| **Read-only** | read, inspect, check, list and render (renders go to etch's own artifact folder); no design, library or file of yours changes | `etch mcp access read-only` or `etch mcp install --read-only` |
 
-The installer is unsigned for now; signing follows. Windows SmartScreen therefore warns the first time. Check
-the file first with `gh attestation verify etch-for-altium-setup-<version>.exe --repo xuio/etch-for-altium`,
-then choose *More info > Run anyway*. To remove etch, use *Settings > Apps*: this runs `etch uninstall` and
-keeps your settings unless you choose to remove them. For unattended installs and other details, see
-[docs/DISTRIBUTION.md](docs/DISTRIBUTION.md#windows-installer).
+In full mode, approvals guard against stale or swapped plans and against mistakes, not against an agent
+tricked by instructions hidden in what it reads. When your agent reads untrusted content (vendor libraries,
+datasheets, candidate repositories), use restricted or read-only mode. Details:
+[docs/CLIENTS-AND-MCP.md](docs/CLIENTS-AND-MCP.md) and [SECURITY.md](SECURITY.md).
+
+## Safety model in brief
+
+- **Authenticated plugin.** The plugin listens on loopback by default and needs a token. Remote mode adds
+  HTTPS with a pinned certificate, signed requests and a client allowlist.
+- **Hash-bound writes.** Every change is planned against a file hash, applied by Altium, saved and read
+  back; a plan for a file that changed since is refused.
+- **Sealed approvals.** Approvals are sealed by a host-only key, checked again on apply and used once.
+- **Folder limits.** MCP tools work only inside the allowed roots and the project folder, design files change
+  only through the verbs that plan and back up, and etch's own settings are never writable.
+- **Verified install.** `etch setup` installs only the plugin zip pinned in the etch package, and every
+  release asset carries a GitHub attestation.
+
+The full threat model, what each protection does and does not cover, and how to report a vulnerability:
+[SECURITY.md](SECURITY.md).
 
 ## How it works
 
 - A **plugin** runs inside Altium Designer and accepts authenticated jobs over HTTP.
 - All CAD work happens through Altium's own APIs, editors, compilers and output generators, on Altium's
   UI thread.
-- A **client** (`etch` and `etch-mcp`, Python) runs on the Altium PC or on another machine.
-- Every change is planned against a file hash, applied by Altium, saved and read back.
+- A **client** (`etch` and `etch-mcp`, Python) runs on the Altium PC (the *host*) or on another machine.
 - Every picture is Altium's own rendering; etch never invents CAD state.
 - Keep Altium open and edit as usual: each save exports the document in the background, and **Sync to
   etch** (the **etch status** panel, or the command once added through Altium's Customize dialog) exports
-  it right away ([docs/IN-ALTIUM-SYNC.md](docs/IN-ALTIUM-SYNC.md)).
-- Export on save is on by default (`server.json` `exportOnSave`, or the **Export on save** checkbox in the
-  panel); switched off, a save only marks the document stale.
+  it right away. Export on save is on by default and can be switched off in the panel
+  ([docs/IN-ALTIUM-SYNC.md](docs/IN-ALTIUM-SYNC.md)).
+
+**Release plugin and source builds.** The plugin zip on the release page applies ECOs headlessly. A
+plugin built from this source shows and plans ECOs (`etch eco`), and you apply them with Altium's
+Design > Update PCB; the few other release-only actions are marked in
+[docs/CAPABILITY-MATRIX.md](docs/CAPABILITY-MATRIX.md). Building the plugin: [BUILDING.md](BUILDING.md).
 
 ## How etch differs
 
@@ -155,28 +189,26 @@ Run etch on your laptop and let it drive Altium on another Windows PC (the *host
 pinned certificate, a token, signed requests and a client allowlist; no ssh, remote desktop or file
 share. On the host, `etch setup --allow-remote <client address>` prints one connection line; on the
 client, `etch setup --connect -` reads it. Project commands upload the project and its libraries, run on
-the host and bring the results back. Setup, rotation and revocation: [docs/STANDALONE.md](docs/STANDALONE.md);
-security model: [SECURITY.md](SECURITY.md).
+the host and bring the results back. Setup, rotation and revocation: [docs/STANDALONE.md](docs/STANDALONE.md).
 
 ## Documentation
 
+Start with the [documentation index](docs/README.md). The most used pages:
+
 | Topic | Doc |
 |---|---|
-| All commands, staging rules | [docs/CLI-REFERENCE.md](docs/CLI-REFERENCE.md) |
+| Install, upgrade, remove | [docs/INSTALL.md](docs/INSTALL.md) |
+| All commands and flags | [docs/CLI-REFERENCE.md](docs/CLI-REFERENCE.md) |
+| MCP server, clients and skills | [docs/CLIENTS-AND-MCP.md](docs/CLIENTS-AND-MCP.md) |
 | Library parts, end to end | [docs/LIBRARY-GUIDE.md](docs/LIBRARY-GUIDE.md) |
 | 3D model alignment | [docs/MODEL-ALIGNMENT.md](docs/MODEL-ALIGNMENT.md) |
-| Saves, status panel, Sync | [docs/IN-ALTIUM-SYNC.md](docs/IN-ALTIUM-SYNC.md) |
-| MCP server, clients and skills | [docs/CLIENTS-AND-MCP.md](docs/CLIENTS-AND-MCP.md) |
-| Configuration, remote setup | [docs/STANDALONE.md](docs/STANDALONE.md) |
-| Architecture and invariants | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Managed API (every action) | [docs/MANAGED-API.md](docs/MANAGED-API.md), [docs/CAPABILITY-MATRIX.md](docs/CAPABILITY-MATRIX.md) |
-| Library and ECAD data formats | [docs/LIBRARY-IR.md](docs/LIBRARY-IR.md), [docs/ECAD-IR.md](docs/ECAD-IR.md) |
-| Reliability | [docs/RELIABILITY.md](docs/RELIABILITY.md) |
-| Privacy, logs, file locations | [docs/PRIVACY-AND-LOGS.md](docs/PRIVACY-AND-LOGS.md) |
-| Building, contributing, security | [BUILDING.md](BUILDING.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) |
+| Remote setup and configuration | [docs/STANDALONE.md](docs/STANDALONE.md) |
+| Security model | [SECURITY.md](SECURITY.md) |
+| Building and contributing | [BUILDING.md](BUILDING.md), [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Changes | [CHANGELOG.md](CHANGELOG.md) |
 
-Questions and ideas: GitHub Discussions. Bugs: an issue with your `etch doctor` output.
+Questions and ideas: [GitHub Discussions](https://github.com/xuio/etch-for-altium/discussions). Bugs: an
+issue with your `etch doctor` output.
 
 ## Licence and trademarks
 

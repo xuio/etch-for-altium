@@ -312,7 +312,7 @@ def create(bridge: Any, stager: etch_daily.Stager, project: str, *, refresh: boo
         with _owned(temporary) as owner:
             records: dict[str, dict[str, Any]] = {}
             for scope in scopes:
-                records.update(_run_scope(bridge, scope, temporary, log))
+                records.update(_run_scope(bridge, scope, temporary, log, settings=stager.settings))
                 os.utime(owner)                     # heartbeat for sweep_stale
             statuses = [row["status"] for row in records.values()]
             complete = all(status == "ok" for status in statuses) and not hashed["missing_libraries"] and not host_drift
@@ -336,12 +336,21 @@ def create(bridge: Any, stager: etch_daily.Stager, project: str, *, refresh: boo
     return {**published, "reused": published.get("run_id") != manifest["run_id"]}
 
 
-def _run_scope(bridge: Any, scope: Scope, directory: Path, log: Callable[[str], None]) -> dict[str, dict[str, Any]]:
-    """Run one scope; the design-state scope also yields the normalized ``export`` scope."""
+def _run_scope(bridge: Any, scope: Scope, directory: Path, log: Callable[[str], None], *,
+               settings: etch_daily.EtchSettings | None = None) -> dict[str, dict[str, Any]]:
+    """Run one scope; the design-state scope also yields the normalized ``export`` scope.
+
+    The design-state scope goes through :func:`etch_ops.inspect_design_state` (the plugin writes the result to a
+    file under the work root and the client downloads it), so a big board does not hit RESULT_TOO_LARGE.
+    """
     record: dict[str, Any] = {"action": scope.action, "params": scope.params, "started_at": _now()}
     try:
-        result = bridge.call(scope.action, scope.params)
-        result = result.get("result", result) if isinstance(result, dict) else result
+        if scope.action == "design.state.inspect" and settings is not None:
+            from .etch_ops import inspect_design_state
+            result = inspect_design_state(bridge, settings, scope.params["project_path"])
+        else:
+            result = bridge.call(scope.action, scope.params)
+            result = result.get("result", result) if isinstance(result, dict) else result
     except Exception as exc:  # recorded and surfaced, never stored as an empty success
         code, message = _error_of(exc)
         log(f"snapshot scope {scope.name} failed: {code}: {message}")

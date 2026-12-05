@@ -64,7 +64,7 @@ internal static class OutJobActions
                     bomBatchMode = RecordField(parameter.DM_Value() ?? "", "BatchMode");
                 }
             }
-            var bomTemplateResolved = string.IsNullOrWhiteSpace(bomTemplate) ? null : Path.IsPathRooted(bomTemplate) ? bomTemplate : Path.Combine(Path.GetDirectoryName(project.DM_ProjectFullPath())!, bomTemplate);
+            var bomTemplateResolved = Etch.ProviderData.PluginReliabilityCore.ResolveBomTemplate(project.DM_ProjectFullPath(), bomTemplate);
             var templateExists = bomTemplateResolved is not null && File.Exists(bomTemplateResolved);
             var nativeDefaultBom = bom && !nativeParameters.ContainsKey("General") && nativeParameters.TryGetValue("ColumnNameFormat", out var columnNameFormat) && columnNameFormat.Equals("CaptionAsName", StringComparison.OrdinalIgnoreCase);
             var nativeCsvBom = bom && bomBatchMode == "1";
@@ -162,7 +162,7 @@ internal static class OutJobActions
                 bom_mode = bomMode,
                 bom_batch_mode = bomBatchMode,
                 bom_template = bomTemplate,
-                bom_template_resolved = bomTemplate,
+                bom_template_resolved = bomTemplateResolved,
                 bom_template_exists = templateExists,
                 native_default_bom = nativeDefaultBom,
                 native_csv_bom = nativeCsvBom,

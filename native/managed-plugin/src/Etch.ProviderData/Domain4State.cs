@@ -386,11 +386,7 @@ public static class Domain4State
         return normalized;
     }
 
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return "sha256:" + Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => FileSha256.Prefixed(path);
 
     private static string MediaType(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {

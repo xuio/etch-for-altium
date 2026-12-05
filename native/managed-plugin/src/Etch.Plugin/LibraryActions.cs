@@ -1656,9 +1656,5 @@ internal static class LibraryActions
     };
 
     private static double AsDouble(object value) => Convert.ToDouble(value, CultureInfo.InvariantCulture);
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
 }

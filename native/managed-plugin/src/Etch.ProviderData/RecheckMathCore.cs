@@ -23,14 +23,20 @@ public static class RecheckMathCore
         return sweep == 0 ? 360 : sweep;
     }
 
-    /// <summary>N4: Altium's routed length, or null with the reason when Altium reports 0 for a net that has free tracks/arcs.</summary>
-    public static (double? Mm, string? Reason) RoutedLength(double nativeMm, int tracks, int arcs, int pours, bool haveCopper)
+    /// <summary>N4: Altium's routed length, or null with the reason when Altium reports 0 for a net that has free tracks/arcs.
+    /// When some of the net's copper primitives could not be read, track_length_mm is null too (S8-R12), so the reason
+    /// says that no length is available instead of pointing at track_length_mm (S8-R13).</summary>
+    public static (double? Mm, string? Reason) RoutedLength(double nativeMm, int tracks, int arcs, int pours, bool haveCopper,
+        int unreadable = 0)
     {
         if (nativeMm > 0 || !haveCopper || tracks + arcs == 0)
             return (nativeMm, null);
-        return (null, pours > 0
-            ? "altium-zero-with-pour: AD26 reports 0 for a net that touches a copper pour although it has tracks; use track_length_mm"
-            : "altium-zero-with-tracks: AD26 reports 0 although the net has tracks; use track_length_mm");
+        var cause = pours > 0
+            ? "altium-zero-with-pour: AD26 reports 0 for a net that touches a copper pour although it has tracks"
+            : "altium-zero-with-tracks: AD26 reports 0 although the net has tracks";
+        return (null, unreadable > 0
+            ? $"{cause}; no length is available: {unreadable} copper primitive(s) could not be read, so track_length_mm is null too"
+            : cause + "; use track_length_mm");
     }
 
     /// <summary>D3: "g1:" + the first 16 hex digits of SHA-256 over the parts joined by "|".</summary>

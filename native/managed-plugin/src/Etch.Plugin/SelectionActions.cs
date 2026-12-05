@@ -507,5 +507,5 @@ internal static class SelectionActions
         SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable."), path)
         ?? throw new ApiException(422, "SCHEMATIC_MISSING", path);
 
-    private static string HashFile(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
 }

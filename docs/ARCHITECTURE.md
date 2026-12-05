@@ -1,7 +1,7 @@
 # Architecture and invariants
 
 ```text
-Mac or Windows client -- authenticated HTTP/TLS --> managed extension in X2.exe
+Mac or Windows client -- authenticated HTTP/TLS --> plugin in X2.exe
                                                         |
                                              bounded durable job queue
                                                         |
@@ -10,7 +10,7 @@ Mac or Windows client -- authenticated HTTP/TLS --> managed extension in X2.exe
                        Altium PCB/Sch servers, IWorkspace/IProject, native editors
 ```
 
-The same extension and portable client work in a host-only VM or on a single Windows machine; only
+The same plugin and client work on one Windows machine or across two machines (remote mode); only
 the bind/listen address changes. HTTP
 polling and artifact downloads may be concurrent, while all Altium API work is
 serialized because the editor is one interactive state machine.
@@ -45,7 +45,7 @@ serialized because the editor is one interactive state machine.
 
 ## Adapter boundary
 
-The public protocol is independent of UI details. The managed extension owns
+The public protocol is independent of UI details. The plugin owns
 authentication, validation, scheduling and typed in-process Altium operations;
 the portable client owns canonical IR, plans, registries and durable
 artifacts. Native editor rendering is performed through Altium editor commands

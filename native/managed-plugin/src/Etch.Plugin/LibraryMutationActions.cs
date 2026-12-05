@@ -337,10 +337,21 @@ internal static class LibraryMutationActions
             throw new ApiException(400, "INVALID_PARAMS", "library.initialize requires an object.");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(RequiredString(parameters, "path"));
-        var template = config.RequireAllowedPath(RequiredString(parameters, "template_path"));
-        if (!path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase) || !template.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase))
-            throw new ApiException(400, "INVALID_LIBRARY_EXTENSION", "library.initialize requires PcbLib paths.");
-        if (!File.Exists(template))
+        var schLib = path.EndsWith(".SchLib", StringComparison.OrdinalIgnoreCase);
+        if (!schLib && !path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "INVALID_LIBRARY_EXTENSION", "library.initialize requires a PcbLib or SchLib path.");
+        var extension = schLib ? ".SchLib" : ".PcbLib";
+        var kind = schLib ? "SCHLIB" : "PCBLIB";
+        // A SchLib is created by Altium itself (OpenNewDocument) when no template is named; a PcbLib
+        // always starts from an allowlisted native template. Both are cleared through the typed API.
+        string? template = parameters.TryGetProperty("template_path", out var templateValue) && templateValue.ValueKind != JsonValueKind.Null
+            ? config.RequireAllowedPath(RequiredString(parameters, "template_path"))
+            : null;
+        if (template is null && !schLib)
+            throw new ApiException(400, "TEMPLATE_REQUIRED", "A new PcbLib needs template_path: a native PcbLib to copy and clear.");
+        if (template is not null && !template.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "INVALID_LIBRARY_EXTENSION", $"template_path must be a {extension} like path.");
+        if (template is not null && !File.Exists(template))
             throw new ApiException(404, "TEMPLATE_NOT_FOUND", template);
         var overwrite = JsonFields.Bool(parameters, "overwrite", false);
         var existed = File.Exists(path);
@@ -348,7 +359,7 @@ internal static class LibraryMutationActions
             throw new ApiException(409, "OUTPUT_EXISTS", path);
         var alreadyOpen = IClientHelper.GetDocumentByPath(client, path);
         if (alreadyOpen is not null && alreadyOpen.GetModified())
-            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to initialize over an open modified PcbLib.", new
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", $"Refusing to initialize over an open modified {extension[1..]}.", new
             {
                 path
             });
@@ -363,29 +374,19 @@ internal static class LibraryMutationActions
             backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
             File.Copy(path, backup, false);
         }
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp.PcbLib";
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp" + extension;
         try
         {
-            File.Copy(template, temporary, false);
-            File.Move(temporary, path, overwrite);
-            var document = IClientHelper.OpenDocument(client, "PCBLIB", path) ?? throw new ApiException(422, "PCBLIB_OPEN_FAILED", path);
-            var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
-            var library = PCB.IPCB_ServerInterfaceHelper.GetPCBLibraryByPath(server, path) ?? throw new ApiException(422, "PCBLIB_NOT_AVAILABLE_BY_PATH", path);
-            var components = Enumerable.Range(0, library.ComponentCount()).Select(index => PCB.IPCB_LibraryHelper.GetComponent(library, index)).Where(item => item is not null).Cast<PCB.IPCB_LibComponent>().ToArray();
-            server.PreProcess();
-            try
+            if (template is not null)
             {
-                foreach (var component in components)
-                {
-                    var remove = component;
-                    PCB.IPCB_LibraryHelper.RemoveComponent(library, ref remove);
-                }
+                File.Copy(template, temporary, false);
+                File.Move(temporary, path, overwrite);
             }
-            finally { server.PostProcess(); }
-            document.SetModified(true);
-            document.DoSafeFileSave("");
+            else
+                CreateNativeSchLib(client, path);
+            var removed = schLib ? ClearSchLib(client, path) : ClearPcbLib(client, path);
             ClosePath(client, path);
-            var reopened = IClientHelper.OpenDocument(client, "PCBLIB", path) ?? throw new ApiException(500, "PCBLIB_REOPEN_FAILED", path);
+            var reopened = IClientHelper.OpenDocument(client, kind, path) ?? throw new ApiException(500, kind + "_REOPEN_FAILED", path);
             var readback = LibraryActions.Inspect(client, JsonDocument.Parse(JsonSerializer.Serialize(new
             {
                 path,
@@ -393,17 +394,20 @@ internal static class LibraryMutationActions
             })).RootElement);
             using (var readbackJson = JsonDocument.Parse(JsonSerializer.Serialize(readback)))
                 if (readbackJson.RootElement.GetProperty("component_count").GetInt32() != 0)
-                    throw new ApiException(422, "LIBRARY_INITIALIZE_READBACK_MISMATCH", "Initialized PcbLib is not empty.", readback);
+                    throw new ApiException(422, "LIBRARY_INITIALIZE_READBACK_MISMATCH", $"Initialized {extension[1..]} is not empty.", readback);
             return new
             {
                 status = "initialized",
                 path,
+                library_kind = extension[1..],
                 template,
                 backup,
-                removed_component_count = components.Length,
+                removed_component_count = removed,
                 sha256 = HashFile(path),
                 readback,
-                authority = "atomic template copy plus typed IPCB_Library clear/safe-save/close/reopen"
+                authority = template is not null
+                    ? $"atomic template copy plus typed {(schLib ? "ISch_Lib" : "IPCB_Library")} clear/safe-save/close/reopen"
+                    : "DXP.IClient.OpenNewDocument(SCHLIB) + DoSafeChangeFileNameAndSave plus typed ISch_Lib clear/safe-save/close/reopen"
             };
         }
         catch (Exception initializeError)
@@ -444,6 +448,73 @@ internal static class LibraryMutationActions
                 initialize_details = (initializeError as ApiException)?.Details
             });
         }
+    }
+
+    private static int ClearPcbLib(IClient client, string path)
+    {
+        var document = IClientHelper.OpenDocument(client, "PCBLIB", path) ?? throw new ApiException(422, "PCBLIB_OPEN_FAILED", path);
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
+        var library = PCB.IPCB_ServerInterfaceHelper.GetPCBLibraryByPath(server, path) ?? throw new ApiException(422, "PCBLIB_NOT_AVAILABLE_BY_PATH", path);
+        var components = Enumerable.Range(0, library.ComponentCount()).Select(index => PCB.IPCB_LibraryHelper.GetComponent(library, index)).Where(item => item is not null).Cast<PCB.IPCB_LibComponent>().ToArray();
+        server.PreProcess();
+        try
+        {
+            foreach (var component in components)
+            {
+                var remove = component;
+                PCB.IPCB_LibraryHelper.RemoveComponent(library, ref remove);
+            }
+        }
+        finally { server.PostProcess(); }
+        document.SetModified(true);
+        document.DoSafeFileSave("");
+        return components.Length;
+    }
+
+    /// <summary>A new SchLib made by Altium itself (no template file): OpenNewDocument plus a native save-as.</summary>
+    private static void CreateNativeSchLib(IClient client, string path)
+    {
+        if (File.Exists(path))
+            File.Delete(path);
+        try { client.StartServer("SCH"); } catch (Exception) { /* already running; OpenNewDocument reports a real failure */ }
+        var created = IClientHelper.OpenNewDocument(client, "SCHLIB", Path.GetFileName(path), path, false) ?? throw new ApiException(422, "SCHLIB_CREATE_FAILED", path);
+        created.SetModified(true);
+        if (!created.DoSafeChangeFileNameAndSave(path, ""))
+            throw new ApiException(422, "SCHLIB_SAVE_REJECTED", path, new
+            {
+                native_filename = created.GetFileName()
+            });
+        if (!File.Exists(path) || new FileInfo(path).Length == 0)
+            throw new ApiException(422, "SCHLIB_SAVE_MISSING", path, new
+            {
+                native_filename = created.GetFileName()
+            });
+    }
+
+    /// <summary>Remove every symbol through the typed ISch_Lib API (a new SchLib holds Altium's default symbol).</summary>
+    private static int ClearSchLib(IClient client, string path)
+    {
+        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCHLIB", path) ?? throw new ApiException(422, "SCHLIB_OPEN_FAILED", path);
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+        var library = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) as SCH.ISch_Lib ?? throw new ApiException(422, "SCHLIB_NATIVE_UNAVAILABLE", path);
+        var components = new List<SCH.ISch_Component>();
+        var iterator = SCH.ISch_LibHelper.SchLibIterator_Create(library) ?? throw new ApiException(422, "SCHLIB_ITERATOR_UNAVAILABLE", path);
+        try
+        {
+            for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                if (value.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eSchComponent)
+                    components.Add((SCH.ISch_Component)value);
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(library, ref owned); }
+        foreach (var component in components)
+            library.RemoveSchComponent(component);
+        using (Etch.ProviderData.EtchSelfWriteGuard.BeginSelfSave())
+        {
+            document.SetModified(true);
+            document.DoSafeFileSave("");
+        }
+        Etch.ProviderData.EtchSelfWriteGuard.Note(path);
+        return components.Count;
     }
 
     internal static object Plan(JsonElement parameters)
@@ -2087,11 +2158,7 @@ internal static class LibraryMutationActions
         N = value.GetN(),
         Flags = value.GetFlags()
     };
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private static string HashText(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
     private static bool IsSchLib(JsonElement parameters) => parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("path", out var path) && path.ValueKind == JsonValueKind.String &&
         (path.GetString() ?? "").EndsWith(".SchLib", StringComparison.OrdinalIgnoreCase);

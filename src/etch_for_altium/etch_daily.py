@@ -677,7 +677,10 @@ def pull_library(stager: "Stager", local: Path, bundle_local: Path) -> dict:
     if bundle_sha is None:
         raise ValueError(f"the host did not write {native_bundle}")
     stager.bridge.download_artifact(native_bundle, bundle_sha, bundle_local)
-    bundle = json.loads(bundle_local.read_text(encoding="utf-8"))
+    bundle = json.loads(bundle_local.read_text(encoding="utf-8-sig"))
+    # The host writes CRLF and its own indentation; keep the local copy in the one diff-friendly
+    # form (library_state.dump_text) so an edit of one field is a one-line diff.
+    library_state.write_text(bundle_local, bundle)
     asset_root = bundle_local.parent / f"{bundle_local.stem}.assets"
     pending: list[tuple[str, str, Path]] = []
     synced: list[tuple[str, str, Path]] = []
@@ -752,6 +755,78 @@ def find_asset_root(bundle: dict, desired_local: Path, library_local: Path | Non
             return candidate
     where = explicit or ", ".join(str(value) for value in candidates)
     raise ValueError(f"cannot find the {len(assets)} model assets of {desired_local} (looked in {where}); pass --assets DIR")
+
+
+#: Model file suffixes the provider embeds as STEP assets.
+STEP_SUFFIXES = (".step", ".stp")
+
+
+def fill_asset_hashes(bundle: dict, root: Path) -> list[dict]:
+    """Fill a bundle's missing model hashes from the local asset files (in place); return what was filled.
+
+    ``assets[*].sha256`` is the provider's STEP model identity (:func:`library_state.semantic_step_hash`,
+    the port of the host's StepSemanticIdentity). A component body without ``model_sha256`` takes the
+    hash of the asset its ``model_path`` names, or of the only asset when the bundle has one. Hashes
+    that are present are left alone (the host checks them).
+    """
+    filled: list[dict] = []
+    by_path: dict[str, str] = {}
+    for asset in bundle.get("assets") or []:
+        if not isinstance(asset, dict) or not asset.get("path"):
+            continue
+        relative = PurePosixPath(str(asset["path"]).replace("\\", "/"))
+        local = root / relative
+        if not local.is_file():
+            continue
+        if not asset.get("sha256"):
+            asset["sha256"] = library_state.semantic_step_hash(local.read_bytes())
+            filled.append({"asset": str(relative), "field": "sha256", "value": asset["sha256"]})
+            if not asset.get("kind") and relative.suffix.lower() in STEP_SUFFIXES:
+                asset["kind"] = "step"
+        semantic = str(asset["sha256"]).split(":")[-1].lower()
+        by_path[str(relative)] = semantic
+        by_path.setdefault(relative.name, semantic)
+    only = next(iter(set(by_path.values()))) if len(set(by_path.values())) == 1 else None
+    for resource in bundle.get("resources") or []:
+        spec = resource.get("spec") if isinstance(resource, dict) else None
+        for primitive in (spec.get("primitives") or []) if isinstance(spec, dict) else []:
+            if not isinstance(primitive, dict) or primitive.get("kind") != "component-body" or primitive.get("model_sha256"):
+                continue
+            named = str(primitive.get("model_path") or "").replace("\\", "/")
+            semantic = (by_path.get(named) or by_path.get(PurePosixPath(named).name)) if named else only
+            if semantic:
+                primitive["model_sha256"] = semantic
+                filled.append({"resource": resource.get("name"), "field": "model_sha256", "value": semantic})
+    return filled
+
+
+def new_library(stager: "Stager", local: Path, *, template: str | None = None, overwrite: bool = False) -> dict:
+    """Create an empty SchLib or PcbLib in the local file's host slot (native API) and download it.
+
+    A SchLib is made by Altium itself; a PcbLib needs ``template`` (the host path of a native
+    PcbLib that library.initialize copies and clears).
+    """
+    suffix = local.suffix.lower()
+    if suffix not in (".schlib", ".pcblib"):
+        raise ValueError(f"etch new makes a .SchLib or .PcbLib, not {local.name}")
+    if suffix == ".pcblib" and not template:
+        raise ValueError("a new PcbLib needs --template <host path of a native PcbLib to copy and clear>; a new SchLib needs none")
+    if local.exists() and not overwrite:
+        raise ValueError(f"{local} exists; pass --overwrite to replace it with an empty library")
+    native = slot_path(stager.settings, local)
+    if not overwrite and stager.remote_sha256(native) is not None:
+        raise ValueError(f"the host slot {native} already holds a library (etch fetch downloads it); "
+                         "pass --overwrite to replace it with an empty library")
+    result = stager.bridge.initialize_library(native, template, overwrite=overwrite)
+    digest = str(result.get("sha256") or stager.remote_sha256(native) or "").lower()
+    if not digest:
+        raise ValueError(f"the host did not report the new library {native}")
+    if os.path.normcase(os.path.abspath(str(local.expanduser()))) != os.path.normcase(native):
+        local.parent.mkdir(parents=True, exist_ok=True)
+        stager.bridge.download_artifact(native, digest, local)
+    stager.manifest.set(native, digest, local)
+    return {"library": str(local), "host_path": native, "library_kind": result.get("library_kind"),
+            "sha256": digest, "template": result.get("template"), "removed_component_count": result.get("removed_component_count")}
 
 
 def stage_assets(stager: Stager, bundle: dict, root: Path, native_directory: str) -> dict:
@@ -1115,6 +1190,9 @@ def _effective_action(operation: dict) -> str:
 def summarize_plan(plan: dict) -> dict:
     """Split a ``library.state.plan`` result into changes, risk rows and hard blockers.
 
+    ``counts`` tallies rows by action, except that a row the server holds for electrical-risk approval counts as
+    ``electrical-risk`` (not ``blocked``), so ``counts["blocked"]`` always equals the hard-blocker count.
+
     ``approvals`` are the exact ``{address, risk, before_hash, after_hash}``
     tuples the server asked for on rows it blocked for electrical risk; they
     are hash-bound, so passing them inline to ``library.converge`` fails closed
@@ -1126,9 +1204,13 @@ def summarize_plan(plan: dict) -> dict:
     hard_blockers: list[dict] = []
     approvals: list[dict] = []
     seen: set[tuple] = set()
+    counts: Counter[str] = Counter()
     for operation in operations:
         action = operation.get("action")
         required = [node for node in operation.get("required_approvals") or [] if isinstance(node, dict)]
+        # S8-R13: the server marks a row held for electrical-risk approval "blocked". Daily apply approves it, so it
+        # is tallied as "electrical-risk"; "blocked" in counts means a hard blocker only (= blocker_count).
+        counts["electrical-risk" if action == "blocked" and required else str(action)] += 1
         if action == "blocked" and required:
             risks.append(operation)
             for node in required:
@@ -1142,7 +1224,6 @@ def summarize_plan(plan: dict) -> dict:
             hard_blockers.append(operation)
         elif action in CHANGE_ACTIONS:
             changes.append(operation)
-    counts = Counter(str(value.get("action")) for value in operations)
     return {"changes": changes, "risks": risks, "hard_blockers": hard_blockers, "approvals": approvals,
             "counts": dict(counts), "operation_count": len(operations),
             "unchanged": counts.get("no-op", 0) + counts.get("preserve", 0),

@@ -73,7 +73,7 @@ How a save is detected:
 ## The etch status panel
 
 Open it with the plugin's **etch status** command (`ShowEtchStatus`). The plugin does not add a menu
-entry (Altium 26 refused the extension's menu resources at startup), so add the commands once by hand:
+entry (Altium refused the plugin's menu resources at startup), so add the commands once by hand:
 
 1. Right-click any menu bar in an editor (PCB, schematic or library) and choose **Customize...**.
 2. In **Categories** pick **[All]** and type `etch` in the command filter: you see **etch status**
