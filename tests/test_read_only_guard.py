@@ -16,7 +16,7 @@ A, B = "a" * 64, "b" * 64
 
 # file -> (guard Begin count, error code(s) — one literal factory per Begin unless noted)
 SITES = {
-    "RoomActions.cs": (2, "READ_ONLY_INSPECTION_MUTATED_FILE"),
+    "RoomActions.cs": (3, "READ_ONLY_INSPECTION_MUTATED_FILE"),
     "ConnectivityActions.cs": (2, "READ_ONLY_INSPECTION_MUTATED_FILE"),
     "PcbRoomStateActions.cs": (1, "READ_ONLY_INSPECTION_MUTATED_FILE"),
     "SchematicActions.cs": (1, "READ_ONLY_INSPECTION_MUTATED_FILE"),

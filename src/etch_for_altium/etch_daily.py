@@ -800,6 +800,58 @@ def fill_asset_hashes(bundle: dict, root: Path) -> list[dict]:
     return filled
 
 
+def normalize_assets(bridge, bundle: dict, native_directory: str) -> list[dict]:
+    """Swap each staged STEP asset for Altium's own re-export of it (in place); return what changed.
+
+    Altium re-exports an embedded STEP through its own writer, so a vendor file's identity differs from the
+    identity the library reports after apply, and the first apply ends in LIBRARY_STATE_DRIFT_REMAINS.
+    ``library.model.normalize`` lets Altium import and export the staged file until the identity is stable and
+    writes the result as ``<identity>.step`` into ``native_directory``. The asset entry and every component body
+    that named the old identity or file then point at that file. Altium's copy normalizes to itself, so an asset
+    that already is Altium's copy is left alone; the local files are never rewritten.
+    """
+    changed: list[dict] = []
+    for asset in bundle.get("assets") or []:
+        if not isinstance(asset, dict) or not asset.get("path"):
+            continue
+        relative = PurePosixPath(str(asset["path"]).replace("\\", "/"))
+        if (asset.get("kind") or "step") != "step" or relative.suffix.lower() not in STEP_SUFFIXES:
+            continue
+        reply = bridge.call("library.model.normalize", {"path": ntpath.join(native_directory, *relative.parts),
+                                                        "output_directory": native_directory})
+        result = reply.get("result", reply) if isinstance(reply, dict) else {}
+        after = str(result.get("semantic_sha256") or "").lower()
+        before = str(asset.get("sha256") or "").split(":")[-1].lower()
+        # Only when Altium's copy differs from the file itself; a wrong declared hash stays for the host to refuse.
+        if not result.get("changed") or len(after) != 64 or after == before \
+                or before != str(result.get("source_semantic_sha256") or "").lower():
+            continue
+        target = ntpath.basename(str(result["normalized_path"]))
+        old_names = {str(relative), relative.name}
+        asset.update({"path": target, "sha256": after})
+        if "raw_sha256" in asset:
+            asset["raw_sha256"] = result.get("normalized_sha256")
+        bodies = 0
+        for resource in bundle.get("resources") or []:
+            spec = resource.get("spec") if isinstance(resource, dict) else None
+            for primitive in (spec.get("primitives") or []) if isinstance(spec, dict) else []:
+                if not isinstance(primitive, dict) or primitive.get("kind") != "component-body":
+                    continue
+                named = str(primitive.get("model_path") or "").replace("\\", "/")
+                if str(primitive.get("model_sha256") or "").split(":")[-1].lower() != before and named not in old_names \
+                        and PurePosixPath(named).name not in old_names:
+                    continue
+                primitive["model_sha256"] = after
+                if primitive.get("model_path"):
+                    primitive["model_path"] = target
+                if "model_asset_sha256" in primitive:
+                    primitive["model_asset_sha256"] = result.get("normalized_sha256")
+                bodies += 1
+        changed.append({"asset": str(relative), "path": target, "before": before, "after": after, "bodies": bodies,
+                        "rounds": result.get("rounds"), "cache_hit": result.get("cache_hit")})
+    return changed
+
+
 def new_library(stager: "Stager", local: Path, *, template: str | None = None, overwrite: bool = False) -> dict:
     """Create an empty SchLib or PcbLib in the local file's host slot (native API) and download it.
 

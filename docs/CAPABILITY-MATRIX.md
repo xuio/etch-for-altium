@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **284**.
+Total actions: **285**.
 
 ## connectivity
 
@@ -26,7 +26,7 @@ Total actions: **284**.
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
 | `design.state.apply` | `available` | yes | yes | Apply a reviewed dependency-ordered native change set and require final no-drift convergence. |
-| `design.state.diff` | `available` | no | yes | Produce stable-identity semantic diffs and explicit loss changes between design-state v2 artifacts of the same version (current 2.3.0); mismatched versions fail with 409 DESIGN_STATE_VERSION_MISMATCH (regenerate with design.state.inspect). |
+| `design.state.diff` | `available` | no | yes | Produce stable-identity semantic diffs and explicit loss changes between design-state v2 artifacts of the same version (current 2.4.0); mismatched versions fail with 409 DESIGN_STATE_VERSION_MISMATCH (regenerate with design.state.inspect). |
 | `design.state.inspect` | `available` | no | yes | Inspect canonical versioned native state across selectable project, schematic, PCB, library, BOM, OutJob and multiboard scopes. |
 | `design.state.plan` | `available` | no | yes | Build a side-effect-free desired-state plan backed by explicit promoted native change operations. |
 | `state.moves.capabilities` | `available` | no | yes | Return the versioned per-kind native identity and rename routing facts; impossible native identities are explicit fail-closed walls. |
@@ -94,6 +94,7 @@ Total actions: **284**.
 | `library.component_rule_check` | `canary-required` | no | yes | Run Altium's native file-library Component Rule Check on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation. |
 | `library.initialize` | `available` | yes | yes | Create a clean SchLib (Altium OpenNewDocument, or a template) or PcbLib (from an allowlisted native template) with typed empty-library readback. |
 | `library.inspect` | `available` | no | yes | Extract promoted SchLib/PcbLib object summaries through managed typed APIs. |
+| `library.model.normalize` | `available` | no | yes | Let Altium import a vendor STEP into a detached component body and write it back out until its STEP identity is stable; returns Altium's file and identity so a first library apply converges. No document is opened or changed. |
 | `library.model_transform.apply` | `available` | yes | yes | Apply one previewed transform to the source PcbLib: stamped preview receipt on the exact source bytes, backup-first typed IPCB_Model write, safe-save/reopen readback and rollback. |
 | `library.model_transform.board_export_probe` | `canary-required` | no | yes | Stage one exact footprint in an empty disposable PcbDoc, export it through the registered ExportSTEP and optional IPC2581 outputers, and restore both candidate documents byte-exactly; independent measurement alone decides placement semantics. |
 | `library.model_transform.export_probe` | `canary-required` | no | yes | Probe build-scoped native model export routes against one exact stored transform without mutating the source library; output is never pose authority until independently measured. |

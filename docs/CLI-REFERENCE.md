@@ -522,7 +522,7 @@ native creation covers schematic harness connectivity and graphics.
 ## Design data, board setup and the enclosure loop
 
 - **`etch export`** normalizes one `design.state.inspect` read into `org.etch.design-export`:
-  components keyed by designator (comment, footprint, library ref, user parameters, fitted,
+  components keyed by designator (comment, footprint, library ref, user parameters, PCB-side parameters, fitted,
   placement x/y/rotation/side/lock and height), nets as sorted `designator.pin` lists, grouped
   BOM lines, board outline, stackup, rules, classes, diff pairs and drill pairs. Host slot paths
   are dropped so two checkouts of the same design export identically. Cached by file content.
@@ -555,8 +555,11 @@ native creation covers schematic harness connectivity and graphics.
   `~/.cache/etch/revisions/<commit>`, exports it and reports parts added/removed/changed,
   moved parts, net pin changes, BOM line changes and board sections that changed. Rotations compare
   modulo 360 (Altium saves 360 as 0, which is not a move). Component parameter changes are listed per
-  parameter: added, removed and changed. The parameters are the schematic/BOM ones; PCB-side component
-  parameters are not part of the export.
+  parameter: added, removed and changed, both for the schematic/BOM parameters (`parameters`) and for the
+  parameters the PCB component holds itself (`pcb_parameters`, for example those an ECO "parameters synced"
+  change writes). The diff schema is `org.etch.design-diff` 1.4.0; PCB parameters are compared only when
+  both exports carry them (export 1.3.0, `board.pcb_parameters_reported`; `pcb_parameters_compared` says
+  whether they were), so a diff against an older cached export does not report every part losing them.
 - **`etch board pull|apply`** round-trips a PcbDoc's board setup through
   `<PcbDoc>.board-setup.json` in the exact input shapes of the typed writers
   (`pcb.stackup.apply`, `pcb.rules.apply`, `pcb.connectivity.apply`, `pcb.impedance.apply`,

@@ -1397,6 +1397,23 @@ def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: 
             document = library_state.load(local_desired)
             root = etch_daily.find_asset_root(document, local_desired, local_library, assets)
             upgraded = restamp and etch_daily._is_library_bundle(document) and _upgrade_desired(document, root, prepared, log)
+            if root is not None:
+                # Assets go up first, as the bundle names them: the host normalizes those files before the desired copy is sent.
+                directory = options.get("asset_directory") or etch_daily.native_asset_directory(prepared.library)
+                staged_assets = etch_daily.stage_assets(prepared.stager, document, root, directory)
+                prepared.notes["assets"] = staged_assets
+                if "asset_directory" not in options:
+                    prepared.extra["asset_directory"] = directory
+                if staged_assets["assets_uploaded"]:
+                    log(f"staged {staged_assets['assets_uploaded']}/{staged_assets['asset_count']} model assets -> {directory}")
+                if restamp and etch_daily._is_library_bundle(document):
+                    normalized = etch_daily.normalize_assets(bridge, document, directory)
+                    if normalized:
+                        prepared.notes["assets_normalized"] = normalized
+                        upgraded = True
+                        for row in normalized:
+                            log(f"normalized model {row['asset']} -> Altium's copy {row['path']} "
+                                f"(identity {row['before'][:12]} -> {row['after'][:12]}; your file is unchanged)")
             if upgraded:
                 # Filled hashes and migrated fields go into a scratch copy, restamped so its content_hash covers them.
                 source = prepared.scratch() / local_desired.name
@@ -1416,14 +1433,6 @@ def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: 
             prepared.desired = native
             prepared.notes["staged"].append({"local": str(local_desired), "host": native, "uploaded": staged.uploaded})
             log(f"staged {local_desired} -> {native} ({'uploaded' if staged.uploaded else 'unchanged'})")
-            if root is not None:
-                directory = options.get("asset_directory") or etch_daily.native_asset_directory(prepared.library)
-                staged_assets = etch_daily.stage_assets(prepared.stager, document, root, directory)
-                prepared.notes["assets"] = staged_assets
-                if "asset_directory" not in options:
-                    prepared.extra["asset_directory"] = directory
-                if staged_assets["assets_uploaded"]:
-                    log(f"staged {staged_assets['assets_uploaded']}/{staged_assets['asset_count']} model assets -> {directory}")
         else:
             prepared.desired = desired
             if restamp and etch_daily.is_local_mode() and Path(desired).is_file():

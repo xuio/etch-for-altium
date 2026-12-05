@@ -44,6 +44,9 @@ First public release of etch for Altium Designer as its own repository.
   Altium's Design > Update PCB. The other release-only actions are marked in
   [docs/CAPABILITY-MATRIX.md](docs/CAPABILITY-MATRIX.md); in a source build they return 501
   `OPTIONAL_RE_NOT_IN_BUILD`.
+- `etch apply --assets` lets Altium normalize each STEP model once (`library.model.normalize`) and sends Altium's
+  copy, so a new vendor model converges on its first apply. `etch export` and `etch diff` now include the parameters
+  each PCB component holds itself (export 1.3.0, diff 1.4.0, design-state 2.4.0).
 
 ### Command line
 

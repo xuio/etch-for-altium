@@ -53,6 +53,39 @@ internal static class RoomActions
         }
     }
 
+    /// <summary>PCB-side component parameters of a saved PcbDoc (design-state export, placement scope): per component
+    /// the parameters the PCB itself holds (IPCB_ParametersFactory.CreatePrimitiveParameters, base variant), which an
+    /// ECO "parameters synced" change writes. Read-only (guarded); sorted by designator, then name.</summary>
+    internal static object ComponentParameters(IClient client, string path)
+    {
+        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+        var guard = ReadOnlyDocumentGuard.Begin(document, path, "design.state.inspect pcb component parameters", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+        var factory = PCB.IPCB_ServerInterfaceHelper.GetParametersFactory(server) ?? throw new ApiException(422, "PCB_PARAMETERS_FACTORY_UNAVAILABLE", path);
+        var rows = new List<object>();
+        var total = 0;
+        foreach (var component in Objects(Board(path)).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject).Cast<PCB.IPCB_Component>()
+                     .Select(value => (Component: value, Designator: PCB.IPCB_ComponentHelper.GetState_Name(value)?.GetState_Text() ?? value.GetState_SourceDesignator() ?? ""))
+                     .OrderBy(value => value.Designator, StringComparer.OrdinalIgnoreCase))
+        {
+            var parameters = PCB.IPCB_ParametersFactoryHelper.CreatePrimitiveParameters(factory, component.Component, "");
+            var values = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            for (var index = 0; parameters is not null && index < parameters.Count(); index++)
+                if (PCB.IPCB_PrimitiveParametersHelper.GetParameterByIndex(parameters, index) is { } parameter && !string.IsNullOrEmpty(parameter.GetName()))
+                    values[parameter.GetName()] = parameter.GetValue() ?? "";
+            total += values.Count;
+            rows.Add(new { designator = component.Designator, parameters = values });
+        }
+        return guard.Seal(new
+        {
+            path,
+            component_count = rows.Count,
+            parameter_count = total,
+            components = rows,
+            authority = "IPCB_ParametersFactory.CreatePrimitiveParameters(component, base variant) per IPCB_Component"
+        });
+    }
+
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.room.apply params", "path", "expected_sha256", "plan", "allow_replace_owned", "allow_locked_components");

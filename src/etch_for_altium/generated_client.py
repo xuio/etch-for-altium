@@ -210,7 +210,7 @@ class EtchClient:
         return self.call("design.state.apply", params, timeout_s=timeout_s)
 
     def design_state_diff(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:
-        """Produce stable-identity semantic diffs and explicit loss changes between design-state v2 artifacts of the same version (current 2.3.0); mismatched versions fail with 409 DESIGN_STATE_VERSION_MISMATCH (regenerate with design.state.inspect)."""
+        """Produce stable-identity semantic diffs and explicit loss changes between design-state v2 artifacts of the same version (current 2.4.0); mismatched versions fail with 409 DESIGN_STATE_VERSION_MISMATCH (regenerate with design.state.inspect)."""
         return self.call("design.state.diff", params, timeout_s=timeout_s)
 
     def design_state_inspect(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:
@@ -360,6 +360,10 @@ class EtchClient:
     def library_inspect(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:
         """Extract promoted SchLib/PcbLib object summaries through managed typed APIs."""
         return self.call("library.inspect", params, timeout_s=timeout_s)
+
+    def library_model_normalize(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:
+        """Let Altium import a vendor STEP into a detached component body and write it back out until its STEP identity is stable; returns Altium's file and identity so a first library apply converges. No document is opened or changed."""
+        return self.call("library.model.normalize", params, timeout_s=timeout_s)
 
     def library_model_transform_apply(self, params: Mapping[str, Any] | None = None, *, timeout_s: float = 300.0) -> dict[str, Any]:
         """Apply one previewed transform to the source PcbLib: stamped preview receipt on the exact source bytes, backup-first typed IPCB_Model write, safe-save/reopen readback and rollback."""

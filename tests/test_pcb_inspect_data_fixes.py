@@ -162,9 +162,9 @@ def test_c3_fix1_connectivity_observation_fields_excluded_from_design_state_hash
 
 
 def test_c3_fix2_design_state_version_bumped_and_mismatch_is_a_clear_error():
-    assert 'internal const string StateVersion = "2.3.0";' in STATE
+    assert 'internal const string StateVersion = "2.4.0";' in STATE
     assert "version = StateVersion," in STATE and 'version = "2.1.0",' not in STATE
-    assert 'KnownStateVersions = ["2.0.0", "2.1.0", "2.2.0", StateVersion];' in STATE
+    assert 'KnownStateVersions = ["2.0.0", "2.1.0", "2.2.0", "2.3.0", StateVersion];' in STATE
     assert '"DESIGN_STATE_VERSION_MISMATCH"' in STATE
     diff = between(STATE, "internal static object Diff(", "internal static object Plan(")
     assert 'RequireSameVersion(before.GetProperty("version").GetString(), after.GetProperty("version").GetString(), "before", "after");' in diff

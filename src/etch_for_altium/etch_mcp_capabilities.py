@@ -354,6 +354,7 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "component": "value", "footprint": "value", "include_primitives": "value",
         "page_limit": "value", "page_offset": "value", "path": "design-doc",
     }),
+    'library.model.normalize': _d('read', {"output_directory": "output-path", "path": "input-path"}),
     'library.model_transform.apply': _d('write-design', {
         "expected_sha256": "handle", "items": "value", "path": "design-doc", "preview_id": "handle",
         "preview_receipt_path": "output-path",

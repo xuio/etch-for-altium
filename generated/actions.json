@@ -634,7 +634,7 @@
     },
     {
       "action": "design.state.diff",
-      "description": "Produce stable-identity semantic diffs and explicit loss changes between design-state v2 artifacts of the same version (current 2.3.0); mismatched versions fail with 409 DESIGN_STATE_VERSION_MISMATCH (regenerate with design.state.inspect).",
+      "description": "Produce stable-identity semantic diffs and explicit loss changes between design-state v2 artifacts of the same version (current 2.4.0); mismatched versions fail with 409 DESIGN_STATE_VERSION_MISMATCH (regenerate with design.state.inspect).",
       "effect": "read",
       "family": "design-state",
       "maturity": "available",
@@ -1187,6 +1187,18 @@
         "page_limit": "value",
         "page_offset": "value",
         "path": "design-doc"
+      }
+    },
+    {
+      "action": "library.model.normalize",
+      "description": "Let Altium import a vendor STEP into a detached component body and write it back out until its STEP identity is stable; returns Altium's file and identity so a first library apply converges. No document is opened or changed.",
+      "effect": "read",
+      "family": "library",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "output_directory": "output-path",
+        "path": "input-path"
       }
     },
     {

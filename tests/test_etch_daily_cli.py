@@ -40,6 +40,7 @@ class FakeHost:
         self.files: dict[str, bytes] = {}
         self.jobs: dict[str, dict] = {}
         self.calls: list[tuple[str, dict]] = []
+        self.normalized: list[tuple[str, dict]] = []
         self.requests: list[tuple[str, str]] = []
         self.cancels: list[str] = []
         self.running_polls = 0
@@ -53,6 +54,7 @@ class FakeHost:
             "library.state.apply": lambda params: {"status": "converged", "changed": True, "operation_count": 1},
             "library.refresh": lambda params: {"status": "exported"},
             "render.library": self._render,
+            "library.model.normalize": self._normalize,
         }
         host = self
 
@@ -101,7 +103,8 @@ class FakeHost:
             job = {"id": job_id, "action": request["action"], "params": request.get("params") or {},
                    "status": "queued", "polls": 0}
             self.jobs[job_id] = job
-            self.calls.append((request["action"], job["params"]))
+            # Model normalization runs inside asset staging; it is listed apart so plan/apply call orders stay readable.
+            (self.normalized if request["action"] == "library.model.normalize" else self.calls).append((request["action"], job["params"]))
             return handler._send(202, self._public(job))
         if path.startswith("/v1/jobs/") and path.endswith("/cancel") and method == "POST":
             job = self.jobs[path.split("/")[3]]
@@ -194,6 +197,9 @@ class FakeHost:
                 "backup": params["path"] + ".bak", "journal_path": "C:\\j\\t.json",
                 "auto_approved": len(required) if params.get("approve_electrical_risks") else 0, "plan": self.plan_result}
 
+    def _normalize(self, params):
+        return _fake_normalize(self, params)
+
     def _render(self, params: dict) -> dict:
         captures = []
         for index, name in enumerate(params.get("components") or ["A", "B"]):
@@ -208,6 +214,19 @@ class FakeHost:
                              "sha256": _sha(buffer.getvalue())})
         return {"status": "succeeded", "kind": "PcbLib", "path": params["path"], "source_sha256": "0" * 64,
                 "capture_count": len(captures), "captures": captures}
+
+
+def _fake_normalize(host, params, rewrite=None):
+    """library.model.normalize on the fake host: Altium's copy is ``rewrite(bytes)`` (default: the file itself)."""
+    from etch_for_altium import library_state
+    raw = host.files[params["path"].lower()]
+    data = rewrite(raw) if rewrite else raw
+    semantic = library_state.semantic_step_hash(data)
+    target = params["output_directory"] + "\\" + semantic + ".step"
+    host.files[target.lower()] = data
+    return {"schema": "org.etch.model-normalize", "semantic_sha256": semantic, "normalized_path": target,
+            "normalized_sha256": _sha(data), "source_semantic_sha256": library_state.semantic_step_hash(raw),
+            "changed": data != raw, "rounds": 2 if data != raw else 1, "cache_hit": False}
 
 
 @pytest.fixture

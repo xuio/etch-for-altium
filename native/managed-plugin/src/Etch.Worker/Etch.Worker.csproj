@@ -69,6 +69,7 @@
     <Compile Include="..\Etch.Plugin\LibraryMutationActions.cs" Link="LibraryMutationActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryModelActions.cs" Link="LibraryModelActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryModelPreview.cs" Link="LibraryModelPreview.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryModelNormalize.cs" Link="LibraryModelNormalize.cs" />
     <Compile Include="..\Etch.Plugin\LibraryPackageActions.cs" Link="LibraryPackageActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryRuleCheckActions.cs" Link="LibraryRuleCheckActions.cs" />
     <Compile Include="..\Etch.Plugin\LibrarySchemaActions.cs" Link="LibrarySchemaActions.cs" />

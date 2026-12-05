@@ -371,6 +371,12 @@ stop.
 - `library.inspect`: bounded SchLib/PcbLib summaries and primitive-level typed
   dimensions for one named resource. Detailed extraction without a component
   selector is rejected to prevent unbounded COM traversal and response growth.
+- `library.model.normalize`: let Altium import a STEP into a detached component
+  body and write it back out (`SaveModelToFile`) until its STEP identity stops
+  changing (at most 3 rounds, else `MODEL_NORMALIZE_NOT_STABLE`). Returns
+  Altium's file as `<identity>.step` in `output_directory` with
+  `semantic_sha256`, `changed` and `rounds`; a note per source hash makes a
+  repeat call a cache hit. No document is opened or changed.
 - `library.initialize`: atomically create an empty PcbLib from an allowlisted
   native template, or an empty SchLib (from a SchLib template, or without one
   through Altium's `OpenNewDocument`), clear it through the typed API and prove

@@ -100,11 +100,16 @@ You do not type model hashes. When an asset has no `sha256`, or a `component-bod
 it sends; your bundle file is not rewritten. A body takes the asset its `model_path` names, or the only
 asset when there is one.
 
-Altium re-exports an embedded STEP through its own writer, so a vendor file and Altium's copy of it can have
-different identities. If the first apply of a new vendor model ends in `LIBRARY_STATE_DRIFT_REMAINS` on the
-body, the error's `failed_observed_path` bundle names Altium's copy in the host's `<library stem>.assets`
-folder. Use that file as the asset (and drop the old hashes so apply fills them again): from then on the
-model round-trips unchanged.
+Altium re-exports an embedded STEP through its own writer, so a vendor file and Altium's copy of it have
+different identities. `etch apply` handles this for you: after it uploads the assets, the host lets Altium
+import and export each STEP once (`library.model.normalize`), and the copy apply sends names Altium's file
+(`<identity>.step` in the host's `<library stem>.assets` folder) and its identity. A line such as
+`normalized model part.stp -> Altium's copy ...` reports it; your bundle and your STEP file stay as they are.
+A model that already is Altium's copy is left alone, so the next apply is a no-op.
+
+`--no-restamp` and `--release` send the bundle as written and skip this step. With a vendor STEP that ends in
+`LIBRARY_STATE_DRIFT_REMAINS` on the body; the error's `failed_observed_path` bundle names Altium's copy in the
+host's `<library stem>.assets` folder, which you can use as the asset instead.
 
 Then place the body on the pads with `etch model inspect | preview | apply`: you (or an LLM) look at
 Altium's own renders of candidate poses and apply the one that fits. See

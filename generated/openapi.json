@@ -84,6 +84,7 @@
               "library.import",
               "library.initialize",
               "library.inspect",
+              "library.model.normalize",
               "library.model_transform.apply",
               "library.model_transform.board_export_probe",
               "library.model_transform.export_probe",

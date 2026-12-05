@@ -18,12 +18,15 @@ from pathlib import Path
 from typing import Any, Callable
 
 SCHEMA = "org.etch.design-export"
-VERSION = "1.2.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BOM scope reports it
+VERSION = "1.3.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BOM scope reports it
 # 1.2.0: components carry "pin_names" and "sheet_position"; placement and board outline are relative to the board
 # origin (board "origin_mm", "coordinate_frame": "board-origin"; "absolute" when the scope reports no origin)
+# 1.3.0: components carry "pcb_parameters" (the parameters the PCB component holds itself) and the board carries
+# "pcb_parameters_reported": true when the placement scope reported them (design-state 2.4.0)
 DIFF_SCHEMA = "org.etch.design-diff"
 #: 1.3.0: component parameter changes are per parameter ({"added", "removed", "changed"}), rotations compare mod 360
-DIFF_VERSION = "1.3.0"
+#: 1.4.0: PCB-side component parameter changes as "pcb_parameters" (same groups), when both exports report them
+DIFF_VERSION = "1.4.0"
 ROTATION_TOLERANCE_DEG = 0.001
 #: BOM parameters that are fields of the component itself, not user parameters.
 _STANDARD_PARAMETERS = {"Comment", "Description", "Footprint", "Library Name", "Library Reference", "Component Kind",
@@ -96,6 +99,12 @@ def normalize(state: dict) -> dict:
                               "locked": bool(row.get("locked"))}
         if row["designator"] in heights:
             entry["placement"]["height_mm"] = _mm(heights[row["designator"]].get("height_mm"))
+    pcb_parameters = placement.get("component_parameters")
+    for row in (pcb_parameters or {}).get("components") or []:
+        if row.get("designator"):
+            entry = components.setdefault(row["designator"], {"comment": "", "description": "", "fitted": True, "parameters": {}})
+            entry["pcb_parameters"] = {key: value for key, value in sorted((row.get("parameters") or {}).items())
+                                       if value not in ("", None)}
 
     nets = {}
     for net in schematic.get("nets") or []:
@@ -138,6 +147,7 @@ def normalize(state: dict) -> dict:
         "board": {"file": _basename(board.get("board_file_name")), "dimensions_mm": [_mm((board.get("board_dimensions") or {}).get("width_mm")),
                                                                           _mm((board.get("board_dimensions") or {}).get("height_mm"))],
                   "coordinate_frame": "board-origin" if origin_mm else "absolute",
+                  **({"pcb_parameters_reported": True} if isinstance(pcb_parameters, dict) else {}),
                   **({"origin_mm": origin_mm} if origin_mm else {}),
                   "outline": segments, "stackup": layers, "rules": rules,
                   "impedance_profiles": board.get("impedance_profiles") or [],
@@ -208,6 +218,9 @@ def diff(before: dict, after: dict, *, move_tolerance_mm: float = 0.001) -> dict
         changes["board_origin_changed"] = {"before": origin_before, "after": origin_after}
     changes["components_added"] = sorted(set(new) - set(old), key=_natural)
     changes["components_removed"] = sorted(set(old) - set(new), key=_natural)
+    # Only when both sides read them: an older export (no PCB parameters) must not show every part losing them.
+    compare_pcb = all((document.get("board") or {}).get("pcb_parameters_reported") for document in (before, after))
+    changes["pcb_parameters_compared"] = compare_pcb
     changed, moved = [], []
     for designator in sorted(set(old) & set(new), key=_natural):
         a, b = old[designator], new[designator]
@@ -216,6 +229,8 @@ def diff(before: dict, after: dict, *, move_tolerance_mm: float = 0.001) -> dict
                                   if a.get(key) != b.get(key)}
         if parameters := parameter_changes(a.get("parameters"), b.get("parameters")):
             fields["parameters"] = parameters
+        if compare_pcb and (pcb := parameter_changes(a.get("pcb_parameters"), b.get("pcb_parameters"))):
+            fields["pcb_parameters"] = pcb
         if fields:
             changed.append({"designator": designator, "changes": fields})
         pa, pb = a.get("placement"), b.get("placement")
@@ -234,7 +249,8 @@ def diff(before: dict, after: dict, *, move_tolerance_mm: float = 0.001) -> dict
                                 "pins_removed": sorted(set(old_nets[name]) - set(new_nets[name]), key=_natural)}
                                for name in sorted(set(old_nets) & set(new_nets)) if set(old_nets[name]) != set(new_nets[name])]
     board_old, board_new = before.get("board") or {}, after.get("board") or {}
-    changes["board_changed"] = sorted(key for key in set(board_old) | set(board_new) if board_old.get(key) != board_new.get(key))
+    changes["board_changed"] = sorted(key for key in set(board_old) | set(board_new)
+                                      if key != "pcb_parameters_reported" and board_old.get(key) != board_new.get(key))
     old_lines = {(line["comment"], line["footprint"]): line for line in before.get("bom") or []}
     new_lines = {(line["comment"], line["footprint"]): line for line in after.get("bom") or []}
     changes["bom_changed"] = [{"comment": key[0], "footprint": key[1],
@@ -267,11 +283,11 @@ def parameter_changes(before: dict | None, after: dict | None) -> dict:
     return {group: rows for group, rows in groups.items() if rows}
 
 
-def _format_parameters(changes: dict) -> str:
+def _format_parameters(changes: dict, label: str = "parameters") -> str:
     rows = [f"+{name}={json.dumps(value)}" for name, value in changes.get("added", {}).items()]
     rows += [f"-{name}" for name in changes.get("removed", {})]
     rows += [f"{name} {json.dumps(row['before'])} -> {json.dumps(row['after'])}" for name, row in changes.get("changed", {}).items()]
-    return "parameters " + ", ".join(rows)
+    return label + " " + ", ".join(rows)
 
 
 def format_diff(changes: dict, *, limit: int = 40) -> list[str]:
@@ -289,7 +305,8 @@ def format_diff(changes: dict, *, limit: int = 40) -> list[str]:
     section("components added", changes["components_added"])
     section("components removed", changes["components_removed"])
     section("components changed", [f"{row['designator']}: " + "; ".join(
-        _format_parameters(value) if key == "parameters" and "before" not in value
+        _format_parameters(value, "pcb parameters" if key == "pcb_parameters" else key)
+        if key in ("parameters", "pcb_parameters") and "before" not in value
         else f"{key} {json.dumps(value['before'])} -> {json.dumps(value['after'])}" for key, value in row["changes"].items())
         for row in changes["components_changed"]])
     section("components moved", [f"{row['designator']}: {row['distance_mm']} mm"

@@ -107,7 +107,8 @@ internal static class DesignStateActions
                         rooms = RoomActions.Inspect(client, Args(new
                         {
                             path
-                        }))
+                        })),
+                        component_parameters = RoomActions.ComponentParameters(client, path)
                     });
                 if (scopes.Contains("stackup-drill-impedance"))
                     Run(["stackup-drill-impedance"], path, () => values["stackup-drill-impedance:" + path] = new
@@ -546,8 +547,9 @@ internal static class DesignStateActions
     /// payload shapes differ, so a cross-version walk reports dozens of false changes.</summary>
     /// 2.3.0 (recheck 2026-12-03): connectivity nets routed_length_mm null + reason, track_length_mm, no internal units;
     /// stable_id on vias/polygons/topology; pad corner radius/outline; schematic parts sheet_location.
-    internal const string StateVersion = "2.3.0";
-    private static readonly string[] KnownStateVersions = ["2.0.0", "2.1.0", "2.2.0", StateVersion];
+    /// 2.4.0 (2026-12-05): pcb-geometry-placement carries component_parameters (PCB-side component parameters).
+    internal const string StateVersion = "2.4.0";
+    private static readonly string[] KnownStateVersions = ["2.0.0", "2.1.0", "2.2.0", "2.3.0", StateVersion];
     internal static void RequireSameVersion(string? a, string? b, string baselineRole, string otherRole)
     {
         if (a != b)

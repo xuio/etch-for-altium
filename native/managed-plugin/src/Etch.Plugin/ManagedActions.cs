@@ -119,6 +119,7 @@ internal static class ManagedActions
         "library.model_transform.board_export_probe" => LibraryModelActions.BoardExportProbe(client, parameters),
         "library.model_transform.preview" => LibraryModelActions.Preview(client, parameters),
         "library.model_transform.apply" => LibraryModelActions.ApplyPreviewed(client, parameters),
+        "library.model.normalize" => LibraryModelActions.Normalize(parameters),
         "library.initialize" => LibraryMutationActions.Initialize(client, parameters),
         "library.pad_mask.probe" => LibraryMutationActions.ProbePadMask(client, parameters),
         "library.plan" => LibraryMutationActions.Plan(parameters),
