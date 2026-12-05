@@ -128,6 +128,17 @@ definitions instead of about 13k):
   output, stderr lines in `log`); native actions run on the daily client and
   keep the idempotency key; `model preview` returns its contact sheet as image
   content. A verb run is capped at `ETCH_MCP_EXEC_TIMEOUT` seconds (default 3600).
+- Large replies: no tool reply is sent inline above 16 MiB (a large board's
+  `etch_export`, `etch_exec_read` of a big inspection, a job result the host
+  wrote to a file). Such a reply is written once to
+  `<state dir>/results/mcp/<sha256 prefix>.json` and the tool returns
+  `result_file` (`local_path`, `bytes`, `sha256`), `result_inline: false`, a
+  short `summary` (item counts per top-level field) and the small outcome
+  fields (`exit_code`, `status`, `warnings`, `partial`, `failed_scopes`). Read
+  the file for the full reply. If the file cannot be written, the tool fails
+  with `RESULT_TOO_LARGE` instead of sending the reply inline. `etch_call`
+  results of very large inspections come back the same way
+  (`result_file.local_path`).
 - Agent access has three modes. **Full (the default):** an agent may run every
   catalogued action, including `approve`/`reject`, electrical-risk rows,
   `convergence apply`, `release apply`, `model apply`, the raw library converge

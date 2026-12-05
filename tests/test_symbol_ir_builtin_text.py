@@ -96,3 +96,10 @@ def test_text_without_a_value_gets_the_empty_value_altium_reads_back():
     lines = library_state.migrate_symbol_ir(document)
     assert [p["value"] for p in _spec(document)] == ["", "10u"]
     assert any(line.startswith("1 text(s) without a value given the empty value") for line in lines)
+
+
+def test_no_dead_post_write_duplicate_cleanup_is_left_in_the_schlib_writer():
+    """Repeated designator/Comment texts are collapsed up front (above), so the writer keeps no unused post-write pass
+    that would delete the copies after the fact."""
+    text = (NATIVE / "SchLibMutationActions.cs").read_text(encoding="utf-8")
+    assert "RemoveRegistrationSpecialDuplicates" not in text

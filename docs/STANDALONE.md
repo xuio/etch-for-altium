@@ -18,11 +18,11 @@ needed: url, token and signing secret come from the plugin's own `server.json`
 | Host plugin URL | `ETCH_URL` | `url` | every host call |
 | Bearer token / HMAC secret / CA | `ETCH_TOKEN_FILE`, `ETCH_HMAC_SECRET_FILE`, `ETCH_CA_FILE` | `token_file`, `hmac_secret_file`, `ca_file` (default: `token`, `hmac-secret`, `host-ca.pem` next to the config) | every host call; `etch setup --connect` writes all of them |
 | Connection mode `local`/`remote` | `ETCH_MODE` (`--local`/`--remote`) | `mode` | default: remote for a non-loopback `url` or on macOS/Linux; local on Windows with the plugin installed |
-| Developer ssh target `user@host` (optional) | `ETCH_HOST_SSH` | `host_ssh` | developer only: `etch dev reload/install`, the tunnel hint; never needed for daily use |
+| Developer ssh target `user@host` (optional) | `ETCH_HOST_SSH` | `host_ssh` | developer only: `etch dev reload/install`, the tunnel hint, and `etch upgrade check` from a remote client; never needed for daily use |
 | Canonical library folders (repo-relative) | - | `release_paths`, `work_paths` | `etch apply` refuses release paths outside work paths; default: none protected |
 | Require the private RE overlay build | `ETCH_EXPECT_RE_OVERLAY` (`1`/`0`) | `expect_re_overlay` | `etch doctor` fails its `re_overlay` row when the worker has no overlay; default: off (public builds are normal) |
 | Extra plugin `server.json` keys for `etch dev install` | `ETCH_DEV_SERVER_KEYS` | `dev_server_keys` | `etch dev install` applies this JSON object (e.g. `governedCandidateRoots`, `protectedPathFragments`) to every plugin config before Altium starts; default: none |
-| Upgrade canary inputs | `ETCH_CANARY_SCHLIB`, `ETCH_CANARY_PCBLIB`, `ETCH_CANARY_OUTJOB`, `ETCH_CANARY_STEP` | `upgrade_canary.{schlib,pcblib,outjob,step}` | `etch upgrade check` only |
+| Upgrade canary inputs | `ETCH_CANARY_SCHLIB`, `ETCH_CANARY_PCBLIB`, `ETCH_CANARY_OUTJOB`, `ETCH_CANARY_STEP` | `upgrade_canary.{schlib,pcblib,outjob,step}` | `etch upgrade check` only (a remote run also needs `ETCH_HOST_SSH`) |
 
 Upgrade canary inputs: a SchLib holding the pin-frame part (`PIN_FRAME_PART` in
 `src/etch_for_altium/etch_upgrade.py`), a PcbLib holding `POSE_COMPONENT` with its STEP body,

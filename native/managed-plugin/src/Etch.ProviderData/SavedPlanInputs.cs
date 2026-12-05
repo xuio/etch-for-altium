@@ -121,7 +121,10 @@ public static class SavedPlanInputs
     {
         var plan = Plan(path);
         if (!IrNamespace.Matches(ApprovalInputs.Text(plan["schema"]), LibrarySchema) || ApprovalInputs.Text(plan["version"]) != LibraryVersion)
-            throw new ApprovalInputException(400, "LIBRARY_BUNDLE_SCHEMA_UNSUPPORTED", path);
+        {
+            var (message, details) = IrNamespace.Unsupported(path, plan["schema"], plan["version"], LibrarySchema, LibraryVersion);
+            throw new ApprovalInputException(400, "LIBRARY_BUNDLE_SCHEMA_UNSUPPORTED", message, path) { Details = details };
+        }
         var supplied = ApprovalInputs.Text(plan["content_hash"]);
         var actual = ProviderDocuments.QualifiedHash(plan);
         if (supplied != actual)

@@ -63,7 +63,8 @@ def config_data(env: Mapping[str, str] | None = None) -> dict[str, Any]:
 
 def host_ssh_target(env: Mapping[str, str] | None = None) -> str:
     """Developer-only SSH target (user@host) of the host: ETCH_HOST_SSH > config host_ssh > site host_ssh.
-    Only `etch dev` and tunnels use it; daily use, setup and dialog recovery never need ssh."""
+    Only `etch dev`, tunnels and a remote `etch upgrade check` use it; daily use, setup and dialog recovery never
+    need ssh."""
     from .legacy_overlay import config_value, env_value
     env = os.environ if env is None else env
     target = env_value(env, "ETCH_HOST_SSH") or config_value(config_data(env), "host_ssh") or config_value(site_defaults(env), "host_ssh")

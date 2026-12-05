@@ -33,8 +33,9 @@ machines below; you can read, archive or delete them.
 | `C:\Etch\evidence\` | watchdog and native evidence records |
 | `<document>.assets\` next to a library or design | 3D model assets and the sync export cache (`.provider-cache\`) |
 
-`etch clean [--older-than DAYS] [--yes]` lists and removes stale work slots; slots with unpulled host
-edits or open documents are kept. Dialog screenshots can show whatever was on the Altium screen at the
+`etch clean [--older-than DAYS] [--yes]` lists and removes stale work slots, including job result
+folders under `_results\` older than DAYS (default 14); slots with unpulled host edits or open documents
+are kept. Dialog screenshots can show whatever was on the Altium screen at the
 time; delete `dialog-incidents\` if that matters to you.
 
 ## On the client (the machine you run `etch` on)

@@ -225,7 +225,9 @@ def configured_bridge(args: Any, **options: Any) -> ManagedBridge:
 
 
 def error_hint(exc: BaseException, *, url: str = DEFAULT_URL, timeout: float = 30) -> str | None:
-    """One-line operator hint for a failed daily call (tunnel, token, stale hash, wait cap)."""
+    """One-line operator hint for a failed daily call (tunnel, token, stale hash, wait cap), or the error's own."""
+    if isinstance(getattr(exc, "hint", None), str) and exc.hint:
+        return exc.hint
     if getattr(exc, "code", None) == "SERVER_CONFIG_INVALID":
         return "the etch plugin's server.json is broken: run `etch setup` to repair it, or restore its backup"
     if isinstance(exc, JobWaitTimeout):

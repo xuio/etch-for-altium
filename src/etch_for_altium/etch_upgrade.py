@@ -295,7 +295,11 @@ def runtime_binding(worker: dict, jobs: list[dict], destination: Path) -> Path:
     import base64
     from . import etch_dialogs
     encoded = base64.b64encode(_RUNTIME_SCRIPT.encode("utf-16-le")).decode()
-    rows = [line.split("|", 1) for line in etch_dialogs._ssh(f"powershell -NoProfile -EncodedCommand {encoded}").splitlines() if "|" in line]
+    try:
+        output = etch_dialogs._ssh(f"powershell -NoProfile -EncodedCommand {encoded}")
+    except ValueError as error:          # no developer ssh target (preflight checks this before anything is staged)
+        raise UpgradeHostSshMissing(_SSH_MISSING) from error
+    rows = [line.split("|", 1) for line in output.splitlines() if "|" in line]
     hashes = {path.strip(): digest.strip() for path, digest in rows}
     executable = next((digest for path, digest in hashes.items() if path.upper().endswith("X2.EXE")), "")
     export_step = next((digest for path, digest in hashes.items() if path.endswith("OUT_ExportSTEP.dll")), "")
@@ -351,11 +355,42 @@ class UpgradeCheckNeedsSource(ValueError):
 class UpgradeCanaryInputsMissing(ValueError):
     """`etch upgrade check` from a checkout without the site canary inputs (it would fail two of six groups)."""
     code = "UPGRADE_CANARY_INPUTS_MISSING"
+    hint = ("set ETCH_CANARY_SCHLIB, ETCH_CANARY_PCBLIB, ETCH_CANARY_OUTJOB and ETCH_CANARY_STEP "
+            "(docs/STANDALONE.md); a remote run also needs ETCH_HOST_SSH=user@host")
 
 
-def preflight(env: dict[str, str] | None = None) -> None:
+class UpgradeHostSshMissing(ValueError):
+    """A remote `etch upgrade check` without a developer ssh target: the pose matrix hashes X2.EXE and the native
+    STEP/IPC modules on the host over ssh, so the run would fail there after several minutes."""
+    code = "UPGRADE_HOST_SSH_MISSING"
+    hint = ("set ETCH_HOST_SSH=user@host (or \"host_ssh\" in the etch config) to a key-based ssh login on the "
+            "Altium machine, or run `etch upgrade check` there in local mode")
+
+
+_SSH_MISSING = ("`etch upgrade check` from a remote client needs a developer ssh target: the pose matrix hashes "
+                "X2.EXE and the native STEP/IPC modules on the host over ssh. Set ETCH_HOST_SSH=user@host or "
+                "\"host_ssh\" in the etch config (docs/INSTALL.md, \"After an Altium update\")")
+
+
+def _ssh_problem(env: dict[str, str] | None, local: bool) -> str | None:
+    """Why the pose matrix could not reach the host over ssh (None in local mode or when it can)."""
+    if local:
+        return None
+    from . import etch_platform
+    try:
+        etch_site.host_ssh_target(env)
+    except ValueError:
+        return _SSH_MISSING
+    if etch_platform.find_tool("ssh") is None:
+        return ("`ssh` is not on PATH; `etch upgrade check` from a remote client needs it for the pose matrix "
+                "(install the OpenSSH client, or run the check on the Altium machine in local mode)")
+    return None
+
+
+def preflight(env: dict[str, str] | None = None, *, local: bool | None = None) -> None:
     """Refuse before staging anything when the check cannot pass here: an installed etch has no fixtures
-    (the NODEMCU board, the render library, the pose matrix), and a checkout needs the four site inputs."""
+    (the NODEMCU board, the render library, the pose matrix), a checkout needs the four site inputs, and a remote
+    client needs a developer ssh target (and `ssh`) for the pose matrix. Every problem is named at once."""
     from . import etch_resources, __version__
     if etch_resources.source_checkout() is None:
         raise UpgradeCheckNeedsSource(
@@ -371,8 +406,14 @@ def preflight(env: dict[str, str] | None = None) -> None:
             canary_input(key, env)
         except FileNotFoundError as error:
             missing.append(str(error))
+    if local is None:
+        from . import etch_daily
+        local = etch_daily.is_local_mode()
+    ssh = _ssh_problem(env, local)
     if missing:
-        raise UpgradeCanaryInputsMissing("; ".join(missing) + " (nothing was staged)")
+        raise UpgradeCanaryInputsMissing("; ".join(missing + ([ssh] if ssh else [])) + " (nothing was staged)")
+    if ssh:
+        raise UpgradeHostSshMissing(ssh + " (nothing was staged)")
 
 
 def check(bridge: ManagedBridge, state_dir: Path, log: Log, *, pose: Callable[[Run], dict[str, dict]] | None = None) -> dict:
@@ -398,7 +439,7 @@ def check(bridge: ManagedBridge, state_dir: Path, log: Log, *, pose: Callable[[R
             cases.update(found)
             log(f"PASS  {label:<42} {time.monotonic() - started:6.1f}s  {', '.join(found)}")
         except (ManagedBridgeError, RuntimeError, KeyError, ValueError, OSError) as error:
-            failures[label] = f"{type(error).__name__}: {error}"
+            failures[label] = f"{getattr(error, 'code', None) or type(error).__name__}: {error}"
             log(f"FAIL  {label:<42} {time.monotonic() - started:6.1f}s  {failures[label][:300]}")
     # The geometry/rule/multi-board engine settings change native results, so the receipt records
     # which ones were active (recorded, not gated: a canary on other settings is still a valid canary).

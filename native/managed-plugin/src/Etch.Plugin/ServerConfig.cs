@@ -297,6 +297,10 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
     internal static string DailyWorkRoot => InstanceConfiguration.WorkRoot;
     internal static IEnumerable<string> DailyWorkRoots => [DailyWorkRoot];
 
+    /// <summary>Roots below which a <c>_results</c> folder holds job result files (2 GiB download limit): the same roots
+    /// the path guard (<see cref="RequireAllowedPath"/>) accepts, plus the host's own work roots.</summary>
+    internal IEnumerable<string> ResultFileRoots => [.. AllowedRoots ?? [], .. DailyWorkRoots, .. EtchPaths.WorkRoots];
+
     /// <summary>Anchored prefix match against the release roots; the daily work root never counts.</summary>
     internal bool IsReleasePath(string supplied)
     {

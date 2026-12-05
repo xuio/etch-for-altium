@@ -18,6 +18,7 @@ See [BUILDING.md](BUILDING.md). The Python client and the .NET provider-data pie
 plugin itself needs Windows with Altium Designer. There is no public CI, so run the checks yourself:
 
 ```sh
+pip install -e ".[test]"   # or: uv pip install -e ".[test]" (the client plus pytest and PyYAML)
 ETCH_STANDALONE=1 python -m pytest -q tests
 ruff check          # lint (config in pyproject.toml); no install needed with `uvx ruff check`
 ```

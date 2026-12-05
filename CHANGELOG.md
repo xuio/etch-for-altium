@@ -3,6 +3,39 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+- MCP: no tool reply is sent inline above 16 MiB. `etch_export` of a large board, `etch_exec_read` of a big
+  inspection or a job result the host wrote to a file now come back as `result_file` (local path, bytes,
+  sha256), `result_inline: false` and a short summary; the full reply is in
+  `<state dir>/results/mcp/`. If that file cannot be written the tool fails with `RESULT_TOO_LARGE`.
+- `etch clean` now also removes job result folders (`<work root>\_results\<job or key>\`) older than
+  `--older-than` days (default 14); they were never removed before. Only plain folders directly below
+  `_results` qualify; links are refused.
+- A job result file over 256 MiB now downloads when the client sets its own `host_work_root`
+  (for example `C:\Etch\work\proj`): the host allows 2 GiB for `_results` files under any work root
+  inside an allowed root, not only under its own. Before, such a call failed with `ARTIFACT_TOO_LARGE`
+  after the job had run. `etch clean` also lists the result folders of a work root inside `C:\Etch\work`.
+- `etch upgrade check` from a remote client now stops at once with `UPGRADE_HOST_SSH_MISSING` (and a hint
+  naming `ETCH_HOST_SSH`) when no developer ssh target is set or `ssh` is not on PATH. Before, it ran for
+  about 7 minutes and then failed in the pose matrix with a raw `ValueError`. Errors that carry their own
+  hint now print it.
+- A library bundle whose `schema` is a name etch does not know is still refused with
+  `LIBRARY_BUNDLE_SCHEMA_UNSUPPORTED`, but the message now names the schema and version found and the
+  expected `org.etch.` form, and the error carries a hint (before, the message was only the file path).
+  The CLI prints a hint from an error's details.
+- MCP `etch_digest` and `etch_query`: a schematic report without `index_path` is now refused with
+  `ARGUMENT_REQUIRED` naming `index_path` (before, every such call returned `INVALID_REPORT`, even for a
+  missing report file). The index cannot be derived from the report, so the tool descriptions now say that
+  `index_path` is needed unless `design` is true.
+- Upgrade-gate baseline (`config/upgrade-gate-baseline.json`) refreshed from the 1.8.0 release host (plugin
+  zip sha256 72f095dc…): only the host, worker and provider-data hashes changed; the 285 capabilities and
+  11 native modules are unchanged.
+- `pcb.connectivity.inspect`: when a net's `track_length_mm` is null, `routed_length_reason` points at
+  `track_length_reason`.
+- New `test` extra: `pip install -e ".[test]"` installs what the test suite needs (pytest, PyYAML).
+- Removed an unused SchLib writer helper.
+
 ## 1.8.0 (first public release)
 
 First public release of etch for Altium Designer as its own repository.

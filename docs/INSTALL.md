@@ -134,4 +134,8 @@ Altium:
 2. Set the four canary inputs (`ETCH_CANARY_SCHLIB`, `ETCH_CANARY_PCBLIB`, `ETCH_CANARY_OUTJOB`,
    `ETCH_CANARY_STEP`, or `upgrade_canary` in the etch config; see [STANDALONE.md](STANDALONE.md)). Without
    them the check stops at once with `UPGRADE_CANARY_INPUTS_MISSING` and stages nothing.
-3. Run `etch upgrade check` from the checkout. When it is accepted, the warning goes away for this Altium build.
+3. On a remote client (not the Altium machine itself), also set `ETCH_HOST_SSH=user@host` (or `host_ssh` in
+   the etch config) to a key-based ssh login on the Altium machine, and have `ssh` on PATH: the pose matrix
+   hashes Altium's executable and its STEP/IPC modules over ssh. Without it the check stops at once with
+   `UPGRADE_HOST_SSH_MISSING` and stages nothing. On the Altium machine in local mode no ssh is needed.
+4. Run `etch upgrade check` from the checkout. When it is accepted, the warning goes away for this Altium build.

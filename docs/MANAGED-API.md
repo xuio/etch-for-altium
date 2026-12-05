@@ -1029,7 +1029,9 @@ stop.
 - `/v1/artifacts/content`: streams only allowlisted files with a caller-supplied
   SHA-256. A changed artifact returns an error instead of stale evidence. The
   limit is 256 MiB, and 2 GiB for a job result file under
-  `<work root>\_results\`; a larger file is refused with `ARTIFACT_TOO_LARGE`.
+  `<work root>\_results\`, where the work root is the host's own or any folder
+  inside an allowed root (a client's `host_work_root`); a larger file is refused
+  with `ARTIFACT_TOO_LARGE`.
 - `/v1/jobs/{id}/artifacts`: discovers only hash-bound files explicitly attached
   to that authenticated job's result or message diagnostics. Downloads use an
   opaque per-artifact identifier and revalidate SHA-256 before streaming.
@@ -2179,6 +2181,13 @@ code.
 | `library.state.apply`, `library.state.review` | `plan_path` | File problem | 400 `LIBRARY_BUNDLE_SCHEMA_UNSUPPORTED`, 409 `LIBRARY_BUNDLE_HASH_STALE`, 409 `LIBRARY_PLAN_STALE` |
 | `schema.migration.compatibility`, `schema.migration.apply` | `plan_path` | Present file is unreadable, corrupt or non-object | 404 `FILE_NOT_FOUND`, the migration-core codes |
 | `state.moves.verify`, `state.moves.commit` | `plan_path` | Present file is unreadable, corrupt or non-object | 404 `FILE_NOT_FOUND`, the declared-move core's codes |
+
+`LIBRARY_BUNDLE_SCHEMA_UNSUPPORTED` names the `schema` and `version` found and
+the expected ones (`org.etch.library-bundle` / `org.etch.library-plan`,
+`1.0.0`); `details` repeats them with `path` and a `hint`. A bundle written
+under a schema name etch does not know converges once its `schema` is set to
+the expected `org.etch.` name (the client restamps `content_hash` for local
+files).
 
 The approval chain's own plan reads keep their codes. `plan.review`,
 `plan.approve` and `plan.reject` refuse as `APPROVAL_INPUT_INVALID`, and the

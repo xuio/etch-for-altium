@@ -2282,11 +2282,16 @@ internal static class LibraryStateActions
     }
     private static Dictionary<string, JsonObject> Resources(JsonObject value) => value["resources"]!.AsArray().ToDictionary(item => item!["address"]!.GetValue<string>(), item => item!.AsObject(), StringComparer.Ordinal);
 
+    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
     private static JsonObject ReadCanonical(string path, string schema)
     {
         var value = JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8))?.AsObject() ?? throw new ApiException(400, "LIBRARY_BUNDLE_INVALID", path);
-        if (!IrNamespace.Matches(value["schema"]?.GetValue<string>(), schema) || value["version"]?.GetValue<string>() != Version)
-            throw new ApiException(400, "LIBRARY_BUNDLE_SCHEMA_UNSUPPORTED", path);
+        if (!IrNamespace.Matches(Text(value["schema"]), schema) || Text(value["version"]) != Version)
+        {
+            var (message, details) = IrNamespace.Unsupported(path, value["schema"], value["version"], schema, Version);
+            throw new ApiException(400, "LIBRARY_BUNDLE_SCHEMA_UNSUPPORTED", message, details);
+        }
         var supplied = value["content_hash"]?.GetValue<string>();
         var actual = "sha256:" + CanonicalHash(value);
         if (supplied != actual)

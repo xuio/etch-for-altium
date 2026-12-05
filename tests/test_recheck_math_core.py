@@ -124,6 +124,7 @@ def test_routed_length_reason_does_not_point_at_a_null_track_length(tmp_path):
     out = run(tmp_path, **base)
     assert out["mm"] is None and out["reason"].startswith("altium-zero-with-pour")
     assert "use track_length_mm" not in out["reason"] and "2 copper primitive(s) could not be read" in out["reason"]
+    assert out["reason"].endswith("(see track_length_reason)")     # the row's track_length_mm is null: name why
     assert "use track_length_mm" not in run(tmp_path, **{**base, "pours": 0})["reason"]
     assert run(tmp_path, **{**base, "native_mm": 7.5}) == {"mm": 7.5, "reason": None}
     assert run(tmp_path, **{**base, "unreadable": 0})["reason"].endswith("; use track_length_mm")

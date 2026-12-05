@@ -86,13 +86,25 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
-            case "artifact-download-limit":
+            case "work-result-slot":
             {
-                // ArtifactDownloadLimitCore for a JSON array of {path, work_root} -> maximum bytes.
+                // ArtifactDownloadLimitCore.IsResultSlot for a JSON array of {path, work_root} -> bool.
                 var results = new JsonArray();
                 foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
-                    results.Add((JsonNode?)Etch.ArtifactDownloadLimitCore.MaximumFor(item!["path"]!.GetValue<string>(),
+                    results.Add((JsonNode?)Etch.ArtifactDownloadLimitCore.IsResultSlot(item!["path"]!.GetValue<string>(),
                         item["work_root"]?.GetValue<string>()));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "artifact-download-limit":
+            {
+                // ArtifactDownloadLimitCore for a JSON array of {path, work_root} or {path, roots: [...]} -> maximum bytes.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)(item!["roots"] is JsonArray roots
+                        ? Etch.ArtifactDownloadLimitCore.MaximumFor(item["path"]!.GetValue<string>(),
+                            roots.Select(root => root?.GetValue<string>()).ToArray())
+                        : Etch.ArtifactDownloadLimitCore.MaximumFor(item["path"]!.GetValue<string>(),
+                            item["work_root"]?.GetValue<string>())));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
             case "step-semantic-hash":

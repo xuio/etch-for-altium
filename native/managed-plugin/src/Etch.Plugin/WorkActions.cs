@@ -8,8 +8,11 @@ namespace Etch.Plugin;
 /// <summary>
 /// The daily work root (C:\Etch\work) collects one folder per staged local file or
 /// project ("slots"): repo files at their repo-relative path, everything else under
-/// <c>_local\&lt;id&gt;</c>. <c>work.inventory</c> describes the slots; <c>work.remove</c> deletes whole
-/// slots and nothing else: never the root, a release root, or a slot with a document open in Altium.
+/// <c>_local\&lt;id&gt;</c>. Job result files (<c>_results\&lt;job or key&gt;\</c>, written for results too large for a
+/// job reply) are slots of kind "result", one per folder directly below <c>_results</c>, so <c>etch clean</c> removes
+/// old ones by the same age rule. That holds for the root's own <c>_results</c> and for the <c>_results</c> of a
+/// client's own work root inside it (<c>host_work_root</c> = <c>C:\Etch\work\proj</c>). <c>work.inventory</c> describes the slots; <c>work.remove</c> deletes whole
+/// slots and nothing else: never the root, a release root, a link, or a slot with a document open in Altium.
 /// </summary>
 internal static class WorkActions
 {
@@ -33,7 +36,7 @@ internal static class WorkActions
                 slots.Add(new
                 {
                     path = slot,
-                    kind = IsLocalSlot(root, slot) ? "local" : "repo",
+                    kind = IsLocalSlot(root, slot) ? "local" : IsResultSlot(slot) ? "result" : "repo",
                     file_count = files.Length,
                     size_bytes = files.Sum(file => file.Length),
                     newest_utc = files.Length == 0 ? Directory.GetLastWriteTimeUtc(slot) : files.Max(file => file.LastWriteTimeUtc),
@@ -78,6 +81,12 @@ internal static class WorkActions
         foreach (var path in requested)
         {
             var bytes = new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length);
+            if (IsResultSlot(path) && (!ArtifactDownloadLimitCore.IsResultSlot(path, ResultWorkRoot(path)) || IsLink(path)
+                                       || IsLink(Path.GetDirectoryName(path)!)))
+                throw new ApiException(409, "WORK_SLOT_UNKNOWN", "Only plain folders directly below _results can be removed.", new
+                {
+                    path
+                });
             Directory.Delete(path, true);
             if (IsLocalSlot(root, path))
             {
@@ -100,7 +109,9 @@ internal static class WorkActions
         };
     }
 
-    /// <summary><c>_local\&lt;id&gt;</c> folders, plus every repo-mirror folder that directly holds a design document.</summary>
+    /// <summary><c>_local\&lt;id&gt;</c> folders, the plain (non-link) folders directly below <c>_results</c> (the root's own
+    /// and that of any client work root below it), plus every repo-mirror folder that directly holds a design
+    /// document.</summary>
     private static IEnumerable<string> Slots(string root)
     {
         var local = Path.Combine(root, "_local");
@@ -108,16 +119,44 @@ internal static class WorkActions
             foreach (var directory in Directory.EnumerateDirectories(local).Order(StringComparer.OrdinalIgnoreCase))
                 if (!Path.GetFileName(directory).StartsWith('.'))
                     yield return directory;
+        var results = Path.Combine(root, ArtifactDownloadLimitCore.ResultsFolder);
+        if (Directory.Exists(results) && !IsLink(results))
+            foreach (var directory in Directory.EnumerateDirectories(results).Order(StringComparer.OrdinalIgnoreCase))
+                if (ArtifactDownloadLimitCore.IsResultSlot(directory, root) && !IsLink(directory))
+                    yield return directory;
+        var nested = new List<string>();
         foreach (var directory in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase))
         {
-            if (Under(directory, local) || Path.GetFileName(directory).StartsWith('.') || directory.Contains("\\.", StringComparison.Ordinal))
+            if (Under(directory, local) || Under(directory, results) || Path.GetFileName(directory).StartsWith('.')
+                || directory.Contains("\\.", StringComparison.Ordinal) || nested.Any(folder => Under(directory, folder)))
                 continue;
+            if (Path.GetFileName(directory).Equals(ArtifactDownloadLimitCore.ResultsFolder, StringComparison.OrdinalIgnoreCase))
+            {
+                // A client work root's _results (C:\Etch\work\proj\_results): its plain folders are result slots.
+                nested.Add(directory);
+                if (!IsLink(directory))
+                    foreach (var slot in Directory.EnumerateDirectories(directory).Order(StringComparer.OrdinalIgnoreCase))
+                        if (ArtifactDownloadLimitCore.IsResultSlot(slot, ResultWorkRoot(slot)) && !IsLink(slot))
+                            yield return slot;
+                continue;
+            }
             if (Directory.EnumerateFiles(directory).Any(path => DesignExtensions.Any(extension => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))))
                 yield return directory;
         }
     }
 
     private static bool IsLocalSlot(string root, string slot) => Under(slot, Path.Combine(root, "_local"));
+
+    /// <summary>A folder directly below a folder named <c>_results</c>.</summary>
+    private static bool IsResultSlot(string slot) =>
+        Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(slot).TrimEnd('\\')) ?? "")
+            .Equals(ArtifactDownloadLimitCore.ResultsFolder, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The work root a result slot belongs to (the folder holding its <c>_results</c>).</summary>
+    private static string ResultWorkRoot(string slot) =>
+        Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(slot).TrimEnd('\\'))!)!;
+
+    private static bool IsLink(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
     private static bool Under(string path, string directory)
         => Path.GetFullPath(path).StartsWith(Path.GetFullPath(directory).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);

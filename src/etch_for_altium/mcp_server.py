@@ -5,6 +5,7 @@ from .etch_product import env_get, env_has
 
 import argparse
 import contextvars
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -389,8 +390,8 @@ TOOLS = [
     {"name": "etch_upload_artifact", "description": "Atomically stage a hash-verified host file inside Altium's allowlisted workspace.", "inputSchema": _schema({"source": {"type": "string"}, "native_path": {"type": "string"}, "overwrite": {"type": "boolean"}, "expected_current_sha256": {"type": "string"}}, ["source", "native_path"])},
     {"name": "etch_stage_library_bundle", "description": "Stage a portable canonical library bundle and every binary asset, resolving provider-local paths without changing semantic identity.", "inputSchema": _schema({"bundle": {"type": "string"}, "native_bundle_path": {"type": "string"}, "native_asset_directory": {"type": "string"}, "asset_directory": {"type": "string"}, "overwrite": {"type": "boolean"}}, ["bundle", "native_bundle_path", "native_asset_directory"])},
     {"name": "etch_capture_ui", "description": "Capture the live native Altium window or active dialog for visual review.", "inputSchema": _schema({"destination": {"type": "string"}, "target": {"enum": ["window", "dialog"]}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["destination"])},
-    {"name": "etch_digest", "description": "Bounded host digest of a schematic or design check report. No Altium.", "inputSchema": _schema({"index_path": {"type": "string"}, "report_path": {"type": "string"}, "contract_path": {"type": "string"}, "output_path": {"type": "string"}, "budget_bytes": {"type": "integer"}, "policy_path": {"type": "string"}, "capture_directory": {"type": "string"}, "design": {"type": "boolean"}}, ["report_path"])},
-    {"name": "etch_query", "description": "Host query over a schematic mirror or design check report. No Altium.", "inputSchema": _schema({"index_path": {"type": "string"}, "report_path": {"type": "string"}, "contract_path": {"type": "string"}, "kind": {"enum": ["net-of", "pins-of", "inter-sheet", "new-since", "finding", "message", "cross-document", "capture"]}, "name": {"type": "string"}, "previous_report_path": {"type": "string"}, "design": {"type": "boolean"}}, ["report_path", "kind"])},
+    {"name": "etch_digest", "description": "Bounded host digest of a schematic or design check report. No Altium. A schematic report needs index_path (the pulled sheet index; it cannot be derived from the report); a design check report needs design: true and no index.", "inputSchema": _schema({"index_path": {"type": "string", "description": "Pulled sheet index; required unless design is true"}, "report_path": {"type": "string"}, "contract_path": {"type": "string"}, "output_path": {"type": "string"}, "budget_bytes": {"type": "integer"}, "policy_path": {"type": "string"}, "capture_directory": {"type": "string"}, "design": {"type": "boolean"}}, ["report_path"])},
+    {"name": "etch_query", "description": "Host query over a schematic mirror or design check report. No Altium. A schematic mirror needs index_path; a design check report needs design: true and no index.", "inputSchema": _schema({"index_path": {"type": "string", "description": "Pulled sheet index; required unless design is true"}, "report_path": {"type": "string"}, "contract_path": {"type": "string"}, "kind": {"enum": ["net-of", "pins-of", "inter-sheet", "new-since", "finding", "message", "cross-document", "capture"]}, "name": {"type": "string"}, "previous_report_path": {"type": "string"}, "design": {"type": "boolean"}}, ["report_path", "kind"])},
     {"name": "etch_design_review_queue", "description": "Build an interactive hash-bound agent review queue from native diagnostics and capture results.", "inputSchema": _schema({"report_path": {"type": "string"}, "render_result_paths": {"type": "array", "items": {"type": "string"}}, "output_path": {"type": "string"}, "html_path": {"type": "string"}}, ["report_path", "output_path", "html_path"])},
     {"name": "etch_cross_probe", "description": "Resolve one hash-bound native sync difference to exact live schematic and PCB objects; optional captures use the resolved UniqueIDs.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "sync_artifact_path": {"type": "string"}, "difference_id": {"type": "string"}, "artifact_path": {"type": "string"}, "capture_directory": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["project_path", "pcb_path", "sync_artifact_path", "difference_id", "artifact_path"])},
     {"name": "etch_swap_optimize_probe", "description": "Fingerprint the installed native automatic net/pin optimizer and fail closed when only its editor-command/dialog path exists; never invokes it.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "artifact_path": {"type": "string"}}, ["project_path", "pcb_path", "artifact_path"])},
@@ -568,6 +569,13 @@ def _offline_report(read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         raise etch_daily.InputError("INVALID_REPORT", f"an input report is not valid: {exc}") from None
 
 
+def _require_index(tool: str, arguments: dict[str, Any]) -> None:
+    """A schematic report is read against its pulled sheet index, which the report does not name (only its hash)."""
+    if not arguments.get("index_path"):
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", f"{tool} needs index_path (the pulled sheet index) for a "
+                                    "schematic report; pass design: true for a design check report")
+
+
 def _etch_digest(arguments: dict[str, Any]) -> dict[str, Any]:
     if arguments.get("design"):
         from .design_surfaces import digest as design_digest, load as load_design
@@ -576,6 +584,7 @@ def _etch_digest(arguments: dict[str, Any]) -> dict[str, Any]:
             from .library_state import dump
             dump(arguments["output_path"], value)
         return value
+    _require_index("etch_digest", arguments)
     from .library_state import dump
     from .schematic_state import load
     from .schematic_surfaces import digest
@@ -601,6 +610,7 @@ def _etch_query(arguments: dict[str, Any]) -> dict[str, Any]:
     if arguments.get("design"):
         from .design_surfaces import load as load_design, query as design_query
         return design_query(arguments["kind"], load_design(arguments["report_path"]), name=arguments.get("name"), previous=load_design(arguments["previous_report_path"]) if arguments.get("previous_report_path") else None)
+    _require_index("etch_query", arguments)
     from .schematic_state import load
     from .schematic_surfaces import query
     index = load(arguments["index_path"])
@@ -1284,10 +1294,69 @@ def _refused(refusal: Any) -> dict[str, Any]:
     return _refusal_result(refusal.code, message, refusal.command)
 
 
+#: Top-level reply fields an over-size reply keeps beside its file reference (small, and needed to read the outcome).
+_KEPT_FIELDS = ("exit_code", "status", "id", "action", "partial", "failed_scopes", "warnings", "error", "log")
+
+
+def _summary(value: dict[str, Any]) -> dict[str, Any]:
+    """Shape of an over-size reply: list -> item count, object -> key count, long text -> length, else the value."""
+    def shape(item: Any) -> Any:
+        if isinstance(item, list):
+            return {"items": len(item)}
+        if isinstance(item, dict):
+            return {"keys": len(item)}
+        if isinstance(item, str) and len(item) > 200:
+            return {"chars": len(item)}
+        return item
+    return {key: shape(item) for key, item in list(value.items())[:_LIST_LIMIT]}
+
+
+def _file_reference(text: str) -> dict[str, Any] | None:
+    """A reply over etch_ops.INLINE_RESULT_MAX_BYTES (16 MiB, the bound of ``etch_call``'s file results) stays on disk:
+    written once to ``<state_dir>/results/mcp/<sha256[:12]>.json`` and named by path, bytes and sha256. None when it
+    fits inline."""
+    limit = etch_ops.INLINE_RESULT_MAX_BYTES
+    if len(text) <= limit // 4:                       # at most 4 UTF-8 bytes per character: fits without encoding
+        return None
+    data = text.encode("utf-8")
+    if len(data) <= limit:
+        return None
+    digest = hashlib.sha256(data).hexdigest()
+    local = Path(etch_daily.load_settings().state_dir) / "results" / "mcp" / f"{digest[:12]}.json"
+    local.parent.mkdir(parents=True, exist_ok=True)
+    if not (local.is_file() and local.stat().st_size == len(data)):
+        scratch = local.with_name(local.name + f".{os.getpid()}.tmp")
+        scratch.write_bytes(data)
+        os.replace(scratch, local)
+    return {"local_path": str(local), "bytes": len(data), "sha256": digest, "media_type": "application/json"}
+
+
 def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """One copy of the result: compact JSON text (rendered by every client; no duplicate structuredContent)."""
-    result: dict[str, Any] = {"content": [{"type": "text", "text": json.dumps(value, separators=(",", ":"), default=str,
-                                                                           ensure_ascii=False)}, *(images or [])]}
+    """One copy of the result: compact JSON text (rendered by every client; no duplicate structuredContent).
+
+    A reply over 16 MiB (a large board's etch_export, etch_exec_read of a big inspection, a spilled job result) is
+    not sent inline: the text names the local file (result_file: local_path, bytes, sha256), says result_inline
+    false, and carries a short summary plus the small outcome fields (exit_code, warnings, partial, ...)."""
+    text = json.dumps(value, separators=(",", ":"), default=str, ensure_ascii=False)
+    try:
+        reference = _file_reference(text)
+    except (OSError, ValueError) as exc:          # fail closed: never send the over-size reply inline
+        reference, failed = None, True
+        value = {"error": {"code": "RESULT_TOO_LARGE", "message": f"the reply is over "
+                           f"{etch_ops.INLINE_RESULT_MAX_BYTES // (1024 * 1024)} MiB and could not be written to the "
+                           f"etch state folder: {exc}"}}
+        text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    if reference is not None:
+        kept = {key: value[key] for key in _KEPT_FIELDS if isinstance(value, dict) and key in value}
+        for key in ("warnings", "failed_scopes", "log"):
+            if isinstance(kept.get(key), list):
+                kept[key] = kept[key][:_LIST_LIMIT]
+        text = json.dumps({**kept, "result_file": reference, "result_inline": False,
+                           "summary": _summary(value) if isinstance(value, dict) else {"type": type(value).__name__},
+                           "hint": f"the reply is {reference['bytes']} bytes (over "
+                                   f"{etch_ops.INLINE_RESULT_MAX_BYTES // (1024 * 1024)} MiB); read "
+                                   "result_file.local_path"}, separators=(",", ":"), default=str, ensure_ascii=False)
+    result: dict[str, Any] = {"content": [{"type": "text", "text": text}, *(images or [])]}
     if failed:
         result["isError"] = True
     return result

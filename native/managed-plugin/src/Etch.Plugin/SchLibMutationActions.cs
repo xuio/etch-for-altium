@@ -528,41 +528,6 @@ internal static class SchLibMutationActions
         component.ValidateImplementationsCurrentState();
     }
 
-    private static int RemoveRegistrationSpecialDuplicates(SCH.ISch_Component component, JsonElement[] desired)
-    {
-        var desiredDesignator = desired.FirstOrDefault(value => RequiredString(value, "kind").Equals("designator", StringComparison.OrdinalIgnoreCase));
-        var desiredComment = desired.FirstOrDefault(value => RequiredString(value, "kind").Equals("parameter", StringComparison.OrdinalIgnoreCase) && RequiredString(value, "name").Equals("Comment", StringComparison.OrdinalIgnoreCase));
-        var canonicalDesignator = FindEnumeratedSpecial(component, true) ?? SCH.ISch_ComponentHelper.GetState_SchDesignator(component) ?? throw new ApiException(422, "SYMBOL_DESIGNATOR_UNAVAILABLE", component.GetState_LibReference());
-        var canonicalComment = FindEnumeratedSpecial(component, false) ?? SCH.ISch_ComponentHelper.GetState_SchComment(component) ?? throw new ApiException(422, "SYMBOL_COMMENT_UNAVAILABLE", component.GetState_LibReference());
-        // Capture AD's canonical identities before applying the desired stable
-        // IDs. After initial registration these may be the newly materialized
-        // objects rather than the pre-registration defaults.
-        var canonicalDesignatorId = canonicalDesignator.GetState_UniqueId();
-        var canonicalCommentId = canonicalComment.GetState_UniqueId();
-        var remove = new List<SCH.ISch_BasicContainer>();
-        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(component) ?? throw new ApiException(422, "SCHLIB_PRIMITIVE_ITERATOR_UNAVAILABLE", component.GetState_LibReference());
-        try
-        {
-            for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
-            {
-                var id = value.Internal_GetState_ObjectId();
-                if (id == (int)SCH.TObjectId.eDesignator && !value.GetState_UniqueId().Equals(canonicalDesignatorId, StringComparison.OrdinalIgnoreCase))
-                    remove.Add(value);
-                if (id == (int)SCH.TObjectId.eParameter && value is SCH.ISch_Parameter parameter && parameter.GetState_Name().Equals("Comment", StringComparison.OrdinalIgnoreCase) &&
-                    !value.GetState_UniqueId().Equals(canonicalCommentId, StringComparison.OrdinalIgnoreCase))
-                    remove.Add(value);
-            }
-        }
-        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(component, ref owned); }
-        foreach (var value in remove)
-            component.RemoveSchObject(value);
-        if (desiredDesignator.ValueKind != JsonValueKind.Undefined)
-            ConfigureDesignator(component, desiredDesignator);
-        if (desiredComment.ValueKind != JsonValueKind.Undefined)
-            ConfigureComment(component, desiredComment);
-        return remove.Count;
-    }
-
     private static void ValidatePrimitiveSpec(JsonElement spec, int partCount, int displayModeCount)
     {
         var kind = RequiredString(spec, "kind").ToLowerInvariant();

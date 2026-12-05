@@ -106,7 +106,7 @@ etch check path/to/project.PrjPcb [--drc]              # compile/ERC (+ native D
 # check counts errors/warnings as Altium does: violations suppressed by No-ERC directives or the project's
 # error reporting are shown apart ("suppressed: N") and do not fail the check; every counted violation is listed.
 etch doctor                                            # config, network, TLS, server proof, auth/signing, Altium readiness, dialogs, host disk: each with a fix hint
-etch clean [--older-than 14] [--yes]                   # list (then remove) stale host work-root slots; unpulled host edits and open documents are kept
+etch clean [--older-than 14] [--yes]                   # list (then remove) stale host work-root slots, including old job result folders; unpulled host edits and open documents are kept
 etch sync path/to/project.PrjPcb [--drc] [--apply-eco] [--outputs fab]   # daily round trip: pull host edits, ECO, compile/DRC, outputs; one summary
 etch eco path/to/project.PrjPcb [--apply] [--only ID]   # schematic -> PCB differences; --apply updates the PCB and pulls it back
 etch eco path/to/project.PrjPcb --to schematic [--apply]   # back-annotate PCB changes (re-annotation, swaps) into the schematics
@@ -146,7 +146,7 @@ etch selection [--json] [--selection-id ID] [--validate ID|file.json]   # what y
 etch ipc footprints/out/QFN-batch.csv [--per-footprint] # Altium IPC batch generator -> new PcbLib(s) in ./etch-ipc/
 etch job <id> --wait | --cancel                        # after --detach or --wait-timeout
 etch selftest                                          # host smoke test (~8 s): ready, dialogs, catalog, refresh/converge/render
-etch upgrade check                                     # after an Altium update (after etch dev install): behavioral canary, ~8 min; clears the unconfirmed-Altium warning; source checkout only (INSTALL.md)
+etch upgrade check                                     # after an Altium update (after etch dev install): behavioral canary, ~8 min; clears the unconfirmed-Altium warning; source checkout only; remote: needs ETCH_HOST_SSH (INSTALL.md)
 etch dialog status | dismiss | clear                 # guard health; close a blocking Altium dialog (screenshots); clear the latch
 etch call <action> --params '{...}'                    # any managed action, signed and idempotent
 etch dev reload | install                              # plugin dev loop: worker hot reload (~25 s) / host install + restart (~50 s)
@@ -470,13 +470,19 @@ readiness, `etch actions` / `etch describe` for capabilities, and `etch call` /
 `etch job` for jobs. Results that can be far over the 16 MiB job reply
 (`design.annotation_swap.inspect`) are written by the plugin to a file under
 `<host work root>\_results\` and streamed to `<state dir>/results/` with a sha256
-check (the host allows up to 2 GiB for these files; other artifacts stay at
-256 MiB). `etch call` then prints them as `result` and names the file in
+check (the host allows up to 2 GiB for these files, also when you set your own
+`host_work_root` inside an allowed root; other artifacts stay at 256 MiB). `etch call` then prints them as `result` and names the file in
 `result_file` (`local_path` is the local copy). A result over 16 MiB is not
 printed: `result` is left out, `result_inline` is `false`, and stderr says where
 the file is. Add `--inline` to print it anyway. The MCP `etch_call` and
 `etch_exec_read` behave the same way, without `--inline`. Pass your own
-`artifact_path` to keep the file on the host instead.
+`artifact_path` to keep the file on the host instead. The host keeps these
+result folders (`_results\<job or key>\`) until `etch clean` removes them: each
+one is a work slot of kind `result`, removed once it is older than
+`--older-than` days (default 14), like any other stale slot. That covers the
+host's work root and a `host_work_root` inside it (`C:\Etch\work\proj`); result
+folders under a work root outside `C:\Etch\work` are not listed, so delete those
+by hand.
 
 Released actions include native liveness/capabilities; PcbLib and SchLib
 enumeration; fail-closed footprint inspection; direct editor rendering; project
