@@ -127,7 +127,10 @@ internal static class WorkActions
         var nested = new List<string>();
         foreach (var directory in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase))
         {
-            if (Under(directory, local) || Under(directory, results) || Path.GetFileName(directory).StartsWith('.')
+            // _local and the root's own _results were handled above: neither the folders below them nor the two
+            // folders themselves (else the root's _results would also match the nested-_results branch: slots twice).
+            if (SamePath(directory, local) || SamePath(directory, results) || Under(directory, local) || Under(directory, results)
+                || Path.GetFileName(directory).StartsWith('.')
                 || directory.Contains("\\.", StringComparison.Ordinal) || nested.Any(folder => Under(directory, folder)))
                 continue;
             if (Path.GetFileName(directory).Equals(ArtifactDownloadLimitCore.ResultsFolder, StringComparison.OrdinalIgnoreCase))
@@ -157,6 +160,9 @@ internal static class WorkActions
         Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(slot).TrimEnd('\\'))!)!;
 
     private static bool IsLink(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+
+    private static bool SamePath(string path, string other)
+        => Path.GetFullPath(path).TrimEnd('\\').Equals(Path.GetFullPath(other).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
     private static bool Under(string path, string directory)
         => Path.GetFullPath(path).StartsWith(Path.GetFullPath(directory).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);

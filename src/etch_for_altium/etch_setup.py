@@ -314,7 +314,8 @@ UNCONFIRMED_EXIT = 3
 #: the test action names (UTF-8 in metadata, UTF-16 as string literals) and the overlay's gate method.
 TEST_CHANNEL_MARKERS = (b"test.host.", "test.host.".encode("utf-16-le"), b"RequirePermitted")
 #: Pre-rename schema prefix of the overlay's legacy names (ETCH_LEGACY_NAMES); never in a release binary.
-_LEGACY_PREFIX = "org.bal" "dower"
+#: Joined at run time: adjacent literals would be folded into one string in the compiled .pyc.
+_LEGACY_PREFIX = "".join(("org.bal", "dower"))
 LEGACY_NAME_MARKERS = (_LEGACY_PREFIX.encode(), _LEGACY_PREFIX.encode("utf-16-le"))
 
 
@@ -651,6 +652,47 @@ def receipt_targets(receipt: Mapping[str, Any], altium: AltiumInstall) -> bool:
         return os.path.normcase(os.path.abspath(os.path.dirname(str(registry)))) == root
     release = os.path.normcase(os.path.abspath(str(receipt.get("extension_root", ""))))
     return release.startswith(root + os.sep)
+
+
+def registered_plugin(registry_file: str | Path) -> tuple[str | None, str]:
+    """The release folder Altium loads etch from: the ``Path`` of the ``Etch.Plugin`` item in its
+    ``ExtensionsRegistry.xml`` (the entry install-plugin.ps1 writes). ``("", reason)`` when the registry holds no
+    such item; ``(None, reason)`` when the registry cannot be read or is ambiguous."""
+    import xml.etree.ElementTree as ElementTree
+    try:
+        root = ElementTree.parse(str(registry_file)).getroot()
+    except (OSError, ElementTree.ParseError) as exc:
+        return None, f"cannot read {registry_file}: {exc}"
+    items = [item for item in root.findall("Item") if item.get("HRID") == product.PLUGIN_HRID]
+    if not items:
+        return "", f"no {product.PLUGIN_HRID} entry in {registry_file}"
+    paths = {(item.findtext("Path") or "").strip() for item in items}
+    if len(paths) != 1 or not next(iter(paths)):
+        return None, f"{len(items)} {product.PLUGIN_HRID} entries without one clear Path in {registry_file}"
+    return next(iter(paths)), ""
+
+
+def _same_folder(left: str, right: str) -> bool:
+    key = lambda path: os.path.normcase(os.path.normpath(path.replace("\\", os.sep))).rstrip(os.sep).lower()
+    return bool(left and right) and key(left) == key(right)
+
+
+def plugin_registration_check(receipt: Mapping[str, Any] | None = None) -> tuple[str, str, str, str] | None:
+    """`etch doctor` row (host only): does Altium load the release the setup receipt names? A dev build
+    (`etch dev install`) or a hand edit leaves the receipt behind. None without an installed receipt or when the
+    registry cannot be read."""
+    receipt = installed_receipt() if receipt is None else receipt
+    if receipt.get("status") != "installed" or not receipt.get("registry_path"):
+        return None
+    installed = str(receipt.get("extension_root") or "")
+    active, _why = registered_plugin(str(receipt["registry_path"]))
+    if active is None:
+        return None
+    if _same_folder(active, installed):
+        return "ok", "plugin", f"Altium loads the installed release {installed}", ""
+    return ("warn", "plugin", f"Altium loads {active or 'no etch plugin'}, not the release etch setup installed "
+            f"({installed})", "re-run the etch installer, or `etch setup --plugin-zip <etch-plugin-*.zip>` "
+            "(switches Altium back to the release build)")
 
 
 _ACCOUNT = re.compile(r"[^\\/:*?\"<>|@\s][^\\/:*?\"<>|@]*\\[^\\/:*?\"<>|@]+")
@@ -1000,6 +1042,16 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
     up_to_date = bool(new_hash and receipt.get("dll_sha256") == new_hash and receipt.get("status") == "installed"
                       and Path(str(receipt.get("extension_root", ""))).is_dir()
                       and receipt_targets(receipt, altium))
+    if up_to_date:
+        # The receipt alone is not enough: `etch dev install` re-points Altium at a dev build without touching it.
+        active, why = registered_plugin(Path(str(altium.extension_root)) / "ExtensionsRegistry.xml")
+        if active is None:
+            log(f"cannot check which etch build Altium loads ({why}); trusting the install receipt")
+        elif not _same_folder(active, str(receipt.get("extension_root", ""))):
+            log(f"Altium loads {active or 'no etch plugin'}, not the installed release {receipt.get('extension_root')}; "
+                "reinstalling the package")
+            result["plugin_registration"] = {"active": active, "receipt": receipt.get("extension_root")}
+            up_to_date = False
     if up_to_date and not args.force:
         log(f"plugin {new_hash[:12]} already installed at {receipt.get('extension_root')}; skipping (--force reinstalls)")
     else:

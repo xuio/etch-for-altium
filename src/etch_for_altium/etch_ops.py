@@ -553,6 +553,19 @@ def format_eco(summary: dict, *, limit: int = 60) -> list[str]:
     return lines
 
 
+def unique_slots(inventory: dict) -> list[dict]:
+    """work.inventory slots, each path once (Windows paths compare case-insensitively). Hosts up to 1.8.0 list the
+    slots of the work root's own _results twice."""
+    seen: set[str] = set()
+    slots = []
+    for slot in inventory.get("slots") or []:
+        key = str(slot.get("path", "")).rstrip("\\").lower()
+        if key not in seen:
+            seen.add(key)
+            slots.append(slot)
+    return slots
+
+
 def clean(bridge: ManagedBridge, stager: etch_daily.Stager, *, older_than_days: float = 14.0, yes: bool = False,
           force: bool = False) -> dict:
     """``etch clean``: remove stale host work-root slots (only listed unless ``yes``).
@@ -565,7 +578,7 @@ def clean(bridge: ManagedBridge, stager: etch_daily.Stager, *, older_than_days: 
     inventory = inventory.get("result", inventory)
     now = datetime.now(timezone.utc)
     remove, keep = [], []
-    for slot in inventory.get("slots") or []:
+    for slot in unique_slots(inventory):
         age = (now - datetime.fromisoformat(str(slot["newest_utc"]).replace("Z", "+00:00"))).total_seconds() / 86400
         row = {"path": slot["path"], "kind": slot["kind"], "age_days": round(age, 1), "size_bytes": slot["size_bytes"]}
         reason = None
@@ -722,6 +735,9 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
         if server:
             from .etch_host_config import allowed_roots_check
             add(*allowed_roots_check(server.get("allowed_roots") or []))
+        from .etch_setup import plugin_registration_check
+        if row := plugin_registration_check():
+            add(*row)
         missing = [] if settings.token_file or server.get("has_token") else ["token (server.json bearerToken)"]
         if settings.url.startswith("https:") and not settings.ca_file:
             missing.append(f"CA ({etch_platform.LOCAL_CERTIFICATE} or ETCH_CA_FILE)")
@@ -806,9 +822,9 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
     try:
         inventory = bridge.call("work.inventory", {})
         inventory = inventory.get("result", inventory)
-        size = sum(slot["size_bytes"] for slot in inventory.get("slots") or [])
+        size = sum(slot["size_bytes"] for slot in unique_slots(inventory))
         add("ok", "auth", "token and request signing accepted (work.inventory job)")
-        add("warn" if size > 20e9 else "ok", "work root", f"{inventory.get('slot_count')} slot(s), {size / 1e9:.1f} GB",
+        add("warn" if size > 20e9 else "ok", "work root", f"{len(unique_slots(inventory))} slot(s), {size / 1e9:.1f} GB",
             "etch clean --yes" if size > 20e9 else "")
     except ManagedBridgeError as exc:
         error = exc.payload.get("error") if isinstance(exc.payload, dict) else {}

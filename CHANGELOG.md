@@ -5,6 +5,14 @@ which always share one version number.
 
 ## Unreleased
 
+- `etch setup` (and so the release installer) no longer skips the plugin when Altium loads another build
+  than the one its install receipt names, for example after `etch dev install`. Before, it logged
+  "already installed … skipping" and Altium stayed on the dev build until `etch setup --force`. If the
+  registry cannot be read, setup trusts the receipt as before and logs why. `etch doctor` on the host has a
+  new `plugin` row: ok when Altium loads the installed release, a warning naming the active build when not.
+- `work.inventory` no longer lists the slots of the work root's own `_results` twice. `etch clean` showed
+  them twice and counted their bytes twice, and so did the `work root` size in `etch doctor`. The client
+  now also counts each slot once when an older host sends the doubled list.
 - MCP: no tool reply is sent inline above 16 MiB. `etch_export` of a large board, `etch_exec_read` of a big
   inspection or a job result the host wrote to a file now come back as `result_file` (local path, bytes,
   sha256), `result_inline: false` and a short summary; the full reply is in

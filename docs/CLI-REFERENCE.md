@@ -17,6 +17,9 @@ file staging). From a terminal opened with **Run as administrator**:
    writes `%APPDATA%\etch\config.json` (`"mode": "local"`, no secrets: the token stays in the plugin's
    `server.json`) and runs `etch doctor`. Re-run to repair or upgrade; `--dry-run` shows the plan;
    `--skip-plugin` only configures an already installed plugin. `etch uninstall` removes it again.
+   Setup skips the plugin step only when the same build is installed AND Altium's `ExtensionsRegistry.xml`
+   points at that release; after `etch dev install` it registers the release again (as `--force` would).
+   On the host, `etch doctor` shows a `plugin` row when Altium loads another build than the one setup installed.
    The release wheel carries the sha256 of the release zip of the same version; setup checks the zip against
    it before unpacking anything and refuses another zip or another version. A `.sha256` file next to the zip
    is not trusted (it comes from the same place as the zip). For another zip pass `--sha256 <hex>` from a
