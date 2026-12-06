@@ -3,22 +3,22 @@
     {
       "id": "house-rules",
       "locator": "complete schematic symbol ruleset",
-      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+      "source": "docs/SYMBOL-STYLE.md"
     }
   ],
-  "content_hash": "sha256:1c7d766b9950373d47d8b339fa5a7350631cb9166214173cfcc31c4eb1bef03b",
+  "content_hash": "sha256:163a9e90dc541e81988725358b420cb771edac33dbca6775dfb04668121b1466",
   "description": "Large dense SoC split by complete interface and power domain",
   "designator_prefix": "U",
   "graphics": [
     {
       "bounds_mil": [
-        -1800,
-        -900,
-        1800,
-        900
+        0,
+        -600,
+        1500,
+        0
       ],
       "fill_color": "#FFFFB0",
-      "id": "body-1",
+      "id": "body-1-0",
       "line_color": "#800000",
       "line_width": "smallest",
       "part_id": 1,
@@ -27,13 +27,13 @@
     },
     {
       "bounds_mil": [
-        -1800,
-        -700,
-        1800,
-        700
+        0,
+        -200,
+        1000,
+        0
       ],
       "fill_color": "#FFFFB0",
-      "id": "body-2",
+      "id": "body-2-0",
       "line_color": "#800000",
       "line_width": "smallest",
       "part_id": 2,
@@ -42,13 +42,13 @@
     },
     {
       "bounds_mil": [
-        -1400,
-        -600,
+        0,
+        -400,
         1400,
-        600
+        0
       ],
       "fill_color": "#FFFFB0",
-      "id": "body-3",
+      "id": "body-3-0",
       "line_color": "#800000",
       "line_width": "smallest",
       "part_id": 3,
@@ -64,15 +64,15 @@
   "name": "U-SOC-GOLDEN",
   "parameters": {
     "FixtureClassification": "GENERIC",
-    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "RulesSource": "docs/SYMBOL-STYLE.md"
   },
   "parts": [
     {
       "body_bounds_mil": [
-        -1800,
-        -700,
-        1800,
-        700
+        0,
+        -200,
+        1000,
+        0
       ],
       "id": "gpio",
       "kind": "signal",
@@ -81,10 +81,10 @@
     },
     {
       "body_bounds_mil": [
-        -1800,
-        -900,
-        1800,
-        900
+        0,
+        -600,
+        1500,
+        0
       ],
       "id": "pcie",
       "kind": "signal",
@@ -93,10 +93,10 @@
     },
     {
       "body_bounds_mil": [
-        -1400,
-        -600,
+        0,
+        -400,
         1400,
-        600
+        0
       ],
       "id": "power",
       "kind": "power",
@@ -108,7 +108,7 @@
     {
       "at_mil": [
         1400,
-        -600
+        -300
       ],
       "designator": "208",
       "electrical_type": "power",
@@ -126,8 +126,8 @@
     },
     {
       "at_mil": [
-        -1800,
-        500
+        0,
+        -100
       ],
       "designator": "205",
       "electrical_type": "bidirectional",
@@ -144,8 +144,8 @@
     },
     {
       "at_mil": [
-        1800,
-        300
+        1000,
+        -100
       ],
       "designator": "206",
       "electrical_type": "bidirectional",
@@ -162,8 +162,8 @@
     },
     {
       "at_mil": [
-        -1800,
-        700
+        0,
+        -200
       ],
       "designator": "202",
       "electrical_type": "input",
@@ -182,8 +182,8 @@
     },
     {
       "at_mil": [
-        -1800,
-        800
+        0,
+        -100
       ],
       "designator": "201",
       "electrical_type": "input",
@@ -202,8 +202,8 @@
     },
     {
       "at_mil": [
-        1800,
-        300
+        1500,
+        -500
       ],
       "designator": "204",
       "electrical_type": "output",
@@ -222,8 +222,8 @@
     },
     {
       "at_mil": [
-        1800,
-        400
+        1500,
+        -400
       ],
       "designator": "203",
       "electrical_type": "output",
@@ -242,8 +242,8 @@
     },
     {
       "at_mil": [
-        -1400,
-        600
+        0,
+        -100
       ],
       "designator": "207",
       "electrical_type": "power",

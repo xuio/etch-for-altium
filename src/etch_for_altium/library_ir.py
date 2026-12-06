@@ -240,11 +240,15 @@ def validate_symbol(document: dict) -> dict:
         if height > 5_400 and not item.get("atomic_height_exception"):
             _issue(issues, "error", "fit-height", "$.parts", "height over 5400 mil requires named atomic exception")
         part_pins = pins_by_part.get(item.get("part_id"), [])
-        longest = max((len(pin.get("name", "")) for pin in part_pins), default=0) * 60
-        if longest > width - 400:
-            _issue(issues, "error", "label-overflow", "$.parts", f"part {item.get('part_id')} body too narrow for labels")
-        if width > max(2_000, longest + 2_000):
-            _issue(issues, "warning", "excessive-width", "$.parts", f"part {item.get('part_id')} may be wider than needed")
+        # Label room from the shared style estimate (docs/SYMBOL-STYLE.md); glyphs hide their pin names.
+        if symbol_kind != "passive-glyph":
+            from .symbol_style import body_width
+            need = body_width([pin.get("name", "") for pin in part_pins if pin.get("side") == "left"],
+                              [pin.get("name", "") for pin in part_pins if pin.get("side") == "right"])
+            if width < need:
+                _issue(issues, "error", "label-overflow", "$.parts", f"part {item.get('part_id')} body too narrow for labels")
+            elif width > need:
+                _issue(issues, "warning", "excessive-width", "$.parts", f"part {item.get('part_id')} is wider than the smallest fit {need}")
 
     for graphic in document.get("graphics", []):
         if graphic.get("type") == "rectangle":

@@ -1,6 +1,6 @@
 {
   "category": "capacitor",
-  "content_hash": "sha256:b708f34a6d772447f3302af46fed31fb8f0d853f39f37a06a31b6c713e949f65",
+  "content_hash": "sha256:7d8a45e706824938e324e24b83016a1f0a93027ab99c716732405522c2dfa18a",
   "description": "Polarized capacitor with reviewed plus placement",
   "designator_prefix": "C",
   "footprints": [
@@ -37,7 +37,7 @@
   "production_approved": false,
   "provenance": {
     "classification": "GENERIC",
-    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "rules_source": "docs/SYMBOL-STYLE.md"
   },
   "schema": "org.etch.component",
   "sourcing": [
@@ -52,7 +52,7 @@
     }
   ],
   "symbol": {
-    "content_hash": "sha256:c5595c8dcbf7f21fc11f738acf79838ecb698b3db7179cb2f4290f2e479373d5",
+    "content_hash": "sha256:8c1afd6874749ce58b377d94f41fdd57c2ccc027e816beb66a66f25fd0cbdd66",
     "path": "library-ir/symbols/c-polarized-golden.json"
   },
   "version": "0.1.0"

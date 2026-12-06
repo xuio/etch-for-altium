@@ -3,22 +3,22 @@
     {
       "id": "house-rules",
       "locator": "complete schematic symbol ruleset",
-      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+      "source": "docs/SYMBOL-STYLE.md"
     }
   ],
-  "content_hash": "sha256:7b140782fa640822264a2ddca3642ab58c09848a1bec1f2098e65303de08ef1c",
+  "content_hash": "sha256:05264b54632c8f8ff5ce71c6a62fe338d202cee495ad590660f16d5f5056f7f8",
   "description": "Converter flow: FB right below SW with one free row",
   "designator_prefix": "U",
   "graphics": [
     {
       "bounds_mil": [
-        -900,
+        0,
         -600,
-        900,
-        600
+        700,
+        0
       ],
       "fill_color": "#FFFFB0",
-      "id": "body",
+      "id": "body-1-0",
       "line_color": "#800000",
       "line_width": "smallest",
       "part_id": 1,
@@ -34,17 +34,17 @@
   "name": "U-CONVERTER-GOLDEN",
   "parameters": {
     "FixtureClassification": "GENERIC",
-    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "RulesSource": "docs/SYMBOL-STYLE.md"
   },
   "parts": [
     {
       "body_bounds_mil": [
-        -900,
+        0,
         -600,
-        900,
-        600
+        700,
+        0
       ],
-      "id": "converter",
+      "id": "switch-mode-converter",
       "kind": "signal",
       "name": "SWITCH MODE CONVERTER",
       "part_id": 1
@@ -53,8 +53,8 @@
   "pins": [
     {
       "at_mil": [
-        -900,
-        300
+        0,
+        -300
       ],
       "designator": "2",
       "electrical_type": "input",
@@ -71,8 +71,8 @@
     },
     {
       "at_mil": [
-        900,
-        0
+        700,
+        -300
       ],
       "designator": "4",
       "electrical_type": "input",
@@ -89,8 +89,8 @@
     },
     {
       "at_mil": [
-        -900,
-        -600
+        0,
+        -500
       ],
       "designator": "5",
       "electrical_type": "power",
@@ -107,8 +107,8 @@
     },
     {
       "at_mil": [
-        900,
-        200
+        700,
+        -100
       ],
       "designator": "3",
       "electrical_type": "output",
@@ -125,8 +125,8 @@
     },
     {
       "at_mil": [
-        -900,
-        600
+        0,
+        -100
       ],
       "designator": "1",
       "electrical_type": "power",
