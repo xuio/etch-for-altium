@@ -670,11 +670,30 @@ def installed_receipt(path: str = product.INSTALL_RECEIPT) -> dict:
         return {}
 
 
+#: Every package file install-plugin.ps1 copies into the release folder (installed name -> path in the package). The
+#: build overlay has no files of its own: its sources, binding tables and stamp are compiled into the plugin and worker
+#: DLLs, so an overlay-only change changes those hashes. The install/uninstall scripts run from the unpacked package.
+INSTALLED_PAYLOAD = {
+    **{name: f"bin/{name}" for name in product.PLUGIN_BINARIES},
+    "Etch.Worker.pdb": "bin/Etch.Worker.pdb",
+    product.DIALOG_POLICY: f"config/{product.DIALOG_POLICY}",
+    Path(product.DIALOG_RECOVERY_SCRIPT).name: product.DIALOG_RECOVERY_SCRIPT,
+    **{name: f"{product.PLUGIN_MANIFEST_DIR}/{name}" for name in product.PLUGIN_MANIFESTS},
+}
+
+
+def installed_payload_sources(source_root: Path, build_output: Path) -> dict[str, Path]:
+    """INSTALLED_PAYLOAD for a source build: binaries from the build output, the rest from the source tree."""
+    return {name: (build_output / Path(relative).name if relative.startswith("bin/") else source_root / relative)
+            for name, relative in INSTALLED_PAYLOAD.items()}
+
+
 def installed_payload_differs(release: Path, payload: Mapping[str, str | None]) -> list[str]:
-    """The plugin binaries (plugin host, worker, provider data) whose sha256 in the installed release folder differs
-    from the package's, or that one side lacks. Empty: the installed release is this package."""
+    """The installed files (INSTALLED_PAYLOAD: plugin host, worker, provider data, worker symbols, dialog policy,
+    dialog recovery script, plugin manifests) whose sha256 in the release folder differs from the package's, or that
+    one side lacks. Empty: the installed release is this package."""
     differs = []
-    for name in product.PLUGIN_BINARIES:
+    for name in INSTALLED_PAYLOAD:
         expected, installed = payload.get(name), release / name
         actual = _sha256(installed) if installed.is_file() else None
         if expected != actual:
@@ -1027,7 +1046,8 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
                                  "close Altium (File > Exit), then re-run `etch setup --from-source`")
             build_output = build_from_source(altium, script_runner=script_runner)
         new_hash = _sha256(build_output / product.PLUGIN_DLL) if (build_output / product.PLUGIN_DLL).is_file() else None
-        payload = {name: _sha256(build_output / name) for name in product.PLUGIN_BINARIES if (build_output / name).is_file()}
+        payload = {name: _sha256(path) for name, path in installed_payload_sources(source_root, build_output).items()
+                   if path.is_file()}
     else:
         manifest, unpacked = verify_package(Path(args.plugin_zip), expected_sha256=args.sha256, extract=not dry,
                                             allow_unverified=bool(getattr(args, "allow_unverified", False)), log=log)
@@ -1036,7 +1056,7 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
         source_root = unpacked or Path(args.plugin_zip).with_suffix("")      # dry run: nothing unpacked
         build_output = source_root / "bin"
         new_hash = manifest["files"].get(f"bin/{product.PLUGIN_DLL}", {}).get("sha256")
-        payload = {name: manifest["files"].get(f"bin/{name}", {}).get("sha256") for name in product.PLUGIN_BINARIES}
+        payload = {name: manifest["files"].get(relative, {}).get("sha256") for name, relative in INSTALLED_PAYLOAD.items()}
         compatibility, differing = module_compatibility(manifest.get("altium_modules") or {}, Path(altium.system))
         result["package"] = {"etch_version": manifest.get("etch_version"), "altium_versions": manifest.get("altium_versions"),
                              "compatibility": compatibility, "differing_modules": differing[:10]}

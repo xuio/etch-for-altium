@@ -208,8 +208,7 @@ def test_setup_is_idempotent_when_up_to_date(fake_altium, monkeypatch, tmp_path)
     installs = etch_setup.detect_altium(fake_altium.builds)
     release = tmp_path / "release"
     release.mkdir()
-    for name in product.PLUGIN_BINARIES:                             # the installed release holds this package
-        (release / name).write_bytes(name.encode())
+    _install_payload(archive, release)                               # the installed release holds this package
     (Path(installs[0].extension_root) / "ExtensionsRegistry.xml").write_text(   # Altium loads that release
         f'<Extensions><Item HRID="{product.PLUGIN_HRID}"><Path>{release}</Path></Item></Extensions>')
     monkeypatch.setattr(etch_setup, "installed_receipt", lambda path=None: {
@@ -231,8 +230,7 @@ def test_setup_reinstalls_when_only_the_worker_changed(fake_altium, monkeypatch,
     installs = etch_setup.detect_altium(fake_altium.builds)
     release = tmp_path / "release"
     release.mkdir()
-    for name in product.PLUGIN_BINARIES:
-        (release / name).write_bytes(name.encode())
+    _install_payload(archive, release)
     (release / product.WORKER_DLL).write_bytes(b"an older worker")
     (Path(installs[0].extension_root) / "ExtensionsRegistry.xml").write_text(
         f'<Extensions><Item HRID="{product.PLUGIN_HRID}"><Path>{release}</Path></Item></Extensions>')
@@ -245,8 +243,22 @@ def test_setup_reinstalls_when_only_the_worker_changed(fake_altium, monkeypatch,
                               doctor=lambda: [])
     assert len(calls) == 1 and result["payload_differs"] == [product.WORKER_DLL]
     assert not any("already installed" in line for line in lines)
-    assert etch_setup.installed_payload_differs(release, {name: manifest["files"][f"bin/{name}"]["sha256"]
-                                                          for name in product.PLUGIN_BINARIES}) == [product.WORKER_DLL]
+    payload = {name: manifest["files"].get(relative, {}).get("sha256") for name, relative in etch_setup.INSTALLED_PAYLOAD.items()}
+    assert etch_setup.installed_payload_differs(release, payload) == [product.WORKER_DLL]
+    _install_payload(archive, release)                               # a dialog-policy-only change reinstalls too
+    (release / product.DIALOG_POLICY).write_text('{"older": true}')
+    assert etch_setup.installed_payload_differs(release, payload) == [product.DIALOG_POLICY]
+    _install_payload(archive, release)
+    assert etch_setup.installed_payload_differs(release, payload) == []
+
+
+def _install_payload(archive: Path, release: Path) -> None:
+    """What install-plugin.ps1 copies into a release folder (flat), from a package zip."""
+    import zipfile
+    with zipfile.ZipFile(archive) as package:
+        for name, relative in etch_setup.INSTALLED_PAYLOAD.items():
+            if relative in package.namelist():
+                (release / name).write_bytes(package.read(relative))
 
 
 def test_setup_refuses_running_altium_and_missing_source(fake_altium, monkeypatch):
