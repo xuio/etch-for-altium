@@ -1076,14 +1076,6 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
                       and Path(str(receipt.get("extension_root", ""))).is_dir()
                       and receipt_targets(receipt, altium))
     if up_to_date:
-        # The plugin DLL alone is not the release: a rebuild can change only the worker or the provider data.
-        stale = installed_payload_differs(Path(str(receipt.get("extension_root", ""))), payload)
-        if stale:
-            log(f"installed release {receipt.get('extension_root')} differs from the package ({', '.join(stale)}); "
-                "reinstalling the package")
-            result["payload_differs"] = stale
-            up_to_date = False
-    if up_to_date:
         # The receipt alone is not enough: `etch dev install` re-points Altium at a dev build without touching it.
         active, why = registered_plugin(Path(str(altium.extension_root)) / "ExtensionsRegistry.xml")
         if active is None:
@@ -1092,6 +1084,14 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
             log(f"Altium loads {active or 'no etch plugin'}, not the installed release {receipt.get('extension_root')}; "
                 "reinstalling the package")
             result["plugin_registration"] = {"active": active, "receipt": receipt.get("extension_root")}
+            up_to_date = False
+    if up_to_date:
+        # The plugin DLL alone is not the release: a rebuild can change only the worker, the dialog policy, ...
+        stale = installed_payload_differs(Path(str(receipt.get("extension_root", ""))), payload)
+        if stale:
+            log(f"installed release {receipt.get('extension_root')} differs from the package ({', '.join(stale)}); "
+                "reinstalling the package")
+            result["payload_differs"] = stale
             up_to_date = False
     if up_to_date and not args.force:
         log(f"plugin {new_hash[:12]} already installed at {receipt.get('extension_root')}; skipping (--force reinstalls)")
