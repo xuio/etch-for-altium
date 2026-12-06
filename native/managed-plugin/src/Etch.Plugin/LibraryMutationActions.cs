@@ -998,6 +998,9 @@ internal static class LibraryMutationActions
         }
         Capture(library);
         var required = new ViaSeedKey(false, AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask"), 0, AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"), 25000, true, true, false);
+        if (!result.ContainsKey(required) && SynthesizeViaSeed(server, required) is { } synthesized)
+            result.Add(required, synthesized);
+        // Fallback for an Altium that does not publish the factory via cache: the embedded seed library, when built in.
         if (!result.ContainsKey(required))
         {
             var assembly = typeof(LibraryMutationActions).Assembly;
@@ -1030,6 +1033,42 @@ internal static class LibraryMutationActions
                 throw new ApiException(500, "PROVIDER_VIA_SEED_STATE_MISSING", "Embedded native via seed does not expose the promised mask/tenting state.");
         }
         return result;
+    }
+
+    /// <summary>The via mask/tenting seed made in memory. A factory via that no component owns yet publishes
+    /// IPCB_Via.Cache: the manual solder-mask expansion goes there first, then the modes, the paste flag and tenting
+    /// (a mode change rebuilds the projected fields). Null when this Altium refuses any step or the state does not
+    /// read back exactly; the caller then falls back to the embedded seed library.</summary>
+    private static PCB.IPCB_Via? SynthesizeViaSeed(PCB.IPCB_ServerInterface server, ViaSeedKey required)
+    {
+        try
+        {
+            if (PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("eViaObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) is not PCB.IPCB_Via via)
+                return null;
+            via.SetState_Size(240000);
+            via.SetState_HoleSize(120000);
+            var cache = PCB.IPCB_ViaHelper.GetState_Cache(via);
+            cache.SolderMaskExpansion = required.SolderExpansion;
+            cache.SolderMaskExpansionValid = AltiumEnum.Value<PCB.TCacheState>("eCacheManual");
+            cache.PasteMaskExpansion = required.PasteExpansion;
+            cache.PasteMaskExpansionValid = AltiumEnum.Value<PCB.TCacheState>("eCacheInvalid");
+            PCB.IPCB_ViaHelper.SetState_Cache(via, cache);
+            var primitive2 = (PCB.IPCB_Primitive2)via;
+            primitive2.SetState_PasteMaskExpansionMode((int)required.PasteMode);
+            primitive2.SetState_SolderMaskExpansionMode((int)required.SolderMode);
+            primitive2.SetState_PasteMaskEnabled(required.PasteEnabled);
+            via.SetState_SolderMaskExpansionFromHoleEdge(required.SolderFromHoleEdge);
+            via.SetState_IsTenting_Top(required.TentingTop);
+            via.SetState_IsTenting_Bottom(required.TentingBottom);
+            if (ViaSeedKey.From(via) != required)
+                return null;
+            JobPhases.Count("library.via_seed.synthesized");
+            return via;
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
     }
 
     private static object ApplyOperation(PCB.IPCB_ServerInterface server, PCB.IPCB_Library library, Operation operation, IReadOnlyDictionary<PadSeedKey, PCB.IPCB_Pad> padSeeds, IReadOnlyDictionary<ViaSeedKey, PCB.IPCB_Via> viaSeeds)

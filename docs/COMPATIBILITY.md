@@ -54,6 +54,7 @@ release: [ALTIUM-UPDATES.md](ALTIUM-UPDATES.md).
 - **Draftsman board views.** Adding a board view (assembly or drill view cloned from a template) opens Draftsman's
   "Updating Board Information" progress window. etch closes it and reports `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`,
   although the view is saved. Check the document in Altium, or leave board views out for now.
-- **Source builds and via-mask seeds.** A plugin built from a source checkout has no via-mask seed library, so
-  `library.apply` steps that need via-mask seeds fail with `PROVIDER_VIA_SEED_RESOURCE_MISSING`. Release zips
-  include it.
+- **Source builds and via-mask seeds.** Fixed after 1.8.1: the via state that needed a seed library (paste off,
+  solder mask manual 2.5 mil, tented top and bottom) is made in memory, so a plugin built from a source checkout
+  runs those `library.apply` steps too. With 1.8.1 and older source builds they fail with
+  `PROVIDER_VIA_SEED_RESOURCE_MISSING`; release zips are not affected.

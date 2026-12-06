@@ -46,6 +46,10 @@ which always share one version number.
 - `/v1/health` `worker.build.source` and `etch doctor` report the installer's copy of the release worker in the
   default instance's `worker\current` as the release worker, not as a per-instance dev worker: a staged worker
   whose SHA-256 equals the release worker next to the host plugin is the release. Host plugin change.
+- `library.apply` no longer needs the via-mask seed library: the via state it seeds (paste off, solder mask manual
+  2.5 mil, tented top and bottom) is now made in memory through Altium's API. A plugin built from a source checkout
+  no longer fails such steps with `PROVIDER_VIA_SEED_RESOURCE_MISSING`; the saved footprint reads back the same as
+  with the seed library. Worker change.
 - Draftsman board views: the "Updating Board Information" progress window is waited for instead of being closed as
   an unknown blocking dialog (the job failed although the view was saved). Host plugin change.
 - `pcb.stitching.apply` acknowledges Altium's one-button "Information" box after the fill and records it in the
