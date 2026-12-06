@@ -142,7 +142,7 @@ def test_managed_symbol_adapter_preserves_style_pin_rules_and_original_names():
     assert len([item for item in parameters if item["name"].endswith("_ORIGINAL_NAME")]) == len(pins)
     ids = [item["unique_id"] for item in operation["primitives"]]
     assert len(ids) == len(set(ids))
-    assert all(item["part"] == 1 for item in parameters)
+    assert all(item["part"] == 1 for item in parameters if item["name"] != "Comment")
     assert pins[0]["swap_id_part"] == "PART-A"
     assert pins[0]["swap_id_pin"] == "PIN-A"
     assert pins[0]["swap_id_part_pin"] == "PART-PIN-A"

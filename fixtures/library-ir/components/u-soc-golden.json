@@ -1,6 +1,6 @@
 {
   "category": "processor",
-  "content_hash": "sha256:2715f1aacd5be5875e18242091a42b5d17f1ba3e54b2bc0896a96bd8de831f08",
+  "content_hash": "sha256:d9330380644b89d8a610604f1c94f6b0d0417047d3f5a1bf2406cd698aaa113e",
   "description": "Large dense SoC split by complete interface and power domain",
   "designator_prefix": "U",
   "footprints": [
@@ -55,7 +55,7 @@
   "production_approved": false,
   "provenance": {
     "classification": "GENERIC",
-    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "rules_source": "docs/SYMBOL-STYLE.md"
   },
   "schema": "org.etch.component",
   "sourcing": [
@@ -70,7 +70,7 @@
     }
   ],
   "symbol": {
-    "content_hash": "sha256:1c7d766b9950373d47d8b339fa5a7350631cb9166214173cfcc31c4eb1bef03b",
+    "content_hash": "sha256:163a9e90dc541e81988725358b420cb771edac33dbca6775dfb04668121b1466",
     "path": "library-ir/symbols/u-soc-golden.json"
   },
   "version": "0.1.0"

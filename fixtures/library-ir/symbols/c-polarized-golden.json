@@ -3,59 +3,76 @@
     {
       "id": "house-rules",
       "locator": "complete schematic symbol ruleset",
-      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+      "source": "docs/SYMBOL-STYLE.md"
     }
   ],
-  "content_hash": "sha256:c5595c8dcbf7f21fc11f738acf79838ecb698b3db7179cb2f4290f2e479373d5",
+  "content_hash": "sha256:8c1afd6874749ce58b377d94f41fdd57c2ccc027e816beb66a66f25fd0cbdd66",
   "description": "Polarized capacitor with reviewed plus placement",
   "designator_prefix": "C",
   "graphics": [
     {
       "color": "#0000FF",
-      "id": "plate-left",
-      "line_width": "smallest",
+      "id": "glyph-1-0",
+      "line_width": "small",
       "part_id": 1,
       "points_mil": [
         [
-          -80,
-          -150
+          -100,
+          0
         ],
         [
-          -80,
-          150
+          -30,
+          0
         ]
       ],
       "type": "line"
     },
     {
       "color": "#0000FF",
-      "id": "plate-right",
-      "line_width": "smallest",
+      "id": "glyph-1-1",
+      "line_width": "small",
       "part_id": 1,
       "points_mil": [
         [
-          80,
-          -150
+          30,
+          0
         ],
         [
-          80,
-          150
+          100,
+          0
         ]
       ],
       "type": "line"
     },
     {
       "color": "#0000FF",
-      "id": "plus-h",
-      "line_width": "smallest",
+      "id": "glyph-1-2",
+      "line_width": "small",
       "part_id": 1,
       "points_mil": [
         [
-          -250,
+          -30,
+          -100
+        ],
+        [
+          -30,
           100
+        ]
+      ],
+      "type": "line"
+    },
+    {
+      "color": "#0000FF",
+      "id": "glyph-1-3",
+      "line_width": "small",
+      "part_id": 1,
+      "points_mil": [
+        [
+          30,
+          -100
         ],
         [
-          -150,
+          30,
           100
         ]
       ],
@@ -63,17 +80,34 @@
     },
     {
       "color": "#0000FF",
-      "id": "plus-v",
-      "line_width": "smallest",
+      "id": "glyph-1-4",
+      "line_width": "small",
       "part_id": 1,
       "points_mil": [
         [
-          -200,
+          -90,
+          70
+        ],
+        [
+          -50,
+          70
+        ]
+      ],
+      "type": "line"
+    },
+    {
+      "color": "#0000FF",
+      "id": "glyph-1-5",
+      "line_width": "small",
+      "part_id": 1,
+      "points_mil": [
+        [
+          -70,
           50
         ],
         [
-          -200,
-          150
+          -70,
+          90
         ]
       ],
       "type": "line"
@@ -87,50 +121,32 @@
   "name": "C-POLARIZED-GOLDEN",
   "parameters": {
     "FixtureClassification": "GENERIC",
-    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "RulesSource": "docs/SYMBOL-STYLE.md"
   },
   "parts": [
     {
       "body_bounds_mil": [
-        -400,
-        -200,
-        400,
-        200
+        -100,
+        -100,
+        100,
+        100
       ],
-      "id": "element",
+      "id": "c-polarized-golden",
       "kind": "signal",
-      "name": "POLARIZED CAPACITOR",
+      "name": "C-POLARIZED-GOLDEN",
       "part_id": 1
     }
   ],
   "pins": [
     {
       "at_mil": [
-        400,
-        0
-      ],
-      "designator": "2",
-      "electrical_type": "passive",
-      "hidden": false,
-      "id": "pin-n",
-      "interface": null,
-      "length_mil": 100,
-      "name": "-",
-      "original_name": "-",
-      "part_id": 1,
-      "power_domain": null,
-      "side": "right",
-      "signal_role": null
-    },
-    {
-      "at_mil": [
-        -400,
+        -100,
         0
       ],
       "designator": "1",
       "electrical_type": "passive",
       "hidden": false,
-      "id": "pin-p",
+      "id": "pin-1",
       "interface": null,
       "length_mil": 100,
       "name": "+",
@@ -138,7 +154,25 @@
       "part_id": 1,
       "power_domain": null,
       "side": "left",
-      "signal_role": null
+      "signal_role": "passive"
+    },
+    {
+      "at_mil": [
+        100,
+        0
+      ],
+      "designator": "2",
+      "electrical_type": "passive",
+      "hidden": false,
+      "id": "pin-2",
+      "interface": null,
+      "length_mil": 100,
+      "name": "-",
+      "original_name": "-",
+      "part_id": 1,
+      "power_domain": null,
+      "side": "right",
+      "signal_role": "passive"
     }
   ],
   "provenance": [

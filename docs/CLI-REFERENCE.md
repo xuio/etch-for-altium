@@ -827,6 +827,15 @@ when an unpromoted object type is present. Staged SchDoc writer canaries prove
 wire, junction, net-label, port, power-port and no-connect round trips without
 publishing; productive schematic apply remains blocked for unproven families.
 
+## Symbol style lint
+
+`etch lint LIBRARY.SchLib` pulls Altium's native state of the library and checks every symbol against the
+drawing rules in [SYMBOL-STYLE.md](SYMBOL-STYLE.md): grid, pin length and side, pin anchoring, colours and
+strokes, pin text, supply/ground placement, group spacing, smallest body, designator and comment anchors and
+hidden metadata. `etch lint BUNDLE.json` checks a desired or pulled library bundle offline. Exit 0 is clean,
+4 means violations (each with a rule id). The demo and golden symbol generators and the managed SchLib
+writer run the same lint and refuse a symbol that fails it.
+
 ## Canonical footprint IR
 
 The IR tool (`python -m etch_for_altium.ir_cli`) provides a deterministic, versioned footprint interchange format

@@ -3,42 +3,38 @@
     {
       "id": "house-rules",
       "locator": "complete schematic symbol ruleset",
-      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+      "source": "docs/SYMBOL-STYLE.md"
     }
   ],
-  "content_hash": "sha256:c084ecf5ef0553f5fe1d35d03af59dea3f362d3a9f987c1096894fb9b10f5679",
+  "content_hash": "sha256:65a0fc2cd832ac2c4aaad8de7ec815b9141c7a6c0cccaa5fc0f80b349ce2f8ea",
   "description": "Reference-style resistor",
   "designator_prefix": "R",
   "graphics": [
     {
       "color": "#0000FF",
-      "id": "zigzag",
-      "line_width": "smallest",
+      "id": "glyph-1-0",
+      "line_width": "small",
       "part_id": 1,
       "points_mil": [
         [
-          -200,
-          0
+          -100,
+          -40
         ],
         [
-          -150,
-          80
+          100,
+          -40
         ],
         [
-          -50,
-          -80
+          100,
+          40
         ],
         [
-          50,
-          80
+          -100,
+          40
         ],
         [
-          150,
-          -80
-        ],
-        [
-          200,
-          0
+          -100,
+          -40
         ]
       ],
       "type": "line"
@@ -52,26 +48,26 @@
   "name": "R-GOLDEN",
   "parameters": {
     "FixtureClassification": "GENERIC",
-    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "RulesSource": "docs/SYMBOL-STYLE.md"
   },
   "parts": [
     {
       "body_bounds_mil": [
-        -300,
         -100,
-        300,
-        100
+        -40,
+        100,
+        40
       ],
-      "id": "element",
+      "id": "r-golden",
       "kind": "signal",
-      "name": "RESISTOR",
+      "name": "R-GOLDEN",
       "part_id": 1
     }
   ],
   "pins": [
     {
       "at_mil": [
-        -300,
+        -100,
         0
       ],
       "designator": "1",
@@ -85,11 +81,11 @@
       "part_id": 1,
       "power_domain": null,
       "side": "left",
-      "signal_role": null
+      "signal_role": "passive"
     },
     {
       "at_mil": [
-        300,
+        100,
         0
       ],
       "designator": "2",
@@ -103,7 +99,7 @@
       "part_id": 1,
       "power_domain": null,
       "side": "right",
-      "signal_role": null
+      "signal_role": "passive"
     }
   ],
   "provenance": [

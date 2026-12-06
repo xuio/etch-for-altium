@@ -3,22 +3,22 @@
     {
       "id": "house-rules",
       "locator": "complete schematic symbol ruleset",
-      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+      "source": "docs/SYMBOL-STYLE.md"
     }
   ],
-  "content_hash": "sha256:071b41a9cb30538f7e0298888b5625abaee85e1b0b2f1be6ceb5815b67bc54b1",
+  "content_hash": "sha256:91fcdfee9e5fdab3d42b10d13ab8f836baff9b2b3d8f6322b33cb527c24276e4",
   "description": "QFN DAP placement and naming fixture",
   "designator_prefix": "U",
   "graphics": [
     {
       "bounds_mil": [
-        -1000,
-        -700,
-        1000,
-        700
+        0,
+        -800,
+        700,
+        0
       ],
       "fill_color": "#FFFFB0",
-      "id": "body",
+      "id": "body-1-0",
       "line_color": "#800000",
       "line_width": "smallest",
       "part_id": 1,
@@ -34,17 +34,17 @@
   "name": "U-QFN-GOLDEN",
   "parameters": {
     "FixtureClassification": "GENERIC",
-    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "RulesSource": "docs/SYMBOL-STYLE.md"
   },
   "parts": [
     {
       "body_bounds_mil": [
-        -1000,
-        -700,
-        1000,
-        700
+        0,
+        -800,
+        700,
+        0
       ],
-      "id": "core",
+      "id": "qfn",
       "kind": "signal",
       "name": "QFN",
       "part_id": 1
@@ -53,7 +53,7 @@
   "pins": [
     {
       "at_mil": [
-        -1000,
+        0,
         -700
       ],
       "designator": "DAP",
@@ -71,7 +71,7 @@
     },
     {
       "at_mil": [
-        -1000,
+        0,
         -500
       ],
       "designator": "4",
@@ -89,8 +89,8 @@
     },
     {
       "at_mil": [
-        -1000,
-        300
+        0,
+        -300
       ],
       "designator": "2",
       "electrical_type": "input",
@@ -107,8 +107,8 @@
     },
     {
       "at_mil": [
-        1000,
-        300
+        700,
+        -100
       ],
       "designator": "3",
       "electrical_type": "output",
@@ -125,8 +125,8 @@
     },
     {
       "at_mil": [
-        -1000,
-        700
+        0,
+        -100
       ],
       "designator": "1",
       "electrical_type": "power",

@@ -1,6 +1,6 @@
 {
   "category": "connector",
-  "content_hash": "sha256:ff99296ce954782190fb13757a05ab9de3bafd6db2835a3593880b9c7c1ce77d",
+  "content_hash": "sha256:58f06a5be9380fe0756bd59b849aa1025bf6e1963cf17f0488cb01a2430852d6",
   "description": "Boxed connector with intact differential interface",
   "designator_prefix": "J",
   "footprints": [
@@ -39,7 +39,7 @@
   "production_approved": false,
   "provenance": {
     "classification": "GENERIC",
-    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "rules_source": "docs/SYMBOL-STYLE.md"
   },
   "schema": "org.etch.component",
   "sourcing": [
@@ -54,7 +54,7 @@
     }
   ],
   "symbol": {
-    "content_hash": "sha256:07bdfe8f353e2824524a6b0a0206195e5d0911ba739ebf89d42f780944d0f39e",
+    "content_hash": "sha256:0f192a3de5f93d5c20ffaa22eb0776452bdbe4225543e86ceff236db8d17f649",
     "path": "library-ir/symbols/j-connector-golden.json"
   },
   "version": "0.1.0"

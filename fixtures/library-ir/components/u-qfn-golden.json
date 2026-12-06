@@ -1,6 +1,6 @@
 {
   "category": "ic",
-  "content_hash": "sha256:70b98cbc6d0cb2b82bb449a255e02577506047632fc92d1fc88130c895b60643",
+  "content_hash": "sha256:c6418e2fcf2b7f5602816a37fa62f4a97cadc80bde1be1161a26e97aeb0d217b",
   "description": "QFN DAP placement and naming fixture",
   "designator_prefix": "U",
   "footprints": [
@@ -29,21 +29,21 @@
     },
     {
       "footprint_pad": "2",
-      "symbol_pin": "3"
-    },
-    {
-      "footprint_pad": "3",
       "symbol_pin": "4"
     },
     {
-      "footprint_pad": "4",
+      "footprint_pad": "3",
       "symbol_pin": "DAP"
+    },
+    {
+      "footprint_pad": "4",
+      "symbol_pin": "3"
     }
   ],
   "production_approved": false,
   "provenance": {
     "classification": "GENERIC",
-    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "rules_source": "docs/SYMBOL-STYLE.md"
   },
   "schema": "org.etch.component",
   "sourcing": [
@@ -58,7 +58,7 @@
     }
   ],
   "symbol": {
-    "content_hash": "sha256:071b41a9cb30538f7e0298888b5625abaee85e1b0b2f1be6ceb5815b67bc54b1",
+    "content_hash": "sha256:91fcdfee9e5fdab3d42b10d13ab8f836baff9b2b3d8f6322b33cb527c24276e4",
     "path": "library-ir/symbols/u-qfn-golden.json"
   },
   "version": "0.1.0"
