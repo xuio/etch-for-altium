@@ -208,6 +208,8 @@ def test_setup_is_idempotent_when_up_to_date(fake_altium, monkeypatch, tmp_path)
     installs = etch_setup.detect_altium(fake_altium.builds)
     release = tmp_path / "release"
     release.mkdir()
+    for name in product.PLUGIN_BINARIES:                             # the installed release holds this package
+        (release / name).write_bytes(name.encode())
     (Path(installs[0].extension_root) / "ExtensionsRegistry.xml").write_text(   # Altium loads that release
         f'<Extensions><Item HRID="{product.PLUGIN_HRID}"><Path>{release}</Path></Item></Extensions>')
     monkeypatch.setattr(etch_setup, "installed_receipt", lambda path=None: {
@@ -219,6 +221,32 @@ def test_setup_is_idempotent_when_up_to_date(fake_altium, monkeypatch, tmp_path)
     assert calls == []
     other = etch_setup.detect_altium(fake_altium.builds)[1]          # same DLL, other Altium: not up to date
     assert not etch_setup.receipt_targets({"registry_path": str(Path(installs[0].extension_root) / "x.xml")}, other)
+
+
+def test_setup_reinstalls_when_only_the_worker_changed(fake_altium, monkeypatch, tmp_path):
+    """Same plugin DLL, different worker: the installed release is not this package, so setup installs it
+    without --force (a rebuild that changed only the worker once kept the old worker)."""
+    archive = _zip(fake_altium)
+    manifest, _ = etch_setup.verify_package(archive)
+    installs = etch_setup.detect_altium(fake_altium.builds)
+    release = tmp_path / "release"
+    release.mkdir()
+    for name in product.PLUGIN_BINARIES:
+        (release / name).write_bytes(name.encode())
+    (release / product.WORKER_DLL).write_bytes(b"an older worker")
+    (Path(installs[0].extension_root) / "ExtensionsRegistry.xml").write_text(
+        f'<Extensions><Item HRID="{product.PLUGIN_HRID}"><Path>{release}</Path></Item></Extensions>')
+    monkeypatch.setattr(etch_setup, "installed_receipt", lambda path=None: {
+        "status": "installed", "dll_sha256": manifest["files"][f"bin/{product.PLUGIN_DLL}"]["sha256"],
+        "extension_root": str(release), "registry_path": str(Path(installs[0].extension_root) / "ExtensionsRegistry.xml")})
+    calls, lines = [], []
+    result = etch_setup.setup(_args(altium="26", plugin_zip=str(archive)), log=lines.append, builds=fake_altium.builds,
+                              running=False, admin=True, script_runner=lambda *a: calls.append(a) or {"status": "installed"},
+                              doctor=lambda: [])
+    assert len(calls) == 1 and result["payload_differs"] == [product.WORKER_DLL]
+    assert not any("already installed" in line for line in lines)
+    assert etch_setup.installed_payload_differs(release, {name: manifest["files"][f"bin/{name}"]["sha256"]
+                                                          for name in product.PLUGIN_BINARIES}) == [product.WORKER_DLL]
 
 
 def test_setup_refuses_running_altium_and_missing_source(fake_altium, monkeypatch):

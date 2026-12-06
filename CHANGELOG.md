@@ -113,6 +113,8 @@ which always share one version number.
 
 ### Fixed
 
+- `etch setup` reinstalls when the installed release differs from the package in any plugin binary (plugin host,
+  worker or provider data). Before, it compared only the plugin host DLL and kept an older worker.
 - The test suite passes on Linux: the Windows PATH check matches its folder case-insensitively on any file
   system, and the lock test no longer relies on inode numbers.
 - Placing a symbol (`symbol.placement.apply`, `schematic.apply`) whose library component has an alternate display
