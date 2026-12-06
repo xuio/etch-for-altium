@@ -43,7 +43,7 @@ LENGTH_FIELDS = frozenset({
     "x", "y", "x1", "y1", "x2", "y2", "x_size", "y_size", "mid_x_size", "mid_y_size", "bottom_x_size",
     "bottom_y_size", "corner_radius", "hole_size", "hole_width", "hole_positive_tolerance",
     "hole_negative_tolerance", "paste_mask_expansion", "solder_mask_expansion", "width", "length", "size",
-    "radius", "secondary_radius", "center_x", "center_y", "location_x", "location_y", "model_dz",
+    "radius", "secondary_radius", "designator_margin", "center_x", "center_y", "location_x", "location_y", "model_dz",
     "standoff_height", "overall_height", "model_origin", "main_contour", "holes", "inverted_border",
     "inverted_rect_width", "inverted_rect_height", "ttf_text_width", "ttf_text_height", "ttf_offset",
     "multiline_width", "multiline_height", "at", "corner", "vertices",

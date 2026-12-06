@@ -1835,7 +1835,7 @@ internal static class LibraryStateActions
         switch (kind)
         {
             case "pin":
-                foreach (var name in new[] { "name", "designator", "orientation", "electrical", "length_internal", "show_name", "show_designator", "hidden", "hidden_net_name", "description", "swap_id_part", "swap_id_pin", "swap_id_part_pin", "swap_id_pair", "symbol_line_width" })
+                foreach (var name in new[] { "name", "designator", "orientation", "electrical", "length_internal", "show_name", "show_designator", "hidden", "hidden_net_name", "description", "swap_id_part", "swap_id_pin", "swap_id_part_pin", "swap_id_pair", "symbol_line_width", "designator_margin_internal" })
                     Set(i, name, s, name);
                 break;
             case "rectangle":

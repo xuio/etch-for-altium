@@ -151,6 +151,10 @@
    "auto_position_applies_to_comment": true,
    "anchor_is_initial_position_only": true
   },
+  "pin_numbers": {
+   "io_side_margin_mil": 130,
+   "note": "Pin-number distance from the body on a side that has an I/O pin: Altium draws the number 80 mil out and the I/O direction marker reaches about 115 mil, so the whole side moves its numbers to 130 mil to clear it. 0 = Altium's default position."
+  },
   "parameters": {
    "visible": [
     "Comment"

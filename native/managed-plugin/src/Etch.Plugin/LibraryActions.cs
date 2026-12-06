@@ -1145,7 +1145,16 @@ internal static class LibraryActions
         };
     }
 
-    private static JsonObject CodecSchPin(SCH.ISch_Pin pin) => new()
+    private static JsonObject CodecSchPin(SCH.ISch_Pin pin)
+    {
+        var item = CodecSchPinCommon(pin);
+        // Only a custom pin-number position is written, so pins at Altium's default position read back unchanged.
+        if (AltiumEnum.Is(SCH.ISch_PinHelper.GetState_Designator_PositionMode(pin), "ePinItemMode_Custom"))
+            item["designator_margin_internal"] = pin.GetState_Designator_CustomPosition_Margin();
+        return item;
+    }
+
+    private static JsonObject CodecSchPinCommon(SCH.ISch_Pin pin) => new()
     {
         ["kind"] = "pin",
         ["name"] = pin.GetState_Name(),
