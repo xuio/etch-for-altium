@@ -37,6 +37,12 @@ which always share one version number.
 
 ### Changed
 
+- Drawing profile `etch-default` 1.1.0 (docs/DRAWING-PROFILE.md, "Behaviour changes in etch-default 1.1.0"):
+  courtyard 0.25 mm with 0.05 mm lines; no minimum symbol body width; no-connect pins Passive and visible (lint
+  `L-NC`), no "unused pins on the right" rule; exact library copies keep an auto-positioned designator; footprints
+  carry no `.Designator` string; solder mask and paste from the board rules except a paste reduction on an exposed
+  pad; new connector order class `opposite-edge-contacts`; any pin-1 mark (a house profile may require a filled
+  dot). `etch lint` on a PcbLib or PcbLib bundle checks these footprint rules.
 - `etch upgrade check`: the `outjob-run` and `board-step` routes make their own OutJobs in the canary folder
   (no `ETCH_CANARY_OUTJOB_FAB` / `ETCH_CANARY_OUTJOB_ASSEMBLY` any more); `rules-import` uses `ETCH_CANARY_RULES`
   when set, else the staged board's exported rules.

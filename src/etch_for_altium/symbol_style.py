@@ -23,6 +23,7 @@ ELECTRICAL = {"supply": "power", "ground": "power", "input": "input", "output": 
 JUSTIFY = {"bottom-left": "Bottom Left", "bottom-center": "Bottom Center",
            "top-left": "Top Left", "top-center": "Top Center"}
 UNUSED_CLASS = re.compile(r"^(NC|DNU|RFU|TEST)(?![A-Z])")
+ORDERS = ("physical", "functional", "opposite-edge")
 
 
 def _profile(profile: DrawingProfile | None = None) -> DrawingProfile:
@@ -50,18 +51,19 @@ class Rules:
         body = s["body"]
         self.char_mil, self.name_margin = int(body["char_width_mil"]), int(body["name_margin_mil"])
         self.center_gap, self.one_side_gap = int(body["opposing_label_gap_mil"]), int(body["one_edge_label_gap_mil"])
-        self.min_width, self.max_width = int(body["minimum_width_mil"]), int(body["maximum_width_mil"])
+        self.max_width = int(body["maximum_width_mil"])  # no global minimum: the body follows from the pin names
         self.reviewed_minimums = dict(body.get("reviewed_unit_minimums_mil") or {})
         env = s["envelope"]
         self.max_height, self.fit_height = int(env["maximum_body_height_mil"]), int(env["fit_height_target_mil"])
         self.max_terminal_width = int(env["maximum_terminal_width_mil"])
         self.height_exceptions = dict(env.get("interface_atomic_height_exceptions") or {})
         place = s["pin_placement"]
-        self.unused_side = place["unused_side"]
         self.last_ground = re.compile(r"^(" + "|".join(map(re.escape, place["last_ground_names"])) + r")\b")
         self.balance_single_rail = (place["power_only_unit"]["positive_supply_only_unit"].startswith("balance"),
                                     place["power_only_unit"]["ground_only_unit"].startswith("balance"))
         self.unused_separate = bool(s["grouping"]["unused_pin_classes_have_separate_contiguous_groups"])
+        nc = s["pin_semantics"]["nc_pins"]
+        self.nc_name, self.nc_electrical, self.nc_visible = re.compile(nc["name_regex"]), nc["electrical_type"], bool(nc["visible"])
         self.connector_prefixes = tuple(s["designator_prefixes"]["connector_prefixes"])
         self.active_low_suffixes = tuple(s["pin_names"]["active_low_suffixes_forbidden"])
         self.offset = int(s["designator"]["anchor_offset_mil"])
@@ -79,10 +81,11 @@ class Rules:
         self.unclassified_order = conn["unclassified_order"]
 
     def connector_order(self, symbol: str, connector_class: str | None) -> str:
-        """``physical`` or ``functional``: the spec's class, else the profile's per-part override, else the default."""
+        """``physical``, ``functional`` or ``opposite-edge``: the spec's class, else the profile's per-part override,
+        else the default."""
         chosen = connector_class or self.connector_overrides.get(symbol)
         if chosen is None: return self.unclassified_order
-        if chosen in ("physical", "functional"): return chosen
+        if chosen in ORDERS: return chosen
         if chosen not in self.connector_orders:
             raise SymbolStyleError(f"{symbol}: connector class {chosen!r} is not in the profile "
                                    f"({', '.join(sorted(self.connector_orders))})")
@@ -168,7 +171,7 @@ def body_width(left: list[str], right: list[str], profile: DrawingProfile | None
     wr = max((text_width(n, profile) for n in right), default=0)
     if left and right: need = 2 * r.name_margin + wl + wr + r.center_gap
     else: need = r.name_margin + max(wl, wr) + r.one_side_gap
-    return max(r.min_width, math.ceil(need / r.grid) * r.grid)
+    return math.ceil(need / r.grid) * r.grid
 
 
 def overbar(name: str) -> str:
@@ -218,6 +221,9 @@ def _check_pin(pin: Pin, r: Rules) -> None:
         raise SymbolStyleError("every pin needs a name and a designator")
     if pin.name.endswith(r.active_low_suffixes) and not pin.pair:
         raise SymbolStyleError(f"pin {pin.designator} {pin.name}: mark it active_low instead of a _N/# suffix")
+    if r.nc_name.match(pin.name.upper()) and (pin.electrical or ELECTRICAL[pin.role]) != r.nc_electrical:
+        raise SymbolStyleError(f"pin {pin.designator} {pin.name}: a no-connect pin is {r.nc_electrical} "
+                               "(symbol.pin_semantics.nc_pins)")
 
 
 def _check_group(group: Group, r: Rules) -> None:
@@ -243,15 +249,18 @@ def _balanced_sides(part: Part, r: Rules) -> dict[int, str] | None:
 
 
 def _group_side(group: Group, part: Part, kind: str, edge: str | None, r: Rules,
-                balanced: dict[int, str] | None = None) -> str:
+                balanced: dict[int, str] | None = None, order: str = "functional") -> str:
     roles = {pin.role for pin in group.pins}
     if kind == "connector" and part.sequential and len(part.groups) == 1 and group.side == edge:
         return edge  # type: ignore[return-value]  # physical order: one block, pins 1..n
     if "supply" in roles and "ground" in roles:
         raise SymbolStyleError(f"group {group.name}: supplies and grounds are distinct rails; use two groups")
     if kind == "connector":
+        if order == "opposite-edge" and group.side in ("left", "right"):
+            return group.side  # contacts of the other side of the part (switch, shell, mirrored row) may face away
         if group.side and group.side != edge:
-            raise SymbolStyleError(f"connector group {group.name}: every pin sits on the declared edge {edge}")
+            raise SymbolStyleError(f"connector group {group.name}: every pin sits on the declared edge {edge}"
+                                   " (an opposite-edge-contacts connector may place a group on the other edge)")
         return edge  # type: ignore[return-value]
     if part.kind == "power":
         if roles - {"supply", "ground"}:
@@ -270,7 +279,6 @@ def _group_side(group: Group, part: Part, kind: str, edge: str | None, r: Rules,
         if group.side not in ("left", "right"):
             raise SymbolStyleError(f"group {group.name}: side must be left or right (no top or bottom pins)")
         return group.side
-    if roles == {"unused"}: return r.unused_side
     outputs = sum(pin.role == "output" for pin in group.pins)
     return "right" if outputs * 2 > len(group.pins) else "left"
 
@@ -357,7 +365,7 @@ def boxed(name: str, prefix: str, parts: list[Part], *, description: str = "", k
                         atomic_height_exception=part.atomic_height_exception, sequential=True)
         balanced = _balanced_sides(part, r)
         sides: dict[str, list[Group]] = {"left": [], "right": []}
-        for group in part.groups: sides[_group_side(group, part, kind, edge, r, balanced)].append(group)
+        for group in part.groups: sides[_group_side(group, part, kind, edge, r, balanced, conn_order)].append(group)
         columns = {side: _column(groups, r) for side, groups in sides.items()}
         sequential = (part.sequential or (part.kind == "power" and balanced is None)
                       or any(p.pair for g in part.groups for p in g.pins))

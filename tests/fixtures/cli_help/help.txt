@@ -27,7 +27,7 @@ Libraries:
   new         Create an empty SchLib (or a PcbLib from a template)
   ipc         Generate footprints with Altium's IPC footprint generator
   model       Place 3D models: inspect, preview, apply
-  lint        Check SchLib symbols or a drawn sheet against the drawing rules
+  lint        Check SchLib/PcbLib parts or a drawn sheet against the drawing rules
 
 Ask the design:
   export      Write the design as JSON: parts, nets, BOM, board

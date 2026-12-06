@@ -16,6 +16,8 @@ from .drawing_profile import DrawingProfile
 
 MIL = 10_000
 DIRECTION = {0: (1, 0), 1: (0, 1), 2: (-1, 0), 3: (0, -1)}
+ELECTRICAL_TYPE = {"input": 0, "bidirectional": 1, "output": 2, "open_collector": 3, "passive": 4, "hiz": 5,
+                   "open_emitter": 6, "power": 7}
 # Name rules for pins whose electrical type is not Power (a ground pin drawn as Passive, an exposed pad, a shield).
 GROUND = re.compile(r"^(A|D|P|S)?(GND|VSS|VEE|DAP|SHIELD|SH|CHASSIS|EP)(\b|_|$)")
 POWER = 7  # pin electrical type Power
@@ -131,6 +133,12 @@ def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | Non
         if str(item.get("name", "")).lower() not in visible and not item.get("hidden"):
             issue("L-PARAMETER", f"parameter {item.get('name')} is visible; only designator and comment show")
 
+    for pin in (p for p in primitives if p.get("kind") == "pin"):
+        if not r.nc_name.match(_plain(str(pin.get("name", ""))).upper()): continue
+        if int(pin.get("electrical", 4)) != ELECTRICAL_TYPE[r.nc_electrical]:
+            issue("L-NC", f"no-connect pin {pin.get('designator')} must be {r.nc_electrical}")
+        if r.nc_visible and pin.get("hidden"):
+            issue("L-NC", f"no-connect pin {pin.get('designator')} is hidden; no-connect pins stay visible")
     parts = sorted({int(p.get("part", 1)) for p in primitives if p.get("kind") == "pin"}) or [1]
     for part in parts:
         _lint_part(name, prefix, part, [p for p in primitives if int(p.get("part", 1)) in (part, 0) and p.get("kind") not in ("designator", "parameter")],
@@ -169,11 +177,19 @@ def _lint_part(name: str, prefix: str, part: int, prims: list[dict], all_pins: l
         _lint_glyph(where, pins, graphics, issue, r)
 
 
+def _connector_order(symbol: str, r) -> str | None:
+    """The order the profile's per-part override names for a connector (``physical``, ``functional``,
+    ``opposite-edge``), else None."""
+    override = r.connector_overrides.get(symbol)
+    if override is None: return None
+    return override if override in style.ORDERS else r.connector_orders.get(override)
+
+
 def _physical_order(symbol: str, pins: list[dict], r) -> bool:
     """A connector drawn in physical order: the profile says so, or its pins run 1..n top to bottom."""
-    override = r.connector_overrides.get(symbol)
-    if override is not None:
-        return (override if override in ("physical", "functional") else r.connector_orders.get(override)) == "physical"
+    order = _connector_order(symbol, r)
+    if order is not None:
+        return order == "physical"
     ordered = sorted(pins, key=lambda p: -p["at_internal"][1])
     keys = [style.designator_key(str(p.get("designator"))) for p in ordered]
     rows = [p["at_internal"][1] for p in ordered]
@@ -241,8 +257,9 @@ def _lint_boxed(symbol: str, prefix: str, part: int, where: str, pins: list[dict
     physical = connector and _physical_order(symbol, pins, r)
     power_unit = pins and all(roles[id(p)] in ("supply", "ground") for p in pins)
     supply_only = power_unit and all(roles[id(p)] == "supply" for p in pins)
-    if connector and columns["left"] and columns["right"]:
-        issue("L-PLACE", "connector pins belong on one edge (the edge facing the circuit)")
+    if connector and columns["left"] and columns["right"] and _connector_order(symbol, r) != "opposite-edge":
+        issue("L-PLACE", "connector pins belong on one edge (the edge facing the circuit); an opposite-edge-contacts "
+                         "connector names that class in symbol.connectors.part_overrides")
     for pin in pins:
         role, side = roles[id(pin)], ("left" if int(pin.get("orientation", 0)) == 2 else "right")
         if connector: continue
@@ -293,11 +310,15 @@ _CLONE_IGNORED = {"unique_id", "primitive_id", "index", "owner_index", "implemen
 
 
 def _clone_view(primitives: list[dict]) -> list[dict]:
-    """Primitives as the clone policy compares them: parameters may be added, pin names uppercased."""
+    """Primitives as the clone policy compares them: parameters may be added, pin names uppercased. An
+    auto-positioned designator keeps that mode; its location is derived by Altium, so it is not compared
+    (``clone_import.autopositioned_text_location_is_derived``)."""
     out = []
     for item in primitives:
         if item.get("kind") == "parameter": continue
         item = {k: v for k, v in item.items() if k not in _CLONE_IGNORED}
+        if item.get("kind") == "designator" and item.get("autoposition") is True:
+            item.pop("at_internal", None)
         if item.get("kind") == "pin": item["name"] = str(item.get("name", "")).upper()
         out.append(item)
     return out
@@ -356,3 +377,13 @@ def format_findings(report: dict) -> list[str]:
     rules_used = f" [drawing profile {profile['name']} {profile['hash'][:12]}]" if profile else ""
     lines.append(f"{report['symbols']} symbol(s), {report['errors']} error(s), {report['warnings']} warning(s){rules_used}")
     return lines
+
+
+def lint_library_bundle(bundle: dict, profile: DrawingProfile | None = None) -> tuple[dict, list[str]]:
+    """``etch lint`` on a library bundle: symbols for a SchLib, the footprint drawing rules for a PcbLib."""
+    if str(bundle.get("library_kind", "")).lower() == "pcblib":
+        from .footprint_quality import format_footprint_findings, lint_footprint_bundle
+        report = lint_footprint_bundle(bundle, profile)
+        return report, format_footprint_findings(report)
+    report = lint_bundle(bundle, profile)
+    return report, format_findings(report)
