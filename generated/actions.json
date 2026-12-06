@@ -2836,7 +2836,8 @@
         "components": "value",
         "designator": "value",
         "expected_sha256": "handle",
-        "path": "design-doc"
+        "path": "design-doc",
+        "placements": "value"
       }
     },
     {
@@ -2851,7 +2852,8 @@
         "comment": "value",
         "components": "value",
         "designator": "value",
-        "path": "design-doc"
+        "path": "design-doc",
+        "placements": "value"
       }
     },
     {
