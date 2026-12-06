@@ -56,7 +56,6 @@ which always share one version number.
 - `pcb.silkscreen.apply` clips silk regions (logos) too (`clip.silk_regions`, default `clip`) and can let Altium place
   the texts after setting the anchor (`autoposition_route: set`); `pcb.stitching.apply` takes `fill_route`.
 - Self-test routes `silkscreen` and `unions` (routing family); `stitching` is listed as pending (Information box).
-- Altium's Draftsman progress window and the via-stitching Information box are handled by the dialog policy.
 - `project.documents.add` adds libraries to a project (SchLib, PcbLib, IntLib, DbLib, SvnDbLib) and reads back
   project libraries, library search paths and installed libraries.
 - Project scaffolds and `pcb.initialize` work without templates: Altium creates the SchDoc, PcbDoc or OutJob
@@ -93,6 +92,15 @@ which always share one version number.
   OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
   file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
   returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- `pcb.stitching.apply`: Altium shows an "Information" box while it fills the stitching vias. etch closes it, and
+  the job reports `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` although the vias are placed and saved. Check the result
+  with `pcb.stitching.inspect`.
+- Draftsman: adding a board view (`design.draftsman.initialize` with a cloned assembly or drill view) opens Altium's
+  "Updating Board Information" progress window. etch closes it, and the job reports
+  `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` although the view is saved. Check the document in Altium, or skip board
+  views for now.
+- A plugin built from a source checkout (not a release zip) has no via-mask seed library: `library.apply` steps that
+  need via-mask seeds fail with `PROVIDER_VIA_SEED_RESOURCE_MISSING`. Release zips include it.
 
 ### Altium versions
 

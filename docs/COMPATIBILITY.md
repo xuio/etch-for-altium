@@ -46,3 +46,12 @@ release: [ALTIUM-UPDATES.md](ALTIUM-UPDATES.md).
   date. `etch outputs --strict-outputs` (plugin parameter `strict_outputs`) fails instead. etch decides this from the
   exporter's own failure, not from the Altium version, so IPC-2581 comes back by itself once Altium ships a working
   extension.
+- **Via stitching Information box.** While `pcb.stitching.apply` fills the stitching vias, Altium shows a one-button
+  "Information" box. etch closes it and reports `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`, although the vias are
+  placed and saved. Confirm with `pcb.stitching.inspect`. The self test lists the stitching route as pending.
+- **Draftsman board views.** Adding a board view (assembly or drill view cloned from a template) opens Draftsman's
+  "Updating Board Information" progress window. etch closes it and reports `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`,
+  although the view is saved. Check the document in Altium, or leave board views out for now.
+- **Source builds and via-mask seeds.** A plugin built from a source checkout has no via-mask seed library, so
+  `library.apply` steps that need via-mask seeds fail with `PROVIDER_VIA_SEED_RESOURCE_MISSING`. Release zips
+  include it.
