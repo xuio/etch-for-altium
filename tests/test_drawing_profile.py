@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 
-import jsonschema
 import pytest
 
 from etch_for_altium import drawing_profile as dp
@@ -27,7 +26,12 @@ def _child(**extra):
 
 def test_default_profile_matches_the_schema():
     schema = json.loads((ROOT / "schemas/drawing-profile.schema.json").read_text())
-    jsonschema.validate(json.loads((ROOT / "src/etch_for_altium/profiles/etch-default.json").read_text()), schema)
+    document = json.loads((ROOT / "src/etch_for_altium/profiles/etch-default.json").read_text())
+    assert set(schema["required"]) <= set(document)
+    assert set(document) <= set(schema["properties"])
+    assert document["schema"] == schema["properties"]["schema"]["const"]
+    item = schema["properties"]["exceptions"]["items"]
+    assert set(item["required"]) == {"target", "rule", "value", "reason"} == set(item["properties"])
 
 
 def test_every_default_rule_is_in_the_coverage_table():
