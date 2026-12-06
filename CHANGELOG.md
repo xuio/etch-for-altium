@@ -54,6 +54,17 @@ which always share one version number.
 - A candidate target is refused when the target or any existing folder above it is a junction, symlink or mount
   point, or when its attributes cannot be read, so a link under the work root cannot lead into a release root.
 
+### Routing
+
+- `pcb.routing.topology.apply` treats a track as undirected. Altium stores a track's end points in its own order on
+  save, so a route given end-to-start no longer fails the save/reopen readback, and re-applying the same routes is a
+  no-op.
+
+### Examples
+
+- The demo board: `examples/demo-usb-ldo/EtchDemoUsbLdo.board.json` (placement, rules, routes, GND pours, stitching,
+  designators) from `scripts/generate_demo_board.py`.
+
 ## 1.8.1
 
 ### Schematic drawing
