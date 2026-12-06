@@ -179,7 +179,7 @@ one line to Altium's Messages panel and to the etch panel (View ▸ Panels ▸ e
 [ETCH-PANEL.md](ETCH-PANEL.md)), for example:
 
 ```text
-etch: Altium 26.12.2.9 is new — 285/285 actions compatible, 0 hidden; writes in 26 families wait for a check: run `etch upgrade check` (self test), `etch upgrade qualify --manual`, or wait for the maintainer list (`etch update check`)
+etch: Altium 26.12.2.9 is new — API surface compatible for 285/285 actions, 0 hidden; writes in 26 families wait for a check: run `etch upgrade check` (self test), `etch upgrade qualify --manual`, or wait for the maintainer list (`etch update check`)
 ```
 
 Hidden actions are named (up to five) with "see `etch doctor`". It is a message, never a
@@ -201,8 +201,13 @@ warnings carry the same line. A family is qualified by any one of:
    example after you tried the family by hand. `etch upgrade qualify --manual --revoke` takes your own
    overrides back.
 
-`etch doctor` sums it up in one row, for example `altium  Altium 26.12.2.9: 285/285 actions compatible; writes
-qualified for 17/26 families (maintainer list)`, and `etch upgrade status` lists every family. A
+`etch doctor` sums it up in one row, for example `altium  Altium 26.12.2.9: API surface compatible for 285/285
+actions; writes qualified for 17/26 families (maintainer list: surface + smoke only)`, and `etch upgrade status`
+lists every family. "API surface compatible" means etch found every Altium name, type and member it uses. That is
+a static check, not proof that the actions work. "Writes qualified" is the behavioural result: a family counts
+only when its smoke case and every one of its native write routes passed (`etch upgrade check`).
+`surface + smoke only` marks a qualification from before the route cases, which rests on one smoke case per
+family. A
 qualification counts only for the exact Altium build (version and module hashes) it was made on. The records
 are kept in `altium-qualification.json` beside the plugin's canary receipt:
 `%ProgramData%\Etch\Plugin\upgrade-gate\` on the Altium machine (`...\Plugin\instances\<id>\upgrade-gate\`
@@ -218,9 +223,14 @@ To run the self test:
 
 1. Use the Altium machine itself (local mode) or a client connected with `etch setup --connect` (remote mode).
 2. Nothing else is needed: the self test copies bundled fixtures to a throwaway folder on the host and
-   checks every family with writes there, never your documents. Each family ends `passed`, `failed`,
-   `skipped` or `not-self-testable`; the passed ones are qualified for writes on this Altium build
-   (records in `altium-qualification.json`). `--family F` reruns one family.
+   checks every family with writes there, never your documents. Each family gets a smoke case and one case per
+   native write route (an OutJob run, a board STEP export, a rules import, routing topology). A family is
+   `passed`, and so qualified for writes on this Altium build, only when its smoke case and every one of its route
+   cases passed. Otherwise it ends `failed`, `skipped` or `not-self-testable` (records in
+   `altium-qualification.json`). Routes that need site files (`ETCH_CANARY_OUTJOB_FAB`,
+   `ETCH_CANARY_OUTJOB_ASSEMBLY`, `ETCH_CANARY_RULES`) and routes with no self test yet leave their family
+   `skipped`. Those families need the maintainer list or `etch upgrade qualify --manual`. `--family F` reruns one
+   family.
 3. Optional, extended canary: with the four site inputs set (`ETCH_CANARY_SCHLIB`, `ETCH_CANARY_PCBLIB`,
    `ETCH_CANARY_OUTJOB`, `ETCH_CANARY_STEP`, or `upgrade_canary` in the etch config; see
    [STANDALONE.md](STANDALONE.md)) a full run also checks the pin frame and the pose matrix. On a remote

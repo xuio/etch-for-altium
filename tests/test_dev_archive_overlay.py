@@ -38,3 +38,26 @@ def test_archive_is_public_without_overlay(tmp_path, monkeypatch):
     archive = tmp_path / "a.tar.gz"
     etch_ops._dev_archive(archive)
     assert not any(n.startswith("etch-overlay") for n in _names(archive))
+
+
+def _overlay_dir(root: Path) -> Path:
+    (root / "etch-re-overlay" / "src").mkdir(parents=True)
+    (root / "etch-re-overlay" / "config").mkdir()
+    (root / "etch-re-overlay" / "config" / "native-bindings.re.json").write_text("{}", encoding="utf-8")
+    (root / "etch-overlay.props").write_text("<Project />", encoding="utf-8")
+    return root
+
+
+def test_overlay_dir_env_names_the_overlay_anywhere(tmp_path, monkeypatch):
+    overlay = _overlay_dir(tmp_path / "elsewhere")
+    monkeypatch.setenv("ETCH_OVERLAY_DIR", str(overlay))
+    monkeypatch.delenv("ETCH_RE_OVERLAY_DISCOVERY", raising=False)
+    assert etch_ops.re_overlay_root() == overlay.resolve()
+    monkeypatch.setenv("ETCH_RE_OVERLAY_DISCOVERY", "0")
+    assert etch_ops.re_overlay_root() is None
+
+
+def test_overlay_dir_env_without_overlay_is_a_public_build(tmp_path, monkeypatch):
+    monkeypatch.setenv("ETCH_OVERLAY_DIR", str(tmp_path))
+    monkeypatch.delenv("ETCH_RE_OVERLAY_DISCOVERY", raising=False)
+    assert etch_ops.re_overlay_root() is None

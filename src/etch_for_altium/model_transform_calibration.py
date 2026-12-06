@@ -59,12 +59,6 @@ def build_calibration_requests(
     return rows
 
 
-def write_calibration_requests(path: str | Path, requests: dict[str, dict[str, Any]]) -> None:
-    destination = Path(path); destination.mkdir(parents=True, exist_ok=True)
-    for case_id, request in requests.items():
-        (destination / f"{case_id}.json").write_text(json.dumps(request, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n")
-
-
 def _entities(path: Path) -> dict[int, tuple[str, str, list[int]]]:
     result: dict[int, tuple[str, str, list[int]]] = {}
     for statement in _statements(path.read_text(encoding="utf-8", errors="ignore")):

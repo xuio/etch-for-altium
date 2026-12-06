@@ -190,19 +190,7 @@ internal static class PcbConstructionActions
         catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB construction and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_CONSTRUCTION_ROLLED_BACK", "PCB construction failed; original restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
     }
     private static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
-    {
-        using var profWalk = Prof.Span("pcb.board_walk");
-        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board)!;
-        var values = new List<PCB.IPCB_Primitive>();
-        try
-        {
-            iterator.SetState_FilterAll();
-            for (var v = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); v is not null; v = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                values.Add(v);
-        }
-        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
-        return [.. values];
-    }
+        => BoardWalkCache.Walk(board);
     private static JsonElement[] Array(JsonElement p, string name)
     {
         if (!p.TryGetProperty(name, out var value))

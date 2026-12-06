@@ -55,6 +55,9 @@ internal static class DiagnosticActions
                 continue;
             }
             path = ServerConfig.Load().RequireAllowedPath(path!);
+        // Resolving a message opens its source document, which is not a *_path parameter: lease it or
+        // reconciliation fails the job with UNEXPECTED_DOCUMENT_OPENED (live 26.12).
+        AutomationModule.LeaseDocumentPaths([path]);
             var ids = CallbackUniqueIds(fields);
             if (path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) && ids.Count > 0)
             {
@@ -85,6 +88,9 @@ internal static class DiagnosticActions
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             return Result(message, path, [], "unresolved", "callback has no existing FullDocumentPath");
         path = ServerConfig.Load().RequireAllowedPath(path!);
+        // Resolving a message opens its source document, which is not a *_path parameter: lease it or
+        // reconciliation fails the job with UNEXPECTED_DOCUMENT_OPENED (live 26.12).
+        AutomationModule.LeaseDocumentPaths([path]);
         var candidates = path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) ? Schematic(client, path, fields) : path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) ? Pcb(client, path, fields) : [];
         var status = candidates.Length switch
         {

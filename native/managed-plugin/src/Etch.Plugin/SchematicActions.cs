@@ -524,6 +524,7 @@ internal static class SchematicActions
         typed.SetState_HarnessType(RequiredString(properties, "name"));
         var specs = RequiredArray(properties, "entries").ToDictionary(value => RequiredString(value, "stable_id"), StringComparer.Ordinal);
         var group = (SCH.ISch_RectangularGroup)harness;
+        typed.SetState_Side((Rt_Schematic.TLeftRightSide)HarnessExitSide(properties));
         group.SetState_XSize(Int(properties, "width_internal", 1000));
         group.SetState_YSize(Int(properties, "height_internal", 1000));
         var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(harness) ?? throw new ApiException(422, "HARNESS_ITERATOR_UNAVAILABLE", harness.GetState_UniqueId());
@@ -557,16 +558,32 @@ internal static class SchematicActions
         typed.SetState_PrimaryConnectionPosition(PrimaryConnectionPosition(properties));
     }
 
-    private static int PrimaryConnectionPosition(JsonElement properties)
+    /// <summary>The connector's own native side: the edge the harness leaves from, opposite its entries
+    /// (live AD 26.12: a connector set to side 0 lays its entries out on side 1). 0/1 and 2/3 are opposites.</summary>
+    private static int HarnessExitSide(JsonElement properties) => ConnectorSide(properties) ^ 1;
+
+    /// <summary>The one entry side of a connector (TLeftRightSide: 0 left, 1 right, 2 top, 3 bottom).</summary>
+    private static int ConnectorSide(JsonElement properties)
     {
-        var width = Int(properties, "width_internal", 0);
         var sides = RequiredArray(properties, "entries").Select(entry => Int(entry, "side", 0)).Distinct().ToArray();
         if (sides.Length > 1)
             throw new ApiException(400, "MIXED_HARNESS_ENTRY_SIDES", "One connector must have one entry side.");
-        var derived = sides.Length == 0 || sides[0] == 0 ? width : 0;
+        var side = sides.Length == 0 ? 0 : sides[0];
+        if (side is < 0 or > 3)
+            throw new ApiException(400, "INVALID_HARNESS_ENTRY_SIDE", "Entry side must be 0 (left), 1 (right), 2 (top) or 3 (bottom).", new { side });
+        return side;
+    }
+
+    private static int PrimaryConnectionPosition(JsonElement properties)
+    {
+        // The primary contact sits on the edge opposite the entries: along the width for left/right entries,
+        // along the height for top/bottom entries; by default at the far end from the entry edge.
+        var side = ConnectorSide(properties);
+        var span = side < 2 ? Int(properties, "width_internal", 0) : Int(properties, "height_internal", 0);
+        var derived = side is 0 or 2 ? span : 0;
         var position = Int(properties, "primary_connection_position_internal", derived);
-        if (position < 0 || position > width)
-            throw new ApiException(400, "INVALID_HARNESS_PRIMARY_CONNECTION_POSITION", "Primary contact must lie on the connector's width.");
+        if (position < 0 || position > span)
+            throw new ApiException(400, "INVALID_HARNESS_PRIMARY_CONNECTION_POSITION", "Primary contact must lie on the connector's edge opposite the entries.", new { side, span });
         return position;
     }
 
@@ -753,6 +770,8 @@ internal static class SchematicActions
                 // Adding an entry invokes AD26's connector-layout normalizer,
                 // which resets entry sides/display overrides and may resize the
                 // owner. Apply layout fields only after ownership is complete.
+                // The connector's own side follows its entries (left, right, top or bottom).
+                ((SCHInterfaces.ISchHarnessConnector)harness).SetState_Side((Rt_Schematic.TLeftRightSide)HarnessExitSide(properties));
                 group.SetState_XSize(Int(properties, "width_internal", 1000));
                 group.SetState_YSize(Int(properties, "height_internal", 1000));
                 harness.SetState_LineWidth(Int(properties, "line_width", 0));
@@ -850,7 +869,11 @@ internal static class SchematicActions
         var maxX = Math.Max(bounds.X1, bounds.X2);
         var minY = Math.Min(bounds.Y1, bounds.Y2);
         var maxY = Math.Max(bounds.Y1, bounds.Y2);
-        var pins = ComponentChildren(component).Where(value => value.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("ePin")).Cast<SCH.ISch_Pin>().ToArray();
+        var pins = ComponentChildren(component).Where(value => value.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("ePin")).Cast<SCH.ISch_Pin>()
+            // Only the pins Altium draws: the current part's (or shared, part 0) in the current display mode.
+            // Pins of an alternate display mode (e.g. a resistor's second graphic) lie outside this frame.
+            .Where(pin => ((SCH.ISch_GraphicalObject)pin).GetState_OwnerPartDisplayMode() == component.GetState_DisplayMode()
+                && ((SCH.ISch_GraphicalObject)pin).GetState_OwnerPartId() is var part && (part == 0 || part == component.GetState_CurrentPartID())).ToArray();
         var outside = pins.Select(pin => new { pin, location = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)pin) })
             .Where(value => value.location.X < minX || value.location.X > maxX || value.location.Y < minY || value.location.Y > maxY)
             .Select(value => new { designator = value.pin.GetState_Designator(), name = value.pin.GetState_Name(), value.location }).ToArray();
@@ -1075,7 +1098,7 @@ internal static class SchematicActions
             comment_text = AttachedTextDetail(comment)
         };
     }
-    private static SCH.ISch_BasicContainer[] ComponentChildren(SCH.ISch_Component value)
+    internal static SCH.ISch_BasicContainer[] ComponentChildren(SCH.ISch_Component value)
     {
         var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(value) ?? throw new ApiException(422, "COMPONENT_ITERATOR_UNAVAILABLE", value.GetState_LibReference());
         var children = new List<SCH.ISch_BasicContainer>();
@@ -1089,13 +1112,13 @@ internal static class SchematicActions
     }
     private static int ComponentChildCount(SCH.ISch_Component value, bool pinsOnly) => ComponentChildren(value).Count(child => !pinsOnly || child.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("ePin"));
     private static SortedDictionary<int, int> ComponentSymbolChildCounts(SCH.ISch_Component value) => new(ComponentChildren(value).Where(IsReplicatedSymbolChild).GroupBy(child => child.Internal_GetState_ObjectId()).ToDictionary(group => group.Key, group => group.Count()));
-    private static bool ComponentSymbolChildrenPresent(SCH.ISch_Component source, SCH.ISch_Component target)
+    internal static bool ComponentSymbolChildrenPresent(SCH.ISch_Component source, SCH.ISch_Component target)
     {
         var expected = ComponentSymbolChildCounts(source);
         var actual = ComponentSymbolChildCounts(target);
         return expected.All(pair => actual.GetValueOrDefault(pair.Key) >= pair.Value);
     }
-    private static void ReplicateMissingSymbolChildren(SCH.ISch_Component source, SCH.ISch_Component target)
+    internal static void ReplicateMissingSymbolChildren(SCH.ISch_Component source, SCH.ISch_Component target)
     {
         var actual = ComponentSymbolChildCounts(target);
         foreach (var group in ComponentChildren(source).Where(IsReplicatedSymbolChild).GroupBy(child => child.Internal_GetState_ObjectId()))
@@ -1291,7 +1314,8 @@ internal static class SchematicActions
                 // reopens at 1.8 mm). Only demand an exact value when the IR
                 // explicitly owns that optional field; the default is native-
                 // derived geometry and is deliberately not an equality check.
-                if (!string.Equals(RequiredString(properties, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal) || !string.Equals(RequiredString(properties, "name"), specific.GetProperty("harness_type").GetString(), StringComparison.Ordinal) || !IntMatches("width_internal", "width_internal") || !IntMatches("height_internal", "height_internal") || !IntMatches("line_width", "line_width") || properties.TryGetProperty("primary_connection_position_internal", out _) && specific.GetProperty("primary_connection_position_internal").GetInt32() != PrimaryConnectionPosition(properties))
+                if (!string.Equals(RequiredString(properties, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal) || !string.Equals(RequiredString(properties, "name"), specific.GetProperty("harness_type").GetString(), StringComparison.Ordinal) || !IntMatches("width_internal", "width_internal") || !IntMatches("height_internal", "height_internal") || !IntMatches("line_width", "line_width") || properties.TryGetProperty("primary_connection_position_internal", out _) && specific.GetProperty("primary_connection_position_internal").GetInt32() != PrimaryConnectionPosition(properties)
+                    || specific.TryGetProperty("connector_side", out var connectorSide) && connectorSide.GetInt32() != HarnessExitSide(properties))
                     return false;
                 var expectedEntries = properties.GetProperty("entries").EnumerateArray().ToArray();
                 var actualEntries = specific.GetProperty("entries").EnumerateArray().ToArray();
@@ -1487,7 +1511,7 @@ internal static class SchematicActions
                         throw new ApiException(400, "DUPLICATE_RESOURCE", id);
                     RequiredString(entry, "name");
                     var side = Int(entry, "side", 0);
-                    if (side is not (0 or 1))
+                    if (side is < 0 or > 3)
                         throw new ApiException(400, "INVALID_HARNESS_ENTRY_SIDE", side.ToString());
                     if (entry.TryGetProperty("override_display", out _))
                         throw new ApiException(409, "HARNESS_OVERRIDE_DISPLAY_NOT_DURABLE_AD26", "AD26.8.1 discards harness-entry OverrideDisplayString during SchDoc serialization; use name.");

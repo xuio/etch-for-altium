@@ -384,7 +384,7 @@ internal sealed class EtchPanelContent : UserControl
         var unqualified = kinds.Any(k => k == "unqualified");
         var hostIncompatible = snapshot.Host.State == "incompatible";
         _compat.Text = (hostIncompatible ? "This Altium is not compatible with etch: every action is refused. " : "")
-            + $"{catalogue.Length - hidden.Length}/{catalogue.Length} actions compatible, {hidden.Length} hidden";
+            + $"API surface compatible for {catalogue.Length - hidden.Length}/{catalogue.Length} actions, {hidden.Length} hidden";
         _compat.Link = hidden.Length > 0;
         _compat.Tone = EtchPanelLookCore.CompatTone(hostIncompatible, hidden.Length, unqualified);
         _qualification.Text = "Write qualification: " + string.Join(", ", byKind);

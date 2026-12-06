@@ -1,0 +1,20 @@
+# Altium design files, STEP models and other binaries: stored as plain blobs (no LFS), never diffed or merged as text.
+*.PcbLib binary
+*.SchLib binary
+*.PcbDoc binary
+*.SchDoc binary
+*.PrjPcb binary
+*.PrjPCB binary
+*.PrjPcbStructure binary
+*.Harness binary
+*.IntLib binary
+*.OutJob binary
+*.step binary
+*.STEP binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.gif binary
+*.pdf binary
+*.zip binary
+*.dll binary

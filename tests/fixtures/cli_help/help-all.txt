@@ -4,89 +4,79 @@ etch drives Altium Designer from the command line: libraries as files, project c
 design questions.
 
 Everyday:
-  status                            Library sync status on the host
-  pull                              Export a library's or schematic's native state to files
-  apply                             Make a library match its desired state
-  fetch                             Download the host copy of a library over the local one
-  render                            Render a library, sheet, board or project to images
-  check                             Compile and ERC a project (+ DRC); print the findings
-  sync                              Daily round trip: pull, compile, ECO, outputs
-  diff                              Design diff between two git revisions
-  eco                               Schematic-to-PCB differences; --apply updates the PCB
-  outputs                           Run an OutJob on the host and download the files
-  open                              Open a project in Altium and keep it open
+  status            Library sync status on the host
+  pull              Export a library's or schematic's native state to files
+  apply             Make a library match its desired state
+  fetch             Download the host copy of a library over the local one
+  render            Render a library, sheet, board or project to images
+  check             Compile and ERC a project (+ DRC); print the findings
+  sync              Daily round trip: pull, compile, ECO, outputs
+  diff              Design diff between two git revisions
+  eco               Schematic-to-PCB differences; --apply updates the PCB
+  outputs           Run an OutJob on the host and download the files
+  open              Open a project in Altium and keep it open
 
 Project and board files:
-  project                           Pull changed project files; complete a project from board.json
-  board                             Board setup (stackup, rules, classes) as a JSON file
-  mcad                              Enclosure exchange: board STEP out, outline and holes in
-  sheets                            Plan and apply a schematic sheet book; keep hand edits
-  drift                             Hash-bound project drift report (no Altium)
+  project           Pull changed project files; complete a project from board.json
+  board             Board setup (stackup, rules, classes) as a JSON file
+  mcad              Enclosure exchange: board STEP out, outline and holes in
+  sheets            Plan and apply a schematic sheet book; keep hand edits
+  drift             Hash-bound project drift report (no Altium)
 
 Libraries:
-  new                               Create an empty SchLib (or a PcbLib from a template)
-  ipc                               Generate footprints with Altium's IPC footprint generator
-  model                             Place 3D models: inspect, preview, apply
+  new               Create an empty SchLib (or a PcbLib from a template)
+  ipc               Generate footprints with Altium's IPC footprint generator
+  model             Place 3D models: inspect, preview, apply
 
 Ask the design:
-  export                            Write the design as JSON: parts, nets, BOM, board
-  view                              Compact views: netlist, parts, placement, one part or net
-  trace                             Parts and nets a few hops from a net or part
-  islands                           Galvanic islands and the parts that bridge them
-  spice                             SPICE sub-circuit of selected parts, nets or sheets
-  find                              Find objects with Altium's query language
-  show                              Select and zoom to one object in Altium
-  selection                         What is selected in Altium right now
-  snapshot                          Read a project once; answer later without Altium
-  pcb                               Copper queries: gaps, clearance, pairs, one net, parts
+  export            Write the design as JSON: parts, nets, BOM, board
+  view              Compact views: netlist, parts, placement, one part or net
+  trace             Parts and nets a few hops from a net or part
+  islands           Galvanic islands and the parts that bridge them
+  spice             SPICE sub-circuit of selected parts, nets or sheets
+  find              Find objects with Altium's query language
+  show              Select and zoom to one object in Altium
+  selection         What is selected in Altium right now
+  snapshot          Read a project once; answer later without Altium
+  pcb               Copper queries: gaps, clearance, pairs, one net, parts
 
 Setup and health:
-  setup                             Install or repair the plugin; configure this client
-  doctor                            Check config, network, auth and Altium readiness
-  upgrade                           Confirm etch works with the installed Altium
-  mcp                               Configure the etch MCP server for an agent client
-  skills                            Install the etch agent skills
-  completion                        Print a shell completion script (zsh, bash, PowerShell)
-  clean                             List or remove stale host work folders
-  uninstall                         Remove the plugin and etch's files
+  setup             Install or repair the plugin; configure this client
+  doctor            Check config, network, auth and Altium readiness
+  upgrade           Confirm etch works with the installed Altium
+  mcp               Configure the etch MCP server for an agent client
+  skills            Install the etch agent skills
+  completion        Print a shell completion script (zsh, bash, PowerShell)
+  clean             List or remove stale host work folders
+  uninstall         Remove the plugin and etch's files
 
 Advanced:
-  job                               Show, follow or cancel a host job
-  actions                           List the plugin's actions
-  describe                          Parameters and an example call for one action
-  call                              Run any plugin action directly
-  dialog                            Dialog watch status; dismiss a blocking dialog
-  settings                          Read or change reviewed Altium preferences
-  plugin                            Package the plugin zip
-  dev                               Ship plugin source to the host (development)
-  selftest                          Live smoke test against the host
+  job               Show, follow or cancel a host job
+  actions           List the plugin's actions
+  describe          Parameters and an example call for one action
+  call              Run any plugin action directly
+  dialog            Dialog watch status; dismiss a blocking dialog
+  settings          Read or change reviewed Altium preferences
+  plugin            Package the plugin zip
+  dev               Ship plugin source to the host (development)
+  selftest          Live smoke test against the host
 
 Release and evidence:
-  release                           Release flow: plan, review, approve or reject, apply,...
-  evidence                          Lean release evidence: plan, build, lock, replay, budget
-  convergence                       Plan or apply one whole-project dependency graph
-  upgrade-gate-fingerprint          Hash the exact installed native provider surface
-  upgrade-gate-status               Report whether the installed provider passed its exact...
-  upgrade-gate-run                  Run the complete compact compatibility gate for this exact...
-  ops                               Loopback-only Operations evidence and fleet server
-  digest                            Bounded host digest of pulled sheets + check report
-  query                             Host connectivity query over the mirror + compiled contract
-  review-queue                      Build a hash-bound agent review queue from native design...
+  release           Release flow: plan, review, approve or reject, apply,...
+  evidence          Lean release evidence: plan, build, lock, replay, budget
+  convergence       Plan or apply one whole-project dependency graph
+  digest            Bounded host digest of pulled sheets + check report
+  query             Host connectivity query over the mirror + compiled contract
+  review-queue      Build a hash-bound agent review queue from native design...
 
 Lab and internal:
-  describe-warning                  Full text of a warning printed as a short code
-  update                            Updates of the Windows installer install: check, install
-  log                               Show the plugin's access log
-  profile                           Optional plugin profiling: start, stop, status, report,...
-  import                            Adopt a native library into desired/state without mutation
-  adopt                             Alias of import
-  cross-probe                       Resolve a native sync difference to exact schematic and...
-  swap-optimize-probe               Fingerprint Altium's native automatic swap optimizer...
-  pin-swap-option-set               Set and natively verify PCB-component pin swapping on a...
-  svg                               NON-SHIPPING debug skeleton only
-  occ-probe-verify                  Verify the pinned cold-process OCC probe matrix without Altium
-  model-transform-roundtrip-verify  Independently verify the M9 native transform/export...
-  placement-group                   Compile explicit room grouping and optional deterministic...
+  describe-warning  Full text of a warning printed as a short code
+  update            Updates of the Windows installer install: check, install
+  log               Show the plugin's access log
+  profile           Optional plugin profiling: start, stop, status, report,...
+  import            Adopt a native library into desired/state without mutation
+  adopt             Alias of import
+  cross-probe       Resolve a native sync difference to exact schematic and...
 `etch COMMAND --help` shows a command's options and examples.
 
 global options:

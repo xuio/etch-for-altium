@@ -13,6 +13,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -72,11 +73,14 @@ def _run(command: list[str]) -> str:
 
 
 def re_overlay_root() -> Path | None:
-    """The directory holding etch-overlay.props above this tree (a private overlay), or None (public build).
-    ETCH_RE_OVERLAY_DISCOVERY=0 forces a public build."""
+    """The directory holding etch-overlay.props (a private overlay), or None (public build).
+    ETCH_OVERLAY_DIR names that directory explicitly (like MSBuild -p:EtchOverlayProps=); otherwise it is the
+    parent of this tree. ETCH_RE_OVERLAY_DISCOVERY=0 forces a public build."""
     if os.environ.get("ETCH_RE_OVERLAY_DISCOVERY") == "0":
         return None
-    parent = TOOL_ROOT.parent   # exactly <tree>/../etch-overlay.props, like EtchReOverlay.targets
+    explicit = os.environ.get("ETCH_OVERLAY_DIR", "").strip()
+    # exactly <tree>/../etch-overlay.props by default, like EtchReOverlay.targets
+    parent = Path(explicit).expanduser().resolve() if explicit else TOOL_ROOT.parent
     overlay = parent / "etch-re-overlay"
     usable = ((parent / "etch-overlay.props").is_file() and (overlay / "src").is_dir()
               and (overlay / "config" / "native-bindings.re.json").is_file())
@@ -1008,6 +1012,24 @@ def platform_rows(settings: etch_daily.EtchSettings, add: Callable[..., None]) -
             "install the OpenSSH client" + (" (Windows: Settings > Optional features)" if etch_platform.is_windows() else ""))
 
 
+def native_bindings_row(status: dict, add: Callable[..., None]) -> None:
+    """Row native_bindings, only on an Altium build newer than this etch's table: what resolved automatically,
+    what the plugin found and proved itself, what came from a signed update, and what stays off."""
+    if status.get("table_source") != "automatic":
+        return
+    summary = status.get("summary") or {}
+    sources = summary.get("sources") or {}
+    update = status.get("signed_update") or {}
+    off, pending = status.get("off") or {}, status.get("pending_validation") or []
+    detail = (f"Altium {status.get('altium_version')} is newer than this etch: {sources.get('automatic', 0)} resolved by name, "
+              f"{sources.get('self-discovered', 0)} self-discovered, {sources.get('signed-update', 0)} from the signed update"
+              + (f" (serial {update.get('serial')})" if update.get("serial") else "") + f", {len(off)} off")
+    if pending:
+        detail += f" ({len(pending)} awaiting live validation)"
+    add("ok" if not off else "warn", "native_bindings", detail,
+        "" if not off else "run `etch update check`, then `etch upgrade check` (finds and proves what it can on this build)")
+
+
 def re_overlay_check(bridge: ManagedBridge, add: Callable[..., None]) -> None:
     """Row re_overlay: the worker's private-overlay state. Absent is normal for a public build; with
     ETCH_EXPECT_RE_OVERLAY=1, config or site "expect_re_overlay": true (owner hosts) absence fails, which catches
@@ -1016,6 +1038,7 @@ def re_overlay_check(bridge: ManagedBridge, add: Callable[..., None]) -> None:
     try:
         status = bridge.call("system.native_bindings.status", {"operations": []})
         overlay = status.get("result", status).get("re_overlay")
+        native_bindings_row(status.get("result", status), add)
     except ManagedBridgeError as exc:
         add("fail" if expect else "warn", "re_overlay", f"unknown ({exc.status})", "re-run `etch setup` on the host (installs the matching plugin)")
         return
@@ -1144,8 +1167,12 @@ def format_check(summary: dict, *, limit: int = 40) -> list[str]:
 
 
 def outputs(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, outjob: str, *,
-            medium: str | None, kind: str, destination: Path) -> dict:
-    """Run one OutJob container on the host and download the freshly generated files."""
+            medium: str | None, kind: str, destination: Path, strict: bool = False,
+            log: Callable[[str], None] | None = None) -> dict:
+    """Run one OutJob container on the host and download the freshly generated files.
+
+    An output whose installed Altium exporter is broken (today: Altium's IPC-2581 extension on some builds) is
+    skipped by the plugin with a warning; the warnings are returned and logged loudly. ``strict`` fails instead."""
     native, directory, local_dir = _native_project(stager, project)
     if local_dir is not None and "/" not in outjob and "\\" not in outjob and (local_dir / outjob).is_file():
         native_outjob = f"{directory}\\{outjob}"          # a bare name is the project's own (already staged) OutJob
@@ -1157,8 +1184,12 @@ def outputs(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, outj
         native_outjob = outjob
     stem = native_outjob.rsplit("\\", 1)[-1].rsplit(".", 1)[0]
     output_directory = f"{directory}\\.etch-outputs\\{stem}"
-    result = bridge.run_outjob(native, native_outjob, output_directory, output_kind=kind, output_medium=medium)
+    result = bridge.run_outjob(native, native_outjob, output_directory, output_kind=kind, output_medium=medium,
+                               strict_outputs=strict)
     result = result.get("result", result)
+    warnings = output_warnings(result)
+    for line in format_output_warnings(warnings):
+        (log or (lambda text: print(text, file=sys.stderr)))(line)
     downloaded = []
     for item in result.get("files") or []:
         path = str(item.get("path") if isinstance(item, dict) else item)
@@ -1171,7 +1202,25 @@ def outputs(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, outj
         bridge.download_artifact(path, digest, target)
         downloaded.append({"file": str(target), "bytes": target.stat().st_size})
     return {"project": native, "outjob": native_outjob, "medium": medium, "output_directory": output_directory,
-            "files": downloaded}
+            "files": downloaded, "warnings": warnings}
+
+
+def output_warnings(result: dict) -> list[dict]:
+    """The plugin's skipped-output warnings of one ``outjob.run`` result (older plugins send none)."""
+    rows = result.get("warnings") or []
+    return [row for row in rows if isinstance(row, dict) and row.get("code")]
+
+
+def format_output_warnings(warnings: list[dict]) -> list[str]:
+    """Loud, one-block text for skipped outputs (stderr)."""
+    lines = []
+    for row in warnings:
+        module = row.get("exporter_module") or {}
+        where = f" (exporter {module.get('path')}, file date {module.get('file_date_utc')})" if module.get("path") else ""
+        lines.append(f"WARNING {row['code']}: output '{row.get('output')}' was SKIPPED, no file was written{where}.")
+        lines.append(f"  {row.get('message') or ''} Missing: {row.get('missing') or '?'}")
+        lines.append("  Use --strict-outputs to fail instead.")
+    return lines
 
 
 #: `etch outputs --package`: (OutJob role, medium, container kind) per package.
@@ -1194,7 +1243,7 @@ def outjob_templates(explicit: str | Path | None = None) -> Path | None:
 
 def output_package(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, package: str, *,
                    destination: Path, log: Callable[[str], None], allow_project_changes: bool = False,
-                   templates: str | Path | None = None) -> dict:
+                   templates: str | Path | None = None, strict: bool = False) -> dict:
     """Run a project's fabrication and/or assembly OutJob media and download the files.
 
     Both steps that change the local project need ``allow_project_changes`` and are refused otherwise,
@@ -1229,12 +1278,13 @@ def output_package(bridge: ManagedBridge, stager: etch_daily.Stager, project: st
             log(f"added {target.name} from {template} (review it before ordering boards)")
             found = [target]
         run = _bound_output(bridge, stager, local, found[0].name, medium, kind, destination / medium, log,
-                            allow_project_changes=allow_project_changes)
+                            allow_project_changes=allow_project_changes, strict=strict)
         runs.append(run)
         if (role, medium) == ("Fabrication", "Fabrication"):
             copper = _copper_check(bridge, stager, local, run, log)
     return {"project": str(local), "package": package, "outputs": runs, "copper_check": copper,
             "files": sum(len(run["files"]) for run in runs),
+            "warnings": [row for run in runs for row in run.get("warnings") or []],
             "passed": copper is None or copper["passed"]}
 
 
@@ -1259,9 +1309,11 @@ def _copper_check(bridge: ManagedBridge, stager: etch_daily.Stager, project: Pat
 
 
 def _bound_output(bridge: ManagedBridge, stager: etch_daily.Stager, project: Path, outjob: str, medium: str,
-                  kind: str, destination: Path, log: Callable[[str], None], *, allow_project_changes: bool = False) -> dict:
+                  kind: str, destination: Path, log: Callable[[str], None], *, allow_project_changes: bool = False,
+                  strict: bool = False) -> dict:
     try:
-        return outputs(bridge, stager, str(project), outjob, medium=medium, kind=kind, destination=destination)
+        return outputs(bridge, stager, str(project), outjob, medium=medium, kind=kind, destination=destination,
+                       strict=strict, log=log)
     except ManagedBridgeError as exc:
         error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
         if not isinstance(error, dict) or error.get("code") != "OUTJOB_PROJECT_BINDING_MISMATCH":
@@ -1279,7 +1331,8 @@ def _bound_output(bridge: ManagedBridge, stager: etch_daily.Stager, project: Pat
                                  "expected_sha256": stager.remote_sha256(native_outjob), "outputs": []})
     etch_daily.pull_project(stager, project)
     log(f"bound {outjob} medium {medium} to the project; the updated OutJob and project file were pulled back")
-    return outputs(bridge, stager, str(project), outjob, medium=medium, kind=kind, destination=destination)
+    return outputs(bridge, stager, str(project), outjob, medium=medium, kind=kind, destination=destination,
+                   strict=strict, log=log)
 
 
 def ipc(bridge: ManagedBridge, stager: etch_daily.Stager, inputs: list[str], *, destination: Path,
@@ -1891,12 +1944,13 @@ def project_complete(bridge: ManagedBridge, stager: etch_daily.Stager, board_fil
         pcb_native = f"{directory}\\{pcb['file']}"
         template = pcb_template or pcb.get("template")
         if stager.remote_sha256(pcb_native) is None:
-            if not template:
-                raise ValueError("no PcbDoc template: pass --pcb-template or set pcb.template in board.json")
-            native_template = _stage_input(stager, template)
-            bridge.call("pcb.initialize", {"output_path": pcb_native, "template_path": native_template,
-                                           "vertices_nm": _outline_nm(pcb)})
-            steps.append(f"initialized {pcb['file']} ({len(pcb.get('outline') or pcb.get('outline_mm'))}-vertex outline)")
+            # No template: Altium creates the PcbDoc itself (pcb.initialize without template_path).
+            init = {"output_path": pcb_native, "vertices_nm": _outline_nm(pcb)}
+            if template:
+                init["template_path"] = _stage_input(stager, template)
+            bridge.call("pcb.initialize", init)
+            steps.append(f"initialized {pcb['file']} ({len(pcb.get('outline') or pcb.get('outline_mm'))}-vertex outline"
+                         + ("" if template else ", Altium new document") + ")")
         to_add.append(pcb_native)
     outjob = board.get("outjob") or {}
     if outjob.get("file"):

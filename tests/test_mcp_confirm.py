@@ -241,10 +241,7 @@ def test_paths_inside_board_json_draft_and_ibis_registry_are_confined(monkeypatc
     recorder = Recorder(monkeypatch, profile="all")
     for tool, arguments in (("etch_project_complete", {"board": "board.json"}),
                             ("etch_release", {"draft": "draft.json", "output": "m.json"}),
-                            ("etch_exec", {"name": "release batch compile", "params": {"draft": "draft.json", "output": "m.json"}}),
-                            ("etch_si_pi_manifest", {"carrier_receipt_path": "c.json", "pcb_bundle_path": "b.json",
-                                                     "selection_path": "s.json", "ibis_registry_path": "ibis.json",
-                                                     "output_path": "o.json"})):
+                            ("etch_exec", {"name": "release batch compile", "params": {"draft": "draft.json", "output": "m.json"}})):
         result = call(recorder.server, tool, arguments)
         assert result.get("isError") and "PATH_OUTSIDE_ROOTS" in json.dumps(result["value"]), tool
     assert not recorder.ran()

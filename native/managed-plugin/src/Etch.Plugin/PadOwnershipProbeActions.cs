@@ -186,6 +186,38 @@ internal static partial class PadOwnershipProbeActions
 
     /// <summary>Iterator filter call through the overlay; a public build reports the filter as not applied.</summary>
     private static JsonObject Invoke(object iterator, string name, object? requested, string? requestedName = null) =>
-        ReOverlay.Current?.Census?.IteratorInvoke(iterator, name, requested, requestedName)
+        (PublicRoutes.Use(PublicRoutes.IteratorFilters) ? PublicInvoke(iterator, name, requested, requestedName) : null)
+        ?? ReOverlay.Current?.Census?.IteratorInvoke(iterator, name, requested, requestedName)
         ?? new JsonObject { { "method", name }, { "requested", requestedName }, { "applied", false }, { "reason", "re_overlay absent (public build)" } };
+
+    /// <summary>The same three iterator filters through the typed SDK members (selected by
+    /// <see cref="PublicRoutes.IteratorFilters"/>); null for any other name, which then takes the default route.</summary>
+    internal static JsonObject? PublicInvoke(object iterator, string name, object? requested, string? requestedName = null)
+    {
+        if (iterator is not PCB.IPCB_AbstractIterator typed)
+            return null;
+        string method;
+        try
+        {
+            switch (name)
+            {
+                case "SetState_FilterAll" when requested is null:
+                    typed.SetState_FilterAll();
+                    method = "PCB.IPCB_AbstractIterator.SetState_FilterAll";
+                    break;
+                case "AddFilter_ObjectSet" when requested is PCB.TObjectId id:
+                    PCB.IPCB_AbstractIteratorHelper.AddFilter_ObjectSet(typed, new PCB.TObjectSet(new[] { id }));
+                    method = "PCB.IPCB_AbstractIteratorHelper.AddFilter_ObjectSet(TObjectSet)";
+                    break;
+                case "AddFilter_LayerSet" when requested is PCB.TV6_Layer layer:
+                    PCB.IPCB_AbstractIteratorHelper.AddFilter_LayerSet(typed, new PCB.TV6_LayerSet(new[] { layer }));
+                    method = "PCB.IPCB_AbstractIteratorHelper.AddFilter_LayerSet(TV6_LayerSet)";
+                    break;
+                default:
+                    return null;
+            }
+        }
+        catch (Exception error) { return new JsonObject { { "invoked", false }, { "requested", requestedName }, { "error", Root(error).Message }, { "route", "typed" } }; }
+        return new JsonObject { { "invoked", true }, { "method", method }, { "requested", requestedName }, { "route", "typed" } };
+    }
 }

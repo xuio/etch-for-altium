@@ -88,20 +88,16 @@ def load_settings(env: dict[str, str] | None = None, *, instance: str | None = N
 
     site = etch_site.site_defaults(env)
 
-    from .legacy_overlay import config_file_name, config_value, env_value
-
     def pick(variable: str, key: str) -> Any:
-        return env_value(env, variable) or config_value(data, key)
+        return env.get(variable) or data.get(key)
 
     token_file = pick("ETCH_TOKEN_FILE", "token_file")
     if not token_file and (path.parent / "token").is_file():
         token_file = str(path.parent / "token")
     def local_file(variable: str, key: str, default_name: str) -> str | None:
         value = pick(variable, key)
-        legacy = config_file_name(default_name)
-        for name in (default_name, legacy) if legacy else (default_name,):
-            if not value and (path.parent / name).is_file():
-                value = str(path.parent / name)
+        if not value and (path.parent / default_name).is_file():
+            value = str(path.parent / default_name)
         return str(Path(value).expanduser()) if value else None
 
     default_root = DEFAULT_HOST_WORK_ROOT if instance_id == "default" else rf"C:\Etch\instances\{instance_id}\work"
@@ -189,7 +185,7 @@ def configured_bridge(args: Any, **options: Any) -> ManagedBridge:
     idempotency key and compact polls. ``options`` are extra :class:`ManagedBridge`
     fields (waits, callbacks). ``args.url``/``args.token_file`` are updated in place.
     """
-    from .cli import _bridge as client_bridge
+    from .etch_client import _bridge as client_bridge
     from .etch_snapshot import refuse_live
     # Offline mode (--snapshot / ETCH_SNAPSHOT): no host connection is ever built.
     refuse_live(args, f"etch {getattr(args, 'command', None) or 'this command'}")
@@ -491,23 +487,6 @@ def _is_library_bundle(document: Any) -> bool:
     return isinstance(document, dict) and matches(document.get("schema"), library_state.BUNDLE_SCHEMA)
 
 
-def restamp_bundle(source: Path, destination: Path) -> dict:
-    """Write ``source`` to ``destination`` with a fresh canonical content hash if stale.
-
-    Uses :func:`library_state.dump_transport` so provider-local transport hints
-    survive. Returns ``{"restamped": bool, "document": ..., "supplied": .., "content_hash": ..}``.
-    """
-    document = library_state.load(source)
-    if not _is_library_bundle(document):
-        return {"restamped": False, "document": document, "supplied": None, "content_hash": None}
-    supplied = document.get("content_hash")
-    actual = library_state.content_hash(document)
-    if supplied == actual:
-        return {"restamped": False, "document": document, "supplied": supplied, "content_hash": actual}
-    written = library_state.dump_transport(destination, document)
-    return {"restamped": True, "document": written, "supplied": supplied, "content_hash": written["content_hash"]}
-
-
 # --------------------------------------------------------------------------- slot manifest + stager
 
 class SlotConflict(ValueError):
@@ -752,6 +731,27 @@ def pull_library(stager: "Stager", local: Path, bundle_local: Path) -> dict:
             "bundle": str(bundle_local), "resources": result.get("resource_count"),
             "complete": result.get("complete"), "assets": len(bundle.get("assets") or []),
             "assets_downloaded": fetched, "asset_directory": str(asset_root)}
+
+
+def pull_sheet(stager: "Stager", local: Path, bundle_local: Path) -> dict:
+    """Observe a local SchDoc on the host (schematic.refresh) and download its bundle.
+
+    ``etch pull`` of a local library goes through :func:`pull_library`; a local SchDoc used
+    to take the same path and failed with LIBRARY_NOT_FOUND although the command documents
+    schematic pulls. The sheet is staged to its slot and the bundle written beside it.
+    """
+    native = slot_path(stager.settings, local)
+    staged = stager.push_input(local, native)
+    native_bundle = ntpath.splitext(native)[0] + ".observed.json"
+    reply = stager.bridge.call("schematic.refresh", {"path": native, "bundle_path": native_bundle})
+    result = reply.get("result", reply) if isinstance(reply, dict) else {}
+    bundle_sha = stager.remote_sha256(native_bundle)
+    if bundle_sha is None:
+        raise ValueError(f"the host did not write {native_bundle}")
+    stager.bridge.download_artifact(native_bundle, bundle_sha, bundle_local)
+    return {"sheet": str(local), "host_path": native, "uploaded": staged.uploaded, "bundle": str(bundle_local),
+            "resources": result.get("resource_count"), "primitives": result.get("primitive_count"),
+            "complete": result.get("complete")}
 
 
 def fetch_library(stager: "Stager", local: Path, *, overwrite_local: bool = False) -> dict:
@@ -1431,6 +1431,8 @@ def _show(value: Any) -> str:
 
 
 def _field_row(parts: list[str], before: Any, after: Any, schematic: bool) -> str:
+    if not parts:   # a whole-document change (path "$"), e.g. a symbol the host created
+        return f"(whole): {_show(before)} -> {_show(after)}"
     index = next((position for position in range(len(parts) - 1, -1, -1) if not parts[position].isdigit()), len(parts) - 1)
     name, before = _readable_value(parts[index], before, schematic)
     _name, after = _readable_value(parts[index], after, schematic)

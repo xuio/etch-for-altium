@@ -466,8 +466,7 @@ LEGACY = {"etch_health", "etch_convergence_plan", "etch_convergence_apply", "etc
           "etch_capabilities", "etch_activity", "etch_wait_idle", "etch_recovery", "etch_submit", "etch_job",
           "etch_cancel", "etch_replay", "etch_artifacts", "etch_download_artifact", "etch_upload_artifact",
           "etch_stage_library_bundle", "etch_capture_ui", "etch_digest", "etch_query", "etch_design_review_queue",
-          "etch_cross_probe", "etch_swap_optimize_probe", "etch_pin_swap_option_set", "etch_upgrade_gate_fingerprint",
-          "etch_upgrade_gate_status", "etch_upgrade_gate_run", "etch_process_policy_inspect", "etch_si_pi_manifest",
+          "etch_cross_probe", "etch_process_policy_inspect",
           "etch_import", "etch_plan", "etch_review", "etch_review_plan", "etch_approve", "etch_reject",
           "etch_attribution", "etch_converge", "etch_recover", "etch_capture_generator", "etch_release",
           "etch_apply_release"}

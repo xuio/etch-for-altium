@@ -163,8 +163,6 @@ public static class SyncResultCore
         };
     }
 
-    public static JsonObject HashPayload(JsonObject artifact) => (Verify(artifact)["canonical"] as JsonObject)!.DeepClone().AsObject();
-
     private static JsonObject ComparisonPolicy() => new()
     {
         ["direction"] = "schematic-to-pcb",

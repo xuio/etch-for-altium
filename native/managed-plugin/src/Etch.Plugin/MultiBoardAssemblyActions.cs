@@ -14,28 +14,43 @@ internal static partial class MultiBoardAssemblyActions
 {
     internal static object Initialize(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "multiboard.assembly.initialize params", "path", "empty_template_path", "pcb_paths");
+        JsonFields.Only(parameters, "multiboard.assembly.initialize params", "path", "empty_template_path", "pcb_paths", "mba_paths");
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
+        // Without empty_template_path Altium creates the empty MbaDoc itself (OpenNewDocument of the MbaDoc kind).
+        var template = JsonFields.String(parameters, "empty_template_path") is { Length: > 0 } supplied ? ServerConfig.Load().RequireAllowedPath(supplied) : null;
+        var pcbs = JsonFields.Strings(parameters, "pcb_paths").Select(value => ServerConfig.Load().RequireAllowedPath(value)).ToArray();
+        // Nested sub-assemblies: existing MbaDocs added as parts (IMBA2_SDK_Document.AddMBAPart).
+        var mbas = parameters.TryGetProperty("mba_paths", out _) ? JsonFields.Strings(parameters, "mba_paths").Select(value => ServerConfig.Load().RequireAllowedPath(value)).ToArray() : [];
+        return InitializeCore(client, path, pcbs, template, mbas);
+    }
+
+    internal static object InitializeCore(IClient client, string path, string[] pcbs, string? template, string[]? mbas = null)
+    {
         if (!path.EndsWith(".MbaDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "MBADOC_EXTENSION_REQUIRED", path);
         if (File.Exists(path))
             throw new ApiException(409, "MBADOC_ALREADY_EXISTS", path);
-        var template = ServerConfig.Load().RequireAllowedPath(Required(parameters, "empty_template_path"));
-        if (!File.Exists(template) || !template.EndsWith(".MbaDoc", StringComparison.OrdinalIgnoreCase))
+        if (template is not null && (!File.Exists(template) || !template.EndsWith(".MbaDoc", StringComparison.OrdinalIgnoreCase)))
             throw new ApiException(404, "EMPTY_MBADOC_TEMPLATE_NOT_FOUND", template);
-        var pcbs = JsonFields.Strings(parameters, "pcb_paths");
-        if (pcbs.Length < 2 || pcbs.Length > 8)
-            throw new ApiException(400, "MBA_FIXTURE_PCB_COUNT_INVALID", "Initialize requires 2..8 PcbDocs.");
-        pcbs = pcbs.Select(value => ServerConfig.Load().RequireAllowedPath(value)).ToArray();
+        mbas ??= [];
+        if (pcbs.Length + mbas.Length < 2 || pcbs.Length + mbas.Length > 8)
+            throw new ApiException(400, "MBA_FIXTURE_PCB_COUNT_INVALID", "Initialize requires 2..8 parts (PcbDocs plus sub-assembly MbaDocs).");
+        foreach (var mba in mbas)
+            if (!File.Exists(mba) || !mba.EndsWith(".MbaDoc", StringComparison.OrdinalIgnoreCase) || string.Equals(mba, path, StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(404, "SUBASSEMBLY_MBADOC_NOT_FOUND", mba);
         foreach (var pcb in pcbs)
             if (!File.Exists(pcb) || !pcb.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
                 throw new ApiException(404, "PCBDOC_NOT_FOUND", pcb);
-        AutomationModule.LeaseDocumentPaths([path, .. pcbs]);
+        AutomationModule.LeaseDocumentPaths([path, .. pcbs, .. mbas]);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.Copy(template, path, false);
+        object? creation = null;
+        if (template is not null)
+            File.Copy(template, path, false);
         (MBA.IMBA_ServerModule Module, MBA.IMBA_ServerDocument Document, IServerDocument ClientDocument)? active = null;
         try
         {
+            if (template is null)
+                creation = NativeNewDocument.Create(client, path, "MultiBoardAssembly");
             var context = Open(client, path, allowEmpty: true);
             active = context;
             var sdk = (MBA2.IMBA2_SDK_Document)context.Document;
@@ -45,6 +60,14 @@ internal static partial class MultiBoardAssemblyActions
                 var part = sdk.AddPCBPart(pcb) ?? throw new ApiException(422, "MBA_ADD_PCB_REJECTED", pcb);
                 added.Add(Part(context.Document, part));
             }
+            foreach (var mba in mbas)
+            {
+                var parts = sdk.AddMBAPart(mba) ?? throw new ApiException(422, "MBA_ADD_SUBASSEMBLY_REJECTED", mba);
+                added.Add(new { subassembly = mba, native_part_count = parts.GetCount() });
+            }
+            var expectedParts = sdk.GetPartCount();
+            if (expectedParts < pcbs.Length + mbas.Length)
+                throw new ApiException(422, "MBA_INITIALIZE_PART_COUNT", path, new { expected_at_least = pcbs.Length + mbas.Length, actual = expectedParts });
             sdk.SetModified(true);
             context.ClientDocument.SetModified(true);
             if (!context.ClientDocument.DoSafeFileSave("") || context.ClientDocument.GetModified())
@@ -59,10 +82,10 @@ internal static partial class MultiBoardAssemblyActions
                 path
             }, JsonOptions.Default));
             var count = JsonSerializer.SerializeToElement(readback, JsonOptions.Default).GetProperty("part_count").GetInt32();
-            if (count != pcbs.Length)
+            if (count != expectedParts)
                 throw new ApiException(422, "MBA_INITIALIZE_READBACK_MISMATCH", "", new
                 {
-                    expected = pcbs.Length,
+                    expected = expectedParts,
                     actual = count
                 });
             IClientHelper.CloseDocument(client, reopened.ClientDocument);
@@ -76,7 +99,10 @@ internal static partial class MultiBoardAssemblyActions
                 part_count = count,
                 parts = added,
                 readback,
-                authority = "native empty MbaDoc template plus IMBA2_SDK_Document.AddPCBPart and target-document FileSave close/reopen readback"
+                creation,
+                authority = template is null
+                    ? "IClient.OpenNewDocument (MbaDoc kind, no template) plus IMBA2_SDK_Document.AddPCBPart and target-document FileSave close/reopen readback"
+                    : "native empty MbaDoc template plus IMBA2_SDK_Document.AddPCBPart and target-document FileSave close/reopen readback"
             };
         }
         catch (Exception error)
@@ -1047,6 +1073,10 @@ internal static partial class MultiBoardAssemblyActions
         if (value.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "MBA_MATRIX_INVALID", "");
         double V(string name) => value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.Number ? field.GetDouble() : throw new ApiException(400, "MBA_MATRIX_FIELD_REQUIRED", name);
+        // Row-vector convention: translation lives in m30/m31/m32. Altium silently drops a projective column
+        // (live 2026-12-06: m03 = 40 was accepted and read back as 0), so refuse it instead.
+        if (Math.Abs(V("m03")) > 1e-9 || Math.Abs(V("m13")) > 1e-9 || Math.Abs(V("m23")) > 1e-9 || Math.Abs(V("m33") - 1) > 1e-9)
+            throw new ApiException(400, "MBA_MATRIX_INVALID", "Part transforms are affine with translation in m30/m31/m32; m03/m13/m23 must be 0 and m33 must be 1.");
         return new MBA2.TMBAMat4 { M00 = V("m00"), M01 = V("m01"), M02 = V("m02"), M03 = V("m03"), M10 = V("m10"), M11 = V("m11"), M12 = V("m12"), M13 = V("m13"), M20 = V("m20"), M21 = V("m21"), M22 = V("m22"), M23 = V("m23"), M30 = V("m30"), M31 = V("m31"), M32 = V("m32"), M33 = V("m33") };
     }
     private static MBA2.TMBAVec3 VectorValue(JsonElement value)

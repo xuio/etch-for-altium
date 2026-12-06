@@ -90,12 +90,12 @@ def main(argv=None):
         library_state.dump(args.output,result);_print(result);return
     if args.command == "apply-library-release":
         import os
-        from .generated_client import EtchClient
+        from .managed_bridge import ManagedBridge
         from .library_release import execute
         token=env_get("ETCH_TOKEN","")
         if not token and args.token_file:token=Path(args.token_file).read_text(encoding="utf-8-sig").strip()
         if not token:parser.error("ETCH_TOKEN or --token-file is required")
-        client=EtchClient(args.url,token);result=execute(library_state.load(args.manifest),client.call,journal_path=Path(args.journal));_print(result);return
+        bridge=ManagedBridge(args.url,token);result=execute(library_state.load(args.manifest),bridge.call_job,journal_path=Path(args.journal));_print(result);return
     if args.command == "commit-library-state":
         from .git_state_backend import GitStateBackend
         backend=GitStateBackend(Path(args.root));initial=backend.initialize();expected=args.expected_head if args.expected_head is not None else initial

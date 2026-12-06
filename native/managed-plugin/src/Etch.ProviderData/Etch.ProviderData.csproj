@@ -6,14 +6,13 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>Etch.ProviderData</AssemblyName>
     <RootNamespace>Etch.ProviderData</RootNamespace>
-    <!-- Overlay discovery for constants only (ETCH_LEGACY_NAMES); never the overlay sources. -->
+    <!-- Overlay discovery for constants only; never the overlay sources. -->
     <EtchOverlaySources>false</EtchOverlaySources>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Private overlay members of this assembly (etch-re-overlay/provider-data: pre-rename names, test approval minting;
-         each file guards itself with its constant). Public builds compile LegacyNamesPublic.cs instead. -->
+    <!-- Private overlay members of this assembly (etch-re-overlay/provider-data: test approval minting, dormant OLE reader;
+         each file guards itself with its constant). -->
     <Compile Include="$(EtchReOverlayDir)provider-data\*.cs" LinkBase="ReOverlay" Condition="'$(_EtchOverlayUsable)' == 'true'" />
-    <Compile Remove="LegacyNamesPublic.cs" Condition="'$(EtchLegacyNames)' == 'true'" />
   </ItemGroup>
   <Import Project="..\EtchReOverlay.targets" />
 </Project>

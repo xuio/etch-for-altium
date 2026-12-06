@@ -77,14 +77,18 @@ The panel's Status section shows `Profiling on: N events` while a session record
   - Library to IR (`library.refresh`, `library.import`, the observe step of plan and apply): `library.observe`
     with `.hash`, `.setup`, `.models` (3D model pass), `.inspect_codec` (one `library.codec.pcb_component` or
     `library.codec.sch_component` per component, after `library.codec.open`), `.spec`, `.shard_write`,
-    `.bundle_write` (the detail is the component count) and `.release`. The counter `library.observe_cache_hit`
+    `.bundle_write` (the detail is the component count) and `.release` (the counter
+    `library.observe.collect_skipped` marks a release that skipped the second forced collections). The counter `library.observe_cache_hit`
     marks a reused observation.
   - IR to library (`library.state.apply`, `library.converge`): `library.apply` with one child per stage
     (`library.apply.read_desired`, `.observe`, `.plan`, `.journal_prepare`, `.close_backup_stage`,
     `.prepare_operations`, `.native_mutation`, `.readback`, `.verify_close_publish`, `.publish_observed_cache`,
     `.second_plan`, `.receipt_state`, `.final_hash`, and `.rollback` after an error). Inside them:
     `library.plan.create`, `library.canonical_hash`, `library.mutation` (PcbLib) or `library.mutation.schlib`
-    with `.capture_seeds`, `.operation` (one per component), `.save`, `.readback` and `.census`, and
+    with `.capture_seeds`, `.operation` (one per component), `.save`, `.batch_release` (releasing and reloading the
+    PcbLib between batches, with `.collect`, `.destroy` and `.reload`; the counter
+    `library.mutation.batch_collect_skipped` counts batches that skipped the collections after the release),
+    `.readback` and `.census`, and
     `library.readback` (the detail is the change count) with `.models` and `.component`.
   - `library.package.compile`: `package.source_hash`, `package.dm_compile`, `package.verify`.
   - `outjob.run`: `outjob.fingerprint_before`, `outjob.compile`, `outjob.fingerprint_project`, one
@@ -96,12 +100,18 @@ The panel's Status section shows `Profiling on: N events` while a session record
     `.cross_document_validation`, `.messages_collection`, `.report_assembly`).
   - ECO: `eco.apply`, `eco.compare` (detail `compile` or `compiled`), `eco.build_plan`, `eco.backup`,
     `eco.execute` (the detail is the number of selected differences), `eco.save`, `eco.post_compile`.
-  - PCB: `pcb.board_walk` (each whole-board object walk), `pcb.snapshot` with `.layers`, `.rules`,
+  - PCB: `pcb.board_walk` (each whole-board object walk; the counter `pcb.board_walk_shared` counts walks a shared
+    read took from the job's cache instead), `pcb.snapshot` with `.layers`, `.rules`,
     `.stack_profiles`, `.bounds` and `.outline`, `readonly_guard.hash` and `readonly_guard.to_node` (the
     read-only proof of every PCB read), `pcb.repour_all`, `design_pcb.apply` with `design_pcb.save_reopen` and
     `design_pcb.readback_pull`, and `design_pcb.pull`. MCAD: `mcad.inspect`, `mcad.apply`, `mcad.export_step`
     with `mcad.step_generate` and `mcad.step_hash`.
   - Draftsman: `draftsman.pull`, `draftsman.capture`.
+  - `library.initialize` with `.clear`, `.reopen` and `.readback`. `design_pcb.pull` with `.snapshot`, `.project`,
+    `.build_bundle` and `.verify_bundle`. `pcb.connectivity.inspect`: `connectivity.components`, `.refresh`,
+    `.copper_stats`, `.nets`, `.classes` and `.assignments`. `pcb.copper.inspect`: `copper.objects`. The counters
+    `bounds.visited`, `bounds.counted` and `bounds.rect_us` on `pcb.snapshot.bounds` give the objects walked, the
+    objects inside the content bounds and the microseconds spent in Altium's BoundingRectangle.
   - `pcb.maintenance` with `.open`, `.select` and `.restore_selection` (gloss only), `pcb.repour_all` or `.command`, `.do_events`, `.save`, `.close` and `.reopen`.
     `schematic.project.refresh`: `schematic.observe_sheet` (with `schematic.observe_native` and
     `schematic.observe_write` on a cache miss), `schematic.close_sheet` and `schematic.captures` (the detail is the

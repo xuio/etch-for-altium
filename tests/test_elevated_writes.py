@@ -301,17 +301,6 @@ def test_stale_dev_stage_below_a_link_is_refused(tmp_path):
     assert refused.value.code == "LEGACY_DEV_STAGE_LINK"
 
 
-def test_allow_remote_dry_run_plans_from_the_receipt_it_would_copy(monkeypatch, windows):  # noqa: F811
-    from etch_for_altium import etch_remote
-    seen = {}
-    monkeypatch.setattr(etch_setup, "migrate_certificate_receipt", lambda target, **_: r"C:\Old\evidence\managed-api-certificate.json")
-    monkeypatch.setattr(etch_remote, "allow_remote", lambda args, **kwargs: seen.update(kwargs) or {"status": "dry-run"})
-    args = types.SimpleNamespace(dry_run=True, allow_remote=["192.0.2.7"], connect=None, revoke_remote=None, all=False,
-                                 rotate_credentials=False, add_root=None, remove_root=None, instance=None)
-    etch_setup.setup(args, log=lambda line: None, admin=True)
-    assert seen["cert_receipt"] == r"C:\Old\evidence\managed-api-certificate.json"
-
-
 def test_from_source_refuses_a_running_altium_before_building(monkeypatch, tmp_path):
     monkeypatch.setattr(etch_setup, "check_source_root", lambda *a, **k: None)
     monkeypatch.setattr(etch_setup, "build_from_source", lambda *a, **k: pytest.fail("built while Altium runs"))

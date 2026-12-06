@@ -313,7 +313,7 @@ UNCONFIRMED_EXIT = 3
 #: Markers that exist only in a build with the test-only host approval channel (overlay ETCH_TEST_HOST_APPROVALS):
 #: the test action names (UTF-8 in metadata, UTF-16 as string literals) and the overlay's gate method.
 TEST_CHANNEL_MARKERS = (b"test.host.", "test.host.".encode("utf-16-le"), b"RequirePermitted")
-#: Pre-rename schema prefix of the overlay's legacy names (ETCH_LEGACY_NAMES); never in a release binary.
+#: Pre-rename schema prefix; no build reads it since 1.8.1 and packaging refuses a binary that carries it.
 #: Joined at run time: adjacent literals would be folded into one string in the compiled .pyc.
 _LEGACY_PREFIX = "".join(("org.bal", "dower"))
 LEGACY_NAME_MARKERS = (_LEGACY_PREFIX.encode(), _LEGACY_PREFIX.encode("utf-16-le"))
@@ -911,9 +911,6 @@ def _remote(args: argparse.Namespace, result: dict, *, log: Callable[[str], None
             if not etch_platform.is_windows():
                 raise etch_remote.RemoteSetupError("HOST_ONLY", "--allow-remote configures the Windows host running Altium",
                                                    "run it on the host; on this machine use --connect with the line it prints")
-            migrated = migrate_certificate_receipt(etch_remote.CERT_RECEIPT, dry_run=bool(args.dry_run), step=step)
-            if migrated:
-                result["certificate_receipt_migrated"] = migrated
             if revoking:
                 result["revoke_remote"] = etch_remote.revoke_remote(
                     args, instance_id=_instance(args), log=log, step=step, script_runner=script_runner,
@@ -922,11 +919,9 @@ def _remote(args: argparse.Namespace, result: dict, *, log: Callable[[str], None
                 if result["revoke_remote"].get("status") == "written-not-confirmed":
                     result["exit_code"] = UNCONFIRMED_EXIT
                 return result
-            # A dry run does not copy the old receipt, so it plans from the receipt it would copy (same plan as a real run).
-            receipt_kw = {"cert_receipt": migrated} if migrated and args.dry_run else {}
             result["allow_remote"] = etch_remote.allow_remote(
                 args, instance_id=_instance(args), log=log, step=step, script_runner=script_runner,
-                admin=is_admin() if admin is None else admin, tool_root=None, **receipt_kw)
+                admin=is_admin() if admin is None else admin, tool_root=None)
     except etch_remote.RemoteSetupError as error:
         raise SetupError(error.code, str(error).split(": ", 1)[-1], error.hint) from None
     result["status"] = "dry-run" if args.dry_run else "ok"
@@ -977,31 +972,6 @@ def remove_legacy_dev_stages(*, dry_run: bool, step: Callable[[str], None], base
                                  "remove it (rd /s /q), then re-run")
         removed.append(str(stage))
     return removed
-
-
-def legacy_evidence_roots() -> tuple[str, ...]:
-    """Evidence folders of a pre-rename install (private overlay only; a public etch has none)."""
-    from .legacy_overlay import load
-    module = load()
-    return tuple(getattr(module, "EVIDENCE_ROOTS", ()) or ()) if module is not None else ()
-
-
-def migrate_certificate_receipt(target: str, *, dry_run: bool, step: Callable[[str], None],
-                                roots: tuple[str, ...] | None = None) -> str | None:
-    """Copy the https certificate receipt of a pre-rename install into the current evidence folder when only the old
-    one exists. Without it ``--allow-remote`` would create a NEW certificate and break every client's pinned line."""
-    destination = Path(target)
-    if destination.is_file():
-        return None
-    for root in legacy_evidence_roots() if roots is None else roots:
-        source = Path(root) / destination.name
-        if source.is_file():
-            step(f"copy the certificate receipt of the earlier install: {source} -> {destination}")
-            if not dry_run:
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, destination)
-            return str(source)
-    return None
 
 
 def _roots(args: argparse.Namespace, result: dict, *, log: Callable[[str], None], step: Callable[[str], None]) -> dict:

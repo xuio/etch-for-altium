@@ -17,10 +17,38 @@ namespace Etch.Plugin;
 /// </summary>
 internal static partial class RenderActions
 {
-    internal sealed record RenderStyle(bool Perspective, bool DrcMarkers)
+    /// <summary><c>CameraFovDeg</c> / <c>CameraDistance</c> (perspective only): Altium's own camera field of view
+    /// (IPCB_GraphicalView.SetState_CameraFov), absolute in degrees or as a distance factor relative to Altium's current
+    /// camera (fov = 2 atan(tan(fov0 / 2) / distance)); the verified fit then frames the part at that FOV, so a larger
+    /// distance is a flatter, less wide-angle view of the same framing.</summary>
+    internal sealed record RenderStyle(bool Perspective, bool DrcMarkers, double? CameraFovDeg = null, double? CameraDistance = null)
     {
         public static readonly RenderStyle Default = new(false, false);
         public string Projection => Perspective ? "perspective" : "orthographic";
+        public string CameraKey => CameraFovDeg is { } fov ? "fov:" + fov.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+            : CameraDistance is { } distance ? "distance:" + distance.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : "camera:altium";
+    }
+
+    [ThreadStatic] private static (PCB.IPCB_GraphicalView View, float Fov)? pendingFovRestore;
+
+    /// <summary>camera_fov_deg (1-120) or camera_distance (0.25-20, relative to Altium's camera); perspective only.</summary>
+    internal static (double? Fov, double? Distance) ReadCameraOptions(JsonElement parameters, bool perspective)
+    {
+        double? Number(string name, double minimum, double maximum)
+        {
+            if (!parameters.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+                return null;
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var number) || !double.IsFinite(number) || number < minimum || number > maximum)
+                throw new ApiException(400, "RENDER_CAMERA_OPTION_INVALID", $"{name} must be a number from {minimum} to {maximum}.", new { name });
+            return number;
+        }
+        var fov = Number("camera_fov_deg", 1, 120);
+        var distance = Number("camera_distance", 0.25, 20);
+        if (fov is not null && distance is not null)
+            throw new ApiException(400, "RENDER_CAMERA_OPTION_CONFLICT", "Pass camera_fov_deg or camera_distance, not both.");
+        if ((fov is not null || distance is not null) && !perspective)
+            throw new ApiException(400, "RENDER_CAMERA_OPTION_NEEDS_PERSPECTIVE", "camera_fov_deg and camera_distance apply to projection perspective.");
+        return (fov, distance);
     }
 
     [ThreadStatic] private static RenderStyle? currentRenderStyle;
@@ -34,7 +62,11 @@ internal static partial class RenderActions
             previous = currentRenderStyle;
             currentRenderStyle = next;
         }
-        public void Dispose() => currentRenderStyle = previous;
+        public void Dispose()
+        {
+            RestoreCameraFov();
+            currentRenderStyle = previous;
+        }
     }
 
     /// <summary>The Altium DRC display layers a <c>drc</c> render shows (system layers, names as Altium's View Configuration lists them).</summary>
@@ -89,6 +121,29 @@ internal static partial class RenderActions
         native.SetState_ViewConfiguration(configuration);
         if ((native.GetState_ViewConfiguration() ?? throw new ApiException(422, "PCB_VIEW_CONFIGURATION_UNAVAILABLE", view)).GetState_IsPerspective() != Style.Perspective)
             throw new ApiException(422, "PCB_PROJECTION_FAILED", $"Altium did not accept the {Style.Projection} projection.", new { view, projection = Style.Projection });
+        if (Style.Perspective && (Style.CameraFovDeg is not null || Style.CameraDistance is not null))
+            ApplyCameraFov((PCB.IPCB_GraphicalView)(object)native, view);
+    }
+
+    private static void ApplyCameraFov(PCB.IPCB_GraphicalView graphical, string view)
+    {
+        if (!graphical.GetState_CameraFov(out var current))
+            throw new ApiException(422, "PCB_CAMERA_FOV_UNAVAILABLE", "Altium did not report the camera field of view.", new { view });
+        // The original is kept once per render and restored when the render's style scope ends.
+        pendingFovRestore ??= (graphical, current);
+        var original = pendingFovRestore.Value.Fov;
+        var target = Style.CameraFovDeg ?? 2 * Math.Atan(Math.Tan(original * Math.PI / 360) / Style.CameraDistance!.Value) * 180 / Math.PI;
+        if (!graphical.SetState_CameraFov((float)target) || !graphical.GetState_CameraFov(out var readback) || Math.Abs(readback - target) > 0.01)
+            throw new ApiException(422, "PCB_CAMERA_FOV_FAILED", "Altium did not accept the camera field of view.", new { view, requested_deg = target, altium_deg = original });
+    }
+
+    private static void RestoreCameraFov()
+    {
+        if (pendingFovRestore is not { } restore)
+            return;
+        pendingFovRestore = null;
+        try { restore.View.SetState_CameraFov(restore.Fov); }
+        catch (Exception error) when (error is InvalidCastException or System.Runtime.InteropServices.COMException) { /* the view closed with its document */ }
     }
 
     /// <summary>Shows Altium's DRC Error/Detail Markers layers for the capture; returns the restore list.</summary>

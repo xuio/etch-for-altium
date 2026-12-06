@@ -16,7 +16,8 @@ internal static class PcbTopologyActions
         var copperOnly = JsonFields.Bool(parameters, "copper_only", false);
         var context = Open(client, parameters);
         var prefix = JsonFields.String(parameters, "managed_prefix");
-        var candidates = Objects(context.Board).Where(Route).Where(value => prefix is null || OwnedBy(value, prefix)).Select(value => (Primitive: value, Kind: PcbKeepoutState.IsKeepout(value) ? "keepout" : RoomActions.LayerKind(value))).ToArray();
+        var nativeSmart = EtchOwnership.NativeSmartUnionIndexes(context.Board);
+        var candidates = Objects(context.Board).Where(Route).Where(value => prefix is null || OwnedBy(value, prefix, nativeSmart)).Select(value => (Primitive: value, Kind: PcbKeepoutState.IsKeepout(value) ? "keepout" : RoomActions.LayerKind(value))).ToArray();
         var routes = candidates.Where(value => !copperOnly || value.Kind == "copper").Select(value => RouteRecord(context.Board, value.Primitive, value.Kind)).ToArray();
         return InspectionArtifacts.Complete(parameters, new
         {
@@ -54,6 +55,7 @@ internal static class PcbTopologyActions
             context.Server.PreProcess();
             try
             {
+                MigrateLegacy(context.Board, initial, prefix, changes);
                 foreach (var spec in specs)
                 {
                     JsonFields.Only(spec, "route", "id", "family", "properties");
@@ -234,7 +236,7 @@ internal static class PcbTopologyActions
         var context = Open(client, parameters);
         var prefix = JsonFields.String(parameters, "managed_prefix");
         var planes = InternalPlanes(context.Board);
-        var split = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject")).Cast<PCB.IPCB_SplitPlane>().Where(value => prefix is null || OwnedBy(value, prefix)).Select(value => SplitDetail(context.Board, value)).ToArray();
+        var split = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject")).Cast<PCB.IPCB_SplitPlane>().Where(value => prefix is null || OwnedBy(value, prefix, EtchOwnership.NativeSmartUnionIndexes(context.Board))).Select(value => SplitDetail(context.Board, value)).ToArray();
         var teardrops = Objects(context.Board).Where(value => value.GetState_TearDrop()).Select(value => new { unique_id = value.GetState_UniqueId(), ownership_index = value.GetState_UnionIndex(), family = RoomActions.Family(value), net_name = RoomActions.NetName(value) }).ToArray();
         return InspectionArtifacts.Complete(parameters, new
         {
@@ -266,6 +268,7 @@ internal static class PcbTopologyActions
             context.Server.PreProcess();
             try
             {
+                MigrateLegacy(context.Board, initial, prefix, applied);
                 foreach (var spec in Array(parameters, "internal_planes"))
                 {
                     JsonFields.Only(spec, "internal plane", "layer", "net_name");
@@ -427,7 +430,8 @@ internal static class PcbTopologyActions
         var context = Open(client, parameters);
         var prefix = JsonFields.String(parameters, "managed_prefix");
         var ownershipScope = prefix is null ? null : "teardrop:" + prefix;
-        var regions = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && !value.GetState_IsKeepout()).Cast<PCB.IPCB_Region>().Where(value => ownershipScope is not null ? OwnedBy(value, ownershipScope) : (value.GetState_Name() ?? "").StartsWith("TEARDROP:", StringComparison.Ordinal)).Select(value => RoomActions.PrimitiveDetail(context.Board, value)).ToArray();
+        var nativeSmart = EtchOwnership.NativeSmartUnionIndexes(context.Board);
+        var regions = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && !value.GetState_IsKeepout()).Cast<PCB.IPCB_Region>().Where(value => ownershipScope is not null ? OwnedBy(value, ownershipScope, nativeSmart) : (value.GetState_Name() ?? "").StartsWith("TEARDROP:", StringComparison.Ordinal)).Select(value => RoomActions.PrimitiveDetail(context.Board, value)).ToArray();
         return InspectionArtifacts.Complete(parameters, new
         {
             path = context.Path,
@@ -459,6 +463,7 @@ internal static class PcbTopologyActions
             context.Server.PreProcess();
             try
             {
+                MigrateLegacy(context.Board, initial, scope, changes);
                 foreach (var spec in specs)
                 {
                     JsonFields.Only(spec, "teardrop", "id", "layer", "net_name", "points_nm", "locked");
@@ -801,9 +806,9 @@ internal static class PcbTopologyActions
         });
     }
 
-    private sealed record Context(string Path, IServerDocument Document, PCB.IPCB_ServerInterface Server, PCB.IPCB_Board Board);
+    internal sealed record Context(string Path, IServerDocument Document, PCB.IPCB_ServerInterface Server, PCB.IPCB_Board Board);
     private sealed record TestpointChoice(string NetName, string? UniqueId, int OwnershipIndex, string Family, long XNm, long YNm, string Side, long DiameterNm, bool Assembly);
-    private static Context Open(IClient client, JsonElement parameters, bool mutation = false)
+    internal static Context Open(IClient client, JsonElement parameters, bool mutation = false)
     {
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
         if (!File.Exists(path) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
@@ -815,21 +820,9 @@ internal static class PcbTopologyActions
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
         return new(path, document, server, board);
     }
-    private static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
-    {
-        using var profWalk = Prof.Span("pcb.board_walk");
-        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "");
-        var result = new List<PCB.IPCB_Primitive>();
-        try
-        {
-            iterator.SetState_FilterAll();
-            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                result.Add(value);
-        }
-        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
-        return result.ToArray();
-    }
-    private static Dictionary<string, PCB.IPCB_Net> Nets(PCB.IPCB_Board board) => Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToDictionary(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase);
+    internal static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
+        => BoardWalkCache.Walk(board);
+    internal static Dictionary<string, PCB.IPCB_Net> Nets(PCB.IPCB_Board board) => Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToDictionary(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase);
     private static JsonObject RouteRecord(PCB.IPCB_Board board, PCB.IPCB_Primitive value, string layerKind)
     {
         var record = JsonSerializer.SerializeToNode(RoomActions.PrimitiveDetail(board, value), JsonOptions.Default) as JsonObject ?? throw new ApiException(500, "ROUTE_RECORD_INVALID", value.GetState_UniqueId() ?? "");
@@ -841,8 +834,30 @@ internal static class PcbTopologyActions
     }
     private static bool Route(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "eTrackObject" or "eArcObject" or "eViaObject";
     private static bool Reconnectable(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "eTrackObject" or "eArcObject" or "eViaObject" or "ePadObject";
-    private static bool OwnedBy(PCB.IPCB_Primitive value, string prefix) => (value.GetState_UnionIndex() & unchecked((int)0x7FFF0000)) == OwnershipNamespace(prefix);
-    private static int OwnershipNamespace(string prefix)
+    // Ownership lives in the native UnionIndex. Altium allocates its own unions low: simple unions from 1 upward and smart
+    // unions (via stitching, shielding, tables, tuning) from 0x00100000 upward. etch topology ownership therefore lives in
+    // the reserved band 0x20000000-0x3FFFFFFF (13-bit prefix namespace, 16-bit item), clear of Altium's allocators and of
+    // the room (>= 0x40000000), keepout (0x6B4F) and MCAD (0x6D43) tags. The legacy 15-bit namespace could land on
+    // Altium's smart-union band; legacy objects are only recognised outside native smart unions and are migrated in
+    // place on the next write.
+    private static bool OwnedBy(PCB.IPCB_Primitive value, string prefix) => OwnedBy(value, prefix, null);
+    private static bool OwnedBy(PCB.IPCB_Primitive value, string prefix, HashSet<int>? nativeSmart)
+    {
+        var index = value.GetState_UnionIndex();
+        if ((index & unchecked((int)0x7FFF0000)) == OwnershipNamespace(prefix))
+            return true;
+        return nativeSmart is not null && IsLegacyOwned(index, prefix, nativeSmart);
+    }
+    // When the legacy namespace already lies in the reserved band it equals the new one: nothing is legacy then.
+    private static bool IsLegacyOwned(int index, string prefix, HashSet<int> nativeSmart)
+        => index != 0 && LegacyOwnershipNamespace(prefix) != OwnershipNamespace(prefix)
+           && (index & unchecked((int)0x7FFF0000)) == LegacyOwnershipNamespace(prefix) && !nativeSmart.Contains(index);
+    internal static int OwnershipNamespace(string prefix)
+    {
+        var bytes = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("pcb-topology:" + prefix));
+        return EtchOwnership.TopologyBand | ((BitConverter.ToUInt16(bytes) & 0x1FFF) << 16);
+    }
+    internal static int LegacyOwnershipNamespace(string prefix)
     {
         var bytes = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("pcb-topology:" + prefix));
         var value = BitConverter.ToUInt16(bytes) & 0x7FFF;
@@ -850,13 +865,25 @@ internal static class PcbTopologyActions
             value = 1;
         return value << 16;
     }
-    private static int OwnershipIndex(string prefix, string id)
+    internal static int OwnershipIndex(string prefix, string id)
     {
         var bytes = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("pcb-topology-item:" + prefix + "\n" + id));
         var item = BitConverter.ToUInt16(bytes);
         if (item == 0)
             item = 1;
         return OwnershipNamespace(prefix) | item;
+    }
+    /// <summary>Rewrites legacy-namespace objects of this prefix to the reserved band, keeping the item bits (same id).</summary>
+    private static void MigrateLegacy(PCB.IPCB_Board board, IEnumerable<PCB.IPCB_Primitive> objects, string prefix, List<object> changes)
+    {
+        var nativeSmart = EtchOwnership.NativeSmartUnionIndexes(board);
+        foreach (var value in objects.Where(value => IsLegacyOwned(value.GetState_UnionIndex(), prefix, nativeSmart)).ToArray())
+        {
+            var legacy = value.GetState_UnionIndex();
+            var migrated = OwnershipNamespace(prefix) | (legacy & 0xFFFF);
+            value.SetState_UnionIndex(migrated);
+            changes.Add(new { op = "migrate", legacy_ownership_index = legacy, ownership_index = migrated });
+        }
     }
     private static bool MatchesPlacement(PCB.IPCB_Board board, PCB.IPCB_Primitive value, JsonElement props)
     {
@@ -964,7 +991,7 @@ internal static class PcbTopologyActions
             throw new ApiException(400, "POLYGON_POINTS_REQUIRED", name);
         return value.EnumerateArray().Select(point => point.ValueKind == JsonValueKind.Array && point.GetArrayLength() == 2 && point[0].TryGetInt64(out var x) && point[1].TryGetInt64(out var y) ? new[] { x, y } : throw new ApiException(400, "INVALID_POINT", name)).ToArray();
     }
-    private static JsonElement Object(JsonElement parent, string name) => parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Object ? value : throw new ApiException(400, "OBJECT_REQUIRED", name); private static JsonElement[] Array(JsonElement parent, string name)
+    private static JsonElement Object(JsonElement parent, string name) => parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Object ? value : throw new ApiException(400, "OBJECT_REQUIRED", name); internal static JsonElement[] Array(JsonElement parent, string name)
     {
         if (!parent.TryGetProperty(name, out var value))
             return [];
@@ -972,12 +999,12 @@ internal static class PcbTopologyActions
             throw new ApiException(400, "ARRAY_REQUIRED", name);
         return value.EnumerateArray().Select(item => item.Clone()).ToArray();
     }
-    private static string Required(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name); private static string Hash(string path)
+    internal static string Required(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name); internal static string Hash(string path)
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
-    private static void GuardHash(string path, string expected)
+    internal static void GuardHash(string path, string expected)
     {
         var actual = Hash(path);
         if (actual != expected)
@@ -987,7 +1014,7 @@ internal static class PcbTopologyActions
                 actual
             });
     }
-    private static string Backup(string path)
+    internal static string Backup(string path)
     {
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
@@ -995,7 +1022,7 @@ internal static class PcbTopologyActions
         File.Copy(path, backup, false);
         return backup;
     }
-    private static void SaveReopen(IClient client, Context context)
+    internal static void SaveReopen(IClient client, Context context)
     {
         context.Document.SetModified(true);
         context.Document.DoSafeFileSave("");
@@ -1015,7 +1042,7 @@ internal static class PcbTopologyActions
         }
         throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
     }
-    private static void Rollback(IClient client, string path, string backup, Exception error, string code)
+    internal static void Rollback(IClient client, string path, string backup, Exception error, string code)
     {
         try
         {

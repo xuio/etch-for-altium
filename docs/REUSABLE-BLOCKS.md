@@ -124,5 +124,4 @@ rollback.
 - `schemas/schematic-block.schema.json`
 - `schemas/pcb-room-template.schema.json`
 
-Canonical examples live under `fixtures/reusable-blocks/`. ABI evidence and the
-native acceptance receipt live under `docs/evidence/`.
+Canonical examples live under `fixtures/reusable-blocks/`.

@@ -614,15 +614,6 @@ internal static class EtchLibrarySync
         return false;
     }
 
-    internal static bool IsManagedLibrary(string path)
-    {
-        if (!IsManagedDocument(path))
-            return false;
-        var extension = Path.GetExtension(path);
-        return extension.Equals(".PcbLib", StringComparison.OrdinalIgnoreCase)
-            || extension.Equals(".SchLib", StringComparison.OrdinalIgnoreCase);
-    }
-
     internal static bool IsManagedDocument(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -648,8 +639,8 @@ internal static class EtchLibrarySync
     private static bool TryLayerProfile(out JsonNode profile)
     {
         profile = new JsonObject();
-        // Optional fallback: ETCH_LAYER_PROFILE, else the monorepo host's fixture files (LegacyNames; none in a public build).
-        var candidate = new[] { Environment.GetEnvironmentVariable("ETCH_LAYER_PROFILE") }.Concat(LegacyNames.LayerProfileFiles)
+        // Optional fallback: the file named by ETCH_LAYER_PROFILE.
+        var candidate = new[] { Environment.GetEnvironmentVariable("ETCH_LAYER_PROFILE") }
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .FirstOrDefault(File.Exists);
         if (candidate is null)

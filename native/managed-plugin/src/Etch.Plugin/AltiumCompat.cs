@@ -227,6 +227,7 @@ internal static class AltiumCompat
             families = families.ToDictionary(f => f, f => qualified.TryGetValue(f, out var q)
                 ? new { qualification = q.Kind, record_at = q.At } : new { qualification = "unqualified", record_at = (string?)null }),
             counts = new { compatible = Count("compatible"), incompatible = Count("incompatible"), unverified = Count("compatible-unverified") },
+            native_bindings = NativeBindings.Summary(),
             records_path = RecordsPath,
             records_error = recordsError
         };
@@ -249,8 +250,10 @@ internal static class AltiumCompat
     /// op "revoke-manual": removes the manual records of "by" for the running build.</summary>
     internal static object AcceptRecord(JsonElement body, ActionCapability[] catalogue)
     {
-        JsonFields.Only(body, "altium-compat record request", "op", "record", "list");
+        JsonFields.Only(body, "altium-compat record request", "op", "record", "list", "bindings");
         var op = JsonFields.String(body, "op") ?? "append";
+        if (op == "native-bindings")
+            return InstallNativeBindings(body);
         var snapshot = Current();
         if (snapshot.Modules.Count == 0 || snapshot.Modules.Values.Any(v => v is "missing" or "unreadable"))
             throw new ApiException(409, "ALTIUM_BUILD_UNKNOWN", "The running Altium build (module hashes) is unknown; no record was written.");
@@ -318,6 +321,21 @@ internal static class AltiumCompat
 
     private static readonly object WriteGate = new();
 
+    /// <summary>op "native-bindings": a signed binding update ({"bindings": {"data_base64", "signature_base64"}}) for build-specific
+    /// native routes on Altium builds this etch does not embed; verified and serial-checked by the plugin itself.</summary>
+    private static object InstallNativeBindings(JsonElement body)
+    {
+        if (!body.TryGetProperty("bindings", out var bindings) || bindings.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "FIELD_REQUIRED", "bindings (the signed binding update and its signature)");
+        JsonFields.Only(bindings, "bindings", "data_base64", "signature_base64");
+        try
+        {
+            return NativeBindings.InstallUpdate(Convert.FromBase64String(JsonFields.String(bindings, "data_base64") ?? ""),
+                Convert.FromBase64String(JsonFields.String(bindings, "signature_base64") ?? ""));
+        }
+        catch (FormatException) { throw new ApiException(400, "INVALID_REQUEST", "bindings.data_base64 and bindings.signature_base64 must be base64."); }
+    }
+
     private static (string[] Families, string By, JsonNode Evidence) VerifiedList(JsonElement body, Snapshot snapshot)
     {
         if (!body.TryGetProperty("list", out var list) || list.ValueKind != JsonValueKind.Object)
@@ -350,7 +368,7 @@ internal static class AltiumCompat
         catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or FormatException) { return long.MaxValue; }   // unreadable: accept nothing
     }
 
-    private static readonly Lazy<byte[]> SigningKey = new(() =>
+    internal static readonly Lazy<byte[]> SigningKey = new(() =>
     {
         using var stream = typeof(AltiumCompat).Assembly.GetManifestResourceStream(SigningKeyResource)
             ?? throw new ApiException(503, "ALTIUM_COMPAT_KEY_MISSING", "This etch build carries no update signing key.");
@@ -360,7 +378,7 @@ internal static class AltiumCompat
 
     private static void Save(IEnumerable<JsonNode?> records) => WriteAtomic(RecordsPath, AltiumCompatCore.RecordsDocument(records));
 
-    private static void WriteAtomic(string path, string text)
+    internal static void WriteAtomic(string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var stage = path + ".stage-" + Guid.NewGuid().ToString("N");
@@ -395,12 +413,15 @@ internal static class AltiumCompat
 /// <summary>The top-level "self_test" field of a job request ({"work_dir", "run"}), with the plugin's verdict.</summary>
 internal sealed record SelfTestMarker(string WorkDir, string Run, bool Allowed, string Reason)
 {
+    /// <summary>The field's raw JSON text as sent; the version-2 job signature covers it.</summary>
+    internal string Raw { get; init; } = "";
+
     internal static SelfTestMarker From(JsonElement value, JsonElement parameters)
     {
         JsonFields.Only(value, "self_test", "work_dir", "run");
         var workDir = JsonFields.String(value, "work_dir") ?? throw new ApiException(400, "FIELD_REQUIRED", "self_test.work_dir");
         var run = JsonFields.String(value, "run") ?? throw new ApiException(400, "FIELD_REQUIRED", "self_test.run");
         var allowed = AltiumCompatCore.SelfTestTargetsInside(parameters, workDir, out var reason, ServerConfig.InstanceId);
-        return new SelfTestMarker(workDir, run, allowed, allowed ? "inside the self-test work dir" : reason);
+        return new SelfTestMarker(workDir, run, allowed, allowed ? "inside the self-test work dir" : reason) { Raw = value.GetRawText() };
     }
 }

@@ -48,21 +48,49 @@ Use a test Windows machine with the new Altium, not a machine with real designs 
    start with etch installed, look at `AltiumNotifications.cs` first. Save a document and check that export on
    save still fires (`GET /v1/notifications`, the etch panel's documents list).
 4. **`etch doctor`.** The `altium` row shows the probe counts and the write qualification, for example
-   `Altium <version>: 285/285 actions compatible; writes qualified for 0/26 families`. A `warn` that the plugin
+   `Altium <version>: API surface compatible for 285/285 actions; writes qualified for 0/26 families`. "API surface
+   compatible" is a static check (names, types, enum members, constructors). It says nothing about behaviour: a
+   route can break on a build whose surface matches. Only the write qualification after it is behavioural. A
+   qualification that rests on smoke cases alone (a self test or list entry from before the route cases) is
+   labelled `surface + smoke only`. A `warn` that the plugin
    is too old for the compatibility check means the install did not take.
 5. **Probe results.** `GET /v1/altium-compat` (or `etch upgrade status` for the families) lists compatible,
    unverified and incompatible actions with reasons. Any incompatible action is a finding: see the next section.
-6. **`etch upgrade check`.** The self test runs one verified write case per family with writes on throwaway
-   copies of bundled fixtures and takes a few minutes. Each family ends `passed`, `failed(reason)`,
-   `skipped(reason)` or `not-self-testable`. Rerun one family with `--family F`. Keep the receipt
-   (`selftest-receipt.json`); the maintainer list needs its sha256.
+6. **`etch upgrade check`.** The self test runs one verified smoke write case per family, then one route case per
+   distinct native write route of that family (`etch_upgrade_families.ROUTES`), on throwaway copies of bundled
+   fixtures. It takes a few minutes. A family is `passed` only when its smoke case **and every one of its route
+   cases** passed. One failed route fails the family. One skipped route leaves it `skipped`, so the family is not
+   qualified: for example a route that has no self test yet, a route input that is not configured, or a route
+   action that the build hides. Each family ends `passed`, `failed(reason)`, `skipped(reason)` or
+   `not-self-testable`. The receipt lists every route under `routes`. Rerun one family with `--family F`. Keep the
+   receipt (`selftest-receipt.json`); the maintainer list needs its sha256.
+
+   | Route | Family | Self test |
+   |---|---|---|
+   | `outjob-run` | output | `outjob.run` of a fabrication OutJob (copper Gerber + NC drill) and an assembly OutJob (pick and place); needs route inputs `outjob_fab`, `outjob_assembly` |
+   | `board-step` | import-export | board STEP through the assembly OutJob (`pcb.mcad.export_step`), file read back as STEP; needs `outjob_assembly` |
+   | `rules-import` | pcb | `pcb.rules.import` of a `.RUL` file (add-replace); needs route input `rules` |
+   | `routing-topology` | routing | managed track created, read back, deleted, absence read back |
+   | `eco` | pcb | none yet: approval-bound (the self test never mints approvals) |
+   | `design-pcb-apply` | pcb-state | none yet: approval-bound |
+   | `schematic-apply` | schematic | none yet |
+   | `library-apply` | library | none yet |
+   | `harness` | harness-multiboard | none yet |
+   | `draftsman` | draftsman | none yet (overlay-only writers) |
+
+   Route inputs are site files etch cannot ship: set `ETCH_CANARY_OUTJOB_FAB`, `ETCH_CANARY_OUTJOB_ASSEMBLY` and
+   `ETCH_CANARY_RULES` (or `upgrade_canary.outjob_fab` / `outjob_assembly` / `rules` in the etch config). The
+   OutJobs need the media `Fabrication` and `AssemblyData` (the `etch outputs --package` names), and the assembly
+   OutJob needs a STEP output. A named instance stages under `C:\Etch\canaries\instances\<id>`. When the
+   instance's `allowedRoots` miss that folder, the check stops before staging and names the fix:
+   `etch --instance <id> setup --add-root C:\Etch\canaries\instances\<id>`.
+   `windows/configure-managed-http-listener.ps1` now adds that folder for a named instance.
 7. **Families the self test cannot cover.** Check them by hand on scratch copies, then record the result with
    `etch upgrade qualify --manual --family <family> --reason "..."`:
 
    | Family | Why it is not self-tested | Check by hand |
    |---|---|---|
    | draftsman | its writers are only in the release build | update a Draftsman document from a sample board |
-   | harness-multiboard | needs multi-board and harness templates | open a sample multi-board project and run its writes |
    | project-state | writes need an approval; the self test never makes approvals | plan, approve and apply a small project-state change |
    | variant-bom | `design.variant.apply` needs an approval | apply a variant and an ActiveBOM change through approved plans |
    | state | needs an approved schema-migration plan on a stored IR | run one approved migration on a copy |
@@ -154,7 +182,9 @@ versions which Altium builds are known good, so their users need not run the sel
 
    The module hashes come from the self-test receipt (`altium`) or the `System` folder, the surface hash from `GET /v1/altium-compat`
    of the released build. List only families that passed the self test or that you checked by hand. An entry
-   covers exactly one Altium build: the module hashes must match in full.
+   covers exactly one Altium build: the module hashes must match in full. A receipt with
+   `qualification_basis: routes` gives its entry `"basis": "routes"`. Entries without it (every entry made for
+   etch 1.8.0) are shown as `surface + smoke only`. The field is optional and old etch versions ignore it.
 2. Make sure `serial` is above the last published list (`--previous` does it). Installed etch refuses a list
    with a lower serial.
 3. The owner signs it on the machine that holds the update key:
@@ -163,6 +193,65 @@ versions which Altium builds are known good, so their users need not run the sel
 4. Ship both files twice: as assets on the newest release (`etch update check` fetches them from there), and
    as the bundled copy `config/etch-altium-compat.json` + `.sig` in the next etch build (see "Known-good Altium
    list" in [RELEASING.md](RELEASING.md)).
+
+### Release run for the route-based list (integrator, on the VM)
+
+What the integrator runs at release to re-sign a list whose families mean "smoke case and every write route
+passed". Everything here runs on the Altium machine.
+
+1. Deploy the release build to the default instance of the 26.12.2.9 VM.
+2. Set the route inputs for the shell that runs the check: `ETCH_CANARY_OUTJOB_FAB` = a fabrication OutJob with
+   a `Fabrication` medium (copper Gerber + NC drill outputs), `ETCH_CANARY_OUTJOB_ASSEMBLY` = an assembly OutJob
+   with an `AssemblyData` medium (pick and place) and a STEP output, `ETCH_CANARY_RULES` = an Altium-exported
+   `.RUL` file. Use the four extended-canary inputs as well (`ETCH_CANARY_SCHLIB`, `_PCBLIB`, `_OUTJOB`, `_STEP`).
+3. `etch upgrade check --json > upgrade-check.json`. Keep `selftest-receipt.json` from the evidence folder it
+   names. The receipt must say `"qualification_basis": "routes"`.
+4. Read `routes` in the receipt. Every route with a runner must be `passed`. A `failed` route means the route
+   is broken on this build: its family leaves the list, and the failure is a release finding. Routes without a
+   runner are `skipped`, and their families are not in the receipt's passed set.
+5. Families whose routes have no runner yet (pcb, pcb-state, schematic, library, harness-multiboard; draftsman
+   is overlay-only) go on the list only through a `--manual` entry for the same build. Before you add one, prove
+   each missing route by hand on scratch copies (ECO plan + apply, `design.pcb.apply` of an approved plan,
+   `schematic.plan`/`apply`, `library.plan`/`apply`, `harness.apply`). Never list a family by hand without
+   that proof.
+6. `python scripts/make_altium_compat_list.py --etch-version <v> --surface-manifest <worker manifest>
+   --receipt selftest-receipt.json --previous <last list> --out etch-altium-compat.json`. Check that the new entry
+   has `"basis": "routes"`, then sign and ship it as above.
+
+### The 26.10.1.5 entry
+
+The etch 1.8.0 list has a second entry, for Altium 26.10.1.5. It is **carried over, with no receipt**
+(`selftest_receipt_sha256` is null): no self test backs it on that build. It stays in the signed list until the
+next release decides on 26.10 support. Read it as a hand qualification of 17 families, not as a self-test result.
+
+## Signed binding updates
+
+Some advanced actions depend on build-specific data that the plugin needs for each Altium build. On a build that
+etch's own table does not list, the plugin works in this order and reports the result per operation in
+`etch doctor` (row `native_bindings`) and in `GET /v1/altium-compat` (`native_bindings`):
+
+1. Operations that Altium exposes by name (exports, IDispatch members, .NET methods) resolve automatically when the
+   running Altium has exactly the declared name and signature (and DispId or interface IID where recorded).
+2. Where the plugin can determine build-specific data itself and prove it, it caches the result for exactly that
+   build (all module hashes). Such an entry stays off until a self test on a throwaway canary document passed with
+   it on that build (`etch upgrade check`); a failed or interrupted run turns it off for the build.
+3. Everything else comes from a **signed binding update**: `etch-native-bindings.json` + `.sig`, attached to the
+   newest release like the known-good list. `etch update check` fetches it, checks the GitHub digest and the
+   Ed25519 signature (the update key) and keeps the highest serial; `etch upgrade status`, `etch upgrade check` and
+   `etch doctor` hand it to the plugin, which verifies the signature again with the key it ships. Offline:
+   `etch update bindings <file>` (the `.sig` next to it).
+4. Anything still unresolved stays off with the usual "not declared for this Altium build" error; all other
+   actions keep working.
+
+Rules the plugin enforces for an update (schema `org.etch.altium-native-bindings.update`, version 1): an entry
+applies only when every module hash listed for its build equals the running Altium; it may only supply data for an
+operation etch already knows, of the build-specific class, with the same module, classification and fields; it never
+adds operations or code. A serial not higher than the installed one is ignored, and the table built into etch always
+wins for the builds it lists.
+
+Publishing one: the maintainer produces the document (one file may carry several builds; raise `serial` every
+time), proves it on that Altium, signs it with `scripts/sign-native-bindings.sh <private key>
+etch-native-bindings.json` and attaches both files to the newest release. No new etch release is needed.
 
 ## Updating COMPATIBILITY.md
 

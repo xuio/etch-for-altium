@@ -1585,6 +1585,39 @@
       ],
       "reason": "Variant Manager Groups persist natively but the mirror projection omits them; pull must not report complete coverage (or approve writes that erase the group graph) while groups exist (H4).",
       "source": "altium-internals research 2026-09 (integrated by PR A, 2026-10-01)"
+    },
+    {
+      "id": "outputer-generation-through-version-agnostic-helper",
+      "kind": "forbid",
+      "files": [
+        "src/Etch.Plugin/*.cs"
+      ],
+      "exclude": [
+        "src/Etch.Plugin/OutputerGeneration.cs"
+      ],
+      "patterns": [
+        "(?<!OutputerGeneration)\\.DM_Generate_OutputFilesTo\\(",
+        "\\.DM_Generate_OutputFilesToW\\("
+      ],
+      "reason": "Altium 26.12 added IWSM_Outputer.DM_Generate_OutputFilesToW(string, string); on 26.12 the older DM_Generate_OutputFilesTo(string, StringBuilder) returns false and writes nothing for file outputers (ExportSTEP, Pick Place, IPC-2581), while 26.10 has only the older member. Every outputer generation must go through OutputerGeneration, which picks the member the running Altium has.",
+      "source": "live probe 2026-12-06: board STEP probe MA1_STEP_OUTPUTER_REJECTED and Pick Place OUTJOB_NATIVE_GENERATOR_REJECTED on 26.12.2.9"
+    },
+    {
+      "id": "outputer-generation-runtime-member-lookup",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/OutputerGeneration.cs",
+        "src/Etch.ProviderData/OutputerGenerationCore.cs"
+      ],
+      "patterns": [
+        "\"DM_Generate_OutputFilesToW\"",
+        "\\[typeof\\(string\\),typeof\\(string\\)\\]",
+        "OutputerGenerationCore\\.FindWide\\(typeof\\(WS_Interfaces\\.IWSM_Outputer\\)\\)",
+        "outputer\\.DM_Generate_OutputFilesTo\\(outputDirectory,overrides\\)",
+        "overrides\\.ToString\\(\\)"
+      ],
+      "reason": "The 26.12 wide generation member is found at runtime by name and exact (string, string) signature on the IWSM_Outputer interface Altium loaded (the plugin compiles against 26.10 references, which lack it); without it the older member runs unchanged, and the wide member receives the same per-run overrides record as a string. No build number is compared.",
+      "source": "live probe 2026-12-06 on 26.12.2.9"
     }
   ]
 }

@@ -949,7 +949,7 @@
     },
     {
       "action": "harness.apply",
-      "description": "Create native signal-harness and left-entry harness-connector objects from explicit connectivity IR; Altium rejects non-durable entry fields.",
+      "description": "Create native signal-harness and harness-connector objects (entries on the left, right, top or bottom; side 0-3) from explicit connectivity IR, with side readback; Altium rejects non-durable entry fields.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -958,6 +958,31 @@
         "allow_delete": "value",
         "expected_sha256": "handle",
         "operations": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "harness.document.create",
+      "description": "Create an empty Harness Design wiring diagram (*.WirDoc) or layout drawing (*.LdrDoc) through Altium's own new-document route, optionally attach it to a project (hash-guarded, readback, rollback), and read it back; content authoring has no public API.",
+      "effect": "write-design",
+      "family": "harness-multiboard",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_project_sha256": "handle",
+        "kind": "value",
+        "path": "design-doc",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "harness.document.inspect",
+      "description": "Read a Harness Design wiring diagram or layout drawing: native kind, modified state, sheet and object counts where the schematic API exposes the document.",
+      "effect": "read",
+      "family": "harness-multiboard",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
         "path": "design-doc"
       }
     },
@@ -1659,7 +1684,7 @@
     },
     {
       "action": "multiboard.apply",
-      "description": "Materialize a reviewed native MbsDoc template with hash-bound replacement and SystemDesigner save/reopen connectivity readback.",
+      "description": "Materialize an MbsDoc from a reviewed native template, or an empty one Altium creates itself when template_path is omitted, with hash-bound replacement and SystemDesigner save/reopen connectivity readback.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -1694,13 +1719,14 @@
     },
     {
       "action": "multiboard.assembly.initialize",
-      "description": "Create a lightweight native MbaDoc from an empty native template and explicit PcbDocs with forced close/reopen readback.",
+      "description": "Create a lightweight native MbaDoc (Altium creates it without a template, or from an empty native template) from explicit PcbDocs and optional nested sub-assembly MbaDocs with forced close/reopen readback.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
       "mutating": true,
       "params": {
         "empty_template_path": "design-doc",
+        "mba_paths": "design-doc",
         "path": "design-doc",
         "pcb_paths": "design-doc"
       }
@@ -1783,12 +1809,26 @@
     },
     {
       "action": "multiboard.author",
-      "description": "Remove native MbsDoc connections and connection-free modules with close/reopen verification; module/connection cloning and removing a module with attached connections are disabled (MULTIBOARD_AUTHOR_OPERATION_DISABLED).",
+      "description": "Remove native MbsDoc connections and modules with close/reopen verification; a module with attached connections is removed in two saves (its connections first); module/connection cloning is disabled (MULTIBOARD_AUTHOR_OPERATION_DISABLED).",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
       "mutating": true,
       "params": {}
+    },
+    {
+      "action": "multiboard.import_children",
+      "description": "Altium's Import from child projects without the UI: plan the comparator differences of the PrjMbd, or apply them (all or by id prefix) to the MbsDoc with hash guard, save and readback.",
+      "effect": "write-design",
+      "family": "harness-multiboard",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "apply": "value",
+        "expected_sha256": "handle",
+        "only": "value",
+        "project_path": "design-doc"
+      }
     },
     {
       "action": "multiboard.inspect",
@@ -1811,6 +1851,23 @@
       "maturity": "available-diagnostic",
       "mutating": false,
       "params": {}
+    },
+    {
+      "action": "multiboard.project.create",
+      "description": "Create a new multi-board project without a template: PrjMbd, MbsDoc and optional MbaDoc made by Altium itself, child projects added, Import from child projects run, close/reload readback of membership and modules.",
+      "effect": "write-design",
+      "family": "harness-multiboard",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "assembly_path": "design-doc",
+        "assembly_pcb_paths": "design-doc",
+        "child_projects": "design-doc",
+        "expected_module_count": "value",
+        "import_children": "value",
+        "project_path": "design-doc",
+        "system_path": "design-doc"
+      }
     },
     {
       "action": "multiboard.reconcile",
@@ -1917,6 +1974,7 @@
         "path": "design-doc",
         "pdf_page": "value",
         "project_path": "design-doc",
+        "strict_outputs": "value",
         "variant_name": "value"
       }
     },
@@ -2319,6 +2377,36 @@
       }
     },
     {
+      "action": "pcb.footprints_update.apply",
+      "description": "Reload exactly the planned footprints from the PcbLib (placement and pad nets kept), save, reopen and re-plan to empty; unrelated objects checked identical; rollback on failure.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "designators": "value",
+        "expected_plan_hash": "handle",
+        "expected_sha256": "handle",
+        "library_path": "design-doc",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.footprints_update.plan",
+      "description": "Update From PCB Libraries plan: per placed footprint, the pad/primitive/3D-body differences against a PcbLib footprint of the same name.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "designators": "value",
+        "expected_sha256": "handle",
+        "library_path": "design-doc",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.geometry.distance",
       "description": "Read-only copper-edge distance between two PCB primitives via IPCB_Board.PrimPrimDistance; F3-proven track/track and track/round-SMD-pad on one copper layer only, everything else fails closed; optional dominant-clearance rule check gated by enabled + CheckBinaryScope; source hash unchanged.",
       "effect": "read",
@@ -2403,7 +2491,7 @@
     },
     {
       "action": "pcb.initialize",
-      "description": "Create a clean PcbDoc from a native stackup/rule template, remove inherited design content, and apply an explicit nanometre board outline with close/reopen verification.",
+      "description": "Create a clean PcbDoc from a native stackup/rule template or, without template_path, through Altium's own new-document route; remove inherited design content, and apply an explicit nanometre board outline with close/reopen verification.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
@@ -2692,6 +2780,38 @@
       }
     },
     {
+      "action": "pcb.silkscreen.apply",
+      "description": "Apply designator/comment autoposition and Altium's silkscreen clipping, with save/reopen readback.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "autoposition_route": "value",
+        "clip": "value",
+        "comment": "value",
+        "components": "value",
+        "designator": "value",
+        "expected_sha256": "handle",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.silkscreen.plan",
+      "description": "Plan designator/comment autoposition and silkscreen clipping for all or named components.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "clip": "value",
+        "comment": "value",
+        "components": "value",
+        "designator": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.stackup.apply",
       "description": "Update an exact reviewed physical topology's copper and dielectric material properties; topology changes require native template initialization.",
       "effect": "write-design",
@@ -2702,6 +2822,44 @@
         "expected_sha256": "handle",
         "layers": "value",
         "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.stitching.apply",
+      "description": "Apply desired via-stitching groups through Altium's native stitching smart union and flood, with save/reopen readback.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sha256": "handle",
+        "fill_route": "value",
+        "path": "design-doc",
+        "stitching": "value"
+      }
+    },
+    {
+      "action": "pcb.stitching.inspect",
+      "description": "Inspect native via-stitching groups: net, via count, step, via size and clearances.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.stitching.plan",
+      "description": "Compare desired via-stitching groups (one per net) with the native groups and list create, replace, delete or noop.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "path": "design-doc",
+        "stitching": "value"
       }
     },
     {
@@ -2776,6 +2934,32 @@
         "path": "design-doc",
         "require_style_rule": "value",
         "require_usage_rule": "value"
+      }
+    },
+    {
+      "action": "pcb.unions.create",
+      "description": "Create one native simple union from named primitives through Altium's own union allocator, with save/reopen readback.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "stable_ids": "value",
+        "union_index": "value"
+      }
+    },
+    {
+      "action": "pcb.unions.inspect",
+      "description": "Inspect the native union table and every UnionIndex group with member fingerprints, and classify which groups etch owns.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "path": "design-doc"
       }
     },
     {
@@ -2943,7 +3127,7 @@
     },
     {
       "action": "project.documents.add",
-      "description": "Add existing PcbDoc/OutJob/SchDoc/Harness/PcbDwf documents to a project through the typed project model with hash guard, safe-save, membership readback and rollback.",
+      "description": "Add existing PcbDoc/OutJob/SchDoc/Harness/PcbDwf/WirDoc/LdrDoc documents and SchLib/PcbLib/IntLib/DbLib/SvnDbLib project libraries to a project through the typed project model with hash guard, safe-save, membership readback and rollback; reads back project libraries, library search paths and installed libraries.",
       "effect": "write-design",
       "family": "project",
       "maturity": "available",
@@ -3081,7 +3265,7 @@
     },
     {
       "action": "project.scaffold.apply",
-      "description": "Copy trusted SchDoc, PcbDoc and OutJob templates into an empty destination; clear inherited design content, apply policy sheet format and explicit native PCB outline, attach every document, then compile.",
+      "description": "Create SchDoc, PcbDoc and OutJob documents in an empty destination from trusted templates or, without one, through Altium's own new-document route; clear inherited design content, apply policy sheet format and explicit native PCB outline, attach every document, then compile.",
       "effect": "write-design",
       "family": "project",
       "maturity": "available",
@@ -3096,7 +3280,7 @@
     },
     {
       "action": "project.scaffold.plan",
-      "description": "Host-side hash-bound plan for a new-directory project scaffold; schematic paper size comes from policy and each PcbDoc requires explicit board-outline vertices.",
+      "description": "Host-side hash-bound plan for a new-directory project scaffold; schematic paper size comes from policy and each PcbDoc requires explicit board-outline vertices; templates are optional and lengths may be written in mm.",
       "effect": "read",
       "family": "project",
       "maturity": "available",
@@ -3160,7 +3344,7 @@
     },
     {
       "action": "render.document",
-      "description": "Render full PcbDoc/SchDoc canvases or exact native component, room and board-region resources. Resource captures are keyed by document identity, semantic resource hash, view and renderer fingerprint so unchanged exact-bound images replay without Altium object-model access; PcbDoc uses exact-resolution native viewports and direct RenderToDC, including force-rebuilt single-layer views.; plus read-only highlight (PcbDoc filter/dim/dim-thicken/graph-thicken/net-color, SchDoc filter; cleanup proven by a restored capture equal to the baseline), pcb_region_nm and exact camera tokens (no fit, exact readback); single-layer captures of any board-stack copper layer (stack name, Mid-Layer/Internal Plane n, L<n>), optionally framed on pcb_region_nm, with a native mm<->px affine pixel_mapping (+-1 px, whole client pixels) per framed or single-layer capture; names that match different layers by different rules fail AMBIGUOUS_LAYER; sch_region_mils [x1,y1,x2,y2] (sheet mils, +y up; one 2d view, optional selected_unique_ids framing) crops the native-resolution SchDoc canvas with a SCHLocationToClient mils/mm<->px affine pixel_mapping whose position is proven per capture on drawn pin lines and body edges (position_proof, both axes, 2 px), refusing SCH_REGION_MAPPING_UNAVAILABLE/SCH_REGION_MAPPING_UNVERIFIED/SCH_REGION_HOST_MISMATCH/SCH_REGION_CANVAS_OBSCURED/SCH_REGION_DPI_UNSUPPORTED/SCH_REGION_NOT_VISIBLE; a highlighted (net) PcbDoc capture carries the same native affine pixel_mapping or an explicit {error, source} absence; highlight may add single-layer captures (layers without views); pcb_region_frame board|absolute (default absolute) reads pcb_region_nm from the board origin; a whole SchDoc sheet renders through the vector export when the build has it (window-independent), else the canvas capture refuses RENDER_CANVAS_OBSCURED when any window covers it; a viewport Altium clamps fails PCB_TEMPORARY_VIEWPORT_SIZE_MISMATCH with details.suggested (largest same-aspect size); a net-color highlight adds net-composite captures (the net copper as a solid fill + outline on the darkened frame, via the frame's native affine; per single-layer capture too); a board-frame region that only hits the board read as absolute fails RENDER_REGION_FRAME_SUSPECT; results state coordinate_frame and coordinate_origin_nm; projection orthographic|perspective sets Altium's own 3D projection; drc (PcbDoc) runs Altium's batch DRC first and captures Altium's own violation display (DRC Error Markers and DRC Detail Markers layers), then clears the transient violations; colours are always Altium's current view configuration, the net composite fill is the colour Altium draws the highlighted net in.",
+      "description": "Render full PcbDoc/SchDoc canvases or exact native component, room and board-region resources. Resource captures are keyed by document identity, semantic resource hash, view and renderer fingerprint so unchanged exact-bound images replay without Altium object-model access; PcbDoc uses exact-resolution native viewports and direct RenderToDC, including force-rebuilt single-layer views.; plus read-only highlight (PcbDoc filter/dim/dim-thicken/graph-thicken/net-color, SchDoc filter; cleanup proven by a restored capture equal to the baseline), pcb_region_nm and exact camera tokens (no fit, exact readback); single-layer captures of any board-stack copper layer (stack name, Mid-Layer/Internal Plane n, L<n>), optionally framed on pcb_region_nm, with a native mm<->px affine pixel_mapping (+-1 px, whole client pixels) per framed or single-layer capture; names that match different layers by different rules fail AMBIGUOUS_LAYER; sch_region_mils [x1,y1,x2,y2] (sheet mils, +y up; one 2d view, optional selected_unique_ids framing) zooms the canvas onto the region (Sch:Zoom Action=Area, checked through SCHLocationToClient, else Zoom_All) and crops the native-resolution SchDoc canvas with a SCHLocationToClient mils/mm<->px affine pixel_mapping whose position is proven per capture on drawn pin lines and body edges (position_proof, both axes, 2 px), refusing SCH_REGION_MAPPING_UNAVAILABLE/SCH_REGION_MAPPING_UNVERIFIED/SCH_REGION_HOST_MISMATCH/SCH_REGION_CANVAS_OBSCURED/SCH_REGION_DPI_UNSUPPORTED/SCH_REGION_NOT_VISIBLE; a highlighted (net) PcbDoc capture carries the same native affine pixel_mapping or an explicit {error, source} absence; highlight may add single-layer captures (layers without views); pcb_region_frame board|absolute (default absolute) reads pcb_region_nm from the board origin; a whole SchDoc sheet renders through the vector export when the build has it (window-independent), else the canvas capture refuses RENDER_CANVAS_OBSCURED when any window covers it; a viewport Altium clamps fails PCB_TEMPORARY_VIEWPORT_SIZE_MISMATCH with details.suggested (largest same-aspect size); a net-color highlight adds net-composite captures (the net copper as a solid fill + outline on the darkened frame, via the frame's native affine; per single-layer capture too); a board-frame region that only hits the board read as absolute fails RENDER_REGION_FRAME_SUSPECT; results state coordinate_frame and coordinate_origin_nm; projection orthographic|perspective sets Altium's own 3D projection; drc (PcbDoc) runs Altium's batch DRC first and captures Altium's own violation display (DRC Error Markers and DRC Detail Markers layers), then clears the transient violations; colours are always Altium's current view configuration, the net composite fill is the colour Altium draws the highlighted net in.",
       "effect": "read",
       "family": "render",
       "maturity": "available",
@@ -3194,6 +3378,8 @@
       "maturity": "available",
       "mutating": false,
       "params": {
+        "camera_distance": "value",
+        "camera_fov_deg": "value",
         "components": "value",
         "force": "value",
         "formats": "value",
@@ -3446,6 +3632,50 @@
         "max_primitives": "value",
         "page_limit": "value",
         "page_offset": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.library.make",
+      "description": "Design \u00bb Make Schematic Library: write one new SchLib with every symbol the SchDoc's project uses (quiet), read back by library reference.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "output_path": "output-path",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.parts_update.apply",
+      "description": "Update exactly the planned parts from the SchLib (unique ID, placement, designator and instance parameters kept), save, reopen and re-plan to empty; rollback on failure.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "designators": "value",
+        "expected_plan_hash": "handle",
+        "expected_sha256": "handle",
+        "keep_parameters": "value",
+        "library_path": "design-doc",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.parts_update.plan",
+      "description": "Update From Libraries plan: per placed part, the exact symbol, parameter and footprint/model differences against a SchLib.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "designators": "value",
+        "expected_sha256": "handle",
+        "keep_parameters": "value",
+        "library_path": "design-doc",
         "path": "design-doc"
       }
     },
@@ -3867,6 +4097,7 @@
       "mutating": false,
       "params": {
         "artifact_path": "output-path",
+        "discover": "value",
         "operations": "value"
       }
     },

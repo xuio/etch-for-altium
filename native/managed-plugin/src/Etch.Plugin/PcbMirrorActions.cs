@@ -80,7 +80,9 @@ internal static class PcbMirrorActions
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
         var before = FileHash(path);
-        var snapshot = Snapshot(path, board, before);
+        JsonObject snapshot;
+        using (Prof.Span("design_pcb.pull.snapshot"))
+            snapshot = Snapshot(path, board, before);
         var after = FileHash(path);
         if (before != after || document.GetModified())
             throw new ApiException(500, "READ_ONLY_PULL_MUTATED_DOCUMENT", "PcbDoc changed during read-only pull.", new
@@ -97,13 +99,19 @@ internal static class PcbMirrorActions
             DesignMerkle.WriteBomFree(snapshotPath, snapshot, true);
         }
 
+        var profProject = Prof.Span("design_pcb.pull.project");
         var projected = PcbMirrorCodec.Project(snapshot, priorCollections, policyHash);
+        profProject.Dispose();
         var stage = output + ".stage-" + Guid.NewGuid().ToString("N");
         var backup = output + ".previous-" + Guid.NewGuid().ToString("N");
         try
         {
+            var profBuild = Prof.Span("design_pcb.pull.build_bundle");
             var built = DesignMerkle.BuildBundle(projected.BundleInput, stage);
+            profBuild.Dispose();
+            var profVerify = Prof.Span("design_pcb.pull.verify_bundle");
             var verified = DesignMerkle.VerifyBundle(Path.Combine(stage, "manifest.json"), stage);
+            profVerify.Dispose();
             if (Directory.Exists(output))
                 Directory.Move(output, backup);
             Directory.Move(stage, output);

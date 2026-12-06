@@ -758,10 +758,9 @@ class Snapshot:
             lines.append(f"WARNING: snapshot {self.handle} was taken without {len(missing)} missing project "
                          f"librar{'y' if len(missing) == 1 else 'ies'} ({', '.join(missing[:4])}); library-derived data "
                          "(models, parameters, footprints) may be incomplete")
-        from .legacy_overlay import config_value
         for row in _drift(manifest):
             lines.append(f"WARNING: snapshot {self.handle} read the host's copy of {row.get('path')}, which differs from the "
-                         f"local file (host {str(config_value(row, 'host_sha256', 'FIELD_KEYS'))[:12]}, local {str(row.get('local_sha256'))[:12]})")
+                         f"local file (host {str(row.get('host_sha256'))[:12]}, local {str(row.get('local_sha256'))[:12]})")
         if manifest.get("reusable") is not True:
             lines.append(f"WARNING: snapshot {self.handle}: the host did not report its Altium build; it is never reused")
         stale = self.stale_files()
@@ -838,6 +837,5 @@ def summary_lines(summary: dict[str, Any]) -> list[str]:
 
 
 def _drift(manifest: dict) -> list:
-    """The manifest's drift list; pre-rename etch.snapshot/2 manifests carry it under the overlay's legacy field name."""
-    from .legacy_overlay import config_value
-    return list(config_value(manifest, "host_drift", "FIELD_KEYS") or [])
+    """The manifest's drift list."""
+    return list(manifest.get("host_drift") or [])

@@ -84,8 +84,11 @@ VISIBLE_COMMANDS: tuple[str, ...] = tuple(name for _title, rows in GROUPS for na
 SHORT_HELP: dict[str, str] = {name: text for _title, rows in GROUPS for name, text in rows}
 
 #: Hidden commands that `etch --help-all` lists under "Release and evidence"; every other hidden one is lab/internal.
-RELEASE_COMMANDS = ("release", "evidence", "convergence", "upgrade-gate-fingerprint", "upgrade-gate-status",
-                    "upgrade-gate-run", "ops", "digest", "query", "review-queue")
+RELEASE_COMMANDS = ("release", "evidence", "convergence", "digest", "query", "review-queue")
+#: Internal lab verbs (top-level package etch_lab of the private ops repository): never listed, not even by `--help-all`.
+PRIVATE_COMMANDS = ("ops", "occ-probe-verify", "model-transform-roundtrip-verify", "placement-group",
+                    "swap-optimize-probe", "pin-swap-option-set", "upgrade-gate-fingerprint", "upgrade-gate-status",
+                    "upgrade-gate-run", "svg")
 
 #: Real command lines shown at the end of each command's help (portable: same text in zsh, bash and PowerShell).
 EXAMPLES: dict[str, tuple[str, ...]] = {
@@ -573,7 +576,8 @@ def command_block(sub: argparse._SubParsersAction, *, include_hidden: bool, stre
     if include_hidden:
         hidden = [name for name in sub.choices if name not in SHORT_HELP]
         release = [(name, _first_clause(long_help.get(name))) for name in RELEASE_COMMANDS if name in sub.choices]
-        lab = [(name, _first_clause(long_help.get(name))) for name in hidden if name not in RELEASE_COMMANDS]
+        lab = [(name, _first_clause(long_help.get(name))) for name in hidden
+               if name not in RELEASE_COMMANDS and name not in PRIVATE_COMMANDS]
         sections += [("Release and evidence", release), ("Lab and internal", lab)]
     width = max(len(name) for _title, rows in sections for name, _text in rows) + 2
     lines: list[str] = []

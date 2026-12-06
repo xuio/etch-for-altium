@@ -249,11 +249,15 @@ def summary_line(summary: Mapping[str, Any], records: list[dict] | None = None) 
     states = {name: str((value or {}).get("qualification") or "unqualified") for name, value in families.items()}
     qualified = [name for name, state in states.items() if state != "unqualified"]
     kinds = sorted({states[name] for name in qualified}, key=lambda kind: _RANK.get(kind, 99))
-    detail = f"Altium {version}: {usable}/{total} actions compatible"
+    smoke = smoke_only_kinds(records_for(version, summary.get("modules_sha256") or {}, records=records)
+                             if records is not None and summary.get("modules_sha256") else [])
+    # "API surface compatible" is a static check (names, types, members): it says nothing about behaviour. The
+    # behavioural result is the write qualification after it.
+    detail = f"Altium {version}: API surface compatible for {usable}/{total} actions"
     if states:
         detail += f"; writes qualified for {len(qualified)}/{len(states)} families"
         if kinds:
-            detail += f" ({', '.join('maintainer list' if kind == 'maintainer' else kind for kind in kinds)})"
+            detail += f" ({', '.join(_kind_label(kind, kind in smoke) for kind in kinds)})"
     host = summary.get("host") or {}
     if host.get("state") == "incompatible":
         return "fail", detail + "; the etch host itself is incompatible with this Altium", "install an etch release that supports this Altium"
@@ -261,6 +265,21 @@ def summary_line(summary: Mapping[str, Any], records: list[dict] | None = None) 
         missing = sorted(set(states) - set(qualified))
         return "warn", detail, hint(version, missing[0] if len(missing) == 1 else None)
     return "ok", detail, ""
+
+
+def _kind_label(kind: str, smoke_only: bool) -> str:
+    label = "maintainer list" if kind == "maintainer" else kind
+    return label + ": surface + smoke only" if smoke_only else label
+
+
+def smoke_only_kinds(records: Iterable[Mapping[str, Any]]) -> set[str]:
+    """Record kinds (maintainer, selftest) with a record that predates route cases: its families passed one smoke
+    case each, not every native write route (``evidence.basis != "routes"``), and no record of that kind for the build
+    has the route basis yet. Manual records carry no basis."""
+    def basis(record: Mapping[str, Any]) -> Any:
+        return record["evidence"].get("basis") if isinstance(record.get("evidence"), dict) else None
+    records = [record for record in records if record.get("kind") in ("maintainer", "selftest")]
+    return {str(r.get("kind")) for r in records} - {str(r.get("kind")) for r in records if basis(r) == "routes"}
 
 
 def doctor_check(bridge: Any, *, path: Path | None = None) -> tuple[str, str, str, str]:
@@ -276,6 +295,7 @@ def doctor_check(bridge: Any, *, path: Path | None = None) -> tuple[str, str, st
         sync_maintainer(summary, path=path, bridge=bridge)
     except (CompatError, OSError):
         pass                                        # doctor reports; it never fails on the cached list
+    sync_bindings(bridge)
     try:
         records = load_records(path)
     except CompatError as exc:
@@ -390,7 +410,9 @@ def maintainer_records(doc: Mapping[str, Any], summary: Mapping[str, Any], sha25
         families = entry.get("families") if isinstance(entry.get("families"), list) else []
         if families:
             records.append({"families": families, "evidence": {"list_sha256": sha256, "serial": doc["serial"],
-                                                               "selftest_receipt_sha256": entry.get("selftest_receipt_sha256")},
+                                                               "selftest_receipt_sha256": entry.get("selftest_receipt_sha256"),
+                                                               # absent in lists made before route cases
+                                                               "basis": entry.get("basis") or "smoke"},
                             "by": f"maintainer list serial {doc['serial']}"})
     return records
 
@@ -427,6 +449,16 @@ def sync_maintainer(summary: Mapping[str, Any], *, key: bytes | None = None, env
     return written
 
 
+def sync_bindings(bridge: Any, env: Mapping[str, str] | None = None) -> dict:
+    """Hand the cached signed binding update to the plugin (never raises: the plugin verifies and reports)."""
+    from . import etch_native_bindings
+    from .managed_bridge import ManagedBridgeError
+    try:
+        return etch_native_bindings.push(bridge, env)
+    except (ManagedBridgeError, OSError, AttributeError) as exc:
+        return {"status": "failed", "message": str(exc)}
+
+
 # --------------------------------------------------------------------------- CLI + refusals
 
 def refusal_hint(error: Mapping[str, Any]) -> str:
@@ -454,6 +486,7 @@ def status(bridge: Any, *, path: Path | None = None) -> dict:
     """Per-family qualification of the running Altium build (applies the cached/bundled maintainer list first)."""
     summary = probe(bridge)
     sync_maintainer(summary, path=path, bridge=bridge)
+    sync_bindings(bridge)
     records = records_for(summary["altium_version"], summary["modules_sha256"], path=path)
     families = sorted((summary.get("families") or {}))
     best = family_qualification(records, families)

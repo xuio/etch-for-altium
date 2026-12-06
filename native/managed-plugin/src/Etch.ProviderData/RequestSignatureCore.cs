@@ -7,14 +7,19 @@ namespace Etch;
 /// HMAC request signing shared by the in-process HTTP host and its tests (managed_bridge.py signs the same strings).
 /// Two canonical forms: a job form for typed actions (POST /v1/jobs, /v1/jobs/{id}/replay, /v1/dialog-policy/dismiss)
 /// and a route form (etch-route-v1) for every other authenticated POST and DELETE plus the two raw-data reads
-/// (GET /v1/artifacts/content, GET /v1/ui/snapshot.png). The route form starts with a fixed tag and the job form
-/// with digits, so a signature for one can never verify as the other.
+/// (GET /v1/artifacts/content, GET /v1/ui/snapshot.png). The job form has two versions: version 2 (etch-job-v2, what
+/// the client sends) also covers the top-level "self_test" field; version 1 (no tag, starts with digits) is still
+/// accepted for a request without "self_test". Each form starts differently (two fixed tags, digits), so a signature
+/// for one can never verify as another.
 /// </summary>
 public static class RequestSignatureCore
 {
     public enum Kind { None, Job, Route }
 
     public const string RouteTag = "etch-route-v1";
+    public const string JobTagV2 = "etch-job-v2";
+    /// <summary>First client version that sends version-2 job signatures.</summary>
+    public const string JobV2ClientVersion = "1.8.1";
     public const string MinimumClientVersion = "1.8.0";
 
     /// <summary>SHA-256 of the empty body, lowercase hex.</summary>
@@ -115,8 +120,34 @@ public static class RequestSignatureCore
         return address.Equals(System.Net.IPAddress.IPv6Loopback) && (prefix < 0 || prefix == 128);
     }
 
+    /// <summary>Job form, version 1: no tag; covers action, idempotency key and params only.</summary>
     public static string JobCanonical(long unix, string nonce, string action, string? idempotencyKey, string rawParams) =>
         $"{unix}\n{nonce}\n{action}\n{idempotencyKey ?? ""}\n{rawParams}";
+
+    /// <summary>Job form, version 2 (etch-job-v2): version 1 plus the raw JSON text of the top-level "self_test" value
+    /// exactly as sent (empty when the request has none). Every top-level field of a job request is covered.</summary>
+    public static string JobCanonicalV2(long unix, string nonce, string action, string? idempotencyKey, string rawParams, string? rawSelfTest) =>
+        $"{JobTagV2}\n{unix}\n{nonce}\n{action}\n{idempotencyKey ?? ""}\n{rawParams}\n{rawSelfTest ?? ""}";
+
+    /// <summary>Checks a job signature: version 2 first, then version 1. A version-1 signature is accepted only when
+    /// the request has no "self_test" (version 1 does not cover it). Returns null when accepted, else the refusal
+    /// (code, message); <paramref name="version"/> is the version that matched (0 when none).</summary>
+    public static (string Code, string Message)? JobSignatureProblem(string secret, long unix, string nonce, string action,
+        string? idempotencyKey, string rawParams, string? rawSelfTest, string signature, out int version)
+    {
+        version = 0;
+        if (SignatureMatches(secret, JobCanonicalV2(unix, nonce, action, idempotencyKey, rawParams, rawSelfTest), signature))
+        {
+            version = 2;
+            return null;
+        }
+        if (!SignatureMatches(secret, JobCanonical(unix, nonce, action, idempotencyKey, rawParams), signature))
+            return ("REQUEST_SIGNATURE_INVALID", "Request signature is invalid.");
+        version = 1;
+        if (rawSelfTest is null)
+            return null;
+        return ("REQUEST_SIGNATURE_REQUIRED", $"A job request with self_test needs a version-2 job signature ({JobTagV2}); upgrade the etch client to {JobV2ClientVersion} or newer.");
+    }
 
     /// <summary>Route form: instance selector header as sent (empty when absent), method, route-relative path,
     /// raw query string as sent (no leading '?'), and the body SHA-256 (lowercase hex).</summary>

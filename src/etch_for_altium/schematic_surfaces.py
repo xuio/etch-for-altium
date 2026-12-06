@@ -26,12 +26,10 @@ from .schematic_state import (
 
 DIGEST_SCHEMA = "org.etch.schematic-digest"
 QUERY_SCHEMA = "org.etch.schematic-query"
-SVG_SCHEMA = "org.etch.schematic-svg"
 VERSION = "1.0.0"
 DIGEST_VERSION = "2.0.0"
 DEFAULT_DIGEST_BUDGET = 65536
 ATTENTION_PREVIEW_LIMIT = 8
-COORD_PER_MIL = 10_000
 SPILL_HINTS = {
     "designators": "query pins-of / net-of by designator; list is in designators.json",
     "net_names": "query net-of by compiled net name; list is in net_names.json",
@@ -236,39 +234,6 @@ def query(kind: str, *, index: dict[str, Any], bundles: list[dict[str, Any]],
     }
     result["content_hash"] = content_hash(result)
     return result
-
-
-def render_debug_skeleton(bundle: dict[str, Any]) -> str:
-    """Non-shipping debug skeleton. Never a digest or review-folder picture."""
-    if not matches(bundle.get("schema"), BUNDLE_SCHEMA):
-        raise ValueError("render_debug_skeleton requires org.etch.schematic-bundle")
-    verify_document(bundle)
-    resources = sorted(bundle["resources"], key=lambda item: item["address"])
-    points: list[tuple[float, float]] = []
-    elements: list[str] = []
-    for resource in resources:
-        spec = resource.get("spec") or {}
-        kind = resource.get("kind") or spec.get("kind") or "other"
-        elements.extend(_svg_elements(kind, resource["address"], spec, points))
-    if points:
-        xs = [x for x, _ in points]
-        ys = [y for _, y in points]
-        min_x, max_x = min(xs) - 10, max(xs) + 10
-        min_y, max_y = min(ys) - 10, max(ys) + 10
-    else:
-        min_x, min_y, max_x, max_y = 0.0, 0.0, 100.0, 100.0
-    width = _fmt(max_x - min_x)
-    height = _fmt(max_y - min_y)
-    body = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{_fmt(min_x)} {_fmt(min_y)} {width} {height}" '
-        f'width="{width}" height="{height}" data-sheet="{_escape(bundle["sheet_name"])}" data-schema="{SVG_SCHEMA}">',
-        f'<g data-bundle-hash="{_escape(bundle["content_hash"])}">',
-        *elements,
-        "</g>",
-        "</svg>",
-        "",
-    ]
-    return "\n".join(body)
 
 
 class DigestBudgetError(ValueError):
@@ -556,91 +521,6 @@ def _designator_matches(pin: dict[str, Any], name: str) -> bool:
         if isinstance(value, str) and value.split("-", 1)[0] == name:
             return True
     return False
-
-
-def _svg_elements(kind: str, address: str, spec: dict[str, Any], points: list[tuple[float, float]]) -> list[str]:
-    color = _color(spec.get("color"))
-    location = _xy(spec)
-    vertices = [_point(item) for item in spec.get("vertices") or []]
-    corner = _point(spec.get("corner")) if spec.get("corner") else None
-    collected = [item for item in [location, corner, *vertices] if item is not None]
-    points.extend(collected)
-    attr = f'data-address="{_escape(address)}" data-kind="{_escape(kind)}"'
-    if kind in {"wire", "bus", "polyline", "polygon", "blanket", "signal-harness"} and len(vertices) >= 2:
-        d = "M " + " L ".join(f"{_fmt(x)} {_fmt(y)}" for x, y in vertices)
-        fill = color if kind == "polygon" and spec.get("solid") else "none"
-        return [f'<path {attr} d="{d}" fill="{fill}" stroke="{color}" stroke-width="{_width(spec)}"/>']
-    if kind in {"line", "bus-entry"} and location and corner:
-        return [f'<line {attr} x1="{_fmt(location[0])}" y1="{_fmt(location[1])}" x2="{_fmt(corner[0])}" y2="{_fmt(corner[1])}" stroke="{color}" stroke-width="{_width(spec)}"/>']
-    if kind in {"rectangle", "image"} and location and corner:
-        x, y = min(location[0], corner[0]), min(location[1], corner[1])
-        w, h = abs(corner[0] - location[0]), abs(corner[1] - location[1])
-        fill = color if spec.get("solid") else "none"
-        return [f'<rect {attr} x="{_fmt(x)}" y="{_fmt(y)}" width="{_fmt(w)}" height="{_fmt(h)}" fill="{fill}" stroke="{color}" stroke-width="{_width(spec)}"/>']
-    if kind == "arc" and location:
-        radius = _mil(spec.get("radius_internal") or 0)
-        return [f'<circle {attr} cx="{_fmt(location[0])}" cy="{_fmt(location[1])}" r="{_fmt(radius)}" fill="none" stroke="{color}" stroke-width="{_width(spec)}"/>']
-    if kind == "ellipse" and location:
-        rx = _mil(spec.get("radius_internal") or 0)
-        ry = _mil(spec.get("secondary_radius_internal") or spec.get("radius_internal") or 0)
-        return [f'<ellipse {attr} cx="{_fmt(location[0])}" cy="{_fmt(location[1])}" rx="{_fmt(rx)}" ry="{_fmt(ry)}" fill="none" stroke="{color}" stroke-width="{_width(spec)}"/>']
-    if kind == "junction" and location:
-        return [f'<circle {attr} cx="{_fmt(location[0])}" cy="{_fmt(location[1])}" r="2" fill="{color}"/>']
-    if kind == "pin" and location:
-        length = _mil(spec.get("length_internal") or 0)
-        orientation = int(spec.get("orientation") or 0)
-        dx, dy = {0: (length, 0.0), 1: (0.0, -length), 2: (-length, 0.0), 3: (0.0, length)}.get(orientation, (length, 0.0))
-        end = (location[0] + dx, location[1] + dy)
-        points.append(end)
-        return [f'<line {attr} x1="{_fmt(location[0])}" y1="{_fmt(location[1])}" x2="{_fmt(end[0])}" y2="{_fmt(end[1])}" stroke="{color}" stroke-width="{_width(spec)}"/>']
-    if location:
-        text = spec.get("text") or spec.get("name") or spec.get("designator") or kind
-        return [
-            f'<g {attr}>',
-            f'<circle cx="{_fmt(location[0])}" cy="{_fmt(location[1])}" r="1.5" fill="{color}"/>',
-            f'<text x="{_fmt(location[0] + 2)}" y="{_fmt(location[1] - 2)}" font-size="8" fill="{color}">{_escape(str(text))}</text>',
-            "</g>",
-        ]
-    return []
-
-
-def _xy(spec: dict[str, Any]) -> tuple[float, float] | None:
-    if "x_internal" not in spec or "y_internal" not in spec:
-        return None
-    return (_mil(spec["x_internal"]), -_mil(spec["y_internal"]))
-
-
-def _point(value: Any) -> tuple[float, float] | None:
-    if not isinstance(value, dict) or "X" not in value or "Y" not in value:
-        return None
-    return (_mil(value["X"]), -_mil(value["Y"]))
-
-
-def _mil(value: Any) -> float:
-    return float(value) / COORD_PER_MIL
-
-
-def _fmt(value: float) -> str:
-    return f"{value:.3f}"
-
-
-def _width(spec: dict[str, Any]) -> str:
-    raw = spec.get("line_width")
-    if raw is None:
-        return "0.8"
-    return _fmt(max(0.2, float(raw) / 10.0))
-
-
-def _color(value: Any) -> str:
-    if value is None:
-        return "#1a1a1a"
-    number = int(value)
-    red, green, blue = number & 255, (number >> 8) & 255, (number >> 16) & 255
-    return f"#{red:02x}{green:02x}{blue:02x}"
-
-
-def _escape(value: str) -> str:
-    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
 def _canonical_bytes(value: Any) -> bytes:

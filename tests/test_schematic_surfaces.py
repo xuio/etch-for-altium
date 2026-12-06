@@ -15,7 +15,6 @@ from etch_for_altium.schematic_surfaces import (
     DigestBudgetError,
     digest,
     query,
-    render_debug_skeleton,
 )
 from tests.test_schematic_state import _bundle
 
@@ -129,13 +128,7 @@ class SchematicSurfaceTests(unittest.TestCase):
         self.contract = _contract(self.index)
         self.report = _report(self.index, [self.bundle], self.contract)
 
-    def test_debug_skeleton_is_not_a_shipping_surface(self):
-        first = render_debug_skeleton(self.bundle)
-        second = render_debug_skeleton(self.bundle)
-        self.assertEqual(first, second)
-        self.assertTrue(first.startswith("<svg "))
-        self.assertIn('data-kind="wire"', first)
-        self.assertIn("AUDIO_IN", first)
+    def test_digest_carries_capture_hashes_not_svg_hashes(self):
         digest_value = digest(self.index, [self.bundle], self.report, self.contract)
         self.assertNotIn("svg_hashes", digest_value)
         self.assertIn("capture_hashes", digest_value)
@@ -232,7 +225,6 @@ class SchematicSurfaceTests(unittest.TestCase):
             index_path = root / "index.json"
             report_path = root / "check.json"
             contract_path = root / "contract.json"
-            svg_path = root / "sheet-01.svg"
             bundle_path.write_text(json.dumps(self.bundle), encoding="utf-8")
             index = _index(self.bundle, str(bundle_path))
             contract = _contract(index)
@@ -240,17 +232,6 @@ class SchematicSurfaceTests(unittest.TestCase):
             index_path.write_text(json.dumps(index), encoding="utf-8")
             report_path.write_text(json.dumps(report), encoding="utf-8")
             contract_path.write_text(json.dumps(contract), encoding="utf-8")
-            stderr = io.StringIO()
-            with redirect_stderr(stderr):
-                self.assertEqual(2, main(["svg", "--bundle", str(bundle_path), "--output", str(svg_path)]))
-            self.assertIn("debug-skeleton", stderr.getvalue())
-            stdout = io.StringIO()
-            with redirect_stdout(stdout):
-                self.assertEqual(0, main(["svg", "--debug-skeleton", "--bundle", str(bundle_path), "--output", str(svg_path)]))
-            payload = json.loads(stdout.getvalue())
-            self.assertEqual(payload["status"], "debug-skeleton")
-            self.assertFalse(payload["shipping"])
-            self.assertEqual(svg_path.read_text(encoding="utf-8"), render_debug_skeleton(self.bundle))
             stdout = io.StringIO()
             with redirect_stdout(stdout):
                 self.assertEqual(0, main(["query", "--index", str(index_path), "--report", str(report_path),

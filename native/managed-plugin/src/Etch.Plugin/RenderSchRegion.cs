@@ -387,6 +387,8 @@ internal static partial class RenderActions
         // Clamp to the sheet BEFORE mapping: the crop and the proof see sheet pixels only; the request is reported alongside.
         region = region with { Mils = SchRegionMath.ClampToSheet(region.Mils, calibration.SheetMils[0], calibration.SheetMils[1]) };
         var path = Path.Combine(output, Slug(name) + "--sch-region-" + region.Key + (zoom == "Zoom_Selected" ? "-sel" : "") + ".png");
+        if (zoom == "Zoom_All")
+            zoom = ZoomCanvasToRegion(client, calibration, schematic, region);
         var k = calibration.ArgPerMil;
         string? previous = null;
         var frames = 0;
@@ -450,6 +452,38 @@ internal static partial class RenderActions
             previous = signature;
         }
         throw new ApiException(422, "RENDER_DID_NOT_STABILIZE", $"{name} sch region did not produce two identical native frames.");
+    }
+
+    /// <summary>On a large sheet Zoom_All draws a 100 mil pitch in a few pixels, too small for the position proof. Zoom the
+    /// canvas onto the region (plus a 10 % margin) with Altium's documented Sch:Zoom process (Action=Area, two sheet corners),
+    /// then check through SCHLocationToClient that the region is now larger and wholly on the canvas. Otherwise Zoom_All is
+    /// restored and the crop proceeds as before (the proof still decides). The sheet is not changed.</summary>
+    private static string ZoomCanvasToRegion(IClient client, SchRegionCalibration calibration, SCH.ISch_Document schematic, SchRegionRequest region)
+    {
+        var k = calibration.ArgPerMil;
+        var canvas = EditorCanvasOf(client, "schdoc").Rect;
+        (int Width, int Height) Span() { var a = SchClient(calibration.View, region.Mils[0], region.Mils[3], k); var b = SchClient(calibration.View, region.Mils[2], region.Mils[1], k); return (Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y)); }
+        bool OnCanvas() { var a = SchClient(calibration.View, region.Mils[0], region.Mils[3], k); var b = SchClient(calibration.View, region.Mils[2], region.Mils[1], k); return Math.Min(a.X, b.X) >= 0 && Math.Min(a.Y, b.Y) >= 0 && Math.Max(a.X, b.X) <= canvas.Width && Math.Max(a.Y, b.Y) <= canvas.Height; }
+        var before = Span();
+        if (before.Width >= canvas.Width * 0.5 || before.Height >= canvas.Height * 0.5)
+            return "Zoom_All";
+        var marginX = (region.Mils[2] - region.Mils[0]) * 0.1;
+        var marginY = (region.Mils[3] - region.Mils[1]) * 0.1;
+        string Arg(double mils) => (SchRegionMath.ToArg(mils, k) ?? throw new ApiException(422, "SCH_REGION_NOT_VISIBLE", "The region corner is outside the native coordinate range.", new { mils })).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var parameters = "Action=Area|Location1.X=" + Arg(region.Mils[0] - marginX) + "|Location1.Y=" + Arg(region.Mils[1] - marginY)
+            + "|Location2.X=" + Arg(region.Mils[2] + marginX) + "|Location2.Y=" + Arg(region.Mils[3] + marginY);
+        try
+        {
+            NativeProcessPolicy.Dispatch(client, "Sch:Zoom", ref parameters, IClientHelper.GetCurrentView(client));
+            for (var pump = 0; pump < 5; pump++) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(20); }
+            var after = Span();
+            if (after.Width > before.Width * 1.5 && OnCanvas())
+                return "Zoom_Region";
+        }
+        catch (Exception error) when (error is not ApiException) { /* a build without Action=Area: fall back to Zoom_All below */ }
+        ((SCHInterfaces.ISchDocument)(object)schematic).Zoom_All();
+        System.Windows.Forms.Application.DoEvents();
+        return "Zoom_All";
     }
 
     private sealed record SchFit(RenderLayerResolver.Affine Affine, double Residual, double Span);
@@ -536,12 +570,12 @@ internal static partial class RenderActions
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr handle);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr handle, int attribute, out int value, int size);
 
-    internal static string SchVectorBackend => (ReOverlay.Current?.SchPainter?.Backend ?? "vector export") + " (native scene, viewBox crop)";
+    internal static string SchVectorBackend => SchSvgBackend + " (native scene, viewBox crop)";
 
     /// <summary>Primary SchDoc region path: the native vector scene (Export_ToSvg) cropped by viewBox to the region. No canvas,
     /// zoom, window, Active Bar or DPI dependence. The scene affine (sheet rectangle + native sheet size) is checked on
     /// drawn pin hot ends and wire vertices (by UniqueId) before the crop is published. Returns null with a reason when
-    /// the optional-RE export is unavailable or the check fails; the caller then falls back to the canvas crop.</summary>
+    /// the export produces no SVG or the check fails; the caller then falls back to the canvas crop.</summary>
     private static CaptureResult? TrySchRegionVector(SCH.ISch_Document schematic, string output, string name, SchRegionRequest region, out string? failure)
     {
         failure = null;
@@ -551,9 +585,7 @@ internal static partial class RenderActions
         {
             if (!TrySchDocNativeSvg(schematic, raw, stamp: false))
             {
-                failure = ReOverlay.Current?.SchPainter is null
-                    ? "export: vector export is not in this build (public build, re_overlay absent)"
-                    : "export: vector export produced no SVG";
+                failure = "export: vector export produced no SVG";
                 return null;
             }
             text = File.ReadAllText(raw);

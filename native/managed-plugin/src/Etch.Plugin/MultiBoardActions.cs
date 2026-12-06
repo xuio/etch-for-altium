@@ -71,8 +71,9 @@ internal static partial class MultiBoardActions
     {
         JsonFields.Only(parameters, "multiboard.apply params", "path", "template_path", "expected_sha256", "replace", "expected_module_count", "expected_connection_count");
         var path = PathValue(parameters, "path", mustExist: false);
-        var template = PathValue(parameters, "template_path", mustExist: true);
-        if (!template.EndsWith(".MbsDoc", StringComparison.OrdinalIgnoreCase) || !path.EndsWith(".MbsDoc", StringComparison.OrdinalIgnoreCase))
+        // Without template_path Altium creates an empty MbsDoc itself (OpenNewDocument of the SdDoc kind).
+        var template = parameters.TryGetProperty("template_path", out _) ? PathValue(parameters, "template_path", mustExist: true) : null;
+        if ((template is not null && !template.EndsWith(".MbsDoc", StringComparison.OrdinalIgnoreCase)) || !path.EndsWith(".MbsDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "MBSDOC_REQUIRED", "multiboard.apply requires MbsDoc paths.");
         var existed = File.Exists(path);
         var expected = JsonFields.String(parameters, "expected_sha256");
@@ -93,10 +94,20 @@ internal static partial class MultiBoardActions
         try
         {
             Close(client, path);
-            File.Copy(template, path, true);
-            var document = Open(client, path).ClientDocument;
-            document.SetModified(true);
-            document.DoSafeFileSave("");
+            object? creation = null;
+            if (template is null)
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+                creation = NativeNewDocument.Create(client, path, "SystemDesigner");
+            }
+            else
+            {
+                File.Copy(template, path, true);
+                var document = Open(client, path).ClientDocument;
+                document.SetModified(true);
+                document.DoSafeFileSave("");
+            }
             Close(client, path);
             var readback = JsonSerializer.SerializeToElement(Inspect(client, JsonSerializer.SerializeToElement(new
             {
@@ -111,12 +122,15 @@ internal static partial class MultiBoardActions
                 status = "applied",
                 path,
                 template_path = template,
+                creation,
                 backup,
                 output_sha256 = Hash(path),
                 module_count = moduleCount,
                 connection_count = connectionCount,
                 readback,
-                authority = "native MbsDoc template materialization followed by AD26 SystemDesigner save, close/reopen and typed logical-model readback"
+                authority = template is null
+                    ? "IClient.OpenNewDocument (SdDoc kind, no template) and native save-as, close/reopen and typed logical-model readback"
+                    : "native MbsDoc template materialization followed by AD26 SystemDesigner save, close/reopen and typed logical-model readback"
             };
         }
         catch (Exception error)

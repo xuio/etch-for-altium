@@ -3,18 +3,18 @@
 import inspect
 from urllib.parse import urlsplit
 
-from etch_for_altium import cli, etch_actions, etch_cli, etch_daily, etch_ops
+from etch_for_altium import etch_actions, etch_cli, etch_client, etch_daily, etch_ops
 from etch_for_altium.managed_bridge import JobWaitTimeout
 
 
 def test_url_given_matches_both_spellings_and_reads_sys_argv_when_argv_is_none(monkeypatch):
-    assert cli.url_given(["--url", "https://h:8766", "status"])
-    assert cli.url_given(["--url=https://h:8766", "status"])
-    assert not cli.url_given(["status", "--urlish"])
+    assert etch_client.url_given(["--url", "https://h:8766", "status"])
+    assert etch_client.url_given(["--url=https://h:8766", "status"])
+    assert not etch_client.url_given(["status", "--urlish"])
     monkeypatch.setattr("sys.argv", ["etch", "--url=https://h:8766", "health"])
-    assert cli.url_given(None)
+    assert etch_client.url_given(None)
     monkeypatch.setattr("sys.argv", ["etch", "health"])
-    assert not cli.url_given(None)
+    assert not etch_client.url_given(None)
 
 
 def test_etch_check_errors_go_through_the_main_handler(monkeypatch, capsys):

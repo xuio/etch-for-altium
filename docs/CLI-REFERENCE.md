@@ -120,10 +120,10 @@ etch doctor                                            # config, network, TLS, s
 etch clean [--older-than 14] [--yes]                   # list (then remove) stale host work-root slots, including old job result folders; unpulled host edits and open documents are kept
 etch sync path/to/project.PrjPcb [--drc] [--apply-eco] [--outputs fab]   # daily round trip: pull host edits, ECO, compile/DRC, outputs; one summary
 etch eco path/to/project.PrjPcb [--apply] [--only ID]   # schematic -> PCB differences; --apply updates the PCB and pulls it back
-etch eco path/to/project.PrjPcb --to schematic [--apply]   # back-annotate PCB changes (re-annotation, swaps) into the schematics
+etch eco path/to/project.PrjPcb --to schematic [--apply]   # back-annotate PCB changes (footprints, re-annotation, swaps) into the schematics
 # ECO apply: the release plugin applies ECOs; a plugin built from this source shows and plans them (--apply,
 # sync --apply-eco: 501 OPTIONAL_RE_NOT_IN_BUILD). Other release-only actions: docs/CAPABILITY-MATRIX.md.
-etch outputs path/to/project.PrjPcb --package fab|assembly|docs|all  # Gerber/drill/IPC-2581 (+ copper-layer check), pick&place/STEP/BOM, PDFs -> ./etch-outputs/<stem>/<medium>/
+etch outputs path/to/project.PrjPcb --package fab|assembly|docs|all [--strict-outputs]  # Gerber/drill/IPC-2581 (+ copper-layer check), pick&place/STEP/BOM, PDFs -> ./etch-outputs/<stem>/<medium>/
 etch outputs path/to/project.PrjPcb --outjob Fab.OutJob [--medium Fabrication]   # any one OutJob container
 etch export path/to/project.PrjPcb [--out design.json]  # the design as JSON: parts, placement/heights, nets, BOM, outline, stackup, rules
 etch view netlist|parts|placement|stackup path/to/project.PrjPcb [--sheet G] [--net G] [--part G] [--fitted-only] [--format text|tsv|json]   # compact views of the export
@@ -157,7 +157,7 @@ etch selection [--json] [--selection-id ID] [--validate ID|file.json]   # what y
 etch ipc footprints/out/QFN-batch.csv [--per-footprint] # Altium IPC batch generator -> new PcbLib(s) in ./etch-ipc/
 etch job <id> --wait | --cancel                        # after --detach or --wait-timeout
 etch selftest                                          # host smoke test (~8 s): ready, dialogs, catalog, refresh/converge/render
-etch upgrade check [--family F ...] [--json]           # after an Altium update: self test, one case per family with writes, on throwaway copies of bundled fixtures (no site files, never your documents); per family passed | failed(reason) | skipped(reason) | not-self-testable; passed families get a selftest qualification record (altium-qualification.json, INSTALL.md) and may write; target <= 10 min; builds nothing; stops before staging (UPGRADE_CHECK_ALTIUM_INCOMPATIBLE) when the plugin reports this Altium build as incompatible
+etch upgrade check [--family F ...] [--json]           # after an Altium update: self test, one smoke case per family with writes plus one case per native write route of that family (docs/ALTIUM-UPDATES.md), on throwaway copies of bundled fixtures (route inputs ETCH_CANARY_OUTJOB_FAB / _OUTJOB_ASSEMBLY / _RULES are site files; never your documents); per family passed (smoke + every route passed) | failed(reason) | skipped(reason) | not-self-testable; passed families get a selftest qualification record (altium-qualification.json, INSTALL.md) and may write; target <= 10 min; builds nothing; stops before staging (UPGRADE_CHECK_ALTIUM_INCOMPATIBLE) when the plugin reports this Altium build as incompatible, or (UPGRADE_CANARY_ROOT_NOT_ALLOWED) when the instance cannot stage under its canary root
                                                        # with the four ETCH_CANARY_* site inputs set, a full run also runs the extended canary (pin frame, pose matrix; remote: needs ETCH_HOST_SSH) and records the behavioral-canary receipt on the host
 etch upgrade status                                    # per-family write qualification of the running Altium build (maintainer list, selftest, manual, or unqualified); applies the cached/bundled maintainer list first
 etch upgrade qualify --manual --family F [--family G] --reason "..."   # your own override: qualify writes in these families on the running Altium build (--all: every family)
@@ -194,7 +194,11 @@ Release mode is separate and stays audited: `etch release apply LIBRARY DESIRED 
 --approval A --attribution-ledger L` runs the hash-bound `library.state.apply` chain.
 The release flow lives under `etch release`: `plan`, `review`, `review-plan`, `approve`,
 `reject`, `apply`, `attribution`, `verify`, and `batch compile` / `batch apply` for a
-multi-library release. On the daily `apply`, `--require-risk-approval` / `--release` make
+multi-library release. Each library row of a batch draft names its `approval_path` and
+`attribution_ledger_path`. The first `batch apply` prepares the staging copies, writes one plan per
+library and stops with phase `awaiting_approval` (the journal lists the plans); review and
+approve each plan with `release review-plan` / `release approve`, then run `batch apply` again to
+apply every approved plan and publish all libraries together. On the daily `apply`, `--require-risk-approval` / `--release` make
 risks block (and `--release` also disables restamping and fails `render` on QA findings).
 
 The hash-bound schematic and design checks (`--report`, `--index`, `--contract`, `--verify`,
@@ -263,7 +267,7 @@ The plugin also discovers Altium's installed IPC Footprint Generator through
 its typed server record. `ipc_footprint.batch` drives Altium's built-in native
 batch creator as the primary path, with a managed queue of built-in single
 wizards only for explicit fallback families. Native 3D generation defaults on
-and the IPC density default is high (`L`).
+and the IPC density default is Nominal (`N`; ask for `L` or `M` explicitly).
 
 The managed API also exposes a versioned design-state v2 layer and canonical
 BOM management. Agents can inspect/diff independently hashed native scopes,
@@ -342,6 +346,12 @@ touched), then the guard latch is cleared. This works the same in local and remo
 no ssh. The job itself usually ends with an error (the dialog interrupted it); the dialog's text is
 in the screenshot.
 `etch dialog dismiss` does the same by hand; `ETCH_AUTO_DISMISS_DIALOGS=0` turns it off.
+
+**Sign-in windows.** etch never triggers, uses or completes an Altium 365 / account sign-in. A window whose
+title or class looks like a sign-in (sign in, log in, Altium 365, account, Workspace login) is cancelled or
+closed without typing anything, and the job fails at once with `ALTIUM_SIGN_IN_REQUIRED` and a plain message;
+etch does not wait, dismiss-and-retry or resubmit around it. Sign in yourself in Altium only if you want to.
+Licence windows keep `ACTION_DIALOG_SIGNIN_LICENSE_DENIED`.
 
 ## Keeping the host fast
 
@@ -507,14 +517,10 @@ How to explore an existing design step by step: the etch-review skill ([SKILL.md
 - `GET /v1/jobs/{id}` and `POST /v1/jobs/{id}/cancel`
 - `GET /v1/jobs/{id}/artifacts` and `/v1/jobs/{id}/artifacts/{opaque-id}`
 
-These routes are also reachable from the low-level protocol client
-`python -m etch_for_altium.cli` (not `etch`): `health`, `ready`, `capabilities`,
-`openapi`, `activity`, `events`, `wait-idle`, `recovery`, `call`, `submit`, `job`,
-`cancel`, `replay`, `artifacts`, `download` and `capture-ui`. Its `call` accepts an
-optional `--idempotency-key`; repeated identical submissions return the same
-durable job. With `etch`, use `etch doctor` / `etch status` for health and
-readiness, `etch actions` / `etch describe` for capabilities, and `etch call` /
-`etch job` for jobs. Results that can be far over the 16 MiB job reply
+With `etch`, use `etch doctor` / `etch status` for health and readiness,
+`etch actions` / `etch describe` for capabilities, and `etch call` / `etch job`
+for jobs. From Python, `etch_for_altium.managed_bridge.ManagedBridge` is the one
+client of these routes. Results that can be far over the 16 MiB job reply
 (`design.annotation_swap.inspect`) are written by the plugin to a file under
 `<host work root>\_results\` and streamed to `<state dir>/results/` with a sha256
 check (the host allows up to 2 GiB for these files, also when you set your own
@@ -563,18 +569,26 @@ transactional native room replication. See
 
 ## Complete project scaffolding
 
-`project.validate_scaffold`, `project.plan_scaffold` and
-`project.apply_scaffold` accept the strict
+`project.scaffold.plan` and
+`project.scaffold.apply` accept the strict
 [`project-scaffold.schema.json`](../schemas/project-scaffold.schema.json) contract.
 The IR configures project hierarchy and net naming, all 17 ERC connection-matrix
 rows, project/document class generation, project parameters, SchDoc sheet size,
 orientation, border, title block and template, ports, net labels, child-sheet
 symbols/entries, signal harnesses/connectors/entries, PCB copper stackup and
 typed design rules. Binary SchDoc/PcbDoc/OutJob documents are copied from
-explicit trusted templates; no synthetic Altium binary is invented. PcbDoc
-scaffold entries carry an explicit polygonal `vertices_nm` outline and are
-initialized through Altium's native board object model before the project is
-compiled. Later managed PCB and OutJob plans own their detailed intent.
+explicit trusted templates or, when a document names no `template`, created by
+Altium itself (its own new-document route, then a native save-as); no synthetic
+Altium binary is invented. Sheet format and board outline are applied the same
+way in both cases. PcbDoc scaffold entries carry an explicit polygonal outline
+and are initialized through Altium's native board object model before the
+project is compiled. Later managed PCB and OutJob plans own their detailed intent.
+
+Lengths may be written in mm: `vertices_mm: [[0, 0], [50, 0], [50, 30], [0, 30], [0, 0]]`,
+a unit string (`"at": ["30mm", "20mm"]`, `"offset": "200mil"`), or the older
+`*_nm` integers. The schema accepts all three, and every client path (`etch call`,
+the MCP passthrough, the CLI) sends the expanded `*_nm` form, so plan and apply
+hash the same whichever form or entry point you use.
 
 Within one schematic sheet, named connectivity is authored with net labels.
 Ports and sheet entries are reserved for hierarchy boundaries. Altium keeps a
@@ -742,7 +756,7 @@ released visibility flags in a `finally` path.
 
 ## Output jobs and fabrication
 
-`project.inspect_outjob` normalizes named containers and numbered generators.
+`outjob.inspect` normalizes named containers and numbered generators.
 Recognized typed families are Gerber, Gerber X2, ODB++, IPC-2581, NC drill,
 pick-and-place, test-point, BOM, PCB print and schematic print.
 
@@ -755,7 +769,7 @@ pick-and-place and test-point settings. It parses the written file again and
 fails on any enable-state mismatch. See
 [`examples/configure-fabrication-outjob.json`](../examples/configure-fabrication-outjob.json).
 
-`project.run_outjob` focuses and conditionally compiles the exact `.PrjPcb`,
+`outjob.run` focuses and conditionally compiles the exact `.PrjPcb`,
 focuses the project-owned OutJob editor, supplies the exact `OutputMedium`, and
 uses Altium's documented `WorkspaceManager:Print` or
 `WorkspaceManager:GenerateReport` OutputBatch process. The source is not

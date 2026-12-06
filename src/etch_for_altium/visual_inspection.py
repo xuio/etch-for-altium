@@ -6,12 +6,11 @@ from datetime import datetime, timezone
 from html import escape
 import hashlib
 import json
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Iterable
 
 from .artifacts import artifact_record, atomic_json, sha256
 from .rendering import inspect_png
-from .schema_ids import matches as schema_matches
 
 
 SCHEMA = "org.etch.altium-visual-review"
@@ -123,29 +122,6 @@ def diagnostic_focus_targets(report: dict, *, maximum: int = 100) -> list[dict]:
     return targets
 
 
-def run_diagnostic_visual_review(bridge, *, report: dict, native_root: str,
-                                 local_root: Path, maximum: int = 100) -> dict:
-    """Cross-probe diagnostics and emit one hash-bound native review bundle per target."""
-    results = []
-    for index, target in enumerate(diagnostic_focus_targets(report, maximum=maximum), 1):
-        stem = f"diagnostic-{index:04d}"
-        native_output = str(PureWindowsPath(native_root) / stem / "captures")
-        native_manifest = str(PureWindowsPath(native_root) / stem / "native-manifest.json")
-        native_semantic = str(PureWindowsPath(native_root) / stem / "native-semantic.json")
-        result = run_visual_inspection(bridge, native_path=target["document_path"],
-            native_output_directory=native_output, native_manifest_path=native_manifest,
-            native_semantic_path=native_semantic, local_output=local_root / stem,
-            selected_unique_ids=target["selected_unique_ids"], views=["2d"],
-            layers=target["layers"], target_label=str(target["diagnostic_id"]))
-        results.append({"target": target, "result": result})
-    manifest = {"schema": SCHEMA + "-diagnostic-cross-probe", "version": "1.0.0",
-                "target_count": len(results), "results": results,
-                "authority": "native diagnostic identities plus Altium editor captures"}
-    local_root.mkdir(parents=True, exist_ok=True)
-    atomic_json(local_root / "diagnostic-cross-probe.json", manifest)
-    return manifest
-
-
 def build_agent_review_queue(*, diagnostics: dict, output: Path,
                              visual_reviews: list[dict] | None = None,
                              semantic_diff: dict | None = None,
@@ -246,7 +222,7 @@ def verify_change_review(before_bundle: Path, after_bundle: Path, comparison_pat
                          receipt_path: Path) -> dict:
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     comparison = json.loads(comparison_path.read_text(encoding="utf-8"))
-    valid = (schema_matches(receipt.get("schema"), SCHEMA + "-change-receipt") and
+    valid = (receipt.get("schema") == SCHEMA + "-change-receipt" and
              receipt.get("before_bundle_sha256") == sha256(before_bundle) and
              receipt.get("after_bundle_sha256") == sha256(after_bundle) and
              receipt.get("comparison_sha256") == sha256(comparison_path) and
@@ -483,7 +459,7 @@ def verify_review_receipt(bundle_path: Path, receipt_path: Path) -> dict:
     bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
     waivers_valid = all(item.get("finding_code") and str(item.get("reason") or "").strip()
                         for item in receipt.get("waivers", []))
-    valid = (schema_matches(receipt.get("schema"), SCHEMA + "-receipt") and
+    valid = (receipt.get("schema") == SCHEMA + "-receipt" and
              receipt.get("bundle_sha256") == sha256(bundle_path) and
              receipt.get("decision") in {"pass", "fail", "needs-work"} and
              bool(str(receipt.get("reviewer") or "").strip()) and waivers_valid)

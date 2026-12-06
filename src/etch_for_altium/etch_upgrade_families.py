@@ -14,6 +14,7 @@ paths inside that work dir.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -29,13 +30,15 @@ SELFTEST_RULE = "ETCH_SELFTEST_WIDTH"
 #: qualification (`etch upgrade qualify --manual ...` or the maintainer list).
 NOT_SELF_TESTABLE = {
     "draftsman": "overlay-only writers (Draftsman documents need the private overlay build)",
-    "harness-multiboard": ("needs Altium multi-board (SystemDesigner/MbsDoc) native templates and a "
-                           "multi-board design to run against"),
     "project-state": "approval-bound writer: the self test never mints plan approvals",
     "variant-bom": ("approval-bound writer (design.variant.apply); the direct variant/BOM writers are "
                     "canary-only seeds"),
     "state": "needs an approved schema-migration plan on a stored design IR; no bundled candidate",
 }
+
+
+class CaseSkipped(RuntimeError):
+    """A case that cannot run on this host for a stated reason (``skipped(reason)``, never ``failed``)."""
 
 
 def contains(value: Any, needle: Any) -> bool:
@@ -195,7 +198,19 @@ def _schematic(run: "Run") -> dict[str, dict]:
     style = ((applied.get("result") or {}).get("sheet") or {}).get("sheet_style")
     if style != "eSheetA3":
         raise RuntimeError(f"schematic.document.set-sheet: read back sheet style {style!r}, wrote A3")
-    return {"sheet_style_apply": {"status": "passed", "evidence_sha256": evidence}}
+    # Update From Libraries: a library made from the sheet's own project must plan no symbol or model update
+    # (instance parameter values may differ: Altium keeps one symbol per library reference).
+    library = rf"{run.folder('schematic')}\etch-selftest-made.SchLib"
+    run.job("library_make", "schematic.library.make", {"path": sheet, "output_path": library}, write=True)
+    if not run.remote_sha256(library):
+        raise RuntimeError("schematic.library.make: no SchLib on disk")
+    planned, plan_evidence = run.job("parts_update_plan", "schematic.parts_update.plan",
+                                     {"path": sheet, "library_path": library, "expected_sha256": run.remote_sha256(sheet)})
+    operations = (((planned.get("result") or {}).get("plan") or {}).get("operations"))
+    if not isinstance(operations, list) or any(set(op.get("changes") or {}) - {"parameters"} for op in operations):
+        raise RuntimeError(f"schematic.parts_update.plan: a library made from the design planned updates: {operations!r}")
+    return {"sheet_style_apply": {"status": "passed", "evidence_sha256": evidence},
+            "parts_update_plan": {"status": "passed", "evidence_sha256": plan_evidence}}
 
 
 def _library(run: "Run") -> dict[str, dict]:
@@ -273,6 +288,38 @@ def _render(run: "Run") -> dict[str, dict]:
     return cases
 
 
+def _multiboard(run: "Run") -> dict[str, dict]:
+    """A two-board multi-board project from scratch (no template): PrjMbd, MbsDoc and MbaDoc made by Altium, both
+    child projects members after a reload, import run; read back through multiboard.inspect and
+    multiboard.assembly.inspect."""
+    from .etch_upgrade import _nodemcu
+    folder = run.folder("harness-multiboard")
+    children = []
+    for board in ("BOARD_A", "BOARD_B"):
+        for suffix in ("SchDoc", "PcbDoc"):
+            run.stage(_nodemcu(f"NODEMCU_ESP12.{suffix}"), rf"harness-multiboard\{board}\NODEMCU_ESP12.{suffix}")
+        children.append(run.stage(_nodemcu("NODEMCU_ESP12.PrjPCB"), rf"harness-multiboard\{board}\{board}.PrjPcb"))
+    project = rf"{folder}\system\SELFTEST.PrjMbd"
+    system, assembly = rf"{folder}\system\SELFTEST.MbsDoc", rf"{folder}\system\SELFTEST.MbaDoc"
+    try:
+        created, evidence = run.job("multiboard_create", "multiboard.project.create", {
+            "project_path": project, "child_projects": children, "assembly_path": assembly}, write=True)
+    except RuntimeError as error:
+        if "MULTIBOARD_WRITES_DISABLED" in str(error):
+            raise CaseSkipped("multi-board writes are off on this host (server.json multiboardWritesEnabled)") from error
+        raise
+    readback, _ = run.job("multiboard_readback", "multiboard.inspect", {"path": system})
+    if not isinstance((readback.get("result") or {}).get("modules"), list):
+        raise RuntimeError("multiboard.project.create: the new MbsDoc does not read back")
+    members = (created.get("result") or {}).get("members") or []
+    if len(members) != 4 or not all(row.get("member") for row in members):
+        raise RuntimeError(f"multiboard.project.create: project membership not read back after reload: {members}")
+    parts, _ = run.job("multiboard_assembly_readback", "multiboard.assembly.inspect", {"path": assembly})
+    if (parts.get("result") or {}).get("part_count") != 2:
+        raise RuntimeError("multiboard.project.create: the MbaDoc does not read back 2 board parts")
+    return {"multiboard_project_create": {"status": "passed", "members": len(members), "evidence_sha256": evidence}}
+
+
 @dataclass(frozen=True)
 class FamilyCase:
     family: str
@@ -303,10 +350,292 @@ CASES: tuple[FamilyCase, ...] = (
     FamilyCase("output", "ActiveBOM create", ("outjob.activebom.create",), _output),
     FamilyCase("sync", "mutation guard probe", ("sync.mutation_guard.probe",), _sync),
     FamilyCase("vcs", "local repository", ("vcs.initialize", "vcs.inspect"), _vcs),
+    FamilyCase("harness-multiboard", "multi-board project from scratch (no template), import, readback",
+               ("multiboard.project.create", "multiboard.inspect", "multiboard.assembly.inspect"), _multiboard),
     FamilyCase("design-state", "inspect, plan, apply, empty re-plan",
                ("design.state.inspect", "design.state.plan", "design.state.apply"), _design_state),
 )
 
+
+
+# --------------------------------------------------------------------------- native write routes
+# One family case above is a smoke test: it proves one small write. A family's actions often reach Altium through
+# several distinct native write routes (an OutJob run, a STEP export, an ECO, a desired-state apply), and one route
+# can break on a new Altium build while another still works. So a family is qualified only when its smoke case AND
+# every route case below that names the family passed. A route without a runner (``run is None``) has no self test
+# yet: its family stays unqualified by the self test (``skipped``, never ``passed``) and needs the maintainer list.
+# To add a route: one RouteCase line in ROUTES (and its runner); the receipt key is the route id.
+
+#: Managed prefix and id of the routing-topology route case.
+ROUTE_PREFIX, ROUTE_TRACK = "ETCHST", "SELFTEST01"
+_COPPER_GERBER = re.compile(r"\.(GTL|GBL|G\d+|GP\d+)$", re.IGNORECASE)
+_NC_DRILL = re.compile(r"(\.DRL|\.DRR|RoundHoles\.TXT|SlotHoles\.TXT)$", re.IGNORECASE)
+_PICK_PLACE = re.compile(r"pick ?place|\.pnp$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class RouteCase:
+    route: str                        # stable id; the receipt key (``routes.<route>``)
+    family: str
+    label: str
+    actions: tuple[str, ...]          # every action the route case submits (an `incompatible` one skips the route)
+    run: Callable[["Run"], dict[str, dict]] | None
+    pending: str = ""                 # why there is no runner yet (``run is None``)
+    blocked: str = ""                 # a known host finding that stops the runner: skipped as expected-blocked
+
+
+def _route_input(key: str):
+    """A site-provided route input (etch_upgrade.ROUTE_INPUTS); CaseSkipped when it is not configured."""
+    from .etch_upgrade import canary_input
+    try:
+        return canary_input(key)
+    except FileNotFoundError as error:
+        raise CaseSkipped(f"route input missing: {error}") from error
+
+
+def _file_names(job: dict) -> list[str]:
+    return [str(item.get("path") or "").rsplit("\\", 1)[-1] for item in (job.get("result") or {}).get("files") or []
+            if isinstance(item, dict)]
+
+
+def _attach_outjob(run: "Run", name: str, project: str, outjob: str, medium: str) -> None:
+    """Attach a staged OutJob to the staged project and bind ``medium`` to it (what `etch outputs` does once)."""
+    run.job(f"{name}_attach", "outjob.attach",
+            {"project_path": project, "path": outjob, "expected_project_sha256": run.remote_sha256(project)}, write=True)
+    run.job(f"{name}_bind", "outjob.apply", {"project_path": project, "path": outjob, "target_medium": medium,
+                                             "expected_sha256": run.remote_sha256(outjob), "outputs": []}, write=True)
+
+
+def _route_outjob_run(run: "Run") -> dict[str, dict]:
+    """outjob.run on a fabrication OutJob (copper Gerber + NC drill) and an assembly OutJob (pick and place)."""
+    staged = run.project("route-outjob-run")
+    folder = run.folder("route-outjob-run")
+    cases = {}
+    for key, role, medium, wanted in (
+            ("outjob_fab", "Fabrication", "Fabrication", {"copper Gerber": _COPPER_GERBER, "NC drill": _NC_DRILL}),
+            ("outjob_assembly", "Assembly", "AssemblyData", {"pick and place": _PICK_PLACE})):
+        outjob = run.stage(_route_input(key), rf"route-outjob-run\{role}.OutJob")
+        _attach_outjob(run, f"outjob_{role.lower()}", staged["project"], outjob, medium)
+        job, evidence = run.job(f"outjob_run_{role.lower()}", "outjob.run", {
+            "project_path": staged["project"], "path": outjob, "output_directory": rf"{folder}\out-{medium}",
+            "output_kind": "folder", "output_medium": medium, "overwrite_existing": True, "open_output": False}, write=True)
+        names = _file_names(job)
+        missing = sorted(label for label, pattern in wanted.items() if not any(pattern.search(name) for name in names))
+        if missing:
+            raise RuntimeError(f"outjob.run {role} medium {medium}: no {', '.join(missing)} file among {names[:12]}")
+        cases[f"outjob_run_{role.lower()}"] = {"status": "passed", "files": len(names), "evidence_sha256": evidence}
+    return cases
+
+
+def _route_board_step(run: "Run") -> dict[str, dict]:
+    """Board STEP through the assembly OutJob's STEP outputer (pcb.mcad.export_step); the file must be a STEP
+    file with at least one product."""
+    staged = run.project("route-board-step")
+    folder = run.folder("route-board-step")
+    outjob = run.stage(_route_input("outjob_assembly"), r"route-board-step\Assembly.OutJob")
+    _attach_outjob(run, "board_step", staged["project"], outjob, "AssemblyData")
+    job, evidence = run.job("board_step", "pcb.mcad.export_step", {
+        "project_path": staged["project"], "outjob_path": outjob, "output_directory": rf"{folder}\step"}, write=True)
+    files = [item for item in (job.get("result") or {}).get("files") or []
+             if isinstance(item, dict) and str(item.get("path") or "").lower().endswith((".step", ".stp"))]
+    if not files:
+        raise RuntimeError("pcb.mcad.export_step: no STEP file in the result")
+    target = run.local / "board.step"
+    run.bridge.download_artifact(str(files[0]["path"]), files[0]["sha256"], target)
+    text = target.read_text(encoding="latin-1", errors="replace")
+    if not text.startswith("ISO-10303-21") or "PRODUCT(" not in text.replace(" ", ""):
+        raise RuntimeError("pcb.mcad.export_step: the file is not a STEP file with a product")
+    return {"board_step_export": {"status": "passed", "bytes": len(text), "evidence_sha256": evidence}}
+
+
+def _route_topology(run: "Run") -> dict[str, dict]:
+    """pcb.routing.topology.apply: create one managed track, read it back, delete it, read back its absence."""
+    pcb = run.project("route-topology")["pcb"]
+    track = {"id": ROUTE_TRACK, "family": "track", "properties": {
+        "layer": "Top Layer", "start_nm": [5_000_000, 5_000_000], "end_nm": [25_000_000, 5_000_000],
+        "width_nm": 250_000, "locked": False}}
+    base = {"path": pcb, "managed_prefix": ROUTE_PREFIX, "reconnect": []}
+    job, evidence = run.job("topology_create", "pcb.routing.topology.apply",
+                            {**base, "expected_sha256": run.hashes[pcb], "routes": [track]}, write=True)
+    created = _changed(run, pcb, run.hashes[pcb])
+    # Altium keeps no etch id on a track: the plugin reports the ownership index (UnionIndex) it gave the new route,
+    # and the readback lists routes by that index (stable_id is Altium-derived).
+    owner = next((row.get("ownership_index") for row in (job.get("result") or {}).get("changes") or []
+                  if isinstance(row, dict) and row.get("id") == ROUTE_TRACK), None)
+    if owner is None:
+        raise RuntimeError("pcb.routing.topology.apply: no ownership index reported for the new track")
+    readback, _ = run.job("topology_readback", "pcb.routing.topology.inspect", {"path": pcb, "managed_prefix": ROUTE_PREFIX})
+    if not any(row.get("ownership_index") == owner for row in (readback.get("result") or {}).get("routes") or []):
+        raise RuntimeError("pcb.routing.topology.apply: the managed track is not read back")
+    run.job("topology_delete", "pcb.routing.topology.apply", {**base, "expected_sha256": created, "routes": []}, write=True)
+    _changed(run, pcb, created)
+    gone, _ = run.job("topology_gone", "pcb.routing.topology.inspect", {"path": pcb, "managed_prefix": ROUTE_PREFIX})
+    if any(row.get("ownership_index") == owner for row in (gone.get("result") or {}).get("routes") or []):
+        raise RuntimeError("pcb.routing.topology.apply: the deleted managed track is still read back")
+    return {"routing_topology_round_trip": {"status": "passed", "evidence_sha256": evidence}}
+
+
+def _route_rules_import(run: "Run") -> dict[str, dict]:
+    """pcb.rules.import (Altium's Rules Editor import) of a site .RUL file in add-replace mode."""
+    pcb = run.project("route-rules-import")["pcb"]
+    rules = run.stage(_route_input("rules"), r"route-rules-import\selftest.RUL")
+    _, evidence = run.job("rules_import", "pcb.rules.import", {
+        "path": pcb, "expected_sha256": run.hashes[pcb], "rules_file": rules,
+        "expected_rules_file_sha256": run.hashes[rules], "mode": "add-replace"}, write=True)
+    _changed(run, pcb, run.hashes[pcb])
+    return {"rules_import": {"status": "passed", "evidence_sha256": evidence}}
+
+
+def _route_silkscreen(run: "Run") -> dict[str, dict]:
+    """pcb.silkscreen.apply: designator autoposition of one part, read back by an all-noop re-plan after save/reopen."""
+    pcb = run.project("route-silkscreen")["pcb"]
+    silk = {"designator": "top-center", "components": ["C1"]}
+    _, evidence = run.job("silkscreen_apply", "pcb.silkscreen.apply",
+                          {"path": pcb, "expected_sha256": run.hashes[pcb], **silk}, write=True)
+    _changed(run, pcb, run.hashes[pcb])
+    replan, _ = run.job("silkscreen_replan", "pcb.silkscreen.plan", {"path": pcb, **silk})
+    if any(change.get("op") != "noop" for change in (replan.get("result") or {}).get("changes") or []):
+        raise RuntimeError("pcb.silkscreen.apply: the autoposition was not read back after save/reopen")
+    return {"silkscreen_apply": {"status": "passed", "evidence_sha256": evidence}}
+
+
+def _route_unions(run: "Run") -> dict[str, dict]:
+    """pcb.unions.create: one native simple union from two free tracks, read back after save/reopen."""
+    pcb = run.project("route-unions")["pcb"]
+    routes, _ = run.job("unions_routes", "pcb.routing.topology.inspect", {"path": pcb, "copper_only": True})
+    free = [row["stable_id"] for row in (routes.get("result") or {}).get("routes") or []
+            if row.get("family") == "track" and not row.get("ownership_index") and row.get("stable_id")][:2]
+    if len(free) != 2:
+        raise RuntimeError("pcb.routing.topology.inspect: the fixture board has no two free tracks")
+    created, evidence = run.job("unions_create", "pcb.unions.create",
+                                {"path": pcb, "expected_sha256": run.hashes[pcb], "stable_ids": free}, write=True)
+    result = created.get("result") or {}
+    if result.get("persisted_union_indexes") != [result.get("union_index")]:
+        raise RuntimeError(f"pcb.unions.create: union {result.get('union_index')} read back as {result.get('persisted_union_indexes')}")
+    return {"unions_create": {"status": "passed", "evidence_sha256": evidence}}
+
+
+def _route_eco(run: "Run") -> dict[str, dict]:
+    """pcb.eco_from_schematic (plan_now) on the staged NodeMCU project: the public fixture has 8 schematic -> PCB
+    differences. Runs without an approval only through the plugin's self-test canary exemption (files
+    etch staged into this run's work dir); then a fresh plan must select nothing."""
+    staged = run.project("route-eco")
+    folder = run.folder("route-eco")
+    project, pcb = staged["project"], staged["pcb"]
+    job, evidence = run.job("eco_apply", "pcb.eco_from_schematic", {
+        "project_path": project, "pcb_path": pcb, "expected_project_sha256": run.hashes[project],
+        "expected_pcb_sha256": run.hashes[pcb], "plan_now": True, "plan_path": rf"{folder}\eco\plan.json",
+        "report_path": rf"{folder}\eco\compare.txt", "journal_path": rf"{folder}\eco\journal.json",
+        "receipt_path": rf"{folder}\eco\receipt.json", "second_report_path": rf"{folder}\eco\second-compare.txt"}, write=True)
+    result = job.get("result") or {}
+    if result.get("status") != "converged":
+        raise RuntimeError(f"pcb.eco_from_schematic: status {result.get('status')!r}, not converged")
+    _changed(run, pcb, run.hashes[pcb])
+    again, _ = run.job("eco_replan", "pcb.eco.plan", {
+        "project_path": project, "pcb_path": pcb, "expected_project_sha256": run.remote_sha256(project),
+        "expected_pcb_sha256": run.remote_sha256(pcb), "plan_path": rf"{folder}\eco\replan.json",
+        "report_path": rf"{folder}\eco\recompare.txt"})
+    left = (again.get("result") or {}).get("selected_operation_count")
+    if left is None or left:
+        raise RuntimeError(f"pcb.eco_from_schematic: the second plan selects {left!r} change(s), expected 0")
+    return {"eco_apply": {"status": "passed", "evidence_sha256": evidence}}
+
+
+#: Stable ids / names the schematic, harness and library route cases create and delete again.
+ROUTE_LABEL, ROUTE_HARNESS, ROUTE_FOOTPRINT = "ETCH-SELFTEST-LABEL", "ETCH-SELFTEST-HARNESS", "ETCH_SELFTEST_FP"
+
+
+def _schematic_round_trip(run: "Run", name: str, action: str, operation: dict, needle: str) -> str:
+    """Create one object with ``action`` on a staged SchDoc, read it back, delete it, read back its absence."""
+    sheet = run.project(f"route-{name}")["sch"]
+    _, evidence = run.job(f"{name}_create", action, {"path": sheet, "expected_sha256": run.hashes[sheet],
+                                                      "operations": [operation]}, write=True)
+    created = _changed(run, sheet, run.hashes[sheet])
+    readback, _ = run.job(f"{name}_readback", "schematic.inspect", {"path": sheet, "include_primitives": True})
+    if not contains(readback.get("result"), needle):
+        raise RuntimeError(f"{action}: the new {operation['kind']} is not read back")
+    run.job(f"{name}_delete", action, {"path": sheet, "expected_sha256": created, "allow_delete": True, "operations": [
+        {"action": "delete", "stable_id": operation["stable_id"], "kind": operation["kind"]}]}, write=True)
+    _changed(run, sheet, created)
+    gone, _ = run.job(f"{name}_gone", "schematic.inspect", {"path": sheet, "include_primitives": True})
+    if contains(gone.get("result"), needle):
+        raise RuntimeError(f"{action}: the deleted {operation['kind']} is still read back")
+    return evidence
+
+
+def _route_schematic_apply(run: "Run") -> dict[str, dict]:
+    evidence = _schematic_round_trip(run, "schematic-apply", "schematic.apply", {
+        "action": "create", "stable_id": ROUTE_LABEL, "kind": "net-label",
+        "properties": {"text": ROUTE_LABEL, "at_internal": [1_000_000, 1_000_000]}}, ROUTE_LABEL)
+    return {"schematic_apply_round_trip": {"status": "passed", "evidence_sha256": evidence}}
+
+
+def _route_harness(run: "Run") -> dict[str, dict]:
+    evidence = _schematic_round_trip(run, "harness", "harness.apply", {
+        "action": "create", "stable_id": ROUTE_HARNESS, "kind": "harness-connector",
+        "properties": {"name": ROUTE_HARNESS, "at_internal": [2_000_000, 2_000_000],
+                       "width_internal": 1_000_000, "height_internal": 1_000_000,
+                       "entries": [{"stable_id": ROUTE_HARNESS + "-1", "name": "SIG", "side": 0,
+                                    "distance_from_top_internal": 100_000}]}}, ROUTE_HARNESS)
+    return {"harness_round_trip": {"status": "passed", "evidence_sha256": evidence}}
+
+
+def _route_library_apply(run: "Run") -> dict[str, dict]:
+    """library.apply on a staged copy of the bundled PcbLib: create a one-track footprint, read it back, delete it."""
+    from .etch_upgrade import RENDER_PCBLIB, fixture
+    library = run.stage(fixture(RENDER_PCBLIB), r"route-library-apply\selftest.PcbLib")
+    track = {"kind": "track", "layer": "TopOverlay", "x1_internal": 0, "y1_internal": 0, "x2_internal": 100_000,
+             "y2_internal": 0, "width_internal": 10_000}
+    _, evidence = run.job("library_create", "library.apply", {"path": library, "expected_sha256": run.hashes[library],
+        "operations": [{"action": "create", "name": ROUTE_FOOTPRINT, "primitives": [track]}]}, write=True)
+    created = _changed(run, library, run.hashes[library])
+    readback, _ = run.job("library_readback", "library.inspect", {"path": library})
+    if not contains(readback.get("result"), ROUTE_FOOTPRINT):
+        raise RuntimeError("library.apply: the new footprint is not read back")
+    run.job("library_delete", "library.apply", {"path": library, "expected_sha256": created, "allow_delete": True,
+        "operations": [{"action": "delete", "name": ROUTE_FOOTPRINT}]}, write=True)
+    _changed(run, library, created)
+    gone, _ = run.job("library_gone", "library.inspect", {"path": library})
+    if contains(gone.get("result"), ROUTE_FOOTPRINT):
+        raise RuntimeError("library.apply: the deleted footprint is still read back")
+    return {"library_apply_round_trip": {"status": "passed", "evidence_sha256": evidence}}
+
+
+def _route_draftsman(run: "Run") -> dict[str, dict]:
+    raise CaseSkipped("expected-blocked")      # never reached: the route is marked blocked
+
+
+_APPROVAL = "approval-bound writer: the self test never mints plan approvals"
+ROUTES: tuple[RouteCase, ...] = (
+    RouteCase("outjob-run", "output", "OutJob run: Gerber + NC drill, pick and place",
+              ("outjob.attach", "outjob.apply", "outjob.run"), _route_outjob_run),
+    RouteCase("board-step", "import-export", "board STEP export", ("outjob.attach", "outjob.apply", "pcb.mcad.export_step"),
+              _route_board_step),
+    RouteCase("eco", "pcb", "ECO schematic -> PCB (self-test canary exemption)", ("pcb.eco_from_schematic", "pcb.eco.plan"), _route_eco),
+    RouteCase("rules-import", "pcb", "rules import (.RUL)", ("pcb.rules.import",), _route_rules_import),
+    RouteCase("schematic-apply", "schematic", "net label create, readback, delete", ("schematic.apply", "schematic.inspect"),
+              _route_schematic_apply),
+    RouteCase("library-apply", "library", "footprint create, readback, delete", ("library.apply", "library.inspect"),
+              _route_library_apply),
+    RouteCase("design-pcb-apply", "pcb-state", "board-state plan apply", ("design.pcb.apply",), None,
+              "needs an IR-v2 desired-bundle edit (pull, change one resource, re-hash the manifest); the self-test canary exemption is in place"),
+    RouteCase("routing-topology", "routing", "managed track create, readback, delete",
+              ("pcb.routing.topology.apply", "pcb.routing.topology.inspect"), _route_topology),
+    RouteCase("silkscreen", "routing", "designator autoposition, save/reopen re-plan",
+              ("pcb.silkscreen.apply", "pcb.silkscreen.plan"), _route_silkscreen),
+    RouteCase("unions", "routing", "native simple union create + readback",
+              ("pcb.routing.topology.inspect", "pcb.unions.create"), _route_unions),
+    RouteCase("stitching", "routing", "via stitching apply", ("pcb.stitching.apply", "pcb.stitching.plan"), None,
+              "Altium's stitching fill raises an Information box on 26.12 (host dialog policy pending)"),
+    RouteCase("draftsman", "draftsman", "Draftsman plan apply", ("design.draftsman.apply",), _route_draftsman,
+              blocked="DRAFTSMAN-PROGRESS-DIALOG: Draftsman's 'Updating Board Information' progress window fails the job host-side"),
+    RouteCase("harness", "harness-multiboard", "harness connector create, readback, delete", ("harness.apply", "schematic.inspect"),
+              _route_harness),
+)
+
+
+def routes_for(family: str) -> tuple[RouteCase, ...]:
+    return tuple(route for route in ROUTES if route.family == family)
 
 def catalogue() -> list[dict]:
     from . import etch_resources

@@ -222,6 +222,7 @@ internal sealed class ManagedHttpHost : IDisposable
                 var overwrite = string.Equals(context.Request.QueryString["overwrite"], "true", StringComparison.OrdinalIgnoreCase);
                 var expectedCurrent = context.Request.QueryString["expected_current_sha256"];
                 await ReceiveArtifact(context, artifact, expected, expectedCurrent, overwrite).ConfigureAwait(false);
+                SelfTestCanary.Ledger.Record(artifact, expected, ServerConfig.InstanceId);   // etch-staged self-test scratch file
                 return;
             }
             if (path == "/v1/ui/snapshot.png" && context.Request.HttpMethod == "GET")
@@ -578,7 +579,12 @@ internal sealed class ManagedHttpHost : IDisposable
         if (!config.RequireSignedRequests)
             return;
         var (unix, nonce, signature) = ClaimNonce(request, config);
-        VerifySignature(config, nonce, signature, RequestSignatureCore.JobCanonical(unix, nonce, job.Action, job.IdempotencyKey, job.Params.GetRawText()));
+        // Version 2 (etch-job-v2) covers every top-level field, self_test included; version 1 only without self_test.
+        if (RequestSignatureCore.JobSignatureProblem(config.HmacSecret!, unix, nonce, job.Action, job.IdempotencyKey,
+                job.Params.GetRawText(), job.SelfTest?.Raw, signature, out _) is not { } problem)
+            return;
+        _nonces.TryRemove(nonce, out _);
+        throw new ApiException(401, problem.Code, problem.Message);
     }
 
     /// <summary>Route signature (etch-route-v1) for every authenticated POST outside the job form and for the raw
@@ -688,6 +694,7 @@ internal sealed class ManagedHttpHost : IDisposable
             var root = document.RootElement;
             // "self_test" ({"work_dir", "run"}): `etch upgrade check` marks its throwaway writes; the dispatcher lets such a
             // job past an unqualified family only when every target path is inside that work dir under the canary root.
+            // The version-2 job signature covers its raw text (SelfTestMarker.Raw).
             JsonFields.Only(root, "job request", "action", "params", "self_test");
             if (!root.TryGetProperty("action", out var actionValue) || actionValue.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(actionValue.GetString()))
                 throw new ApiException(400, "INVALID_REQUEST", "Action is required.");
@@ -703,6 +710,8 @@ internal sealed class ManagedHttpHost : IDisposable
             }
             else
                 parameters = JsonDocument.Parse("{}").RootElement.Clone();
+            if (SelfTestCanaryCore.HasReserved(parameters))
+                throw new ApiException(400, "RESERVED_PARAM", $"params.{SelfTestCanaryCore.ReservedParam} is set only by the plugin itself.");
             SelfTestMarker? selfTest = null;
             if (root.TryGetProperty("self_test", out var selfTestValue))
                 selfTest = selfTestValue.ValueKind == JsonValueKind.Object ? SelfTestMarker.From(selfTestValue, parameters)

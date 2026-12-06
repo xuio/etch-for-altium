@@ -40,7 +40,9 @@ internal static class PcbCensusActions
             ?? IClientHelper.OpenDocument(client, "PCB", path)
             ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var modifiedBefore = document.GetModified();
-        ForegroundLease.ShowDocument(client, document);
+        // The census reads the board through the PCB server only. It no longer brings the board to the foreground:
+        // showing a large board left Altium painting it after the job returned, and the next job waited for that
+        // paint in the queue (5-8 s on a 29 MB board).
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path)
             ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);

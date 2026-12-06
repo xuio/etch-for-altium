@@ -178,13 +178,6 @@ internal static class SchRegionMath
         _ => null
     };
 
-    /// <summary>The pin line from its sheet bounding box: along the long axis, through the middle of the short axis.</summary>
-    internal static Segment PinSegment(string source, double x1, double y1, double x2, double y2)
-    {
-        var (l, r, b, t) = (Math.Min(x1, x2), Math.Max(x1, x2), Math.Min(y1, y2), Math.Max(y1, y2));
-        return r - l >= t - b ? new(source, l, (b + t) / 2, r, (b + t) / 2) : new(source, (l + r) / 2, b, (l + r) / 2, t);
-    }
-
     /// <summary>The four edges of a rectangle (body rectangle, sheet symbol).</summary>
     internal static Segment[] RectangleEdges(string source, double x1, double y1, double x2, double y2)
     {

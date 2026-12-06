@@ -270,18 +270,6 @@ def test_rollback_trusts_only_admin_owned_receipts_and_altium_registry_targets()
     assert "ReparsePoint" in script and "Copy-Item -LiteralPath $receipt.registry_backup" not in script
 
 
-def test_certificate_receipt_moves_over_from_the_pre_rename_root(tmp_path):
-    legacy, target = tmp_path / "old-evidence", tmp_path / "Etch" / "evidence" / "managed-api-certificate.json"
-    legacy.mkdir()
-    (legacy / target.name).write_text('{"thumbprint": "AB"}')
-    steps = []
-    assert etch_setup.migrate_certificate_receipt(str(target), dry_run=True, step=steps.append, roots=(str(legacy),))
-    assert not target.exists() and "copy the certificate receipt" in steps[0]
-    etch_setup.migrate_certificate_receipt(str(target), dry_run=False, step=steps.append, roots=(str(legacy),))
-    assert target.read_text() == '{"thumbprint": "AB"}'
-    assert etch_setup.migrate_certificate_receipt(str(target), dry_run=False, step=steps.append, roots=(str(legacy),)) is None
-
-
 # --------------------------------------------------------------------------- 4. runtime user (F6)
 
 ALICE, BOB, ADMIN = "PC\\alice", "PC\\bob", "PC\\admin"
@@ -344,14 +332,12 @@ def test_test_host_actions_are_refused_on_every_mcp_route(monkeypatch, profile):
     assert not recorder.ran()
 
 
-def test_release_profile_drops_the_pre_rename_names_and_refuses_them(tmp_path):
-    """Merge round: published binaries carry no pre-rename names; dev/integration builds keep reading them."""
+def test_no_build_compiles_pre_rename_names_and_packaging_refuses_them(tmp_path):
+    """1.8.1: no build reads pre-rename names; packaging still refuses a binary that carries them."""
     targets = (ROOT / "native/managed-plugin/src/EtchReOverlay.targets").read_text()
-    assert "<EtchLegacyNames Condition=\"'$(EtchReleaseBuild)' == 'true'\">false</EtchLegacyNames>" in targets
-    assert targets.index("'$(EtchReleaseBuild)' == 'true'\">false</EtchLegacyNames>") < targets.index("ETCH_LEGACY_NAMES</DefineConstants>")
-    assert "'$(EtchLegacyNames)' == 'true' or" in targets and "DefineConstants.Contains('ETCH_LEGACY_NAMES')" in targets
+    assert "EtchLegacyNames" not in targets and "ETCH_LEGACY_NAMES" not in targets
     props = ROOT.parent / "etch-overlay.props"
-    assert not props.is_file() or "<EtchLegacyNames Condition=\"'$(EtchReleaseBuild)' != 'true'\">true</EtchLegacyNames>" in props.read_text()
+    assert not props.is_file() or "EtchLegacyNames" not in props.read_text()
     assert "('org.bal'+'dower')" in (WINDOWS / "package-release.ps1").read_text()
     prefix = "org.bal" "dower"
     for encoding in ("ascii", "utf-16-le"):

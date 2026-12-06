@@ -64,7 +64,7 @@ class RecordingBridge:
         self.calls.append((action, params))
         return {"result": self.results[action](params) if callable(self.results[action]) else self.results[action]}
 
-    def run_outjob(self, project, outjob, output_directory, *, output_kind, output_medium=None):
+    def run_outjob(self, project, outjob, output_directory, *, output_kind, output_medium=None, strict_outputs=False):
         return self.call("outjob.run", {"project_path": project, "path": outjob, "output_directory": output_directory,
                                         "output_kind": output_kind, "output_medium": output_medium})
 
@@ -236,6 +236,19 @@ def test_first_apply_after_pull_reuses_the_pulled_host_assets(tmp_path, monkeypa
     monkeypatch.setattr(stager, "remote_sha256", lambda native: probes.append(native))
     staged = etch_daily.stage_assets(stager, bundle, Path(result["asset_directory"]), native_assets)
     assert staged["assets_uploaded"] == 0 and probes == []
+
+
+def test_pull_of_a_local_schdoc_refreshes_the_sheet_not_a_library(tmp_path, monkeypatch):
+    sheet = tmp_path / "board" / "A.SchDoc"
+    sheet.parent.mkdir()
+    sheet.write_bytes(b"sheet")
+    etch_daily, stager, bridge = _project_stager(tmp_path, monkeypatch, {"A.observed.json": "c" * 64})
+    bridge.results["schematic.refresh"] = {"resource_count": 7, "primitive_count": 9, "complete": True}
+    monkeypatch.setattr(stager, "push_input", lambda local, native: type("S", (), {"uploaded": True})())
+    result = etch_daily.pull_sheet(stager, sheet, tmp_path / "board" / "A.observed.json")
+    native = etch_daily.slot_path(stager.settings, sheet)
+    assert bridge.calls == [("schematic.refresh", {"path": native, "bundle_path": native[:-len(".SchDoc")] + ".observed.json"})]
+    assert result["resources"] == 7 and result["complete"] is True and bridge.downloads[0][1] == "c" * 64
 
 
 def etch_daily_sha(path):
@@ -426,7 +439,7 @@ def test_output_package_adds_missing_template_and_binds_an_unbound_medium_once(t
     monkeypatch.setattr(etch_ops, "OUTJOB_TEMPLATES", templates)
     runs = []
 
-    def outputs(bridge, stager, project_path, outjob, *, medium, kind, destination):
+    def outputs(bridge, stager, project_path, outjob, *, medium, kind, destination, strict=False, log=None):
         runs.append((outjob, medium))
         if len(runs) == 1:
             raise ManagedBridgeError(422, {"error": {"code": "OUTJOB_PROJECT_BINDING_MISMATCH"}})

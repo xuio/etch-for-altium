@@ -57,6 +57,7 @@ public static class OutputFolderCore
         ["library.transfer"] = ["destination_path"],            // the destination library
         ["outjob.apply"] = ["output_path"],                     // the OutJob medium's output folder (Altium setting)
         ["pcb.initialize"] = ["output_path"],                   // a new .PcbDoc
+        ["schematic.library.make"] = ["output_path"],           // a new .SchLib (refuses an existing file)
     };
 
     /// <summary>Native process parameters a caller may not set through <c>command_parameters</c> (pcb.export, pcb.import):

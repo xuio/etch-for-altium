@@ -100,6 +100,18 @@ def probed():
     "notice state: shown builds persist once each, with schema and build, and the decision honours them",
     "notice state: the write is atomic (no stage file left behind)",
     "notice state: an unreadable file counts as nothing shown and is replaced on the next write",
+    "canary ledger: records uploads into a self-test work dir only",
+    "canary grant: staged, unchanged files of an allowed self-test ECO job",
+    "canary grant: refused for a non-self-test job and a refused marker",
+    "canary grant: refused for any other action",
+    "canary grant: refused outside the canary root",
+    "canary grant: '..', forward-slash and sibling-prefix escapes refused",
+    "canary grant: a junction or symlink on the way is refused",
+    "canary grant: a pre-existing file the self test did not stage is refused",
+    "canary grant: a staged file changed since staging is refused, and the worker re-checks the hash",
+    "canary grant: another instance's work dir does not count",
+    "canary covers: only granted paths, never with a forged work dir",
+    "canary split: the worker strips the reserved key; a client sending it is detectable",
 ])
 def test_compat_core_case_passed(core, case):
     assert case in core
@@ -258,3 +270,22 @@ def test_bridge_routes_for_records_and_cleanup():
     managed_bridge.ManagedBridge.cleanup_self_test(fake, "C:\\x")
     assert calls == [("POST", "/v1/altium-compat/records", {"op": "append"}), ("POST", "/v1/upgrade-check/cleanup", {"work_dir": "C:\\x"})]
     assert managed_bridge.signature_kind("POST", "/v1/altium-compat/records") == "route"
+
+
+def test_self_test_canary_exemption_is_wired_host_and_worker_side():
+    """Self-test canary rule: the host records etch-staged uploads, grants only exempt self-test jobs, refuses a client that
+    sends the reserved key; the worker splits the grant off and ECO / design.pcb.apply skip the approval only for it."""
+    src = PLUGIN / "src"
+    host = (src / "Etch.Plugin/ManagedHttpHost.cs").read_text()
+    assert "SelfTestCanary.Ledger.Record(artifact, expected, ServerConfig.InstanceId);" in host
+    assert '"RESERVED_PARAM"' in host and "SelfTestCanaryCore.HasReserved(parameters)" in host
+    assert "SelfTestCanary.WithGrant(job.Action, job.Params, job.SelfTest)" in (src / "Etch.Plugin/MainThreadDispatcher.cs").read_text()
+    worker = (src / "Etch.Worker/WorkerEntry.cs").read_text()
+    assert "SelfTestCanaryCore.Split(parametersJson)" in worker and "SelfTestCanaryCore.Current = null;" in worker
+    assert "SelfTestCanaryCore.cs" in (src / "Etch.Worker/Etch.Worker.csproj").read_text()
+    eco = (src / "Etch.Plugin/PcbEcoStateActions.cs").read_text()
+    assert "SelfTestCanaryCore.CurrentCovers(pcbPath) && SelfTestCanaryCore.CurrentCovers(projectPath)" in eco
+    assert "(ServerConfig.IsDailyWorkPath(pcbPath) || selfTestCanary)" in eco
+    pcb = (src / "Etch.Plugin/DesignPcbStateActions.cs").read_text()
+    assert "var attribution = selfTestCanary ? null : ApprovalAttributionActions.Require(parameters, freshPlan);" in pcb
+    assert "Inputs(parameters, ledgerRequired: !selfTestCanary)" in pcb

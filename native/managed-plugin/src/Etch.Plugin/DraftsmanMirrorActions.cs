@@ -49,6 +49,11 @@ internal static class DraftsmanMirrorActions
         }
         var before = Hash(path);
         var raw = ReOverlay.Require(o => o.Draftsman, "draftsman").NativeSnapshot(client, path);
+        // Opening a PCBDwf makes Altium open its bound source PcbDoc. That PcbDoc is not a *_path
+        // parameter, so lease it or reconciliation fails the pull with UNEXPECTED_DOCUMENT_OPENED (live 26.12).
+        if (raw["source_document"] is JsonValue sourceValue && sourceValue.TryGetValue<string>(out var sourceDocument)
+            && !string.IsNullOrWhiteSpace(sourceDocument) && File.Exists(sourceDocument))
+            AutomationModule.LeaseDocumentPaths([sourceDocument]);
         var after = Hash(path);
         if (before != after)
             throw new ApiException(500, "READ_ONLY_PULL_MUTATED_DOCUMENT", path);

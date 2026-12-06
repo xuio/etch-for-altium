@@ -77,7 +77,10 @@ internal static class PcbEcoStateActions
         // plan, instead of a separate pcb.eco.plan job whose comparison this job would repeat anyway.
         // Only in the daily work root without an approval; the plan is still written to plan_path.
         var planNow = JsonFields.Bool(parameters, "plan_now", false);
-        if (planNow && (!ServerConfig.IsDailyWorkPath(pcbPath) || parameters.TryGetProperty("approval_path", out _)))
+        // Self-test canary rule: an `etch upgrade check` job on scratch files etch staged into its own canary work dir
+        // counts like the daily work root (the host's grant names both files; SelfTestCanaryCore).
+        var selfTestCanary = SelfTestCanaryCore.CurrentCovers(pcbPath) && SelfTestCanaryCore.CurrentCovers(projectPath);
+        if (planNow && ((!ServerConfig.IsDailyWorkPath(pcbPath) && !selfTestCanary) || parameters.TryGetProperty("approval_path", out _)))
             throw new ApiException(409, "ECO_PLAN_NOW_DAILY_ONLY", "plan_now applies only to a daily work-root PcbDoc without an approval; plan with pcb.eco.plan and apply the saved plan.");
         ApprovalAttributionActions.Preflight(parameters);
         JsonObject saved;
@@ -128,7 +131,7 @@ internal static class PcbEcoStateActions
                 parameters.TryGetProperty("approval_path", out _) ? ApprovalAttributionActions.Require(parameters, saved) : null);
         // Daily mode: a PcbDoc in the daily work root with no approval supplied applies the plan the
         // operator just reviewed (etch eco --apply). Everywhere else the attributed chain is required.
-        var daily = !parameters.TryGetProperty("approval_path", out _) && ServerConfig.IsDailyWorkPath(pcbPath);
+        var daily = !parameters.TryGetProperty("approval_path", out _) && (ServerConfig.IsDailyWorkPath(pcbPath) || selfTestCanary);
         var attribution = daily ? null : ApprovalAttributionActions.Require(parameters, saved);
         var resources = TransactionResources(freshComparison.Project, projectPath, pcbPath);
         RequireClean(client, resources);
@@ -150,7 +153,10 @@ internal static class PcbEcoStateActions
             phase = "native-perform";
             AutomationModule.ReportActivity(phase, "Altium is creating and executing the reviewed native ECO without a dialog", 0, selected.Length);
             var profExecute = Prof.SpanN("eco.execute", selected.Length);
-            var execution = ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(freshComparison.Project, freshComparison.Differences, selected.Length, nativeDecision);
+            // Back-annotation (Update Schematics) runs the selected differences through the public
+            // IDifferenceManager.Action_PerformECOs (every other difference is eUpdateNone); the forward
+            // direction keeps the configured route.
+            var execution = toSource ? PerformSelectedPublic(freshComparison.Differences, selected.Length) : PcbEcoActions.ExecuteSelected(freshComparison.Project, freshComparison.Differences, selected.Length, nativeDecision);
             profExecute.Dispose();
             var performed = execution.NativeReturn;
             Application.DoEvents();
@@ -371,6 +377,16 @@ internal static class PcbEcoStateActions
         var plan = new JsonObject { { "schema", Schema }, { "version", Version }, { "project_resource", new JsonObject { { "resource_id", Path.GetFileName(projectPath) }, { "sha256", "sha256:" + PcbEcoActions.Hash(projectPath) } } }, { "pcb_resource", new JsonObject { { "resource_id", Relative(sourceRoot, pcbPath) }, { "sha256", "sha256:" + PcbEcoActions.Hash(pcbPath) } } }, { "schematic_resources", sourceDocuments }, { "project_options_hash", ProjectOptionsActions.CurrentSemanticHash(projectPath) }, { "selection", selection.ToJson() }, { "policy_hash", PolicyHash() }, { "provider_fingerprint", ProviderFingerprint() }, { "required_tier", "elevated" }, { "operations", operations }, { "blockers", blockers }, { "summary", new JsonObject { { "difference_count", operations.Count }, { "actionable_count", actionable }, { "selected_operation_count", selectedCount }, { "blocker_count", blockers.Count }, { "required_tier", "elevated" } } }, { "native_authority", Authority }, { "transaction_contract", new JsonArray("complete proposed operation set before mutation", "single project-pair journal", "native typed Difference.CreateECO translation plus silent ChangeManager execution", "compile and re-inspect", "empty second plan", "all-resource rollback on any failure") } };
         plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);
         return plan;
+    }
+
+    private static PcbEcoActions.NativeEcoExecutionResult PerformSelectedPublic(IDifferenceManager differences, int expected)
+    {
+        var actions = differences.GetActionCount();
+        if (actions != expected)
+            throw new ApiException(409, "ECO_NATIVE_ACTION_SET_MISMATCH", "Altium's selected Difference set changed before native ECO execution.", new { expected, actions, route = "Action_PerformECOs" });
+        if (!differences.Action_PerformECOs(true))
+            throw new ApiException(422, "NATIVE_ECO_EXECUTION_REJECTED", "Altium rejected the selected back-annotation ECOs.", new { expected_action_count = expected, route = "Action_PerformECOs" });
+        return new(expected, expected, true);
     }
 
     private static void ApplyDecisions(NativeComparison comparison, JsonObject plan, int expected, TSynchronizeDecision direction)

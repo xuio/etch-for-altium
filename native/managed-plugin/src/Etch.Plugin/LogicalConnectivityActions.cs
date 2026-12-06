@@ -1122,8 +1122,6 @@ internal static class LogicalConnectivityActions
         return [.. compact];
     }
 
-    private static int StableLane(string stableId) => SHA256.HashData(Encoding.UTF8.GetBytes(stableId))[0] % 16;
-
     private static void ValidateHierarchyBoundaries(JsonElement desired)
     {
         if (!desired.TryGetProperty("nets", out var nets) || nets.ValueKind != JsonValueKind.Array)
@@ -1155,15 +1153,6 @@ internal static class LogicalConnectivityActions
                     boundary_sheets = boundarySheets.Order().ToArray()
                 });
         }
-    }
-
-    private static long[][] CompactVertices(long[][] values)
-    {
-        var rows = new List<long[]>();
-        foreach (var value in values)
-            if (rows.Count == 0 || rows[^1][0] != value[0] || rows[^1][1] != value[1])
-                rows.Add(value);
-        return [.. rows];
     }
 
     private static bool PinJoined(string projectPath, string designator, string pinNumber, string net, bool failOnAmbiguity = true)

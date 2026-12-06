@@ -111,7 +111,7 @@ internal static partial class PcbEcoActions
         if (actionCount == 0)
             return new(0, 0, described, reportPath);
         AutomationModule.ReportActivity("native-declared-sync", "Creating and executing Altium's complete post-declaration target-side ECO set", 0, actionCount);
-        _ = ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(project, differences, actionCount, AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument2"));
+        _ = ExecuteSelected(project, differences, actionCount, AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument2"));
         Application.DoEvents();
         var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN_AFTER_ECO", pcbPath);
         document.SetModified(true);
@@ -184,7 +184,7 @@ internal static partial class PcbEcoActions
         if (actionCount == 0)
             return new(count, 0, described, reportPath);
         AutomationModule.ReportActivity("native-update-schematics", "Creating and executing Altium's complete source-side ECO set", 0, actionCount);
-        _ = ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(project, differences, actionCount, AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"));
+        _ = ExecuteSelected(project, differences, actionCount, AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"));
         Application.DoEvents();
         foreach (var sourceDocument in SchematicDocumentSources(project))
         {
@@ -964,6 +964,42 @@ internal static partial class PcbEcoActions
     private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
     private sealed record EcoPolicy(string DefaultAction, string[] AllowKinds, string[] DenyKinds, int MaxActions, bool RequireAllActionable);
     internal sealed record NativeEcoExecutionResult(int CreatedDifferenceCount, int ModificationCount, bool NativeReturn);
+
+    /// <summary>The selected-difference ECO execution: the overlay route by default, or the typed public
+    /// <see cref="IDifference.DoEcoAction"/> route when <see cref="PublicRoutes.EcoDifferences"/> is selected.</summary>
+    internal static NativeEcoExecutionResult ExecuteSelected(EDP.IProject project, IDifferenceManager differences, int expectedActionCount, TSynchronizeDecision decision) =>
+        PublicRoutes.Use(PublicRoutes.EcoDifferences)
+            ? ExecuteSelectedDifferencesTyped(differences, expectedActionCount, decision)
+            : ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(project, differences, expectedActionCount, decision);
+
+    /// <summary>Each selected difference performs its own ECO through the public <c>IDifference.DoEcoAction</c>: every
+    /// one is validated first (nothing runs if one is refused), then performed in Altium's order. Altium owns each
+    /// change; there is no etch-side interpretation. ModificationCount is the number of performed differences.</summary>
+    internal static NativeEcoExecutionResult ExecuteSelectedDifferencesTyped(IDifferenceManager differences, int expectedActionCount, TSynchronizeDecision decision)
+    {
+        var selected = new List<(int Index, IDifference Item)>();
+        for (var index = 0; index < differences.GetDifferenceCount(); index++)
+            if (differences.GetDifference(index) is { } item && item.GetSynchronizeDecision() == decision)
+                selected.Add((index, item));
+        if (selected.Count != expectedActionCount)
+            throw new ApiException(409, "ECO_NATIVE_ACTION_SET_MISMATCH", "Altium's selected Difference set changed before native ECO creation.", new { expected = expectedActionCount, created = selected.Count });
+        var validate = AltiumEnum.Value<RT_Workspace.TECO_Mode>("eECO_ValidateAction");
+        var perform = AltiumEnum.Value<RT_Workspace.TECO_Mode>("eECO_PerformAction");
+        var refused = selected.Where(value => !value.Item.DoEcoAction(validate)).Select(value => value.Index).ToArray();
+        if (refused.Length > 0)
+            throw new ApiException(422, "NATIVE_ECO_EXECUTION_REJECTED", "Altium refused to validate the selected differences; nothing was performed.", new { expected_action_count = expectedActionCount, refused_indexes = refused, route = "typed" });
+        var performed = 0;
+        foreach (var (index, item) in selected)
+        {
+            bool returned;
+            try { returned = item.DoEcoAction(perform); }
+            catch (Exception error) { throw new ApiException(422, "NATIVE_ECO_EXECUTION_EXCEPTION", error.ToString(), new { expected_action_count = expectedActionCount, performed, index, route = "typed" }); }
+            if (!returned)
+                throw new ApiException(422, "NATIVE_ECO_EXECUTION_REJECTED", "Altium rejected a selected difference's ECO.", new { expected_action_count = expectedActionCount, performed, index, native_return = false, route = "typed" });
+            performed++;
+        }
+        return new(performed, performed, true);
+    }
     internal sealed record NativeSyncApplyResult(int DifferenceCount, int ActionCount, object[] Differences, string ReportPath);
 }
 

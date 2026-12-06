@@ -54,6 +54,7 @@ internal static class PcbCopperActions
             var components = new JsonArray();
             var copperLayers = stack.Select(layer => layer.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var boardRegions = filter.Include.Contains("outline") ? BoardRegionIdentities(board, outlineNotes) : [];
+            var profObjects = Prof.Span("copper.objects");
             foreach (var value in PcbRuleActions.Objects(board))
             {
                 var id = value.Internal_GetState_ObjectID();
@@ -80,6 +81,7 @@ internal static class PcbCopperActions
                 else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject") && filter.Include.Contains("components"))
                     components.Add(Component(board, (PCB.IPCB_Component)value));
             }
+            profObjects.Dispose();
             var raw = new JsonObject
             {
                 ["board_origin_nm"] = new JsonArray(NativeUnits.CoordToNanometers(board.GetState_XOrigin()), NativeUnits.CoordToNanometers(board.GetState_YOrigin())),

@@ -19,7 +19,8 @@ def _requirement_names(requirements: list[str]) -> set[str]:
 
 def _third_party_imports() -> set[str]:
     local = {path.stem for folder in ("tests", "scripts") for path in (ROOT / folder).rglob("*.py")} | {
-        "tests", "etch_for_altium", "altium_automation"}
+        "tests", "etch_for_altium", "altium_automation",
+        "etch_lab"}  # etch_lab: optional private lab package (etch_cli imports it when present)
     found: set[str] = set()
     for folder in (ROOT / "tests", ROOT / "src" / "etch_for_altium"):
         for path in folder.rglob("*.py"):

@@ -19,8 +19,7 @@ import pytest
 from etch_for_altium import etch_cli, etch_cli_ux as ux, etch_daily
 
 SNAPSHOTS = Path(__file__).parent / "fixtures" / "cli_help"
-HIDDEN_SAMPLE = ("occ-probe-verify", "swap-optimize-probe", "upgrade-gate-run", "evidence", "convergence",
-                 "release", "describe-warning", "placement-group")
+HIDDEN_SAMPLE = ("evidence", "convergence", "release", "describe-warning")
 
 
 @pytest.fixture(autouse=True)

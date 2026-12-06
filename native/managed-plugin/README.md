@@ -76,7 +76,7 @@ default; callers opt out only with `no_3d_model=true`.
 
 The IPC density contract is the installed-template contract: `M` selects Most
 (Level A), `N` selects Nominal (Level B), and `L` selects Least (Level C).
-`L` is the automation default: the high-density/compact land pattern. A blank
+`N` (Nominal, general purpose) is the automation default; ask for `L` or `M` explicitly. A blank
 density is rejected whenever the installed template exposes that field.
 Single-wizard generation records and verifies every nonblank package input by
 visible named-control readback or an explicit native-derived/tied invariant;

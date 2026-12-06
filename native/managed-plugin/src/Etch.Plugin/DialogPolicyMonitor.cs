@@ -194,9 +194,10 @@ internal static class DialogPolicyMonitor
             if (DialogStructuralIdentity.Denied(fingerprint.ClassName, fingerprint.Title))
             {
                 _ = PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
-                var denied = WriteIncident("blocked-account-license", "ACTION_DIALOG_SIGNIN_LICENSE_DENIED", fingerprint, fingerprintHash, null, observedUtc, null,
-                    "Raw form class/title hard deny-list wins over every structural identity and lease; dialog cancelled/closed, item stopped.");
-                Block("ACTION_DIALOG_SIGNIN_LICENSE_DENIED", denied, fingerprint, denied.Reason);
+                var deniedCode = DialogStructuralIdentity.DeniedCode(fingerprint.ClassName, fingerprint.Title);
+                var denied = WriteIncident(deniedCode == DialogStructuralIdentity.SignInCode ? "blocked-sign-in" : "blocked-account-license", deniedCode, fingerprint, fingerprintHash, null, observedUtc, null,
+                    DialogStructuralIdentity.DeniedMessage(fingerprint.ClassName, fingerprint.Title, "Raw form class/title hard deny-list wins over every structural identity and lease; dialog cancelled/closed, item stopped."));
+                Block(deniedCode, denied, fingerprint, denied.Reason);
                 return;
             }
             var structuralPolicies = registry.Policies.Where(value => DialogStructuralIdentity.Matches(
@@ -265,9 +266,10 @@ internal static class DialogPolicyMonitor
             if (outcome == DialogDeclaredSettle.Outcome.Denied)
             {
                 _ = PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
-                var denied = WriteIncident("blocked-account-license", "ACTION_DIALOG_SIGNIN_LICENSE_DENIED", fingerprint, fingerprintHash, null, observedUtc, null,
-                    "Raw form class/title hard deny-list wins over every structural identity and lease; dialog cancelled/closed, item stopped.");
-                Block("ACTION_DIALOG_SIGNIN_LICENSE_DENIED", denied, fingerprint, denied.Reason);
+                var deniedCode = DialogStructuralIdentity.DeniedCode(fingerprint.ClassName, fingerprint.Title);
+                var denied = WriteIncident(deniedCode == DialogStructuralIdentity.SignInCode ? "blocked-sign-in" : "blocked-account-license", deniedCode, fingerprint, fingerprintHash, null, observedUtc, null,
+                    DialogStructuralIdentity.DeniedMessage(fingerprint.ClassName, fingerprint.Title, "Raw form class/title hard deny-list wins over every structural identity and lease; dialog cancelled/closed, item stopped."));
+                Block(deniedCode, denied, fingerprint, denied.Reason);
                 return;
             }
             if (outcome == DialogDeclaredSettle.Outcome.TimedOut)

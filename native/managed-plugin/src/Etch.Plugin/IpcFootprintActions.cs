@@ -28,7 +28,6 @@ internal static class IpcFootprintActions
     private const uint WmCommand = 0x0111;
     private const uint WmKeyDown = 0x0100;
     private const uint WmKeyUp = 0x0101;
-    private const int VkUp = 0x26;
     private const int VkRight = 0x27;
     private const int VkDown = 0x28;
     private const int VkReturn = 0x0D;
@@ -38,7 +37,6 @@ internal static class IpcFootprintActions
     private const uint EmSetSel = 0x00B1;
     private const uint EmReplaceSel = 0x00C2;
     private const uint CbSelectString = 0x014D;
-    private const int CbnSelChange = 1;
     private const int BstChecked = 1;
     private static readonly IReadOnlyDictionary<string, string> PackageFamilies =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -205,8 +203,8 @@ internal static class IpcFootprintActions
         omitted_from_single_wizard = PackageFamilies.Values.Where(value => !SingleWizardFamilies.Contains(value)).Distinct(StringComparer.OrdinalIgnoreCase).Order().Select(value => new { family = value, reason = "not exposed by Altium's built-in single-footprint wizard; available only through Altium's built-in batch generator" }).ToArray(),
         density_levels = new[] { new { token="M",meaning="Most",wizard="Level A" },new { token="N",meaning="Nominal",wizard="Level B" },
             new { token="L",meaning="Least",wizard="Level C" } },
-        density_level_default = "L",
-        density_level_default_meaning = "high-density compact land pattern (Least / IPC Level C)",
+        density_level_default = "N",
+        density_level_default_meaning = "general-purpose land pattern (Nominal / IPC Level B); ask for L (compact) or M (robust) explicitly",
         template_schema = LoadTemplateSchema(),
         template_contract_anomalies = TemplateContractAnomalies(),
         field_mapping = "The primary native-batch path passes every validated installed-template CSV directly to Altium. The single-wizard fallback consumes and reads back every nonblank package input field through its named editor/combo/checkbox/radio control.",
@@ -924,7 +922,7 @@ internal static class IpcFootprintActions
             if (fields.TryGetValue("DensityLevel", out var density))
             {
                 if (string.IsNullOrWhiteSpace(density))
-                    throw new ApiException(422, "IPC_DENSITY_REQUIRED", $"DensityLevel is required by Altium's built-in batch generator when its installed template exposes the column: {path}:{lines[lineIndex].line}");
+                    throw new ApiException(422, "IPC_DENSITY_REQUIRED", $"DensityLevel is required by Altium's built-in batch generator when its installed template exposes the column; use N (Nominal, etch's default) unless the design needs L or M: {path}:{lines[lineIndex].line}");
                 if (density.Trim().ToUpperInvariant() is not ("M" or "N" or "L"))
                     throw new ApiException(422, "IPC_DENSITY_INVALID", $"DensityLevel must be M (Most/Level A), N (Nominal/Level B), or L (Least/Level C): {path}:{lines[lineIndex].line}");
             }
@@ -1752,29 +1750,6 @@ internal static class IpcFootprintActions
         }
         finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
         return CanonicalJson.Hash(rows.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray());
-    }
-
-    private static void RemoveComponentBodies(PCB.IPCB_LibComponent component)
-    {
-        var bodies = new List<PCB.IPCB_Primitive>();
-        var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create((PCB.IPCB_Group)component);
-        if (iterator is null)
-            return;
-        try
-        {
-            iterator.SetState_FilterAll();
-            for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null;
-                primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
-                    bodies.Add(primitive);
-        }
-        finally
-        {
-            var owned = iterator;
-            PCB.IPCB_GroupHelper.GroupIterator_Destroy((PCB.IPCB_Group)component, ref owned);
-        }
-        foreach (var body in bodies)
-            component.RemovePCBObject(body);
     }
 
     private static readonly HashSet<string> SingleWizardFamilies = new(PackageFamilies.Values.Where(value => value is not ("CAN" or "CAN-FM" or "DIP" or "FM" or "PCY" or "SIP" or "SOF" or "ZIP")), StringComparer.OrdinalIgnoreCase);

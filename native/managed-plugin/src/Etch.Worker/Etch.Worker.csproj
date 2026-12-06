@@ -42,6 +42,7 @@
     <Compile Include="..\Etch.Plugin\AnnotationSwapActions.cs" Link="AnnotationSwapActions.cs" />
     <Compile Include="..\Etch.Plugin\NativeSavePrompt.cs" Link="NativeSavePrompt.cs" />
     <Compile Include="..\Etch.Plugin\PadOwnershipProbeActions.cs" Link="PadOwnershipProbeActions.cs" />
+    <Compile Include="..\Etch.Plugin\PublicRoutes.cs" Link="PublicRoutes.cs" />
     <Compile Include="..\Etch.Plugin\CapabilityCatalog.cs" Link="CapabilityCatalog.cs" />
     <Compile Include="..\Etch.Plugin\AltiumSurfaceProbe.cs" Link="AltiumSurfaceProbe.cs" />
     <Compile Include="..\Etch.Plugin\CanonicalJson.cs" Link="CanonicalJson.cs" />
@@ -93,6 +94,7 @@
     <Compile Include="..\Etch.Plugin\MultiBoardActions.cs" Link="MultiBoardActions.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardAssemblyActions.cs" Link="MultiBoardAssemblyActions.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardBrepCheck.cs" Link="MultiBoardBrepCheck.cs" />
+    <Compile Include="..\Etch.Plugin\MultiBoardProjectActions.cs" Link="MultiBoardProjectActions.cs" />
     <Compile Include="..\Etch.Plugin\NativeDxfImport.cs" Link="NativeDxfImport.cs" />
     <Compile Include="..\Etch.Plugin\NativeProcessPolicy.cs" Link="NativeProcessPolicy.cs" />
     <Compile Include="..\Etch.Plugin\NativeUnits.cs" Link="NativeUnits.cs" />
@@ -125,6 +127,7 @@
     <Compile Include="..\Etch.Plugin\DesignCheckActions.cs" Link="DesignCheckActions.cs" />
     <Compile Include="..\Etch.Plugin\DesignPcbStateActions.cs" Link="DesignPcbStateActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectScaffoldActions.cs" Link="ProjectScaffoldActions.cs" />
+    <Compile Include="..\Etch.Plugin\HarnessDocumentActions.cs" Link="HarnessDocumentActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectOptionsActions.cs" Link="ProjectOptionsActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectConvergenceActions.cs" Link="ProjectConvergenceActions.cs" />
     <Compile Include="..\Etch.Plugin\LogicalConnectivityActions.cs" Link="LogicalConnectivityActions.cs" />
@@ -136,6 +139,7 @@
     <Compile Include="..\Etch.Plugin\PcbDrillActions.cs" Link="PcbDrillActions.cs" />
     <Compile Include="..\Etch.Plugin\BoardSetupActions.cs" Link="BoardSetupActions.cs" />
     <Compile Include="..\Etch.Plugin\McadActions.cs" Link="McadActions.cs" />
+    <Compile Include="..\Etch.Plugin\OutputerGeneration.cs" Link="OutputerGeneration.cs" />
     <Compile Include="..\Etch.Plugin\ProjectSave.cs" Link="ProjectSave.cs" />
     <Compile Include="..\Etch.Plugin\PcbEcoActions.cs" Link="PcbEcoActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbEcoStateActions.cs" Link="PcbEcoStateActions.cs" />
@@ -146,6 +150,7 @@
     <Compile Include="..\Etch.Plugin\RulFileProjection.cs" Link="RulFileProjection.cs" />
     <Compile Include="..\Etch.Plugin\PcbStackupActions.cs" Link="PcbStackupActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbTopologyActions.cs" Link="PcbTopologyActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbBoardFinishActions.cs" Link="PcbBoardFinishActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderActions.cs" Link="RenderActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderSpeedCore.cs" Link="RenderSpeedCore.cs" />
     <Compile Include="..\Etch.Plugin\RenderHighlight.cs" Link="RenderHighlight.cs" />
@@ -168,6 +173,7 @@
     <Compile Include="..\Etch.Plugin\PcbComponentStateActions.cs" Link="PcbComponentStateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCopperActions.cs" Link="PcbCopperActions.cs" />
     <Compile Include="..\Etch.Plugin\ReadOnlyDocumentGuard.cs" Link="ReadOnlyDocumentGuard.cs" />
+    <Compile Include="..\Etch.Plugin\BoardWalkCache.cs" Link="BoardWalkCache.cs" />
     <Compile Include="..\Etch.Plugin\SchLibMutationActions.cs" Link="SchLibMutationActions.cs" />
     <Compile Include="..\Etch.Plugin\StepSemanticIdentity.cs" Link="StepSemanticIdentity.cs" />
     <Compile Include="..\Etch.Plugin\PrimitiveCensus.cs" Link="PrimitiveCensus.cs" />
@@ -177,6 +183,7 @@
     <Compile Include="..\Etch.Plugin\SchematicDocumentActions.cs" Link="SchematicDocumentActions.cs" />
     <Compile Include="..\Etch.Plugin\SchematicStateActions.cs" Link="SchematicStateActions.cs" />
     <Compile Include="..\Etch.Plugin\SchematicComponentLinkActions.cs" Link="SchematicComponentLinkActions.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryUpdateActions.cs" Link="LibraryUpdateActions.cs" />
     <Compile Include="..\Etch.Plugin\ServerConfig.cs" Link="ServerConfig.cs" />
     <Compile Include="..\Etch.Plugin\SettingsActions.cs" Link="SettingsActions.cs" />
     <Compile Include="..\Etch.Plugin\InstanceConfiguration.cs" Link="InstanceConfiguration.cs" />
@@ -195,8 +202,14 @@
     <EmbeddedResource Include="..\..\..\..\config\dialog-structural-identities.json" LogicalName="Etch.DialogStructures.json" />
     <EmbeddedResource Include="..\..\..\..\config\sch-query-dialect.json" LogicalName="Etch.SchQueryDialect.json" />
     <Compile Include="..\Etch.Plugin\NativeBindings.cs" Link="NativeBindings.cs" />
+    <Compile Include="..\Etch.Plugin\RoutingOptionsReader.cs" Link="RoutingOptionsReader.cs" />
+    <Compile Include="..\Etch.Plugin\NativeBindings.Sources.cs" Link="NativeBindings.Sources.cs" />
+    <Compile Include="..\Etch.Plugin\NativeBindingsCore.cs" Link="NativeBindingsCore.cs" />
+    <Compile Include="..\Etch.Plugin\AltiumCompatCore.cs" Link="AltiumCompatCore.cs" />
+    <Compile Include="..\Etch.Plugin\SelfTestCanaryCore.cs" Link="SelfTestCanaryCore.cs" />
     <Compile Include="..\Etch.Plugin\ReOverlay.cs" Link="ReOverlay.cs" />
     <EmbeddedResource Include="..\..\..\..\config\native-bindings.json" LogicalName="Etch.NativeBindings.json" />
+    <EmbeddedResource Include="..\..\..\..\config\update-signing-key.pub" LogicalName="Etch.UpdateSigningKey.pub" />
     <EmbeddedResource Include="..\..\..\..\fixtures\ipc\ad26-template-schema.json" LogicalName="Etch.IpcTemplateSchema.json" />
     <EmbeddedResource Include="..\..\fixtures\provider-pad-mask-seeds.PcbLib" LogicalName="Etch.ProviderPadMaskSeeds.PcbLib" />
     <!-- Not in the public export (it carries a private profile path); without it via-mask seeding answers 500 PROVIDER_VIA_SEED_RESOURCE_MISSING. -->

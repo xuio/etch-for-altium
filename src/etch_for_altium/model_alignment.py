@@ -17,7 +17,6 @@ import statistics
 from typing import Iterable
 
 from .native_units import nm_to_coord
-from .schema_ids import matches as schema_matches
 
 
 SCHEMA = "org.etch.altium-model-alignment-plan"
@@ -322,7 +321,7 @@ def _evaluate(geometry: StepGeometry, contract: dict, transform: dict, profile: 
 
 
 def build_alignment_plan(contract: dict, *, step_path: str | Path | None = None) -> dict:
-    if not schema_matches(contract.get("schema"), INPUT_SCHEMA):
+    if contract.get("schema") != INPUT_SCHEMA:
         raise ValueError(f"model alignment input schema must be {INPUT_SCHEMA}")
     required = ("source_sha256", "footprint", "pads", "model")
     if any(name not in contract for name in required) or len(str(contract["source_sha256"])) != 64:

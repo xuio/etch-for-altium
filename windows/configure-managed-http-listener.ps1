@@ -150,6 +150,14 @@ else{$config=[pscustomobject]@{prefixes=@($prefix);bearerToken=(New-SecretHex);m
 $previousPrefixes=@(if($config -and $config.PSObject.Properties['prefixes']){@($config.prefixes)})
 # Keep an existing instance's allowedRoots unless -AllowedRoots is passed explicitly.
 if(-not $PSBoundParameters.ContainsKey('AllowedRoots') -and $config.PSObject.Properties['allowedRoots'] -and @($config.allowedRoots).Count -gt 0){$AllowedRoots=@($config.allowedRoots)}
+# A named instance's `etch upgrade check` stages its throwaway copies under C:\Etch\canaries\instances\<id> (the
+# plugin accepts self-test writes only there): add that folder when the instance's roots do not already cover it.
+if($routePath -ne '/'){
+    $instanceId=Split-Path -Leaf $instanceDir
+    $canaryRoot="C:\Etch\canaries\instances\$instanceId"
+    $covered=@($AllowedRoots|Where-Object{$canaryRoot -eq $_.TrimEnd('\') -or $canaryRoot.StartsWith($_.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)})
+    if($covered.Count -eq 0){$null=New-EtchDirectoryNoLink $canaryRoot;$AllowedRoots=@($AllowedRoots)+$canaryRoot}
+}
 $config|Add-Member -NotePropertyName allowedRoots -NotePropertyValue $AllowedRoots -Force
 $config.prefixes=@($prefixes)
 $config|Add-Member -NotePropertyName allowedClientAddresses -NotePropertyValue @('127.0.0.1','::1') -Force

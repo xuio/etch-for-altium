@@ -144,35 +144,3 @@ def test_native_generator_keyed_on_mechanism_still_requires_hashes(tmp_path):
     finding=next(item for item in report["findings"]
                  if item.get("reason")=="native generator contribution lacks hash-bound provenance")
     assert finding["missing_fields"]==["baseline_bundle_hash"]
-
-
-@pytest.mark.monorepo
-def test_path_at_commit_provenance_resolves_without_treating_tag_as_filename():
-    repo_root = Path(__file__).parents[3]
-    source_root = repo_root / "hardware" / "altium"
-    commit = subprocess.run(
-        ["git", "-C", str(repo_root), "rev-parse", "--short=8", "HEAD"],
-        check=True, capture_output=True, text=True,
-    ).stdout.strip()
-    assert _local_reference_exists(
-        source_root,
-        f"components/exact-components.csv@{commit} V15-2026-09-03",
-    )
-    assert not _local_reference_exists(
-        source_root,
-        "components/exact-components.csv@deadbeef V15-2026-09-03",
-    )
-
-
-@pytest.mark.monorepo
-def test_step_path_at_commit_provenance_resolves_like_other_governed_assets():
-    repo_root = Path(__file__).parents[3]
-    source_root = repo_root / "hardware" / "altium"
-    commit = subprocess.run(
-        ["git", "-C", str(repo_root), "rev-parse", "--short=8", "HEAD"],
-        check=True, capture_output=True, text=True,
-    ).stdout.strip()
-    assert _local_reference_exists(
-        source_root,
-        f"sources/approved-bom/models/Vishay-IHSR4040DZ.step@{commit} V15-2026-09-04",
-    )

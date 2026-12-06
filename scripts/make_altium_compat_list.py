@@ -10,7 +10,9 @@ One entry per Altium build, for one etch version and one etch build (its Altium 
 
 - ``--receipt``: an ``etch upgrade check`` self-test receipt (``selftest-receipt.json``). The entry takes the Altium
   version and module hashes from its ``altium`` block, the families whose status is ``passed`` and the receipt's
-  sha256.
+  sha256. A receipt with ``qualification_basis: routes`` (etch after 1.8.0: a family passes only when its smoke case
+  and every native write route case passed) also sets the entry's ``basis: routes``; entries without it are shown
+  as "surface + smoke only".
 - ``--manual VERSION SYSTEM_DIR FAMILIES``: an entry checked by hand. The module hashes are the sha256 of the files
   in that Altium ``System`` folder, the families a comma list, ``selftest_receipt_sha256`` is null.
 - ``--surface-manifest`` (sha256 of the uncompressed JSON, as the plugin reports it) or ``--surface-sha256``: the
@@ -85,9 +87,12 @@ def entry_from_receipt(path: Path, etch_version: str) -> dict:
                       if isinstance(result, dict) and result.get("status") == "passed")
     if not families:
         raise ListError(f"{path} has no passed family")
-    return {"altium_version": str(altium["altium_version"]),
-            "altium_modules_sha256": {str(k): _check_sha(v, f"{path} module {k}") for k, v in modules.items()},
-            "families": families, "selftest_receipt_sha256": _sha256(raw)}
+    entry = {"altium_version": str(altium["altium_version"]),
+             "altium_modules_sha256": {str(k): _check_sha(v, f"{path} module {k}") for k, v in modules.items()},
+             "families": families, "selftest_receipt_sha256": _sha256(raw)}
+    if doc.get("qualification_basis") == "routes":
+        entry["basis"] = "routes"          # every listed family passed its smoke case AND all its route cases
+    return entry
 
 
 def entry_from_system(version: str, system: Path, families: str, modules: list[str]) -> dict:

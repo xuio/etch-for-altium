@@ -408,13 +408,7 @@ TOOLS = [
     {"name": "etch_query", "description": "Host query over a schematic mirror or design check report. No Altium. A schematic mirror needs index_path; a design check report needs design: true and no index.", "inputSchema": _schema({"index_path": {"type": "string", "description": "Pulled sheet index; required unless design is true"}, "report_path": {"type": "string"}, "contract_path": {"type": "string"}, "kind": {"enum": ["net-of", "pins-of", "inter-sheet", "new-since", "finding", "message", "cross-document", "capture"]}, "name": {"type": "string"}, "previous_report_path": {"type": "string"}, "design": {"type": "boolean"}}, ["report_path", "kind"])},
     {"name": "etch_design_review_queue", "description": "Build an interactive hash-bound agent review queue from native diagnostics and capture results.", "inputSchema": _schema({"report_path": {"type": "string"}, "render_result_paths": {"type": "array", "items": {"type": "string"}}, "output_path": {"type": "string"}, "html_path": {"type": "string"}}, ["report_path", "output_path", "html_path"])},
     {"name": "etch_cross_probe", "description": "Resolve one hash-bound native sync difference to exact live schematic and PCB objects; optional captures use the resolved UniqueIDs.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "sync_artifact_path": {"type": "string"}, "difference_id": {"type": "string"}, "artifact_path": {"type": "string"}, "capture_directory": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["project_path", "pcb_path", "sync_artifact_path", "difference_id", "artifact_path"])},
-    {"name": "etch_swap_optimize_probe", "description": "Fingerprint the installed native automatic net/pin optimizer and fail closed when only its editor-command/dialog path exists; never invokes it.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "artifact_path": {"type": "string"}}, ["project_path", "pcb_path", "artifact_path"])},
-    {"name": "etch_pin_swap_option_set", "description": "Set Altium's native PCB pin-swapping option on a disposable candidate and verify its checked state by native command readback.", "inputSchema": _schema({"pcb_path": {"type": "string"}, "checked": {"type": "boolean"}, "artifact_path": {"type": "string"}}, ["pcb_path", "checked", "artifact_path"])},
-    {"name": "etch_upgrade_gate_fingerprint", "description": "Hash the exact installed Altium API module bytes, promoted action catalog and loaded worker.", "inputSchema": _schema({"artifact_path": {"type": "string"}}, ["artifact_path"])},
-    {"name": "etch_upgrade_gate_status", "description": "Report whether this exact provider surface passed the reviewed compatibility fixture.", "inputSchema": _schema()},
-    {"name": "etch_upgrade_gate_run", "description": "Run the ABI plus behavioral upgrade compatibility gate and authorize only this exact provider fingerprint.", "inputSchema": _schema({"baseline_path": {"type": "string"}, "fixture_path": {"type": "string"}, "behavioral_receipt_path": {"type": "string"}, "project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "pcblib_path": {"type": "string"}, "schlib_path": {"type": "string"}, "artifact_path": {"type": "string"}}, ["baseline_path", "fixture_path", "behavioral_receipt_path", "project_path", "pcb_path", "pcblib_path", "schlib_path", "artifact_path"])},
     {"name": "etch_process_policy_inspect", "description": "Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without dispatching Altium.", "inputSchema": _schema({"probe_process": {"type": "string"}, "probe_action": {"type": "string"}, "artifact_path": {"type": "string"}})},
-    {"name": "etch_si_pi_manifest", "description": "Build a strict tool-neutral SI/PI dataset manifest from exact native carriers, managed PCB IR selections and IBIS file references. No Altium or simulator.", "inputSchema": _schema({"carrier_receipt_path": {"type": "string"}, "pcb_bundle_path": {"type": "string"}, "selection_path": {"type": "string"}, "ibis_registry_path": {"type": "string"}, "output_path": {"type": "string"}}, ["carrier_receipt_path", "pcb_bundle_path", "selection_path", "ibis_registry_path", "output_path"])},
     {"name": "etch_import", "description": "Adopt a complete native library into desired and state bundles with explicit ownership and zero native mutation.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "state_path": {"type": "string"}, "adoption_report_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "state_path", "adoption_report_path"])},
     {"name": "etch_plan", "description": "Create a hash-bound library or PcbDoc IR-v2 semantic plan; PcbDoc planning is side-effect free.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path"])},
     {"name": "etch_review", "description": "Stale-check a saved library plan and natively render only affected existing resources.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "plan_path": {"type": "string"}, "review_path": {"type": "string"}, "output_directory": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "plan_path", "review_path", "output_directory"])},
@@ -426,7 +420,7 @@ TOOLS = [
     {"name": "etch_recover", "description": "Inspect or roll back durable whole-library transaction journals.", "inputSchema": _schema({"path": {"type": "string"}, "mode": {"enum": ["inspect", "rollback"]}}, ["path"])},
     {"name": "etch_capture_generator", "description": "Capture a native generator result and exact inputs as a content-addressed baseline bundle.", "inputSchema": _schema({"path": {"type": "string"}, "bundle_path": {"type": "string"}, "inputs": {"type": "object"}, "options": {"type": "object"}}, ["path", "bundle_path", "inputs"])},
     {"name": "etch_release", "description": "Compile SchLib/PcbLib desired bundles into a dependency-ordered, pin-pad-validated release graph.", "inputSchema": _schema({"draft": {"type": "string"}, "output": {"type": "string"}}, ["draft", "output"])},
-    {"name": "etch_apply_release", "description": "Run or resume a serial multi-library candidate convergence and all-or-rollback native publication.", "inputSchema": _schema({"manifest": {"type": "string"}, "journal": {"type": "string"}}, ["manifest", "journal"])},
+    {"name": "etch_apply_release", "description": "Run or resume a serial multi-library candidate convergence and all-or-rollback native publication. The first call plans every library and returns phase awaiting_approval; approve each plan into its approval_path (etch_approve), then call again to apply and publish.", "inputSchema": _schema({"manifest": {"type": "string"}, "journal": {"type": "string"}}, ["manifest", "journal"])},
 ]
 
 
@@ -639,14 +633,6 @@ def _etch_query(arguments: dict[str, Any]) -> dict[str, Any]:
 def _etch_design_review_queue(arguments: dict[str, Any]) -> dict[str, Any]:
     from .design_surfaces import load as load_design, review_queue
     return review_queue(load_design(arguments["report_path"]), [load_design(path) for path in arguments.get("render_result_paths") or []], arguments["output_path"], arguments["html_path"])
-
-
-def _etch_si_pi_manifest(arguments: dict[str, Any]) -> dict[str, Any]:
-    from .si_pi_dataset import build_manifest, write_manifest
-    value = build_manifest(arguments["carrier_receipt_path"], arguments["pcb_bundle_path"],
-                           arguments["selection_path"], arguments["ibis_registry_path"])
-    write_manifest(arguments["output_path"], value)
-    return value
 
 
 def _etch_pull(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -1638,16 +1624,7 @@ class McpServer:
             "etch_design_review_queue": lambda: _offline_report(lambda: _etch_design_review_queue(arguments)),
             "etch_cross_probe": lambda: self.bridge.call("design.cross_probe.inspect", _host_paths(
                 {key: value for key, value in arguments.items() if value is not None}, "project_path", "pcb_path")),
-            "etch_swap_optimize_probe": lambda: self.bridge.call("design.swap_optimizer.probe", _host_paths(
-                arguments, "project_path", "pcb_path")),
-            "etch_pin_swap_option_set": lambda: self.bridge.call("design.pin_swap_option.set", _host_paths(
-                arguments, "pcb_path")),
-            "etch_upgrade_gate_fingerprint": lambda: self.bridge.call("system.upgrade_gate.fingerprint", arguments),
-            "etch_upgrade_gate_status": lambda: self.bridge.call("system.upgrade_gate.status", {}),
-            "etch_upgrade_gate_run": lambda: self.bridge.call("system.upgrade_gate.run", _host_paths(
-                arguments, "project_path", "pcb_path", "pcblib_path", "schlib_path")),
             "etch_process_policy_inspect": lambda: self.bridge.call("system.process_policy.inspect", arguments),
-            "etch_si_pi_manifest": lambda: _etch_si_pi_manifest(arguments),
             "etch_import": lambda: self.bridge.import_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["state_path"],arguments["adoption_report_path"],**arguments.get("options",{})),
             "etch_adopt": lambda: self.bridge.import_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["state_path"],arguments["adoption_report_path"],**arguments.get("options",{})),
             "etch_plan": lambda: _etch_plan(self.bridge, arguments),

@@ -51,28 +51,6 @@ public static class ArtifactStoreCore
         return new PutOutcome(Reference(hash, length, mediaType, logicalKind), created);
     }
 
-    public static JsonObject PutBytes(string root, ReadOnlySpan<byte> bytes, string mediaType, string logicalKind)
-    {
-        var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        var destination = ObjectPath(root, hash);
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        if (File.Exists(destination))
-            VerifyObject(destination, hash, bytes.Length);
-        else
-        {
-            var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                File.WriteAllBytes(temporary, bytes.ToArray());
-                VerifyObject(temporary, hash, bytes.Length);
-                File.Move(temporary, destination, false);
-            }
-            catch (IOException) when (File.Exists(destination)) { VerifyObject(destination, hash, bytes.Length); }
-            finally { if (File.Exists(temporary)) File.Delete(temporary); }
-        }
-        return Reference(hash, bytes.Length, mediaType, logicalKind);
-    }
-
     public static string Resolve(string root, JsonObject reference)
     {
         var schema = reference["schema"]?.GetValue<string>();

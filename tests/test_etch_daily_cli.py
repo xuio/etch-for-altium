@@ -579,7 +579,8 @@ def test_help_lists_the_daily_verbs_and_help_all_the_rest(capsys):
     assert "upgrade-gate-run" not in daily and all(command in daily for command in CORE_COMMANDS)
     with pytest.raises(SystemExit):
         main(["--help-all"])
-    assert "upgrade-gate-run" in capsys.readouterr().out
+    every = capsys.readouterr().out
+    assert "convergence" in every and "upgrade-gate-run" not in every and "ops" not in every.split()   # private lab verbs
 
 
 def test_a_short_form_desired_is_sent_in_the_full_form_with_its_model_path(host, env, capsys):
@@ -666,3 +667,9 @@ def test_plan_display_pairs_added_removed_and_symbol_pins():
     assert rows(three, {"primitives": three["primitives"] + [pin("4", y="-300mil")]}) == ["pin 4: added"]
     assert rows(three, {"primitives": [pin("1"), pin("2", y="-100mil"), pin("3", y="-300mil")]}) == [
         'pin 3: at: ["0mil", "-200mil"] -> ["0mil", "-300mil"]']
+
+
+def test_field_row_accepts_a_whole_document_change_path():
+    # A converge result whose change path is "$" crashed the CLI after a successful apply (IndexError).
+    row = etch_daily._field_row(etch_daily._change_parts("$"), None, {"implementations": []}, True)
+    assert row.startswith("(whole): ")

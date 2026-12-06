@@ -3,6 +3,149 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+- Update placed parts from libraries: `schematic.parts_update.plan` / `.apply` compare each placed part with its
+  SchLib symbol (pins in the symbol frame, graphics, parameters, footprint/model links) and update exactly the planned
+  parts (unique ID, placement, part, designator, instance-only and `keep_parameters` values kept);
+  `pcb.footprints_update.plan` / `.apply` compare placed footprints with the PcbLib footprint of the same name and swap
+  the primitives of exactly the planned top-side footprints (placement and pad nets kept). Both re-plan to empty after
+  save/reopen and check every other object unchanged; rollback on failure.
+- `schematic.library.make`: Design » Make Schematic Library (quiet), read back by library reference.
+- Back-annotation (`etch eco --to schematic`, update-source plans) runs the selected differences through Altium's public
+  `IDifferenceManager.Action_PerformECOs`; the forward ECO keeps its route.
+- Multi-board without templates: `multiboard.project.create` (PrjMbd, MbsDoc, MbaDoc made by Altium, child
+  projects added, Import from child projects, reload readback), `multiboard.import_children`, template-free
+  `multiboard.apply` / `multiboard.assembly.initialize`, nested sub-assemblies (`mba_paths`).
+- `multiboard.author` removes a module with attached connections in two saves (connections first).
+- `etch upgrade check` self-tests the harness-multiboard family (skipped when multi-board writes are off).
+- Sign-in rule: an Altium 365 / account sign-in window is closed without typing and the job fails at once with
+  `ALTIUM_SIGN_IN_REQUIRED`; etch never retries around it.
+- Assembly part matrices with a projective column are refused (`MBA_MATRIX_INVALID`) instead of silently dropped.
+- `etch upgrade check` qualifies a family only when its smoke case **and every native write route case** of the
+  family passed (OutJob run with Gerber/drill/pick and place, board STEP, rules import, routing topology). Routes
+  with no self test yet (ECO, `design.pcb.apply`, `schematic.apply`, `library.apply`, harness, Draftsman) leave
+  their family `skipped`, not `passed`. The receipt lists every route (`routes`, `qualification_basis: routes`),
+  and maintainer-list entries made from such a receipt carry `"basis": "routes"`.
+- `etch doctor`, the etch panel and the new-Altium notice say "API surface compatible for N/M actions" instead
+  of "N/M actions compatible": it is a static check, not proof that the actions work. A qualification that rests
+  on smoke cases only (older self tests, the 1.8.0 list) is labelled `surface + smoke only`.
+- IPC footprints: the default density is now Nominal (`N`, IPC Level B) instead of Least (`L`). Agents can
+  still ask for `L` or `M`.
+- `etch --instance ID upgrade check` stops before staging with `UPGRADE_CANARY_ROOT_NOT_ALLOWED` when the
+  instance's allowedRoots miss `C:\Etch\canaries\instances\ID`, and the listener setup script now adds that
+  folder for a named instance.
+- Board finishing: `pcb.stitching.inspect/plan/apply` (Altium's native via-stitching groups, one per net, save/reopen
+  readback), `pcb.silkscreen.plan/apply` (designator/comment autoposition and Altium's silkscreen clipping),
+  `pcb.unions.inspect` (native union table and etch ownership per union) and `pcb.unions.create`.
+- `pcb.silkscreen.apply` clips silk regions (logos) too (`clip.silk_regions`, default `clip`) and can let Altium place
+  the texts after setting the anchor (`autoposition_route: set`); `pcb.stitching.apply` takes `fill_route`.
+- Self-test routes `silkscreen` and `unions` (routing family); `stitching` is listed as pending (Information box).
+
+### Fixed (ownership)
+
+- etch routing, plane and teardrop ownership could claim Altium's own via-stitching vias: the old 15-bit prefix
+  namespace overlapped Altium's smart-union numbers (from `0x00100000`), and an apply could delete stitching vias.
+  Ownership now lives in a reserved band (`0x20000000-0x3FFFFFFF`), objects in native smart unions are never
+  etch-owned, and older etch objects are migrated in place on the next apply.
+
+### Known issues
+
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+
+### Altium versions
+
+- On an Altium build newer than etch's own table, actions that use Altium entry points by name now resolve
+  automatically when the running Altium has exactly the declared name and signature (#26).
+- Build-specific data for some advanced actions can now arrive as a signed binding update attached to the newest
+  release (`etch update check`; offline `etch update bindings FILE`), so a new Altium build needs no new etch release.
+  The plugin verifies the signature itself and applies only data for actions it already knows on exactly that build.
+  `etch doctor` shows a `native_bindings` row on such builds.
+
+### Fixed
+
+- Placing a symbol (`symbol.placement.apply`, `schematic.apply`) whose library component has an alternate display
+  mode no longer fails `SCHEMATIC_COMPONENT_PIN_FRAME_INVALID`: the pin check counts only the pins of the current
+  part and display mode.
+- Board STEP export and file outputs work on Altium 26.12. Altium 26.12 added a new output-generation call and its
+  older call now returns without writing files, so `etch mcad export`, `pcb.mcad.export_step`, `etch outputs` folder
+  containers (such as STEP and Pick Place) and the pose-calibration board probe failed (`STEP_GENERATION_REJECTED`,
+  `OUTJOB_NATIVE_GENERATOR_REJECTED`, `MA1_STEP_OUTPUTER_REJECTED`). etch now uses whichever call the running
+  Altium offers; 26.10 is unchanged.
+- `etch release batch apply`, MCP `etch_apply_release` and `ir_cli apply-library-release` now go through the
+  reviewed approval flow. Before, they called `library.state.apply` without an approval and the plugin refused every
+  multi-library release. Each library row of a release draft now needs `approval_path` and
+  `attribution_ledger_path`; the first run plans every library and stops with phase `awaiting_approval`, and the next
+  run applies the approved plans and publishes. Recompile release drafts with these two fields.
+
+### Removed
+
+- Pre-rename names are no longer read. Published 1.8.0 builds already read only the current names, so an installed
+  1.8.0 needs nothing. Data written by pre-release builds must use the current names: schema ids `org.etch.*`,
+  sidecar folders `.etch-backups`, `.etch-staging`, `.etch-change-sets` and `.etch-library-transactions`, the
+  `etch-room:` room seed, the `testOnlyHostApprovals` key in `server.json`, the `ETCH_HOST_SSH`,
+  `ETCH_HOST_WORK_ROOT` and `ETCH_TEST_HOST_APPROVALS` variables, the `host_ssh` and `host_work_root` config keys,
+  `host-ca.pem`, and `host_drift`/`host_sha256` in snapshot manifests. Rename such files, keys and folders.
+- The layer profile no longer falls back to fixture files on a developer host; pass `layer_profile` or set
+  `ETCH_LAYER_PROFILE`.
+- The internal `etch ops` group (Operations view, fleet, history, SI/PI manifest) and the lab commands
+  `occ-probe-verify`, `model-transform-roundtrip-verify`, `placement-group`, `swap-optimize-probe`,
+  `pin-swap-option-set` and `upgrade-gate-fingerprint` / `-status` / `-run` are no longer part of etch. The MCP tools
+  `etch_swap_optimize_probe`, `etch_pin_swap_option_set`, `etch_upgrade_gate_fingerprint` / `_status` / `_run` and
+  `etch_si_pi_manifest` are gone too. The plugin actions stay: `etch call system.upgrade_gate.fingerprint` (and
+  `etch_call` in MCP) reach them.
+- The low-level protocol client `python -m etch_for_altium.cli` and the generated `etch_for_altium.generated_client`
+  module are gone. Use `etch call` / `etch job`, or `etch_for_altium.managed_bridge.ManagedBridge` from Python;
+  `python -m etch_for_altium.ir_cli apply-library-release` now uses it too.
+### Added
+
+- `project.documents.add` adds libraries to a project (SchLib, PcbLib, IntLib, DbLib, SvnDbLib) and reads back
+  project libraries, library search paths and installed libraries.
+- Project scaffolds and `pcb.initialize` work without templates: Altium creates the SchDoc, PcbDoc or OutJob
+  itself (its own new-document route), and the sheet format and board outline are applied as before.
+- Scaffold lengths in mm (`vertices_mm`, `at_mm`, …) or with a unit (`"30mm"`, `"200mil"`) next to the `*_nm`
+  integers; the schema accepts all three and every client path (`etch call`, MCP, CLI) sends the expanded form.
+- `harness.apply` creates harness connectors with their entries on the left, right, top or bottom (entry `side`
+  0-3, one side per connector) and reads the connector side back (Altium's connector side is the edge the harness
+  leaves from, opposite the entries).
+- `etch render` renders a framed PcbDoc 2D view (`--region`/`--part`) larger than the host's native viewport as
+  native tiles at one zoom (exact camera tokens, at the zoom precision Altium keeps), stitched without resampling;
+  at most 0.01 % of overlap pixels may differ between neighbouring tiles (the count and largest difference are
+  reported) and each tile's own affine must match its planned place, else the image is refused (before: a smaller
+  same-aspect render). A whole-document render without a frame still falls back to the smaller render.
+- `render.document` with `sch_region_mils`: when the vector region crop is unavailable, the canvas fallback zooms
+  onto the region first, so regions on large sheets pass the position proof.
+- `render.library` (PcbLib, `projection: perspective`) takes `camera_distance` (relative to Altium's camera) or
+  `camera_fov_deg`; the verified fit keeps the framing, the field of view is read back, Altium's camera is restored.
+  CLI: `etch render X.PcbLib --projection perspective --camera-distance 3`.
+- `harness.document.create` / `harness.document.inspect`: create an empty Harness Design wiring diagram (`.WirDoc`)
+  or layout drawing (`.LdrDoc`) through Altium's own new-document route, attach it to a project, read it back.
+  Drawing content has no public API and is not authored.
+
+### Security
+
+- Job requests now sign every field that changes what the plugin allows.
+
+### Faster
+
+- Between the 8-footprint batches of a whole-PcbLib apply, the forced collections after the native library release
+  run only under memory pressure (private memory above three quarters of the lifecycle ceiling). The collections
+  before the release, the release and the reload stay, so every batch still sees the library as saved.
+- `schematic.project.refresh` (`etch pull` of a project) keeps each sheet it opened open until the sheet's capture
+  is bound, then closes it, instead of closing it after the observe and opening it again for the capture
+  (`retain_documents_through_capture` now defaults to true; at most half the open-document budget, and not under
+  memory pressure). Sheets that were already open stay open.
+- The PCB reads `pcb.components.inspect`, `pcb.rooms.inspect`, `pcb.planes.inspect`, `pcb.board_setup.inspect` and
+  `pcb.mcad.inspect` share one whole-board walk within a job (a bulk of reads, or the second walk inside one read)
+  while the board is unchanged on disk and not modified in Altium. Nothing is shared across jobs.
+- Releasing a PcbLib after a full observe (`etch pull`, import, plan and apply) runs the second pair of forced
+  collections only under memory pressure; the pair before the native release still runs.
+- `design.pcb.census` no longer brings the board to the foreground. Altium then painted a large board after the
+  census returned, and the next job waited 5 to 8 s for the paint in the queue on a 29 MB board.
+
 ## 1.8.0 (first public release)
 
 First public release of etch for Altium Designer as its own repository.

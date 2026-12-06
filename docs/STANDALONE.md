@@ -97,9 +97,8 @@ against the site file's directory. A larger repository that embeds etch can ship
 
 ## Tests
 
-Tests marked `@pytest.mark.monorepo` read files outside this tree (the maintainer's libraries, STEP
-library and sch-layout artifacts). They skip automatically when those files are absent;
-`ETCH_STANDALONE=1` forces the skip. A standalone run:
+The suite reads only files of this tree. `ETCH_STANDALONE=1` ignores a site file next to the tree, so a run
+does not depend on local site defaults. A standalone run:
 
 ```sh
 CI=1 PYTHONPATH=src:tests python -m pytest -q tests/

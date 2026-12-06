@@ -1,6 +1,6 @@
 from __future__ import annotations
 import contextlib as _contextlib
-from .etch_product import env_get, env_has
+from .etch_product import env_get
 
 """Authenticated client for the HTTP server hosted inside the Altium extension."""
 
@@ -95,6 +95,12 @@ def client_header() -> str:
     label = re.sub(r"[^A-Za-z0-9 ._:/@+-]", "", os.environ.get("ETCH_CLIENT_LABEL", ""))[:64].strip()
     return value + ("; label=" + label if label else "")
 
+#: Altium 365 / account sign-in: etch never signs in; the host closes the window and fails the job with this code.
+SIGN_IN_CODE = "ALTIUM_SIGN_IN_REQUIRED"
+SIGN_IN_MESSAGE = ("Altium opened an Altium 365 / account sign-in window. etch never signs in: the window was closed "
+                   "without typing anything and the job stopped. Sign in yourself in Altium only if you want to, then "
+                   "clear the dialog stop (`etch dialog dismiss`) and run the job again.")
+
 class ManagedBridgeError(RuntimeError):
     def __init__(self, status: int, payload: dict):
         self.status = status
@@ -150,8 +156,9 @@ class JobDetached(Exception):
         super().__init__(self.job_id)
 
 
-#: Route-signature tag and empty-body hash (RequestSignatureCore.cs carries the same values).
+#: Route-signature tag, job-signature tag (version 2) and empty-body hash (RequestSignatureCore.cs carries the same values).
 ROUTE_SIGNATURE_TAG = "etch-route-v1"
+JOB_SIGNATURE_TAG = "etch-job-v2"
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 #: Read size for streamed downloads (artifact and job-artifact bodies go to disk, never into memory whole).
 DOWNLOAD_CHUNK_BYTES = 1024 * 1024
@@ -164,6 +171,19 @@ def _sha256_file(path: Path) -> str:
             digest.update(chunk)
     return digest.hexdigest()
 _RAW_READ_ROUTES = frozenset({"/v1/artifacts/content", "/v1/ui/snapshot.png"})
+
+
+def job_canonical(timestamp: str, nonce: str, action: str, idempotency_key: str | None, params: dict,
+                  self_test: dict | None = None) -> str:
+    """Job signature canonical string (RequestSignatureCore). A request with ``self_test`` uses version 2
+    (etch-job-v2, JobCanonicalV2), which also covers that field; every other job request uses version 1
+    (JobCanonical), which every 1.8.x plugin checks. Params and self_test are serialized exactly as the request body
+    carries them (compact separators)."""
+    raw_params = json.dumps(params, separators=(",", ":"))
+    if self_test is None:
+        return "\n".join((timestamp, nonce, action, idempotency_key or "", raw_params))
+    return "\n".join((JOB_SIGNATURE_TAG, timestamp, nonce, action, idempotency_key or "", raw_params,
+                      json.dumps(self_test, separators=(",", ":"))))
 
 
 def signature_kind(method: str, path: str) -> str:
@@ -479,29 +499,15 @@ class ManagedBridge:
             from .etch_instances import validate_instance
             object.__setattr__(self, "instance_id", validate_instance(self.instance_id))
 
-    @classmethod
-    def from_environment(cls) -> "ManagedBridge":
-        """Create the portable host-only/local client from environment variables."""
-        url = env_get("ETCH_URL", "http://127.0.0.1:8766")
-        token = env_get("ETCH_TOKEN", "")
-        token_file = env_get("ETCH_TOKEN_FILE")
-        if not token and token_file:
-            token = Path(token_file).read_text(encoding="utf-8-sig").strip()
-        if not token:
-            raise ValueError("ETCH_TOKEN or ETCH_TOKEN_FILE is required")
-        return cls(url, token, float(env_get("ETCH_TIMEOUT", "240")),
-                   env_get("ETCH_HMAC_SECRET"),
-                   ca_file=env_get("ETCH_CA_FILE"),
-                   instance_id=os.environ.get("ETCH_INSTANCE"))
-
     def _signed_headers(self, action: str, params: dict,
-                        idempotency_key: str | None) -> dict[str, str]:
+                        idempotency_key: str | None, self_test: dict | None = None) -> dict[str, str]:
+        """Job signature (job_canonical): version 1 for a plain job; version 2 (etch-job-v2) when the request carries
+        ``self_test``, so that field is always signed."""
         if not self.hmac_secret:
             return {}
         timestamp = str(int(time.time()))
         nonce = secrets.token_hex(16)
-        raw_params = json.dumps(params, separators=(",", ":"))
-        canonical = "\n".join((timestamp, nonce, action, idempotency_key or "", raw_params))
+        canonical = job_canonical(timestamp, nonce, action, idempotency_key, params, self_test)
         signature = hmac.new(self.hmac_secret.encode(), canonical.encode(), hashlib.sha256).hexdigest()
         return {"X-Etch-Timestamp": timestamp, "X-Etch-Nonce": nonce,
                 "X-Etch-Signature": signature}
@@ -533,10 +539,12 @@ class ManagedBridge:
             headers["X-Etch-Instance"] = self.instance_id
         if idempotency_key: headers["Idempotency-Key"] = idempotency_key
         if method == "POST" and self.hmac_secret:
+            sign_self_test = None
             if path == "/v1/jobs" and payload is not None:
                 sign_action, sign_params = payload["action"], payload.get("params") or {}
+                sign_self_test = payload.get("self_test")
             if sign_action is not None:
-                headers.update(self._signed_headers(sign_action, sign_params or {}, idempotency_key))
+                headers.update(self._signed_headers(sign_action, sign_params or {}, idempotency_key, sign_self_test))
         headers.update(self._route_signed_headers(method, path, hashlib.sha256(data or b"").hexdigest()))
         request = Request(self.base_url.rstrip("/") + path, data=data, method=method, headers=headers)
         try:
@@ -852,20 +860,31 @@ class ManagedBridge:
                *, idempotency_key: str | None = None, self_test: dict | None = None) -> dict:
         """Submit one job. ``self_test`` ({"work_dir", "run"}) marks a write of `etch upgrade check`: the plugin
         lets it through in a not-yet-qualified family only when every target path is inside that work dir.
-        The field is part of the signed request body."""
+        The job signature (version 2) covers the field; a plugin older than 1.8.1 cannot check that version."""
         if idempotency_key is None and self.auto_idempotency:
             # One fresh key per submission: satisfies requireIdempotencyForMutations
             # and dedupes transport retries, while a re-run of the command is a new job.
             idempotency_key = "etch-" + uuid.uuid4().hex
-        request: dict = {"action": action, "params": params or {}}
+        from .project_scaffold import expand_request
+        request: dict = {"action": action, "params": expand_request(action, params) or {}}
         if self_test is not None:
             request["self_test"] = dict(self_test)
         try:
             job = self._request("POST", "/v1/jobs", request, idempotency_key=idempotency_key)
         except ManagedBridgeError as exc:
             error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
+            if self_test is not None and self.hmac_secret and isinstance(error, dict) \
+                    and error.get("code") == "REQUEST_SIGNATURE_INVALID":
+                raise ManagedBridgeError(exc.status, {"error": dict(error, message=(
+                    "Request signature is invalid. A self-test write of `etch upgrade check` is signed with "
+                    f"{JOB_SIGNATURE_TAG}, which needs the etch plugin 1.8.1 or newer; upgrade the plugin "
+                    "(or check ETCH_HMAC_SECRET)."))}) from exc
             if self.dialog_handler is None or not isinstance(error, dict) or error.get("code") != "DIALOG_OPERATOR_ATTENTION":
                 raise
+            if SIGN_IN_CODE in json.dumps(error, default=str):
+                # A sign-in window stopped the host: never dismiss-and-retry around it (owner rule).
+                raise ManagedBridgeError(exc.status, {"error": {"code": SIGN_IN_CODE, "message": SIGN_IN_MESSAGE,
+                                                                "details": error.get("details")}}) from exc
             self.dialog_handler(True)
             job = self._request("POST", "/v1/jobs", request, idempotency_key=idempotency_key)
         _note_profiled_job(job)
@@ -1069,27 +1088,6 @@ class ManagedBridge:
     def call(self, action: str, params: dict | None = None,
              *, idempotency_key: str | None = None) -> dict:
         return self.call_job(action, params, idempotency_key=idempotency_key).get("result", {})
-
-    def call_bulk(self, operations: list[dict], *, continue_on_error: bool = False,
-                  idempotency_key: str | None = None) -> dict:
-        """Execute one bounded ordered managed-IR batch in a single UI-thread job."""
-        if not operations:
-            raise ValueError("operations must not be empty")
-        return self.call("bulk.execute", {
-            "operations": operations, "continue_on_error": continue_on_error},
-            idempotency_key=idempotency_key)
-
-    def call_with_visual_review(self, action: str, params: dict, *, before: dict,
-                                after: dict, output: Path,
-                                idempotency_key: str | None = None) -> dict:
-        """Production mutation hook: native before/after captures surround exactly one action."""
-        from .visual_inspection import run_visual_change_review
-        if action not in {item["action"] for item in self.capabilities().get("actions", [])
-                          if item.get("mutating") is True}:
-            raise ValueError(f"action is not a promoted mutating capability: {action}")
-        return run_visual_change_review(self, before=before,
-            mutate=lambda: self.call(action, params, idempotency_key=idempotency_key),
-            after=after, output=output)
 
     def inspect_library_model_transforms(self, path: str, output_directory: str,
                                          *, components: list[str] | None = None,
@@ -1636,8 +1634,10 @@ class ManagedBridge:
     def run_outjob(self, project_path: str, path: str, output_directory: str,
                    *, output_kind: str, output_medium: str | None = None,
                    overwrite_existing: bool = True, open_output: bool = False,
-                   pdf_page: dict | None = None, variant_name: str | None = None) -> dict:
-        """Run one exact persisted native OutJob container with fresh-output gates."""
+                   pdf_page: dict | None = None, variant_name: str | None = None,
+                   strict_outputs: bool = False) -> dict:
+        """Run one exact persisted native OutJob container with fresh-output gates. ``strict_outputs`` fails instead
+        of skipping (with an ``IPC2581_EXPORTER_BROKEN`` warning) an output whose installed Altium exporter is broken."""
         params = {"project_path": project_path, "path": path,
                   "output_directory": output_directory, "output_kind": output_kind,
                   "overwrite_existing": overwrite_existing, "open_output": open_output}
@@ -1647,6 +1647,8 @@ class ManagedBridge:
             params["pdf_page"] = pdf_page
         if variant_name is not None:
             params["variant_name"] = variant_name
+        if strict_outputs:
+            params["strict_outputs"] = True
         return self.call("outjob.run", params)
 
     def apply_outjob(self, project_path: str, path: str, expected_sha256: str,
@@ -1669,22 +1671,6 @@ class ManagedBridge:
     def inspect_bom(self, project_path: str, **options) -> dict:
         return self.call("bom.inspect", {"project_path": project_path, **options})
 
-    def diff_bom(self, before_path: str, after_path: str, **options) -> dict:
-        return self.call("bom.diff", {"before_path": before_path,
-            "after_path": after_path, **options})
-
-    def plan_bom(self, project_path: str, expected_project_sha256: str,
-                 updates: list[dict], **options) -> dict:
-        return self.call("bom.plan", {"project_path": project_path,
-            "expected_project_sha256": expected_project_sha256,
-            "updates": updates, **options})
-
-    def apply_bom(self, project_path: str, expected_project_sha256: str,
-                  updates: list[dict], expected_plan_hash: str, **options) -> dict:
-        return self.call("bom.apply", {"project_path": project_path,
-            "expected_project_sha256": expected_project_sha256,
-            "updates": updates, "expected_plan_hash": expected_plan_hash, **options})
-
     def export_bom(self, project_path: str, output_path: str, **options) -> dict:
         return self.call("bom.export", {"project_path": project_path,
             "output_path": output_path, **options})
@@ -1693,35 +1679,11 @@ class ManagedBridge:
         return self.call("pcb.construction.apply", {
             "path": path, "expected_sha256": expected_sha256, **desired})
 
-    def inspect_routing(self, path: str, **constraints) -> dict:
-        return self.call("pcb.routing.inspect", {"path": path, **constraints})
-
     def apply_routing_constraints(self, path: str, expected_sha256: str,
                                   rules: list[dict], *, allow_replace: bool = False) -> dict:
         return self.call("pcb.routing.constraints.apply", {"path": path,
             "expected_sha256": expected_sha256, "rules": rules,
             "allow_replace": allow_replace})
-
-    def import_pcb_geometry(self, path: str, expected_sha256: str,
-                            source_path: str, format: str, **mapping) -> dict:
-        return self.call("pcb.import", {"path": path,
-            "expected_sha256": expected_sha256, "source_path": source_path,
-            "format": format, **mapping})
-
-    def export_pcb(self, format: str, **params) -> dict:
-        return self.call("pcb.export", {"format": format, **params})
-
-    def inspect_project_parameters(self, project_path: str, *, artifact_path: str | None = None) -> dict:
-        params = {"project_path": project_path}
-        if artifact_path is not None: params["artifact_path"] = artifact_path
-        return self.call("project.parameters.inspect", params)
-
-    def inspect_schematic_topology(self, project_path: str, *, compile: bool = True,
-                                   artifact_path: str | None = None) -> dict:
-        """Return native source bus/harness topology and compiled harness impact."""
-        params: dict = {"project_path": project_path, "compile": compile}
-        if artifact_path is not None: params["artifact_path"] = artifact_path
-        return self.call("schematic.topology.inspect", params)
 
     def snapshot_project(self, project_path: str, *, compile: bool = True,
                          artifact_path: str | None = None) -> dict:
@@ -1735,24 +1697,6 @@ class ManagedBridge:
         if artifact_path is not None: params["artifact_path"] = artifact_path
         return self.call("project.semantic_diff", params)
 
-    def compile_project_incremental(self, project_path: str, previous_snapshot_path: str,
-                                    *, verify_full: bool = True,
-                                    artifact_path: str | None = None) -> dict:
-        params: dict = {"project_path": project_path,
-                        "previous_snapshot_path": previous_snapshot_path,
-                        "verify_full": verify_full}
-        if artifact_path is not None: params["artifact_path"] = artifact_path
-        return self.call("project.compile_incremental", params)
-
-    def explain_project_compile(self, project_path: str, previous_snapshot_path: str,
-                                *, verify_full: bool = True,
-                                artifact_path: str | None = None) -> dict:
-        params = {"project_path": project_path,
-                  "previous_snapshot_path": previous_snapshot_path,
-                  "verify_full": verify_full}
-        if artifact_path is not None: params["artifact_path"] = artifact_path
-        return self.call("project.compile.explain", params)
-
     def inspect_design_state(self, project_path: str, **options) -> dict:
         return self.call("design.state.inspect", {"project_path": project_path, **options})
 
@@ -1760,36 +1704,10 @@ class ManagedBridge:
         return self.call("design.state.diff", {"before_path": before_path,
             "after_path": after_path, **options})
 
-    def plan_design_state(self, project_path: str, desired_state_path: str,
-                          *, change_set: dict | None = None) -> dict:
-        params = {"project_path": project_path, "desired_state_path": desired_state_path}
-        if change_set is not None: params["change_set"] = change_set
-        return self.call("design.state.plan", params)
-
-    def apply_design_state(self, project_path: str, desired_state_path: str,
-                           change_set: dict, expected_plan_hash: str) -> dict:
-        return self.call("design.state.apply", {"project_path": project_path,
-            "desired_state_path": desired_state_path, "change_set": change_set,
-            "expected_plan_hash": expected_plan_hash})
-
-    def describe_pcb_eco(self, **params) -> dict:
-        return self.call("pcb.eco.describe", params)
-
-    def apply_multiboard_collision_waivers(self, path: str, expected_sha256: str,
-                                           waivers: list[dict], **options) -> dict:
-        return self.call("multiboard.assembly.waivers.apply", {"path": path,
-            "expected_sha256": expected_sha256, "waivers": waivers, **options})
-
     def plan_multiboard_assembly(self, path: str, expected_sha256: str,
                                  **desired) -> dict:
         return self.call("multiboard.assembly.plan", {"path": path,
             "expected_sha256": expected_sha256, **desired})
-
-    def apply_multiboard_assembly(self, path: str, expected_sha256: str,
-                                  expected_plan_hash: str, **desired) -> dict:
-        return self.call("multiboard.assembly.apply", {"path": path,
-            "expected_sha256": expected_sha256,
-            "expected_plan_hash": expected_plan_hash, **desired})
 
     def apply_project_parameters(self, project_path: str, expected_sha256: str,
                                  variables: dict[str, str], *, remove: list[str] | None = None) -> dict:
@@ -1800,71 +1718,14 @@ class ManagedBridge:
         """Return Altium's typed native Messages-panel snapshot."""
         return self.call("workspace.messages", filters)
 
-    def inspect_pcb_grids(self, path: str) -> dict:
-        return self.call("pcb.grids.inspect", {"path": path})
-
     def apply_pcb_grids(self, path: str, expected_sha256: str, **settings) -> dict:
         return self.call("pcb.grids.apply", {"path": path,
             "expected_sha256": expected_sha256, **settings})
-
-    def inspect_vcs(self, project_path: str, *, files: list[str] | None = None) -> dict:
-        params = {"project_path": project_path}
-        if files is not None: params["files"] = files
-        return self.call("vcs.inspect", params)
-
-    def initialize_local_git(self, project_path: str, *, files: list[str] | None = None,
-                             initial_commit_message: str | None = None) -> dict:
-        params: dict = {"project_path": project_path}
-        if files is not None: params["files"] = files
-        if initial_commit_message is not None:
-            params["initial_commit_message"] = initial_commit_message
-        return self.call("vcs.initialize", params)
-
-    def vcs_stage(self, project_path: str, files: list[str], *, comment: str = "") -> dict:
-        return self.call("vcs.stage", {"project_path": project_path,
-            "files": files, "comment": comment})
 
     def vcs_commit(self, project_path: str, files: list[str], message: str,
                    *, stage: bool = True) -> dict:
         return self.call("vcs.commit", {"project_path": project_path,
             "files": files, "message": message, "stage": stage})
-
-    def vcs_update(self, project_path: str, files: list[str], *, recurse: bool = True) -> dict:
-        return self.call("vcs.update", {"project_path": project_path,
-            "files": files, "recurse": recurse})
-
-    def vcs_revert(self, project_path: str, files: list[str]) -> dict:
-        return self.call("vcs.revert", {"project_path": project_path, "files": files})
-
-    def vcs_push(self, project_path: str, *, remote: str | None = None) -> dict:
-        params = {"project_path": project_path}
-        if remote is not None: params["remote"] = remote
-        return self.call("vcs.push", params)
-
-    def inspect_draftsman(self, path: str, artifact_path: str) -> dict:
-        """Inspect native PCBDwf pages and items into an atomic JSON artifact."""
-        return self.call("draftsman.inspect", {"path": path, "artifact_path": artifact_path})
-
-    def initialize_draftsman(self, *, project_path: str, pcb_path: str, path: str,
-                             template_path: str, items: list[dict] | None = None,
-                             overwrite: bool = False) -> dict:
-        """Create, bind, refresh and populate a native project-owned PCBDwf."""
-        return self.call("draftsman.initialize", {
-            "project_path": project_path, "pcb_path": pcb_path, "path": path,
-            "template_path": template_path, "items": items or [], "overwrite": overwrite})
-
-    def apply_draftsman(self, path: str, expected_sha256: str,
-                        operations: list[dict]) -> dict:
-        """Apply hash-bound native Draftsman page/item operations with rollback."""
-        return self.call("draftsman.apply", {
-            "path": path, "expected_sha256": expected_sha256,
-            "operations": operations})
-
-    def export_draftsman_pdf(self, path: str, output_path: str,
-                             *, overwrite: bool = True) -> dict:
-        """Export a PCBDwf through Draftsman's native silent PDF action."""
-        return self.call("draftsman.export_pdf", {
-            "path": path, "output_path": output_path, "overwrite": overwrite})
 
     def visual_inspect(self, path: str, output_directory: str, manifest_path: str,
                        semantic_artifact_path: str, **options) -> dict:
@@ -1996,108 +1857,6 @@ class ManagedBridge:
         """Capture an Altium-native generator result as a content-addressed data source."""
         return self.call("library.generator.capture", {
             "path": path, "bundle_path": bundle_path, "inputs": inputs, **options})
-
-    def validate_component_template(self, path: str) -> dict:
-        """Validate one hash-pinned local component-template inheritance chain."""
-        return self.call("library.template.validate", {"path": path})
-
-    def plan_component_template(self, instance_path: str, *, observed_path: str | None = None) -> dict:
-        """Resolve an instance and plan canonical Component IR create/update/no-op."""
-        params = {"instance_path": instance_path}
-        if observed_path is not None:
-            params["observed_path"] = observed_path
-        return self.call("library.template.plan", params)
-
-    def apply_component_template(self, instance_path: str, output_path: str,
-                                 expected_plan_hash: str, *,
-                                 expected_output_sha256: str | None = None) -> dict:
-        """Publish an approved component-template plan with stale-state protection."""
-        params = {"instance_path": instance_path, "output_path": output_path,
-                  "expected_plan_hash": expected_plan_hash}
-        if expected_output_sha256 is not None:
-            params["expected_output_sha256"] = expected_output_sha256
-        return self.call("library.template.apply", params)
-
-    def plan_library_schema_migration(self, source_path: str,
-                                      *, target_version: str | None = None,
-                                      plan_path: str | None = None,
-                                      expected_plan_output_sha256: str | None = None) -> dict:
-        """Dry-run an ordered, lossless library/provider-state migration chain."""
-        params = {"source_path": source_path}
-        if target_version is not None:
-            params["target_version"] = target_version
-        if plan_path is not None:
-            params["plan_path"] = plan_path
-        if expected_plan_output_sha256 is not None:
-            params["expected_plan_output_sha256"] = expected_plan_output_sha256
-        return self.call("library.schema.plan", params)
-
-    def apply_library_schema_migration(self, source_path: str, destination_path: str,
-                                       expected_source_sha256: str, expected_plan_hash: str,
-                                       *, expected_destination_sha256: str | None = None,
-                                       target_version: str | None = None,
-                                       receipt_path: str | None = None,
-                                       expected_receipt_sha256: str | None = None) -> dict:
-        """Publish an approved migration atomically with durable lossless receipt."""
-        params = {"source_path": source_path, "destination_path": destination_path,
-                  "expected_source_sha256": expected_source_sha256,
-                  "expected_plan_hash": expected_plan_hash}
-        if expected_destination_sha256 is not None:
-            params["expected_destination_sha256"] = expected_destination_sha256
-        if target_version is not None:
-            params["target_version"] = target_version
-        if receipt_path is not None:
-            params["receipt_path"] = receipt_path
-        if expected_receipt_sha256 is not None:
-            params["expected_receipt_sha256"] = expected_receipt_sha256
-        return self.call("library.schema.apply", params)
-
-    def apply_footprint_ir(self, path: str, expected_sha256: str, document: dict,
-                           *, asset_root: Path, asset_native_paths: dict[str, str] | None = None,
-                           layer_map: dict[str, str] | None = None,
-                           action: str = "create") -> dict:
-        """Apply one validated Footprint IR resource through the managed native writer."""
-        from .managed_library import managed_apply_request
-        request = managed_apply_request(path, expected_sha256, document,
-                                        asset_root=asset_root, asset_native_paths=asset_native_paths,
-                                        layer_map=layer_map, action=action)
-        self.call("library.plan", request)
-        return self.call("library.apply", request)
-
-    def apply_symbol_ir(self, path: str, expected_sha256: str, documents: list[dict], *,
-                        action: str = "create", allow_delete: bool = False) -> dict:
-        """Plan and apply validated Symbol IR documents to a native SchLib."""
-        from .managed_symbol import managed_symbol_request
-        request = managed_symbol_request(path, expected_sha256, documents,
-                                         action=action, allow_delete=allow_delete)
-        self.call("library.plan", request)
-        return self.call("library.apply", request)
-
-    def plan_schematic_ir(self, path: str, expected_sha256: str, document: dict, *,
-                          asset_root: Path | None = None,
-                          asset_native_paths: dict[str, str] | None = None,
-                          operation: str = "create", allow_delete: bool = False) -> dict:
-        """Plan the promoted subset of canonical SchDoc IR using stable native IDs."""
-        from .managed_schematic import managed_schematic_request
-        request = managed_schematic_request(path, expected_sha256, document,
-                                            asset_root=asset_root,
-                                            asset_native_paths=asset_native_paths,
-                                            operation=operation, allow_delete=allow_delete)
-        return self.call("schematic.plan", request)
-
-    def apply_schematic_ir(self, path: str, expected_sha256: str, document: dict, *,
-                           asset_root: Path | None = None,
-                           asset_native_paths: dict[str, str] | None = None,
-                           operation: str = "create", allow_delete: bool = False) -> dict:
-        """Plan and apply the promoted subset of canonical SchDoc IR."""
-        from .managed_schematic import managed_schematic_request
-        request = managed_schematic_request(path, expected_sha256, document,
-                                            asset_root=asset_root,
-                                            asset_native_paths=asset_native_paths,
-                                            operation=operation, allow_delete=allow_delete)
-        self.call("schematic.plan", request)
-        return self.call("schematic.apply", request)
-
 
 def _route_template(method: str, path: str) -> str:
     from .etch_profile import route_template

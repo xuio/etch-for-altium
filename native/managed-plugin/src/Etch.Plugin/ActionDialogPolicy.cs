@@ -658,7 +658,7 @@ internal static class ActionDialogPolicy
                     content = CaptureFingerprint(window);
                     if (Denied(content.ClassName + "\n" + content.Title))
                     {
-                        Abandon(window, new ApiException(403, "ACTION_DIALOG_SIGNIN_LICENSE_DENIED", content.Title));
+                        Abandon(window, new ApiException(403, DialogStructuralIdentity.DeniedCode(content.ClassName, content.Title), DialogStructuralIdentity.DeniedMessage(content.ClassName, content.Title, content.Title), new { dialog_class = content.ClassName, dialog_title = content.Title }));
                         return null;
                     }
                     followUp = NamedControl(window, content, declared.ControlClass, declared.ControlText, declared.Activation);
@@ -700,7 +700,7 @@ internal static class ActionDialogPolicy
             if (IsWindow(window)) _ = PostMessage(window, WmClose, 0, 0);
             var control = cancel.Length == 1 ? cancel[0] : null;
             Enqueue(new("denied-cancelled", hash, fingerprint.ClassName, fingerprint.Title, control?.Path, control?.ClassName, control?.Text, action, observed, DateTimeOffset.UtcNow), fingerprint, null, window);
-            Failure ??= new ApiException(403, "ACTION_DIALOG_SIGNIN_LICENSE_DENIED", fingerprint.Title);
+            Failure ??= new ApiException(403, DialogStructuralIdentity.DeniedCode(fingerprint.ClassName, fingerprint.Title), DialogStructuralIdentity.DeniedMessage(fingerprint.ClassName, fingerprint.Title, fingerprint.Title), new { dialog_class = fingerprint.ClassName, dialog_title = fingerprint.Title });
             return Task.CompletedTask;
         }
 
@@ -863,7 +863,6 @@ internal static class ActionDialogPolicy
             return session.Events.ToArray();
         }
         internal Event[] Snapshot() => session.Events.ToArray();
-        internal object[] NonDialogSnapshot() => session.NonDialogWindows.ToArray();
         /// <summary>Handle a <see cref="Allow.Deferred"/> declaration on a dialog the action opened itself.</summary>
         internal Task HandleDeclared(nint window, Allow declared) => session.HandleDeclared(window, declared);
         internal Exception? Failure => session.Failure;

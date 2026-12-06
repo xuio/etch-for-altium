@@ -5,6 +5,19 @@ using Etch.ProviderData;
 
 return Run(args);
 
+static JsonArray BrokenExporterChecks(JsonArray? rows)
+{
+    var results = new JsonArray();
+    foreach (var row in rows ?? [])
+    {
+        var failure = OutputerFailureSamples.Make(row!["exception"]?.GetValue<string>());
+        if (failure is not null && row["wrapped"]?.GetValue<bool>() == true)
+            failure = new System.Reflection.TargetInvocationException(failure);
+        results.Add((JsonNode?)OutputerGenerationCore.IsBrokenIpc2581Exporter(row["generator"]?.GetValue<string>(), failure));
+    }
+    return results;
+}
+
 static int Run(string[] args)
 {
     try
@@ -33,7 +46,8 @@ static int Run(string[] args)
             case "request-signature-check":
             {
                 // HTTP request signing as the in-process host checks it (RequestSignatureCore). --spec is a JSON array of
-                // {secret, method, path, raw_url, headers{}, body_sha256 | action, idempotency_key, params_raw}.
+                // {secret, method, path, raw_url, headers{}, body_sha256 | action, idempotency_key, params_raw, self_test_raw}.
+                // A job result also carries "version" (2 = etch-job-v2, 1 = the untagged form, 0 = neither matched).
                 var results = new JsonArray();
                 foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
                     results.Add(SignatureCheck(item!.AsObject()));
@@ -116,6 +130,33 @@ static int Run(string[] args)
                     results.Add((JsonNode?)Etch.Plugin.StepSemanticIdentity.HashFile(item!.GetValue<string>()));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "outputer-generation-check":
+            {
+                // OutputerGenerationCore: generation member per sample outputer interface (26.10 shape, 26.12 shape, a
+                // same-named member of another shape) and the ExportSTEP pad-hole override of each configured record.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var records = new JsonArray();
+                foreach (var item in spec["records"]!.AsArray())
+                {
+                    var value = item!.GetValue<string>();
+                    records.Add(new JsonObject
+                    {
+                        ["step_record"] = OutputerGenerationCore.StepConfigurationRecord([value]),
+                        ["override"] = OutputerGenerationCore.AllPadHolesOverride(value)
+                    });
+                }
+                Console.WriteLine(new JsonObject
+                {
+                    ["routes"] = new JsonObject
+                    {
+                        ["legacy_only"] = OutputerGenerationCore.Route(typeof(ILegacyOutputerSample)),
+                        ["wide"] = OutputerGenerationCore.Route(typeof(IWideOutputerSample)),
+                        ["wide_other_shape"] = OutputerGenerationCore.Route(typeof(IWideOtherShapeOutputerSample))
+                    },
+                    ["records"] = records,
+                    ["broken_exporter"] = BrokenExporterChecks(spec["failures"]?.AsArray())
+                }.ToJsonString()); return 0;
+            }
             case "process-parameter-check":
             {
                 // pcb.export/pcb.import command_parameters names refused as file/folder parameters (JSON array of names).
@@ -187,7 +228,7 @@ static int Run(string[] args)
             }
             case "etch-sidecar-check":
             {
-                // Sidecar folder names: writers use the etch names, readers also find the legacy folders.
+                // Sidecar folder names: writers and readers use the etch names.
                 var directory = Required(options, "dir");
                 var result = new System.Text.Json.Nodes.JsonObject
                 {
@@ -195,20 +236,18 @@ static int Run(string[] args)
                     ["journal_write_root"] = Etch.EtchSidecars.LibraryTransactionRootFor(Path.Combine(directory, "x.SchLib")),
                     ["backup_read_roots"] = new System.Text.Json.Nodes.JsonArray(Etch.EtchSidecars.ReadRoots(directory, Etch.EtchSidecars.Backups).Select(r => (System.Text.Json.Nodes.JsonNode?)r).ToArray()),
                     ["journal_read_roots"] = new System.Text.Json.Nodes.JsonArray(Etch.EtchSidecars.ReadRoots(directory, Etch.EtchSidecars.LibraryTransactions).Select(r => (System.Text.Json.Nodes.JsonNode?)r).ToArray()),
-                    ["inside_backups"] = new System.Text.Json.Nodes.JsonArray(new[] { "a/.etch-backups/b.pdf", "a/" + (Etch.EtchSidecars.LegacyNameOf(Etch.EtchSidecars.Backups) ?? ".no-legacy-backups") + "/b.pdf", "a/backups/b.pdf" }.Select(p => (System.Text.Json.Nodes.JsonNode?)Etch.EtchSidecars.IsInsideBackups(p.Replace('/', Path.DirectorySeparatorChar))).ToArray()),
-                    ["is_sidecar"] = new System.Text.Json.Nodes.JsonArray(new[] { ".etch-staging", Etch.EtchSidecars.LegacyNameOf(Etch.EtchSidecars.Staging) ?? ".no-legacy-staging", ".etch-sheet-backups" }.Select(n => (System.Text.Json.Nodes.JsonNode?)Etch.EtchSidecars.IsSidecarName(n)).ToArray()),
+                    ["inside_backups"] = new System.Text.Json.Nodes.JsonArray(new[] { "a/.etch-backups/b.pdf", "a/backups/b.pdf" }.Select(p => (System.Text.Json.Nodes.JsonNode?)Etch.EtchSidecars.IsInsideBackups(p.Replace('/', Path.DirectorySeparatorChar))).ToArray()),
+                    ["is_sidecar"] = new System.Text.Json.Nodes.JsonArray(new[] { ".etch-staging", ".etch-sheet-backups" }.Select(n => (System.Text.Json.Nodes.JsonNode?)Etch.EtchSidecars.IsSidecarName(n)).ToArray()),
                 };
                 Console.WriteLine(result.ToJsonString()); return 0;
             }
             case "etch-schema-id-check":
             {
-                // Schema-id read compatibility: pre-rename ids (LegacyNames) canonicalise to org.etch.*.
+                // Schema-id read check: only the exact org.etch.* id matches.
                 var id = Required(options, "id");
                 var expected = Required(options, "expected");
                 var result = new System.Text.Json.Nodes.JsonObject
                 {
-                    ["canonical"] = Etch.SchemaIds.Canonical(id),
-                    ["legacy"] = Etch.SchemaIds.IsLegacy(id),
                     ["matches"] = Etch.SchemaIds.Matches(id, expected),
                 };
                 Console.WriteLine(result.ToJsonString()); return 0;
@@ -1402,9 +1441,18 @@ static JsonObject SignatureCheck(JsonObject spec)
         return result;
     }
     var nonce = Header("X-Etch-Nonce")!;
-    var canonical = kind == Etch.RequestSignatureCore.Kind.Job
-        ? Etch.RequestSignatureCore.JobCanonical(unix, nonce, Field("action") ?? "", Field("idempotency_key"), Field("params_raw") ?? "{}")
-        : Etch.RequestSignatureCore.RouteCanonical(unix, nonce, Header("X-Etch-Instance") ?? "", method, path,
+    if (kind == Etch.RequestSignatureCore.Kind.Job)
+    {
+        var jobProblem = Etch.RequestSignatureCore.JobSignatureProblem(Field("secret") ?? "", unix, nonce, Field("action") ?? "",
+            Field("idempotency_key"), Field("params_raw") ?? "{}", Field("self_test_raw"), Header("X-Etch-Signature")!, out var version);
+        result["version"] = version;
+        if (jobProblem is { } refused)
+        {
+            result["accepted"] = false; result["code"] = refused.Code; result["message"] = refused.Message;
+        }
+        return result;
+    }
+    var canonical = Etch.RequestSignatureCore.RouteCanonical(unix, nonce, Header("X-Etch-Instance") ?? "", method, path,
             Etch.RequestSignatureCore.RawQuery(Field("raw_url")), Field("body_sha256") ?? Etch.RequestSignatureCore.EmptySha256);
     if (!Etch.RequestSignatureCore.SignatureMatches(Field("secret") ?? "", canonical, Header("X-Etch-Signature")!))
     {
@@ -1497,4 +1545,24 @@ static int Usage(int code)
     Console.Error.WriteLine("etch assemble-bundle --output JSON --fields JSON [--resource JSON]...");
     Console.Error.WriteLine("etch patch-bundle-description --input BUNDLE --output BUNDLE --name NAME --description TEXT|--suffix TEXT");
     return code;
+}
+
+/// <summary>Sample outputer shapes for <c>outputer-generation-check</c> (Altium 26.10 / 26.12 IWSM_Outputer generation members).</summary>
+public interface ILegacyOutputerSample { bool DM_Generate_OutputFilesTo(string outputDirectory, StringBuilder overrides); }
+public interface IWideOutputerSample : ILegacyOutputerSample { bool DM_Generate_OutputFilesToW(string outputDirectory, string overrides); }
+public interface IWideOtherShapeOutputerSample : ILegacyOutputerSample { int DM_Generate_OutputFilesToW(string outputDirectory, StringBuilder overrides); }
+
+/// <summary><c>outputer-generation-check</c> failures: [{generator, exception, wrapped}] -> IsBrokenIpc2581Exporter per row.</summary>
+static class OutputerFailureSamples
+{
+    internal static Exception? Make(string? kind) => kind switch
+    {
+        "MissingMethodException" => new MissingMethodException("PCB.IPCB_CustomShapeDonutParameters", "GetSatete_OuterDiameter"),
+        "MissingFieldException" => new MissingFieldException("Sample", "Field"),
+        "TypeLoadException" => new TypeLoadException("Sample type"),
+        "InvalidOperationException" => new InvalidOperationException("exporter said no"),
+        "COMException" => new System.Runtime.InteropServices.COMException("native failure"),
+        null => null,
+        _ => throw new ArgumentException("unknown exception kind " + kind)
+    };
 }

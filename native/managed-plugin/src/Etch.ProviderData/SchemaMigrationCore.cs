@@ -43,7 +43,7 @@ public static class SchemaMigrationCore
     ];
 
     // Declared after CurrentSteps: static fields initialise in textual order.
-    private static readonly Step[] Registry = [.. CurrentSteps, .. LegacySteps()];
+    private static readonly Step[] Registry = [.. CurrentSteps];
 
     private static readonly IReadOnlyDictionary<string, string> CurrentVersions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -53,16 +53,7 @@ public static class SchemaMigrationCore
         ["org.etch.library-bundle"] = "1.0.0",
         ["org.etch.library-state"] = "1.0.0",
         ["org.etch.altium.desired-state"] = "1.0.0"
-    }.Concat(LegacyNames.DesiredStateSchema is { } legacy ? [new KeyValuePair<string, string>(legacy, "1.0.0")] : [])
-     .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-
-    // Documents written before the etch rename (LegacyNames, monorepo builds only): same lossless step, schema id kept as written.
-    private static IEnumerable<Step> LegacySteps()
-    {
-        if (LegacyNames.DesiredStateSchema is { } legacy)
-            yield return new("legacy-desired-state-0.9.0-to-1.0.0", legacy, "0.9.0", legacy, "1.0.0",
-                new Dictionary<string,string>(StringComparer.Ordinal) { ["kind"]="document_kind" }, "desired-resource-keys");
-    }
+    };
 
     public static string RegistryFingerprint => DesignMerkle.QualifiedHash(new JsonObject
     {

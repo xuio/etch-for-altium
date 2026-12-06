@@ -7,7 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RollForward>Major</RollForward>
     <AssemblyName>etch</AssemblyName>
-    <!-- Overlay discovery for constants only (ETCH_TEST_HOST_APPROVALS, ETCH_LEGACY_NAMES); never the overlay sources. -->
+    <!-- Overlay discovery for constants only (ETCH_TEST_HOST_APPROVALS, ETCH_OLE_READER); never the overlay sources. -->
     <EtchOverlaySources>false</EtchOverlaySources>
   </PropertyGroup>
   <ItemGroup>

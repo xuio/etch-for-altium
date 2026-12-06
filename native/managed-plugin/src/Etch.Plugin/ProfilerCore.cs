@@ -76,8 +76,6 @@ internal sealed class ProfilerCore
     }
 
     internal bool Enabled => Volatile.Read(ref Flags[0]) != 0;
-    internal Options CurrentOptions => _options;
-    internal int MainThread { get => _mainThread; set => _mainThread = value; }
 
     // ------------------------------------------------------------------------------------------------ control
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import hashlib
 import json
 import ntpath
 import os
@@ -16,10 +15,15 @@ from typing import Any
 from .etch_product import env_get, env_has
 from . import etch_cli_ux as ux
 from . import etch_actions, etch_board, etch_circuit, etch_daily, etch_design, etch_islands, etch_mcad, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
-from .cli import _bridge as _client_bridge, _print, url_given
+from .etch_client import _print, url_given
 from .managed_bridge import JobDetached, JobInterrupted, JobWaitTimeout, ManagedBridgeError
 from .schematic_state import DRC_NOT_IN_DOMAIN
 from .schematic_surfaces import DigestBudgetError
+
+try:  # internal lab verbs: a top-level package of the private ops repository (ops/python on PYTHONPATH)
+    import etch_lab
+except ImportError:  # pragma: no cover - public package
+    etch_lab = None
 
 
 
@@ -481,8 +485,8 @@ _DOCUMENT_RENDER_FLAGS = ("part", "net", "region", "region_absolute", "layers", 
 
 def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
     if etch_render_doc.is_document(args.path):
-        if args.only or args.strict or args.detach:
-            raise etch_daily.InputError("ARGUMENT_INVALID", "--only/--strict/--detach apply to library renders, not documents")
+        if args.only or args.strict or args.detach or getattr(args, "camera_distance", None) is not None or getattr(args, "camera_fov", None) is not None:
+            raise etch_daily.InputError("ARGUMENT_INVALID", "--only/--strict/--detach/--camera-distance/--camera-fov apply to library renders, not documents")
         parts = [item.strip() for raw in args.part for item in raw.split(",") if item.strip()]
         value = etch_render_doc.render_documents(
             _with(bridge, detach=False), args.path, args.output_directory, size=etch_render_doc.parse_size(args.size),
@@ -495,8 +499,12 @@ def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
     used = [flag for flag in _DOCUMENT_RENDER_FLAGS if getattr(args, flag, None)]
     if used:
         raise etch_daily.InputError("ARGUMENT_INVALID", "--" + ", --".join(flag.replace("_", "-") for flag in used) + " apply to SchDoc/PcbDoc/PrjPcb renders")
+    options = _options(args.options, args.options_file)
+    for flag, key in (("camera_distance", "camera_distance"), ("camera_fov", "camera_fov_deg")):
+        if getattr(args, flag, None) is not None:
+            options = dict(options or {}, **{key: getattr(args, flag)})
     return etch_ops.render(bridge, args.path, args.output_directory, only=args.only,
-                           options=_options(args.options, args.options_file), strict=args.strict or args.release,
+                           options=options, strict=args.strict or args.release,
                            overwrite_host=args.overwrite_host, detach=args.detach, projection=getattr(args, "projection", None), log=_note)
 
 
@@ -847,6 +855,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     outputs_p.add_argument("--medium", help="OutJob output container / medium name")
     outputs_p.add_argument("--kind", default="folder", choices=("folder", "pdf"))
     outputs_p.add_argument("--out", type=Path, help="Local destination (default ./etch-outputs/<project stem>)")
+    outputs_p.add_argument("--strict-outputs", action="store_true",
+                           help="Fail when an installed Altium exporter is broken instead of skipping that output with a "
+                                "warning (today: IPC-2581 on Altium builds whose IPC2581 extension cannot run)")
     sync_p = sub.add_parser("sync", help="Daily round trip: pull host changes, compile (+DRC), ECO preview/apply, optional outputs")
     sync_p.add_argument("project", help="Local .PrjPcb")
     sync_p.add_argument("--drc", action="store_true", help="Also run native DRC")
@@ -1109,9 +1120,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     upgrade_p.add_argument("--yes", action="store_true", help="qualify --revoke: do not ask for confirmation")
     upgrade_p.add_argument("--json", action="store_true", help="check: print the full summary as JSON")
     update_p = sub.add_parser("update", help="Updates of the Windows installer install: check, install (verified), "
-                              "auto on|off|status (daily check), skip X.Y.Z")
-    update_p.add_argument("update_action", choices=("check", "install", "auto", "skip"))
-    update_p.add_argument("version", nargs="?", help="skip: the version to skip; auto: on, off or status")
+                              "auto on|off|status (daily check), skip X.Y.Z, bindings FILE (offline signed binding update)")
+    update_p.add_argument("update_action", choices=("check", "install", "auto", "skip", "bindings"))
+    update_p.add_argument("version", nargs="?", help="skip: the version to skip; auto: on, off or status; "
+                          "bindings: the downloaded etch-native-bindings.json")
     update_p.add_argument("--json", action="store_true")
     update_p.add_argument("--yes", action="store_true", help="install: do not ask before downloading and installing")
     update_p.add_argument("--forget", action="store_true",
@@ -1263,35 +1275,6 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     cross_probe.add_argument("--width", type=int, default=1600)
     cross_probe.add_argument("--height", type=int, default=1000)
 
-    swap_optimizer = sub.add_parser("swap-optimize-probe", help="Fingerprint Altium's native automatic swap optimizer surface without invoking it")
-    swap_optimizer.add_argument("project")
-    swap_optimizer.add_argument("--pcb", required=True)
-    swap_optimizer.add_argument("--artifact", required=True)
-
-    pin_swap_option = sub.add_parser("pin-swap-option-set", help="Set and natively verify PCB-component pin swapping on a disposable candidate")
-    pin_swap_option.add_argument("--pcb", required=True)
-    pin_swap_state = pin_swap_option.add_mutually_exclusive_group(required=True)
-    pin_swap_state.add_argument("--on", dest="checked", action="store_true")
-    pin_swap_state.add_argument("--off", dest="checked", action="store_false")
-    pin_swap_option.add_argument("--component-designator", action="append", default=[])
-    pin_swap_option.add_argument("--source-unique-id", action="append", default=[])
-    pin_swap_option.add_argument("--artifact", required=True)
-
-    upgrade_fingerprint = sub.add_parser("upgrade-gate-fingerprint", help="Hash the exact installed native provider surface")
-    upgrade_fingerprint.add_argument("--artifact", required=True)
-
-    sub.add_parser("upgrade-gate-status", help="Report whether the installed provider passed its exact compatibility fixture")
-
-    upgrade_run = sub.add_parser("upgrade-gate-run", help="Run the complete compact compatibility gate for this exact provider build")
-    upgrade_run.add_argument("project")
-    upgrade_run.add_argument("--pcb", required=True)
-    upgrade_run.add_argument("--pcblib", required=True)
-    upgrade_run.add_argument("--schlib", required=True)
-    upgrade_run.add_argument("--baseline", required=True)
-    upgrade_run.add_argument("--fixture", required=True)
-    upgrade_run.add_argument("--behavioral-receipt", required=True)
-    upgrade_run.add_argument("--artifact", required=True)
-
     apply = sub.add_parser(
         "apply", help="Converge a library to desired state (daily)",
         description="Plan, print the diff and electrical-risk table, then one converge job with the plan's "
@@ -1355,24 +1338,6 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     attribution = release_sub.add_parser("attribution", help="Query complete approval lineage from an apply receipt")
     attribution.add_argument("receipt")
 
-    ops = sub.add_parser("ops", help="Loopback-only Operations evidence and fleet server")
-    ops_sub = ops.add_subparsers(dest="ops_command", required=True)
-    ops_serve = ops_sub.add_parser("serve", help="Serve the read-only Operations view from a strict config")
-    ops_serve.add_argument("--ops-config", type=Path, required=True)
-    ops_fleet = ops_sub.add_parser("fleet", help="Print one on-demand Fleet snapshot without starting a server")
-    ops_fleet.add_argument("--ops-config", type=Path, required=True)
-    ops_history = ops_sub.add_parser("history", help="Derive an Altium-free release diff, net blame, and deterministic notes")
-    ops_history.add_argument("--ops-config", type=Path, required=True)
-    ops_history.add_argument("--before", required=True, help="Indexed project-snapshot artifact id or allowlisted absolute path")
-    ops_history.add_argument("--after", required=True, help="Indexed project-snapshot artifact id or allowlisted absolute path")
-    ops_history.add_argument("--output", type=Path)
-    ops_si_pi = ops_sub.add_parser("si-pi-manifest", help="Build a strict tool-neutral SI/PI dataset manifest without Altium")
-    ops_si_pi.add_argument("--carrier-receipt", type=Path, required=True)
-    ops_si_pi.add_argument("--pcb-bundle", type=Path, required=True)
-    ops_si_pi.add_argument("--selection", type=Path, required=True)
-    ops_si_pi.add_argument("--ibis-registry", type=Path, required=True)
-    ops_si_pi.add_argument("--output", type=Path, required=True)
-
     render = sub.add_parser("render", help="Render a PcbLib/SchLib, or a SchDoc/PcbDoc/whole PrjPcb, into images on this machine",
                             description="Libraries: one batch render job. Documents (.SchDoc/.PcbDoc/.PrjPcb, local or host "
                                         "path): one render job per document; captures are downloaded "
@@ -1409,6 +1374,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     render.add_argument("--violation", type=int, metavar="N",
                         help="PcbDoc: frame DRC violation N (1-based, the order of etch check --drc rows) + --margin, "
                              "with Altium's violation display (implies --drc)")
+    render.add_argument("--camera-distance", type=float, metavar="FACTOR",
+                        help="PcbLib --projection perspective: camera distance relative to Altium's own camera (e.g. 3 = three "
+                             "times as far, a flatter view; the verified fit keeps the framing)")
+    render.add_argument("--camera-fov", type=float, metavar="DEG",
+                        help="PcbLib --projection perspective: Altium's camera field of view in degrees (1-120)")
     render.add_argument("--projection", choices=("orthographic", "perspective"),
                         help="3D views (PcbLib and PcbDoc): Altium's own 3D projection; default orthographic")
     render.add_argument("--only", action="append", default=[], metavar="NAME",
@@ -1452,37 +1422,18 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     review_q.add_argument("--output", required=True)
     review_q.add_argument("--html", required=True)
 
-    svg_p = sub.add_parser("svg", help="NON-SHIPPING debug skeleton only; not a digest or review picture")
-    svg_p.add_argument("--bundle", required=True)
-    svg_p.add_argument("--output", required=True)
-    svg_p.add_argument("--debug-skeleton", action="store_true",
-                       help="Required. Host IR skeleton is not a shipped picture.")
-
     batch = release_sub.add_parser("batch", help="Compile or apply a multi-library release")
     batch_sub = batch.add_subparsers(dest="batch_command", required=True)
     compile_p = batch_sub.add_parser("compile", help="Compile a multi-library release manifest from a draft")
     compile_p.add_argument("draft")
     compile_p.add_argument("--output", required=True)
-    apply_p = batch_sub.add_parser("apply", help="Apply a compiled multi-library release manifest")
+    apply_p = batch_sub.add_parser("apply", help="Apply a compiled multi-library release manifest: the first run plans every "
+                                 "library and stops for approvals; approve each plan, then run it again to apply and publish")
     apply_p.add_argument("manifest")
     apply_p.add_argument("--journal", required=True)
 
-    occ = sub.add_parser("occ-probe-verify", help="Verify the pinned cold-process OCC probe matrix without Altium")
-    occ.add_argument("artifact_directory")
-    occ.add_argument("--source-step", required=True)
-    occ.add_argument("--deadline-ms", type=float, default=15_000)
-    occ.add_argument("--output")
-
-    model_roundtrip = sub.add_parser("model-transform-roundtrip-verify", help="Independently verify the M9 native transform/export identity gate")
-    model_roundtrip.add_argument("evidence_directory")
-    model_roundtrip.add_argument("--source-step", required=True)
-    model_roundtrip.add_argument("--output")
-
-    grouping = sub.add_parser("placement-group", help="Compile explicit room grouping and optional deterministic courtyard row packing into desired IR")
-    grouping.add_argument("--observed", type=Path, required=True)
-    grouping.add_argument("--intent", type=Path, required=True)
-    grouping.add_argument("--desired", type=Path, required=True)
-    grouping.add_argument("--report", type=Path, required=True)
+    if etch_lab is not None:
+        etch_lab.add_arguments(sub)
 
     for subparser in _leaf_parsers(sub):
         subparser.add_argument("--instance", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
@@ -1534,45 +1485,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if not args.desired:
             parser.error(f"etch {args.command} needs a desired bundle: etch {args.command} <library> <desired>")
 
-    if args.command == "placement-group":
-        try:
-            from .placement_grouping import compile_grouping, write_report
-            intent = json.loads(args.intent.read_text(encoding="utf-8-sig"))
-            if not isinstance(intent, dict):
-                raise ValueError("placement-group intent must decode to an object")
-            value = compile_grouping(args.observed, intent, args.desired)
-            write_report(args.report, value)
-            _print(value)
-            return 0
-        except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
-            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
-            return 2
-
-    if args.command == "occ-probe-verify":
-        try:
-            from .occ_probe_campaign import verify_occ_probe_matrix, write_occ_probe_matrix
-            value = verify_occ_probe_matrix(
-                args.artifact_directory, args.source_step, deadline_ms=args.deadline_ms,
-            )
-            if args.output:
-                write_occ_probe_matrix(args.output, value)
-            _print(value)
-            return 0
-        except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
-            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
-            return 2
-
-    if args.command == "model-transform-roundtrip-verify":
-        try:
-            from .model_transform_roundtrip import verify_model_transform_roundtrip, write_roundtrip_report
-            value = verify_model_transform_roundtrip(args.evidence_directory, args.source_step)
-            if args.output:
-                write_roundtrip_report(args.output, value)
-            _print(value)
-            return 3 if value["status"] == "blocked" else 0
-        except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
-            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
-            return 2
+    if etch_lab is not None and args.command in etch_lab.OFFLINE_COMMANDS:
+        return etch_lab.run_offline(args, _print, _error_code)
 
     if args.command == "check":
         try:
@@ -1632,9 +1546,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
             return 2
 
-    if args.command in {"digest", "query", "svg"}:
+    if args.command in {"digest", "query"}:
         try:
-            if args.command in {"digest", "query"} and args.design:
+            if args.design:
                 from .design_surfaces import digest as design_digest, load as load_design, query as design_query
                 report = load_design(args.report)
                 if args.command == "digest":
@@ -1646,21 +1560,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     value = design_query(args.kind, report, name=args.name, previous=load_design(args.previous) if args.previous else None)
                 _print(value)
                 return 0
-            if args.command in {"digest", "query"} and not args.index:
+            if not args.index:
                 raise etch_daily.InputError("ARGUMENT_REQUIRED", f"etch {args.command} requires --index unless --design")
             from .library_state import dump
             from .schematic_state import load
-            from .schematic_surfaces import bind_native_captures, digest, query, render_debug_skeleton
-            if args.command == "svg":
-                if not args.debug_skeleton:
-                    raise ValueError("etch svg is a non-shipping debug skeleton; pass --debug-skeleton")
-                svg = render_debug_skeleton(load(args.bundle))
-                Path(args.output).write_text(svg, encoding="utf-8")
-                _print({"status": "debug-skeleton", "shipping": False, "output": args.output,
-                        "bytes": len(svg.encode("utf-8")),
-                        "sha256": hashlib.sha256(svg.encode("utf-8")).hexdigest(),
-                        "altium_required": False})
-                return 0
+            from .schematic_surfaces import bind_native_captures, digest, query
             index = load(args.index)
             report = load(args.report)
             contract = load(args.contract) if getattr(args, "contract", None) else None
@@ -1976,7 +1880,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                                     destination=args.out or Path("etch-outputs") / stem,
                                                     log=lambda line: print(line, file=sys.stderr),
                                                     allow_project_changes=args.allow_project_changes,
-                                                    templates=args.templates)
+                                                    templates=args.templates, strict=args.strict_outputs)
                     if not sys.stdout.isatty():
                         _print(value)
                     etch_daily.emit_lines([f"{run['medium']}: {len(run['files'])} file(s) -> "
@@ -1988,7 +1892,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         parser.error("etch outputs needs --package fab|assembly|all or --outjob NAME [--medium M]")
                     stem = Path(args.project.replace("\\", "/")).stem
                     _print(etch_ops.outputs(bridge, stager, args.project, args.outjob, medium=args.medium, kind=args.kind,
-                                            destination=args.out or Path("etch-outputs") / stem))
+                                            destination=args.out or Path("etch-outputs") / stem,
+                                            strict=args.strict_outputs, log=lambda line: print(line, file=sys.stderr)))
                 else:
                     stem = Path(args.inputs[0].replace("\\", "/")).stem
                     _print(etch_ops.ipc(bridge, stager, args.inputs, destination=args.out or Path("etch-ipc") / stem,
@@ -2111,27 +2016,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             value = project_status(args.input, args.output, cached_only=args.cached_only)
             _print(value)
             return 0 if value["status"] == "clean" else 4
-        if args.command == "ops":
-            if args.ops_command == "si-pi-manifest":
-                from .si_pi_dataset import build_manifest, write_manifest
-                value = build_manifest(args.carrier_receipt, args.pcb_bundle, args.selection, args.ibis_registry)
-                write_manifest(args.output, value)
-                _print(value)
-                return 0
-            from .operations_server import FleetReader, OperationsConfig, serve
-            config = OperationsConfig.load(args.ops_config)
-            if args.ops_command == "fleet":
-                _print(FleetReader(config).read())
-                return 0
-            if args.ops_command == "history":
-                from .operations_history import HistoryReader, write_history
-                value = HistoryReader(config).compare(args.before, args.after)
-                if args.output:
-                    write_history(args.output, value)
-                _print(value)
-                return 0 if value["status"] == "clean" else 3
-            serve(config)
-            return 0
+        if etch_lab is not None and args.command in etch_lab.OPS_COMMANDS:
+            return etch_lab.run_ops(args, _print)
         if args.command == "release batch compile":
             from .library_release import compile_manifest
             from .library_state import dump, load
@@ -2170,31 +2056,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                           "rollback_on_failure": args.rollback_on_failure}
                 if args.fault_before_member: params["fault_before_member"] = args.fault_before_member
                 value = bridge.call("project.convergence.apply", params)
-        elif args.command == "upgrade-gate-fingerprint":
-            value = bridge.call("system.upgrade_gate.fingerprint", {"artifact_path": args.artifact})
-        elif args.command == "upgrade-gate-status":
-            value = bridge.call("system.upgrade_gate.status", {})
-        elif args.command == "upgrade-gate-run":
-            value = bridge.call("system.upgrade_gate.run", {
-                "baseline_path": args.baseline, "fixture_path": args.fixture,
-                "behavioral_receipt_path": args.behavioral_receipt,
-                "project_path": args.project, "pcb_path": args.pcb,
-                "pcblib_path": args.pcblib, "schlib_path": args.schlib,
-                "artifact_path": args.artifact,
-            })
-        elif args.command == "swap-optimize-probe":
-            value = bridge.call("design.swap_optimizer.probe", {
-                "project_path": args.project, "pcb_path": args.pcb,
-                "artifact_path": args.artifact,
-            })
-        elif args.command == "pin-swap-option-set":
-            params = {
-                "pcb_path": args.pcb, "checked": args.checked,
-                "artifact_path": args.artifact,
-            }
-            if args.component_designator: params["component_designators"] = args.component_designator
-            if args.source_unique_id: params["source_unique_ids"] = args.source_unique_id
-            value = bridge.call("design.pin_swap_option.set", params)
+        elif etch_lab is not None and args.command in etch_lab.BRIDGE_COMMANDS:
+            value = etch_lab.run_bridge(args, bridge)
         elif args.command == "cross-probe":
             params = {"project_path": args.project, "pcb_path": args.pcb,
                       "sync_artifact_path": args.sync_artifact, "difference_id": args.difference_id,
@@ -2205,7 +2068,15 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         elif args.command == "pull" and etch_daily.is_local_file(args.path):
             local = Path(args.path)
             stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
-            value = etch_daily.pull_library(stager, local, Path(args.bundle) if args.bundle else local.with_name(local.stem + ".observed.json"))
+            bundle_local = Path(args.bundle) if args.bundle else local.with_name(local.stem + ".observed.json")
+            local_kind = _pull_kind(str(local))
+            if local_kind == "sheet":
+                value = etch_daily.pull_sheet(stager, local, bundle_local)
+            elif local_kind != "library":
+                raise etch_daily.InputError("ARGUMENT_INVALID", f"etch pull of a local {local.suffix} is not supported; "
+                                            "pass the host path with --bundle <host bundle path>")
+            else:
+                value = etch_daily.pull_library(stager, local, bundle_local)
         elif args.command == "pull":
             if not args.bundle:
                 raise etch_daily.InputError("BUNDLE_REQUIRED", "etch pull of a host path needs --bundle <host bundle path>")

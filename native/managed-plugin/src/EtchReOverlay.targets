@@ -26,20 +26,13 @@
          whatever an overlay props file says; the overlay itself stays. -->
     <EtchTestHostApprovals Condition="'$(EtchReleaseBuild)' == 'true'">false</EtchTestHostApprovals>
     <DefineConstants Condition="'$(EtchTestHostApprovals)' == 'true'">$(DefineConstants);ETCH_TEST_HOST_APPROVALS</DefineConstants>
-    <!-- Pre-rename user-data names (overlay provider-data/LegacyNames.cs): monorepo overlay props only; a public build
-         compiles LegacyNamesPublic.cs (empty lists) and has no old names at all. -->
-    <EtchLegacyNames Condition="'$(_EtchOverlayUsable)' != 'true'">false</EtchLegacyNames>
-    <EtchLegacyNames Condition="'$(EtchLegacyNames)' != 'true'">false</EtchLegacyNames>
-    <!-- Release profile: no pre-rename names in published binaries. -->
-    <EtchLegacyNames Condition="'$(EtchReleaseBuild)' == 'true'">false</EtchLegacyNames>
-    <DefineConstants Condition="'$(EtchLegacyNames)' == 'true'">$(DefineConstants);ETCH_LEGACY_NAMES</DefineConstants>
     <!-- Dormant compound-file (OLE) stream commands of ProviderDataCli (overlay provider-data-cli/, provider-data/Ole*.cs):
          private overlay only; a public build compiles OleStreamCommandsPublic.cs (no commands). -->
     <DefineConstants Condition="'$(_EtchOverlayUsable)' == 'true'">$(DefineConstants);ETCH_OLE_READER</DefineConstants>
   </PropertyGroup>
   <!-- A global -p:EtchTestHostApprovals=true cannot be overridden above; the release profile refuses it instead. -->
-  <Target Name="EtchReleaseProfileGuard" BeforeTargets="BeforeBuild" Condition="'$(EtchReleaseBuild)' == 'true' and ('$(EtchTestHostApprovals)' == 'true' or '$(EtchLegacyNames)' == 'true' or $(DefineConstants.Contains('ETCH_TEST_HOST_APPROVALS')) or $(DefineConstants.Contains('ETCH_LEGACY_NAMES')))">
-    <Error Text="etch: the release profile (EtchReleaseBuild=true) must not compile the test-only host approval channel or the pre-rename legacy names (EtchTestHostApprovals, EtchLegacyNames)." />
+  <Target Name="EtchReleaseProfileGuard" BeforeTargets="BeforeBuild" Condition="'$(EtchReleaseBuild)' == 'true' and ('$(EtchTestHostApprovals)' == 'true' or $(DefineConstants.Contains('ETCH_TEST_HOST_APPROVALS')))">
+    <Error Text="etch: the release profile (EtchReleaseBuild=true) must not compile the test-only host approval channel (EtchTestHostApprovals)." />
   </Target>
   <!-- Overlay build stamp (Etch.ReOverlay.Stamp.txt): reported by system.worker.status (host reads the
        active worker's copy), system.native_bindings.status and etch doctor. -->

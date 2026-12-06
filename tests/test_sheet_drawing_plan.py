@@ -117,11 +117,3 @@ def test_bind_candidate_accepts_exact_prior_state_hash() -> None:
         )
         assert completed.returncode == 0, completed.stderr
         assert json.loads(output.read_text(encoding="utf-8"))["bindings"]["prior_sheet_state"] == prior
-
-
-@pytest.mark.monorepo
-def test_all_m8_golden_fixtures_pass_geometry_validation() -> None:
-    for name in ("audio-17", "main-19", "main-29"):
-        plan = json.loads((ARTIFACTS / f"{name}.plan.json").read_text(encoding="utf-8"))
-        code, report = _validate(plan)
-        assert code == 0, (name, report["violations"])

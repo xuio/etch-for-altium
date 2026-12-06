@@ -1,0 +1,58 @@
+# CI: lint, generated-file checks, repository hygiene and the test suite on every push and pull request.
+#
+# The Altium plugin (Etch.Plugin/Etch.Worker) compiles against Altium's own DLLs, which cannot be on a hosted
+# runner, so it is built and tested by the maintainer (BUILDING.md). Everything else runs here: the Python package
+# and the .NET ProviderDataCli that many tests drive (it builds on any OS).
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ETCH_STANDALONE: "1"
+      CI: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
+        with:
+          dotnet-version: "8.0.x"
+      - name: Install
+        run: python -m pip install -e ".[test]" pillow jsonschema ruff
+      - name: Lint
+        run: ruff check
+      - name: Generated files are current
+        run: |
+          set -euo pipefail
+          python scripts/generate_api_surface.py --check
+          python scripts/generate_capability_docs.py --check
+          python scripts/generate_upgrade_gate_fixture.py --check
+      - name: Repository hygiene
+        run: |
+          set -euo pipefail
+          # No Git LFS pointer files (the repository stores binaries as plain blobs, .gitattributes marks them binary).
+          git ls-files -z | python -c "import sys; bad=[p for p in sys.stdin.read().split('\0') if p and open(p,'rb').read(40).startswith(b'version https://git-lfs.github.com/spec/')]; print('\n'.join(bad)); sys.exit(1 if bad else 0)"
+          # No local user paths in text files.
+          ! git grep -nIE '/Use''rs/[a-z]' -- . ':!vendor/**'
+          # No internal work-lane labels or branch names.
+          ! git grep -nPI '\bS[0-9]{1,2}''-[A-Z]{3,}\b|claude/etch''-|etch''-lanes' -- . ':!vendor/**'
+      - name: Build ProviderDataCli
+        run: dotnet build native/managed-plugin/tools/ProviderDataCli/ProviderDataCli.csproj -c Release -p:NuGetAudit=false -nologo -v q
+      - name: Tests
+        run: python -m pytest -q -rfE -p no:cacheprovider tests

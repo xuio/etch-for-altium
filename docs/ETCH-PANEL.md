@@ -38,7 +38,7 @@ directly at most 4 times a second. The same numbers are in `GET /v1/jobs/{id}` (
 **Status (top section).** etch version, Altium version, plugin and worker state with the engine warm-up after
 Altium start ("Warm-up: engines ready (2.1 s)", "waits for Altium to be idle", or "off"), and the MCP access mode
 (`full`, `restricted` or `read-only`) as the MCP server reported it with its last request. Below that the
-Altium compatibility summary: "N/M actions compatible, K hidden" (click it to list the hidden actions) and
+Altium compatibility summary: "API surface compatible for N/M actions, K hidden" (a static check of names and types, not of behaviour) (click it to list the hidden actions) and
 the write qualification per family (`maintainer`, `selftest`, `manual`, `unqualified`). The one-time
 new-Altium-version line shows here too. When a family is unqualified, the panel lists the commands to run,
 each with a **Copy** button:

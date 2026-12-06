@@ -51,6 +51,20 @@ def _stub_cases(monkeypatch, fail=None):
             return {f"{family}_case": {"status": "passed", "evidence_sha256": "sha256:" + "0" * 64}}
         cases.append(fam.FamilyCase(case.family, case.label, case.actions, run))
     monkeypatch.setattr(fam, "CASES", tuple(cases))
+    _stub_routes(monkeypatch)
+
+
+def _stub_routes(monkeypatch, fail=None, pending=()):
+    """Every route case passes (``fail`` raises, ``pending`` routes have no runner) without a host."""
+    def runner(route):
+        def run(_run):
+            if route == fail:
+                raise RuntimeError("route boom")
+            return {f"{route}_route": {"status": "passed"}}
+        return run
+    monkeypatch.setattr(fam, "ROUTES", tuple(
+        fam.RouteCase(r.route, r.family, r.label, r.actions, None if r.route in pending else runner(r.route), "not yet")
+        for r in fam.ROUTES))
 
 
 @pytest.fixture(autouse=True)
@@ -119,6 +133,31 @@ def test_a_failed_family_is_not_qualified_and_later_families_still_run(tmp_path,
     assert "routing" not in summary["record"]["families"]
 
 
+def test_a_skipped_case_is_skipped_not_failed_and_not_qualified(tmp_path, monkeypatch, no_site_inputs):
+    _stub_cases(monkeypatch)
+    def skipped(_run):
+        raise fam.CaseSkipped("multi-board writes are off on this host")
+    monkeypatch.setattr(fam, "CASES", tuple(fam.FamilyCase(case.family, case.label, case.actions,
+                                                            skipped if case.family == "harness-multiboard" else case.run)
+                                            for case in fam.CASES))
+    summary = etch_upgrade.check(FakeBridge(), tmp_path, lambda line: None)
+    result = summary["families"]["harness-multiboard"]
+    assert result["status"] == "skipped" and "writes are off" in result["reason"]
+    assert "harness-multiboard" not in summary["record"]["families"] and summary["status"] == "passed"
+
+
+def test_multiboard_case_skips_when_the_host_refuses_multiboard_writes():
+    class Refusing:
+        root = r"C:\Etch\run"
+        def folder(self, name): return rf"{self.root}\{name}"
+        def stage(self, source, relative): return rf"{self.root}\{relative}"
+        def job(self, name, action, params, **_):
+            raise RuntimeError(f"{action}: failed MULTIBOARD_WRITES_DISABLED Multi-board write actions are off")
+    with pytest.raises(fam.CaseSkipped):
+        fam._multiboard(Refusing())
+    assert "harness-multiboard" not in fam.NOT_SELF_TESTABLE
+
+
 def test_records_are_appended_never_dropped(tmp_path, monkeypatch, no_site_inputs, record_file):
     _stub_cases(monkeypatch)
     etch_upgrade.check(FakeBridge(), tmp_path, lambda line: None, families=["pcb"])
@@ -132,7 +171,12 @@ def test_an_incompatible_action_skips_its_family_before_anything_runs(tmp_path, 
     monkeypatch.setattr(fam, "CASES", tuple(fam.FamilyCase(case.family, case.label, case.actions,
                                                            lambda run, f=case.family: ran.append(f) or {f: {}})
                                             for case in fam.CASES))
-    summary = etch_upgrade.check(FakeBridge(hidden={"pcb.grids.apply"}), tmp_path, lambda line: None)
+    _stub_routes(monkeypatch)
+    summary = etch_upgrade.check(FakeBridge(hidden={"pcb.grids.apply", "outjob.run"}), tmp_path, lambda line: None)
+    # a hidden route action skips only that route, and so leaves its family unqualified
+    assert summary["routes"]["outjob-run"] == {**summary["routes"]["outjob-run"], "status": "skipped",
+                                               "reason": "api-incompatible: outjob.run"}
+    assert summary["families"]["output"]["status"] == "skipped" and "output" not in summary["record"]["families"]
     assert summary["families"]["pcb"]["status"] == "skipped"
     assert summary["families"]["pcb"]["reason"] == "api-incompatible: pcb.grids.apply"
     assert "pcb" not in ran and "vcs" in ran and "pcb" not in summary["record"]["families"]
@@ -216,7 +260,7 @@ def test_format_summary_lists_each_family():
                             "draftsman": {"status": "not-self-testable", "reason": "overlay-only"}},
                "record": {"written": True, "families": ["pcb"]}, "receipt": {"receipt": "r.json"}}
     text = etch_upgrade.format_summary(summary)
-    assert "passed" in text and "not-self-testable" in text and "qualified for writes: pcb" in text
+    assert "passed" in text and "not-self-testable" in text and "every write route passed): pcb" in text
 
 
 def test_a_plugin_without_the_flag_gets_the_write_without_it_once(tmp_path):
@@ -308,7 +352,10 @@ class ScriptedRun:
         return rf"C:\Etch\canaries\upgrade-check-x\{family}"
 
     def stage(self, source, relative):
-        return rf"C:\Etch\canaries\upgrade-check-x\{relative}"
+        path = rf"C:\Etch\canaries\upgrade-check-x\{relative}"
+        self.hashes.setdefault(path, "h0")
+        self.disk.setdefault(path, "h0")
+        return path
 
     def remote_sha256(self, path):
         return self.disk.get(path, "h1")
@@ -317,7 +364,7 @@ class ScriptedRun:
         self.sent.append((action, params))
         job = self.answers[action](params) if callable(self.answers[action]) else self.answers[action]
         if write and job.get("status") == "succeeded" and "expected_sha256" in params:
-            self.disk[params.get("path", "")] = "h-written"
+            self.disk[params.get("path", "")] = f"h-written-{len(self.sent)}"
         code = (job.get("error") or {}).get("code")
         if expect_error is not None and (job.get("status") == "succeeded" or code != expect_error):
             raise RuntimeError(f"{action}: expected {expect_error}, got {code}")
@@ -349,8 +396,15 @@ def test_live_case_parameters_match_the_plugin():
     with pytest.raises(RuntimeError, match="another reason"):
         fam._routing(ScriptedRun({"pcb.routing.constraints.apply": lambda params: next(other)}))
 
-    run = ScriptedRun({"schematic.document.set-sheet": _ok({"sheet": {"sheet_style": "eSheetA3"}})})
-    assert "sheet_style_apply" in fam._schematic(run)
+    sheet_ok = _ok({"sheet": {"sheet_style": "eSheetA3"}})
+    made = {"schematic.document.set-sheet": sheet_ok, "schematic.library.make": _ok({"status": "created"}),
+            "schematic.parts_update.plan": _ok({"plan": {"operations": [{"changes": {"parameters": {}}}]}})}
+    run = ScriptedRun(made)
+    assert {"sheet_style_apply", "parts_update_plan"} <= set(fam._schematic(run))
+    assert run.sent[1][1]["output_path"].endswith(".SchLib") and run.sent[2][1]["library_path"] == run.sent[1][1]["output_path"]
+    drift = dict(made, **{"schematic.parts_update.plan": _ok({"plan": {"operations": [{"changes": {"symbol": {}}}]}})})
+    with pytest.raises(RuntimeError, match="planned updates"):
+        fam._schematic(ScriptedRun(drift))
     with pytest.raises(RuntimeError, match="'eSheetA4'"):
         fam._schematic(ScriptedRun({"schematic.document.set-sheet": _ok({"sheet": {"sheet_style": "eSheetA4"}})}))
 
@@ -370,3 +424,125 @@ def test_activebom_create_leases_the_bomdoc_it_opens():
     body = source[source.index("internal static object CreateActiveBom("):]
     body = body[:body.index("\n    internal static object ", 10)]
     assert body.index("AutomationModule.LeaseDocumentPaths([target]);") < body.index("IClientHelper.OpenNewDocument(")
+
+
+def test_every_native_write_route_has_its_own_route_case():
+    """A1: one smoke case no longer qualifies a whole family; each distinct native write route has a route case."""
+    catalogue = fam.families()
+    actions = {action for entry in catalogue.values() for action in entry["actions"]}
+    routes = {route.route: route for route in fam.ROUTES}
+    assert len(routes) == len(fam.ROUTES)                                 # unique receipt keys
+    assert {"outjob-run", "board-step", "eco", "schematic-apply", "library-apply", "design-pcb-apply",
+            "routing-topology", "rules-import", "draftsman", "harness"} <= set(routes)
+    for route in fam.ROUTES:
+        assert route.family in catalogue and set(route.actions) <= actions, route
+        assert (route.run is None) == bool(route.pending), route         # no runner -> a stated reason
+    assert routes["outjob-run"].family == "output" and routes["board-step"].family == "import-export"
+    assert "pcb.eco_from_schematic" in routes["eco"].actions and "pcb.mcad.export_step" in routes["board-step"].actions
+
+
+def test_a_family_passes_only_when_every_route_passed(tmp_path, monkeypatch, no_site_inputs, record_file):
+    _stub_cases(monkeypatch)
+    _stub_routes(monkeypatch, fail="board-step", pending=("eco",))
+    summary = etch_upgrade.check(FakeBridge(), tmp_path, lambda line: None)
+    families = summary["families"]
+    assert families["import-export"]["status"] == "failed" and "route board-step: RuntimeError: route boom" in families["import-export"]["reason"]
+    assert families["pcb"]["status"] == "skipped" and "route eco: no self test for this route yet" in families["pcb"]["reason"]
+    assert families["pcb"]["routes"] == ["eco", "rules-import"]
+    assert families["output"]["status"] == "passed" and families["vcs"]["status"] == "passed"
+    assert {"pcb", "import-export"}.isdisjoint(summary["record"]["families"]) and "output" in summary["record"]["families"]
+    assert summary["routes"]["rules-import"]["status"] == "passed" and summary["routes"]["eco"]["status"] == "skipped"
+    receipt = json.loads((tmp_path / "upgrade" / summary["run"] / "selftest-receipt.json").read_text())
+    assert receipt["qualification_basis"] == "routes" and receipt["routes"] == summary["routes"]
+    [record] = json.loads(record_file.read_text())["records"]
+    assert record["evidence"]["basis"] == "routes"
+
+
+def test_a_failed_smoke_case_runs_no_route(tmp_path, monkeypatch, no_site_inputs):
+    _stub_cases(monkeypatch, fail="routing")
+    summary = etch_upgrade.check(FakeBridge(), tmp_path, lambda line: None)
+    assert summary["families"]["routing"]["status"] == "failed" and "routing-topology" not in summary["routes"]
+
+
+def test_route_cases_skip_without_their_site_inputs(monkeypatch):
+    for variable in etch_upgrade.ROUTE_INPUTS.values():
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setattr(etch_site, "config_data", lambda env=None: {})
+    monkeypatch.setattr(etch_site, "site_defaults", lambda env=None: {})
+    with pytest.raises(fam.CaseSkipped, match="ETCH_CANARY_RULES"):
+        fam._route_input("rules")
+
+
+def test_route_case_parameters():
+    """Route runners send the parameters the plugin takes (offline; the release run proves them on Altium)."""
+    # live 26.12 shapes: apply reports {"changes": [{"id", "op", "ownership_index"}]}; inspect lists routes by index
+    tracks = iter([_ok({"routes": [{"stable_id": "g1:293c", "ownership_index": 1066269091}]}), _ok({"routes": []})])
+    run = ScriptedRun({"pcb.routing.topology.apply": _ok({"changes": [{"id": fam.ROUTE_TRACK, "op": "create", "ownership_index": 1066269091}]}),
+                       "pcb.routing.topology.inspect": lambda params: next(tracks)})
+    assert "routing_topology_round_trip" in fam._route_topology(run)
+    create, delete = [params for action, params in run.sent if action == "pcb.routing.topology.apply"]
+    assert create["routes"][0]["family"] == "track" and create["managed_prefix"] == delete["managed_prefix"] == "ETCHST"
+    assert delete["routes"] == [] and create["reconnect"] == []
+
+
+class _RootBridge(FakeBridge):
+    def __init__(self, status, code, instance="inst2"):
+        super().__init__()
+        self.instance_id, self.status, self.code, self.probed = instance, status, code, []
+
+    def _request_bytes(self, path):
+        self.probed.append(path)
+        raise ManagedBridgeError(self.status, {"error": {"code": self.code}})
+
+
+def test_a_named_instance_without_its_canary_root_stops_before_staging(tmp_path, monkeypatch, no_site_inputs):
+    """Item: a named instance stages under C:\\Etch\\canaries\\instances\\<id>; when its allowedRoots miss that folder
+    the run stops with one clear error instead of one PATH_NOT_ALLOWED failure per family."""
+    _stub_cases(monkeypatch)
+    bridge = _RootBridge(403, "PATH_NOT_ALLOWED")
+    with pytest.raises(etch_upgrade.UpgradeCanaryRootNotAllowed) as caught:
+        etch_upgrade.check(bridge, tmp_path, lambda line: None)
+    assert r"etch --instance inst2 setup --add-root C:\Etch\canaries\instances\inst2" in str(caught.value)
+    assert len(bridge.probed) == 1 and "instances%5Cinst2%5Cupgrade-check-" in bridge.probed[0]
+    assert etch_upgrade.canary_root("default") == r"C:\Etch\canaries"
+    # allowed (404 for the absent probe file): the run goes on
+    summary = etch_upgrade.check(_RootBridge(404, "ARTIFACT_NOT_FOUND"), tmp_path, lambda line: None)
+    assert summary["status"] == "passed"
+
+
+def test_the_listener_script_allows_a_named_instance_canary_root():
+    from pathlib import Path
+    script = (Path(__file__).parents[1] / "windows/configure-managed-http-listener.ps1").read_text()
+    assert '$canaryRoot="C:\\Etch\\canaries\\instances\\$instanceId"' in script
+    assert "$AllowedRoots=@($AllowedRoots)+$canaryRoot" in script
+
+
+def test_round_two_route_runners_send_the_plugin_shapes():
+    """eco (plan_now, exemption), schematic/harness (create, readback, delete), library (one-track footprint)."""
+    run = ScriptedRun({"pcb.eco.plan": _ok({"status": "planned", "selected_operation_count": 0})})
+    def eco_apply(params):
+        run.disk[params["pcb_path"]] = "h-eco"          # the ECO rewrites the board
+        return _ok({"status": "converged"})
+    run.answers["pcb.eco_from_schematic"] = eco_apply
+    assert "eco_apply" in fam._route_eco(run)
+    eco = run.sent[0][1]
+    assert eco["plan_now"] is True and "approval_path" not in eco and eco["pcb_path"].endswith(".pcb")
+    labels = iter([_ok({"primitives": [{"text": fam.ROUTE_LABEL}]}), _ok({"primitives": []})])
+    run = ScriptedRun({"schematic.apply": _ok({}), "schematic.inspect": lambda params: next(labels)})
+    assert "schematic_apply_round_trip" in fam._route_schematic_apply(run)
+    create, delete = [params for action, params in run.sent if action == "schematic.apply"]
+    assert create["operations"][0]["kind"] == "net-label" and delete["allow_delete"] is True
+    assert delete["operations"] == [{"action": "delete", "stable_id": fam.ROUTE_LABEL, "kind": "net-label"}]
+    stuck = iter([_ok({"x": fam.ROUTE_LABEL}), _ok({"x": fam.ROUTE_LABEL})])
+    with pytest.raises(RuntimeError, match="still read back"):
+        fam._route_schematic_apply(ScriptedRun({"schematic.apply": _ok({}), "schematic.inspect": lambda params: next(stuck)}))
+    footprints = iter([_ok({"components": [fam.ROUTE_FOOTPRINT]}), _ok({"components": []})])
+    run = ScriptedRun({"library.apply": _ok({}), "library.inspect": lambda params: next(footprints)})
+    assert "library_apply_round_trip" in fam._route_library_apply(run)
+    assert run.sent[-2][1]["operations"] == [{"action": "delete", "name": fam.ROUTE_FOOTPRINT}]
+
+
+def test_the_draftsman_route_is_expected_blocked(tmp_path, monkeypatch):
+    route = next(r for r in fam.ROUTES if r.route == "draftsman")
+    results = etch_upgrade._run_routes(None, (route,), {}, {}, lambda line: None)
+    assert results["draftsman"]["status"] == "skipped" and "DRAFTSMAN-PROGRESS-DIALOG" in results["draftsman"]["reason"]

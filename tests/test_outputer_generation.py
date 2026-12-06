@@ -1,0 +1,88 @@
+"""Native outputer generation across Altium builds (OutputerGenerationCore through ProviderDataCli).
+
+Altium 26.12 added ``IWSM_Outputer.DM_Generate_OutputFilesToW(string, string)``; there the older
+``DM_Generate_OutputFilesTo(string, StringBuilder)`` returns false and writes nothing for file outputers
+(board STEP, Pick Place). The plugin picks the member the loaded interface has, and the per-run ExportSTEP
+override (all pad holes) is the configured record with only the three pad-hole flags switched on.
+"""
+from __future__ import annotations
+
+from providerdata_cli import run_json
+
+#: The ExportSTEP record of a stock Assembly OutJob (all three pad-hole flags off).
+STOCK = ("Record=ExportSTEPView|ExportComponentOptions=0|ExportModelsOption=2|ExportHolesOption=0|CanSelectPrimitives=False|"
+         "IncludeMechanicalPadHoles=False|IncludeElectricalPadHoles=False|IncludeFreePadHoles=False|ExportFoldedBoard=True|"
+         "ExportFoldedBoardRate=100|ComponentSuffixType=0|ComponentSuffix= |ExportCopperOption=0|ExportCopperLayer=1|"
+         "ExportPadAndViaBarrelsOnly=False|IgnoreBoardCopperLayerColors=False|ExportAsSinglePart=False")
+
+
+def _check(records: list[str]) -> dict:
+    return run_json("outputer-generation-check", {"records": records})
+
+
+def test_generation_member_follows_the_loaded_interface_not_a_build_number():
+    routes = _check([])["routes"]
+    assert routes == {"legacy_only": "DM_Generate_OutputFilesTo",          # 26.10 IWSM_Outputer
+                      "wide": "DM_Generate_OutputFilesToW",                # 26.12 IWSM_Outputer
+                      "wide_other_shape": "DM_Generate_OutputFilesTo"}     # same name, other signature: not used
+
+
+def test_all_pad_holes_override_flips_only_the_three_pad_hole_flags():
+    row = _check([STOCK])["records"][0]
+    assert row["step_record"] == STOCK
+    expected = STOCK.replace("IncludeMechanicalPadHoles=False", "IncludeMechanicalPadHoles=True") \
+                    .replace("IncludeElectricalPadHoles=False", "IncludeElectricalPadHoles=True") \
+                    .replace("IncludeFreePadHoles=False", "IncludeFreePadHoles=True")
+    assert row["override"] == expected
+    # Field order, the trailing-space suffix value and every other flag are unchanged.
+    assert [field.split("=")[0] for field in row["override"].split("|")] == [field.split("=")[0] for field in STOCK.split("|")]
+
+
+def test_override_keeps_set_flags_and_unknown_fields_of_newer_builds():
+    record = "Record=ExportSTEPView|IncludeMechanicalPadHoles=True|IncludeFreePadHoles=False|NewOption26_12=False|ExportAsSinglePart=False"
+    row = _check([record])["records"][0]
+    assert row["override"] == ("Record=ExportSTEPView|IncludeMechanicalPadHoles=True|IncludeFreePadHoles=True|"
+                               "NewOption26_12=False|ExportAsSinglePart=False")
+
+
+def test_non_step_records_are_not_step_configuration():
+    rows = _check(["Record=PickPlaceView|Units=Metric", "OutputConfigurationParameter1"])["records"]
+    assert [row["step_record"] for row in rows] == [None, None]
+
+
+
+def test_pose_matrix_candidate_root_stays_inside_the_instance_canary_root():
+    from etch_for_altium.etch_upgrade import calibration_root
+    assert calibration_root(r"C:\Etch\canaries\upgrade-check-1") == r"C:\Etch\canaries\etch-operations-ma2\upgrade-check-1"
+    assert calibration_root(r"C:\Etch\canaries\instances\inst2\upgrade-check-1") == \
+        r"C:\Etch\canaries\instances\inst2\etch-operations-ma2\upgrade-check-1"
+
+
+def test_only_a_binary_incompatible_ipc2581_exporter_is_treated_as_broken():
+    rows = [
+        {"generator": "IPC2581", "exception": "MissingMethodException"},                  # 26.12: removed API member
+        {"generator": "IPC2581", "exception": "MissingMethodException", "wrapped": True},  # through reflection
+        {"generator": "ipc-2581", "exception": "TypeLoadException"},
+        {"generator": "IPC2581", "exception": "MissingFieldException"},
+        {"generator": "IPC2581", "exception": "InvalidOperationException"},               # ordinary failure: no skip
+        {"generator": "IPC2581", "exception": "COMException"},
+        {"generator": "IPC2581", "exception": None},
+        {"generator": "Gerber", "exception": "MissingMethodException"},                   # other generators: never skipped
+        {"generator": "ExportSTEP", "exception": "TypeLoadException"},
+    ]
+    assert run_json("outputer-generation-check", {"records": [], "failures": rows})["broken_exporter"] == \
+        [True, True, True, True, False, False, False, False, False]
+
+
+def test_skipped_output_warnings_are_loud_and_name_the_exporter():
+    from etch_for_altium.etch_ops import format_output_warnings, output_warnings
+    result = {"warnings": [{"code": "IPC2581_EXPORTER_BROKEN", "output": "IPC-2581 Files", "message": "skipped.",
+                            "missing": "Method not found: 'X'", "exporter_module": {"path": r"C:\x\Altium.Ipc2581.dll",
+                                                                                     "file_date_utc": "2026-09-24T08:27:08Z"}},
+                           "not a row", {"no": "code"}]}
+    rows = output_warnings(result)
+    assert [row["code"] for row in rows] == ["IPC2581_EXPORTER_BROKEN"]
+    text = "\n".join(format_output_warnings(rows))
+    assert "WARNING IPC2581_EXPORTER_BROKEN" in text and "SKIPPED" in text and "Altium.Ipc2581.dll" in text
+    assert "2026-09-24" in text and "--strict-outputs" in text
+    assert output_warnings({}) == [] and format_output_warnings([]) == []

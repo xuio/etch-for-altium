@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using EDP;
 
 namespace Etch.Plugin;
 
@@ -49,17 +50,24 @@ internal static class SymbolPlacementActions
         var materialized = new List<object>();
         try
         {
-            foreach (var group in placement.GetProperty("objects").EnumerateArray().GroupBy(value => Required(value, "sheet"), StringComparer.OrdinalIgnoreCase))
-            {
-                var path = Path.Combine(projectRoot, group.Key + ".SchDoc");
+            var groups = placement.GetProperty("objects").EnumerateArray().GroupBy(value => Required(value, "sheet"), StringComparer.OrdinalIgnoreCase)
+                .Select(group => (Path: Path.Combine(projectRoot, group.Key + ".SchDoc"), Objects: group.ToList())).ToArray();
+            foreach (var (path, _) in groups)
                 if (!File.Exists(path))
                     throw new ApiException(404, "SHEET_NOT_FOUND", path);
-                materialized.Add(ApplySheet(client, path, libraryPath, [.. group]));
-            }
+            // The target sheets come from the placement recipe (sheet name + project folder), not from a
+            // *_path parameter, so the lifecycle cannot see them: lease them before the first open, and the
+            // project's own documents before the compile below, or reconciliation reports them as
+            // UNEXPECTED_DOCUMENT_OPENED after a successful apply.
+            AutomationModule.LeaseDocumentPaths(groups.Select(group => group.Path).ToArray());
+            foreach (var (path, objects) in groups)
+                materialized.Add(ApplySheet(client, path, libraryPath, objects));
             var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
             {
                 project_path = projectPath
             }, JsonOptions.Default));
+            AutomationModule.LeaseDocumentPaths(Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
+                .Where(value => !string.IsNullOrWhiteSpace(value) && File.Exists(value!)).Select(value => value!).ToArray());
             project.DM_ClearViolations();
             if (!project.DM_Compile())
                 throw new ApiException(422, "SYMBOL_COMPILE_FAILED", projectPath, new

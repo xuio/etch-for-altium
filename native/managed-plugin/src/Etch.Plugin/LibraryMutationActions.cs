@@ -333,6 +333,7 @@ internal static class LibraryMutationActions
 
     internal static object Initialize(IClient client, JsonElement parameters)
     {
+        using var profInitialize = Prof.Span("library.initialize");
         JsonFields.Only(parameters, "library.initialize params", "path", "template_path", "overwrite");
         if (parameters.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "INVALID_PARAMS", "library.initialize requires an object.");
@@ -385,14 +386,22 @@ internal static class LibraryMutationActions
             }
             else
                 CreateNativeSchLib(client, path);
-            var removed = schLib ? ClearSchLib(client, path) : ClearPcbLib(client, path);
-            ClosePath(client, path);
-            var reopened = IClientHelper.OpenDocument(client, kind, path) ?? throw new ApiException(500, kind + "_REOPEN_FAILED", path);
+            int removed;
+            using (Prof.Span("library.initialize.clear"))
+                removed = schLib ? ClearSchLib(client, path) : ClearPcbLib(client, path);
+            IServerDocument reopened;
+            using (Prof.Span("library.initialize.reopen"))
+            {
+                ClosePath(client, path);
+                reopened = IClientHelper.OpenDocument(client, kind, path) ?? throw new ApiException(500, kind + "_REOPEN_FAILED", path);
+            }
+            var profReadback = Prof.Span("library.initialize.readback");
             var readback = LibraryActions.Inspect(client, JsonDocument.Parse(JsonSerializer.Serialize(new
             {
                 path,
                 include_primitives = false
             })).RootElement);
+            profReadback.Dispose();
             string? placeholder = null;
             if (schLib)
             {
@@ -663,11 +672,20 @@ internal static class LibraryMutationActions
                     });
                 if (preexistingDocument is null && batchIndex + 1 < mutationBatches.Length)
                 {
+                    using var profRelease = Prof.Span("library.mutation.batch_release");
                     nativeLibrary = null;
                     library = null!;
-                    LibraryActions.ReleaseComAndCollect();
-                    LibraryActions.ReleasePcbLibrary(request.Path);
-                    LibraryActions.ReleaseComAndCollect();
+                    // The collections before DestroyPCBLibrary drop the STA RCWs and always run. The pair after it only
+                    // hands the managed heap back sooner; it runs under memory pressure only.
+                    using (Prof.Span("library.mutation.batch_release.collect"))
+                        LibraryActions.ReleaseComAndCollect();
+                    using (Prof.Span("library.mutation.batch_release.destroy"))
+                        LibraryActions.ReleasePcbLibrary(request.Path);
+                    if (LibraryActions.UnderMemoryPressure())
+                        using (Prof.Span("library.mutation.batch_release.collect"))
+                            LibraryActions.ReleaseComAndCollect();
+                    else
+                        Prof.Count("library.mutation.batch_collect_skipped");
                     var privateBytes = Process.GetCurrentProcess().PrivateMemorySize64;
                     var ceiling = ServerConfig.Load().LifecycleMemoryCeilingBytes;
                     if (privateBytes > ceiling)
@@ -681,12 +699,14 @@ internal static class LibraryMutationActions
                             batch_index = batchIndex + 1
                         });
                     phase = $"reload-native-library-batch:{batchIndex + 1}/{mutationBatches.Length}";
+                    using var profReload = Prof.Span("library.mutation.batch_release.reload");
                     library = PCB.IPCB_ServerInterfaceHelper.LoadPCBLibraryFromFile(server, request.Path)
                         ?? throw new ApiException(500, "PCBLIB_REOPEN_FAILED", "Saved mutation batch did not reload through the native PCB server.", new
                         {
                             batch_index = batchIndex + 1
                         });
                     nativeLibrary = library;
+                    JobPhases.Mark("mutation.batch_release");
                 }
             }
             if (!File.Exists(request.Path))
@@ -1549,30 +1569,6 @@ internal static class LibraryMutationActions
             primitive2.SetState_PasteMaskEnabled(pasteEnabled);
         }
         finally { pad.EndModify(); }
-    }
-
-    private static void WriteViaMaskState(PCB.IPCB_Via via, JsonElement item)
-    {
-        var primitive2 = (PCB.IPCB_Primitive2)via;
-        var pasteMode = MaskExpansionMode(JsonFields.String(item, "paste_mask_expansion_mode", "rule"));
-        var solderMode = MaskExpansionMode(JsonFields.String(item, "solder_mask_expansion_mode", "rule"));
-        var pasteExpansion = JsonFields.Int(item, "paste_mask_expansion_internal", 0);
-        var solderExpansion = JsonFields.Int(item, "solder_mask_expansion_internal", 0);
-        var pasteEnabled = JsonFields.Bool(item, "paste_mask_enabled", true);
-        via.BeginModify();
-        try
-        {
-            var cache = PCB.IPCB_ViaHelper.GetState_Cache(via);
-            cache.PasteMaskExpansion = pasteExpansion;
-            cache.SolderMaskExpansion = solderExpansion;
-            cache.PasteMaskExpansionValid = pasteMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual") ? AltiumEnum.Value<PCB.TCacheState>("eCacheManual") : AltiumEnum.Value<PCB.TCacheState>("eCacheInvalid");
-            cache.SolderMaskExpansionValid = solderMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual") ? AltiumEnum.Value<PCB.TCacheState>("eCacheManual") : AltiumEnum.Value<PCB.TCacheState>("eCacheInvalid");
-            PCB.IPCB_ViaHelper.SetState_Cache(via, cache);
-            primitive2.SetState_PasteMaskExpansionMode((int)pasteMode);
-            primitive2.SetState_SolderMaskExpansionMode((int)solderMode);
-            primitive2.SetState_PasteMaskEnabled(pasteEnabled);
-        }
-        finally { via.EndModify(); }
     }
 
     private static void WriteRoundedCorner(PCB.IPCB_Pad pad, JsonElement item)

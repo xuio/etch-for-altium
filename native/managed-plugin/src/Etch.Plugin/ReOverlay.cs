@@ -69,7 +69,7 @@ internal static class ReOverlayStamp
 internal static partial class ReOverlay
 {
     /// <summary>The seam contract this tree implements; an overlay built for another contract is ignored.</summary>
-    internal const int Contract = 1;
+    internal const int Contract = 2;
 
     internal static readonly IReOverlay? Current = Create();
     private static string? rejected;
@@ -126,19 +126,16 @@ internal static partial class ReOverlay
         ["design.draftsman.initialize"] = "Draftsman document model",
         ["design.draftsman.apply"] = "Draftsman document model",
         ["design.draftsman.capture"] = "Draftsman document model",
-        ["schematic.pin.terminal.svg.hunt"] = "schematic vector export",
     };
 
     /// <summary>Actions that run without the overlay with reduced output, and what is lost.</summary>
     internal static readonly IReadOnlyDictionary<string, string> DegradedActions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["render.document"] = "schematic sheets and regions use the window-capture fallback instead of vector export; Draftsman documents fail with 501 OPTIONAL_RE_NOT_IN_BUILD (draftsman.editor_canvas)",
-        ["schematic.sheet_plan.apply"] = "full-sheet capture is PNG only (no vector/EMF)",
-        ["design.cross_probe.inspect"] = "schematic regions use the window-capture fallback",
-        ["visual.inspect"] = "schematic regions use the window-capture fallback",
-        ["schematic.check"] = "full-sheet capture is PNG only (no vector/EMF)",
-        ["schematic.refresh"] = "full-sheet capture is PNG only (no vector/EMF)",
-        ["schematic.project.refresh"] = "full-sheet capture is PNG only (no vector/EMF)",
+        ["render.document"] = "Draftsman documents fail with 501 OPTIONAL_RE_NOT_IN_BUILD (draftsman.editor_canvas)",
+        ["schematic.sheet_plan.apply"] = "full-sheet capture has no EMF artifact (SVG and PNG only)",
+        ["schematic.check"] = "full-sheet capture has no EMF artifact (SVG and PNG only)",
+        ["schematic.refresh"] = "full-sheet capture has no EMF artifact (SVG and PNG only)",
+        ["schematic.project.refresh"] = "full-sheet capture has no EMF artifact (SVG and PNG only)",
         ["schematic.pin.terminal.hunt"] = "runtime getter census omitted (getters list empty); SDK pin location/geometry only",
         ["multiboard.inspect"] = "no native model contract detail",
         ["multiboard.assembly.apply"] = "mate_removals unavailable",

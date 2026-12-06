@@ -57,7 +57,10 @@ internal static class SchematicStateActions
         var bundleDirectory = OptionalPath(parameters, "bundle_directory") ?? Path.Combine(Path.GetDirectoryName(projectPath)!, Path.GetFileNameWithoutExtension(projectPath) + ".bundles");
         var indexPath = OptionalPath(parameters, "index_path") ?? Path.Combine(bundleDirectory, "project.index.json");
         Directory.CreateDirectory(bundleDirectory);
-        var retainDocuments = JsonFields.Bool(parameters, "retain_documents_through_capture", false);
+        // Sheets the observe opened stay open until their captures are bound (one open per sheet instead of two),
+        // up to half the lifecycle open-document budget and below memory pressure; later sheets close at once.
+        var retainDocuments = JsonFields.Bool(parameters, "retain_documents_through_capture", true);
+        var retainLimit = ServerConfig.Load().LifecycleMaximumOpenDocuments / 2;
         var forceRefresh = JsonFields.Bool(parameters, "force_refresh", false);
         var resolveTimer = Stopwatch.StartNew();
         var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
@@ -98,7 +101,8 @@ internal static class SchematicStateActions
                 var writeTimer = Stopwatch.StartNew();
                 writeTimer.Stop();
                 var closeMs = 0L;
-                if (!observeCacheHit && retainDocuments)
+                if (!observeCacheHit && retainDocuments && (alreadyOpen || (openedForRefresh.Count < retainLimit &&
+                    !LibraryActions.UnderMemoryPressure())))
                 {
                     if (!alreadyOpen)
                         openedForRefresh.Add(sheetPath);
@@ -149,8 +153,8 @@ internal static class SchematicStateActions
         }
         finally
         {
-            if (retainDocuments)
-                foreach (var sheetPath in openedForRefresh)
+            foreach (var sheetPath in openedForRefresh)
+                using (Prof.Span("schematic.close_sheet"))
                     CloseSheet(client, sheetPath);
         }
         var indexDocument = new JsonObject

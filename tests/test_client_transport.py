@@ -323,12 +323,10 @@ def test_a_port_squatter_never_receives_the_token(kind):
 
 
 @pytest.mark.server_proof
-def test_pinned_tls_skips_the_proof_and_the_generated_client_uses_it():
+def test_pinned_tls_skips_the_proof():
     assert not managed_bridge.server_proof_needed("https://host:8766", "/x/host-ca.pem")
     assert managed_bridge.server_proof_needed("https://host:8766", None)
     assert managed_bridge.server_proof_needed("http://127.0.0.1:8766", "/x/host-ca.pem")
-    generated = (Path(managed_bridge.__file__).parent / "generated_client.py").read_text()
-    assert "open_request(" in generated and "urllib.request.urlopen" not in generated
 
 
 def test_proof_mac_matches_the_plugin_source():

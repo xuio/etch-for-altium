@@ -26,17 +26,29 @@ internal static partial class NativeBindings
     internal const string OptionalRe = "OPTIONAL-RE";
     private const string BindingsResource = "Etch.NativeBindings.json";
 
-    internal sealed record Entry(string Operation, string StabilityClass, string Classification, string Module, string ModuleSha256, JsonElement Binding)
+    /// <summary>A resolved declaration. <see cref="Source"/> says where it came from (<see cref="NativeBindingsCore.Sources"/>);
+    /// an <c>automatic</c> entry has no pinned module hash: its exact name/signature check on the running module is the proof.</summary>
+    internal sealed record Entry(string Operation, string StabilityClass, string Classification, string Module, string ModuleSha256, JsonElement Binding,
+        string Source = NativeBindingsCore.Sources.Embedded)
     {
+        internal bool Automatic => Source == NativeBindingsCore.Sources.Automatic;
+
         internal JsonElement Resolution => Binding.GetProperty("resolution");
     }
 
     internal sealed record DeclaredMethod(Type Type, string Name, string ResultField);
 
-    private sealed record Table(string AltiumVersion, string? BuildKey, bool BuildFound, IReadOnlyDictionary<string, string> ModuleHashes, IReadOnlyDictionary<string, Entry> Operations);
+    private sealed record Table(string AltiumVersion, string? BuildKey, bool BuildFound, IReadOnlyDictionary<string, string> ModuleHashes, IReadOnlyDictionary<string, Entry> Operations,
+        string Source, IReadOnlyDictionary<string, string> Off, IReadOnlyDictionary<string, Entry> Pending, object? Update, object? Discovery)
+    {
+        /// <summary>Exact embedded build, or an unknown build that resolves through the newest embedded build's declarations.</summary>
+        internal bool Usable => BuildFound || Source == NativeBindingsCore.Sources.Automatic;
+    }
 
-    // Parsed once per assembly load; the embedded table and the running X2 cannot change at runtime.
-    private static readonly Lazy<Table> Loaded = new(Load);
+    // Parsed once and re-read only after a verified update or a discovery run changed the local data.
+    private static Lazy<Table> loaded = new(Load);
+
+    private static void Reload() => Interlocked.Exchange(ref loaded, new Lazy<Table>(Load));
     private static readonly ConcurrentDictionary<(string Path, long Length, DateTime WrittenUtc), string> ModuleHashes = new();
 
     /// <summary>S1/S4 verification, present only in builds that include the private overlay.</summary>
@@ -48,9 +60,15 @@ internal static partial class NativeBindings
     /// build or operation is undeclared, or when an OPTIONAL-RE entry is used without the module.</summary>
     internal static Entry Require(string operation)
     {
-        var table = Loaded.Value;
-        if (!table.BuildFound || !table.Operations.TryGetValue(operation, out var entry))
-            throw new ApiException(409, "NATIVE_BINDING_DECLARATION_MISSING", operation, new { altium_version = table.AltiumVersion });
+        var table = Current;
+        if (!table.Usable || !table.Operations.TryGetValue(operation, out var entry))
+        {
+            // A self-discovered entry that is not yet validated is usable only inside its live validation run.
+            if (openRun is { } run && table.Pending.TryGetValue(operation, out var pending))
+                return BeginAttempt(run, pending);
+            throw new ApiException(409, "NATIVE_BINDING_DECLARATION_MISSING", operation,
+                new { altium_version = table.AltiumVersion, source = table.Source, off_reason = table.Off.GetValueOrDefault(operation) });
+        }
         if (entry.Classification == OptionalRe && !OptionalReInBuild)
             throw new ApiException(501, "OPTIONAL_RE_NOT_IN_BUILD", "This etch build excludes reverse-engineered native routes.", new { operation });
         return entry;
@@ -80,7 +98,7 @@ internal static partial class NativeBindings
             throw new ApiException(409, "NATIVE_BINDING_CLASS_OR_COMPOSITE_UNSUPPORTED", operation);
         var declared = DeclaredMethods(operation).Single();
         var path = declared.Type.Assembly.Location;
-        if (!Path.GetFileName(path).Equals(entry.Module, StringComparison.OrdinalIgnoreCase) || ModuleHash(path) != entry.ModuleSha256)
+        if (!Path.GetFileName(path).Equals(entry.Module, StringComparison.OrdinalIgnoreCase) || (!entry.Automatic && ModuleHash(path) != entry.ModuleSha256))
             throw new ApiException(409, "NATIVE_BINDING_LOADED_MODULE_MISMATCH", operation);
         var expected = entry.Resolution.GetProperty("parameters").EnumerateArray().Select(value => value.GetString()).ToArray();
         return declared.Type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).SingleOrDefault(value =>
@@ -104,12 +122,15 @@ internal static partial class NativeBindings
     /// <summary><c>system.native_bindings.status</c>: presence-only report of every (or the requested) declared operation.</summary>
     internal static object Status(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "system.native_bindings.status params", "operations", "artifact_path");
-        var table = Loaded.Value;
+        JsonFields.Only(parameters, "system.native_bindings.status params", "operations", "artifact_path", "discover");
+        object? discovery = null;
+        if (parameters.TryGetProperty("discover", out var discover) && discover.ValueKind == JsonValueKind.True)
+            discovery = Discover();
+        var table = Current;
         var requested = parameters.TryGetProperty("operations", out _)
             ? JsonFields.Strings(parameters, "operations").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()
             : table.Operations.Keys.Order(StringComparer.Ordinal).ToArray();
-        var results = table.BuildFound ? requested.Select(operation => Check(client, operation)).ToArray() : [];
+        var results = table.Usable ? requested.Select(operation => Check(client, operation)).ToArray() : [];
         return InspectionArtifacts.Complete(parameters, new
         {
             schema = "org.etch.altium-native-binding-resolution",
@@ -117,29 +138,38 @@ internal static partial class NativeBindings
             altium_version = table.AltiumVersion,
             table_build = table.BuildKey,
             table_build_found = table.BuildFound,
+            table_source = table.Source,
+            summary = Summary(),
             re_overlay = ReOverlay.Status,
             operations = results,
-            status = !table.BuildFound ? "missing" : results.All(value => value.Status == "ok") ? "ok"
+            off = table.Off,
+            pending_validation = table.Pending.Keys.Order(StringComparer.Ordinal).ToArray(),
+            signed_update = table.Update,
+            self_discovery = table.Discovery,
+            discovery_run = discovery,
+            status = !table.Usable ? "missing" : results.All(value => value.Status == "ok") ? "ok"
                 : results.Any(value => value.Status == "mismatch") ? "mismatch" : "missing",
             invoked_native_operation = false,
-            authority = "running Altium version selects the build entry; exact module hashes; exact managed signatures/DispIds/IIDs; OPTIONAL-RE entries come from and verify through the private overlay only"
+            authority = "running Altium version selects the build entry; exact module hashes; exact managed signatures/DispIds/IIDs; OPTIONAL-RE entries come from and verify through the private overlay only; an unknown build resolves S1-S3 by exact name/signature, S4 from a validated self-discovery or a verified signed update, else off"
         });
     }
 
-    internal sealed record CheckResult(string Operation, string StabilityClass, string Classification, string Status, string Reason, string? ModulePath, string? ModuleSha256);
+    internal sealed record CheckResult(string Operation, string StabilityClass, string Classification, string Status, string Reason, string? ModulePath, string? ModuleSha256,
+        string Source = NativeBindingsCore.Sources.Embedded);
 
     private static CheckResult Check(IClient client, string operation)
     {
-        var table = Loaded.Value;
-        if (!table.BuildFound || !table.Operations.TryGetValue(operation, out var entry))
-            return new(operation, "", "", "missing", "Operation is absent from this exact build entry.", null, null);
+        var table = Current;
+        if (!table.Usable || !table.Operations.TryGetValue(operation, out var entry))
+            return new(operation, "", "", table.Off.ContainsKey(operation) ? "off" : "missing",
+                table.Off.GetValueOrDefault(operation) ?? "Operation is absent from this exact build entry.", null, null, NativeBindingsCore.Sources.Off);
         if (entry.Classification == OptionalRe && OptionalResolver is null)
             return new(operation, entry.StabilityClass, entry.Classification, "unavailable", "This build excludes the OPTIONAL-RE module.", null, null);
         var path = ModulePath(client, entry);
         if (path is null || !File.Exists(path))
             return new(operation, entry.StabilityClass, entry.Classification, "missing", "Module is not present at the declared locator.", path, null);
         var hash = ModuleHash(path);
-        if (!hash.Equals(entry.ModuleSha256, StringComparison.OrdinalIgnoreCase))
+        if (!entry.Automatic && !hash.Equals(entry.ModuleSha256, StringComparison.OrdinalIgnoreCase))
             return new(operation, entry.StabilityClass, entry.Classification, "mismatch", $"Module hash differs: expected {entry.ModuleSha256}, actual {hash}.", path, hash);
         // Some routes depend on further modules (for example a factory and the assembly of its result type).
         if (entry.Binding.TryGetProperty("required_modules", out var required))
@@ -147,7 +177,7 @@ internal static partial class NativeBindings
             {
                 var dependency = Path.Combine(Path.GetDirectoryName(path)!, name);
                 var expected = table.ModuleHashes.GetValueOrDefault(name, "");
-                if (!File.Exists(dependency) || !ModuleHash(dependency).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                if (!File.Exists(dependency) || (!entry.Automatic && !ModuleHash(dependency).Equals(expected, StringComparison.OrdinalIgnoreCase)))
                     return new(operation, entry.StabilityClass, entry.Classification, "mismatch", $"Required module {name} is missing or differs from the declared hash.", path, hash);
             }
         try
@@ -160,11 +190,11 @@ internal static partial class NativeBindings
                 "S2" => ("missing", "S2 needs a live target object; the table declares no S2 target factory."),
                 _ => ("mismatch", "Unsupported stability class; S5 scans are never performed.")
             };
-            return new(operation, entry.StabilityClass, entry.Classification, status, reason, path, hash);
+            return new(operation, entry.StabilityClass, entry.Classification, status, reason, path, hash, entry.Source);
         }
         catch (Exception error) when (error is ApiException or InvalidOperationException or KeyNotFoundException or DllNotFoundException or BadImageFormatException)
         {
-            return new(operation, entry.StabilityClass, entry.Classification, "mismatch", error.GetType().Name + ": " + error.Message, path, hash);
+            return new(operation, entry.StabilityClass, entry.Classification, "mismatch", error.GetType().Name + ": " + error.Message, path, hash, entry.Source);
         }
     }
 
@@ -238,7 +268,7 @@ internal static partial class NativeBindings
         if (builds.Length > 1)
             throw new InvalidDataException("NATIVE_BINDING_BUILD_AMBIGUOUS: " + version);
         if (builds.Length == 0)
-            return new(version, null, false, new Dictionary<string, string>(), new Dictionary<string, Entry>());
+            return LoadUnknown(version, document.RootElement);
         var build = builds[0].Value;
         var modules = build.GetProperty("modules");
         var operations = new Dictionary<string, Entry>(StringComparer.Ordinal);
@@ -254,7 +284,8 @@ internal static partial class NativeBindings
         }
         var moduleHashes = modules.EnumerateObject().ToDictionary(value => value.Name, value => value.Value.GetString() ?? "", StringComparer.OrdinalIgnoreCase);
         MergeOverlayOperations(builds[0].Name, moduleHashes, operations);
-        return new(version, builds[0].Name, true, moduleHashes, operations);
+        return new(version, builds[0].Name, true, moduleHashes, operations, NativeBindingsCore.Sources.Embedded,
+            new Dictionary<string, string>(), new Dictionary<string, Entry>(), null, null);
     }
 
     /// <summary>The overlay's operations for the same build key (same JSON shape); a public build has none.</summary>
@@ -298,4 +329,11 @@ internal interface IOptionalNativeResolver
 
     /// <summary>The verified address of a fixed-RVA (S4) entry in a loaded module.</summary>
     nint FixedAddress(NativeBindings.Entry entry, nint module, string modulePath, string moduleSha256);
+
+    /// <summary>SHA-256 of the self-discovery rules (a cache made with other rules is stale); null without rules.</summary>
+    string? DiscoveryRulesSha256 { get; }
+
+    /// <summary>Self-discovery of S4 entries on the running build from the module files (nothing is invoked); returns the
+    /// candidate document (modules, build, report, operations, seconds).</summary>
+    string Discover(Func<string, string?> modulePath, TimeSpan limit);
 }

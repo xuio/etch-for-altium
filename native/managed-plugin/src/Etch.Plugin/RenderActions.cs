@@ -91,7 +91,7 @@ internal static partial class RenderActions
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
         if (path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase))
-            JsonFields.Only(parameters, "render.library PcbLib params", "path", "output_directory", "width", "height", "force", "components", "views", "layers", "formats", "projection");
+            JsonFields.Only(parameters, "render.library PcbLib params", "path", "output_directory", "width", "height", "force", "components", "views", "layers", "formats", "projection", "camera_fov_deg", "camera_distance");
         else if (path.EndsWith(".SchLib", StringComparison.OrdinalIgnoreCase))
             JsonFields.Only(parameters, "render.library SchLib params", "path", "output_directory", "width", "height", "force", "symbols", "formats");
         else
@@ -100,7 +100,9 @@ internal static partial class RenderActions
         var width = IntValue(parameters, "width", 1600, 640, 4096);
         var height = IntValue(parameters, "height", 1000, 480, 4096);
         var force = BoolValue(parameters, "force", false);
-        using var style = new RenderStyleScope(new RenderStyle(path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase) && ReadPerspective(parameters), false));
+        var perspective = path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase) && ReadPerspective(parameters);
+        var (cameraFov, cameraDistance) = ReadCameraOptions(parameters, perspective);
+        using var style = new RenderStyleScope(new RenderStyle(perspective, false, cameraFov, cameraDistance));
         try
         {
             return path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase)
@@ -451,7 +453,7 @@ internal static partial class RenderActions
             if (TrySchDocNativeSvg(schematic, svgPath))
             {
                 var hash = HashFile(svgPath);
-                result = BoundSchDocCapture(sheet.Name, sheet.Path, sheet.SourceSha256, hash, svgPath, "svg", ReOverlay.Current?.SchPainter?.Backend ?? "vector export", "miss", width, height, svgPath, hash);
+                result = BoundSchDocCapture(sheet.Name, sheet.Path, sheet.SourceSha256, hash, svgPath, "svg", SchSvgBackend, "miss", width, height, svgPath, hash);
             }
             else
             {
@@ -555,17 +557,65 @@ internal static partial class RenderActions
 
     internal static bool TryExportSheetSvg(SCH.ISch_Document schematic, string svgPath) => TrySchDocNativeSvg(schematic, svgPath);
 
-    /// <summary>Vector sheet export through the overlay; a public build has none and callers take the canvas route.
+    internal const string SchSvgTypedBackend = "PainterFactory.Instance.GetMetafilePainter + ISCHPainter.Export_ToSvg (typed)";
+
+    /// <summary>The overlay's name-lookup export when ETCH_RE_ROUTES selects sch-svg and the overlay is present;
+    /// otherwise (the default, and every build without the overlay) the typed export.</summary>
+    private static ISchPainterRe? SchSvgOverlayRoute => PublicRoutes.Use(PublicRoutes.SchSvg) ? null : ReOverlay.Current?.SchPainter;
+
+    internal static string SchSvgBackend => SchSvgOverlayRoute?.Backend ?? SchSvgTypedBackend;
+
+    /// <summary>Vector sheet export (typed public route by default, see <see cref="SchSvgOverlayRoute"/>).
     /// Half-turn text is rewritten upright as Altium shows it (SchSvgText) for every caller, sheet and region alike.</summary>
     private static bool TrySchDocNativeSvg(SCH.ISch_Document schematic, string svgPath, bool stamp = true)
     {
-        if (!(ReOverlay.Current?.SchPainter?.TryExportSvg(schematic, svgPath, stamp) ?? false))
+        var exported = SchSvgOverlayRoute is { } overlay ? overlay.TryExportSvg(schematic, svgPath, stamp) : TypedTrySchDocNativeSvg(schematic, svgPath, stamp);
+        if (!exported)
             return false;
         var text = File.ReadAllText(svgPath);
         var upright = SchSvgText.UprightHalfTurnText(text, out var rewritten);
         if (rewritten > 0)
             File.WriteAllText(svgPath, upright);
         return true;
+    }
+
+    /// <summary>Native schematic vector export through typed calls only: PainterFactory is a public class of
+    /// Altium.Sch.DataModel and every member used is metadata-public. Display flags off (selections, errors, watermark,
+    /// comments), full detail on; the SVG must exist and carry an svg root; stamped exports get the physical page size
+    /// and viewBox from the native sheet (container only, paths and text untouched).</summary>
+    internal static bool TypedTrySchDocNativeSvg(SCH.ISch_Document schematic, string svgPath, bool stamp = true)
+    {
+        try
+        {
+            var painter = Altium.Sch.DataModel.Utils.PainterFactory.Instance.GetMetafilePainter();
+            if (painter is null)
+                return false;
+            painter.SetState_DisplaySelections(false);
+            painter.SetState_DisplayErrors(false);
+            painter.SetState_PaintWaterMark(false);
+            painter.SetState_DrawComments(false);
+            painter.SetState_DrawFullDetail(true);
+            painter.Export_ToSvg((SCHInterfaces.IGraphicalObject)schematic, svgPath);
+            if (!File.Exists(svgPath) || new FileInfo(svgPath).Length < 32)
+                return false;
+            if (!File.ReadAllText(svgPath).Contains("<svg", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!stamp)
+                return true;
+            if (!StampSchDocSvgPageSize(schematic, svgPath))
+                throw new ApiException(422, "SCHDOC_SVG_PAGE_SIZE_UNAVAILABLE", "Native sheet extents could not be converted into an SVG page size.", DescribeSchDocSheet(schematic));
+            return HasPhysicalSvgPageSize(svgPath);
+        }
+        catch (Exception)
+        {
+            try
+            {
+                if (File.Exists(svgPath))
+                    File.Delete(svgPath);
+            }
+            catch { }
+            return false;
+        }
     }
 
     private static bool TrySchDocMetafile(SCH.ISch_ServerInterface server, SCH.ISch_Document schematic, string sourcePath, string emfPath) =>
@@ -2700,6 +2750,7 @@ internal static partial class RenderActions
             is_3d = view.Is3D(),
             projection = isPerspective ? "perspective" : "orthographic",
             is_perspective = isPerspective,
+            camera_fov_deg = isPerspective && view.GetState_CameraFov(out var fov) ? Math.Round(fov, 3) : (double?)null,
             altium_colors = AltiumViewColors(view),
             look_at = new[] { lookX, lookY, lookZ },
             quaternion = new[] { quatX, quatY, quatZ, quatW },
@@ -2755,7 +2806,7 @@ internal static partial class RenderActions
     private static string RendererPreferenceProfile(string view, string? layer) => string.Join("|",
         "colors:altium-view-configuration", view == "2d" ? "grid:disabled" : "grid:not-rendered",
         "special-strings:off", "origin-marker:off", "pad-nets:off", "pad-numbers:off", "via-nets:off", "via-span:off",
-        "rooms-3d:off", "projection:" + Style.Projection, "drc-markers:" + (Style.DrcMarkers ? "on" : "as-document"),
+        "rooms-3d:off", "projection:" + Style.Projection + (Style.Perspective ? "|" + Style.CameraKey : ""), "drc-markers:" + (Style.DrcMarkers ? "on" : "as-document"),
         layer is null ? "layer-mode:full" : "layer-mode:single-exact");
 
     // Altium's build identity but no etch worker identity: an etch rebuild must not invalidate

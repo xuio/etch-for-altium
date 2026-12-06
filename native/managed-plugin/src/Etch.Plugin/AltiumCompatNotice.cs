@@ -53,7 +53,7 @@ internal static class AltiumCompatNotice
     internal static string NewBuildMessage(Input input)
     {
         var hidden = input.Hidden.Order(StringComparer.Ordinal).ToArray();
-        var line = $"etch: Altium {input.AltiumVersion} is new — {input.Compatible}/{input.Actions} actions compatible, {hidden.Length} hidden; " +
+        var line = $"etch: Altium {input.AltiumVersion} is new — API surface compatible for {input.Compatible}/{input.Actions} actions, {hidden.Length} hidden; " +
             $"writes in {input.Families} families wait for a check: run `etch upgrade check` (self test), `etch upgrade qualify --manual`, " +
             "or wait for the maintainer list (`etch update check`)";
         if (hidden.Length > 0)

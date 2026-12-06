@@ -15,7 +15,7 @@ ROOT=Path(__file__).parents[1]
 FIXTURES=ROOT/"fixtures/schema-migrations-mt2"
 CLI=ROOT/"native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll"
 PAIRS=[("component","0.0.1","0.1.0"),("symbol","0.0.1","0.1.0"),("library-release","0.0.1","0.1.0"),
-       ("library-bundle","0.9.0","1.0.0"),("library-state","0.9.0","1.0.0"),("desired-state","0.9.0","1.0.0")]
+       ("library-bundle","0.9.0","1.0.0"),("library-state","0.9.0","1.0.0")]
 
 
 def load(name:str,version:str)->dict:
@@ -35,8 +35,14 @@ def test_every_historical_fixture_refuses_default_load_and_migrates_losslessly(n
     assert inspect(plan["migrated_document"])["status"]=="accepted"
 
 
+def test_pre_rename_desired_state_fixtures_are_refused():
+    # written under the pre-rename schema id, which no build reads since 1.8.1
+    for version in ("0.9.0","1.0.0"):
+        with pytest.raises(ValueError,match="UNSUPPORTED_SCHEMA"):inspect(load("desired-state",version))
+
+
 def test_schema_version_is_part_of_artifact_identity():
-    old=load("desired-state","0.9.0");current=load("desired-state","1.0.0")
+    old=load("library-state","0.9.0");current=load("library-state","1.0.0")
     assert qualified_hash(old)!=qualified_hash(current)
     plan=preview(old)
     assert plan["source_semantic_hash"]==qualified_hash(old)
@@ -52,7 +58,7 @@ def test_plan_tampering_and_unregistered_versions_fail_closed():
 
 def test_dotnet_cli_matches_independent_python_and_rolls_back_existing_destination(tmp_path:Path):
     if not CLI.exists():pytest.skip("release ProviderDataCli is not built")
-    source=require(FIXTURES/"desired-state-0.9.0.json");plan_path=tmp_path/"plan.json";proof_path=tmp_path/"proof.json"
+    source=require(FIXTURES/"library-state-0.9.0.json");plan_path=tmp_path/"plan.json";proof_path=tmp_path/"proof.json"
     destination=tmp_path/"destination.json";destination.write_text('{"prior":true}\n')
     prior=destination.read_bytes();prior_hash="sha256:"+hashlib.sha256(prior).hexdigest();receipt=tmp_path/"receipt.json";rollback=tmp_path/"rollback.json"
     subprocess.run(["dotnet",str(CLI),"schema-migration-preview","--input",str(source),"--output",str(plan_path)],check=True,capture_output=True,text=True)

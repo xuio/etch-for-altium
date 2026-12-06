@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from html import escape
 from pathlib import Path
 
 from .artifacts import artifact_record, atomic_json, sha256
@@ -119,25 +118,6 @@ def validate_render_records(records: list[dict], *, framed_document: bool = Fals
     errors = [item for item in findings if item.get("severity", "error") == "error"]
     return {"passed": not errors, "capture_count": len(records), "findings": findings,
             "error_count": len(errors), "warning_count": len(findings) - len(errors)}
-
-
-def write_gallery(root: Path, title: str, records: list[dict]) -> Path:
-    cards = []
-    for record in records:
-        name = escape(record["artifact"]["name"])
-        label = escape(record.get("label", name))
-        cards.append(
-            f'<figure><a href="{name}"><img loading="lazy" src="{name}" alt="{label}"></a>'
-            f'<figcaption>{label}</figcaption></figure>')
-    page = """<!doctype html><meta charset="utf-8"><title>{title}</title>
-<style>body{{font:14px system-ui;margin:20px;background:#222;color:#eee}}
-main{{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:16px}}
-figure{{margin:0;padding:10px;background:#333}}img{{width:100%;height:300px;object-fit:contain;background:#fff}}
-figcaption{{overflow-wrap:anywhere;margin-top:8px}}</style><h1>{title}</h1><main>{cards}</main>""".format(
-        title=escape(title), cards="".join(cards))
-    target = root / "index.html"
-    target.write_text(page, encoding="utf-8")
-    return target
 
 
 def write_render_manifest(root: Path, payload: dict, records: list[dict], *, strict: bool = True) -> Path:

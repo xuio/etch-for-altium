@@ -720,7 +720,7 @@ internal static partial class LibraryModelActions
             outputer.DM_SetDocumentPath(boardPath);
             outputer.SetGenExplicitTargetFileName(System.IO.Path.GetFileName(output));
             var generatedPaths = new StringBuilder();
-            var accepted = outputer.DM_Generate_OutputFilesTo(System.IO.Path.GetDirectoryName(output)!, generatedPaths);
+            var accepted = OutputerGeneration.DM_Generate_OutputFilesTo(outputer, System.IO.Path.GetDirectoryName(output)!, generatedPaths);
             if (!accepted || !File.Exists(output) || new FileInfo(output).Length < 64)
                 throw new ApiException(422, "MA1_STEP_OUTPUTER_REJECTED", "The installed ExportSTEP outputer did not create the exact requested board artifact.", new
                 {
@@ -736,6 +736,7 @@ internal static partial class LibraryModelActions
                 route = "IWSM_OutputJobDocumentHelper.CreateOutputer + IWSM_Outputer.DM_Generate_OutputFilesTo",
                 registration_category = "Export",
                 native_generator = "ExportSTEP",
+                native_member = OutputerGeneration.Route,
                 generator = outputer.DM_GeneratorName(),
                 view = outputer.DM_ViewName(),
                 document_path = outputer.DM_GetDocumentPath(),
@@ -952,7 +953,7 @@ internal static partial class LibraryModelActions
         var generatedPaths = new StringBuilder();
         bool accepted;
         using (var dialogExpectation = CandidateIpc2581DialogExpectation.Arm("library.model_transform.board_export_probe", outjobPath))
-            accepted = ipcOutputer.DM_Generate_OutputFilesTo(outputDirectory, generatedPaths);
+            accepted = OutputerGeneration.DM_Generate_OutputFilesTo(ipcOutputer, outputDirectory, generatedPaths);
         var files = new List<object>();
         foreach (var value in Directory.EnumerateFiles(outputDirectory, "*", SearchOption.AllDirectories).OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
         {
@@ -1211,9 +1212,20 @@ internal static partial class LibraryModelActions
         // Anchored at a work root (<work root>\\canaries\\etch-operations-*\\), like every other candidate check: a folder
         // of that name anywhere else (e.g. in a release root) is not a calibration candidate.
         var allowed = new[] { "etch-operations-ma1", "etch-operations-ma2", "etch-operations-m18" };
-        if (!allowed.Any(name => EtchPaths.HasRootSegment(full, "canaries\\" + name)))
+        // A non-default instance keeps its canaries under <work root>\\canaries\\instances\\<id>\\ (its allowed root).
+        if (!allowed.Any(name => EtchPaths.HasRootSegment(full, "canaries\\" + name) || InstanceCanarySegment(full, name)))
             throw new ApiException(403, "MODEL_CALIBRATION_CANDIDATE_SCOPE_REQUIRED", "Board-carrier calibration artifacts must live under an explicit calibration candidate directory (<work root>\\canaries\\etch-operations-*).", full);
     }
+    private static bool InstanceCanarySegment(string full, string name) =>
+        EtchPaths.WorkRoots.Any(root =>
+        {
+            var prefix = root + "\\canaries\\instances\\";
+            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return false;
+            var rest = full[prefix.Length..];
+            var cut = rest.IndexOf('\\');
+            return cut > 0 && rest[(cut + 1)..].StartsWith(name + "\\", StringComparison.OrdinalIgnoreCase);
+        });
     private static void CloseDocument(IClient client, string path, string code)
     {
         using var profSpan = Prof.Span("document.close");

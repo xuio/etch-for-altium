@@ -14,7 +14,9 @@
   <ItemGroup>
     <Compile Include="..\..\src\Etch.Plugin\AltiumSurfaceProbe.cs" Link="AltiumSurfaceProbe.cs" />
     <Compile Include="..\..\src\Etch.Plugin\AltiumCompatCore.cs" Link="AltiumCompatCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\SelfTestCanaryCore.cs" Link="SelfTestCanaryCore.cs" />
     <Compile Include="..\..\src\Etch.Plugin\AltiumCompatNotice.cs" Link="AltiumCompatNotice.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\NativeBindingsCore.cs" Link="NativeBindingsCore.cs" />
     <None Include="..\..\..\..\config\update-signing-key.pub" Link="update-signing-key.pub" CopyToOutputDirectory="PreserveNewest" />
     <Reference Include="System.Reflection.MetadataLoadContext"><HintPath>$(MSBuildBinPath)/System.Reflection.MetadataLoadContext.dll</HintPath></Reference>
   </ItemGroup>

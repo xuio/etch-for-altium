@@ -102,3 +102,13 @@ def test_refuses_a_foreign_receipt_and_an_incomplete_system_folder(inputs, capsy
 def test_parse_list_refuses_a_foreign_document():
     with pytest.raises(etch_compat.CompatError):
         etch_compat.parse_list(b'{"schema": "org.etch.altium-compat", "version": 2, "serial": 1, "entries": []}')
+
+
+def test_a_route_based_receipt_marks_its_entry_and_an_old_one_does_not(inputs):
+    tmp_path, _ = inputs
+    script = _script()
+    receipt = json.loads((tmp_path / "receipt.json").read_text())
+    assert "basis" not in script.entry_from_receipt(tmp_path / "receipt.json", "9.9.9")
+    (tmp_path / "receipt.json").write_text(json.dumps({**receipt, "qualification_basis": "routes"}))
+    entry = script.entry_from_receipt(tmp_path / "receipt.json", "9.9.9")
+    assert entry["basis"] == "routes" and entry["families"] == ["library", "pcb"]

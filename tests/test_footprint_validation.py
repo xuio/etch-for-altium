@@ -35,3 +35,12 @@ class FootprintValidationTests(unittest.TestCase):
 
 
 if __name__ == "__main__": unittest.main()
+
+
+def test_ipc_density_default_is_nominal():
+    """Owner decision 2026-12-06: Altium's IPC generator gets Nominal (N, IPC Level B) unless an agent asks for L or M."""
+    from pathlib import Path
+    source = (Path(__file__).parents[1] / "native/managed-plugin/src/Etch.Plugin/IpcFootprintActions.cs").read_text()
+    assert 'density_level_default = "N",' in source and "Nominal / IPC Level B" in source
+    assert 'density_level_default = "L"' not in source
+    assert "use N (Nominal, etch's default) unless the design needs L or M" in source

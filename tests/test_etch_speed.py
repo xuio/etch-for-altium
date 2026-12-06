@@ -252,7 +252,7 @@ def test_dispatcher_wiring() -> None:
     assert "!FailsOnNativeMessageErrors(job.Action)" in source[source.index("private static bool IsRead("):][:300]
     # Quiet mode lives in the worker around the action, restored in finally and before every capture or dialog.
     worker = (PLUGIN / "src/Etch.Worker/WorkerEntry.cs").read_text(encoding="utf-8")
-    assert "Etch.Plugin.QuietAltium.Begin(" in worker and "finally { Etch.Plugin.QuietGate.Exit(); }" in worker
+    assert "Etch.Plugin.QuietAltium.Begin(" in worker and "finally { Etch.Plugin.QuietGate.Exit();" in worker
     render = _read("RenderActions.cs")
     for signature in ("CaptureResult CaptureStable(IClient client,", "PendingCapture CaptureStablePcbPending(", "CaptureResult CaptureStableSchComponent("):
         body = render[render.index("private static " + signature):][:800]

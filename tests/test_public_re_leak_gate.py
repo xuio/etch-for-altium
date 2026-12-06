@@ -34,12 +34,14 @@ RE_CONSTRUCTS = re.compile(
     r"|Assembly\.(Load|LoadFrom|LoadFile)\("
     r"|DllImport\(\s*\"(?!(user32|gdi32|kernel32|dwmapi|shcore|ole32|oleaut32|shell32|advapi32|ntdll|comctl32|uxtheme)(\.dll)?\")"
 )
-# Internal Altium types and members that RE code reached by name (reflection cannot be told apart from
-# harmless reflection by pattern, so the names themselves are banned anywhere in the tree). Includes the
-# former vector backend labels (RenderActions / RenderSchRegion) that named the painter internals.
+# Non-public Altium types and members that RE code reached by name (reflection cannot be told apart from
+# harmless reflection by pattern, so the names themselves are banned anywhere in the tree). Only names whose
+# metadata is non-public (or native exports no managed member declares) are listed: public types and public
+# members of shipped Altium assemblies (PainterFactory, GetMetafilePainter, PainterUtils, the SystemDesigner
+# drawing-object adapters, DocumentViewInstance, ExternalDataSource) were lifted after a metadata review of
+# 26.12.2.9; a public build may call them with typed code. The literal-name reflection construct above stays banned.
 INTERNAL_NAMES = (
-    "PainterFactory", "GetMetafilePainter", "PainterUtils", "CSharpPlugin.", "AnnotationUtils", "CAMAPI_", "CAMDXP",
-    "DrawingObjectAdapter", "cachedMates", "DocumentViewInstance", "EcoHelper", "ExternalDataSource",
+    "CSharpPlugin.", "AnnotationUtils", "CAMAPI_", "CAMDXP", "cachedMates", "EcoHelper",
     'Type.GetType("Altium.', "dataSerializationService", "AdaptedObject", "OPTIONAL-RE-AUDIT",
 )
 # GDI+ bitmap copies (Marshal.Copy to/from BitmapData.Scan0) are not native-internal access: only that one

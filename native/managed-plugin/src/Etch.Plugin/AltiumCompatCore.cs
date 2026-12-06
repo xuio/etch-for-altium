@@ -180,7 +180,7 @@ internal static class AltiumCompatCore
     }
 
     /// <summary>Drive-absolute path with '\' separators, no trailing '\', no "." segments; null for UNC/device paths or "..".</summary>
-    private static string? Normal(string path)
+    internal static string? Normal(string path)
     {
         var p = path.Replace('/', '\\');
         if (p.Length < 3 || !char.IsAsciiLetter(p[0]) || p[1] != ':' || p[2] != '\\')

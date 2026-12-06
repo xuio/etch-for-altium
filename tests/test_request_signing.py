@@ -11,7 +11,9 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from etch_for_altium.managed_bridge import ManagedBridge, signature_kind
+import hmac
+
+from etch_for_altium.managed_bridge import ManagedBridge, job_canonical, signature_kind
 from providerdata_cli import run_json
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +54,8 @@ def _spec(request, *, secret=SECRET):
         payload = json.loads(body)
         spec.update(action=payload["action"], params_raw=json.dumps(payload.get("params") or {}, separators=(",", ":")),
                     idempotency_key=headers.get("Idempotency-Key"))
+        if "self_test" in payload:   # the host reads the field's raw text from the body
+            spec["self_test_raw"] = json.dumps(payload["self_test"], separators=(",", ":"))
     return spec
 
 
@@ -86,7 +90,10 @@ def test_every_signed_route_accepts_the_client_signature_and_refuses_unsigned(tm
     results = _check([_spec(signed[name]) for name in names] + [_spec(unsigned[name]) for name in names])
     for index, name in enumerate(names):
         good, bad = results[index], results[len(names) + index]
-        assert good == {"kind": routes[name][0], "accepted": True}, name
+        expected = {"kind": routes[name][0], "accepted": True}
+        if routes[name][0] == "job":
+            expected["version"] = 1   # a job without self_test keeps the version-1 form every 1.8.x plugin checks
+        assert good == expected, name
         assert bad["accepted"] is False and bad["code"] == "REQUEST_SIGNATURE_REQUIRED", name
         assert "upgrade the etch client to 1.8.0" in bad["message"], name     # an older client is told what to do
 
@@ -191,3 +198,99 @@ def test_s8d1_allow_remote_listener_script_forces_signing():
     assert "$signed=$RequireSignedRequests.IsPresent -or $Mode -eq 'HostOnly'" in script
     remote = (ROOT / "src" / "etch_for_altium" / "etch_remote.py").read_text(encoding="utf-8")
     assert '["-Mode", "HostOnly"' in remote
+
+
+SELF_TEST = {"work_dir": "C:\\Etch\\canaries\\upgrade-check-r1", "run": "r1"}
+GOLDEN_PARAMS = {"path": "C:\\Etch\\canaries\\upgrade-check-r1\\a.PcbDoc"}
+GOLDEN_CANONICAL = ('etch-job-v2\n1765000000\n0123456789abcdef0123456789abcdef\npcb.grids.apply\netch-k1\n'
+                    '{"path":"C:\\\\Etch\\\\canaries\\\\upgrade-check-r1\\\\a.PcbDoc"}\n'
+                    '{"work_dir":"C:\\\\Etch\\\\canaries\\\\upgrade-check-r1","run":"r1"}')
+GOLDEN_SIGNATURE = "7dee62a7ae40eb7cf811857cc2c0e8462f4452c0475b03dbccb6a2dd067b33d4"
+
+
+def _self_test_submit(bridge, self_test=SELF_TEST):
+    return bridge.submit("pcb.grids.apply", GOLDEN_PARAMS, idempotency_key="etch-k1", self_test=self_test)
+
+
+def _v1_signature(spec):
+    """A version-1 (untagged) job signature over the same request, as a 1.8.0 client signs it."""
+    h = spec["headers"]
+    canonical = "\n".join((h["X-Etch-Timestamp"], h["X-Etch-Nonce"], spec["action"], spec.get("idempotency_key") or "",
+                           spec["params_raw"]))
+    return hmac.new(SECRET.encode(), canonical.encode(), hashlib.sha256).hexdigest()
+
+
+PLAIN_PARAMS = {"path": "C:\\Etch\\work\\a.PcbDoc"}
+PLAIN_CANONICAL = ('1765000000\n0123456789abcdef0123456789abcdef\npcb.grids.apply\netch-k1\n'
+                   '{"path":"C:\\\\Etch\\\\work\\\\a.PcbDoc"}')
+PLAIN_SIGNATURE = "ba70403c2fc477990ed267e81bab1d9f8cfaea72c9ff1cfe804c9e394db6d52a"
+FIXED_NONCE = "0123456789abcdef0123456789abcdef"
+
+
+def _golden(call, canonical, signature, params, self_test, version):
+    assert job_canonical("1765000000", FIXED_NONCE, "pcb.grids.apply", "etch-k1", params, self_test) == canonical
+    assert hmac.new(SECRET.encode(), canonical.encode(), hashlib.sha256).hexdigest() == signature
+    with patch("etch_for_altium.managed_bridge.time.time", return_value=1765000000.4), \
+            patch("etch_for_altium.managed_bridge.secrets.token_hex", return_value=FIXED_NONCE):
+        spec = _spec(_capture(call))
+    assert spec["headers"]["X-Etch-Signature"] == signature   # the client signs exactly the golden bytes
+    host = dict(spec, headers={"X-Etch-Timestamp": "1765000000", "X-Etch-Nonce": FIXED_NONCE, "X-Etch-Signature": signature})
+    assert _check([host]) == [{"kind": "job", "accepted": True, "version": version}]   # the host checks the same bytes
+
+
+def test_job_signature_golden_vector_plain_job_is_version_1():
+    _golden(lambda b: b.submit("pcb.grids.apply", PLAIN_PARAMS, idempotency_key="etch-k1"),
+            PLAIN_CANONICAL, PLAIN_SIGNATURE, PLAIN_PARAMS, None, 1)
+
+
+def test_job_signature_golden_vector_self_test_job_is_version_2():
+    _golden(_self_test_submit, GOLDEN_CANONICAL, GOLDEN_SIGNATURE, GOLDEN_PARAMS, SELF_TEST, 2)
+
+
+def test_job_signature_v2_covers_self_test():
+    spec = _spec(_capture(_self_test_submit))
+    assert json.loads(spec["self_test_raw"]) == SELF_TEST
+    changed_dir = dict(spec, self_test_raw=json.dumps(dict(SELF_TEST, work_dir="C:\\Etch\\canaries\\upgrade-check-r2"),
+                                                       separators=(",", ":")))
+    changed_run = dict(spec, self_test_raw=json.dumps(dict(SELF_TEST, run="r2"), separators=(",", ":")))
+    added = _spec(_capture(lambda b: b.submit("pcb.grids.apply", GOLDEN_PARAMS, idempotency_key="etch-k1")))
+    added["self_test_raw"] = spec["self_test_raw"]      # a signed (version-1) plain write with self_test added afterwards
+    removed = dict(spec)
+    del removed["self_test_raw"]                         # a signed self-test write with the field stripped
+    results = _check([spec, changed_dir, changed_run, added, removed])
+    assert results[0] == {"kind": "job", "accepted": True, "version": 2}
+    assert [r["accepted"] for r in results[1:]] == [False] * 4
+    assert [r.get("code") for r in results[1:]] == ["REQUEST_SIGNATURE_INVALID", "REQUEST_SIGNATURE_INVALID",
+                                                    "REQUEST_SIGNATURE_REQUIRED", "REQUEST_SIGNATURE_INVALID"]
+
+
+def test_job_signature_v1_is_accepted_only_without_self_test():
+    plain = _spec(_capture(lambda b: b.submit("system.ping", {"x": 1}, idempotency_key="key-1")))
+    plain_v1 = dict(plain, headers=dict(plain["headers"], **{"X-Etch-Signature": _v1_signature(plain)}))
+    marked = _spec(_capture(_self_test_submit))
+    marked_v1 = dict(marked, headers=dict(marked["headers"], **{"X-Etch-Signature": _v1_signature(marked)}))
+    results = _check([plain_v1, marked_v1])
+    assert results[0] == {"kind": "job", "accepted": True, "version": 1}
+    assert results[1]["accepted"] is False and results[1]["version"] == 1
+    assert results[1]["code"] == "REQUEST_SIGNATURE_REQUIRED"
+    assert "self_test" in results[1]["message"] and "etch-job-v2" in results[1]["message"]
+
+
+def test_the_host_checks_both_versions_through_the_shared_core():
+    host = (ROOT / "native" / "managed-plugin" / "src" / "Etch.Plugin" / "ManagedHttpHost.cs").read_text(encoding="utf-8")
+    assert "RequestSignatureCore.JobSignatureProblem(" in host and "job.SelfTest?.Raw" in host
+    assert "RequestSignatureCore.JobCanonical(" not in host     # the host never checks version 1 on its own
+
+
+def test_an_older_plugin_refusing_a_self_test_signature_names_the_plugin_upgrade():
+    from etch_for_altium.managed_bridge import ManagedBridgeError
+    refused = ManagedBridgeError(401, {"error": {"code": "REQUEST_SIGNATURE_INVALID", "message": "Request signature is invalid."}})
+    bridge = ManagedBridge("http://127.0.0.1:8766", "x" * 32, hmac_secret=SECRET)
+    with patch.object(ManagedBridge, "_request", side_effect=refused):
+        with pytest.raises(ManagedBridgeError) as marked:
+            _self_test_submit(bridge)
+        with pytest.raises(ManagedBridgeError) as plain:
+            bridge.submit("system.ping", {}, idempotency_key="k")
+    assert marked.value.payload["error"]["code"] == "REQUEST_SIGNATURE_INVALID"
+    assert "etch plugin 1.8.1" in str(marked.value) and "etch upgrade check" in str(marked.value)
+    assert str(plain.value) == "Request signature is invalid."   # a plain job keeps the plugin's message

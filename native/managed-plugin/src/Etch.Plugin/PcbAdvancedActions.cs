@@ -631,16 +631,6 @@ internal static class PcbAdvancedActions
         }
         catch { return null; }
     }
-    private static int? TryInvokeInt(object target, string method)
-    {
-        var value = TryInvoke(target, method);
-        return value is null ? null : Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture);
-    }
-    private static double? TryInvokeDouble(object target, string method)
-    {
-        var value = TryInvoke(target, method);
-        return value is null ? null : Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
-    }
     private static void InvokeRequired(object target, string method)
     {
         try

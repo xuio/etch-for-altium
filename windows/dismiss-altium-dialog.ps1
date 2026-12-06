@@ -8,7 +8,7 @@ $here = if ($WorkDir) { $WorkDir } else { Split-Path -Parent $MyInvocation.MyCom
 $target = Get-Content -Raw (Join-Path $here 'dialog-target.json') | ConvertFrom-Json
 $Title = [string]$target.title; $Class = [string]$target.class
 $altiumPid = [int]$target.process_id
-$deny = 'license|licensing|sign[\s_-]*in|signin|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)'
+$deny = 'license|licensing|sign[\s_-]*in|signin|\blog[\s_-]*in\b|\blogin\b|\ba365\b|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)'
 if ([string]::IsNullOrWhiteSpace($Title) -or [string]::IsNullOrWhiteSpace($Class) -or $altiumPid -le 0 -or
     "$Class $Title" -match $deny -or $Class -in @('TDocumentForm', 'TApplication')) {
   'refused=target-invalid-or-denied input=0' | Set-Content (Join-Path $here 'dialog-result.txt'); exit 1

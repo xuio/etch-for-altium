@@ -24,7 +24,7 @@ internal static class DialogRecovery
     private static readonly SemaphoreSlim Busy = new(1, 1);
     private static readonly Regex ClassPattern = new("^[A-Za-z0-9_.:#$@-]{1,128}$", RegexOptions.CultureInvariant);
     // Same deny list as dismiss-altium-dialog.ps1: account/license forms stay with the in-process deny/cancel policy.
-    private static readonly Regex Denied = new(@"license|licensing|sign[\s_-]*in|signin|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)",
+    private static readonly Regex Denied = new(@"license|licensing|sign[\s_-]*in|signin|\blog[\s_-]*in\b|\blogin\b|\ba365\b|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     internal sealed record Target(string Title, string Class, int TimeoutSeconds, bool Screenshots);

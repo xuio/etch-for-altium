@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-import shutil
 import json
 import os
 
@@ -32,18 +31,3 @@ def artifact_record(path: Path, *, root: Path | None = None) -> dict:
     }
 
 
-def stage_file(source: Path, root: Path, job_id: str) -> dict:
-    destination = root / job_id / source.name
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, destination)
-    return {"path": str(destination), "sha256": sha256(destination), "size": destination.stat().st_size}
-
-
-def publish_file(source: Path, destination: Path, expected_sha256: str | None = None) -> dict:
-    if expected_sha256 and sha256(source) != expected_sha256:
-        raise ValueError("staged artifact hash changed before publish")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temp = destination.with_name(destination.name + ".tmp")
-    shutil.copy2(source, temp)
-    temp.replace(destination)
-    return {"path": str(destination), "sha256": sha256(destination), "size": destination.stat().st_size}

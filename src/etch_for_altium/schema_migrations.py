@@ -27,13 +27,6 @@ _REGISTRY = [
     ("desired-state-0.9.0-to-1.0.0", "org.etch.altium.desired-state", "0.9.0", "org.etch.altium.desired-state", "1.0.0", {"kind":"document_kind"}, "desired-resource-keys"),
 ]
 
-# Documents written before the etch rename (legacy_names, monorepo only): same lossless step, schema id kept as written.
-from .legacy_overlay import load as _load_legacy
-
-_LEGACY_DESIRED = getattr(_load_legacy(), "DESIRED_STATE_SCHEMA", None)
-if _LEGACY_DESIRED:
-    _CURRENT[_LEGACY_DESIRED] = "1.0.0"
-    _REGISTRY.append(("legacy-desired-state-0.9.0-to-1.0.0", _LEGACY_DESIRED, "0.9.0", _LEGACY_DESIRED, "1.0.0", {"kind":"document_kind"}, "desired-resource-keys"))
 
 
 def _step_node(step: tuple) -> dict[str, Any]:

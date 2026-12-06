@@ -273,7 +273,7 @@ def _no_host(monkeypatch):
     def refuse(args=None, *_args, **_kwargs):
         etch_snapshot.refuse_live(args)       # the real guard runs first; reaching the client is the bug
         raise AssertionError("a snapshot read reached the host client")
-    monkeypatch.setattr("etch_for_altium.cli._bridge", refuse)
+    monkeypatch.setattr("etch_for_altium.etch_client._bridge", refuse)
     monkeypatch.setattr(etch_daily, "configured_bridge", refuse)
 
 

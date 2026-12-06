@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from etch_for_altium import etch_mcp_catalog, library_release, mcp_server, schematic_state, si_pi_dataset
+from etch_for_altium import etch_mcp_catalog, library_release, mcp_server, schematic_state
 from etch_for_altium import etch_mcp_capabilities as caps
 from etch_for_altium.etch_mcp_catalog import ACCESS_MODES, Allowed, Call, Refusal, authorize
 from test_mcp_server import Recorder, call
@@ -258,7 +258,7 @@ def test_every_profile_lists_the_hints_its_declarations_give():
 
 def test_file_errors_name_codes_and_positions_never_file_content():
     with pytest.raises(ValueError) as caught:
-        si_pi_dataset._check_registry_fields({"schema": 1, "version": 1, "models": [], "content_hash": "x",
+        pytest.importorskip("etch_lab.si_pi_dataset")._check_registry_fields({"schema": 1, "version": 1, "models": [], "content_hash": "x",
                                               "secret_key_name": 1})
     assert "IBIS_REGISTRY_INVALID" in str(caught.value) and "secret_key_name" not in str(caught.value)
     with pytest.raises(ValueError) as caught:

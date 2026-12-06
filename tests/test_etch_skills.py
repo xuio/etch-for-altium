@@ -252,8 +252,8 @@ def test_doc_check_catches_a_wrong_flag_and_honours_markers():
                                     "<!-- etch-cli:skip-block (diagram) -->\n```\netch mcad export <PrjPcb> -> x\n```\n")
     assert commands == [("skills install --nope", False)]
     assert _documented_commands("`etch dialog status | dismiss`\n```\netch show B.PcbDoc --net GND | --pin U1.5\n"
-                                "etch ops serve `\n  --ops-config c.json\n```\n") == [
+                                "etch query `\n  --ops-config c.json\n```\n") == [
         ("dialog status", False), ("dialog dismiss", False), ("show B.PcbDoc --net GND", True),
-        ("show B.PcbDoc --pin U1.5", True), ("ops serve --ops-config c.json", True)]
+        ("show B.PcbDoc --pin U1.5", True), ("query --ops-config c.json", True)]
     assert _inline_failure(parser, shlex.split(commands[0][0])) == "unknown flag --nope"
     assert _inline_failure(parser, ["--help"]) is None and _inline_failure(parser, ["skills", "install", "--dir"]) is None

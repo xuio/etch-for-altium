@@ -79,20 +79,3 @@ def test_mcp_cross_probe_refuses_a_relative_project_path(project):
         "sync_artifact_path": "C:\\Etch\\work\\sync.json", "difference_id": "d1",
         "artifact_path": "C:\\Etch\\work\\probe.json"})
     assert result.get("isError") and "HOST_PATH_REQUIRED" in json.dumps(result["value"])
-
-
-@pytest.mark.parametrize("argv", [
-    ["swap-optimize-probe", "proj/board.PrjPcb", "--pcb", "C:\\Etch\\work\\board.PcbDoc",
-     "--artifact", "C:\\Etch\\work\\probe.json"],
-    ["pin-swap-option-set", "--pcb", "proj/board.PcbDoc", "--on", "--artifact", "C:\\Etch\\work\\swap.json"],
-])
-def test_swap_probes_refuse_a_local_path_on_the_client(host, project, capsys, argv):
-    assert run(host, {"token": project.parent / "token"}, *argv) != 0
-    assert "HOST_PATH_REQUIRED" in capsys.readouterr().err and not host.calls
-
-
-def test_mcp_pin_swap_option_set_refuses_a_relative_pcb_path(project):
-    server, legacy = daily_server(object())
-    result = call(server, "etch_pin_swap_option_set", {"pcb_path": "proj/board.PcbDoc", "checked": True,
-                                                       "artifact_path": "C:\\Etch\\work\\swap.json"})
-    assert result.get("isError") and "HOST_PATH_REQUIRED" in json.dumps(result["value"]) and not legacy.call.called

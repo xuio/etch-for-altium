@@ -61,6 +61,7 @@ RUN_SCRIPT = "windows/etch-update-run.ps1"
 INSTALLER_PATTERN = "etch-for-altium-setup-{version}.exe"
 SIGNATURE_SUFFIX = ".sig"
 COMPAT_ASSET = "etch-altium-compat.json"   # etch_compat.LIST_ASSET
+BINDINGS_ASSET = "etch-native-bindings.json"   # etch_native_bindings.ASSET
 INSTALLER_APP_ID = "{6F0C9B52-3E1A-4C7D-9A8E-2B5D7E41C9A3}"
 UNINSTALL_KEY = rf"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{INSTALLER_APP_ID}_is1"
 TASK_PREFIX = "etch update check"
@@ -123,6 +124,8 @@ class Release:
     url: str = field(default="")
     compat: dict | None = None              # etch-altium-compat.json (maintainer known-good Altium builds)
     compat_signature: dict | None = None
+    bindings: dict | None = None            # etch-native-bindings.json (signed build-specific data for new Altium builds)
+    bindings_signature: dict | None = None
 
 
 def pick_latest(releases: Any) -> Release | None:
@@ -145,7 +148,8 @@ def pick_latest(releases: Any) -> Release | None:
                    installer=assets.get(name), signature=assets.get(name + SIGNATURE_SUFFIX),
                    published_at=str(item.get("published_at") or ""),
                    url=f"{RELEASES_PAGE}/tag/v{text}",
-                   compat=assets.get(COMPAT_ASSET), compat_signature=assets.get(COMPAT_ASSET + SIGNATURE_SUFFIX))
+                   compat=assets.get(COMPAT_ASSET), compat_signature=assets.get(COMPAT_ASSET + SIGNATURE_SUFFIX),
+                   bindings=assets.get(BINDINGS_ASSET), bindings_signature=assets.get(BINDINGS_ASSET + SIGNATURE_SUFFIX))
 
 
 def is_newer(candidate: str, current: str) -> bool:
@@ -314,6 +318,7 @@ def _check(env: Mapping[str, str] | None, opener: Opener, now: float | None,
         result.update(url=release.url, published_at=release.published_at,
                       installer=(release.installer or {}).get("name"))
         result["altium_compat"] = refresh_compat(release, env, opener)
+        result["native_bindings"] = refresh_bindings(release, env, opener)
     return result, release
 
 
@@ -337,6 +342,31 @@ def refresh_compat(release: Release, env: Mapping[str, str] | None = None,
             raise UpdateError("UPDATE_DIGEST_MISMATCH", "the maintainer list differs from the digest GitHub reports")
         return {"status": "cached", **etch_compat.accept_list(data, signature, key, env=env)}
     except (UpdateError, etch_compat.CompatError) as exc:
+        return {"status": "refused", "code": exc.code, "message": str(exc)}
+    except (urllib.error.URLError, OSError) as exc:
+        return {"status": "failed", "message": network_reason(exc)}
+
+
+def refresh_bindings(release: Release, env: Mapping[str, str] | None = None,
+                     opener: Opener = default_opener) -> dict[str, Any]:
+    """Fetch the release's signed binding update (build-specific data for Altium builds this etch does not embed),
+    check the GitHub digest and the Ed25519 signature and cache it when its serial is higher than the stored one.
+    Never raises; `etch upgrade status` / `etch doctor` hand the cached update to the plugin, which verifies it again."""
+    from . import etch_native_bindings as bindings
+    if not release.bindings or not release.bindings_signature:
+        return {"status": "absent"}
+    _, override = feed_url(env)
+    try:
+        key = load_public_key()
+        expected = _asset_digest(release.bindings)
+        with opener(_asset_url(release.bindings_signature), "application/octet-stream", override) as response:
+            signature = decode_signature(_read_limited(response, MAX_SIGNATURE_BYTES, "the .sig file"))
+        with opener(_asset_url(release.bindings), "application/octet-stream", override) as response:
+            data = _read_limited(response, bindings.MAX_BYTES, "the binding update")
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise UpdateError("UPDATE_DIGEST_MISMATCH", "the binding update differs from the digest GitHub reports")
+        return bindings.accept(data, signature, key, env=env)
+    except (UpdateError, bindings.BindingsError) as exc:
         return {"status": "refused", "code": exc.code, "message": str(exc)}
     except (urllib.error.URLError, OSError) as exc:
         return {"status": "failed", "message": network_reason(exc)}
@@ -921,6 +951,22 @@ def run_cli(args: Any, *, emit: Callable[[Any], None], ask: Callable[[str], str]
                   "(`etch upgrade status` shows what it qualifies on your Altium)")
         elif compat.get("status") in ("refused", "failed"):
             print(f"maintainer list of known-good Altium builds not used: {compat.get('message')}")
+        bindings = result.get("native_bindings") or {}
+        if bindings.get("status") == "cached":
+            print(f"signed binding update: serial {bindings['serial']} (handed to the plugin by `etch upgrade status`)")
+        elif bindings.get("status") in ("refused", "failed"):
+            print(f"signed binding update not used: {bindings.get('message')}")
+        return 0
+    if action == "bindings":
+        from . import etch_native_bindings as bindings
+        if not args.version:
+            raise UpdateError("NATIVE_BINDINGS_FILE_REQUIRED", "give the downloaded etch-native-bindings.json "
+                              "(its .sig next to it)")
+        try:
+            result = bindings.install_file(Path(args.version).expanduser())
+        except bindings.BindingsError as exc:
+            raise UpdateError(exc.code, str(exc)) from None
+        emit(result) if args.json else print(f"signed binding update serial {result['serial']}: {result['status']}")
         return 0
     if action == "install":
         def confirm(release: Release) -> bool:

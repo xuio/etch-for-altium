@@ -339,10 +339,13 @@ internal static class PcbActions
         JsonFields.Only(parameters, "pcb.initialize params", "output_path", "template_path", "vertices_nm", "overwrite", "allow_content_outside_board");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(RequiredString(parameters, "output_path"));
-        var template = config.RequireAllowedPath(RequiredString(parameters, "template_path"));
-        if (!path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) || !template.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
+        // No template_path: Altium creates the PcbDoc itself (OpenNewDocument + save-as); the clear and board-shape
+        // steps below are the same for both.
+        var templateText = JsonFields.String(parameters, "template_path");
+        var template = string.IsNullOrWhiteSpace(templateText) ? null : config.RequireAllowedPath(templateText);
+        if (!path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) || (template is not null && !template.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase)))
             throw new ApiException(400, "INVALID_PCBDOC_EXTENSION", "pcb.initialize requires PcbDoc paths.");
-        if (!File.Exists(template))
+        if (template is not null && !File.Exists(template))
             throw new ApiException(404, "TEMPLATE_NOT_FOUND", template);
         var overwrite = JsonFields.Bool(parameters, "overwrite", false);
         var existed = File.Exists(path);
@@ -368,8 +371,17 @@ internal static class PcbActions
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp.PcbDoc";
         try
         {
-            File.Copy(template, temporary, false);
-            File.Move(temporary, path, overwrite);
+            if (template is null)
+            {
+                if (File.Exists(path))
+                    File.Delete(path);   // overwrite: the backup above holds the original
+                ProjectScaffoldActions.CreateNativeDocument(client, "PCB", "PCB", path);
+            }
+            else
+            {
+                File.Copy(template, temporary, false);
+                File.Move(temporary, path, overwrite);
+            }
             var document = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
             var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
             var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
@@ -433,7 +445,8 @@ internal static class PcbActions
                 shape,
                 readback = final,
                 sha256 = HashFile(path),
-                authority = "atomic native PcbDoc template copy plus typed board-content clear and hash-bound board-shape close/reopen verification"
+                source = template is null ? "altium-new-document" : "template",
+                authority = (template is null ? "Altium OpenNewDocument(PCB) + save-as" : "atomic native PcbDoc template copy") + " plus typed board-content clear and hash-bound board-shape close/reopen verification"
             };
         }
         catch (Exception initializeError)
@@ -912,14 +925,21 @@ internal static class PcbActions
         var count = 0;
         var typeCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var samples = new List<object>();
+        // While profiling: objects visited and the time spent in BoundingRectangle (counters on pcb.snapshot.bounds).
+        var profiling = Prof.On;
+        long rectTicks = 0, visited = 0;
         try
         {
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
+                visited++;
                 if (!IsInheritedDesignContent(primitive, outlineUniqueId))
                     continue;
+                var rectStart = profiling ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 var rectangle = PCB.IPCB_PrimitiveHelper.BoundingRectangle(primitive);
+                if (profiling)
+                    rectTicks += System.Diagnostics.Stopwatch.GetTimestamp() - rectStart;
                 if (rectangle.X1 > rectangle.X2 || rectangle.Y1 > rectangle.Y2)
                     continue;
                 var objectId = primitive.Internal_GetState_ObjectID();
@@ -944,6 +964,12 @@ internal static class PcbActions
             }
         }
         finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        if (profiling)
+        {
+            Prof.Count("bounds.visited", visited);
+            Prof.Count("bounds.counted", count);
+            Prof.Count("bounds.rect_us", rectTicks * 1_000_000 / System.Diagnostics.Stopwatch.Frequency);
+        }
         return count == 0 ? new(0, typeCounts, new object[0], 0, 0, 0, 0) : new(count, typeCounts, [.. samples], minX, minY, maxX, maxY);
     }
 

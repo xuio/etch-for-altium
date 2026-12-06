@@ -44,13 +44,12 @@ def test_component_template_fixture_chain_is_hash_pinned():
 
 
 def test_library_migration_receipts_record_canonical_source_schema():
-    # A monorepo source document may carry a pre-rename schema id; plans and receipts record the canonical
-    # org.etch.* id (CanonicalSchema), so the public receipt schema names only org.etch ids.
+    # Only org.etch.* source documents are read, so plans and receipts record only org.etch ids.
     receipt = json.loads((ROOT / "schemas/library-schema-migration-receipt.schema.json").read_text())
     ids = receipt["properties"]["source_schema"]["enum"]
     assert ids and all(value.startswith("org.etch.") for value in ids)
     source = (ROOT / "native/managed-plugin/src/Etch.Plugin/LibrarySchemaActions.cs").read_text()
-    assert "var sourceSchema = CanonicalSchema(schema);" in source
+    assert "var sourceSchema = schema;" in source and "CanonicalSchema" not in source
     assert "source_schema = sourceSchema," in source and '{"source_schema",sourceSchema}' in source
     assert "source_schema = schema," not in source and '{"source_schema",schema}' not in source
 
@@ -117,6 +116,13 @@ def test_managed_schematic_adapter_is_exact_and_rejects_unpromoted_resources():
         assert "does not promote resource type: component" in str(exc)
     else:
         raise AssertionError("unpromoted schematic component must fail closed")
+
+
+def test_managed_symbol_line_widths_use_altium_sizes():
+    from etch_for_altium.managed_symbol import LINE_WIDTH
+    from etch_for_altium import library_form
+    for name, size in LINE_WIDTH.items():
+        assert library_form.expand_primitive({"kind": "rectangle", "line_width": name, "at": ["0mil", "0mil"]}, "SchLib")["line_width"] == size
 
 
 def test_managed_symbol_adapter_preserves_style_pin_rules_and_original_names():

@@ -230,7 +230,6 @@ def test_forwarding_tools_cannot_hand_a_host_action_an_output_in_read_only(roots
     cases = [("etch_cross_probe", {"project_path": "p.PrjPcb", "pcb_path": "p.PcbDoc", "sync_artifact_path": inside,
                                    "difference_id": "d", "artifact_path": inside}),
              ("etch_review_plan", {"plan_path": "plan.json", "review_path": inside}),
-             ("etch_upgrade_gate_fingerprint", {"artifact_path": inside}),
              ("etch_import", {"path": "a.PcbLib", "desired_bundle_path": inside, "state_path": inside,
                               "adoption_report_path": inside})]
     for name, params in cases:

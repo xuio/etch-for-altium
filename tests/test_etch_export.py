@@ -276,14 +276,14 @@ def test_b3_cache_key_includes_design_file_hashes(tmp_path, monkeypatch):
 
 
 def test_b3_empty_live_export_is_never_cached_and_exits_1(tmp_path, monkeypatch, capsys):
-    from etch_for_altium import cli, etch_cli
+    from etch_for_altium import etch_cli, etch_client
     project, stager = _local_project(tmp_path, monkeypatch), _stager(tmp_path)
     monkeypatch.setenv("ETCH_CONFIG", str(tmp_path / "none.json"))
     monkeypatch.setenv("ETCH_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.delenv("ETCH_SNAPSHOT", raising=False)
     empty = _Bridge(json.loads(SAMPLE.read_text()))
     monkeypatch.setattr(etch_ops.etch_design, "normalize", lambda result: {"components": {}, "nets": {}})
-    monkeypatch.setattr(cli, "_bridge", lambda args=None, *a, **k: empty)
+    monkeypatch.setattr(etch_client, "_bridge", lambda args=None, *a, **k: empty)
     monkeypatch.setattr(etch_daily, "configured_bridge", lambda *a, **k: empty)
     assert etch_cli.main(["export", project]) == 1
     assert etch_cli.main(["export", project]) == 1

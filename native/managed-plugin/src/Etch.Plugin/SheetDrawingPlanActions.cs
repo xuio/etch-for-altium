@@ -785,8 +785,7 @@ internal static class SheetDrawingPlanActions
     private static void WriteNetlistCsv(string path, JsonObject plan, JsonObject compiled)
     {
         var expectedMembers = plan["expected_netlist"]!.AsArray().OfType<JsonObject>().SelectMany(net => net["members"]!.AsArray().Select(member => member!.GetValue<string>())).Where(member => !member.StartsWith("port:") && !member.StartsWith("power:")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var board = LegacyNames.ProjectRefPrefixes.Aggregate(plan["project"]!["project_ref"]!.GetValue<string>(),
-            (value, prefix) => value.Replace(prefix, "", StringComparison.OrdinalIgnoreCase));
+        var board = plan["project"]!["project_ref"]!.GetValue<string>();
         var sheet = plan["project"]!["page_key"]!.GetValue<string>();
         var rows = new List<string> { "board,designator,pin_number,pin_name,net,sheet" };
         foreach (var net in compiled["nets"]!.AsArray().OfType<JsonObject>())

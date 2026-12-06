@@ -7,9 +7,35 @@ using EDP;
 
 namespace Etch.Plugin;
 
-/// <summary>Hash-bound project scaffolding. Copies trusted templates; native border/title generators stay authoritative.</summary>
+/// <summary>Hash-bound project scaffolding. Copies trusted templates or, without one, lets Altium create the document
+/// (OpenNewDocument + native save-as); native border/title generators stay authoritative.</summary>
 internal static class ProjectScaffoldActions
 {
+    /// <summary>A new, empty document made by Altium itself: the kind's server, OpenNewDocument, then a native save-as
+    /// to <paramref name="path"/>. The caller leases the path and closes the document.</summary>
+    internal static void CreateNativeDocument(IClient client, string kind, string server, string path)
+    {
+        if (File.Exists(path))
+            throw new ApiException(409, "NATIVE_DOCUMENT_TARGET_EXISTS", path);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        try { client.StartServer(server); } catch (Exception) { /* already running; OpenNewDocument reports a real failure */ }
+        var created = IClientHelper.OpenNewDocument(client, kind, Path.GetFileName(path), path, false) ?? throw new ApiException(422, "NATIVE_DOCUMENT_CREATE_FAILED", path, new { kind });
+        created.SetModified(true);
+        if (!created.DoSafeChangeFileNameAndSave(path, ""))
+            throw new ApiException(422, "NATIVE_DOCUMENT_SAVE_REJECTED", path, new { kind, native_filename = created.GetFileName() });
+        if (!File.Exists(path) || new FileInfo(path).Length == 0)
+            throw new ApiException(422, "NATIVE_DOCUMENT_SAVE_MISSING", path, new { kind, native_filename = created.GetFileName() });
+        var open = IClientHelper.GetDocumentByPath(client, path);
+        if (open is not null)
+            IClientHelper.CloseDocument(client, open);
+    }
+
+    private static string? OptionalTemplate(JsonElement document)
+    {
+        var value = JsonFields.String(document, "template");
+        return string.IsNullOrWhiteSpace(value) ? null : ServerConfig.Load().RequireAllowedPath(value);
+    }
+
     internal static void CreateBlankSchDoc(IClient client, string outputPath, string templatePath, JsonElement documentOptions)
     {
         var output = ServerConfig.Load().RequireAllowedPath(outputPath);
@@ -42,7 +68,7 @@ internal static class ProjectScaffoldActions
                     action = "create-sheet",
                     id = Required(document, "id"),
                     file = Required(document, "file"),
-                    template = Required(document, "template"),
+                    template = JsonFields.String(document, "template"),
                     sheet = SheetFromPolicy(options, policy)
                 });
             }
@@ -54,7 +80,7 @@ internal static class ProjectScaffoldActions
                     action = "create-pcb",
                     id = Required(document, "id"),
                     file = Required(document, "file"),
-                    template = Required(document, "template"),
+                    template = JsonFields.String(document, "template"),
                     vertices_nm = vertices
                 });
             }
@@ -64,7 +90,7 @@ internal static class ProjectScaffoldActions
                     action = "create-outjob",
                     id = Required(document, "id"),
                     file = Required(document, "file"),
-                    template = Required(document, "template")
+                    template = JsonFields.String(document, "template")
                 });
             else
                 throw new ApiException(400, "SCAFFOLD_DOCUMENT_KIND_UNSUPPORTED", kind);
@@ -125,16 +151,20 @@ internal static class ProjectScaffoldActions
                 if (relative.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
                     throw new ApiException(400, "DOCUMENT_PATH_ESCAPE", relative);
                 var path = Path.Combine(destination, relative.Replace('/', Path.DirectorySeparatorChar));
-                var template = ServerConfig.Load().RequireAllowedPath(Required(document, "template"));
+                // No template: Altium creates the document (OpenNewDocument + save-as); the steps below are the same.
+                var template = OptionalTemplate(document);
                 AutomationModule.LeaseDocumentPaths([path]);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                if (!File.Exists(template))
+                if (template is not null && !File.Exists(template))
                     throw new ApiException(404, "TEMPLATE_NOT_FOUND", template);
                 if (kind == "schdoc")
                 {
-                    if (!template.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+                    if ((template is not null && !template.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase)) || !path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
                         throw new ApiException(400, "INVALID_SCHDOC_EXTENSION", relative);
-                    File.Copy(template, path, false);
+                    if (template is null)
+                        CreateNativeDocument(client, "SCH", "SCH", path);
+                    else
+                        File.Copy(template, path, false);
                     var options = document.TryGetProperty("document_options", out var opts) ? opts : default;
                     var sheet = SheetFromPolicy(options, policy);
                     PrepareEmptySheet(client, path, sheet);
@@ -143,38 +173,41 @@ internal static class ProjectScaffoldActions
                         id = Required(document, "id"),
                         path,
                         sha256 = HashFile(path),
+                        source = template is null ? "altium-new-document" : "template",
                         sheet
                     });
                 }
                 else if (kind == "pcbdoc")
                 {
-                    if (!template.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
+                    if ((template is not null && !template.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase)) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
                         throw new ApiException(400, "INVALID_PCBDOC_EXTENSION", relative);
-                    var initialized = PcbActions.Initialize(client, JsonSerializer.SerializeToElement(new
-                    {
-                        output_path = path,
-                        template_path = template,
-                        vertices_nm = RequireBoardVertices(document),
-                        overwrite = false
-                    }, JsonOptions.Default));
+                    // No template_path key at all without a template (a JSON null is not a path).
+                    var initialized = PcbActions.Initialize(client, template is null
+                        ? JsonSerializer.SerializeToElement(new { output_path = path, vertices_nm = RequireBoardVertices(document), overwrite = false }, JsonOptions.Default)
+                        : JsonSerializer.SerializeToElement(new { output_path = path, template_path = template, vertices_nm = RequireBoardVertices(document), overwrite = false }, JsonOptions.Default));
                     pcbs.Add(new
                     {
                         id = Required(document, "id"),
                         path,
                         sha256 = HashFile(path),
+                        source = template is null ? "altium-new-document" : "template",
                         initialized
                     });
                 }
                 else if (kind == "outjob")
                 {
-                    if (!template.EndsWith(".OutJob", StringComparison.OrdinalIgnoreCase) || !path.EndsWith(".OutJob", StringComparison.OrdinalIgnoreCase))
+                    if ((template is not null && !template.EndsWith(".OutJob", StringComparison.OrdinalIgnoreCase)) || !path.EndsWith(".OutJob", StringComparison.OrdinalIgnoreCase))
                         throw new ApiException(400, "INVALID_OUTJOB_EXTENSION", relative);
-                    File.Copy(template, path, false);
+                    if (template is null)
+                        CreateNativeDocument(client, "OUTPUTJOB", "WorkspaceManager", path);
+                    else
+                        File.Copy(template, path, false);
                     outjobs.Add(new
                     {
                         id = Required(document, "id"),
                         path,
-                        sha256 = HashFile(path)
+                        sha256 = HashFile(path),
+                        source = template is null ? "altium-new-document" : "template"
                     });
                 }
                 else
@@ -222,7 +255,7 @@ internal static class ProjectScaffoldActions
                 pcbs,
                 outjobs,
                 approval_class = "scaffolding",
-                authority = "trusted SchDoc/PcbDoc/OutJob template copy; inherited schematic and PCB design content cleared; native sheet format and board shape; typed sheet symbols; native DM_Compile"
+                authority = "trusted SchDoc/PcbDoc/OutJob template copy or Altium OpenNewDocument + save-as; inherited schematic and PCB design content cleared; native sheet format and board shape; typed sheet symbols; native DM_Compile"
             };
         }
         catch (Exception applyError)

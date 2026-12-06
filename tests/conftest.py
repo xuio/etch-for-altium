@@ -1,31 +1,14 @@
-"""Shared pytest setup.
+"""Shared pytest setup."""
 
-``@pytest.mark.monorepo`` marks tests that read files of the embedding monorepo outside this tool tree
-(the monorepo libraries and scripts, the STEP library, tools/sch-layout artifacts, its git history).
-They skip cleanly in a standalone checkout, or when ETCH_STANDALONE=1 simulates one.
-"""
-
-import os
 import shutil
 from pathlib import Path
 
 import pytest
 
-_PARENTS = Path(__file__).resolve().parents
-# None when the checkout sits too close to the filesystem root (a public clone at C:\Etch or /etch).
-MONOREPO_ROOT = _PARENTS[3] if len(_PARENTS) > 3 else None
 DOTNET = shutil.which("dotnet")
 
 
-def monorepo_present() -> bool:
-    if os.environ.get("ETCH_STANDALONE", "").strip().lower() not in ("", "0", "false", "no"):
-        return False
-    return MONOREPO_ROOT is not None and (MONOREPO_ROOT / "hardware" / "altium").is_dir()
-
-
 def pytest_configure(config):
-    config.addinivalue_line("markers", "monorepo: needs monorepo files outside tools/etch-for-altium; "
-                                       "skipped standalone (ETCH_STANDALONE=1 simulates that)")
     config.addinivalue_line("markers", "server_proof: run the real server identity check (F4) instead of the "
                                        "suite-wide stub")
 
@@ -47,12 +30,6 @@ def pytest_collection_modifyitems(config, items):
         for item in items:
             if _drives_dotnet(Path(str(item.fspath)), cache):
                 item.add_marker(no_dotnet)
-    if monorepo_present():
-        return
-    skip = pytest.mark.skip(reason="monorepo files absent (standalone checkout or ETCH_STANDALONE=1)")
-    for item in items:
-        if "monorepo" in item.keywords:
-            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)

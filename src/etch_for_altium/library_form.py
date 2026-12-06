@@ -616,6 +616,3 @@ def compact(document: dict, *, transport: bool = False) -> dict:
     return result
 
 
-def is_full_form(document: Any) -> bool:
-    """True when ``document`` is already exactly what :func:`expand` returns."""
-    return not is_bundle(document) or expand(document) == document

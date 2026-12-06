@@ -63,7 +63,8 @@
     <ReadLinesFromFile File="$(_EtchSurfaceRsp)"><Output TaskParameter="Lines" ItemName="_EtchSurfaceRspLine" /></ReadLinesFromFile>
     <ItemGroup>
       <_EtchSurfaceSeen Include="@(_EtchSurfaceRspLine)" Condition="$([System.String]::Copy('%(Identity)').EndsWith('.cs&quot;'))" />
-      <_EtchCscSource Include="@(CscCommandLineArgs)" Condition="$([System.String]::Copy('%(Identity)').EndsWith('.cs'))" />
+      <!-- Source files only: switches such as /embed:<generated>.cs (SDKs that embed untracked sources) are not sources. -->
+      <_EtchCscSource Include="@(CscCommandLineArgs)" Condition="$([System.String]::Copy('%(Identity)').EndsWith('.cs')) and !$([System.String]::Copy('%(Identity)').StartsWith('/embed:'))" />
     </ItemGroup>
     <Error Condition="'@(_EtchSurfaceSeen->Count())' != '@(_EtchCscSource->Count())'" Text="etch: the Altium surface manifest saw @(_EtchSurfaceSeen->Count()) source files but csc compiled @(_EtchCscSource->Count()); the manifest would not describe this assembly." />
   </Target>

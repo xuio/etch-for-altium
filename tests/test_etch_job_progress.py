@@ -251,7 +251,7 @@ def test_family_eta_text():
 
 def test_self_test_lines_carry_the_family_count():
     source = (ROOT / "src/etch_for_altium/etch_upgrade.py").read_text(encoding="utf-8")
-    assert source.count("{eta.text()}") == 2 and "eta = FamilyEta(len(plan))" in source
+    assert source.count("{eta.text()}") == 3 and "eta = FamilyEta(len(plan))" in source
 
 
 def test_mcp_job_status_mentions_progress_and_passes_it_through():

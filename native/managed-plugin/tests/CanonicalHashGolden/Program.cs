@@ -12,6 +12,8 @@ using Etch.ProviderData;
 //
 //   dotnet run -- verify            compare with golden.tsv (exit 1 on any difference)
 //   dotnet run -- record            rewrite golden.tsv after an intended, reviewed change
+//   dotnet run -- verify --golden <tsv> --repo <checkout> --inputs <pathspec file>
+//                                   pin another checkout's JSON instead (keys relative to that checkout)
 //
 // Row keys are relative to the etch tree (the directory four levels above this project), so the same
 // golden works in the etch repository, in a repository that vendors etch (e.g. vendor/etch) and in a plain
@@ -21,12 +23,32 @@ using Etch.ProviderData;
 // Files that are missing or Git LFS pointers are skipped and counted. Only a tree without any fixture
 // JSON skips cleanly (exit 0); verify fails when golden.tsv is missing, when no document is readable, or
 // when golden.tsv has rows but none of them matched an input.
-var mode = args.Length > 0 ? args[0] : "verify";
+var mode = args.Length > 0 && !args[0].StartsWith("--", StringComparison.Ordinal) ? args[0] : "verify";
+string? Option(string name)
+{
+    var index = Array.IndexOf(args, name);
+    return index >= 0 && index + 1 < args.Length ? Path.GetFullPath(args[index + 1]) : null;
+}
 var project = FindProjectDirectory(AppContext.BaseDirectory);
 var etchRoot = Path.GetFullPath(Path.Combine(project, "..", "..", "..", ".."));
-var golden = Path.Combine(project, "golden.tsv");
-var repo = FindGitRoot(etchRoot);
-var files = repo is null ? DiskJson(etchRoot) : TrackedJson(repo, etchRoot, Path.Combine(project, "golden.extra-inputs"));
+var golden = Option("--golden") ?? Path.Combine(project, "golden.tsv");
+var externalRepo = Option("--repo");
+if (externalRepo is not null)
+{
+    // Another checkout (for example a site repository with its own library data): only the pathspecs of
+    // --inputs, keys relative to that checkout, no fixtures/ of the etch tree.
+    var inputs = Option("--inputs");
+    if (inputs is null || !File.Exists(inputs))
+    {
+        Console.Error.WriteLine("FAIL: --repo needs --inputs <pathspec file>");
+        return 1;
+    }
+    etchRoot = externalRepo;
+}
+var repo = externalRepo ?? FindGitRoot(etchRoot);
+var files = repo is null ? DiskJson(etchRoot)
+    : TrackedJson(repo, etchRoot, externalRepo is null ? Path.Combine(project, "golden.extra-inputs") : Option("--inputs")!,
+                  includeFixtures: externalRepo is null);
 if (files.Length == 0)
 {
     Console.WriteLine($"no fixture JSON documents under {Path.Combine(etchRoot, "fixtures")}; nothing to hash (skipped)");
@@ -142,11 +164,13 @@ static string[] DiskJson(string etchRoot)
         .Order(StringComparer.Ordinal).ToArray();
 }
 
-static string[] TrackedJson(string repo, string etchRoot, string extraInputs)
+static string[] TrackedJson(string repo, string etchRoot, string extraInputs, bool includeFixtures = true)
 {
     var prefix = Path.GetRelativePath(repo, etchRoot).Replace('\\', '/');
     prefix = prefix == "." ? "" : prefix + "/";
-    var pathspecs = new List<string> { prefix + "fixtures/*.json" };
+    var pathspecs = new List<string>();
+    if (includeFixtures)
+        pathspecs.Add(prefix + "fixtures/*.json");
     if (File.Exists(extraInputs))
         pathspecs.AddRange(File.ReadAllLines(extraInputs).Select(line => line.Trim())
             .Where(line => line.Length > 0 && !line.StartsWith('#')));

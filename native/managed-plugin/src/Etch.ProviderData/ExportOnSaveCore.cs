@@ -136,21 +136,11 @@ public sealed class SyncDebounceQueue<T>
         }
     }
 
-    /// <summary>The old contract: run every due pull unless its document's pull runs or (automatic) the host is busy.</summary>
-    public IReadOnlyList<Item> TakeDue(DateTimeOffset nowUtc, Func<string, bool> running, bool hostBusy) =>
-        Take(nowUtc, item => running(item.Path) || (item.Automatic && hostBusy) ? (PullHold.Wait, null) : (PullHold.Run, null)).Run;
-
     /// <summary>Remove a pending save-triggered pull (export-on-save switched off); explicit syncs stay.</summary>
     public bool RemoveAutomatic(string path)
     {
         lock (_gate)
             return _items.TryGetValue(path, out var item) && item.Automatic && _items.Remove(path);
-    }
-
-    public bool HasDue(DateTimeOffset nowUtc)
-    {
-        lock (_gate)
-            return _items.Values.Any(item => item.ReadyUtc <= nowUtc);
     }
 
     public bool IsPending(string path)

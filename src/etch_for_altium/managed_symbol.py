@@ -12,7 +12,8 @@ from .native_units import mil_to_coord
 ELECTRICAL = {"input": 0, "bidirectional": 1, "io": 1, "output": 2,
               "open-collector": 3, "passive": 4, "high-impedance": 5,
               "open-emitter": 6, "power": 7}
-LINE_WIDTH = {"smallest": 0, "small": 0, "medium": 1, "large": 2}
+# Altium TSize: Smallest 0, Small 1, Medium 2, Large 3 (library_form uses the same numbers).
+LINE_WIDTH = {"smallest": 0, "small": 1, "medium": 2, "large": 3}
 
 
 def mil(value: int) -> int:
@@ -72,7 +73,8 @@ def _graphic(item: dict) -> dict:
         if len(points) == 2:
             return {**common, "kind": "line", "at_internal": point(points[0]),
                     "corner_internal": point(points[1]), "color": color(item["color"])}
-        return {**common, "kind": "polyline",
+        # Altium persists SchPolyline solid=true; the host rejects a polyline without it.
+        return {**common, "kind": "polyline", "solid": True,
                 "vertices_internal": [point(value) for value in points], "color": color(item["color"])}
     raise ValueError(f"managed SchLib writer does not promote graphic type: {kind}")
 

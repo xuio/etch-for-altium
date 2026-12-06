@@ -1,0 +1,927 @@
+{
+ "library_kind": "SchLib",
+ "library_name": "EtchDemo",
+ "resources": [
+  {
+   "address": "schlib.symbol.res",
+   "kind": "symbol",
+   "name": "RES",
+   "spec": {
+    "description": "Chip resistor",
+    "implementations": [],
+    "primitives": [
+     {
+      "kind": "designator",
+      "part": -1,
+      "value": "R?"
+     },
+     {
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "color": "#0000FF",
+      "kind": "polyline",
+      "line_width": "small",
+      "vertices": [
+       [
+        "-100mil",
+        "-40mil"
+       ],
+       [
+        "100mil",
+        "-40mil"
+       ],
+       [
+        "100mil",
+        "40mil"
+       ],
+       [
+        "-100mil",
+        "40mil"
+       ],
+       [
+        "-100mil",
+        "-40mil"
+       ]
+      ]
+     },
+     {
+      "at": [
+       "-100mil",
+       "0mil"
+      ],
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "100mil",
+      "name": "1",
+      "orientation": "180 Degrees",
+      "show_designator": false,
+      "show_name": false
+     },
+     {
+      "at": [
+       "100mil",
+       "0mil"
+      ],
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "100mil",
+      "name": "2",
+      "orientation": "0 Degrees",
+      "show_designator": false,
+      "show_name": false
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.cap",
+   "kind": "symbol",
+   "name": "CAP",
+   "spec": {
+    "description": "Ceramic capacitor",
+    "implementations": [],
+    "primitives": [
+     {
+      "kind": "designator",
+      "part": -1,
+      "value": "C?"
+     },
+     {
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "at": [
+       "-30mil",
+       "-100mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "-30mil",
+       "100mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "30mil",
+       "-100mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "30mil",
+       "100mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "-30mil",
+       "0mil"
+      ],
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "170mil",
+      "name": "1",
+      "orientation": "180 Degrees",
+      "show_designator": false,
+      "show_name": false
+     },
+     {
+      "at": [
+       "30mil",
+       "0mil"
+      ],
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "170mil",
+      "name": "2",
+      "orientation": "0 Degrees",
+      "show_designator": false,
+      "show_name": false
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.led",
+   "kind": "symbol",
+   "name": "LED",
+   "spec": {
+    "description": "Light-emitting diode",
+    "implementations": [],
+    "primitives": [
+     {
+      "kind": "designator",
+      "part": -1,
+      "value": "D?"
+     },
+     {
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "color": "#0000FF",
+      "kind": "polyline",
+      "line_width": "small",
+      "vertices": [
+       [
+        "-50mil",
+        "-50mil"
+       ],
+       [
+        "-50mil",
+        "50mil"
+       ],
+       [
+        "50mil",
+        "0mil"
+       ],
+       [
+        "-50mil",
+        "-50mil"
+       ]
+      ]
+     },
+     {
+      "at": [
+       "50mil",
+       "-50mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "50mil",
+       "50mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "color": "#0000FF",
+      "kind": "polyline",
+      "line_width": "small",
+      "vertices": [
+       [
+        "0mil",
+        "60mil"
+       ],
+       [
+        "50mil",
+        "110mil"
+       ]
+      ]
+     },
+     {
+      "color": "#0000FF",
+      "kind": "polyline",
+      "line_width": "small",
+      "vertices": [
+       [
+        "30mil",
+        "110mil"
+       ],
+       [
+        "50mil",
+        "110mil"
+       ],
+       [
+        "50mil",
+        "90mil"
+       ]
+      ]
+     },
+     {
+      "color": "#0000FF",
+      "kind": "polyline",
+      "line_width": "small",
+      "vertices": [
+       [
+        "40mil",
+        "40mil"
+       ],
+       [
+        "90mil",
+        "90mil"
+       ]
+      ]
+     },
+     {
+      "color": "#0000FF",
+      "kind": "polyline",
+      "line_width": "small",
+      "vertices": [
+       [
+        "70mil",
+        "90mil"
+       ],
+       [
+        "90mil",
+        "90mil"
+       ],
+       [
+        "90mil",
+        "70mil"
+       ]
+      ]
+     },
+     {
+      "at": [
+       "-50mil",
+       "0mil"
+      ],
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "150mil",
+      "name": "A",
+      "orientation": "180 Degrees",
+      "show_designator": false,
+      "show_name": false
+     },
+     {
+      "at": [
+       "50mil",
+       "0mil"
+      ],
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "150mil",
+      "name": "K",
+      "orientation": "0 Degrees",
+      "show_designator": false,
+      "show_name": false
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.ldo_3v3_sot23-5",
+   "kind": "symbol",
+   "name": "LDO_3V3_SOT23-5",
+   "spec": {
+    "description": "3.3 V 600 mA LDO regulator, SOT-23-5 (AP2112K-3.3 pinout)",
+    "implementations": [],
+    "primitives": [
+     {
+      "kind": "designator",
+      "part": -1,
+      "value": "U?"
+     },
+     {
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "-300mil",
+       "-200mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "300mil",
+       "200mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "-300mil",
+       "100mil"
+      ],
+      "designator": "1",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VIN",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "-300mil",
+       "-100mil"
+      ],
+      "designator": "3",
+      "electrical": "Input",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "EN",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "300mil",
+       "100mil"
+      ],
+      "designator": "5",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VOUT",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "300mil",
+       "-100mil"
+      ],
+      "designator": "4",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "NC",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-200mil"
+      ],
+      "designator": "2",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "GND",
+      "orientation": "270 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.usb_c_power",
+   "kind": "symbol",
+   "name": "USB_C_POWER",
+   "spec": {
+    "description": "USB Type-C receptacle, power only (VBUS, CC1, CC2, GND, shield)",
+    "implementations": [],
+    "primitives": [
+     {
+      "kind": "designator",
+      "part": -1,
+      "value": "J?"
+     },
+     {
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "-300mil",
+       "-300mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "300mil",
+       "300mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "300mil",
+       "200mil"
+      ],
+      "designator": "1",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VBUS",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "300mil",
+       "100mil"
+      ],
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "CC1",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "300mil",
+       "0mil"
+      ],
+      "designator": "3",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "CC2",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "300mil",
+       "-100mil"
+      ],
+      "designator": "4",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "GND",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "300mil",
+       "-200mil"
+      ],
+      "designator": "5",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SHIELD",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.hdr_1x2",
+   "kind": "symbol",
+   "name": "HDR_1X2",
+   "spec": {
+    "description": "Pin header 1x2, 2.54 mm",
+    "implementations": [],
+    "primitives": [
+     {
+      "kind": "designator",
+      "part": -1,
+      "value": "J?"
+     },
+     {
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-200mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "200mil",
+       "200mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "0mil",
+       "100mil"
+      ],
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "1",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": false
+     },
+     {
+      "at": [
+       "0mil",
+       "-100mil"
+      ],
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "2",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": false
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.hdr_1x6",
+   "kind": "symbol",
+   "name": "HDR_1X6",
+   "spec": {
+    "description": "Pin header 1x6, 2.54 mm",
+    "implementations": [],
+    "primitives": [
+     {
+      "kind": "designator",
+      "part": -1,
+      "value": "J?"
+     },
+     {
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "-200mil",
+       "-400mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "0mil",
+       "300mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "0mil",
+       "200mil"
+      ],
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "1",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": false
+     },
+     {
+      "at": [
+       "0mil",
+       "100mil"
+      ],
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "2",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": false
+     },
+     {
+      "at": [
+       "0mil",
+       "0mil"
+      ],
+      "designator": "3",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "3",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": false
+     },
+     {
+      "at": [
+       "0mil",
+       "-100mil"
+      ],
+      "designator": "4",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "4",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": false
+     },
+     {
+      "at": [
+       "0mil",
+       "-200mil"
+      ],
+      "designator": "5",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "5",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": false
+     },
+     {
+      "at": [
+       "0mil",
+       "-300mil"
+      ],
+      "designator": "6",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "6",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": false
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.temp_sensor_i2c",
+   "kind": "symbol",
+   "name": "TEMP_SENSOR_I2C",
+   "spec": {
+    "description": "Digital temperature sensor, I2C, SOIC-8 (LM75 pinout)",
+    "implementations": [],
+    "primitives": [
+     {
+      "kind": "designator",
+      "part": -1,
+      "value": "U?"
+     },
+     {
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "-400mil",
+       "-400mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "400mil",
+       "300mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "-400mil",
+       "200mil"
+      ],
+      "designator": "1",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SDA",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "-400mil",
+       "100mil"
+      ],
+      "designator": "2",
+      "electrical": "Input",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SCL",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "-400mil",
+       "-100mil"
+      ],
+      "designator": "7",
+      "electrical": "Input",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "A0",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "-400mil",
+       "-200mil"
+      ],
+      "designator": "6",
+      "electrical": "Input",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "A1",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "-400mil",
+       "-300mil"
+      ],
+      "designator": "5",
+      "electrical": "Input",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "A2",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "400mil",
+       "200mil"
+      ],
+      "designator": "3",
+      "electrical": "Open Collector",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "OS",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "300mil"
+      ],
+      "designator": "8",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VDD",
+      "orientation": "90 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-400mil"
+      ],
+      "designator": "4",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "GND",
+      "orientation": "270 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.tp",
+   "kind": "symbol",
+   "name": "TP",
+   "spec": {
+    "description": "Test point",
+    "implementations": [],
+    "primitives": [
+     {
+      "kind": "designator",
+      "part": -1,
+      "value": "TP?"
+     },
+     {
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "color": "#0000FF",
+      "kind": "polyline",
+      "line_width": "small",
+      "vertices": [
+       [
+        "0mil",
+        "0mil"
+       ],
+       [
+        "50mil",
+        "50mil"
+       ],
+       [
+        "0mil",
+        "100mil"
+       ],
+       [
+        "-50mil",
+        "50mil"
+       ],
+       [
+        "0mil",
+        "0mil"
+       ]
+      ]
+     },
+     {
+      "at": [
+       "0mil",
+       "0mil"
+      ],
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "100mil",
+      "name": "1",
+      "orientation": "270 Degrees",
+      "show_designator": false,
+      "show_name": false
+     }
+    ]
+   }
+  }
+ ],
+ "schema": "org.etch.library-bundle",
+ "version": "1.0.0"
+}

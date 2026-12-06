@@ -10,11 +10,13 @@ using Etch.Plugin;
 var manifests = new List<string>();
 var altiums = new List<string>();
 string? desktopRef = null;
+string? nativeUpdate = null;
 for (var i = 0; i + 1 < args.Length; i += 2)
 {
     if (args[i] == "--manifest") manifests.Add(args[i + 1]);
     else if (args[i] == "--altium") altiums.Add(args[i + 1]);
     else if (args[i] == "--desktop-ref") desktopRef = args[i + 1];
+    else if (args[i] == "--native-update") nativeUpdate = args[i + 1];
 }
 var passed = 0;
 var failed = 0;
@@ -167,6 +169,43 @@ if (loaded.Count > 0 && altiums.Count > 0)
     Case("self test: cleanup clears read-only files (git objects) before deleting the work dir", clearedCount == 1 && writable && !Directory.Exists(readOnlyDir));
 
     const string named = @"C:\Etch\canaries\instances\ma2\upgrade-check-20261205T101010";
+    // Self-test canary rule: approval-exempt self-test jobs only on files etch staged into this run's work dir.
+    {
+        var ledger = new SelfTestCanaryCore.Ledger();
+        var board = wd + @"\eco\a.PcbDoc"; var proj = wd + @"\eco\a.PrjPcb";
+        Case("canary ledger: records uploads into a self-test work dir only", ledger.Record(board, "AA", "default") && ledger.Record(proj, "bb", "default")
+            && !ledger.Record(@"C:\Etch\work\a.PcbDoc", "cc", "default") && !ledger.Record(@"C:\Etch\canaries\other\a.PcbDoc", "cc", "default")
+            && ledger.Sha256(board.ToLowerInvariant()) == "aa");
+        var disk = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [board] = "aa", [proj] = "bb", [wd + @"\eco\planted.PcbDoc"] = "dd" };
+        string? Sha(string p) => disk.TryGetValue(p, out var v) ? v : null;
+        bool NoLinks(string p) => false;
+        JsonObject? G(string action, object prms, bool allowed = true, string? workDir = wd, Func<string, bool>? links = null, string instance = "default") =>
+            SelfTestCanaryCore.Grant(action, P(prms), workDir, allowed, instance, ledger.Sha256, links ?? NoLinks, Sha, out _);
+        var grant = G("pcb.eco_from_schematic", new { pcb_path = board, project_path = proj, plan_path = wd + @"\eco\plan.json" });
+        Case("canary grant: staged, unchanged files of an allowed self-test ECO job", grant is not null && grant["files"]!.AsArray().Count == 2
+            && SelfTestCanaryCore.Covers(grant, board, NoLinks, Sha) && SelfTestCanaryCore.Covers(grant, proj, NoLinks, Sha));
+        Case("canary grant: refused for a non-self-test job and a refused marker",
+            G("pcb.eco_from_schematic", new { pcb_path = board }, workDir: null) is null && G("pcb.eco_from_schematic", new { pcb_path = board }, allowed: false) is null);
+        Case("canary grant: refused for any other action", G("pcb.rules.apply", new { path = board }) is null && G("design.pcb.apply", new { path = board }) is not null);
+        Case("canary grant: refused outside the canary root", G("design.pcb.apply", new { path = @"C:\Etch\work\a.PcbDoc" }) is null
+            && G("design.pcb.apply", new { path = @"C:\Users\me\design.PcbDoc" }) is null);
+        Case("canary grant: '..', forward-slash and sibling-prefix escapes refused", G("design.pcb.apply", new { path = wd + @"\eco\..\..\..\work\a.PcbDoc" }) is null
+            && G("design.pcb.apply", new { path = wd + @"-other\a.PcbDoc" }) is null && G("design.pcb.apply", new { path = @"\\server\share\a.PcbDoc" }) is null);
+        Case("canary grant: a junction or symlink on the way is refused", G("design.pcb.apply", new { path = board }, links: p => p.EndsWith(@"\eco", StringComparison.OrdinalIgnoreCase)) is null
+            && G("design.pcb.apply", new { path = board }, links: p => p == @"C:\Etch\canaries") is null);
+        Case("canary grant: a pre-existing file the self test did not stage is refused", G("design.pcb.apply", new { path = wd + @"\eco\planted.PcbDoc" }) is null);
+        disk[board] = "changed";
+        Case("canary grant: a staged file changed since staging is refused, and the worker re-checks the hash", G("design.pcb.apply", new { path = board }) is null
+            && !SelfTestCanaryCore.Covers(grant, board, NoLinks, Sha));
+        disk[board] = "aa";
+        Case("canary grant: another instance's work dir does not count", G("design.pcb.apply", new { path = board }, instance: "inst2") is null);
+        Case("canary covers: only granted paths, never with a forged work dir", !SelfTestCanaryCore.Covers(grant, wd + @"\eco\planted.PcbDoc", NoLinks, Sha)
+            && !SelfTestCanaryCore.Covers(new JsonObject { ["work_dir"] = @"C:\Etch\work", ["instance"] = "default", ["files"] = new JsonArray(new JsonObject { ["path"] = @"C:\Etch\work\a.PcbDoc", ["sha256"] = "aa" }) },
+                @"C:\Etch\work\a.PcbDoc", NoLinks, p => "aa") && !SelfTestCanaryCore.Covers(null, board, NoLinks, Sha));
+        var (clean, split) = SelfTestCanaryCore.Split("{\"path\":\"x\",\"" + SelfTestCanaryCore.ReservedParam + "\":{\"work_dir\":\"w\"}}");
+        Case("canary split: the worker strips the reserved key; a client sending it is detectable", clean == "{\"path\":\"x\"}" && split?["work_dir"]?.GetValue<string>() == "w"
+            && SelfTestCanaryCore.Split("{\"path\":\"x\"}").Grant is null && SelfTestCanaryCore.HasReserved(P(new Dictionary<string, object> { [SelfTestCanaryCore.ReservedParam] = 1 })));
+    }
     Case("self test: a named instance uses its own canary folder", AltiumCompatCore.SelfTestTargetsInside(P(new { path = named + @"\a.PcbDoc" }), named, out _, "ma2")
         && !AltiumCompatCore.SelfTestTargetsInside(P(new { path = named + @"\a.PcbDoc" }), named, out _, "other")
         && !AltiumCompatCore.SelfTestTargetsInside(P(new { path = wd + @"\a.PcbDoc" }), wd, out _, "ma2"));
@@ -203,7 +242,7 @@ if (loaded.Count > 0 && altiums.Count > 0)
     var none = new HashSet<string>();
     var n = AltiumCompatNotice.Decide(In(), [], none, true);
     Case("notice: an unqualified new build gets the one line with counts and the three ways to qualify", n is { Kind: "new-build" }
-        && n.Message == "etch: Altium 26.12.2.9 is new — 285/285 actions compatible, 0 hidden; writes in 26 families wait for a check: run `etch upgrade check` (self test), `etch upgrade qualify --manual`, or wait for the maintainer list (`etch update check`)", n?.Message ?? "null");
+        && n.Message == "etch: Altium 26.12.2.9 is new — API surface compatible for 285/285 actions, 0 hidden; writes in 26 families wait for a check: run `etch upgrade check` (self test), `etch upgrade qualify --manual`, or wait for the maintainer list (`etch update check`)", n?.Message ?? "null");
     Case("notice: none when a record qualifies the build", AltiumCompatNotice.Decide(In(), [Rec("manual", "26.12.2.9")], none, true) is null
         && AltiumCompatNotice.Decide(In(), [Rec("maintainer", "26.12.2.9")], none, true) is null);
     Case("notice: a record for another version or module set does not silence it",
@@ -216,7 +255,7 @@ if (loaded.Count > 0 && altiums.Count > 0)
     var seven = new[] { "pcb.g", "pcb.a", "pcb.f", "pcb.b", "pcb.e", "pcb.c", "pcb.d" };
     var h = AltiumCompatNotice.Decide(In(seven), [], none, true)?.Message ?? "";
     Case("notice: hidden actions are counted, up to 5 named in order, and point to etch doctor",
-        h.Contains("278/285 actions compatible, 7 hidden") && h.EndsWith(". Hidden: pcb.a, pcb.b, pcb.c, pcb.d, pcb.e and 2 more; see `etch doctor`", StringComparison.Ordinal), h);
+        h.Contains("API surface compatible for 278/285 actions, 7 hidden") && h.EndsWith(". Hidden: pcb.a, pcb.b, pcb.c, pcb.d, pcb.e and 2 more; see `etch doctor`", StringComparison.Ordinal), h);
     var floor = AltiumCompatNotice.Decide(In(host: true), [Rec("maintainer", "26.12.2.9")], none, true);
     Case("notice: a failed host floor gets the short update-etch line, even on a qualified build", floor is { Kind: "host-floor" }
         && floor.Message == "etch: Altium 26.12.2.9: this etch does not support this Altium version; update etch (`etch update check`)", floor?.Message ?? "null");
@@ -246,5 +285,49 @@ if (loaded.Count > 0 && altiums.Count > 0)
     finally { dir.Delete(true); }
 }
 static bool Record(Action action) { action(); return true; }
+// Signed binding update and source precedence (synthetic table; fixtures signed by the pytest with a throwaway key).
+if (nativeUpdate is not null)
+{
+    var known = new Dictionary<string, NativeBindingsCore.Known>(StringComparer.Ordinal);
+    using (var table = JsonDocument.Parse(File.ReadAllText(Path.Combine(nativeUpdate, "table.json"))))
+    {
+        Case("native update: the newest embedded build is the template",
+            NativeBindingsCore.NewestBuild(table.RootElement)?.Value.GetProperty("altium_version").GetString() == "26.10.1.5");
+        foreach (var op in NativeBindingsCore.NewestBuild(table.RootElement)!.Value.Value.GetProperty("operations").EnumerateObject())
+            known[op.Name] = NativeBindingsCore.Describe(op.Name, op.Value);
+    }
+    var key = Ed25519Verify.PublicKeyFromPem(File.ReadAllText(Path.Combine(nativeUpdate, "test-key.pub")));
+    var modules = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(nativeUpdate, "running.json")))!;
+    string? Running(string name) => modules.GetValueOrDefault(name);
+    byte[] Bytes(string name) => File.ReadAllBytes(Path.Combine(nativeUpdate, name));
+    NativeBindingsCore.UpdateVerdict? Parse(string name, byte[]? data = null, byte[]? signingKey = null)
+    {
+        var signature = Convert.FromBase64String(File.ReadAllText(Path.Combine(nativeUpdate, name + ".json.sig")).Trim());
+        try { return NativeBindingsCore.ParseUpdate(data ?? Bytes(name + ".json"), signature, signingKey ?? key, known, "26.12.2.9", Running); }
+        catch (InvalidDataException) { return null; }
+    }
+    var good = Parse("good");
+    Case("native update: a signed update supplies the known S4 entry for the exact running build",
+        good is { Serial: 3 } && good.Entries.Select(e => e.Operation).SequenceEqual(["demo.s4.call"]) && good.Entries[0].ModuleSha256 == Running("Demo.dll"));
+    Case("native update: unknown operations, S1-S3 entries, other modules, verifiers, fields and locators are rejected one by one",
+        good is not null && good.Rejected.Count == 6 && new[] { "demo.unknown", "demo.s3.method", "demo.s4.module", "demo.s4.verifier", "demo.s4.fields", "demo.s4.locator" }
+            .All(op => good.Rejected.Any(r => r.StartsWith(op + ":", StringComparison.Ordinal))));
+    var tampered = Bytes("good.json");
+    tampered[^3] ^= 1;
+    Case("native update: a changed byte, another key or a bad document is refused as a whole",
+        Parse("good", tampered) is null && Parse("good", signingKey: Ed25519Verify.PublicKeyFromPem(File.ReadAllText(Path.Combine(nativeUpdate, "other-key.pub")))) is null
+        && Parse("notschema") is null);
+    var other = Parse("otherbuild");
+    Case("native update: an entry applies only when every listed module hash equals the running Altium",
+        other is not null && other.Entries.Count == 0 && other.BuildKey is null);
+    Case("native update: an attempt that never completed reads back as failed",
+        NativeBindingsCore.Validation.Recovered("attempting") == "failed" && NativeBindingsCore.Validation.Recovered("validated") == "validated"
+        && NativeBindingsCore.Validation.Recovered(null) == "failed" && NativeBindingsCore.Validation.Recovered("attempting", inOpenRun: true) == "attempting");
+    var cache = JsonNode.Parse("{\"altium_version\":\"26.12.2.9\",\"rules_sha256\":\"r1\",\"modules\":{\"Demo.dll\":\"" + Running("Demo.dll") + "\"}}");
+    Case("native update: a discovery cache is used only on the build and rules it was made with",
+        NativeBindingsCore.CacheApplies(cache, "26.12.2.9", Running, "r1") && !NativeBindingsCore.CacheApplies(cache, "26.12.2.9", Running, "r2")
+        && !NativeBindingsCore.CacheApplies(cache, "26.12.2.9", _ => "0", "r1") && !NativeBindingsCore.CacheApplies(cache, "26.10.1.5", Running, "r1"));
+}
+
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

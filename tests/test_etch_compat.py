@@ -139,11 +139,22 @@ def test_probe_reports_a_too_old_plugin_without_a_traceback():
 def test_doctor_row_counts_actions_and_families_and_hints_when_unqualified(store):
     status, name, detail, line = compat.doctor_check(Bridge(_summary()))
     assert (status, name) == ("warn", "altium")
-    assert detail == "Altium 26.12.2.9: 2/2 actions compatible; writes qualified for 0/2 families"
+    assert detail == "Altium 26.12.2.9: API surface compatible for 2/2 actions; writes qualified for 0/2 families"
     assert line.startswith("Altium 26.12.2.9 is new for etch: run `etch upgrade check`")
     compat.append_record("manual", ["*"], "alice", "r", None, build=BUILD)
     assert compat.doctor_check(Bridge(_summary()))[::2] == (
-        "ok", "Altium 26.12.2.9: 2/2 actions compatible; writes qualified for 2/2 families (manual)")
+        "ok", "Altium 26.12.2.9: API surface compatible for 2/2 actions; writes qualified for 2/2 families (manual)")
+
+
+def test_doctor_row_says_when_a_qualification_rests_on_smoke_cases_only(store):
+    """A2/A1: a self-test or maintainer record without the route basis is labelled "surface + smoke only"."""
+    compat.append_record("selftest", ["*"], "alice", "r", {"sha256": "0" * 64}, build=BUILD)
+    detail = compat.doctor_check(Bridge(_summary()))[2]
+    assert detail.endswith("writes qualified for 2/2 families (selftest: surface + smoke only)")
+    compat.append_record("selftest", ["*"], "alice", "r", {"sha256": "1" * 64, "basis": "routes"}, build=BUILD)
+    assert compat.doctor_check(Bridge(_summary()))[2].endswith("2/2 families (selftest)")
+    assert compat.smoke_only_kinds([{"kind": "maintainer", "evidence": {"basis": "smoke"}},
+                                    {"kind": "manual", "evidence": None}]) == {"maintainer"}
 
 
 def test_hint_names_the_family():

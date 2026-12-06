@@ -36,3 +36,13 @@ plugin says "update etch" and serves only its health and compatibility routes.
 
 Details: [INSTALL.md](INSTALL.md#after-an-altium-update). What maintainers check and change for a new Altium
 release: [ALTIUM-UPDATES.md](ALTIUM-UPDATES.md).
+
+## Known issues
+
+- **IPC-2581 on Altium 26.12.** The IPC2581 extension installed with Altium 26.12.2.9 calls an API member that
+  26.12 no longer has (`IPCB_CustomShapeDonutParameters.GetSatete_OuterDiameter`), so Altium's own IPC-2581
+  exporter cannot run. `etch outputs` (and every OutJob run etch drives) then skips the IPC-2581 output, writes the
+  rest of the container, and reports a loud `IPC2581_EXPORTER_BROKEN` warning with the extension's path and file
+  date. `etch outputs --strict-outputs` (plugin parameter `strict_outputs`) fails instead. etch decides this from the
+  exporter's own failure, not from the Altium version, so IPC-2581 comes back by itself once Altium ships a working
+  extension.

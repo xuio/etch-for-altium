@@ -376,9 +376,9 @@ def test_install_doc_names_the_installer_switches() -> None:
         assert mode in distribution.split("## Windows installer", 1)[1].split("\n## ", 1)[0]
 
 
-@pytest.mark.monorepo  # export-manifest.json itself is not exported
 def test_export_manifest_ships_the_installer() -> None:
-    manifest = json.loads((ROOT / "export-manifest.json").read_text(encoding="utf-8"))
+    from monorepo_files import require  # export-manifest.json itself is not exported
+    manifest = json.loads(require(ROOT / "export-manifest.json").read_text(encoding="utf-8"))
     assert "windows/installer/**" in manifest["include"]
 
 

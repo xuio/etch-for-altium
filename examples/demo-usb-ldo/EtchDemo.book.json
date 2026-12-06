@@ -1,0 +1,1531 @@
+{
+ "schema": "org.etch.sheet-drawing-plan",
+ "version": "0.2.0",
+ "project": {
+  "project_ref": "ETCH-DEMO-USB-LDO",
+  "page_key": "TOP",
+  "doc_name": "Power.SchDoc"
+ },
+ "sheet": {
+  "format": "A4",
+  "orientation": "landscape"
+ },
+ "objects": [
+  {
+   "kind": "text",
+   "id": "T-POWER",
+   "value": "USB-C INPUT AND 3.3 V REGULATOR",
+   "at": {
+    "x": 13000000,
+    "y": 62000000
+   },
+   "font_size_mil": 100
+  },
+  {
+   "kind": "symbol",
+   "id": "J1",
+   "lib_ref": "USB_C_POWER",
+   "designator": "J1",
+   "at": {
+    "x": 15000000,
+    "y": 50000000
+   },
+   "rotation": 0,
+   "comment": "USB-C receptacle"
+  },
+  {
+   "kind": "wire",
+   "id": "W-VBUS",
+   "vertices": [
+    {
+     "x": 20000000,
+     "y": 52000000
+    },
+    {
+     "x": 28000000,
+     "y": 52000000
+    },
+    {
+     "x": 30000000,
+     "y": 52000000
+    },
+    {
+     "x": 33000000,
+     "y": 52000000
+    },
+    {
+     "x": 35000000,
+     "y": 52000000
+    }
+   ]
+  },
+  {
+   "kind": "net_label",
+   "id": "L-VBUS",
+   "net": "VBUS",
+   "at": {
+    "x": 30000000,
+    "y": 52000000
+   }
+  },
+  {
+   "kind": "symbol",
+   "id": "C1",
+   "lib_ref": "CAP",
+   "designator": "C1",
+   "at": {
+    "x": 28000000,
+    "y": 49000000
+   },
+   "rotation": 90,
+   "comment": "10uF 10V"
+  },
+  {
+   "kind": "wire",
+   "id": "W-C1",
+   "vertices": [
+    {
+     "x": 28000000,
+     "y": 51000000
+    },
+    {
+     "x": 28000000,
+     "y": 52000000
+    }
+   ]
+  },
+  {
+   "kind": "junction",
+   "at": {
+    "x": 28000000,
+    "y": 52000000
+   }
+  },
+  {
+   "kind": "wire",
+   "id": "W-C1G",
+   "vertices": [
+    {
+     "x": 28000000,
+     "y": 47000000
+    },
+    {
+     "x": 28000000,
+     "y": 46000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-C1G",
+   "net": "GND",
+   "style": "power_gnd",
+   "at": {
+    "x": 28000000,
+    "y": 46000000
+   },
+   "rotation": 270
+  },
+  {
+   "kind": "wire",
+   "id": "W-GND1",
+   "vertices": [
+    {
+     "x": 20000000,
+     "y": 49000000
+    },
+    {
+     "x": 21000000,
+     "y": 49000000
+    },
+    {
+     "x": 21000000,
+     "y": 48000000
+    },
+    {
+     "x": 21000000,
+     "y": 45000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-J1G",
+   "net": "GND",
+   "style": "power_gnd",
+   "at": {
+    "x": 21000000,
+    "y": 45000000
+   },
+   "rotation": 270
+  },
+  {
+   "kind": "wire",
+   "id": "W-SHLD",
+   "vertices": [
+    {
+     "x": 20000000,
+     "y": 48000000
+    },
+    {
+     "x": 21000000,
+     "y": 48000000
+    }
+   ]
+  },
+  {
+   "kind": "junction",
+   "at": {
+    "x": 21000000,
+    "y": 48000000
+   }
+  },
+  {
+   "kind": "wire",
+   "id": "W-CC2",
+   "vertices": [
+    {
+     "x": 20000000,
+     "y": 50000000
+    },
+    {
+     "x": 22000000,
+     "y": 50000000
+    },
+    {
+     "x": 22000000,
+     "y": 47000000
+    },
+    {
+     "x": 22000000,
+     "y": 44000000
+    }
+   ]
+  },
+  {
+   "kind": "net_label",
+   "id": "L-CC2",
+   "net": "CC2",
+   "at": {
+    "x": 22000000,
+    "y": 47000000
+   },
+   "rotation": 90
+  },
+  {
+   "kind": "symbol",
+   "id": "R2",
+   "lib_ref": "RES",
+   "designator": "R2",
+   "at": {
+    "x": 22000000,
+    "y": 42000000
+   },
+   "rotation": 90,
+   "comment": "5.1k"
+  },
+  {
+   "kind": "wire",
+   "id": "W-R2G",
+   "vertices": [
+    {
+     "x": 22000000,
+     "y": 40000000
+    },
+    {
+     "x": 22000000,
+     "y": 39000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-R2G",
+   "net": "GND",
+   "style": "power_gnd",
+   "at": {
+    "x": 22000000,
+    "y": 39000000
+   },
+   "rotation": 270
+  },
+  {
+   "kind": "wire",
+   "id": "W-CC1",
+   "vertices": [
+    {
+     "x": 20000000,
+     "y": 51000000
+    },
+    {
+     "x": 25000000,
+     "y": 51000000
+    },
+    {
+     "x": 25000000,
+     "y": 47000000
+    },
+    {
+     "x": 25000000,
+     "y": 44000000
+    }
+   ]
+  },
+  {
+   "kind": "net_label",
+   "id": "L-CC1",
+   "net": "CC1",
+   "at": {
+    "x": 25000000,
+    "y": 47000000
+   },
+   "rotation": 90
+  },
+  {
+   "kind": "symbol",
+   "id": "R1",
+   "lib_ref": "RES",
+   "designator": "R1",
+   "at": {
+    "x": 25000000,
+    "y": 42000000
+   },
+   "rotation": 90,
+   "comment": "5.1k"
+  },
+  {
+   "kind": "wire",
+   "id": "W-R1G",
+   "vertices": [
+    {
+     "x": 25000000,
+     "y": 40000000
+    },
+    {
+     "x": 25000000,
+     "y": 39000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-R1G",
+   "net": "GND",
+   "style": "power_gnd",
+   "at": {
+    "x": 25000000,
+    "y": 39000000
+   },
+   "rotation": 270
+  },
+  {
+   "kind": "symbol",
+   "id": "U1",
+   "lib_ref": "LDO_3V3_SOT23-5",
+   "designator": "U1",
+   "at": {
+    "x": 40000000,
+    "y": 51000000
+   },
+   "rotation": 0,
+   "comment": "AP2112K-3.3"
+  },
+  {
+   "kind": "wire",
+   "id": "W-EN",
+   "vertices": [
+    {
+     "x": 35000000,
+     "y": 50000000
+    },
+    {
+     "x": 33000000,
+     "y": 50000000
+    },
+    {
+     "x": 33000000,
+     "y": 52000000
+    }
+   ]
+  },
+  {
+   "kind": "junction",
+   "at": {
+    "x": 33000000,
+    "y": 52000000
+   }
+  },
+  {
+   "kind": "no_erc",
+   "at": {
+    "x": 45000000,
+    "y": 50000000
+   }
+  },
+  {
+   "kind": "wire",
+   "id": "W-U1G",
+   "vertices": [
+    {
+     "x": 40000000,
+     "y": 47000000
+    },
+    {
+     "x": 40000000,
+     "y": 46000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-U1G",
+   "net": "GND",
+   "style": "power_gnd",
+   "at": {
+    "x": 40000000,
+    "y": 46000000
+   },
+   "rotation": 270
+  },
+  {
+   "kind": "wire",
+   "id": "W-3V3",
+   "vertices": [
+    {
+     "x": 45000000,
+     "y": 52000000
+    },
+    {
+     "x": 50000000,
+     "y": 52000000
+    },
+    {
+     "x": 55000000,
+     "y": 52000000
+    },
+    {
+     "x": 60000000,
+     "y": 52000000
+    },
+    {
+     "x": 60000000,
+     "y": 50000000
+    }
+   ]
+  },
+  {
+   "kind": "symbol",
+   "id": "C2",
+   "lib_ref": "CAP",
+   "designator": "C2",
+   "at": {
+    "x": 50000000,
+    "y": 49000000
+   },
+   "rotation": 90,
+   "comment": "10uF 10V"
+  },
+  {
+   "kind": "wire",
+   "id": "W-C2",
+   "vertices": [
+    {
+     "x": 50000000,
+     "y": 51000000
+    },
+    {
+     "x": 50000000,
+     "y": 52000000
+    }
+   ]
+  },
+  {
+   "kind": "junction",
+   "at": {
+    "x": 50000000,
+    "y": 52000000
+   }
+  },
+  {
+   "kind": "wire",
+   "id": "W-C2G",
+   "vertices": [
+    {
+     "x": 50000000,
+     "y": 47000000
+    },
+    {
+     "x": 50000000,
+     "y": 46000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-C2G",
+   "net": "GND",
+   "style": "power_gnd",
+   "at": {
+    "x": 50000000,
+    "y": 46000000
+   },
+   "rotation": 270
+  },
+  {
+   "kind": "wire",
+   "id": "W-3V3P",
+   "vertices": [
+    {
+     "x": 55000000,
+     "y": 52000000
+    },
+    {
+     "x": 55000000,
+     "y": 54000000
+    }
+   ]
+  },
+  {
+   "kind": "junction",
+   "at": {
+    "x": 55000000,
+    "y": 52000000
+   }
+  },
+  {
+   "kind": "power_port",
+   "id": "P-3V3A",
+   "net": "+3V3",
+   "style": "bar",
+   "at": {
+    "x": 55000000,
+    "y": 54000000
+   },
+   "rotation": 90
+  },
+  {
+   "kind": "symbol",
+   "id": "R3",
+   "lib_ref": "RES",
+   "designator": "R3",
+   "at": {
+    "x": 60000000,
+    "y": 48000000
+   },
+   "rotation": 90,
+   "comment": "1k"
+  },
+  {
+   "kind": "wire",
+   "id": "W-LED",
+   "vertices": [
+    {
+     "x": 60000000,
+     "y": 46000000
+    },
+    {
+     "x": 60000000,
+     "y": 45000000
+    },
+    {
+     "x": 60000000,
+     "y": 44000000
+    }
+   ]
+  },
+  {
+   "kind": "net_label",
+   "id": "L-LEDA",
+   "net": "LED_A",
+   "at": {
+    "x": 60000000,
+    "y": 45000000
+   },
+   "rotation": 90
+  },
+  {
+   "kind": "symbol",
+   "id": "D1",
+   "lib_ref": "LED",
+   "designator": "D1",
+   "at": {
+    "x": 60000000,
+    "y": 42000000
+   },
+   "rotation": 270,
+   "comment": "Green"
+  },
+  {
+   "kind": "wire",
+   "id": "W-D1G",
+   "vertices": [
+    {
+     "x": 60000000,
+     "y": 40000000
+    },
+    {
+     "x": 60000000,
+     "y": 39000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-D1G",
+   "net": "GND",
+   "style": "power_gnd",
+   "at": {
+    "x": 60000000,
+    "y": 39000000
+   },
+   "rotation": 270
+  },
+  {
+   "kind": "text",
+   "id": "T-OUT",
+   "value": "3.3 V OUTPUT",
+   "at": {
+    "x": 69000000,
+    "y": 56000000
+   },
+   "font_size_mil": 80
+  },
+  {
+   "kind": "symbol",
+   "id": "J2",
+   "lib_ref": "HDR_1X2",
+   "designator": "J2",
+   "at": {
+    "x": 73000000,
+    "y": 51000000
+   },
+   "rotation": 0,
+   "comment": "Header 1x2"
+  },
+  {
+   "kind": "wire",
+   "id": "W-J2P",
+   "vertices": [
+    {
+     "x": 71000000,
+     "y": 52000000
+    },
+    {
+     "x": 68000000,
+     "y": 52000000
+    },
+    {
+     "x": 68000000,
+     "y": 54000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-3V3B",
+   "net": "+3V3",
+   "style": "bar",
+   "at": {
+    "x": 68000000,
+    "y": 54000000
+   },
+   "rotation": 90
+  },
+  {
+   "kind": "wire",
+   "id": "W-J2G",
+   "vertices": [
+    {
+     "x": 71000000,
+     "y": 50000000
+    },
+    {
+     "x": 68000000,
+     "y": 50000000
+    },
+    {
+     "x": 68000000,
+     "y": 48000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-J2G",
+   "net": "GND",
+   "style": "power_gnd",
+   "at": {
+    "x": 68000000,
+    "y": 48000000
+   },
+   "rotation": 270
+  },
+  {
+   "kind": "text",
+   "id": "T-I2C",
+   "value": "I2C HOST CONNECTOR",
+   "at": {
+    "x": 13000000,
+    "y": 33000000
+   },
+   "font_size_mil": 80
+  },
+  {
+   "kind": "symbol",
+   "id": "J3",
+   "lib_ref": "HDR_1X6",
+   "designator": "J3",
+   "at": {
+    "x": 15000000,
+    "y": 25000000
+   },
+   "rotation": 0,
+   "comment": "Header 1x6"
+  },
+  {
+   "kind": "wire",
+   "id": "W-J3P",
+   "vertices": [
+    {
+     "x": 17000000,
+     "y": 27000000
+    },
+    {
+     "x": 20000000,
+     "y": 27000000
+    },
+    {
+     "x": 20000000,
+     "y": 29000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-3V3C",
+   "net": "+3V3",
+   "style": "bar",
+   "at": {
+    "x": 20000000,
+    "y": 29000000
+   },
+   "rotation": 90
+  },
+  {
+   "kind": "wire",
+   "id": "W-SDA",
+   "vertices": [
+    {
+     "x": 17000000,
+     "y": 26000000
+    },
+    {
+     "x": 30000000,
+     "y": 26000000
+    }
+   ]
+  },
+  {
+   "kind": "wire",
+   "id": "W-SCL",
+   "vertices": [
+    {
+     "x": 17000000,
+     "y": 25000000
+    },
+    {
+     "x": 30000000,
+     "y": 25000000
+    }
+   ]
+  },
+  {
+   "kind": "wire",
+   "id": "W-ALERT",
+   "vertices": [
+    {
+     "x": 17000000,
+     "y": 24000000
+    },
+    {
+     "x": 30000000,
+     "y": 24000000
+    }
+   ]
+  },
+  {
+   "kind": "wire",
+   "id": "W-J3G",
+   "vertices": [
+    {
+     "x": 17000000,
+     "y": 23000000
+    },
+    {
+     "x": 20000000,
+     "y": 23000000
+    },
+    {
+     "x": 20000000,
+     "y": 21000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-J3G",
+   "net": "GND",
+   "style": "power_gnd",
+   "at": {
+    "x": 20000000,
+    "y": 21000000
+   },
+   "rotation": 270
+  },
+  {
+   "kind": "no_erc",
+   "at": {
+    "x": 17000000,
+    "y": 22000000
+   }
+  },
+  {
+   "kind": "sheet_symbol",
+   "id": "SENSOR",
+   "at": {
+    "x": 30000000,
+    "y": 19000000
+   },
+   "size": {
+    "w": 15000000,
+    "h": 10000000
+   },
+   "designator": "SENSOR",
+   "file_name": "Sensor.SchDoc",
+   "child_sheet": "sensor",
+   "entries": [
+    {
+     "id": "E-SDA",
+     "name": "SDA",
+     "side": "left",
+     "offset": 3000000,
+     "io_type": "bidirectional"
+    },
+    {
+     "id": "E-SCL",
+     "name": "SCL",
+     "side": "left",
+     "offset": 4000000,
+     "io_type": "input"
+    },
+    {
+     "id": "E-ALERT",
+     "name": "ALERT",
+     "side": "left",
+     "offset": 5000000,
+     "io_type": "output"
+    }
+   ]
+  }
+ ],
+ "provisional": [
+  {
+   "id": "FOOTPRINTS-TOP",
+   "reason": "Footprints are linked in the board step; SCL is driven by the off-board I2C host on J3",
+   "owner": "etch demo",
+   "replacement_key": "demo-footprints-top",
+   "object_ids": [
+    "J1",
+    "C1",
+    "R2",
+    "R1",
+    "U1",
+    "C2",
+    "R3",
+    "D1",
+    "J2",
+    "J3"
+   ]
+  }
+ ],
+ "children": [
+  {
+   "id": "sensor",
+   "page_key": "SENSOR",
+   "doc_name": "Sensor.SchDoc",
+   "sheet": {
+    "format": "A4",
+    "orientation": "landscape"
+   },
+   "objects": [
+    {
+     "kind": "text",
+     "id": "S-T",
+     "value": "I2C TEMPERATURE SENSOR",
+     "at": {
+      "x": 13000000,
+      "y": 62000000
+     },
+     "font_size_mil": 100
+    },
+    {
+     "kind": "port",
+     "id": "PORT-SDA",
+     "name": "SDA",
+     "io_type": "bidirectional",
+     "at": {
+      "x": 25000000,
+      "y": 42000000
+     },
+     "side": "left",
+     "width": 6000000
+    },
+    {
+     "kind": "port",
+     "id": "PORT-SCL",
+     "name": "SCL",
+     "io_type": "input",
+     "at": {
+      "x": 25000000,
+      "y": 39000000
+     },
+     "side": "left",
+     "width": 6000000
+    },
+    {
+     "kind": "port",
+     "id": "PORT-ALERT",
+     "name": "ALERT",
+     "io_type": "output",
+     "at": {
+      "x": 68000000,
+      "y": 42000000
+     },
+     "side": "right",
+     "width": 6000000
+    },
+    {
+     "kind": "symbol",
+     "id": "U2",
+     "lib_ref": "TEMP_SENSOR_I2C",
+     "designator": "U2",
+     "at": {
+      "x": 50000000,
+      "y": 40000000
+     },
+     "rotation": 0,
+     "comment": "LM75B"
+    },
+    {
+     "kind": "wire",
+     "id": "S-SDA",
+     "vertices": [
+      {
+       "x": 25000000,
+       "y": 42000000
+      },
+      {
+       "x": 30000000,
+       "y": 42000000
+      },
+      {
+       "x": 44000000,
+       "y": 42000000
+      }
+     ]
+    },
+    {
+     "kind": "wire",
+     "id": "S-SCL",
+     "vertices": [
+      {
+       "x": 25000000,
+       "y": 39000000
+      },
+      {
+       "x": 30000000,
+       "y": 39000000
+      },
+      {
+       "x": 36000000,
+       "y": 39000000
+      },
+      {
+       "x": 36000000,
+       "y": 41000000
+      },
+      {
+       "x": 44000000,
+       "y": 41000000
+      }
+     ]
+    },
+    {
+     "kind": "wire",
+     "id": "S-ADDR",
+     "vertices": [
+      {
+       "x": 44000000,
+       "y": 39000000
+      },
+      {
+       "x": 42000000,
+       "y": 39000000
+      },
+      {
+       "x": 42000000,
+       "y": 38000000
+      },
+      {
+       "x": 42000000,
+       "y": 37000000
+      },
+      {
+       "x": 42000000,
+       "y": 35000000
+      }
+     ]
+    },
+    {
+     "kind": "power_port",
+     "id": "S-ADDRG",
+     "net": "GND",
+     "style": "power_gnd",
+     "at": {
+      "x": 42000000,
+      "y": 35000000
+     },
+     "rotation": 270
+    },
+    {
+     "kind": "wire",
+     "id": "S-A1",
+     "vertices": [
+      {
+       "x": 44000000,
+       "y": 38000000
+      },
+      {
+       "x": 42000000,
+       "y": 38000000
+      }
+     ]
+    },
+    {
+     "kind": "junction",
+     "at": {
+      "x": 42000000,
+      "y": 38000000
+     }
+    },
+    {
+     "kind": "wire",
+     "id": "S-A2",
+     "vertices": [
+      {
+       "x": 44000000,
+       "y": 37000000
+      },
+      {
+       "x": 42000000,
+       "y": 37000000
+      }
+     ]
+    },
+    {
+     "kind": "junction",
+     "at": {
+      "x": 42000000,
+      "y": 37000000
+     }
+    },
+    {
+     "kind": "wire",
+     "id": "S-VDD",
+     "vertices": [
+      {
+       "x": 50000000,
+       "y": 45000000
+      },
+      {
+       "x": 50000000,
+       "y": 49000000
+      },
+      {
+       "x": 50000000,
+       "y": 51000000
+      }
+     ]
+    },
+    {
+     "kind": "power_port",
+     "id": "S-3V3A",
+     "net": "+3V3",
+     "style": "bar",
+     "at": {
+      "x": 50000000,
+      "y": 51000000
+     },
+     "rotation": 90
+    },
+    {
+     "kind": "wire",
+     "id": "S-C3",
+     "vertices": [
+      {
+       "x": 50000000,
+       "y": 49000000
+      },
+      {
+       "x": 55000000,
+       "y": 49000000
+      }
+     ]
+    },
+    {
+     "kind": "junction",
+     "at": {
+      "x": 50000000,
+      "y": 49000000
+     }
+    },
+    {
+     "kind": "symbol",
+     "id": "C3",
+     "lib_ref": "CAP",
+     "designator": "C3",
+     "at": {
+      "x": 55000000,
+      "y": 47000000
+     },
+     "rotation": 90,
+     "comment": "100nF 16V"
+    },
+    {
+     "kind": "wire",
+     "id": "S-C3G",
+     "vertices": [
+      {
+       "x": 55000000,
+       "y": 45000000
+      },
+      {
+       "x": 55000000,
+       "y": 44000000
+      }
+     ]
+    },
+    {
+     "kind": "power_port",
+     "id": "S-C3GP",
+     "net": "GND",
+     "style": "power_gnd",
+     "at": {
+      "x": 55000000,
+      "y": 44000000
+     },
+     "rotation": 270
+    },
+    {
+     "kind": "wire",
+     "id": "S-GND",
+     "vertices": [
+      {
+       "x": 50000000,
+       "y": 34000000
+      },
+      {
+       "x": 50000000,
+       "y": 33000000
+      }
+     ]
+    },
+    {
+     "kind": "power_port",
+     "id": "S-U2G",
+     "net": "GND",
+     "style": "power_gnd",
+     "at": {
+      "x": 50000000,
+      "y": 33000000
+     },
+     "rotation": 270
+    },
+    {
+     "kind": "wire",
+     "id": "S-OS",
+     "vertices": [
+      {
+       "x": 56000000,
+       "y": 42000000
+      },
+      {
+       "x": 62000000,
+       "y": 42000000
+      },
+      {
+       "x": 68000000,
+       "y": 42000000
+      }
+     ]
+    },
+    {
+     "kind": "symbol",
+     "id": "R6",
+     "lib_ref": "RES",
+     "designator": "R6",
+     "at": {
+      "x": 62000000,
+      "y": 46000000
+     },
+     "rotation": 90,
+     "comment": "10k"
+    },
+    {
+     "kind": "wire",
+     "id": "S-R6",
+     "vertices": [
+      {
+       "x": 62000000,
+       "y": 44000000
+      },
+      {
+       "x": 62000000,
+       "y": 42000000
+      }
+     ]
+    },
+    {
+     "kind": "junction",
+     "at": {
+      "x": 62000000,
+      "y": 42000000
+     }
+    },
+    {
+     "kind": "wire",
+     "id": "S-R6P",
+     "vertices": [
+      {
+       "x": 62000000,
+       "y": 48000000
+      },
+      {
+       "x": 62000000,
+       "y": 50000000
+      }
+     ]
+    },
+    {
+     "kind": "power_port",
+     "id": "S-3V3B",
+     "net": "+3V3",
+     "style": "bar",
+     "at": {
+      "x": 62000000,
+      "y": 50000000
+     },
+     "rotation": 90
+    },
+    {
+     "kind": "text",
+     "id": "S-PU",
+     "value": "I2C PULL-UPS",
+     "at": {
+      "x": 24000000,
+      "y": 58000000
+     },
+     "font_size_mil": 80
+    },
+    {
+     "kind": "symbol",
+     "id": "R4",
+     "lib_ref": "RES",
+     "designator": "R4",
+     "at": {
+      "x": 28000000,
+      "y": 52000000
+     },
+     "rotation": 90,
+     "comment": "4.7k"
+    },
+    {
+     "kind": "symbol",
+     "id": "R5",
+     "lib_ref": "RES",
+     "designator": "R5",
+     "at": {
+      "x": 33000000,
+      "y": 52000000
+     },
+     "rotation": 90,
+     "comment": "4.7k"
+    },
+    {
+     "kind": "wire",
+     "id": "S-PUP",
+     "vertices": [
+      {
+       "x": 28000000,
+       "y": 54000000
+      },
+      {
+       "x": 28000000,
+       "y": 56000000
+      },
+      {
+       "x": 30000000,
+       "y": 56000000
+      },
+      {
+       "x": 33000000,
+       "y": 56000000
+      },
+      {
+       "x": 33000000,
+       "y": 54000000
+      }
+     ]
+    },
+    {
+     "kind": "junction",
+     "at": {
+      "x": 30000000,
+      "y": 56000000
+     }
+    },
+    {
+     "kind": "wire",
+     "id": "S-PUPP",
+     "vertices": [
+      {
+       "x": 30000000,
+       "y": 56000000
+      },
+      {
+       "x": 30000000,
+       "y": 57000000
+      }
+     ]
+    },
+    {
+     "kind": "power_port",
+     "id": "S-3V3C",
+     "net": "+3V3",
+     "style": "bar",
+     "at": {
+      "x": 30000000,
+      "y": 57000000
+     },
+     "rotation": 90
+    },
+    {
+     "kind": "wire",
+     "id": "S-R4",
+     "vertices": [
+      {
+       "x": 28000000,
+       "y": 50000000
+      },
+      {
+       "x": 28000000,
+       "y": 48000000
+      }
+     ]
+    },
+    {
+     "kind": "net_label",
+     "id": "L-SDA",
+     "net": "SDA",
+     "at": {
+      "x": 28000000,
+      "y": 48000000
+     }
+    },
+    {
+     "kind": "wire",
+     "id": "S-R5",
+     "vertices": [
+      {
+       "x": 33000000,
+       "y": 50000000
+      },
+      {
+       "x": 33000000,
+       "y": 48000000
+      }
+     ]
+    },
+    {
+     "kind": "net_label",
+     "id": "L-SCL",
+     "net": "SCL",
+     "at": {
+      "x": 33000000,
+      "y": 48000000
+     }
+    },
+    {
+     "kind": "net_label",
+     "id": "L-SDA2",
+     "net": "SDA",
+     "at": {
+      "x": 30000000,
+      "y": 42000000
+     }
+    },
+    {
+     "kind": "net_label",
+     "id": "L-SCL2",
+     "net": "SCL",
+     "at": {
+      "x": 30000000,
+      "y": 39000000
+     }
+    }
+   ],
+   "provisional": [
+    {
+     "id": "FOOTPRINTS-SENSOR",
+     "reason": "Footprints are linked in the board step",
+     "owner": "etch demo",
+     "replacement_key": "demo-footprints-sensor",
+     "object_ids": [
+      "U2",
+      "C3",
+      "R6",
+      "R4",
+      "R5"
+     ]
+    }
+   ]
+  }
+ ],
+ "apply_order": [
+  "SENSOR",
+  "TOP"
+ ],
+ "harness_definitions": [],
+ "expected_netlist": [
+  {
+   "net": "+3V3",
+   "members": [
+    "sheet:SENSOR::C3.2",
+    "sheet:SENSOR::R4.2",
+    "sheet:SENSOR::R5.2",
+    "sheet:SENSOR::R6.2",
+    "sheet:SENSOR::U2.8",
+    "sheet:TOP::C2.2",
+    "sheet:TOP::J2.1",
+    "sheet:TOP::J3.1",
+    "sheet:TOP::R3.2",
+    "sheet:TOP::U1.5"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "ALERT",
+   "members": [
+    "sheet:SENSOR::R6.1",
+    "sheet:SENSOR::U2.3",
+    "sheet:TOP::J3.4"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "CC1",
+   "members": [
+    "sheet:TOP::J1.2",
+    "sheet:TOP::R1.2"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "CC2",
+   "members": [
+    "sheet:TOP::J1.3",
+    "sheet:TOP::R2.2"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "GND",
+   "members": [
+    "sheet:SENSOR::C3.1",
+    "sheet:SENSOR::U2.4",
+    "sheet:SENSOR::U2.5",
+    "sheet:SENSOR::U2.6",
+    "sheet:SENSOR::U2.7",
+    "sheet:TOP::C1.1",
+    "sheet:TOP::C2.1",
+    "sheet:TOP::D1.2",
+    "sheet:TOP::J1.4",
+    "sheet:TOP::J1.5",
+    "sheet:TOP::J2.2",
+    "sheet:TOP::J3.5",
+    "sheet:TOP::R1.1",
+    "sheet:TOP::R2.1",
+    "sheet:TOP::U1.2"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "LED_A",
+   "members": [
+    "sheet:TOP::D1.1",
+    "sheet:TOP::R3.1"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "NetJ3_6",
+   "members": [
+    "sheet:TOP::J3.6"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "NetU1_4",
+   "members": [
+    "sheet:TOP::U1.4"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "SCL",
+   "members": [
+    "sheet:SENSOR::R5.1",
+    "sheet:SENSOR::U2.2",
+    "sheet:TOP::J3.3"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "SDA",
+   "members": [
+    "sheet:SENSOR::R4.1",
+    "sheet:SENSOR::U2.1",
+    "sheet:TOP::J3.2"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "VBUS",
+   "members": [
+    "sheet:TOP::C1.2",
+    "sheet:TOP::J1.1",
+    "sheet:TOP::U1.1",
+    "sheet:TOP::U1.3"
+   ],
+   "scope": "project"
+  }
+ ],
+ "bindings": {
+  "schlib_content_hash": "sha256:40ad906d4d1166e9b36e6745aa4f065b5c08ff34ce3fe98ae026a47c1317775b",
+  "prior_sheet_state": "new",
+  "prior_project_state": "new",
+  "prior_children": {
+   "sensor": "new"
+  }
+ }
+}

@@ -310,8 +310,11 @@ internal static class WorkspaceActions
                 requested.Add(ServerConfig.Load().RequireAllowedPath(value.GetString()!));
             }
         }
+        // Explicit paths close only those paths unless the caller opts in: every loaded document of
+        // every open project (other designs included) is closed only by an explicit flag or a path-less call.
+        var sweepDefault = requested.Count == 0;
         var workspace = GetWorkspace();
-        if (JsonFields.Bool(parameters, "include_loaded_project_documents", true))
+        if (JsonFields.Bool(parameters, "include_loaded_project_documents", sweepDefault))
             for (var projectIndex = 0; projectIndex < workspace.DM_ProjectCount(); projectIndex++)
             {
                 var project = IWorkspaceHelper.DM_Projects(workspace, projectIndex);
@@ -326,7 +329,7 @@ internal static class WorkspaceActions
                         requested.Add(logical.DM_FullPath());
                 }
             }
-        if (JsonFields.Bool(parameters, "include_focused_document", true) && IWorkspaceHelper.DM_FocusedDocument(workspace) is { } focused)
+        if (JsonFields.Bool(parameters, "include_focused_document", sweepDefault) && IWorkspaceHelper.DM_FocusedDocument(workspace) is { } focused)
             if (!string.IsNullOrWhiteSpace(focused.DM_FullPath()))
                 requested.Add(focused.DM_FullPath());
         var closed = new List<string>();

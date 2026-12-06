@@ -1,7 +1,8 @@
 # Native checks (run on any machine, no host needed)
 
 These pin behaviour of `Etch.ProviderData` that persisted data depends on.
-The repository has no CI for them; run them after touching ProviderData:
+`tests/test_native_smokes.py` runs the three smokes with the Python suite (skipped without the
+.NET SDK); run `CanonicalHashGolden` by hand after touching ProviderData:
 
 ```bash
 cd native/managed-plugin/tests   # from the etch checkout root

@@ -177,7 +177,7 @@ internal static partial class PinTerminalActions
                 : unambiguous
                     ? "Pin UniqueIDs appear as SVG group ids. Painter endpoints are Altium-authored but stay in painter units; etch does not invert the sheet-page transform into TCoord."
                     : "Pin UniqueIDs appear more than once in the SVG; identification is ambiguous.",
-            authority = (ReOverlay.Current?.SchPainter?.Backend ?? "vector export") + "; identification by UniqueID group id only; no TCoord derivation"
+            authority = RenderActions.SchSvgBackend + "; identification by UniqueID group id only; no TCoord derivation"
         };
     }
 

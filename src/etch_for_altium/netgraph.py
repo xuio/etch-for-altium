@@ -290,12 +290,6 @@ class Part:
     def text(self) -> str:
         return " ".join(str(x) for x in (self.description, self.value_text, self.library_reference, self.part_number) if x)
 
-    def as_dict(self) -> dict:
-        return {"designator": self.designator, "kind": self.kind, "reason": self.reason, "value": self.value_text,
-                "value_si": self.value, "value_source": self.value_source, "comment": self.comment, "unit": self.unit, "fitted": self.fitted, "dnp_value": self.dnp_value, "description": self.description,
-                "library_reference": self.library_reference, "part_number": self.part_number, "pins": dict(self.pins)}
-
-
 def _prefix(designator: str) -> str:
     m = re.match(r"[A-Za-z_]+", designator)
     return m.group().upper() if m else ""

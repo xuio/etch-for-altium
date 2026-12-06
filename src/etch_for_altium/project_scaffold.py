@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-"""Hash-bound project scaffolding plan. Native apply copies trusted templates; etch never fabricates Altium binaries."""
+"""Hash-bound project scaffolding plan. Native apply copies a trusted template or, without one, lets Altium create the
+document (its own new-document route); etch never fabricates Altium binaries."""
 
 from pathlib import Path
 from typing import Any
@@ -46,7 +47,7 @@ def plan_scaffold(
                     "action": "create-sheet",
                     "id": document["id"],
                     "file": document["file"],
-                    "template": document["template"],
+                    "template": document.get("template"),
                     "sheet": fmt,
                     "reason": reason,
                 })
@@ -67,7 +68,7 @@ def plan_scaffold(
                     "action": "create-pcb",
                     "id": document["id"],
                     "file": document["file"],
-                    "template": document["template"],
+                    "template": document.get("template"),
                     "vertices_nm": vertices,
                     "reason": "trusted PcbDoc template plus native board-shape initialization",
                 })
@@ -76,7 +77,7 @@ def plan_scaffold(
                     "action": "create-outjob",
                     "id": document["id"],
                     "file": document["file"],
-                    "template": document["template"],
+                    "template": document.get("template"),
                     "reason": "trusted OutJob template; managed OutJob plan/apply owns subsequent intent",
                 })
             else:
@@ -113,10 +114,12 @@ def _nm_fields(row: Any, where: str) -> None:
     if not isinstance(row, dict):
         return
     for key in list(row):
-        if key in _LENGTHS:
-            if key + "_nm" in row:
-                raise FormError("FIELD_DUPLICATE", f"{where}: both {key} and {key}_nm are set; keep one")
-            row[key + "_nm"] = length_to_nm(row.pop(key), f"{where}.{key}")
+        base = key[:-3] if key.endswith("_mm") and key[:-3] in _LENGTHS else key
+        if base in _LENGTHS:
+            if sum(name in row for name in (base, base + "_mm", base + "_nm")) > 1:
+                raise FormError("FIELD_DUPLICATE", f"{where}: set one of {base}, {base}_mm and {base}_nm")
+            # A bare number is mm, so `vertices_mm: [[0, 0], [50, 0], ...]` and `vertices: [["0mm", "0mm"], ...]` agree.
+            row[base + "_nm"] = length_to_nm(row.pop(key), f"{where}.{key}")
         elif key == "dielectric_constant":
             if "dielectric_constant_ppm" in row:
                 raise FormError("FIELD_DUPLICATE", f"{where}: both dielectric_constant and dielectric_constant_ppm are set")
@@ -135,6 +138,20 @@ def expand(desired: dict[str, Any]) -> dict[str, Any]:
     result = deepcopy(desired)
     _nm_fields(result.get("documents") or [], "documents")
     return result
+
+
+#: Actions whose ``desired`` is a project scaffold: every client path (CLI, MCP passthrough, ``etch call``) sends the
+#: expanded ``*_nm`` form, so the short form hashes the same on plan and apply whichever entry point is used.
+SCAFFOLD_ACTIONS = ("project.scaffold.plan", "project.scaffold.apply")
+
+
+def expand_request(action: str, params: dict[str, Any] | None) -> dict[str, Any] | None:
+    """``params`` with a scaffold ``desired`` expanded (a new dict); any other action or shape unchanged."""
+    if action not in SCAFFOLD_ACTIONS or not isinstance(params, dict) or not isinstance(params.get("desired"), dict):
+        return params
+    if params["desired"].get("schema") != SCHEMA:
+        return params
+    return {**params, "desired": expand(params["desired"])}
 
 
 def load_desired(path: str | Path) -> dict[str, Any]:

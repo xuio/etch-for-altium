@@ -157,30 +157,6 @@ def test_python_cli_and_mcp_are_thin_shared_core_adapters(tmp_path: Path, monkey
     assert json.loads(response["result"]["content"][0]["text"])["status"] == "clean"
 
 
-def test_operations_dashboard_surfaces_verified_status_reports(tmp_path: Path, monkeypatch):
-    input_path = fixture(tmp_path)
-    evidence = tmp_path / "evidence"
-    evidence.mkdir()
-    report_path = evidence / "candidate.status.json"
-    call("status", "--input", str(input_path), "--output", str(report_path))
-    token = tmp_path / "token.txt"
-    token.write_text("x" * 32, encoding="utf-8")
-    monkeypatch.setenv("ETCH_PROVIDER_CLI", str(CLI))
-
-    from etch_for_altium.operations_server import EvidenceRoot, OperationsApplication, OperationsConfig
-    config = OperationsConfig(
-        bind="127.0.0.1", port=8765, roots=(EvidenceRoot("evidence", evidence),),
-        altium_url="http://127.0.0.1:8766", altium_token_file=token,
-    )
-    status, payload, media_type, _ = OperationsApplication(config).dispatch("GET", "/api/v1/status", "127.0.0.1")
-    assert status == 200 and media_type.startswith("application/json")
-    value = json.loads(payload)
-    assert value["report_count"] == 1
-    assert value["reports"][0]["project_id"] == "candidate"
-    assert value["reports"][0]["status"] == "clean"
-    assert value["integrity_findings"] == []
-
-
 def test_duplicate_or_unknown_stable_id_fails_closed(tmp_path: Path):
     input_path = fixture(tmp_path)
     value = json.loads(input_path.read_text())

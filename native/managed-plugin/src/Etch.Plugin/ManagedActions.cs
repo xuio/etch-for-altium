@@ -21,8 +21,13 @@ internal static class ManagedActions
         if (outermost)
             RenderActions.ResetDisplayRestoreFailure();
         object result;
+        var walkSharing = BoardWalkCache.Enter(action);
         try { result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters)); }
-        finally { _executeDepth--; }
+        finally
+        {
+            _executeDepth--;
+            BoardWalkCache.Exit(walkSharing, outermost);
+        }
         if (outermost)
             RenderActions.ThrowIfDisplayRestoreFailed();
         return result;
@@ -100,6 +105,8 @@ internal static class ManagedActions
         "multiboard.native_types" => ReOverlay.Action("multiboard.native_types", client, parameters),
         "project.save_probe" => ProjectSave.Probe(client, parameters),
         "multiboard.apply" => MultiBoardActions.Apply(client, parameters),
+        "multiboard.project.create" => MultiBoardProjectActions.Create(client, parameters),
+        "multiboard.import_children" => MultiBoardProjectActions.ImportChildren(client, parameters),
         "multiboard.reconcile" => ReOverlay.Action("multiboard.reconcile", client, parameters),
         "multiboard.author" => ReOverlay.Action("multiboard.author", client, parameters),
         "multiboard.assembly.inspect" => MultiBoardAssemblyActions.Inspect(client, parameters),
@@ -198,6 +205,11 @@ internal static class ManagedActions
         "schematic.component_links.inspect" => SchematicComponentLinkActions.Inspect(client, parameters),
         "schematic.component_links.plan" => SchematicComponentLinkActions.Plan(client, parameters),
         "schematic.component_links.apply" => SchematicComponentLinkActions.Apply(client, parameters),
+        "schematic.library.make" => LibraryUpdateActions.MakeSchematicLibrary(client, parameters),
+        "schematic.parts_update.plan" => LibraryUpdateActions.SchematicPlan(client, parameters),
+        "schematic.parts_update.apply" => LibraryUpdateActions.SchematicApply(client, parameters),
+        "pcb.footprints_update.plan" => LibraryUpdateActions.PcbPlan(client, parameters),
+        "pcb.footprints_update.apply" => LibraryUpdateActions.PcbApply(client, parameters),
         "schematic.connectivity.inspect" => ConnectivityActions.InspectSchematic(parameters),
         "design.annotation_swap.inspect" => AnnotationSwapActions.Inspect(client, parameters),
         "design.annotation_swap.plan" => AnnotationSwapActions.Plan(client, parameters),
@@ -205,6 +217,8 @@ internal static class ManagedActions
         "design.annotation_swap.trial" => AnnotationSwapActions.Trial(client, parameters),
         "design.pad_ownership.probe" => PadOwnershipProbeActions.Probe(client, parameters),
         "harness.apply" => SchematicActions.Apply(client, parameters),
+        "harness.document.create" => HarnessDocumentActions.Create(client, parameters),
+        "harness.document.inspect" => HarnessDocumentActions.Inspect(client, parameters),
         "schematic.block.inspect" => ReusableBlockActions.Inspect(client, parameters),
         "schematic.block.apply" => ReusableBlockActions.Apply(client, parameters),
         "bulk.execute" => ExecuteBulk(client, parameters),
@@ -235,6 +249,13 @@ internal static class ManagedActions
         "pcb.planes.apply" => PcbTopologyActions.PlanesApply(client, parameters),
         "pcb.teardrops.inspect" => PcbTopologyActions.TeardropsInspect(client, parameters),
         "pcb.teardrops.apply" => PcbTopologyActions.TeardropsApply(client, parameters),
+        "pcb.unions.inspect" => PcbBoardFinishActions.UnionsInspect(client, parameters),
+        "pcb.unions.create" => PcbBoardFinishActions.UnionsCreate(client, parameters),
+        "pcb.stitching.inspect" => PcbBoardFinishActions.StitchingInspect(client, parameters),
+        "pcb.stitching.plan" => PcbBoardFinishActions.StitchingPlan(client, parameters),
+        "pcb.stitching.apply" => PcbBoardFinishActions.StitchingApply(client, parameters),
+        "pcb.silkscreen.plan" => PcbBoardFinishActions.SilkscreenPlan(client, parameters),
+        "pcb.silkscreen.apply" => PcbBoardFinishActions.SilkscreenApply(client, parameters),
         "pcb.testpoints.inspect" => PcbTopologyActions.TestpointsInspect(client, parameters),
         "pcb.testpoints.allocate" => PcbTopologyActions.TestpointsAllocate(client, parameters),
         "pcb.testpoints.validate" => PcbTopologyActions.TestpointsValidate(client, parameters),

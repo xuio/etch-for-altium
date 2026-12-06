@@ -23,7 +23,7 @@ internal static class RoomActions
         var prefix = JsonFields.String(parameters, "managed_prefix") ?? "room.";
         var managedAddresses = parameters.TryGetProperty("managed_addresses", out var addresses) && addresses.ValueKind == JsonValueKind.Array
             ? addresses.EnumerateArray().Select(value => value.GetString() ?? throw new ApiException(400, "STRING_REQUIRED", "managed_addresses")).ToArray() : null;
-        var managedIndexes = managedAddresses?.SelectMany(address => new[] { ManagedIndex(address), LegacyManagedIndex(address) }.OfType<int>()).ToHashSet();
+        var managedIndexes = managedAddresses?.SelectMany(address => new[] { ManagedIndex(address) }).ToHashSet();
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, "pcb.room.inspect", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
         {
@@ -1471,24 +1471,15 @@ internal static class RoomActions
             throw new ApiException(422, "PCBDOC_CLOSE_FAILED", path);
     }
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
-    // Room ownership index persisted as the native union index. New objects use the etch seed; objects written by
-    // earlier builds carry the legacy seed, so lookups take an existing object under either seed (no re-indexing).
+    // Room ownership index persisted as the native union index (etch seed).
     internal const string RoomSeed = "etch-room:";
     internal static int ManagedIndex(string address) => SeededRoomIndex(RoomSeed, address);
-    /// <summary>Index under the pre-rename seed (LegacyNames.RoomSeed), or null in a public build.</summary>
-    internal static int? LegacyManagedIndex(string address) => LegacyNames.RoomSeed is { } seed ? SeededRoomIndex(seed, address) : null;
     internal static int SeededRoomIndex(string seed, string address)
     {
         var hash = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(seed + address));
         return 0x40000000 | (BitConverter.ToInt32(hash, 0) & 0x3FFFFFFF);
     }
-    private static int OwnedIndex<TValue>(Dictionary<int, TValue[]> byOwnership, string address)
-    {
-        var current = ManagedIndex(address);
-        if (byOwnership.TryGetValue(current, out var objects) && objects.Length > 0)
-            return current;
-        return LegacyManagedIndex(address) is { } legacy && byOwnership.TryGetValue(legacy, out var old) && old.Length > 0 ? legacy : current;
-    }
+    private static int OwnedIndex<TValue>(Dictionary<int, TValue[]> byOwnership, string address) => ManagedIndex(address);
     private static string HashNative(PCB.IPCB_Primitive[] values)
     {
         var canonical = values.Select(value => new { id = value.GetState_UniqueId(), type = value.Internal_GetState_ObjectID(), net = NetName(value) }).OrderBy(value => value.id, StringComparer.Ordinal).ToArray();

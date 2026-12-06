@@ -189,10 +189,6 @@ def _catalogue_rows() -> dict[str, dict[str, Any]]:
     return {row["action"]: row for row in etch_actions.catalogue()}
 
 
-def _catalogued_actions() -> frozenset[str]:
-    return frozenset(_catalogue_rows())
-
-
 def declaration(kind: str, name: str) -> dict[str, Any] | None:
     """The capability declaration of ``name`` (native rows come from generated/actions.json), or None."""
     if kind == "action":

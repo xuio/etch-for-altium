@@ -21,7 +21,7 @@ import re
 from pathlib import Path, PureWindowsPath
 from typing import Any, Callable
 
-from . import etch_daily, etch_svg_raster
+from . import etch_daily, etch_render_tiles, etch_svg_raster
 from .managed_bridge import JobWaitTimeout, ManagedBridgeError
 
 DOCUMENT_SUFFIXES = (".schdoc", ".pcbdoc", ".prjpcb")
@@ -497,6 +497,30 @@ def _rasterize_svgs(files: list[dict], destination: Path, used: set[str], long_e
     return added
 
 
+def _render_tiles(bridge: Any, params: dict, first: dict, full: tuple[int, int], clamp: tuple[int, int], destination: Path,
+                  prefix: str, used: set[str], log: Callable[[str], None], label: str) -> dict:
+    """``etch_render_tiles.render_tiled`` with this module's job call and download; tiles go to a ``.tiles``
+    folder beside the stitched PNG, which takes the capture's own name."""
+    import tempfile
+    capture = (first.get("captures") or [{}])[0]
+    name = ntpath.basename(str(capture.get("path") or "render.png"))
+    stem, extension = name.rsplit(".", 1) if "." in name else (name, "png")
+    name = f"{prefix}__{stem}-{full[0]}x{full[1]}.{extension}" if prefix else f"{stem}-{full[0]}x{full[1]}.{extension}"
+    if name.lower() in used:
+        raise ValueError(f"two captures map to the same local file {name}")
+    used.add(name.lower())
+    with tempfile.TemporaryDirectory(prefix="etch-tiles-") as work:
+        workdir = Path(work)
+        tile_used: set[str] = set()
+        tiled = etch_render_tiles.render_tiled(
+            lambda tile_params: bridge.call_job("render.document", tile_params),
+            lambda captures, tile_prefix: _download(bridge, captures, workdir, tile_prefix, tile_used, log=log, label=label),
+            params, first, full, clamp, workdir, destination / name, log=lambda line: log(f"{label}: {line}"))
+    tiled["sha256"] = etch_daily.sha256_file(destination / name)
+    tiled["view"], tiled["render_backend"] = "2d", "native-tiles"
+    return tiled
+
+
 def clamped_size(exc: Exception) -> tuple[int, int] | None:
     """N7: the largest same-aspect size the host suggests when Altium clamped the native viewport, else None."""
     payload = getattr(exc, "payload", None)
@@ -577,14 +601,28 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
                 clamped = clamped_size(exc)
                 if clamped is None or clamped == (params.get("width"), params.get("height")):
                     raise   # no smaller same-aspect size: a retry cannot help
-                log(f"warning: {stem}: Altium caps the native render viewport on this host; rendering at {clamped[0]}x{clamped[1]} "
-                    f"(same aspect ratio) instead of {params.get('width')}x{params.get('height')}")
-                selection["size_clamped"] = {"requested": [params.get("width"), params.get("height")], "rendered": list(clamped)}
-                params["width"], params["height"] = clamped
-                job = bridge.call_job("render.document", params)
+                requested = (params.get("width"), params.get("height"))
+                job = bridge.call_job("render.document", dict(params, width=clamped[0], height=clamped[1]))
+                if _suffix(document) == ".pcbdoc" and not params.get("layers") and etch_render_tiles.tileable(job.get("result", {})):
+                    # Larger than the host's viewport: the same camera at a larger zoom, as native tiles, stitched.
+                    tiled = _render_tiles(bridge, params, job.get("result", {}), requested, clamped, destination,
+                                          stem if multi else "", used, log, stem)
+                    selection["size_tiled"] = {k: tiled[k] for k in ("tiles", "tile_size_max", "overlap_px_compared",
+                                                                      "overlap_px_differing", "overlap_max_delta", "overlap_identical", "tile_affine_checks")}
+                    job = dict(job, result=dict(job.get("result", {}), pixel_mapping=tiled["pixel_mapping"]))
+                    files = [tiled]
+                else:
+                    log(f"warning: {stem}: Altium caps the native render viewport on this host; rendering at {clamped[0]}x{clamped[1]} "
+                        f"(same aspect ratio) instead of {requested[0]}x{requested[1]}")
+                    selection["size_clamped"] = {"requested": list(requested), "rendered": list(clamped)}
+                    params["width"], params["height"] = clamped
+                    files = None
+            else:
+                files = None
             result = job.get("result", {})
             captures = result.get("captures") or []
-            files = _download(bridge, captures, destination, stem if multi else "", used, log=log, label=stem)
+            if files is None:
+                files = _download(bridge, captures, destination, stem if multi else "", used, log=log, label=stem)
             if not files:
                 raise ValueError(f"render.document job {job.get('id')} returned no downloadable capture "
                                  f"({len(captures)} capture(s) without path/sha256)")

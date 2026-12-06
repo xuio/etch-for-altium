@@ -41,8 +41,8 @@ internal static class ProjectReviewBenchmark
         StopAltium(options.ScheduledTask);
         CopyCandidate(options.SourceRoot, options.CandidateRoot);
         var sourceBefore = SourceManifest(options.SourceRoot);
-        var project = Path.Combine(options.CandidateRoot, Etch.LegacyNames.ValidationProject + ".PrjPcb");
-        var pcb = Path.Combine(options.CandidateRoot, Etch.LegacyNames.ValidationProject + ".PcbDoc");
+        var project = Path.Combine(options.CandidateRoot, ValidationProject(options.SourceRoot) + ".PrjPcb");
+        var pcb = Path.Combine(options.CandidateRoot, ValidationProject(options.SourceRoot) + ".PcbDoc");
         var tracks = new JsonArray();
         var restarts = new JsonArray();
 
@@ -84,7 +84,7 @@ internal static class ProjectReviewBenchmark
         var bundleRoot = Path.Combine(options.CandidateRoot, "schematic-cache", "bundles");
         var captureRoot = Path.Combine(options.CandidateRoot, "schematic-cache", "captures");
         var captureSeed = TimedJob(client, "schematic.project.refresh", RefreshParams(project, indexPath, bundleRoot, captureRoot, true), 3600);
-        var changedSheet = Path.Combine(options.CandidateRoot, Etch.LegacyNames.ValidationProject + "-09.SchDoc");
+        var changedSheet = Path.Combine(options.CandidateRoot, ValidationProject(options.SourceRoot) + "-09.SchDoc");
         using (var append = new FileStream(changedSheet, FileMode.Append, FileAccess.Write, FileShare.None)) { append.WriteByte(13); append.WriteByte(10); }
         var captureRestart = RestartAltium(client, options); restarts.Add(captureRestart.DeepClone());
         var changedCapture = TimedJob(client, "schematic.project.refresh", RefreshParams(project, indexPath, bundleRoot, captureRoot, false), 3600);
@@ -151,7 +151,7 @@ internal static class ProjectReviewBenchmark
             ["candidate_only"] = true, ["production_touched"] = false, ["optimization_performed"] = false,
             ["host"] = host, ["corpus"] = new JsonObject
             {
-                ["name"] = Etch.LegacyNames.ValidationProject, ["sheet_count"] = 17,
+                ["name"] = ValidationProject(options.SourceRoot), ["sheet_count"] = 17,
                 ["pcb_bytes"] = new FileInfo(pcb).Length, ["source_manifest"] = sourceBefore,
                 ["representative"] = "17-sheet native schematic project plus production-scale validation PcbDoc copied to a disposable candidate"
             },
@@ -328,13 +328,19 @@ internal static class ProjectReviewBenchmark
         if (!Directory.Exists(sourceRoot)) throw new DirectoryNotFoundException(sourceRoot);
         if (Directory.Exists(candidateRoot)) Directory.Delete(candidateRoot, true);
         Directory.CreateDirectory(candidateRoot);
-        var sources = Directory.EnumerateFiles(sourceRoot, Etch.LegacyNames.ValidationProject + "*", SearchOption.TopDirectoryOnly)
+        var sources = Directory.EnumerateFiles(sourceRoot, ValidationProject(sourceRoot) + "*", SearchOption.TopDirectoryOnly)
             .Where(path => Path.GetExtension(path).Equals(".PrjPcb", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).Equals(".PcbDoc", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).Equals(".SchDoc", StringComparison.OrdinalIgnoreCase)).ToArray();
         if (sources.Count(path => path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase)) != 17) throw new InvalidDataException("representative source must contain exactly 17 SchDocs");
         foreach (var source in sources) File.Copy(source, Path.Combine(candidateRoot, Path.GetFileName(source)), true);
     }
 
-    private static JsonArray SourceManifest(string root) => new(Directory.EnumerateFiles(root, Etch.LegacyNames.ValidationProject + "*", SearchOption.TopDirectoryOnly)
+    /// <summary>File-name stem of the library validation project in <paramref name="root"/>: the one
+    /// <c>*library-validation.PrjPcb</c> there (first in ordinal order), else <c>library-validation</c>.</summary>
+    private static string ValidationProject(string root) =>
+        (Directory.Exists(root) ? Directory.EnumerateFiles(root, "*library-validation.PrjPcb", SearchOption.TopDirectoryOnly)
+            .Select(path => Path.GetFileNameWithoutExtension(path)).Order(StringComparer.Ordinal).FirstOrDefault() : null) ?? "library-validation";
+
+    private static JsonArray SourceManifest(string root) => new(Directory.EnumerateFiles(root, ValidationProject(root) + "*", SearchOption.TopDirectoryOnly)
         .Where(path => new[] { ".PrjPcb", ".PcbDoc", ".SchDoc" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
         .Order(StringComparer.OrdinalIgnoreCase).Select(path => (JsonNode?)new JsonObject
         {

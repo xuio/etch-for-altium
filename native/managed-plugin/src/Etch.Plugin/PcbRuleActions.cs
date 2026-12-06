@@ -476,19 +476,7 @@ internal static class PcbRuleActions
     }
 
     internal static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
-    {
-        using var profWalk = Prof.Span("pcb.board_walk");
-        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board)!;
-        var result = new List<PCB.IPCB_Primitive>();
-        try
-        {
-            iterator.SetState_FilterAll();
-            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                result.Add(value);
-        }
-        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
-        return [.. result];
-    }
+        => BoardWalkCache.Walk(board);
     private static int Coord(JsonElement p, string name) => NativeUnits.NanometersToCoord(Long(p, name));
     private static long Long(JsonElement p, string name) => p.TryGetProperty(name, out var v) && v.TryGetInt64(out var n) ? n : throw new ApiException(400, "INTEGER_REQUIRED", name);
     private static int Int(JsonElement p, string name, int fallback) => p.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : fallback;

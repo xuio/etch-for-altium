@@ -79,13 +79,6 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
     {
         var config = JsonSerializer.Deserialize<ServerConfig>(text, JsonOptions.Default)
             ?? throw new InvalidDataException("Managed server configuration is empty.");
-        if (LegacyNames.ServerJsonKeys.TryGetValue("testOnlyHostApprovals", out var legacyApprovals) && !text.Contains("\"testOnlyHostApprovals\"", StringComparison.Ordinal))
-        {
-            // Private overlay only: a pre-rename server.json key (the public twin has no entries).
-            using var legacy = JsonDocument.Parse(text);
-            if (legacy.RootElement.TryGetProperty(legacyApprovals, out var value) && value.ValueKind == JsonValueKind.True)
-                config = config with { TestOnlyHostApprovals = true };
-        }
         if (config.Prefixes is null || config.Prefixes.Length == 0 || config.Prefixes.Any(prefix =>
             !Uri.TryCreate(prefix, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")))
             throw new InvalidDataException("Every listener prefix must be an absolute http:// or https:// URI.");

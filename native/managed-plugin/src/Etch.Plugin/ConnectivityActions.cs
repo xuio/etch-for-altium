@@ -124,7 +124,9 @@ internal static class ConnectivityActions
         {
             var board = Board(path);
             var objects = Objects(board);
+            var profPart = Prof.Span("connectivity.components");
             var components = Components(objects).Select(ComponentDetail).OrderBy(v => v.designator, StringComparer.OrdinalIgnoreCase).ToArray();
+            profPart.Dispose();
             if (linksOnly)
                 return InspectionArtifacts.Complete(parameters, guard.Seal(new
                 {
@@ -134,12 +136,22 @@ internal static class ConnectivityActions
                     components,
                     authority = "AD26 typed IPCB_Component source-link fields"
                 }));
+            profPart = Prof.Span("connectivity.refresh");
             var connectivityState = RefreshConnectivity(document, board, Nets(objects), path);
+            profPart.Dispose();
             guard.Note("connectivity_refresh", RefreshEvidence(guard.InitiallyModified, connectivityState));
+            profPart = Prof.Span("connectivity.copper_stats");
             var copper = NetCopperStats(objects);
+            profPart.Dispose();
+            profPart = Prof.Span("connectivity.nets");
             var nets = Nets(objects).Select(net => NetRow(net, copper, includeInternal)).OrderBy(v => (string)v["name"]!, StringComparer.OrdinalIgnoreCase).ToArray();
+            profPart.Dispose();
+            profPart = Prof.Span("connectivity.classes");
             var classes = ObjectClasses(objects).Select(ClassDetail).OrderBy(v => v.name, StringComparer.OrdinalIgnoreCase).ToArray();
+            profPart.Dispose();
+            profPart = Prof.Span("connectivity.assignments");
             var assignments = objects.Where(v => v.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Select(v => new { primitive = v, net_name = NetName(v) }).Where(v => v.net_name is not null).Select(v => new { unique_id = v.primitive.GetState_UniqueId(), object_id = v.primitive.Internal_GetState_ObjectID(), v.net_name }).OrderBy(v => v.unique_id, StringComparer.Ordinal).ToArray();
+            profPart.Dispose();
             return InspectionArtifacts.Complete(parameters, guard.Seal(new
             {
                 schema = "org.etch.pcb-connectivity-inspect",
@@ -691,19 +703,7 @@ internal static class ConnectivityActions
         return PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
     }
     private static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
-    {
-        using var profWalk = Prof.Span("pcb.board_walk");
-        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "");
-        var values = new List<PCB.IPCB_Primitive>();
-        try
-        {
-            iterator.SetState_FilterAll();
-            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                values.Add(value);
-        }
-        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
-        return [.. values];
-    }
+        => BoardWalkCache.Walk(board);
     private static PCB.IPCB_Component[] Components(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).Cast<PCB.IPCB_Component>().ToArray();
     private static PCB.IPCB_Net[] Nets(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToArray();
     private static PCB.IPCB_ObjectClass[] ObjectClasses(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>().ToArray();

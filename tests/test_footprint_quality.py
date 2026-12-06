@@ -18,17 +18,6 @@ from etch_for_altium.footprint_quality import (
 )
 
 
-@pytest.mark.monorepo
-def test_native_ipc_ttf_note_uses_real_height_for_printability():
-    root = Path(__file__).resolve().parents[3]
-    bundle = json.loads((root / "hardware/altium/sources/polarfire-fcg484/pcblib.bundle.json").read_text())
-    result = validate(bundle, root / "hardware/altium")
-    assert not [finding for finding in result["findings"]
-                if finding.get("footprint") == "FCG484P100_2300X2300X265"
-                and finding.get("check") == "minimum_printable_silkscreen"
-                and finding.get("kind") == "text"]
-
-
 def test_exact_duplicate_primitive_groups_ignore_provider_identity_only():
     primitive = {"kind": "arc", "layer": "TopOverlay", "radius_internal": 100,
                  "width_internal": 20, "unique_id": "A"}
@@ -68,23 +57,6 @@ def test_paste_only_pad_is_not_copper_and_is_a_valid_paste_source():
     assert not pads_share_copper_layer(copper, aperture)
     assert pads_share_copper_layer(copper, {"kind": "pad", "layer": "MultiLayer"})
     assert not pads_share_copper_layer(copper, {"kind": "pad", "layer": "BottomLayer"})
-
-
-@pytest.mark.monorepo
-def test_ti_native_paste_pad_and_six_land_non_ep_regressions():
-    root = Path(__file__).resolve().parents[3]
-    source_root = root / "hardware/altium"
-    ti = json.loads((source_root / "sources/tps54824-rnv/evidence/native-final.bundle.json").read_text())
-    ti_report = validate(ti, source_root)
-    assert not [finding for finding in ti_report["findings"]
-                if finding.get("footprint") == "RNV0018B_TPS54824_TIDA01466"
-                and finding.get("check") in {"paste_source", "different_designator_overlap"}]
-
-    dmq = json.loads((source_root / "sources/tps62827a-dmq/native/native-final.bundle.json").read_text())
-    dmq_report = validate(dmq, source_root)
-    assert not [finding for finding in dmq_report["findings"]
-                if finding.get("check") == "thermal_via_strategy"
-                and "VSONHR6_150X150_DMQ_TPS62827A" in str(finding)]
 
 
 def test_silkscreen_clearance_handles_diagonal_tracks_and_rotated_roundrect_pads():

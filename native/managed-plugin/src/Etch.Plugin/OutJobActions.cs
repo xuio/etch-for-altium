@@ -493,7 +493,10 @@ internal static class OutJobActions
         catch (Exception error) { try { WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)); File.Copy(backup, projectPath, true); _ = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob attach and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "OUTJOB_ATTACH_ROLLED_BACK", "OutJob project attach failed; original project restored.", new { error = error.Message, code = (error as ApiException)?.Code, backup }); }
     }
 
-    private static readonly HashSet<string> AddableDocumentKinds = new(StringComparer.OrdinalIgnoreCase) { ".PcbDoc", ".OutJob", ".SchDoc", ".Harness", ".PcbDwf" };
+    private static readonly HashSet<string> AddableDocumentKinds = new(StringComparer.OrdinalIgnoreCase) { ".PcbDoc", ".OutJob", ".SchDoc", ".Harness", ".PcbDwf", ".WirDoc", ".LdrDoc", ".SchLib", ".PcbLib", ".IntLib", ".DbLib", ".SvnDbLib" };
+    // A library that is a project member is a "project library" (Components panel, compile and ECO resolve it);
+    // installed libraries are a workspace preference and library search paths a project option, both separate.
+    private static readonly HashSet<string> LibraryDocumentKinds = new(StringComparer.OrdinalIgnoreCase) { ".SchLib", ".PcbLib", ".IntLib", ".DbLib", ".SvnDbLib" };
 
     /// <summary>Add existing documents to a project (e.g. the PcbDoc and OutJob a sheet-book-created
     /// board project still lacks) with the same hash guard, safe-save, readback and rollback as outjob.attach.</summary>
@@ -506,6 +509,9 @@ internal static class OutJobActions
         if (!parameters.TryGetProperty("paths", out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
             throw new ApiException(400, "PATHS_REQUIRED", "project.documents.add needs a non-empty paths array.");
         var paths = list.EnumerateArray().Select(value => config.RequireAllowedPath(value.GetString() ?? "")).ToArray();
+        // The lifecycle derives declared documents from a fixed extension list; lease the added paths explicitly so
+        // a library or harness document Altium opens while attaching it is a job document, not an unexpected one.
+        AutomationModule.LeaseDocumentPaths(paths);
         foreach (var path in paths)
         {
             if (!AddableDocumentKinds.Contains(Path.GetExtension(path)))
@@ -529,6 +535,7 @@ internal static class OutJobActions
                 project_path = projectPath,
                 paths,
                 project_sha256 = before,
+                libraries = LibrarySources(project),
                 authority = "typed IProject source-document membership"
             };
         var backup = projectPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
@@ -551,10 +558,36 @@ internal static class OutJobActions
                 backup,
                 input_project_sha256 = before,
                 output_project_sha256 = FileSha256(projectPath),
+                libraries = LibrarySources(project),
                 authority = "typed IProject.DM_AddSourceDocument, safe-save and immediate native membership readback"
             };
         }
         catch (Exception error) { try { WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)); File.Copy(backup, projectPath, true); _ = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Project document add and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PROJECT_DOCUMENT_ADD_ROLLED_BACK", "Adding documents failed; original project restored.", new { error = error.Message, code = (error as ApiException)?.Code, backup }); }
+    }
+
+    /// <summary>Where the project's components can come from, as Altium distinguishes them: project member libraries,
+    /// the project's library search paths (Project Options) and the workspace's installed libraries.</summary>
+    internal static object LibrarySources(IProject project)
+    {
+        var members = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
+            .Where(path => !string.IsNullOrWhiteSpace(path) && LibraryDocumentKinds.Contains(Path.GetExtension(path!)))
+            .Select(path => new { path, kind = Path.GetExtension(path!).TrimStart('.') }).OrderBy(value => value.path, StringComparer.OrdinalIgnoreCase).ToArray();
+        var searchPaths = Enumerable.Range(0, project.DM_SearchPathCount()).Select(index => IProjectHelper.DM_SearchPaths(project, index)).Where(value => value is not null)
+            .Select(value => new { path = value!.DM_Path(), absolute_path = value.DM_AbsolutePath(), include_subfolders = value.DM_IncludeSubFolders() }).ToArray();
+        string[] installed = [];
+        if (DXP.GlobalVars.DXPWorkSpace is { } raw)
+        {
+            var workspace = (IWorkspace)(object)raw;
+            installed = Enumerable.Range(0, workspace.DM_InstalledLibraryCount()).Select(index => IWorkspaceHelper.DM_InstalledLibraries(workspace, index)?.DM_FullPath())
+                .Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => path!).OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+        return new
+        {
+            project_libraries = members,
+            search_paths = searchPaths,
+            installed_libraries = installed,
+            note = "project_libraries are project members (this action adds them); search_paths are a project option; installed_libraries are a workspace preference outside the project"
+        };
     }
 
     internal static object Inspect(IClient client, JsonElement parameters)
@@ -885,7 +918,10 @@ internal static class OutJobActions
     internal static object Run(IClient client, JsonElement parameters)
     {
         using var profSpan = Prof.Span("outjob.run");
-        JsonFields.Only(parameters, "outjob.run params", "project_path", "path", "output_directory", "output_kind", "output_medium", "overwrite_existing", "open_output", "pdf_page", "variant_name");
+        JsonFields.Only(parameters, "outjob.run params", "project_path", "path", "output_directory", "output_kind", "output_medium", "overwrite_existing", "open_output", "pdf_page", "variant_name", "strict_outputs");
+        // strict_outputs: fail instead of skipping an output whose installed Altium exporter is broken (IPC-2581).
+        var strictOutputs = parameters.TryGetProperty("strict_outputs", out _) && JsonFields.Bool(parameters, "strict_outputs", false);
+        var skippedOutputs = new List<object>();
         var project = WorkspaceActions.ResolveProject(parameters);
         // Generators open the project's PCB/schematic documents; those are expected, not
         // unexpected views, for lifecycle reconciliation (which still closes them afterwards).
@@ -1262,8 +1298,34 @@ internal static class OutJobActions
                             native_api = process
                         });
                         bool accepted;
-                        using (Prof.Span("outjob.generate_output"))
-                            accepted = configured.Native.DM_Generate_OutputFilesTo(outputDirectory, new StringBuilder());
+                        try
+                        {
+                            using (Prof.Span("outjob.generate_output"))
+                                accepted = OutputerGeneration.DM_Generate_OutputFilesTo(configured.Native, outputDirectory, new StringBuilder());
+                        }
+                        catch (Exception failure) when (Etch.ProviderData.OutputerGenerationCore.IsBrokenIpc2581Exporter(configured.Native.DM_GeneratorName(), failure))
+                        {
+                            // Altium's own IPC-2581 exporter is binary-incompatible with this Altium (it references a
+                            // removed API member). Decided from this failure only, so it re-enables itself once the
+                            // exporter works. Skip it loudly and finish the rest, unless strict_outputs.
+                            var root = failure.GetBaseException();
+                            var warning = new
+                            {
+                                code = Etch.ProviderData.OutputerGenerationCore.Ipc2581ExporterBroken,
+                                message = "Altium's installed IPC-2581 exporter cannot run on this Altium build (it calls an API member this build no longer has), so no IPC-2581 file was written. Install a working IPC2581 extension when Altium ships one.",
+                                output = activeOutput,
+                                generator = configured.Native.DM_GeneratorName(),
+                                exception = root.GetType().FullName,
+                                missing = root.Message,
+                                exporter_module = OutputerGeneration.Ipc2581ExporterModule()
+                            };
+                            if (strictOutputs)
+                                throw new ApiException(422, Etch.ProviderData.OutputerGenerationCore.Ipc2581ExporterBroken, warning.message, new { warning, path, output_medium = medium, prior_results = nativeResults });
+                            skippedOutputs.Add(warning);
+                            nativeResults.Add(new { output = activeOutput, generator = configured.Native.DM_GeneratorName(), accepted = false, skipped = Etch.ProviderData.OutputerGenerationCore.Ipc2581ExporterBroken });
+                            AutomationModule.ReportActivity("outjob.native-skipped", activeOutput, 1, 1, warning);
+                            continue;
+                        }
                         AutomationModule.ReportActivity("outjob.native-after", activeOutput, 1, 1, new
                         {
                             generator = configured.Native.DM_GeneratorName(),
@@ -1505,6 +1567,8 @@ internal static class OutJobActions
             native_fallback_used = nativeFallbackUsed,
             expects_bom = expectsBom,
             missing_intermediate_warnings = missingFiles,
+            skipped_outputs = skippedOutputs,
+            warnings = skippedOutputs,
             empty_by_design_files = emptyByDesign,
             incompatible_outputs = incompatibleOutputs,
             page_settings = pageSettings,

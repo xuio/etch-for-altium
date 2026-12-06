@@ -42,7 +42,12 @@ internal static class DesignPcbStateActions
         JsonFields.Only(parameters, "design.pcb.apply params", "path", "desired_bundle_path", "observed_bundle_path",
             "plan_path", "approval_request_path", "approval_ledger_path", "migration_registry_fingerprint",
             "expected_plan_hash", "journal_path", "receipt_path", "approval_path", "attribution_ledger_path", "fault_after", "artifact_path");
-        var input = Inputs(parameters, ledgerRequired: true);
+        // Self-test canary rule: an `etch upgrade check` job without an approval, on a board etch staged into its own canary
+        // work dir (the host's grant names it; SelfTestCanaryCore), applies without the approval chain. Nowhere else.
+        var selfTestCanary = !parameters.TryGetProperty("approval_path", out _)
+            && parameters.TryGetProperty("path", out var canaryPath) && canaryPath.ValueKind == JsonValueKind.String
+            && SelfTestCanaryCore.CurrentCovers(canaryPath.GetString()!);
+        var input = Inputs(parameters, ledgerRequired: !selfTestCanary);
         var config = ServerConfig.Load();
         var journalPath = config.RequireAllowedPath(Required(parameters, "journal_path"));
         var receiptPath = config.RequireAllowedPath(Required(parameters, "receipt_path"));
@@ -66,7 +71,7 @@ internal static class DesignPcbStateActions
                 });
         if ((freshPlan["blockers"]?.AsArray().Count ?? 0) != 0)
             throw new ApiException(409, "DESIGN_PLAN_BLOCKED", "The exact approved plan still contains blockers.", freshPlan["blockers"]?.DeepClone());
-        var attribution = ApprovalAttributionActions.Require(parameters, freshPlan);
+        var attribution = selfTestCanary ? null : ApprovalAttributionActions.Require(parameters, freshPlan);
         var operations = freshPlan["operations"]?.AsArray().OfType<JsonObject>().ToArray() ?? [];
         if (operations.Length == 0)
             return new
@@ -301,13 +306,17 @@ internal static class DesignPcbStateActions
                 ["native_polygon_repour_count"] = polygonRepourCount,
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
-            ApprovalAttributionActions.Attach(receipt, attribution);
+            if (attribution is not null)
+                ApprovalAttributionActions.Attach(receipt, attribution);
+            else
+                receipt["approval"] = "self-test canary exemption";
             StampWrite(receiptPath, receipt);
             journal["status"] = "complete";
             journal["receipt_path"] = receiptPath;
             journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             StampWrite(journalPath, journal);
-            ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
+            if (attribution is not null)
+                ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
             return new
             {
                 status = "converged",

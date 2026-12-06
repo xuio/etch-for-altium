@@ -427,6 +427,11 @@ internal static class LibraryActions
         return library;
     }
 
+    /// <summary>True when Altium's private memory is above three quarters of the lifecycle memory ceiling: from there on
+    /// etch hands memory back eagerly (the extra forced collections after a native release, closing sheets early).</summary>
+    internal static bool UnderMemoryPressure() =>
+        System.Diagnostics.Process.GetCurrentProcess().PrivateMemorySize64 > ServerConfig.Load().LifecycleMemoryCeilingBytes / 4 * 3;
+
     internal static void ReleaseComAndCollect()
     {
         for (var pass = 0; pass < 2; pass++)
@@ -471,7 +476,12 @@ internal static class LibraryActions
             IClientHelper.CloseDocument(client, document);
         }
         ReleasePcbLibrary(path);
-        ReleaseComAndCollect();
+        // DestroyPCBLibrary frees the native library; the second pair of forced collections only hands the managed
+        // heap back sooner (2-5 s each on a large heap after a whole-library apply). Run it under memory pressure only.
+        if (UnderMemoryPressure())
+            ReleaseComAndCollect();
+        else
+            Prof.Count("library.observe.collect_skipped");
     }
 
     internal static PrimitivePage InspectPcbPrimitives(PCB.IPCB_LibComponent component, int offset, int limit)

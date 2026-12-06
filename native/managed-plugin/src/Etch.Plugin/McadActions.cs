@@ -172,16 +172,15 @@ internal static class McadActions
             .Where(value => value is not null).Select(value => new { name = value!.DM_Name(), value = value.DM_Value() }).ToArray();
         // The override is the outputer's whole configuration record (a partial "Name=Value" list is
         // ignored): its own record with the three pad-hole flags switched on.
-        var record = configured.FirstOrDefault(value => value.value.StartsWith("Record=ExportSTEPView", StringComparison.Ordinal))?.value
+        var record = Etch.ProviderData.OutputerGenerationCore.StepConfigurationRecord(configured.Select(value => value.value))
             ?? throw new ApiException(422, "OUTJOB_STEP_CONFIGURATION_MISSING", outjobPath, new { configured });
-        var overrides = requestedOverrides ?? System.Text.RegularExpressions.Regex.Replace(record,
-            "(Include(Mechanical|Electrical|Free)PadHoles)=False", "$1=True");
+        var overrides = requestedOverrides ?? Etch.ProviderData.OutputerGenerationCore.AllPadHolesOverride(record);
         Directory.CreateDirectory(outputDirectory);
         var before = Directory.EnumerateFiles(outputDirectory, "*", SearchOption.AllDirectories).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var request = new System.Text.StringBuilder(overrides);
         bool accepted;
         using (Prof.Span("mcad.step_generate"))
-            accepted = step.DM_Generate_OutputFilesTo(outputDirectory, request);
+            accepted = OutputerGeneration.DM_Generate_OutputFilesTo(step, outputDirectory, request);
         using var profHash = Prof.Span("mcad.step_hash");
         var files = Directory.EnumerateFiles(outputDirectory, "*", SearchOption.AllDirectories)
             .Where(path => !before.Contains(path) || File.GetLastWriteTimeUtc(path) > DateTime.UtcNow.AddMinutes(-5))
@@ -197,6 +196,7 @@ internal static class McadActions
             overrides,
             returned = request.ToString(),
             files,
+            native_member = OutputerGeneration.Route,
             authority = "IWSM_Outputer.DM_Generate_OutputFilesTo with per-run parameter overrides; the OutJob file is unchanged"
         };
     }

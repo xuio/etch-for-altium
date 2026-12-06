@@ -134,6 +134,30 @@ bound plan, review, approval and attribution ledger) use `etch release plan` / `
 `etch release apply --plan P --approval A --attribution-ledger L`, or `etch apply --release`, which also makes
 render QA findings fatal. Details in [CLI-REFERENCE.md](CLI-REFERENCE.md) ("Transaction planning and publication").
 
+### Add the library to a project
+
+A library that is a member of the project is a *project library*: the Components panel lists it under the
+project, and compile and ECO resolve its parts. Add one (SchLib, PcbLib, IntLib, DbLib or SvnDbLib) like any
+other project document:
+
+```sh
+etch call project.documents.add --params-file add-libraries.json
+```
+
+with `add-libraries.json`:
+
+```json
+{"project_path": "C:/work/board/board.PrjPcb",
+ "paths": ["C:/work/board/my-parts.SchLib", "C:/work/board/my-parts.PcbLib"],
+ "expected_project_sha256": "<sha256 of the .PrjPcb>"}
+```
+
+The call is hash-guarded, saves the project, reads the membership back and restores the project file on any
+failure. Its result has a `libraries` block that lists the three places Altium looks for parts, which are separate:
+`project_libraries` (project members, what this call adds), `search_paths` (the project's library search paths in
+Project Options) and `installed_libraries` (the workspace's installed libraries, a user preference outside the
+project, which etch reads but does not change).
+
 ## With an LLM
 
 After `etch mcp install` your client has the `etch_pull`, `etch_apply`, `etch_render` and `etch_status`

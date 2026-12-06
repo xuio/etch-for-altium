@@ -489,6 +489,7 @@ internal sealed class MainThreadDispatcher
             });
             var elapsed = Stopwatch.StartNew();
             var outcome = "succeeded";
+            string? validationRun = null;
             object? nativeResult = null;      // the action's own result (lifecycle reads its resource_actuals)
             var stage = Stopwatch.StartNew();
             // Host-only actions never call into Altium: no Messages read. Messages-judged actions read the whole panel;
@@ -534,21 +535,28 @@ internal sealed class MainThreadDispatcher
                     selfWriteLease = EtchSelfWriteGuard.BeginSelfSave();
                 }
                 profJob?.Stage("action");
+                // A self-test job inside the self-test root is the live validation run of self-discovered native data.
+                validationRun = job.SelfTest is { Allowed: true } ? job.Id : null;
+                if (validationRun is not null) NativeBindings.BeginValidation(validationRun);
                 var result = job.Action switch
                 {
                     "system.worker.status" => ReloadableWorkerHost.Status(job.Params),
                     "system.worker.reload" => ReloadableWorkerHost.Reload(job.Params),
                     "sync.mutation_guard.probe" => DocumentSyncActions.ProbeMutationGuard(job.Params),
-                    _ => ReloadableWorkerHost.Execute(job.Action, job.Params)
+                    _ => ReloadableWorkerHost.Execute(job.Action, SelfTestCanary.WithGrant(job.Action, job.Params, job.SelfTest))
                 };
                 RenderOutputWrites.Flush();   // host-side render writes (the worker flushes its own before it answers)
                 job.TimingsMs["native_action"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                 stage.Restart();
                 nativeResult = result;   // serialized on the completion lane ("job.serialize" span there)
+                if (validationRun is not null) NativeBindings.EndValidation(validationRun, true);
             }
             catch (Exception ex)
             {
                 outcome = "failed";
+                if (validationRun is not null)
+                    try { NativeBindings.EndValidation(validationRun, false); }
+                    catch (Exception end) when (end is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { JobErrorLog.Write(job.Id, "validation", end.ToString()); }
                 // A renamed or removed Altium enum member (AltiumEnum lookup by name) means this action does not fit the
                 // running Altium: report it like the surface probe does, not as a generic operation failure.
                 job.Error = ex is ApiException api
@@ -712,9 +720,6 @@ internal sealed class MainThreadDispatcher
                 coalesced_with = coalescedWith
             });
     }
-
-    /// <summary>Completions still running on the background lane (0 = every finished job is terminal).</summary>
-    internal int PendingCompletions => _completions.Pending;
 
     /// <summary>Called (on the reporting thread, at most ~4 per second) after a running job's progress changed. The etch
     /// panel sets it to repaint its Running rows while the action holds Altium's UI thread.</summary>

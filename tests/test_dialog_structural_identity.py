@@ -253,7 +253,7 @@ def test_monitor_settle_is_scoped_press_free_and_fails_closed_unchanged():
     settle_call = region[region.index("DialogDeclaredSettle.Run("):region.index("fingerprintHash = HashFingerprint(fingerprint);")]
     for forbidden in ("PostMessage(", "InvokePolicy(", "InvokeFingerprintBoundAck(", "Block(", "WriteIncident("):
         assert forbidden not in settle_call, forbidden
-    assert "ACTION_DIALOG_SIGNIN_LICENSE_DENIED" in region[region.index("Outcome.Denied"):]
+    assert "DialogStructuralIdentity.DeniedCode(fingerprint.ClassName, fingerprint.Title)" in region[region.index("Outcome.Denied"):]
     assert "settle_ms = settleMs" in source and "transient_structure_sha256 = transientStructures" in source
     armed = source[source.index("private static DialogStructuralIdentity.Profile[] ArmedDeclaredProfiles()"):source.index("private static bool TryDelegateExpectedActionDialog(")]
     assert "string.IsNullOrWhiteSpace(running)) return [];" in armed and "ArmedExpectation(document.RootElement, running)" in armed

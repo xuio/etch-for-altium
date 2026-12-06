@@ -21,7 +21,7 @@ def test_generated_api_surface_matches_registry():
     rows = module.actions(ROOT / "native/managed-plugin/src/Etch.Plugin/CapabilityCatalog.cs")
     assert (ROOT / "generated/actions.json").read_text() == module.manifest(rows)
     assert (ROOT / "generated/openapi.json").read_text() == module.openapi(rows)
-    assert (ROOT / "src/etch_for_altium/generated_client.py").read_text() == module.client(rows)
+    assert not (ROOT / "src/etch_for_altium/generated_client.py").exists()     # one Python client: ManagedBridge
 
 
 def test_compatibility_contract_is_capability_based_and_has_no_patch_pin():

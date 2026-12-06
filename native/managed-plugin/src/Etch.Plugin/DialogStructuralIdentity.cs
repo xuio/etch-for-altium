@@ -20,8 +20,19 @@ internal static class DialogStructuralIdentity
 
     // Checked against raw class/title BEFORE normalization, profile lookup or a lease.
     internal static bool Denied(string className, string title) => Regex.IsMatch(className + "\n" + title,
-        @"license|licensing|sign[\s_-]*in|signin|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)",
+        @"license|licensing|sign[\s_-]*in|signin|\blog[\s_-]*in\b|\blogin\b|\ba365\b|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    // Altium 365 / account sign-in (owner rule 2026-12-06): etch never triggers, uses or completes a sign-in.
+    // A matching window is cancelled/closed without typing and the job fails fast with SignInCode.
+    internal const string SignInCode = "ALTIUM_SIGN_IN_REQUIRED";
+    internal const string SignInMessage = "Altium opened an Altium 365 / account sign-in window. etch never signs in: it closed the window without typing anything and stopped this job. Sign in yourself in Altium only if you want to, then run the job again.";
+    internal static bool SignIn(string className, string title) => Regex.IsMatch(className + "\n" + title,
+        @"\bsign[\s_-]*in\b|\bsignin\b|\blog[\s_-]*in\b|\blogin\b|\ba365\b|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)|account",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    /// <summary>The job error code of a denied window: the sign-in code for sign-in/account windows, else the licence deny code.</summary>
+    internal static string DeniedCode(string className, string title) => SignIn(className, title) ? SignInCode : "ACTION_DIALOG_SIGNIN_LICENSE_DENIED";
+    internal static string DeniedMessage(string className, string title, string other) => SignIn(className, title) ? SignInMessage : other;
 
     // Native floating dock frames are not dialogs. Keep this exception narrower
     // than the host monitor's existing TClientBarControl exclusion: never ignore

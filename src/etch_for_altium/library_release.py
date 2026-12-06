@@ -42,7 +42,7 @@ def compile_manifest(draft: dict, *, bundle_loader: Callable[[str],dict]=load) -
     if not rows or any(not isinstance(value,str) for value in ids) or len(set(ids))!=len(ids): raise ValueError("libraries require unique string ids")
     bundles={};exports={}
     for position,row in enumerate(rows):
-        required=("id","kind","target_path","staging_path","desired_bundle_path","asset_directory","plan_path","state_path","receipt_path")
+        required=("id","kind","target_path","staging_path","desired_bundle_path","asset_directory","plan_path","state_path","receipt_path","approval_path","attribution_ledger_path")
         missing=[field for field in required if not isinstance(row.get(field),str) or not row[field]]
         # positions and the required names only: never echo values read from the draft
         if missing: raise ValueError(f"library release entry {position} missing fields: {missing}")
@@ -90,10 +90,34 @@ def validate_manifest(value: dict) -> dict:
     return {"valid":not errors,"errors":errors,"library_count":len(value.get("libraries",[])),"binding_count":len(value.get("bindings",[]))}
 
 
+APPLY_INPUTS=("approval_path","attribution_ledger_path")
+
+
+def _common(row: dict) -> dict:
+    common={"path":row["staging_path"],"desired_bundle_path":row["desired_bundle_path"],"asset_directory":row["asset_directory"]}
+    for name in ("layer_profile","require_layer_profile","allow_delete","approvals"):
+        if name in row: common[name]=deepcopy(row[name])
+    return common
+
+
+def _prior(row: dict) -> dict:
+    # The plugin refuses a null prior_state_path: send it only when the row names one.
+    return {"prior_state_path":row["prior_state_path"]} if row.get("prior_state_path") else {}
+
+
 def execute(manifest: dict, call: Callable[[str,dict],dict], *, journal_path: Path) -> dict:
-    """Run or resume one serial native release; only publication mutates targets."""
+    """Run or resume one serial native release; only publication mutates targets.
+
+    The first run prepares the staging copies, writes one saved plan per library and stops with
+    phase ``awaiting_approval``. Each plan then goes through the normal reviewed approval flow
+    (``etch release review`` / ``review-plan`` and ``etch release approve`` into the row's
+    ``approval_path``). The next run applies every saved plan with its approval and attribution
+    ledger, then publishes all libraries together. Plans are never re-made after approval.
+    """
     validation=validate_manifest(manifest)
     if not validation["valid"]: raise ValueError(validation["errors"])
+    missing=[row.get("id") for row in manifest["libraries"] if any(not row.get(name) for name in APPLY_INPUTS)]
+    if missing: raise ValueError(f"release libraries need approval_path and attribution_ledger_path: {missing}")
     manifest_hash=manifest["content_hash"]
     if journal_path.exists():
         journal=json.loads(journal_path.read_text(encoding="utf-8-sig"))
@@ -109,17 +133,27 @@ def execute(manifest: dict, call: Callable[[str,dict],dict], *, journal_path: Pa
         result=prepared.get("result",prepared)
         if result.get("status")!="prepared": raise RuntimeError("native release prepare did not complete")
         journal["phase"]="prepared";journal["prepared_entries"]=result["entries"];_write(journal_path,journal)
+    if journal["phase"]=="prepared":
+        for identifier in manifest["order"]:
+            if journal["libraries"].get(identifier,{}).get("status")=="planned": continue
+            row=by_id[identifier]
+            planned=call("library.state.plan",{**_common(row),**_prior(row),"plan_path":row["plan_path"]})
+            plan=planned.get("result",planned)
+            if plan.get("status")!="planned" or plan.get("blocker_count")!=0:
+                # name each blocker's resource and reason (for example a missing electrical-risk approval; the row's "approvals" lists them)
+                reasons="; ".join(f"{item.get('address')}: {item.get('reason')}" for item in (plan.get("blockers") or [])[:5] if isinstance(item,dict))
+                raise RuntimeError(f"release plan blocked for {identifier}"+(f" ({reasons})" if reasons else ""))
+            journal["libraries"][identifier]={"status":"planned","plan_hash":plan.get("plan_hash"),"plan_path":row["plan_path"]};_write(journal_path,journal)
+        journal["phase"]="awaiting_approval"
+        journal["approvals_required"]=[{"id":identifier,"plan_path":by_id[identifier]["plan_path"],"plan_hash":journal["libraries"][identifier].get("plan_hash"),"approval_path":by_id[identifier]["approval_path"]} for identifier in manifest["order"]]
+        _write(journal_path,journal);return journal
     for identifier in manifest["order"]:
         if journal["libraries"].get(identifier,{}).get("status")=="converged": continue
-        row=by_id[identifier];common={"path":row["staging_path"],"desired_bundle_path":row["desired_bundle_path"],"asset_directory":row["asset_directory"]}
-        for name in ("layer_profile","require_layer_profile","allow_delete","approvals"):
-            if name in row: common[name]=deepcopy(row[name])
-        planned=call("library.state.plan",{**common,"prior_state_path":row.get("prior_state_path"),"plan_path":row["plan_path"]})
-        plan=planned.get("result",planned)
-        if plan.get("status")!="planned" or plan.get("blocker_count")!=0: raise RuntimeError(f"release plan blocked for {identifier}")
-        applied=call("library.state.apply",{**common,"prior_state_path":row.get("prior_state_path"),"plan_path":row["plan_path"],"state_path":row["state_path"],"receipt_path":row["receipt_path"]})
+        row=by_id[identifier];planned_hash=journal["libraries"].get(identifier,{}).get("plan_hash")
+        applied=call("library.state.apply",{**_common(row),**_prior(row),"plan_path":row["plan_path"],"state_path":row["state_path"],"receipt_path":row["receipt_path"],**{name:row[name] for name in APPLY_INPUTS}})
         result=applied.get("result",applied)
         if result.get("status")!="converged" or not re.fullmatch(r"[0-9a-f]{64}",str(result.get("native_sha256",""))): raise RuntimeError(f"candidate convergence failed for {identifier}")
+        if planned_hash and result.get("plan_hash") and result["plan_hash"]!=planned_hash: raise RuntimeError(f"applied plan differs from the approved plan for {identifier}")
         journal["libraries"][identifier]={"status":"converged","plan_hash":result.get("plan_hash"),"native_sha256":result["native_sha256"],"source_snapshot":result.get("source_snapshot")};_write(journal_path,journal)
     entries=[{"id":identifier,"staging_path":by_id[identifier]["staging_path"],"target_path":by_id[identifier]["target_path"],"expected_sha256":journal["libraries"][identifier]["native_sha256"]} for identifier in manifest["order"]]
     journal["phase"]="publishing";journal["publish_entries"]=entries;_write(journal_path,journal)

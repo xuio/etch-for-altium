@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
@@ -68,15 +69,46 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def canary_root(instance: str | None) -> str:
+    """Where `etch upgrade check` stages its throwaway work dirs on the host for this plugin instance (the plugin
+    accepts self-test writes only below it: AltiumCompatCore.SelfTestWorkDir)."""
+    return CANARY_ROOT if instance in (None, "default") else rf"{CANARY_ROOT}\instances\{instance}"
+
+
+class UpgradeCanaryRootNotAllowed(ValueError):
+    """The instance's allowedRoots do not cover its canary root, so every staged copy would be refused with
+    PATH_NOT_ALLOWED (one failure per family). Stop before staging and say how to allow it."""
+    code = "UPGRADE_CANARY_ROOT_NOT_ALLOWED"
+    hint = "allow the canary root on the host: `etch [--instance ID] setup --add-root <canary root>`"
+
+
+def canary_root_preflight(run: "Run") -> None:
+    """Read-only probe of the run's work dir (artifact GET: 404 = allowed, 403 PATH_NOT_ALLOWED = outside every
+    allowed root); raises UpgradeCanaryRootNotAllowed before anything is staged."""
+    if getattr(run.bridge, "_request_bytes", None) is None:
+        return
+    try:
+        run.remote_sha256(rf"{run.root}\.etch-root-probe")
+    except ManagedBridgeError as exc:
+        error = (exc.payload.get("error") if isinstance(exc.payload, dict) else None) or {}
+        if exc.status == 403 and error.get("code") == "PATH_NOT_ALLOWED":
+            root = canary_root(run.instance)
+            option = "" if run.instance == "default" else f" --instance {run.instance}"
+            raise UpgradeCanaryRootNotAllowed(
+                f"`etch upgrade check`: the plugin's allowedRoots do not include {root}, where the self test stages its "
+                f"throwaway copies; nothing was staged. Allow it on the host: `etch{option} setup --add-root {root}`") from None
+    except RuntimeError:
+        return                                      # an unexpected hash match is no refusal
+
+
 class Run:
     """One canary run: staged candidates on the host, job records on the client."""
 
     def __init__(self, bridge: ManagedBridge, state_dir: Path, log: Log):
         self.bridge, self.log = bridge, log
         self.stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        instance = getattr(bridge, "instance_id", None)
-        root = CANARY_ROOT if instance in (None, "default") else rf"{CANARY_ROOT}\instances\{instance}"
-        self.root = rf"{root}\upgrade-check-{self.stamp}"
+        self.instance = getattr(bridge, "instance_id", None) or "default"
+        self.root = rf"{canary_root(self.instance)}\upgrade-check-{self.stamp}"
         self.local = state_dir / "upgrade" / self.stamp
         self.local.mkdir(parents=True, exist_ok=True)
         self.hashes: dict[str, str] = {}
@@ -293,12 +325,17 @@ def _c6_cases(run: Run) -> dict[str, dict]:
 #: POSE_COMPONENT with the STEP body; the OutJob is a stock AD26 file carrying the IPC2581 outputer.
 CANARY_INPUTS = {"schlib": "ETCH_CANARY_SCHLIB", "pcblib": "ETCH_CANARY_PCBLIB",
                  "outjob": "ETCH_CANARY_OUTJOB", "step": "ETCH_CANARY_STEP"}
+#: Site inputs of the route cases (etch_upgrade_families.ROUTES) that etch cannot ship: the OutJobs the OutJob-run
+#: and board-STEP routes run, and a .RUL file for the rules-import route. Missing -> that route (and so its family)
+#: is skipped, never passed.
+ROUTE_INPUTS = {"outjob_fab": "ETCH_CANARY_OUTJOB_FAB", "outjob_assembly": "ETCH_CANARY_OUTJOB_ASSEMBLY",
+                "rules": "ETCH_CANARY_RULES"}
 
 
 def canary_input(key: str, env: dict[str, str] | None = None) -> Path:
     """ETCH_CANARY_<KEY> > config upgrade_canary.<key> > site file upgrade_canary.<key>; must exist."""
     env = os.environ if env is None else env
-    variable = CANARY_INPUTS[key]
+    variable = {**CANARY_INPUTS, **ROUTE_INPUTS}[key]
     configured = (etch_site.config_data(env).get("upgrade_canary") or {}).get(key)
     if env.get(variable) or configured:
         path = Path(env.get(variable) or configured).expanduser()
@@ -313,6 +350,16 @@ def canary_input(key: str, env: dict[str, str] | None = None) -> Path:
 POSE_COMPONENT = "USB_C_12401610E4_2A"
 
 
+def calibration_root(run_root: str) -> str:
+    """The pose matrix's candidate folder for a run work dir: ``etch-operations-ma2`` directly under the canary root
+    of the instance (``<work root>\\canaries`` or ``<work root>\\canaries\\instances\\<id>``), which the plugin's
+    calibration guard requires and which stays inside a non-default instance's allowed canary root."""
+    match = re.match(r"^(.*?\\canaries(?:\\instances\\[^\\]+)?)\\(.+)$", run_root, re.IGNORECASE)
+    if match is None:
+        raise ValueError(f"not a canary work dir: {run_root}")
+    return rf"{match.group(1)}\etch-operations-ma2\{match.group(2)}"
+
+
 def pose_matrix(run: Run, only: set[str] | None = None) -> dict[str, dict]:
     """18 native board-STEP/IPC-2581 exports of one USB-C body under known transforms.
 
@@ -321,7 +368,7 @@ def pose_matrix(run: Run, only: set[str] | None = None) -> dict[str, dict]:
     probe places the part itself on the cleared board and restores board and OutJob byte-exactly.
     Altium names the STEP after the board, so the case output is ``NODEMCU_ESP12.step``.
     """
-    root = run.root.replace("\\canaries\\", "\\canaries\\etch-operations-ma2\\")
+    root = calibration_root(run.root)
     def stage(source: Path, relative: str) -> str:
         return _stage_at(run, source, rf"{root}\{relative}")
     library = stage(canary_input("pcblib"), r"lib\etch-canary.PcbLib")
@@ -439,13 +486,6 @@ class UpgradeCanaryFixturesMissing(ValueError):
     hint = "reinstall etch (the installer, or `pip install --force-reinstall etch-for-altium`)"
 
 
-class UpgradeCanaryInputsMissing(ValueError):
-    """`etch upgrade check` from a checkout without the site canary inputs (it would fail two of six groups)."""
-    code = "UPGRADE_CANARY_INPUTS_MISSING"
-    hint = ("set ETCH_CANARY_SCHLIB, ETCH_CANARY_PCBLIB, ETCH_CANARY_OUTJOB and ETCH_CANARY_STEP "
-            "(docs/STANDALONE.md); a remote run also needs ETCH_HOST_SSH=user@host")
-
-
 class UpgradeHostSshMissing(ValueError):
     """A remote `etch upgrade check` without a developer ssh target: the pose matrix hashes X2.EXE and the native
     STEP/IPC modules on the host over ssh, so the run would fail there after several minutes."""
@@ -557,11 +597,77 @@ def probe_incompatible(probe: dict | None) -> dict[str, list]:
             if isinstance(row, dict) and row.get("state") == "incompatible"}
 
 
+def native_bindings_refresh(bridge: ManagedBridge, log: Log) -> dict:
+    """Before the self tests: hand the cached signed binding update to the plugin and let it resolve the build-specific
+    data of a new Altium build itself (reads module files only; no document is touched). Never fails the check."""
+    from . import etch_compat
+    pushed = etch_compat.sync_bindings(bridge)
+    try:
+        status = bridge.call("system.native_bindings.status", {"operations": [], "discover": True})
+    except ManagedBridgeError as exc:
+        log(f"native bindings: status unavailable ({exc.status})")
+        return {"update": pushed}
+    result = status.get("result", status)
+    if result.get("table_source") == "automatic":
+        log(f"native bindings: Altium {result.get('altium_version')} is newer than this etch's table; "
+            f"{len(result.get('off') or {})} build-specific operations off, {len(result.get('pending_validation') or [])} awaiting live validation")
+    return {"update": pushed, "table_source": result.get("table_source")}
+
+
 def append_selftest_record(build: dict, families: list[str], evidence: dict, path: Path | None = None) -> dict:
-    """Append one ``selftest`` qualification record through the shared record helper (atomic, append-only)."""
+    """Append one ``selftest`` qualification record through the shared record helper (atomic, append-only).
+    ``basis: routes``: the families passed their smoke case and every route case (not a smoke case alone)."""
     from . import etch_compat
     return etch_compat.append_record("selftest", families, etch_compat.user_name(), "etch upgrade check passed",
-                                     evidence, build=build, path=path)
+                                     {**evidence, "basis": QUALIFICATION_BASIS}, build=build, path=path)
+
+
+#: What a passed family proves (receipt ``qualification_basis``, record ``evidence.basis``, list entry ``basis``):
+#: its smoke case and every native write route case of the family passed.
+QUALIFICATION_BASIS = "routes"
+
+
+def _run_routes(run: Run, routes: tuple, hidden: dict, cases: dict, log: Log) -> dict[str, dict]:
+    """Run the route cases of one family; ``{route: passed | failed(reason) | skipped(reason)}``."""
+    from .etch_upgrade_families import CaseSkipped
+    results: dict[str, dict] = {}
+    for route in routes:
+        blocked = sorted(action for action in route.actions if action in hidden)
+        started = time.monotonic()
+        if route.run is None:
+            result = {"status": "skipped", "reason": "no self test for this route yet: " + route.pending}
+        elif route.blocked:
+            result = {"status": "skipped", "reason": "expected-blocked: " + route.blocked}
+        elif blocked:
+            result = {"status": "skipped", "reason": "api-incompatible: " + ", ".join(blocked)}
+        else:
+            try:
+                found = route.run(run)
+                cases.update(found)
+                result = {"status": "passed", "cases": sorted(found)}
+            except CaseSkipped as skip:
+                result = {"status": "skipped", "reason": str(skip)}
+            except (ManagedBridgeError, RuntimeError, KeyError, ValueError, OSError, TypeError, IndexError) as error:
+                result = {"status": "failed", "reason": f"{getattr(error, 'code', None) or type(error).__name__}: {error}"[:500]}
+        result.update(family=route.family, label=route.label, seconds=round(time.monotonic() - started, 1))
+        results[route.route] = result
+        log(f"  {result['status'].upper():<6} route {route.route:<16} {result.get('reason') or route.label}")
+    return results
+
+
+def family_verdict(smoke: dict, routes: dict[str, dict]) -> dict:
+    """A family passes only when its smoke case and every one of its route cases passed: one failed route fails it,
+    one skipped (or not yet self-tested) route leaves it skipped, i.e. unqualified."""
+    verdict = dict(smoke, routes=sorted(routes))
+    if smoke["status"] != "passed":
+        return verdict
+    for state in ("failed", "skipped"):
+        hit = sorted(route for route, result in routes.items() if result["status"] == state)
+        if hit:
+            verdict["status"] = state
+            verdict["reason"] = "; ".join(f"route {route}: {routes[route]['reason']}" for route in hit)[:500]
+            return verdict
+    return verdict
 
 
 def _family_plan(selected: list[str] | None, catalogue: dict[str, dict[str, list[str]]]) -> list[str]:
@@ -598,10 +704,13 @@ def check(bridge: ManagedBridge, state_dir: Path, log: Log, *, pose: Callable[[R
     except (ManagedBridgeError, AttributeError, OSError):
         hidden = {}
     hidden.update(probe_incompatible(probe))
+    native = native_bindings_refresh(bridge, log)
     run = Run(bridge, state_dir, log)
+    canary_root_preflight(run)                        # stops here when the instance cannot stage its copies
     by_family = {case.family: case for case in cases_module.CASES}
     results: dict[str, dict] = {}
     cases: dict[str, dict] = {}
+    route_results: dict[str, dict] = {}
     from .etch_progress import FamilyEta
     eta = FamilyEta(len(plan))
     for family in plan:
@@ -628,10 +737,20 @@ def check(bridge: ManagedBridge, state_dir: Path, log: Log, *, pose: Callable[[R
             results[family] = {"status": "passed", "cases": sorted(found), "writes": len(writes),
                                "seconds": round(time.monotonic() - started, 1)}
             log(f"PASS   {family:<18} {time.monotonic() - started:6.1f}s  {case.label}  {eta.text()}")
+        except getattr(cases_module, "CaseSkipped", ()) as skip:
+            results[family] = {"status": "skipped", "reason": str(skip), "seconds": round(time.monotonic() - started, 1)}
+            log(f"SKIP   {family:<18} {skip}  {eta.text()}")
         except (ManagedBridgeError, RuntimeError, KeyError, ValueError, OSError, TypeError, IndexError) as error:
             reason = f"{getattr(error, 'code', None) or type(error).__name__}: {error}"
             results[family] = {"status": "failed", "reason": reason[:500], "seconds": round(time.monotonic() - started, 1)}
             log(f"FAIL   {family:<18} {time.monotonic() - started:6.1f}s  {reason[:300]}  {eta.text()}")
+        routes = cases_module.routes_for(family)
+        if routes and results[family]["status"] == "passed":
+            found_routes = _run_routes(run, routes, hidden, cases, log)
+            route_results.update(found_routes)
+            results[family] = family_verdict(results[family], found_routes)
+            if results[family]["status"] != "passed":
+                log(f"{results[family]['status'].upper():<6} {family:<18} not qualified: {results[family]['reason'][:300]}")
     extended: dict[str, Any]
     missing = extended_inputs_missing(env)
     if families:
@@ -663,11 +782,13 @@ def check(bridge: ManagedBridge, state_dir: Path, log: Log, *, pose: Callable[[R
     failed = sorted(family for family, result in results.items() if result["status"] == "failed")
     receipt = {"schema": "org.etch.upgrade-selftest-receipt", "version": 1, "etch_version": __version__,
                "altium": build, "run": run.stamp, "work_dir": run.root, "self_test_field": SELF_TEST_FIELD,
+               "qualification_basis": QUALIFICATION_BASIS, "routes": route_results,
                "families": results, "cases": cases, "extended": extended, "settings": settings}
     receipt_path = run.local / "selftest-receipt.json"
     receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True), encoding="utf-8")
     evidence = {"receipt": str(receipt_path), "sha256": _sha256(receipt_path)}
     summary: dict[str, Any] = {"run": run.stamp, "evidence": str(run.local), "receipt": evidence, "families": results,
+                               "routes": route_results, "native_bindings": native,
                                "passed": passed, "failed": failed, "cases": sorted(cases), "extended": extended,
                                "settings": settings, "mode": mode, "status": "failed" if failed else "passed"}
     if not passed:
@@ -722,8 +843,10 @@ def format_summary(summary: dict) -> str:
     for family, result in summary["families"].items():
         detail = result.get("reason") or ", ".join(result.get("cases") or [])
         lines.append(f"{result['status']:<18} {family:<18} {detail}")
+    for route, result in (summary.get("routes") or {}).items():
+        lines.append(f"  route {result['status']:<10} {route:<18} {result.get('reason') or result.get('label') or ''}")
     record = summary.get("record") or {}
-    lines.append("qualified for writes: " + (", ".join(record["families"]) if record.get("written")
+    lines.append("qualified for writes (smoke case and every write route passed): " + (", ".join(record["families"]) if record.get("written")
                                              else f"none ({record.get('reason', 'no record')})"))
     lines.append(f"receipt: {summary['receipt']['receipt']}")
     return "\n".join(lines)

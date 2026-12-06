@@ -13,15 +13,10 @@ from etch_for_altium import etch_daily, library_form, library_state
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "fixtures" / "library-form"
-#: Larger real libraries, when the checkout has them (not part of the public export).
-EXTRA = ROOT.parent.parent / "hardware" / "altium" / "library-ir" / "observed"
 
 
 def _real_bundles() -> list[Path]:
-    paths = sorted(FIXTURES.glob("*.observed.json"))
-    if EXTRA.is_dir():
-        paths += sorted(EXTRA.glob("*.json"))
-    return paths
+    return sorted(FIXTURES.glob("*.observed.json"))  # larger real libraries: the site suite
 
 
 def _full(name: str) -> dict:
@@ -58,6 +53,9 @@ def _pad(document: dict, designator: str) -> dict:
 @pytest.mark.parametrize("path", _real_bundles(), ids=lambda path: path.name)
 def test_every_real_primitive_round_trips_exactly(path):
     full = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not str(full.get("schema", "")).startswith("org.etch."):
+        # monorepo data written before the rename; 1.8.1 reads only org.etch.* (one-time private migration script)
+        pytest.skip(f"{path.name}: pre-rename schema id; migrate it before etch reads it")
     short = library_form.compact(full, transport=True)
     # Through JSON text, as a pulled file is read back.
     assert library_form.expand(json.loads(library_state.dump_text(short))) == full

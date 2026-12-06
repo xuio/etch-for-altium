@@ -103,9 +103,7 @@ internal static class LibrarySchemaActions
         var source = ExistingPath(parameters, "source_path");
         var document = ReadObject(source);
         var schema = StringValue(document, "schema");
-        // Plans and receipts record the canonical org.etch.* id even for a document written under a pre-rename id
-        // (the source file itself stays identified by source_sha256), so receipts validate against the public schema.
-        var sourceSchema = CanonicalSchema(schema);
+        var sourceSchema = schema;
         var target = JsonFields.String(parameters, "target_version", CurrentVersion(schema))!;
         if (target != CurrentVersion(schema))
             throw new ApiException(400, "UNSUPPORTED_TARGET_VERSION", target, new
@@ -598,13 +596,7 @@ internal static class LibrarySchemaActions
         _ => 1
     };
 
-    private static string CanonicalSchema(string schema)
-    {
-        if (Etch.ProviderData.IrNamespace.IsLegacy(schema))
-            schema = Etch.ProviderData.IrNamespace.RewriteId(schema);
-        return schema;
-    }
-    private static string CurrentVersion(string schema) => CanonicalSchema(schema) switch
+    private static string CurrentVersion(string schema) => schema switch
     {
         ComponentSchema or SymbolSchema or ReleaseSchema => LibraryVersion,
         BundleSchema or StateSchema => ProviderVersion,
@@ -648,7 +640,7 @@ internal static class LibrarySchemaActions
     }
     private static void ValidateCurrentLibraryDocument(JsonObject value)
     {
-        var schema = CanonicalSchema(StringValue(value, "schema"));
+        var schema = StringValue(value, "schema");
         var version = StringValue(value, "version");
         if (version != CurrentVersion(schema))
             throw new ApiException(400, "INVALID_LIBRARY_VERSION", version);
