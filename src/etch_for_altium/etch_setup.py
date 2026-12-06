@@ -233,20 +233,29 @@ def own_launcher(executable: str | None = None) -> Path | None:
     return candidate if exe.parent.name.lower() == "python" and candidate.is_file() else None
 
 
-def path_launchers(env: Mapping[str, str] | None = None, *, windows: bool | None = None) -> list[Path]:
-    """Every ``etch`` a shell with this PATH could run, in PATH order (PATHEXT names on Windows)."""
+def path_launchers(env: Mapping[str, str] | None = None, *, windows: bool | None = None,
+                   own: Path | None = None) -> list[Path]:
+    """Every ``etch`` a shell with this PATH could run, in PATH order (PATHEXT names on Windows).
+    A PATH entry naming ``own``'s folder yields ``own`` itself; with ``windows`` that match ignores case
+    (Windows paths do), whatever the case rules of the filesystem this runs on."""
     env = os.environ if env is None else env
     windows = etch_platform.is_windows() if windows is None else windows
     names = ([f"etch{ext.lower()}" for ext in (env.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(";") if ext.strip()]
              if windows else ["etch"])
+    key = (lambda path: str(path).lower()) if windows else str
     found: list[Path] = []
+    seen: set[str] = set()
     for folder in (env.get("PATH") or "").split(";" if windows else os.pathsep):
         folder = folder.strip().strip('"')
         if not folder:
             continue
-        for name in names:
-            candidate = Path(folder) / name
-            if candidate.is_file() and candidate not in found:
+        if own is not None and key(Path(folder)) == key(own.parent):
+            candidates = [own]
+        else:
+            candidates = [path for path in (Path(folder) / name for name in names) if path.is_file()]
+        for candidate in candidates:
+            if key(candidate) not in seen:
+                seen.add(key(candidate))
                 found.append(candidate)
     return found
 
@@ -261,7 +270,7 @@ def path_check(env: Mapping[str, str] | None = None, *, own: Path | None = None,
         return None
     windows = etch_platform.is_windows() if windows is None else windows
     key = (lambda path: str(path).lower()) if windows else str
-    found = path_launchers(env, windows=windows)
+    found = path_launchers(env, windows=windows, own=own)
     first = next((path for path in found if key(path.parent) != key(own.parent)), None)
     mine = next((index for index, path in enumerate(found) if key(path.parent) == key(own.parent)), None)
     if first is None or (mine is not None and found.index(first) > mine):

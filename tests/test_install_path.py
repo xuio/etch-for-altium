@@ -250,6 +250,16 @@ def test_path_check_warns_when_another_etch_comes_first(tmp_path):
     assert etch_setup.path_check({"PATH": ""}, own=own, windows=True)[0] == "ok"
 
 
+def test_path_check_matches_its_own_folder_without_the_host_filesystem(tmp_path):
+    # Windows semantics on any host: the own folder is recognised by a case-insensitive name match, not by
+    # probing a differently-cased path (which a case-sensitive Linux filesystem would not find).
+    _, pip = _layout(tmp_path)
+    own = tmp_path / "Elsewhere" / "bin" / "etch.cmd"          # never created
+    assert etch_setup.path_check({"PATH": f"{str(own.parent).upper()};{pip}"}, own=own, windows=True)[0] == "ok"
+    assert etch_setup.path_check({"PATH": f"{pip};{own.parent}"}, own=own, windows=True)[0] == "warn"
+    assert etch_setup.path_launchers({"PATH": f"{own.parent};{str(own.parent).upper()}"}, windows=True, own=own) == [own]
+
+
 def test_path_check_is_silent_outside_the_installer_layout(tmp_path):
     assert etch_setup.own_launcher(str(tmp_path / "venv" / "bin" / "python")) is None
     if etch_setup.own_launcher() is None:            # this test run is not the installer's Python
