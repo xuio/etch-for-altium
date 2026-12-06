@@ -3,10 +3,14 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
-## Unreleased
+## 1.8.2 - 2026-12-07
 
 ### Added
 
+- Drawing profiles: every drawing rule (symbols, sheets, footprints, 3D model policy, names, release gates) lives
+  in one versioned profile document (`schemas/drawing-profile.schema.json`, docs/DRAWING-PROFILE.md) with
+  `extends`, structured exceptions and a profile hash in lint reports. Selection: `etch lint --drawing-profile`,
+  else `.etch/profile.json`, else the built-in `etch-default`.
 - `etch setup --allow-remote ... --renew-certificate`: replace the host TLS certificate on request (elevated;
   `--dry-run` shows the plan). The new certificate is staged, bound and then promoted (removed again if it does
   not bind); the old one is then removed from `LocalMachine\My` (new `-Action Retire` in
@@ -28,14 +32,6 @@ which always share one version number.
 - Demo library: hand-drawn 0603 resistor and capacitor land patterns; the footprints carry no `.Designator` string.
 - Demo board: scoped 4 mil mask sliver rule for the USB-C receptacle, silk clearance to exposed copper (0.15 mm),
   R6 and C1 moved clear of J3 and R2, GND and +3V3 vias moved off the C3 and R5 lands.
-
-### Fixed
-
-- Design-plan diffs compare nanometre lengths within half an Altium internal unit, so off-grid millimetre inputs
-  converge.
-- A read-only connectivity inspection (`etch export`) no longer refreshes connectivity when every net is valid; the
-  refresh set the PcbDoc's modified flag and the next write refused with UNSAVED_DOCUMENT_CHANGES.
-
 - `outjob.outputs.plan` / `outjob.outputs.apply`: create or extend a project OutJob with named outputs
   (`schematic-pdf`, `step`, `pick-place`, `gerber`, `nc-drill`, optional container names). A missing OutJob is made
   by Altium and attached to the project; new outputs get Altium's stock setup. Save, close/reopen readback and an
@@ -60,6 +56,10 @@ which always share one version number.
 
 ### Fixed
 
+- Design-plan diffs compare nanometre lengths within half an Altium internal unit, so off-grid millimetre inputs
+  converge.
+- A read-only connectivity inspection (`etch export`) no longer refreshes connectivity when every net is valid; the
+  refresh set the PcbDoc's modified flag and the next write refused with UNSAVED_DOCUMENT_CHANGES.
 - Symbol lint: a pin's supply/ground role comes from its electrical type. A Power pin is a ground when a ground
   token (`GND`, `VSS`, `GROUND`, `0V`, `RTN`) appears anywhere in its name or it is a pad/shield/chassis return, a
   signal when it is a regulator output rail (`VOUT`, `OUT`, `LX`, `SW`), else a supply. Interface-prefixed rails
@@ -115,8 +115,17 @@ which always share one version number.
 
 ### Examples
 
+- Demo footprint library `EtchDemoFootprints` (`scripts/generate_demo_footprints.py`); demo symbols with connector
+  pin order classes and the profile's I/O pin-number margin (the SchLib writer accepts the pin designator margin).
 - The demo board: `examples/demo-usb-ldo/EtchDemoUsbLdo.board.json` (placement, rules, routes, GND pours, stitching,
   designators) from `scripts/generate_demo_board.py`.
+
+### Known issues
+
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
 
 ## 1.8.1
 
