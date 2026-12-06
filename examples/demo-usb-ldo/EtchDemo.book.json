@@ -715,6 +715,13 @@
    ]
   },
   {
+   "kind": "no_erc",
+   "at": {
+    "x": 20000000,
+    "y": 26000000
+   }
+  },
+  {
    "kind": "wire",
    "id": "W-ALERT",
    "vertices": [
@@ -803,26 +810,7 @@
    ]
   }
  ],
- "provisional": [
-  {
-   "id": "FOOTPRINTS-TOP",
-   "reason": "Footprints are linked in the board step; SCL is driven by the off-board I2C host on J3",
-   "owner": "etch demo",
-   "replacement_key": "demo-footprints-top",
-   "object_ids": [
-    "J1",
-    "U1",
-    "C1",
-    "R2",
-    "R1",
-    "C2",
-    "R3",
-    "D1",
-    "J2",
-    "J3"
-   ]
-  }
- ],
+ "provisional": [],
  "children": [
   {
    "id": "sensor",
@@ -1078,7 +1066,7 @@
      "lib_ref": "CAP",
      "designator": "C3",
      "at": {
-      "x": 45000000,
+      "x": 43000000,
       "y": 46000000
      },
      "rotation": 90,
@@ -1089,7 +1077,7 @@
      "id": "S-C3",
      "vertices": [
       {
-       "x": 45000000,
+       "x": 43000000,
        "y": 48000000
       },
       {
@@ -1110,11 +1098,11 @@
      "id": "S-C3G",
      "vertices": [
       {
-       "x": 45000000,
+       "x": 43000000,
        "y": 44000000
       },
       {
-       "x": 45000000,
+       "x": 43000000,
        "y": 43000000
       }
      ]
@@ -1125,7 +1113,7 @@
      "net": "GND",
      "style": "power_gnd",
      "at": {
-      "x": 45000000,
+      "x": 43000000,
       "y": 43000000
      },
      "rotation": 270
@@ -1323,21 +1311,7 @@
      "rotation": 90
     }
    ],
-   "provisional": [
-    {
-     "id": "FOOTPRINTS-SENSOR",
-     "reason": "Footprints are linked in the board step",
-     "owner": "etch demo",
-     "replacement_key": "demo-footprints-sensor",
-     "object_ids": [
-      "U2",
-      "R4",
-      "R5",
-      "C3",
-      "R6"
-     ]
-    }
-   ]
+   "provisional": []
   }
  ],
  "apply_order": [
@@ -1460,7 +1434,7 @@
   }
  ],
  "bindings": {
-  "schlib_content_hash": "sha256:dd8554a68956887c1710145321801115aee66cf4c6589f8b6895288a63c45a4c",
+  "schlib_content_hash": "sha256:2b5cf8d86d90f346690561b79ad5fee210fc4da26e5412a06bb08ab8d1dd35f7",
   "prior_sheet_state": "new",
   "prior_project_state": "new",
   "prior_children": {

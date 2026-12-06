@@ -109,6 +109,7 @@ v3, g3 = pin("J3", "1"), pin("J3", "5")
 wire("W-J3P", v3, (v3[0] + 300, v3[1]), (v3[0] + 300, v3[1] + 200)); pwr("P-3V3C", "+3V3", v3[0] + 300, v3[1] + 200)
 wire("W-SDA", pin("J3", "2"), (SX, pin("J3", "2")[1]))
 wire("W-SCL", pin("J3", "3"), (SX, pin("J3", "3")[1]))
+noerc((pin("J3", "3")[0] + 500, pin("J3", "3")[1]))  # SCL is driven by the off-board I2C host on J3
 wire("W-ALERT", pin("J3", "4"), (SX, pin("J3", "4")[1]))
 wire("W-J3G", g3, (g3[0] + 300, g3[1]), (g3[0] + 300, g3[1] - 200)); pwr("P-J3G", "GND", g3[0] + 300, g3[1] - 200, True)
 noerc(pin("J3", "6"))
@@ -144,7 +145,7 @@ rail_stub("S-R4P", "+3V3", pin("R4", "2")); rail_stub("S-R5P", "+3V3", pin("R5",
 # supply with its decoupler right at VDD
 vx = vdd[0] - 300
 wire("S-VDD", vdd, (vx, vdd[1]), (vx, vdd[1] + 900)); pwr("S-3V3A", "+3V3", vx, vdd[1] + 900)
-sym("C3", "CAP", "C3", vx - 500, vdd[1] + 500, 90, "100nF 16V")
+sym("C3", "CAP", "C3", vx - 700, vdd[1] + 500, 90, "100nF 16V")
 wire("S-C3", pin("C3", "2"), (vx, pin("C3", "2")[1])); junction(vx, pin("C3", "2")[1])
 gnd_stub("S-C3G", pin("C3", "1"))
 # address pins and GND strapped to one ground port
@@ -184,10 +185,8 @@ def title(sheet_title, number):
     return {"Title": sheet_title, "DocumentNumber": "ETCH-DEMO-001", "Revision": "A",
             "SheetNumber": str(number), "SheetTotal": "2", "DrawnBy": "etch"}
 def symbols(k): return [o["id"] for o in objs[k] if o["kind"] == "symbol"]
-prov_top = [{"id": "FOOTPRINTS-TOP", "reason": "Footprints are linked in the board step; SCL is driven by the off-board I2C host on J3",
-             "owner": "etch demo", "replacement_key": "demo-footprints-top", "object_ids": symbols("TOP")}]
-prov_sensor = [{"id": "FOOTPRINTS-SENSOR", "reason": "Footprints are linked in the board step", "owner": "etch demo",
-                "replacement_key": "demo-footprints-sensor", "object_ids": symbols("SENSOR")}]
+prov_top = []
+prov_sensor = []
 book = {"schema": "org.etch.sheet-drawing-plan", "version": "0.2.0",
   "project": {"project_ref": "ETCH-DEMO-USB-LDO", "page_key": "TOP", "doc_name": "Power.SchDoc"},
   "sheet": {"format": "A4", "orientation": "landscape", "title_block": title("USB-C input and 3.3 V regulator", 1)},

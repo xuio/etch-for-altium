@@ -1002,7 +1002,7 @@ internal static class SchLibMutationActions
         string[] common = ["kind", "unique_id", "part", "display_mode", "at_internal", "color", "area_color"];
         string[] specific = kind switch
         {
-            "pin" => ["name", "designator", "orientation", "electrical", "length_internal", "show_name", "show_designator", "hidden", "hidden_net_name", "description", "swap_id_part", "swap_id_pin", "swap_id_part_pin", "swap_id_pair", "symbol_line_width"],
+            "pin" => ["name", "designator", "orientation", "electrical", "length_internal", "show_name", "show_designator", "hidden", "hidden_net_name", "description", "swap_id_part", "swap_id_pin", "swap_id_part_pin", "swap_id_pair", "symbol_line_width", "designator_margin_internal"],
             "rectangle" => ["corner_internal", "line_width", "solid", "transparent"],
             "text" => ["corner_internal", "line_width", "solid", "transparent", "text", "word_wrap", "show_border"],
             "label" => ["text", "font_id", "font_spec", "orientation", "justification", "override_display_string", "mirrored"],
