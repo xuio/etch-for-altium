@@ -322,9 +322,24 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
     }
 
     /// <summary>Candidate (canaries) or daily work-root path, never a release root: where generated sheet books and
-    /// design.pcb.apply may be applied without a separate promotion. The rule is the pure <see cref="EtchPaths.IsCandidateTarget"/>.</summary>
-    internal static bool IsCandidateOrDaily(string supplied) =>
-        EtchPaths.IsCandidateTarget(Path.GetFullPath(supplied), DailyWorkRoot, Load().ReleaseRoots);
+    /// design.pcb.apply may be applied without a separate promotion. The rule is the pure <see cref="EtchPaths.IsCandidateTarget"/>,
+    /// plus no-follow: no existing segment from the drive root to the target may be a reparse point (a junction under the
+    /// work root could lead into a release root); an attribute read that fails refuses. Callers keep using the same path string.</summary>
+    internal static bool IsCandidateOrDaily(string supplied)
+    {
+        var full = Path.GetFullPath(supplied);
+        return EtchPaths.IsCandidateTarget(full, DailyWorkRoot, Load().ReleaseRoots)
+            && !EtchPaths.HasReparseSegment(full, LinkAttributes);
+    }
+
+    /// <summary>The segment's own attributes (GetFileAttributesEx does not follow a final link); null when it does not
+    /// exist. Any other failure propagates, and <see cref="EtchPaths.HasReparseSegment"/> then refuses.</summary>
+    private static FileAttributes? LinkAttributes(string path)
+    {
+        try { return File.GetAttributes(path); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
 
     internal string RequireAllowedPath(string supplied)
     {

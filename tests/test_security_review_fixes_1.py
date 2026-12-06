@@ -208,7 +208,7 @@ def test_sheet_plan_candidate_check_is_anchored_like_the_sheet_book():
     assert apply.index("var candidate = IsCandidate(request.TargetPath);") < apply.index("RequireSealedRoute(")
     config = _read(PLUGIN / "ServerConfig.cs")
     body = config[config.index("internal static bool IsCandidateOrDaily("):]
-    assert "EtchPaths.IsCandidateTarget(Path.GetFullPath(supplied), DailyWorkRoot, Load().ReleaseRoots)" in body[:300]
+    assert "EtchPaths.IsCandidateTarget(full, DailyWorkRoot, Load().ReleaseRoots)" in body[:400]
     core = _read(ROOT / "native/managed-plugin/src/Etch.ProviderData/EtchPaths.cs")
     rule = core[core.index("public static bool IsCandidateTarget("):]
     assert "HasRootSegment(full, \"canaries\")" in rule[:600] and "DefaultReleaseRoots" in rule[:800]

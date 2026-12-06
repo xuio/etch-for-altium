@@ -51,6 +51,8 @@ which always share one version number.
   sealed approval unchanged.
 - The candidate-target rule is one pure function shared by the sheet book, the sheet plan and board apply;
   `etch-path-check` reports it as `candidate_target`.
+- A candidate target is refused when the target or any existing folder above it is a junction, symlink or mount
+  point, or when its attributes cannot be read, so a link under the work root cannot lead into a release root.
 
 ## 1.8.1
 

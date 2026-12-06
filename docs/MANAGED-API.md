@@ -909,7 +909,10 @@ widen what a request may do.
   `approval: "candidate-target"`. A release-root target, a path that only looks
   like a work root (`..`, a sibling that shares the prefix, a stream or device
   form), an apply that supplies `approval_path` and a composite member keep the
-  ledger and the sealed approval. Apply preflights an unmodified candidate, writes a
+  ledger and the sealed approval. So does a target where the target itself or
+  any existing folder from the drive root down to it is a reparse point
+  (junction, symlink, mount point), or where reading those attributes fails.
+  Apply preflights an unmodified candidate, writes a
   durable backup/journal before the first setter, executes one serial
   PCBServer transaction, safe-saves, closes/reopens, forces a native pull and
   requires an empty unapproved second plan with zero unrelated resource
@@ -2384,7 +2387,8 @@ never enters the Altium object model.
 
 Candidate targets need no approval on these routes (same anchored rule
 everywhere: under `<work root>\canaries\`, or under the daily work root
-outside every release root):
+outside every release root, with no reparse point on any existing segment
+from the drive root to the target; a failed attribute read refuses):
 
 | Route | Candidate target | Release root and everywhere else |
 | --- | --- | --- |

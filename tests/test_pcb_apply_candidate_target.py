@@ -68,3 +68,50 @@ def test_design_pcb_apply_uses_the_anchored_rule_and_keeps_the_sealed_route_else
     # The plan grants its own tuples only for a re-checked candidate target with no ledger.
     assert "candidateTarget && input.ApprovalLedgerPath is null && ServerConfig.IsCandidateOrDaily(input.Path)" in build[:1500]
     assert "IsReleasePath" not in apply
+
+
+def _reparse(path: str, *, links: tuple[str, ...] = (), unreadable: tuple[str, ...] = ()) -> bool:
+    args = ["dotnet", str(CLI), "etch-path-check", "--path", path]
+    for link in links:
+        args += ["--reparse-at", link]
+    for segment in unreadable:
+        args += ["--unreadable-at", segment]
+    return json.loads(subprocess.run(args, capture_output=True, text=True, check=True).stdout)["reparse_segment"]
+
+
+@needs_cli
+def test_a_reparse_point_anywhere_on_the_way_refuses_the_candidate():
+    target = DAILY + r"\demo\board.PcbDoc"
+    assert not _reparse(target)
+    # A junction at the target, at any folder between the drive root and the target, or at the drive root refuses.
+    for link in (target, DAILY + r"\demo", DAILY, r"C:\Etch\instances", r"C:\Etch", "C:\\"):
+        assert _reparse(target, links=(link,)), link
+    assert _reparse(r"C:\Etch\canaries\x\board.PcbDoc", links=(r"C:\Etch\canaries\x",))
+    # A link next to the path (not on it) does not count.
+    assert not _reparse(target, links=(DAILY + r"\other", DAILY + r"\demo\board.PcbDoc.bak"))
+
+
+@needs_cli
+def test_the_no_follow_check_fails_closed():
+    target = DAILY + r"\demo\board.PcbDoc"
+    assert _reparse(target, unreadable=(DAILY + r"\demo",))
+    assert _reparse(target, unreadable=(target,))
+    for odd in (DAILY + r"\..\x.PcbDoc", r"\\server\share\x.PcbDoc", "x.PcbDoc"):
+        assert _reparse(odd), odd
+
+
+def test_the_runtime_wrapper_adds_no_follow_and_fails_closed():
+    config = (PLUGIN / "ServerConfig.cs").read_text(encoding="utf-8")
+    body = config[config.index("internal static bool IsCandidateOrDaily("):]
+    body = body[:body.index("internal string RequireAllowedPath(")]
+    assert "EtchPaths.IsCandidateTarget(full, DailyWorkRoot, Load().ReleaseRoots)" in body
+    assert "&& !EtchPaths.HasReparseSegment(full, LinkAttributes);" in body
+    # Only "does not exist" maps to null; every other read failure propagates and refuses.
+    assert "catch (FileNotFoundException) { return null; }" in body and "catch (DirectoryNotFoundException) { return null; }" in body
+    assert "catch (Exception" not in body and "catch {" not in body
+    core = (ROOT / "native/managed-plugin/src/Etch.ProviderData/EtchPaths.cs").read_text(encoding="utf-8")
+    helper = core[core.index("public static bool HasReparseSegment("):]
+    assert "catch { return true; }" in helper[:900]
+    # Apply checks and then uses the same path string (no re-resolution between check and use).
+    pcb = (PLUGIN / "DesignPcbStateActions.cs").read_text(encoding="utf-8")
+    assert "ServerConfig.IsCandidateOrDaily(input.Path)" in pcb and "ServerConfig.IsCandidateOrDaily(Path." not in pcb

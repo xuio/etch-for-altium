@@ -92,6 +92,30 @@ public static class EtchPaths
         return char.ToUpperInvariant(p[0]) + @":\" + string.Join('\\', parts);
     }
 
+    /// <summary>True when any existing segment from the drive root down to <paramref name="full"/> (the target included) is a
+    /// reparse point (junction, symlink, mount point), so a candidate-looking path could lead into a release root. Fails
+    /// closed: a path that is not plain absolute, or a lookup that throws, counts as a reparse point.
+    /// <paramref name="attributes"/> returns null for a segment that does not exist; it must not follow the last link.</summary>
+    public static bool HasReparseSegment(string? full, Func<string, FileAttributes?> attributes)
+    {
+        var plain = PlainAbsolute(full);
+        if (plain is null)
+            return true;
+        var current = plain[..3];
+        var segments = plain[3..].Split('\\');
+        for (var i = -1; i < segments.Length; i++)
+        {
+            if (i >= 0)
+                current = i == 0 ? current + segments[0] : current + "\\" + segments[i];
+            FileAttributes? found;
+            try { found = attributes(current); }
+            catch { return true; }
+            if (found is { } value && (value & FileAttributes.ReparsePoint) != 0)
+                return true;
+        }
+        return false;
+    }
+
     private static bool Below(string full, string root) => full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Default release roots: C:\Etch\release.</summary>

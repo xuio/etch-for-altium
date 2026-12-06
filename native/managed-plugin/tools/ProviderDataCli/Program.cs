@@ -42,6 +42,14 @@ static int Run(string[] args)
                     ["candidate_target"] = Etch.EtchPaths.IsCandidateTarget(path,
                         options.TryGetValue("daily-work-root", out var dailyRoots) && dailyRoots.Count == 1 ? dailyRoots[0] : @"C:\Etch\work",
                         options.TryGetValue("release-root", out var releaseRoots) ? releaseRoots : null),
+                    // No-follow half of the runtime rule against a simulated file system: --reparse-at marks a segment as a
+                    // junction/symlink, --unreadable-at makes its attribute read throw (both repeatable).
+                    ["reparse_segment"] = Etch.EtchPaths.HasReparseSegment(path, segment =>
+                        options.TryGetValue("unreadable-at", out var unreadable) && unreadable.Any(u => string.Equals(u, segment, StringComparison.OrdinalIgnoreCase))
+                            ? throw new UnauthorizedAccessException(segment)
+                            : options.TryGetValue("reparse-at", out var links) && links.Any(l => string.Equals(l, segment, StringComparison.OrdinalIgnoreCase))
+                                ? FileAttributes.Directory | FileAttributes.ReparsePoint
+                                : FileAttributes.Directory),
                     ["root_for"] = Etch.EtchPaths.RootFor(path),
                     ["default_release_roots"] = new System.Text.Json.Nodes.JsonArray(Etch.EtchPaths.DefaultReleaseRoots.Select(r => (System.Text.Json.Nodes.JsonNode?)r).ToArray())
                 };
