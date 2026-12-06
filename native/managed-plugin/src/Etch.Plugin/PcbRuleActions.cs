@@ -30,6 +30,9 @@ internal static class PcbRuleActions
         ["smd-to-corner"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SMDToCorner"),
         ["smd-to-plane"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SMDToPlane"),
         ["max-min-height"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinHeight"),
+        ["minimum-solder-mask-sliver"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MinimumSolderMaskSliver"),
+        ["silk-to-solder-mask-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSolderMaskClearance"),
+        ["silk-to-silk-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSilkClearance"),
     };
 
     internal static string? KindName(PCB.TRuleKind kind) => Kinds.FirstOrDefault(pair => pair.Value == kind).Key;
@@ -314,6 +317,18 @@ internal static class PcbRuleActions
                 height.SetState_MaxHeight(Coord(p, "max_nm"));
                 height.SetState_PreferedHeight(Coord(p, "preferred_nm"));
                 break;
+            case "minimum-solder-mask-sliver":
+                ((PCB.IPCB_MinimumSolderMaskSliverRule)rule).SetState_MinSolderMaskSliver(Coord(p, "min_sliver_nm"));
+                break;
+            case "silk-to-solder-mask-clearance":
+                var silkMask = (PCB.IPCB_SilkToSolderMaskClearanceRule)rule;
+                silkMask.SetState_SilkToMaskGap(Coord(p, "gap_nm"));
+                if (p.TryGetProperty("clearance_to_exposed_copper", out _))
+                    silkMask.SetState_IsClearanceToExposedCopper(JsonFields.Bool(p, "clearance_to_exposed_copper", false));
+                break;
+            case "silk-to-silk-clearance":
+                ((PCB.IPCB_SilkToSilkClearanceRule)rule).SetState_SilkToSilkClearance(Coord(p, "gap_nm"));
+                break;
             case "testpoint-style":
             case "assembly-testpoint-style":
                 var test = (PCB.IPCB_TestPointStyleRule)rule;
@@ -358,6 +373,9 @@ internal static class PcbRuleActions
         "eRule_MaxMinHoleSize" => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MinLimit()), max_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MaxLimit()) },
         "eRule_SMDToCorner" => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToCornerConstraint)value).GetState_Distance()) },
         "eRule_SMDToPlane" => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToPlaneConstraint)value).GetState_Distance()) },
+        "eRule_MinimumSolderMaskSliver" => (object)new { min_sliver_nm = Nm(((PCB.IPCB_MinimumSolderMaskSliverRule)value).GetState_MinSolderMaskSliver()) },
+        "eRule_SilkToSolderMaskClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_SilkToSolderMaskClearanceRule)value).GetState_SilkToMaskGap()), clearance_to_exposed_copper = ((PCB.IPCB_SilkToSolderMaskClearanceRule)value).GetState_IsClearanceToExposedCopper() },
+        "eRule_SilkToSilkClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_SilkToSilkClearanceRule)value).GetState_SilkToSilkClearance()) },
         "eRule_MaxMinHeight" => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MinHeight()), max_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MaxHeight()), preferred_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_PreferedHeight()) },
         "eRule_TestPointStyle" or "eRule_AssyTestPointStyle" => TestPointProperties((PCB.IPCB_TestPointStyleRule)value),
         "eRule_TestPointUsage" or "eRule_AssyTestPointUsage" => TestPointUsageProperties((PCB.IPCB_TestPointUsage)value),
@@ -433,6 +451,9 @@ internal static class PcbRuleActions
         "max-min-hole-size" => ["min_nm", "max_nm"],
         "smd-to-corner" or "smd-to-plane" => ["distance_nm"],
         "max-min-height" => ["min_nm", "max_nm", "preferred_nm"],
+        "minimum-solder-mask-sliver" => ["min_sliver_nm"],
+        "silk-to-solder-mask-clearance" => ["gap_nm", "clearance_to_exposed_copper"],
+        "silk-to-silk-clearance" => ["gap_nm"],
         "testpoint-style" => ["under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm", "board_edge_clearance_nm"],
         "assembly-testpoint-style" => ["under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm"],
         "testpoint-usage" or "assembly-testpoint-usage" => ["valid", "allow_multiple_on_net"],

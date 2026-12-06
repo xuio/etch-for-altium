@@ -192,7 +192,7 @@ def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[
 def _walk(path: str, before: Any, after: Any, ignored: set[str], changes: list[dict[str, Any]]) -> None:
     if any(path == value or path.startswith(value + "/") for value in ignored):
         return
-    if before == after:
+    if before == after or _same_native_length(path, before, after):
         return
     if isinstance(before, dict) and isinstance(after, dict):
         for key in sorted(set(before) | set(after)):
@@ -203,6 +203,19 @@ def _walk(path: str, before: Any, after: Any, ignored: set[str], changes: list[d
             _walk(path + f"/{index}", left, right, ignored, changes)
         return
     changes.append({"path": path, "before": deepcopy(before), "after": deepcopy(after)})
+
+
+# Altium stores lengths in 1e-7 inch units (2.54 nm). A millimetre value off that grid reads back as the nearest unit,
+# e.g. 37.5 mm as 37500001 nm. Two nanometre lengths within half a unit (1.27 nm, so 1 nm for integers) are the same
+# native length and are no change; a desired file does not have to be snapped to the readback value to converge.
+HALF_NATIVE_UNIT_NM = 1
+
+
+def _same_native_length(path: str, before: Any, after: Any) -> bool:
+    if not any(segment.endswith("_nm") for segment in path.split("/")):
+        return False
+    numbers = [value for value in (before, after) if isinstance(value, int) and not isinstance(value, bool)]
+    return len(numbers) == 2 and abs(numbers[0] - numbers[1]) <= HALF_NATIVE_UNIT_NM
 
 
 def _approval(address: str, risk: str, before_hash: str | None, after_hash: str | None) -> dict[str, Any]:

@@ -27,10 +27,10 @@ internal static class PcbAdvancedActions
         var operation = Required(parameters, "operation");
         if (operation == "teardrop-selected-pads")
             throw new ApiException(409, "USE_EXPLICIT_TEARDROP_TOPOLOGY", "AD26's registered teardrop command does not expose durable typed save/reopen state. Use pcb.teardrops.apply with reviewed native copper contours.");
-        if (operation is not ("repour-all" or "gloss-selected"))
+        if (operation is not ("repour-all" or "reanalyze-nets" or "gloss-selected"))
             throw new ApiException(400, "PCB_MAINTENANCE_OPERATION_INVALID", operation);
         var selected = parameters.TryGetProperty("selected_unique_ids", out _) ? JsonFields.Strings(parameters, "selected_unique_ids") : [];
-        if (operation != "repour-all" && selected.Length == 0)
+        if (operation is not ("repour-all" or "reanalyze-nets") && selected.Length == 0)
             throw new ApiException(400, "SELECTION_REQUIRED", operation);
         JobProgress.Phase("Opening the PcbDoc");
         IServerDocument document;
@@ -79,6 +79,16 @@ internal static class PcbAdvancedActions
                 using (Prof.Span("pcb.repour_all"))
                     ((RT_PCB.IPCB_BoardEx2)(object)board).RepourAllPolygons();
             }
+            else if (operation == "reanalyze-nets")
+            {
+                // Rebuilds every net's ratsnest connections from the current pads, vias and copper. A board whose
+                // components were moved through their X/Y state keeps (and saves) connection lines at the old pad
+                // positions until its nets are analysed again.
+                JobProgress.Phase("Analysing all nets");
+                using (Prof.Span("pcb.reanalyze_nets"))
+                    foreach (var net in PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToArray())
+                        board.AnalyzeNet(net);
+            }
             else
             {
                 JobProgress.Phase("Running the PCB command on the selection");
@@ -124,7 +134,7 @@ internal static class PcbAdvancedActions
                 after_sha256 = after,
                 changed = !before.Equals(after, StringComparison.OrdinalIgnoreCase),
                 selected_unique_ids = selected,
-                authority = operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
+                authority = operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : operation == "reanalyze-nets" ? "AD26 IPCB_Board.AnalyzeNet for every net plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
             };
         }
         catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB maintenance failed and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_MAINTENANCE_ROLLED_BACK", "PCB maintenance failed; original file restored.", new { operation, error = error.Message, backup }); }

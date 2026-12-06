@@ -37,8 +37,8 @@ Lands follow IPC-7351B at density level N (the script holds the package min/max 
 The 3D bodies are multi-solid models the script builds from the datasheet dimensions (body, leads or
 terminations, contacts and markings as separate coloured solids, with the package standoff) and writes as STEP
 files (`EtchDemoFootprints.desired.assets/`); no downloaded models. The USB-C receptacle has an obround shell
-(swept as planar segments), the tongue with 12 contacts per side, two locating pegs, four shell tabs and the lead tails. Each footprint carries one `.Designator`
-string (40 mil, 6 mil stroke) above its courtyard; silk never touches a land. Check the USB-C land pattern against the maker's drawing before you order boards.
+(swept as planar segments), the tongue with 12 contacts per side, two locating pegs, four shell tabs and the lead tails. The footprints carry no
+`.Designator` string: the placed component's designator is the board's only reference text. Silk never touches a land. Check the USB-C land pattern against the maker's drawing before you order boards.
 
 ```sh
 python3 scripts/generate_demo_footprints.py
@@ -72,7 +72,14 @@ etch action inputs, in board millimetres from the bottom-left origin and snapped
 | Designators | `pcb.silkscreen.apply` (Altium's autoposition and silkscreen clipping) | `designators` |
 
 A board under a candidate work root (the daily work root or `<work root>\canaries\`) applies without an approval.
-Status: placed, routed, poured and stitched. There are no clearance, short-circuit, width or unrouted-net
-violations. Altium's DRC still reports silkscreen text clearances and solder mask slivers: each footprint carries its
-own `.Designator` text next to the component designator, and the USB-C receptacle's 0.5 mm pitch pads are below
-Altium's default 10 mil mask sliver.
+After the last route apply, `pcb.maintenance.run` with `reanalyze-nets` rebuilds the ratsnest that component moves
+leave at the old pad positions.
+
+The `rules` add a scoped 4 mil solder mask sliver rule for the USB-C receptacle (its 0.5 mm pitch lands leave
+0.2-0.25 mm mask webs; 0.1 mm is the usual board-house minimum for green mask) and measure silk to exposed copper at
+0.15 mm, the clearance board houses state.
+
+Status: placed, routed, poured and stitched; Altium's component clearance check is clean. There are no clearance,
+short-circuit, width, unrouted-net or mask sliver violations. Altium's DRC still reports 8 designator rows (C1, R4,
+R5 and U2 texts over neighbouring lands): Altium's designator autoposition puts them there, and etch cannot yet
+place a designator at an explicit position.

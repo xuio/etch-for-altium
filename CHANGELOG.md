@@ -7,6 +7,21 @@ which always share one version number.
 
 ### Added
 
+- `pcb.rules.apply` rule kinds `minimum-solder-mask-sliver`, `silk-to-solder-mask-clearance` and
+  `silk-to-silk-clearance` (native rule objects, close/reopen readback).
+- `pcb.maintenance.run` operation `reanalyze-nets`: rebuilds ratsnest connections left at old pad positions after
+  component moves.
+- Demo library: hand-drawn 0603 resistor and capacitor land patterns; the footprints carry no `.Designator` string.
+- Demo board: scoped 4 mil mask sliver rule for the USB-C receptacle, silk clearance to exposed copper (0.15 mm),
+  R6 and C1 moved clear of J3 and R2, GND and +3V3 vias moved off the C3 and R5 lands.
+
+### Fixed
+
+- Design-plan diffs compare nanometre lengths within half an Altium internal unit, so off-grid millimetre inputs
+  converge.
+- A read-only connectivity inspection (`etch export`) no longer refreshes connectivity when every net is valid; the
+  refresh set the PcbDoc's modified flag and the next write refused with UNSAVED_DOCUMENT_CHANGES.
+
 - `outjob.outputs.plan` / `outjob.outputs.apply`: create or extend a project OutJob with named outputs
   (`schematic-pdf`, `step`, `pick-place`, `gerber`, `nc-drill`, optional container names). A missing OutJob is made
   by Altium and attached to the project; new outputs get Altium's stock setup. Save, close/reopen readback and an
