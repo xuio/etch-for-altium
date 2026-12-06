@@ -196,6 +196,15 @@ def test_connector_class_picks_physical_or_functional_order(tmp_path):
         _header("banana")
 
 
+def test_physical_header_with_only_power_pins_keeps_every_pin():
+    # A 1x2 power header (3V3 + GND) becomes one block of supplies and grounds in physical order; it used to be
+    # left out of the row placement ("no pins").
+    power = boxed("HDR_1X2", "J", [Part("H", [Group("s", [Pin("1", "3V3", "supply")]),
+                                              Group("g", [Pin("2", "GND", "ground")])])],
+                  kind="connector", edge="left", connector_class="pin-header")
+    assert [(p["designator"], p["at"][1]) for p in power["parts"][0]["pins"]] == [("1", -100), ("2", -200)]
+    assert lint_bundle({"library_kind": "SchLib", "resources": [to_bundle_resource(power)]})["errors"] == 0
+
 def test_exact_clones_get_only_the_clone_check():
     from etch_for_altium.library_form import expand
     resource = to_bundle_resource(_header("usb"))

@@ -363,7 +363,9 @@ def boxed(name: str, prefix: str, parts: list[Part], *, description: str = "", k
         placed_rows: dict[str, list[tuple[int, Pin]]] = {"left": [], "right": []}
         if sequential:
             order = ([g for g in part.groups if all(p.role == "supply" for p in g.pins)] +
-                     [g for g in part.groups if not all(p.role in ("supply", "ground") for p in g.pins)] +
+                     # everything else, incl. a physical-order block mixing supplies and grounds (header 3V3 + GND)
+                     [g for g in part.groups if not all(p.role == "supply" for p in g.pins)
+                      and not all(p.role == "ground" for p in g.pins)] +
                      sorted([g for g in part.groups if all(p.role == "ground" for p in g.pins)],
                             key=lambda g: _last_ground_key(g, r)))
             cursor = 0
