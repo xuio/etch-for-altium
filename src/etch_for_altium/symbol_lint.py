@@ -16,8 +16,15 @@ from .drawing_profile import DrawingProfile
 
 MIL = 10_000
 DIRECTION = {0: (1, 0), 1: (0, 1), 2: (-1, 0), 3: (0, -1)}
+# Name rules for pins whose electrical type is not Power (a ground pin drawn as Passive, an exposed pad, a shield).
 GROUND = re.compile(r"^(A|D|P|S)?(GND|VSS|VEE|DAP|SHIELD|SH|CHASSIS|EP)(\b|_|$)")
-SUPPLY = re.compile(r"^(\+?\d+V\d*|V(CC|DD|IN|BUS|BAT|REF|IO|DDQ|SYS|PP|S|CORE)|AVDD|DVDD|PVDD|IOVDD)")
+POWER = 7  # pin electrical type Power
+# A Power pin is a ground when a ground token appears anywhere in its name (PLL_AVSS, VSSQ, VSSR, DDR_GND, GNDA,
+# 0V, RTN) or it is a pad/shield/chassis return; a regulator output rail (VOUT, OUT, LX, SW) is drawn with the
+# outputs and judged as a signal; every other Power pin is a supply (DDR_CH0_VDDQ, HDMI_RX_AVDD0V75, BST, VEE).
+GROUND_TOKEN = re.compile(r"GND|GROUND|VSS|(^|[_\W])0V($|[_\W])|(^|[_\W\d])(RTN|RETURN)($|[_\W\d])")
+POWER_RETURN = re.compile(r"^(DAP|SHIELD|SH|CHASSIS|EP)(\b|_|\d|$)")
+POWER_OUTPUT = re.compile(r"^(V?OUT|LX|SW)(\b|_|\d|[+-]|$)")
 
 
 def _rgb(value: Any) -> str:
@@ -59,9 +66,14 @@ def _distance(p: tuple[float, float], seg: tuple[tuple[float, float], tuple[floa
 
 
 def _role(pin: dict) -> str:
+    """Supply, ground or signal. The electrical type decides first: a Power pin is a ground (ground token anywhere in
+    the name, or a pad/shield/chassis return), a signal when it is a regulator output rail, else a supply. Pins of
+    any other type keep the name rule: a start-anchored ground name is a ground; they are never a supply."""
     name = _plain(str(pin.get("name", ""))).upper()
+    if int(pin.get("electrical", 4)) == POWER:
+        if GROUND_TOKEN.search(name) or POWER_RETURN.match(name): return "ground"
+        return "signal" if POWER_OUTPUT.match(name) else "supply"
     if GROUND.match(name): return "ground"
-    if SUPPLY.match(name) and int(pin.get("electrical", 4)) == 7: return "supply"
     return "signal"
 
 

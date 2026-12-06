@@ -38,6 +38,14 @@ which always share one version number.
 
 ### Fixed
 
+- Symbol lint: a pin's supply/ground role comes from its electrical type. A Power pin is a ground when a ground
+  token (`GND`, `VSS`, `GROUND`, `0V`, `RTN`) appears anywhere in its name or it is a pad/shield/chassis return, a
+  signal when it is a regulator output rail (`VOUT`, `OUT`, `LX`, `SW`), else a supply. Interface-prefixed rails
+  such as `DDR_CH0_VDDQ`, `PLL_AVSS`, `VSSR` or `VSSA` were misread by the start-anchored name rules, so power-only
+  units were judged as signal units (L-PLACE / L-GROUP false positives). Pins of other types keep the name rules.
+- `/v1/health` `worker.build.source` and `etch doctor` report the installer's copy of the release worker in the
+  default instance's `worker\current` as the release worker, not as a per-instance dev worker: a staged worker
+  whose SHA-256 equals the release worker next to the host plugin is the release. Host plugin change.
 - Draftsman board views: the "Updating Board Information" progress window is waited for instead of being closed as
   an unknown blocking dialog (the job failed although the view was saved). Host plugin change.
 - `pcb.stitching.apply` acknowledges Altium's one-button "Information" box after the fill and records it in the
