@@ -23,8 +23,8 @@ namespace Etch.Plugin;
 internal static class PcbRuleImportActions
 {
     internal const string Action = "pcb.rules.import";
-    private const string EditorAlias = "sha256:22ed1c8b35abaa7e5e52a3cd979f91bbc07e5cd2ca2c14de040f1a94f62528c8";
-    private const string MenuAlias = "sha256:bd8c9268ebcb604f8896977769540570e37e855eca53355a47ab1f3dc9f9abc8";
+    internal const string EditorAlias = "sha256:22ed1c8b35abaa7e5e52a3cd979f91bbc07e5cd2ca2c14de040f1a94f62528c8";
+    internal const string MenuAlias = "sha256:bd8c9268ebcb604f8896977769540570e37e855eca53355a47ab1f3dc9f9abc8";
     private const string ImportFileAlias = "sha256:c00576757ae2c8181188d227ea19fb7a49db4741a0d0e5fb39358bb52993b169";
     private const string ImportFileLateAlias = "sha256:1c31c9d8f806cd63988a6c7e1b1dc757064cfb4756081b17f384a9871d90d735";
     private const string SelectorAlias = "sha256:d89ecea6fed957b2d24345a1f998325a66ce0bf282289c1958d6c47717a7668a";
@@ -53,6 +53,8 @@ internal static class PcbRuleImportActions
     [DllImport("user32.dll")] private static extern bool PostMessage(nint window, uint message, nuint wparam, nint lparam);
     [StructLayout(LayoutKind.Sequential)] private struct GuiThreadInfo { internal uint Size, Flags; internal nint Active, Focus, Capture, MenuOwner, MoveSize, Caret; internal int Left, Top, Right, Bottom; }
     private const uint WmContextMenu = 0x007b;
+    private const uint WmKeyDown = 0x0100, WmKeyUp = 0x0101;
+    private const nuint VkHome = 0x24;
     private const uint WmClose = 0x0010;
 
     internal static object Import(IClient client, JsonElement parameters)
@@ -85,36 +87,10 @@ internal static class PcbRuleImportActions
         try
         {
             ForegroundLease.Acquire();
-            var document = WorkspaceActions.OpenShownDocument(client, "PCB", path);
-            if (!string.Equals(WorkspaceActions.CurrentViewDocumentPath(client), path, StringComparison.OrdinalIgnoreCase)) throw new ApiException(409, "PCB_VIEW_REQUIRED", path);
-            var board = Board(path);
-            if (!string.Equals(board.GetState_FileName(), path, StringComparison.OrdinalIgnoreCase)) throw new ApiException(409, "PCB_BOARD_MISMATCH", board.GetState_FileName());
-            displayUnit = board.Internal_GetState_DisplayUnit();
-            // The editor title carries the document unit; the audited profile admits exactly mil|mm.
-            editorTitle = displayUnit == (int)AltiumEnum.Value<PCB.TUnit>("eMetric") ? "PCB Rules and Constraints Editor [mm]"
-                : displayUnit == (int)AltiumEnum.Value<PCB.TUnit>("eImperial") ? "PCB Rules and Constraints Editor [mil]"
-                : throw new ApiException(409, "PCB_DISPLAY_UNIT_UNSUPPORTED", displayUnit.Value.ToString());
-            var graphical = PCB.IPCB_BoardHelper.GetState_MainGraphicalView(board) ?? throw new ApiException(409, "PCB_VIEW_REQUIRED", path);
-            if (graphical.Is3D())
-            {
-                var view = (GraphicalInterface.IPCBGraphicalViewInterface)(object)graphical;
-                foreach (var phase in new[] { 0, 1 }) { view.PrepareTo2D(phase); graphical.SetIs3D(false); System.Windows.Forms.Application.DoEvents(); }
-                if (graphical.Is3D())
-                {
-                    // Same animation-free route as the render actions: the registered 2D switch.
-                    var api = DXP.GlobalVars.ClientApi ?? throw new ApiException(503, "CLIENT_API_UNAVAILABLE", "");
-                    var previousSpeed = api.GetPrefAnimationSpeed();
-                    try
-                    {
-                        api.SetPrefAnimationSpeed(0);
-                        var switchParameters = "";
-                        NativeProcessPolicy.Dispatch(client, "PCB:SwitchTo2D", ref switchParameters, IClientHelper.GetCurrentView(client));
-                        for (var attempt = 0; attempt < 400 && graphical.Is3D(); attempt++) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(5); }
-                    }
-                    finally { api.SetPrefAnimationSpeed(previousSpeed); }
-                }
-                if (graphical.Is3D()) throw new ApiException(409, "PCB_2D_VIEW_REQUIRED", path);
-            }
+            var shown = ShowForEditor(client, path);
+            var board = shown.Board;
+            editorTitle = shown.Title;
+            displayUnit = shown.DisplayUnit;
             var census = ReadCensus(board);
             before = census; beforeJson = JsonSerializer.Serialize(census, JsonOptions.Default);
             var rules = PcbRuleActions.Rules(board);
@@ -125,9 +101,8 @@ internal static class PcbRuleImportActions
                 Activation: ActionDialogPolicy.ControlActivation.UiaInvoke,
                 Prepare: new("rules-tree-import", window => RunImportFromTree(window, editorTitle, driver!)),
                 Deferred: true);
-            var declarations = new List<ActionDialogPolicy.Allow>
-            {
-                editor,
+            ActionDialogPolicy.Allow[] children =
+            [
                 new(MenuAlias, "TdxBarSubMenuControl", "", "TClientDxBarItemLink", "Import Rules...", Activation: ActionDialogPolicy.ControlActivation.MenuItemMouse),
                 new(ImportFileAlias, "#32770", "Import File", "Button", "&Open",
                     Prepare: new("exact-rul-file", window => PrepareImportFile(window, rulesFile)), Variants: [ImportFileLateAlias]),
@@ -136,43 +111,11 @@ internal static class PcbRuleImportActions
                     Prepare: new("all-file-rules-checked", window => PrepareSelector(window, projection))),
                 new(ConflictAlias, "TThemedTaskDialog", ConflictTitle, "TVistaSpeedButton", choice,
                     Activation: ActionDialogPolicy.ControlActivation.ExactControlMouse),
-            };
-            using (var policy = ActionDialogPolicy.Start(Action, declarations, TimeSpan.FromSeconds(180)))
-            {
-                driver = policy;
-                var parent = Task.Run(() =>
-                {
-                    var deadline = DateTimeOffset.UtcNow.AddSeconds(60); nint window;
-                    do { window = EditorWindow(editorTitle); if (window == 0) Thread.Sleep(25); } while (window == 0 && DateTimeOffset.UtcNow < deadline);
-                    if (window == 0)
-                    {
-                        // Never leave a modal editor with an unexpected title blocking the main thread:
-                        // close it without pressing anything and fail.
-                        foreach (var other in OwnVisibleWindows().Where(value => ClassName(value) == "TForm_DesignRules"))
-                            _ = PostMessage(other, WmClose, 0, 0);
-                        throw new ApiException(422, "RULES_EDITOR_NOT_FOUND", editorTitle);
-                    }
-                    policy.HandleDeclared(window, editor).GetAwaiter().GetResult();
-                });
-                try
-                {
-                    var native = (PCBInterfaces.IPCB_Board2)(object)board;
-                    var manager = native.GetState_UIManager() ?? throw new ApiException(409, "PCB_UI_MANAGER_REQUIRED", path);
-                    // Public IUIManager with forceDialog: the registered PCB:EditRules command does not open the editor here.
-                    manager.RunDesignRulesDialog(native, (GraphicalInterface.IPCBGraphicalViewInterface)(object)graphical, (RT_PCB.IPCB_Rule)(object)initial, null!, null!, true, "", true);
-                    var settle = DateTimeOffset.UtcNow.AddSeconds(30);
-                    while (!parent.IsCompleted && DateTimeOffset.UtcNow < settle) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(20); }
-                    if (!parent.IsCompleted) throw new ApiException(422, "RULES_EDITOR_EPISODE_INCOMPLETE", editorTitle);
-                    parent.GetAwaiter().GetResult();
-                    policy.Complete(TimeSpan.FromSeconds(2));
-                }
-                finally { events = policy.Snapshot(); }
-                if (policy.Failure is not null) throw policy.Failure is ApiException api ? api : new ApiException(422, "RULES_IMPORT_DIALOG_FAILED", policy.Failure.Message);
-            }
+            ];
+            RunEditor(Action, board, initial, editorTitle, editor, children, value => driver = value, value => events = value, "RULES_IMPORT_DIALOG_FAILED");
             RequireEpisode(events, editorTitle);
-            if (EditorWindow(editorTitle) != 0) throw new ApiException(422, "RULES_EDITOR_REMAINED_OPEN", editorTitle);
 
-            document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
+            var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
@@ -250,11 +193,86 @@ internal static class PcbRuleImportActions
         }
     }
 
-    /// <summary>Editor preparation: select All Rules, focus the exact rules tree and post its
-    /// keyboard-origin context menu; the declared menu, file, selector and conflict children are
-    /// then handled by the same policy. OK is pressed only after the conflict choice was handled
-    /// and every child has closed.</summary>
-    private static string RunImportFromTree(nint window, string title, ActionDialogPolicy.Driver driver)
+    internal sealed record EditorBoard(PCB.IPCB_Board Board, string Title, int DisplayUnit);
+
+    /// <summary>Opens and shows the board in 2D (the Rules Editor needs the board's main view) and derives the
+    /// editor's exact title from the document unit (the audited profile admits exactly mil|mm).</summary>
+    internal static EditorBoard ShowForEditor(IClient client, string path)
+    {
+        _ = WorkspaceActions.OpenShownDocument(client, "PCB", path);
+        if (!string.Equals(WorkspaceActions.CurrentViewDocumentPath(client), path, StringComparison.OrdinalIgnoreCase)) throw new ApiException(409, "PCB_VIEW_REQUIRED", path);
+        var board = Board(path);
+        if (!string.Equals(board.GetState_FileName(), path, StringComparison.OrdinalIgnoreCase)) throw new ApiException(409, "PCB_BOARD_MISMATCH", board.GetState_FileName());
+        var displayUnit = board.Internal_GetState_DisplayUnit();
+        var title = displayUnit == (int)AltiumEnum.Value<PCB.TUnit>("eMetric") ? "PCB Rules and Constraints Editor [mm]"
+            : displayUnit == (int)AltiumEnum.Value<PCB.TUnit>("eImperial") ? "PCB Rules and Constraints Editor [mil]"
+            : throw new ApiException(409, "PCB_DISPLAY_UNIT_UNSUPPORTED", displayUnit.ToString());
+        var graphical = PCB.IPCB_BoardHelper.GetState_MainGraphicalView(board) ?? throw new ApiException(409, "PCB_VIEW_REQUIRED", path);
+        if (graphical.Is3D())
+        {
+            var view = (GraphicalInterface.IPCBGraphicalViewInterface)(object)graphical;
+            foreach (var phase in new[] { 0, 1 }) { view.PrepareTo2D(phase); graphical.SetIs3D(false); System.Windows.Forms.Application.DoEvents(); }
+            if (graphical.Is3D())
+            {
+                // Same animation-free route as the render actions: the registered 2D switch.
+                var api = DXP.GlobalVars.ClientApi ?? throw new ApiException(503, "CLIENT_API_UNAVAILABLE", "");
+                var previousSpeed = api.GetPrefAnimationSpeed();
+                try
+                {
+                    api.SetPrefAnimationSpeed(0);
+                    var switchParameters = "";
+                    NativeProcessPolicy.Dispatch(client, "PCB:SwitchTo2D", ref switchParameters, IClientHelper.GetCurrentView(client));
+                    for (var attempt = 0; attempt < 400 && graphical.Is3D(); attempt++) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(5); }
+                }
+                finally { api.SetPrefAnimationSpeed(previousSpeed); }
+            }
+            if (graphical.Is3D()) throw new ApiException(409, "PCB_2D_VIEW_REQUIRED", path);
+        }
+        return new(board, title, displayUnit);
+    }
+
+    /// <summary>One Rules Editor episode: the editor opens through the public IUIManager (forceDialog), the deferred
+    /// editor declaration runs its tree preparation and then its one control; every child is a declared dialog of the
+    /// same policy, anything else fails closed. The event snapshot is recorded even when the episode fails.</summary>
+    internal static void RunEditor(string action, PCB.IPCB_Board board, PCB.IPCB_Rule initial, string editorTitle, ActionDialogPolicy.Allow editor,
+        ActionDialogPolicy.Allow[] children, Action<ActionDialogPolicy.Driver> bind, Action<ActionDialogPolicy.Event[]> record, string failureCode)
+    {
+        var graphical = PCB.IPCB_BoardHelper.GetState_MainGraphicalView(board) ?? throw new ApiException(409, "PCB_VIEW_REQUIRED", board.GetState_FileName());
+        using var policy = ActionDialogPolicy.Start(action, [editor, .. children], TimeSpan.FromSeconds(180));
+        bind(policy);
+        var parent = Task.Run(() =>
+        {
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(60); nint window;
+            do { window = EditorWindow(editorTitle); if (window == 0) Thread.Sleep(25); } while (window == 0 && DateTimeOffset.UtcNow < deadline);
+            if (window == 0)
+            {
+                // Never leave a modal editor with an unexpected title blocking the main thread:
+                // close it without pressing anything and fail.
+                foreach (var other in OwnVisibleWindows().Where(value => ClassName(value) == "TForm_DesignRules"))
+                    _ = PostMessage(other, WmClose, 0, 0);
+                throw new ApiException(422, "RULES_EDITOR_NOT_FOUND", editorTitle);
+            }
+            policy.HandleDeclared(window, editor).GetAwaiter().GetResult();
+        });
+        try
+        {
+            var native = (PCBInterfaces.IPCB_Board2)(object)board;
+            var manager = native.GetState_UIManager() ?? throw new ApiException(409, "PCB_UI_MANAGER_REQUIRED", board.GetState_FileName());
+            // Public IUIManager with forceDialog: the registered PCB:EditRules command does not open the editor here.
+            manager.RunDesignRulesDialog(native, (GraphicalInterface.IPCBGraphicalViewInterface)(object)graphical, (RT_PCB.IPCB_Rule)(object)initial, null!, null!, true, "", true);
+            var settle = DateTimeOffset.UtcNow.AddSeconds(30);
+            while (!parent.IsCompleted && DateTimeOffset.UtcNow < settle) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(20); }
+            if (!parent.IsCompleted) throw new ApiException(422, "RULES_EDITOR_EPISODE_INCOMPLETE", editorTitle);
+            parent.GetAwaiter().GetResult();
+            policy.Complete(TimeSpan.FromSeconds(2));
+        }
+        finally { record(policy.Snapshot()); }
+        if (policy.Failure is not null) throw policy.Failure is ApiException api ? api : new ApiException(422, failureCode, policy.Failure.Message);
+        if (EditorWindow(editorTitle) != 0) throw new ApiException(422, "RULES_EDITOR_REMAINED_OPEN", editorTitle);
+    }
+
+    /// <summary>Selects All Rules, focuses the exact rules tree and posts its keyboard-origin context menu.</summary>
+    internal static void PostTreeContextMenu(nint window, string title, bool focusFirstNode = false)
     {
         var form = AutomationElement.FromHandle(window).Current;
         if (form.ClassName != "TForm_DesignRules" || form.Name != title || DialogStructuralIdentity.Denied(form.ClassName, form.Name)) throw new ApiException(409, "RULES_EDITOR_EXACT_REQUIRED", form.Name);
@@ -269,7 +287,27 @@ internal static class PcbRuleImportActions
         tree.SetFocus();
         var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
         if (!GetGUIThreadInfo(GetWindowThreadProcessId(handle, out _), ref info) || info.Focus != handle) throw new ApiException(409, "RULES_TREE_FOCUS_REQUIRED", "");
+        if (focusFirstNode)
+        {
+            // Export pre-checks the rules under the tree's focused node (UIA Select does not move it): Home focuses All Rules,
+            // the first node, so the export selector opens with every rule checked.
+            _ = PostMessage(handle, WmKeyDown, VkHome, 1);
+            _ = PostMessage(handle, WmKeyUp, VkHome, unchecked((nint)0xC0000001));
+        }
         if (!PostMessage(handle, WmContextMenu, (nuint)handle, -1)) throw new ApiException(422, "RULES_TREE_CONTEXT_REJECTED", "");
+    }
+
+    /// <summary>True while a visible top-level window of this process has the class and title.</summary>
+    internal static bool OwnWindowVisible(string className, string title) => OwnVisibleWindows().Any(window => ClassName(window) == className && WindowText(window) == title);
+    internal static bool EditorEnabled(nint window) => IsWindowEnabled(window);
+
+    /// <summary>Editor preparation: select All Rules, focus the exact rules tree and post its
+    /// keyboard-origin context menu; the declared menu, file, selector and conflict children are
+    /// then handled by the same policy. OK is pressed only after the conflict choice was handled
+    /// and every child has closed.</summary>
+    private static string RunImportFromTree(nint window, string title, ActionDialogPolicy.Driver driver)
+    {
+        PostTreeContextMenu(window, title);
         bool Terminal() => driver.Snapshot().Any(item => item.Status == "handled" && item.DialogTitle == ConflictTitle);
         var deadline = DateTimeOffset.UtcNow.AddSeconds(120);
         while (DateTimeOffset.UtcNow < deadline && driver.Failure is null && !Terminal()) Thread.Sleep(25);

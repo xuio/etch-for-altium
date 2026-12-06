@@ -2793,10 +2793,10 @@
     },
     {
       "action": "pcb.rules.export",
-      "description": "Export a board's design rules to a .RUL file with Altium's own rule file writer (on 26.12 the writer's rule selector lists no rule and nothing is written: the action then fails closed); readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input.",
+      "description": "Export a board's design rules to a .RUL file through Altium's own Rules Editor (Export Rules..., every rule checked, the save dialog, then Cancel on the editor); every dialog is declared and anything else fails closed; readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input.",
       "effect": "read",
       "family": "pcb",
-      "maturity": "available-experimental",
+      "maturity": "available",
       "mutating": false,
       "params": {
         "expected_sha256": "handle",

@@ -31,9 +31,11 @@ which always share one version number.
   (`schematic-pdf`, `step`, `pick-place`, `gerber`, `nc-drill`, optional container names). A missing OutJob is made
   by Altium and attached to the project; new outputs get Altium's stock setup. Save, close/reopen readback and an
   empty re-plan; a second apply writes nothing; rollback on failure. `ipc-2581` is skipped with a warning.
-- `pcb.rules.export` (experimental): write a board's rules to a `.RUL` file with Altium's own rule file writer and
-  read the file back against the board's rules. On Altium 26.12 the writer's rule selector lists no rule, so the
-  action fails closed there.
+- `pcb.rules.export`: write a board's rules to a `.RUL` file through Altium's own Rules Editor (*Export Rules...*,
+  every rule checked, the save dialog, then *Cancel* on the editor; every dialog declared, anything else fails
+  closed) and read the file back against the board's rules; the PcbDoc is not changed. Altium's typed rule-file
+  writer is not used (on 26.12 its selector lists no rule). The `rules-import` route of `etch upgrade check` now
+  runs without a site `.RUL` file.
 
 ### Changed
 
@@ -61,6 +63,10 @@ which always share one version number.
   2.5 mil, tented top and bottom) is now made in memory through Altium's API. A plugin built from a source checkout
   no longer fails such steps with `PROVIDER_VIA_SEED_RESOURCE_MISSING`; the saved footprint reads back the same as
   with the seed library. Worker change.
+- `outjob.outputs.apply` stores a PCB output's source as Altium's project-relative `[PCB Document]` (as in Altium's
+  stock OutJobs), so a made OutJob keeps working after the project folder is moved or copied. The plan reports an
+  existing PCB output whose source names the board by file name or by a full path (also a moved project's old
+  folder) as `set-source`, and apply re-points it.
 - Draftsman board views: the "Updating Board Information" progress window is waited for instead of being closed as
   an unknown blocking dialog (the job failed although the view was saved). Host plugin change.
 - `pcb.stitching.apply` acknowledges Altium's one-button "Information" box after the fill and records it in the

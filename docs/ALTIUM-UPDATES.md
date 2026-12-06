@@ -69,7 +69,7 @@ Use a test Windows machine with the new Altium, not a machine with real designs 
    |---|---|---|
    | `outjob-run` | output | the self test makes an OutJob (`outjob.outputs.apply`: Gerber + NC drill in `Fabrication`, pick and place in `AssemblyData`; a second apply must write nothing), then `outjob.run` of both containers |
    | `board-step` | import-export | the self test makes an OutJob with a STEP output (`outjob.outputs.apply`), then board STEP through it (`pcb.mcad.export_step`), file read back as STEP |
-   | `rules-import` | pcb | `pcb.rules.import` (add-replace) of the site `.RUL` file (route input `rules`) or, without one, of the staged board's own rules exported by `pcb.rules.export`; the rule names must read back unchanged |
+   | `rules-import` | pcb | `pcb.rules.import` (add-replace) of the site `.RUL` file (route input `rules`) or, without one, of the staged board's own rules exported by `pcb.rules.export` (Altium's Rules Editor export); the rule names must read back unchanged |
    | `routing-topology` | routing | managed track created, read back, deleted, absence read back |
    | `eco` | pcb | none yet: approval-bound (the self test never mints approvals) |
    | `design-pcb-apply` | pcb-state | none yet: approval-bound |
