@@ -535,10 +535,10 @@ def validate(bundle: dict, source_root: Path, profile=None) -> dict:
     # layer names, so roles resolve through the default map (explicit roles still win). Every other
     # profile must name its roles itself (fail closed: a missing role raises KeyError).
     layer_profile = bundle["layer_profile"]
-    profile = ({**DEFAULT_LAYER_MAP, **layer_profile["roles"]} if layer_profile.get("id") == "native-layer-identities"
-               else layer_profile["roles"])
-    courtyard_layer = profile["courtyard.top"]
-    assembly_layers = {profile["assembly.top"], "Mechanical9", "Mechanical13"}
+    layer_roles = ({**DEFAULT_LAYER_MAP, **layer_profile["roles"]} if layer_profile.get("id") == "native-layer-identities"
+                   else layer_profile["roles"])
+    courtyard_layer = layer_roles["courtyard.top"]
+    assembly_layers = {layer_roles["assembly.top"], "Mechanical9", "Mechanical13"}
     resources = {resource["name"]: resource for resource in bundle.get("resources", [])}
     expected = {release_names.get(name, name) for name in _released_footprints(source_root, layout)}
     policy_resources = dict(resources)
