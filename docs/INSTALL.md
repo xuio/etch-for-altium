@@ -227,9 +227,9 @@ To run the self test:
    native write route (an OutJob run, a board STEP export, a rules import, routing topology). A family is
    `passed`, and so qualified for writes on this Altium build, only when its smoke case and every one of its route
    cases passed. Otherwise it ends `failed`, `skipped` or `not-self-testable` (records in
-   `altium-qualification.json`). Routes that need site files (`ETCH_CANARY_OUTJOB_FAB`,
-   `ETCH_CANARY_OUTJOB_ASSEMBLY`, `ETCH_CANARY_RULES`) and routes with no self test yet leave their family
-   `skipped`. Those families need the maintainer list or `etch upgrade qualify --manual`. `--family F` reruns one
+   `altium-qualification.json`). The OutJob routes make their own OutJobs; the rules-import route uses
+   `ETCH_CANARY_RULES` when set and otherwise exports the staged board's rules. A route whose input cannot be made
+   and routes with no self test yet leave their family `skipped`. Those families need the maintainer list or `etch upgrade qualify --manual`. `--family F` reruns one
    family.
 3. Optional, extended canary: with the four site inputs set (`ETCH_CANARY_SCHLIB`, `ETCH_CANARY_PCBLIB`,
    `ETCH_CANARY_OUTJOB`, `ETCH_CANARY_STEP`, or `upgrade_canary` in the etch config; see

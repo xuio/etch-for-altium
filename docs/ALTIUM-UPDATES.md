@@ -67,9 +67,9 @@ Use a test Windows machine with the new Altium, not a machine with real designs 
 
    | Route | Family | Self test |
    |---|---|---|
-   | `outjob-run` | output | `outjob.run` of a fabrication OutJob (copper Gerber + NC drill) and an assembly OutJob (pick and place); needs route inputs `outjob_fab`, `outjob_assembly` |
-   | `board-step` | import-export | board STEP through the assembly OutJob (`pcb.mcad.export_step`), file read back as STEP; needs `outjob_assembly` |
-   | `rules-import` | pcb | `pcb.rules.import` of a `.RUL` file (add-replace); needs route input `rules` |
+   | `outjob-run` | output | the self test makes an OutJob (`outjob.outputs.apply`: Gerber + NC drill in `Fabrication`, pick and place in `AssemblyData`; a second apply must write nothing), then `outjob.run` of both containers |
+   | `board-step` | import-export | the self test makes an OutJob with a STEP output (`outjob.outputs.apply`), then board STEP through it (`pcb.mcad.export_step`), file read back as STEP |
+   | `rules-import` | pcb | `pcb.rules.import` (add-replace) of the site `.RUL` file (route input `rules`) or, without one, of the staged board's own rules exported by `pcb.rules.export`; the rule names must read back unchanged |
    | `routing-topology` | routing | managed track created, read back, deleted, absence read back |
    | `eco` | pcb | none yet: approval-bound (the self test never mints approvals) |
    | `design-pcb-apply` | pcb-state | none yet: approval-bound |
@@ -78,10 +78,8 @@ Use a test Windows machine with the new Altium, not a machine with real designs 
    | `harness` | harness-multiboard | none yet |
    | `draftsman` | draftsman | none yet (overlay-only writers) |
 
-   Route inputs are site files etch cannot ship: set `ETCH_CANARY_OUTJOB_FAB`, `ETCH_CANARY_OUTJOB_ASSEMBLY` and
-   `ETCH_CANARY_RULES` (or `upgrade_canary.outjob_fab` / `outjob_assembly` / `rules` in the etch config). The
-   OutJobs need the media `Fabrication` and `AssemblyData` (the `etch outputs --package` names), and the assembly
-   OutJob needs a STEP output. A named instance stages under `C:\Etch\canaries\instances\<id>`. When the
+   The OutJob routes need no site file. The rules-import route takes `ETCH_CANARY_RULES` (or `upgrade_canary.rules`
+   in the etch config) when set; otherwise it exports the staged board's rules. A named instance stages under `C:\Etch\canaries\instances\<id>`. When the
    instance's `allowedRoots` miss that folder, the check stops before staging and names the fix:
    `etch --instance <id> setup --add-root C:\Etch\canaries\instances\<id>`.
    `windows/configure-managed-http-listener.ps1` now adds that folder for a named instance.
@@ -200,10 +198,8 @@ What the integrator runs at release to re-sign a list whose families mean "smoke
 passed". Everything here runs on the Altium machine.
 
 1. Deploy the release build to the default instance of the 26.12.2.9 VM.
-2. Set the route inputs for the shell that runs the check: `ETCH_CANARY_OUTJOB_FAB` = a fabrication OutJob with
-   a `Fabrication` medium (copper Gerber + NC drill outputs), `ETCH_CANARY_OUTJOB_ASSEMBLY` = an assembly OutJob
-   with an `AssemblyData` medium (pick and place) and a STEP output, `ETCH_CANARY_RULES` = an Altium-exported
-   `.RUL` file. Use the four extended-canary inputs as well (`ETCH_CANARY_SCHLIB`, `_PCBLIB`, `_OUTJOB`, `_STEP`).
+2. Optional: `ETCH_CANARY_RULES` = an Altium-exported `.RUL` file for the rules-import route (without it the route
+   exports the staged board's rules). The OutJob routes make their own OutJobs. Use the four extended-canary inputs (`ETCH_CANARY_SCHLIB`, `_PCBLIB`, `_OUTJOB`, `_STEP`).
 3. `etch upgrade check --json > upgrade-check.json`. Keep `selftest-receipt.json` from the evidence folder it
    names. The receipt must say `"qualification_basis": "routes"`.
 4. Read `routes` in the receipt. Every route with a runner must be `passed`. A `failed` route means the route

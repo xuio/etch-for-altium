@@ -899,6 +899,20 @@
         "mutating": false
       },
       {
+        "action": "outjob.outputs.apply",
+        "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, nc-drill) through Altium's native new-document, project membership and outputer factory; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 is skipped with a warning.",
+        "family": "output",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "outjob.outputs.plan",
+        "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, nc-drill): create the OutJob, attach it, bind the project, add or enable outputs; empty when nothing is missing. IPC-2581 is skipped with a warning.",
+        "family": "output",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "outjob.run",
         "description": "Run any compatible declared container through Altium's native output model (serial IWSM_Outputer generation for folder media; atomic IWSM_OutputMedium generation for PDF/print with recorded synchronous native OutputBatch fallback only after typed rejection), transiently select and restore the prior target with byte-exact OutJob preservation, and require valid project/container/page bindings, fresh nonzero hashed files, expected BOM artifacts and zero new native Messages errors.",
         "family": "output",
@@ -1268,6 +1282,13 @@
         "family": "pcb",
         "maturity": "available",
         "mutating": true
+      },
+      {
+        "action": "pcb.rules.export",
+        "description": "Export a board's design rules to a .RUL file with Altium's own rule file writer (on 26.12 the writer's rule selector lists no rule and nothing is written: the action then fails closed); readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input.",
+        "family": "pcb",
+        "maturity": "available-experimental",
+        "mutating": false
       },
       {
         "action": "pcb.rules.import",
@@ -2110,8 +2131,8 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:59d5981100c31e3a80327e4c0a7292179b3dcd5d27642defbe1056d79008eb58",
-    "host_sha256": "sha256:8d3e7130afdaa23b3878f7340a3cab1b7b80ee9cb7575d6e20d5789cb3df4ce4",
+    "content_hash": "sha256:1b6627fa109c1dbeea49564b165359e324d1ce34bfd7b41456d6cd3455f00f54",
+    "host_sha256": "sha256:5bf6650236efffe6c548a0f8486e38dedbd5778f1474f29ad4900d6ffa0ca3ec",
     "native_modules": [
       {
         "name": "Altium.Dxf.dll",
@@ -2169,12 +2190,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:9627f6e32ef51586099586c7d1191321d898bc8fb1b1e12cca46691c410e21d3",
+    "provider_data_sha256": "sha256:453b1f490c4204f7eef3dd835be88139193ef90108a758b41376d02b04b51fa2",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:4f41adfa859a6d23c543c21d8d689b189350e9ea341321e47149ad867d733d66"
+    "worker_sha256": "sha256:8dfd3b86e05d5dc545688a506aeb268d4b236fdcb141ae2b9a9ea92287b41ab9"
   },
-  "provider_fingerprint": "sha256:59d5981100c31e3a80327e4c0a7292179b3dcd5d27642defbe1056d79008eb58",
+  "provider_fingerprint": "sha256:1b6627fa109c1dbeea49564b165359e324d1ce34bfd7b41456d6cd3455f00f54",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }

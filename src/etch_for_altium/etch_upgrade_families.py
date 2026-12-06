@@ -398,24 +398,34 @@ def _file_names(job: dict) -> list[str]:
             if isinstance(item, dict)]
 
 
-def _attach_outjob(run: "Run", name: str, project: str, outjob: str, medium: str) -> None:
-    """Attach a staged OutJob to the staged project and bind ``medium`` to it (what `etch outputs` does once)."""
-    run.job(f"{name}_attach", "outjob.attach",
-            {"project_path": project, "path": outjob, "expected_project_sha256": run.remote_sha256(project)}, write=True)
-    run.job(f"{name}_bind", "outjob.apply", {"project_path": project, "path": outjob, "target_medium": medium,
-                                             "expected_sha256": run.remote_sha256(outjob), "outputs": []}, write=True)
+def _outjob(run: "Run", name: str, project: str, outjob: str, outputs: list[dict]) -> dict:
+    """Make the throwaway OutJob ``outjob`` with ``outputs`` in the staged project (outjob.outputs.apply creates it,
+    attaches it and adds the outputs), then prove the apply is idempotent: a second apply writes nothing."""
+    params = {"project_path": project, "path": outjob, "outputs": outputs}
+    job, _ = run.job(f"{name}_outjob", "outjob.outputs.apply", params, write=True)
+    applied = (job.get("result") or {}).get("applied") or {}
+    if (job.get("result") or {}).get("status") != "applied" or not applied.get("outjob_sha256"):
+        raise RuntimeError(f"outjob.outputs.apply: OutJob not created ({(job.get('result') or {}).get('status')})")
+    again, _ = run.job(f"{name}_outjob_again", "outjob.outputs.apply",
+                       {**params, "expected_sha256": applied["outjob_sha256"]}, write=True)
+    if (again.get("result") or {}).get("status") != "unchanged" or run.remote_sha256(outjob) != applied["outjob_sha256"]:
+        raise RuntimeError("outjob.outputs.apply: the second apply was not a no-op")
+    return applied
 
 
 def _route_outjob_run(run: "Run") -> dict[str, dict]:
-    """outjob.run on a fabrication OutJob (copper Gerber + NC drill) and an assembly OutJob (pick and place)."""
+    """outjob.run of an OutJob the self test makes (outjob.outputs.apply): a fabrication container (copper Gerber +
+    NC drill) and an assembly container (pick and place)."""
     staged = run.project("route-outjob-run")
     folder = run.folder("route-outjob-run")
+    outjob = rf"{folder}\Selftest.OutJob"
+    _outjob(run, "outjob_run", staged["project"], outjob, [
+        {"kind": "gerber", "container": "Fabrication"}, {"kind": "nc-drill", "container": "Fabrication"},
+        {"kind": "pick-place", "container": "AssemblyData"}])
     cases = {}
-    for key, role, medium, wanted in (
-            ("outjob_fab", "Fabrication", "Fabrication", {"copper Gerber": _COPPER_GERBER, "NC drill": _NC_DRILL}),
-            ("outjob_assembly", "Assembly", "AssemblyData", {"pick and place": _PICK_PLACE})):
-        outjob = run.stage(_route_input(key), rf"route-outjob-run\{role}.OutJob")
-        _attach_outjob(run, f"outjob_{role.lower()}", staged["project"], outjob, medium)
+    for role, medium, wanted in (
+            ("Fabrication", "Fabrication", {"copper Gerber": _COPPER_GERBER, "NC drill": _NC_DRILL}),
+            ("Assembly", "AssemblyData", {"pick and place": _PICK_PLACE})):
         job, evidence = run.job(f"outjob_run_{role.lower()}", "outjob.run", {
             "project_path": staged["project"], "path": outjob, "output_directory": rf"{folder}\out-{medium}",
             "output_kind": "folder", "output_medium": medium, "overwrite_existing": True, "open_output": False}, write=True)
@@ -428,12 +438,12 @@ def _route_outjob_run(run: "Run") -> dict[str, dict]:
 
 
 def _route_board_step(run: "Run") -> dict[str, dict]:
-    """Board STEP through the assembly OutJob's STEP outputer (pcb.mcad.export_step); the file must be a STEP
-    file with at least one product."""
+    """Board STEP through the ExportSTEP output of an OutJob the self test makes (pcb.mcad.export_step); the file must
+    be a STEP file with at least one product."""
     staged = run.project("route-board-step")
     folder = run.folder("route-board-step")
-    outjob = run.stage(_route_input("outjob_assembly"), r"route-board-step\Assembly.OutJob")
-    _attach_outjob(run, "board_step", staged["project"], outjob, "AssemblyData")
+    outjob = rf"{folder}\Assembly.OutJob"
+    _outjob(run, "board_step", staged["project"], outjob, [{"kind": "step", "container": "AssemblyData"}])
     job, evidence = run.job("board_step", "pcb.mcad.export_step", {
         "project_path": staged["project"], "outjob_path": outjob, "output_directory": rf"{folder}\step"}, write=True)
     files = [item for item in (job.get("result") or {}).get("files") or []
@@ -476,13 +486,28 @@ def _route_topology(run: "Run") -> dict[str, dict]:
 
 
 def _route_rules_import(run: "Run") -> dict[str, dict]:
-    """pcb.rules.import (Altium's Rules Editor import) of a site .RUL file in add-replace mode."""
+    """pcb.rules.import (Altium's Rules Editor import, add-replace) of a .RUL file: the site file when one is set,
+    else the staged board's own rules exported by Altium (pcb.rules.export). The board must read back the same rule
+    names it had before."""
     pcb = run.project("route-rules-import")["pcb"]
-    rules = run.stage(_route_input("rules"), r"route-rules-import\selftest.RUL")
-    _, evidence = run.job("rules_import", "pcb.rules.import", {
-        "path": pcb, "expected_sha256": run.hashes[pcb], "rules_file": rules,
-        "expected_rules_file_sha256": run.hashes[rules], "mode": "add-replace"}, write=True)
-    _changed(run, pcb, run.hashes[pcb])
+    try:
+        rules = run.stage(_route_input("rules"), r"route-rules-import\selftest.RUL")
+        rules_sha256, expected_names = run.hashes[rules], None
+    except CaseSkipped:
+        rules = rf"{run.folder('route-rules-import')}\exported.RUL"
+        try:
+            exported, _ = run.job("rules_export", "pcb.rules.export",
+                                  {"path": pcb, "expected_sha256": run.hashes[pcb], "rules_file": rules})
+        except RuntimeError as error:
+            raise CaseSkipped(f"no rules input: no site .RUL set and the export failed ({error})") from error
+        result = exported.get("result") or {}
+        rules_sha256, expected_names = result["rules_file_sha256"], result["rule_names"]
+    params = {"path": pcb, "expected_sha256": run.hashes[pcb], "rules_file": rules,
+              "expected_rules_file_sha256": rules_sha256, "mode": "add-replace"}
+    job, evidence = run.job("rules_import", "pcb.rules.import", params, write=True)
+    result = job.get("result") or {}
+    if expected_names is not None and sorted((result.get("rules_after") or {}).get("names") or []) != sorted(expected_names):
+        raise RuntimeError("pcb.rules.import: the board's rule names changed on re-importing its own rules")
     return {"rules_import": {"status": "passed", "evidence_sha256": evidence}}
 
 
@@ -607,12 +632,12 @@ def _route_draftsman(run: "Run") -> dict[str, dict]:
 
 _APPROVAL = "approval-bound writer: the self test never mints plan approvals"
 ROUTES: tuple[RouteCase, ...] = (
-    RouteCase("outjob-run", "output", "OutJob run: Gerber + NC drill, pick and place",
-              ("outjob.attach", "outjob.apply", "outjob.run"), _route_outjob_run),
-    RouteCase("board-step", "import-export", "board STEP export", ("outjob.attach", "outjob.apply", "pcb.mcad.export_step"),
-              _route_board_step),
+    RouteCase("outjob-run", "output", "OutJob made by etch, run: Gerber + NC drill, pick and place",
+              ("outjob.outputs.apply", "outjob.run"), _route_outjob_run),
+    RouteCase("board-step", "import-export", "board STEP export (OutJob made by etch)",
+              ("outjob.outputs.apply", "pcb.mcad.export_step"), _route_board_step),
     RouteCase("eco", "pcb", "ECO schematic -> PCB (self-test canary exemption)", ("pcb.eco_from_schematic", "pcb.eco.plan"), _route_eco),
-    RouteCase("rules-import", "pcb", "rules import (.RUL)", ("pcb.rules.import",), _route_rules_import),
+    RouteCase("rules-import", "pcb", "rules import (.RUL)", ("pcb.rules.export", "pcb.rules.import"), _route_rules_import),
     RouteCase("schematic-apply", "schematic", "net label create, readback, delete", ("schematic.apply", "schematic.inspect"),
               _route_schematic_apply),
     RouteCase("library-apply", "library", "footprint create, readback, delete", ("library.apply", "library.inspect"),

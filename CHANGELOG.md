@@ -5,6 +5,22 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+
+- `outjob.outputs.plan` / `outjob.outputs.apply`: create or extend a project OutJob with named outputs
+  (`schematic-pdf`, `step`, `pick-place`, `gerber`, `nc-drill`, optional container names). A missing OutJob is made
+  by Altium and attached to the project; new outputs get Altium's stock setup. Save, close/reopen readback and an
+  empty re-plan; a second apply writes nothing; rollback on failure. `ipc-2581` is skipped with a warning.
+- `pcb.rules.export` (experimental): write a board's rules to a `.RUL` file with Altium's own rule file writer and
+  read the file back against the board's rules. On Altium 26.12 the writer's rule selector lists no rule, so the
+  action fails closed there.
+
+### Changed
+
+- `etch upgrade check`: the `outjob-run` and `board-step` routes make their own OutJobs in the canary folder
+  (no `ETCH_CANARY_OUTJOB_FAB` / `ETCH_CANARY_OUTJOB_ASSEMBLY` any more); `rules-import` uses `ETCH_CANARY_RULES`
+  when set, else the staged board's exported rules.
+
 ### Fixed
 
 - Draftsman board views: the "Updating Board Information" progress window is waited for instead of being closed as
