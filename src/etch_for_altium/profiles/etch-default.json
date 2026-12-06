@@ -1,0 +1,773 @@
+{
+ "schema": "org.etch.drawing-profile",
+ "version": "1.0.0",
+ "name": "etch-default",
+ "description": "etch's built-in drawing rules for schematic symbols, sheets, footprints, 3D models, names, exact clones and release gates (docs/DRAWING-PROFILE.md).",
+ "precedence": [
+  "datasheet_pin_map_and_vendor_lands",
+  "explicit_project_layout_rules",
+  "observed_reference_library_style",
+  "documented_readability_exception"
+ ],
+ "rule_classes": {
+  "OBSERVED": "machine-extracted from a reviewed reference library",
+  "USER": "explicitly specified by the library owner",
+  "HOUSE": "the normalized rule chosen from those inputs"
+ },
+ "symbol": {
+  "grid_mil": 100,
+  "pin_length_mil": {
+   "default": 200,
+   "boxed_symbol": 200,
+   "boxed_multi_terminal_passive": 200,
+   "dense_ic": 300,
+   "direct_glyph": 100,
+   "allowed": [
+    100,
+    200,
+    300
+   ],
+   "additional_exceptions_allowed": false
+  },
+  "dense_ic": {
+   "prefixes": [
+    "U"
+   ],
+   "numeric_designator_above": 199,
+   "ball_designator_regex": "^[A-Z]+[0-9]+$",
+   "ball_designator_min_chars": 3,
+   "excluded_designators": [
+    "DAP"
+   ],
+   "terminal_count_is_not_the_gate": true
+  },
+  "direct_glyph": {
+   "exception_requires": [
+    "no_enclosing_component_body_box",
+    "conventional_symbol_drawn_directly_with_blue_graphic_primitives",
+    "explicit_style_allowlist_membership"
+   ],
+   "allowlist": [
+    "resistor",
+    "capacitor",
+    "capacitor-polarized",
+    "inductor",
+    "ferrite-bead",
+    "diode",
+    "tvs",
+    "led",
+    "testpoint"
+   ],
+   "passive_electrical_type_alone_never_qualifies": true,
+   "resistor_glyph_rectangle_is_not_a_component_body_box": true,
+   "orientation": "horizontal",
+   "centered_on_origin": true,
+   "pin_1": "left",
+   "pin_2": "right",
+   "polarized_pins": "explicit_names_A_K_or_plus_minus",
+   "pin_name_visible": false,
+   "pin_number_visible": false,
+   "pin_number_visible_when_needed_to_disambiguate": [
+    "tvs"
+   ],
+   "stroke": "small",
+   "classes": {
+    "resistor": {
+     "graphic": "blue rectangular IEC body",
+     "designator": "R"
+    },
+    "capacitor": {
+     "graphic": "two blue parallel plates",
+     "designator": "C"
+    },
+    "capacitor-polarized": {
+     "graphic": "two blue parallel plates with a plus mark",
+     "designator": "C"
+    },
+    "inductor": {
+     "graphic": "four blue semicircular loops",
+     "designator": "L"
+    },
+    "ferrite-bead": {
+     "graphic": "compact blue rectangle",
+     "designator": "FB"
+    },
+    "diode": {
+     "graphic": "conventional blue diode, A left and K right",
+     "designator": "D"
+    },
+    "tvs": {
+     "graphic": "protection-diode graphic, A left and K right",
+     "designator": "D"
+    },
+    "led": {
+     "graphic": "diode with two emission arrows",
+     "designator": "D"
+    },
+    "testpoint": {
+     "graphic": "blue diamond, one terminal",
+     "designator": "TP"
+    }
+   }
+  },
+  "boxed_passives": {
+   "pin_length_mil": 200,
+   "pin_name_visible": true,
+   "pin_number_visible": true,
+   "functional_grouping_required": true,
+   "two_terminal_part_drawn_as_box_is_boxed": true
+  },
+  "colors": {
+   "pin": "#000000",
+   "graphic": "#0000FF",
+   "normalize_graphic_colors": {
+    "#000BFF": "#0000FF"
+   },
+   "body_area": "#FFFFB0",
+   "boxed_body_border": "#800000",
+   "boxed_body_line_width": "smallest",
+   "boxed_body_solid": true,
+   "boxed_body_line_width_validated_after_readback": true,
+   "component_line_field": "#800000",
+   "designator": "#000080",
+   "parameter": "#000080"
+  },
+  "font": {
+   "family": "Times New Roman",
+   "size_pt": 10,
+   "large_device_size_pt": 12,
+   "large_device_definition": "dense_ic",
+   "bold": false,
+   "italic": false
+  },
+  "designator": {
+   "visible": true,
+   "auto_position": true,
+   "orientation_deg": 0,
+   "anchor_offset_mil": 50,
+   "boxed_anchor": "above_top_left_body_corner",
+   "glyph_anchor": "centered_above_glyph",
+   "comment_anchor": "matching_anchor_below_body",
+   "auto_position_applies_to_comment": true,
+   "anchor_is_initial_position_only": true
+  },
+  "parameters": {
+   "visible": [
+    "Comment"
+   ],
+   "hide_manufacturing_and_database_metadata": true
+  },
+  "pin_names": {
+   "display_case": "upper",
+   "original_name_parameter": "Original Datasheet Pin Name",
+   "active_low": "overbar",
+   "active_low_suffixes_forbidden": [
+    "_N",
+    "#"
+   ],
+   "dense_mux_display": "vendor_primary_plus_generic_gpio_when_present",
+   "high_speed_mux_display": "vendor_primary_function",
+   "standard_interface_abbreviations": {},
+   "complete_aliases_must_remain_in_pin_metadata": true
+  },
+  "pin_semantics": {
+   "applies_to": "every_released_pin",
+   "default_source": "deterministically_derived_from_reviewed_pin_table",
+   "override_source": "explicit_semantic_override_rows",
+   "hidden_parameters": [
+    "Original Datasheet Pin Name",
+    "Interface",
+    "Signal Role",
+    "Power Domain",
+    "Differential Pair",
+    "Differential Polarity",
+    "Required Connection",
+    "NC Policy",
+    "Semantic Source"
+   ],
+   "mandatory_connection_examples": {
+    "DDR_ZQ": "PRECISION_RESISTOR_TO_GND"
+   },
+   "nc_policy": {
+    "NC": "MUST_NOT_CONNECT",
+    "DNU": "FOLLOW_DATASHEET",
+    "RFU": "FOLLOW_DATASHEET",
+    "TEST": "FOLLOW_DATASHEET"
+   },
+   "orphan_or_duplicate_override": "release_error",
+   "electrical_type_stays_semantic": true
+  },
+  "body": {
+   "smallest_grid_rectangle": true,
+   "empty_row_above_first_and_below_last_pin": true,
+   "fit_pin_text_extents": true,
+   "char_width_mil": 65,
+   "name_margin_mil": 70,
+   "opposing_label_gap_mil": 300,
+   "one_edge_label_gap_mil": 100,
+   "minimum_width_mil": 400,
+   "maximum_width_mil": 3000,
+   "reviewed_unit_minimums_mil": {},
+   "overflow_policy": "fail_until_reviewed_display_alias_exists"
+  },
+  "envelope": {
+   "sheet": "A3",
+   "sheet_orientation": "landscape",
+   "maximum_terminal_width_mil": 14500,
+   "maximum_body_height_mil": 9500,
+   "approximate_edge_margin_mil": 1000,
+   "applies_to": [
+    "reference_symbols",
+    "generated_symbols",
+    "every_multipart_unit"
+   ],
+   "fit_height_target_mil": 5400,
+   "fit_height_exception": "named_atomic_interface_exception",
+   "interface_atomic_height_exceptions": {},
+   "oversize_policy": "split_by_complete_interface_io_bank_or_power_domain_never_split_an_interface",
+   "forbidden_workarounds": [
+    "text_shrinking",
+    "empty_height",
+    "truncating_source_metadata"
+   ],
+   "native_fit_capture": {
+    "vertical_body_margin_px": 20,
+    "near_edge_action": "one_page_down_zoom_out",
+    "zoom_in_after_fit": "forbidden"
+   }
+  },
+  "pin_placement": {
+   "boxed_chip_allowed_sides": [
+    "left",
+    "right"
+   ],
+   "top_and_bottom_chip_pins_forbidden": true,
+   "positive_supplies": "upper_left",
+   "grounds_and_returns": "lower_left",
+   "supply_order": "coherent_by_domain_or_voltage",
+   "matching_grounds_adjacent": true,
+   "vertical_hierarchy_is_per_edge": true,
+   "attached_ground_pad_name": "DAP",
+   "attached_ground_pad_position": "left_below_all_ground_pins",
+   "attached_ground_pad_vendor_names_kept_in_metadata": true,
+   "last_ground_names": [
+    "DAP",
+    "SHIELD",
+    "SH",
+    "CHASSIS"
+   ],
+   "logical_inputs": "left",
+   "logical_outputs": "right",
+   "bidirectional": "follow_functional_block",
+   "unused_side": "right",
+   "interfaces_are_atomic": true,
+   "macro_function_overrides_individual_pin_side": true,
+   "adc_dac_host_digital_interface": "left",
+   "adc_dac_analog_channels": "right",
+   "control_pins_grouped_near_their_block": [
+    "clock",
+    "reset",
+    "enable",
+    "interrupt",
+    "strap",
+    "configuration",
+    "reference"
+   ],
+   "reading_order_per_side": [
+    "supplies",
+    "reference_clock_control",
+    "interfaces_or_channels",
+    "grounds_returns"
+   ],
+   "reading_order_departure_requires": "readability_note",
+   "regulator_channels": "preserve_source_channel_groups_across_both_edges",
+   "connector_pins": "one_edge_facing_the_circuit",
+   "power_only_unit": {
+    "mixed_unit_supply_inputs": "left",
+    "ground": "right",
+    "positive_supply_only_unit": "balance_named_supply_rails_across_left_and_right",
+    "ground_only_unit": "balance_named_ground_rails_across_left_and_right",
+    "other_power_rails": "may_use_either_side_as_functional_groups"
+   }
+  },
+  "grouping": {
+   "blank_rows_between_unrelated_groups": 1,
+   "blank_rows_between_distinct_power_rails": 1,
+   "blank_rows_between_distinct_ground_rails": 1,
+   "parallel_rail_terminals_share_name": true,
+   "parallel_rail_terminals_are_contiguous": true,
+   "parallel_suffix_removal_only_for_same_net": true,
+   "keep_interface_in_one_unit": true,
+   "interface_atomicity_precedes_height_target": true,
+   "vendor_subinterfaces_may_be_atomic_units": true,
+   "multipart_split": "reference_design_function_complete_interface_io_bank_or_power_domain",
+   "multipart_split_by_pin_count_forbidden": true,
+   "repeat_channel_geometry": true,
+   "left_and_right_group_columns_are_compacted_independently": true,
+   "unused_pin_classes": [
+    "NC",
+    "DNU",
+    "RFU",
+    "TEST"
+   ],
+   "unused_pin_classes_have_separate_contiguous_groups": true,
+   "differential_pair_members_are_adjacent": true,
+   "blank_rows_between_differential_pairs_and_other_pins": 1,
+   "large_devices_have_dedicated_power_units": true,
+   "supply_pins_never_return_to_signal_units": true,
+   "power_domain_units": {
+    "preference": "pair_corresponding_positive_supplies_and_returns",
+    "positive_edge": "left",
+    "return_edge": "right",
+    "shared_return_without_vendor_map": "presentation_distribute_and_record_limitation"
+   },
+   "memory_interface": {
+    "block_order_top_to_bottom": [
+     "clock",
+     "special_control",
+     "address",
+     "data"
+    ],
+    "block_gap_mil": 100,
+    "numbered_bus_order": "numeric_not_lexical",
+    "data_bus_order": "numeric_contiguous_DQ0_through_DQ15",
+    "clock_members": [
+     "CK",
+     "CKB",
+     "WCK"
+    ],
+    "special_control_members": [
+     "CS",
+     "CKE",
+     "DQS",
+     "DM",
+     "ZQ",
+     "RESET"
+    ],
+    "differential_subgroups": [
+     "CK_CKB",
+     "each_numbered_WCK_pair",
+     "each_numbered_DQS_pair"
+    ],
+    "subchannel_side": "memory_facing_edge_except_ZQ_left",
+    "zq_vertical_alignment": "special_control_block"
+   }
+  },
+  "illustrations": {
+   "audio_jack": "compact contact and normalling-switch illustration in thin standard-blue primitives inside the body, never over pin labels"
+  },
+  "designator_prefixes": {
+   "approved": [
+    "R",
+    "C",
+    "L",
+    "FB",
+    "D",
+    "LED",
+    "Q",
+    "U",
+    "J",
+    "X",
+    "Y",
+    "TP",
+    "T"
+   ],
+   "uppercase": true,
+   "prefix_from_bom_role": true,
+   "never_inherit_prefix_from_style_source": true,
+   "connector_prefixes": [
+    "J",
+    "P",
+    "CN"
+   ]
+  },
+  "connectors": {
+   "order_by_class": {
+    "pin-header": "physical",
+    "socket": "physical",
+    "terminal-block": "physical",
+    "wire-to-board": "physical",
+    "board-to-board": "physical",
+    "mezzanine": "physical",
+    "usb": "functional",
+    "hdmi": "functional",
+    "displayport": "functional",
+    "rj45": "functional",
+    "ethernet": "functional",
+    "card-slot": "functional",
+    "audio-jack": "functional"
+   },
+   "orders": {
+    "physical": "pin 1..n from the top on the edge facing the circuit, contiguous rows, no regrouping",
+    "functional": "supply top, ground bottom, interfaces together with one blank row between groups"
+   },
+   "class_source": [
+    "spec_connector_class",
+    "part_overrides",
+    "unclassified_order"
+   ],
+   "unclassified_order": "functional",
+   "part_overrides": {},
+   "lint_recognizes_physical_order_when_pins_run_1_to_n": true
+  }
+ },
+ "sheet": {
+  "grid_mil": 100,
+  "page": {
+   "name": "A3-landscape",
+   "width_mil": 16500,
+   "height_mil": 11700,
+   "margin_mil": 500
+  },
+  "wire_minimum_line_width": "small",
+  "net_label_orientation": "horizontal",
+  "net_labels_on_wire": true,
+  "net_labels_at_wire_end": "warning",
+  "power_port_direction": {
+   "ground_styles": [
+    "power_gnd",
+    "signal_gnd",
+    "earth"
+   ],
+   "ground_deg": 270,
+   "rail_deg": 90
+  },
+  "power_port_at_wire_end": "warning",
+  "text_overlap_margin_mil": 5,
+  "text_wire_margin_mil": 10,
+  "text_in_body_margin_mil": 5,
+  "title_block_fields": [
+   "Title",
+   "DocumentNumber",
+   "Revision",
+   "SheetNumber",
+   "SheetTotal"
+  ],
+  "passive_value_text": {
+   "value_parameter": "Comment",
+   "single_visible_value_line": true,
+   "resistor_tolerance_visibility": "visible_unless_normalized_exactly_1_percent",
+   "capacitor_voltage_rating_visible": true,
+   "capacitor_special_quality": {
+    "parameter": "Capacitor Class",
+    "standard_value": "STANDARD",
+    "visible": [
+     "Tolerance",
+     "Dielectric"
+    ]
+   },
+   "hidden": [
+    "manufacturing",
+    "supplier",
+    "status",
+    "provenance",
+    "bom_control"
+   ],
+   "applies_to": "placed_component_parameters"
+  }
+ },
+ "footprint": {
+  "passive_pad_1": "left",
+  "passive_pad_2": "right",
+  "passive_centered": true,
+  "passive_lands": "rectangular_top_smd_explicit_mask",
+  "square_corner_chip_sizes": [
+   "0201",
+   "0402",
+   "0603",
+   "0805",
+   "1206"
+  ],
+  "preserve_mask_settings": true,
+  "preserve_mechanical_geometry": true,
+  "preserve_embedded_model_and_transform": true,
+  "layers": {
+   "courtyard": [
+    "Mechanical 15"
+   ],
+   "assembly": [
+    "Mechanical 2",
+    "Mechanical 9",
+    "Mechanical 13"
+   ],
+   "unassigned_layer_kinds_preserved": true
+  },
+  "courtyard_margin_mm": 0.12,
+  "origin_inside_courtyard": true,
+  "designator": {
+   "text": ".Designator",
+   "count": 1,
+   "position": "center_bottom_justified_above_assembly_or_courtyard_envelope",
+   "height_mil": 40,
+   "stroke_mil": 6,
+   "rotation_degrees": 0
+  },
+  "literal_reference_or_value_text_forbidden": true,
+  "polarity_marks_are_literal_graphics": true,
+  "silkscreen": {
+   "must_not_overlap_lands": true,
+   "pad_clearance_mm": 0.1,
+   "no_silkscreen_conventions": [
+    "chip_passive_0201",
+    "chip_passive_0402",
+    "fabricated_testpoint"
+   ],
+   "restrained_overlay_sizes": [
+    "0603",
+    "0805"
+   ],
+   "other_footprints_need_body_or_orientation_silk": true,
+   "missing_outline_reported_as_source_debt": true,
+   "no_silk_between_lands_for_uniformity": true
+  },
+  "radial_electrolytic": {
+   "circular_geometry": true,
+   "square_body_is_defect": true
+  },
+  "geometry_follows_actual_package": true,
+  "scaling_a_similar_footprint_forbidden": true
+ },
+ "model3d": {
+  "source_priority": [
+   "exact_manufacturer_step",
+   "altium_ipc_generator",
+   "detailed_colored_multi_solid_from_manufacturer_dimensions"
+  ],
+  "forbidden_sources": [
+   "kicad"
+  ],
+  "simple_extrusion_policy": "prohibited_in_release",
+  "fallback": {
+   "allowed_only_when_no_better_source": true,
+   "must_be": "detailed_colored_multi_solid_step",
+   "provenance_required": true,
+   "manifest_fields": [
+    "package_category",
+    "cited_envelope",
+    "exact_terminal_derivation",
+    "step_hash"
+   ],
+   "rebuild_from_pre_replacement_staging_library": true,
+   "release_builder_refuses_missing_or_changed_payloads": true
+  },
+  "roundtrip_must_survive": [
+   "payload",
+   "color",
+   "transform",
+   "checksum"
+  ]
+ },
+ "naming": {
+  "symbol": {
+   "real_name_field": "LibReference",
+   "internal_id_field": "DesignItemId",
+   "internal_cmp_id_is_a_library_name": false,
+   "component_specific_regex": "^[A-Z][A-Z0-9]*-[A-Za-z0-9][A-Za-z0-9-]*$",
+   "component_specific_template": "<ROLE>-<MPN_OR_FUNCTION>",
+   "no_drawing_or_revision_suffix": true,
+   "shared_functional_names": [
+    "R-RESISTOR",
+    "C-CERAMIC-CAP",
+    "L-SHIELDED",
+    "L-UNSHIELDED",
+    "FB-FERRITE-BEAD",
+    "D-SCHOTTKY",
+    "D-TVS-BIDIRECTIONAL",
+    "Y-CRYSTAL-2PIN",
+    "Y-CRYSTAL-4PIN",
+    "CMC-SHIELDED"
+   ],
+   "new_name_forbidden_prefixes": [
+    "CMP-",
+    "Copy of "
+   ],
+   "forbidden_suffix_regex": "-Symbol-[0-9]+$",
+   "opaque_hex_name_allowed_for_new_symbol": false,
+   "literal_star_symbol_name_allowed_for_new_symbol": false,
+   "legacy_reference_resolution": {
+    "applies_to": [
+     "literal_*-Symbol-1",
+     "opaque_hex_hash"
+    ],
+    "preferred_identity_field": "Comment",
+    "fallback_identity_fields": [
+     "Designator",
+     "Manufacturer Part Number"
+    ],
+    "output_template": "<ROLE>-<MPN_OR_FUNCTION>",
+    "retain_original_reference_in_manifest": true
+   }
+  },
+  "footprint": {
+   "house_chip_passive_regex": "^[RCLD]-[0-9]{4}-[HM]$",
+   "house_classes": [
+    "R",
+    "C",
+    "L",
+    "D"
+   ],
+   "density_codes": [
+    "H",
+    "M"
+   ],
+   "vendor_descriptive_template": "<CLASS>-<MPN_OR_FUNCTION>-Footprint-<REV>",
+   "new_name_forbidden_prefixes": [
+    "Copy of "
+   ],
+   "new_name_forbid_spaces": true
+  },
+  "terminal": {
+   "numeric_regex": "^[0-9]+$",
+   "bga_regex": "^[A-Z]+[0-9]+$",
+   "pin_name_preference_regex": "^[A-Z][A-Z0-9_+#/\\.\\-\\[\\]:]*$",
+   "datasheet_spelling_precedence": true,
+   "allow_spaces_in_new_pin_names": false,
+   "consistent_interface_roots": true,
+   "differential_polarity_conventions": [
+    "_P/_N",
+    "_T/_C"
+   ],
+   "mixed_polarity_conventions_forbidden": true,
+   "never_fabricate_shared_terminal_numbers": true,
+   "designators_round_trip_unchanged": true
+  },
+  "multipart_unit_suffix": "A_B_C_sequence",
+  "models": {
+   "embedded_model_filename_unchanged": true,
+   "rename_step_to_match_alias_forbidden": true
+  },
+  "generated_audit_file_case": "lowercase-kebab"
+ },
+ "clone_import": {
+  "applicability_policy": "apply_rows_only",
+  "blocked_row_states": [
+   "review",
+   "style_only",
+   "not_applicable"
+  ],
+  "transfer_mode": "exact_atomic_clone",
+  "pair_symbol_and_footprint_when_both_are_applicable": true,
+  "exact_reuse_requires_matching": [
+   "package_dimensions",
+   "pad_numbering_and_polarity",
+   "bom_role"
+  ],
+  "permitted_mutations": [
+   "destination_library_container_name",
+   "canonical_release_asset_alias_with_source_name_retained_as_provenance",
+   "canonical_component_parameter_additions_without_source_overwrite",
+   "replace_all_source_implementation_records_with_exactly_one_reviewed_release_footprint_link",
+   "uppercase_legacy_pin_name_letters"
+  ],
+  "preserve_exactly": [
+   "schematic_primitives_and_order",
+   "schematic_pins_and_visibility",
+   "schematic_colors_fonts_and_line_widths",
+   "pcb_pads_and_numbering",
+   "pcb_mask_settings",
+   "pcb_overlay_and_mechanical_primitives",
+   "pcb_component_body",
+   "embedded_3d_model_payload",
+   "embedded_3d_model_transform",
+   "source_symbol_asset_name_in_manifest",
+   "source_footprint_asset_name_in_manifest",
+   "embedded_model_filename"
+  ],
+  "normalize_released_symbol_name": true,
+  "normalize_released_footprint_name": true,
+  "applicability_target_name_is_logical_alias": true,
+  "bom_value_does_not_alter_cloned_graphic": true,
+  "redraw_or_regeneration_allowed": false,
+  "verification": [
+   "symbol_primitive_diff",
+   "footprint_primitive_diff",
+   "embedded_model_payload_hash",
+   "embedded_model_transform_diff",
+   "read_save_survival"
+  ],
+  "lint_scope": "unchanged_from_source_only",
+  "exact_clone_symbols": []
+ },
+ "gates": {
+  "required": [
+   "datasheet_pin_map_before_style",
+   "pin_hot_spot_grid_and_designator_style",
+   "pin_length_classes",
+   "differential_pair_adjacency_and_gap",
+   "visual_unit_review",
+   "label_extents_and_body_width",
+   "clone_primitive_diff",
+   "model_hash_and_transform_diff",
+   "native_symbol_and_footprint_renders",
+   "perceptual_render_baseline",
+   "synthetic_validation_project",
+   "integrated_library_compile",
+   "no_silent_exceptions"
+  ],
+  "manufacturing_audit": {
+   "hard_gates": [
+    "numbered_nonzero_pads",
+    "valid_drill_and_copper_geometry",
+    "assembly_on_assembly_layers",
+    "courtyard_on_courtyard_layer",
+    "origin_inside_courtyard",
+    "component_body_except_reviewed_test_points",
+    "standard_smd_passive_square_corner_pads",
+    "no_overlay_pad_intersection",
+    "embedded_step_has_color_or_override",
+    "one_standard_positioned_designator",
+    "no_simple_extruded_3d_bodies"
+   ],
+   "explicit_review_warnings": [
+    "THT_automatic_paste_mode",
+    "THT_annular_ring_below_preferred_0.15_mm",
+    "source_courtyard_not_enclosing_pad_extents",
+    "noncanonical_pin_one_designator"
+   ]
+  },
+  "native_render": {
+   "views": [
+    "2d",
+    "3d-top",
+    "3d-front",
+    "3d-right"
+   ],
+   "extra_views_when_polarity_unproven": [
+    "3d-back",
+    "3d-left"
+   ],
+   "2d_camera": "top_zero_rotation_axis_aligned",
+   "side_views_prove": [
+    "xy_placement",
+    "standoff_z",
+    "rotation",
+    "lead_to_pad_alignment"
+   ],
+   "perceptual_baseline_required": true,
+   "baseline_replacement_is_manual_review": true
+  },
+  "library_source_layout": {
+   "symbol_registries": [
+    "components/symbols.csv",
+    "components/passive-components.csv",
+    "components/exact-components.csv"
+   ],
+   "footprint_registry": "components/footprints.csv",
+   "footprint_values_glob": "footprints/*.values.csv",
+   "vendor_footprint_declarations": "footprints/vendor-custom.json",
+   "footprint_model_debt": "components/footprint-model-debt.json",
+   "manufacturing_policy": "footprints/manufacturing-policy.json",
+   "stencil_policy": "footprints/stencil-policy.json",
+   "footprint_review_data": null,
+   "sheet_contract_file": null,
+   "local_reference_roots": [
+    "components/",
+    "footprints/",
+    "pins/",
+    "sources/"
+   ],
+   "exact_clone_marker_column": null
+  }
+ },
+ "exceptions": []
+}

@@ -6,7 +6,7 @@
       "source": "docs/SYMBOL-STYLE.md"
     }
   ],
-  "content_hash": "sha256:91fcdfee9e5fdab3d42b10d13ab8f836baff9b2b3d8f6322b33cb527c24276e4",
+  "content_hash": "sha256:37c52b2335f793b8968ba258118d8fa28c57b2b904b670666b02045301ba88ec",
   "description": "QFN DAP placement and naming fixture",
   "designator_prefix": "U",
   "graphics": [
@@ -14,7 +14,7 @@
       "bounds_mil": [
         0,
         -800,
-        700,
+        900,
         0
       ],
       "fill_color": "#FFFFB0",
@@ -41,7 +41,7 @@
       "body_bounds_mil": [
         0,
         -800,
-        700,
+        900,
         0
       ],
       "id": "qfn",
@@ -107,7 +107,7 @@
     },
     {
       "at_mil": [
-        700,
+        900,
         -100
       ],
       "designator": "3",

@@ -5,6 +5,9 @@ etch draws schematic symbols the way a careful human draws them in Altium. The r
 `etch_for_altium.symbol_lint` (`etch lint LIBRARY.SchLib` checks Altium's own read-back). A spec that cannot
 satisfy a rule is refused with a message; etch never writes a quietly ugly symbol.
 
+Every number and colour below comes from the active drawing profile (built-in `etch-default`; see
+`docs/DRAWING-PROFILE.md` for the format, project overrides, exceptions and the full rule coverage).
+
 ## Two symbol styles
 
 | style | used for | pins | body |
@@ -12,8 +15,8 @@ satisfy a rule is refused with a message; etch never writes a quietly ugly symbo
 | boxed | ICs, connectors, multi-terminal parts | 200 mil (300 mil only for dense `U` parts, below) | pale-yellow `#FFFFB0` rectangle, maroon `#800000` outline, width Smallest |
 | glyph | R, C, polarized C, D, LED, test point | 100 mil, names and numbers hidden | blue `#0000FF` strokes, width Small, no body box |
 
-300 mil pins: a `U` part where at least three pins (and at least a fifth of all pins) have a numeric designator
-above 199 or a ball designator of three or more characters (`AA1`, `A10`).
+300 mil pins: a `U` part with any numeric pin designator above 199 or any ball designator (letters then digits)
+of three or more characters (`AA1`, `A10`). Terminal count alone is not the gate.
 
 ## Geometry
 
@@ -23,8 +26,9 @@ above 199 or a ball designator of three or more characters (`AA1`, `A10`).
 - Boxed symbols put pins on the left and right edges only. No top or bottom pins.
 - The body is the smallest 100 mil rectangle that fits: one empty row above the first pin and below the last
   (no pin on a corner), and a width from the pin-name text (65 mil per character, 70 mil margin at each edge,
-  150 mil between opposite names; 100 mil after the names on a one-edge connector; at least 400 mil). Widths
-  above 3000 mil and heights above 5400 mil are refused.
+  300 mil between opposite names; 100 mil after the names on a one-edge connector; at least 400 mil). Widths
+  above 3000 mil are refused. Heights above 5400 mil (the native Fit target) need a named atomic-interface
+  exception; 9500 mil (the A3 sheet envelope) is a hard cap, as is 14500 mil across body and pins.
 - Glyph pins meet the glyph: the pin's body end lies on a glyph stroke (short blue leads join plates and
   triangles). Two-terminal glyphs are horizontal with pin 1 (or A, or +) on the left.
 
@@ -33,8 +37,13 @@ above 199 or a ball designator of three or more characters (`AA1`, `A10`).
 - Supplies at the top of the left edge, grounds at the bottom of the left edge. A thermal pad (`DAP`) or a
   connector shield comes last, below the grounds.
 - Inputs on the left, outputs on the right. Bidirectional and passive groups follow their functional block
-  (left unless the group says otherwise). Unused pins (NC) form their own group, on the right by default.
-- Power-only units: supplies on the left, grounds on the right.
+  (left unless the group says otherwise). Unused pins form their own groups, on the right by default: NC, DNU,
+  RFU and TEST are each a separate group.
+- Power-only units: supplies on the left, grounds on the right. A unit with only supplies (or only grounds)
+  spreads its rails over both edges.
+- Connector pin order follows the connector class (`connector_class`): pins 1..n for headers, sockets,
+  terminal blocks, wire-to-board and board-to-board connectors; functional groups (below) for USB, HDMI/DP,
+  RJ45, card slots and audio jacks. Unclassified connectors use functional groups.
 - Connectors put every pin on one edge, the edge facing the circuit, and the symbol declares it: an input
   connector at the left of a sheet has its pins on the right; an output connector at the right of a sheet has
   its pins on the left. Supply at the top, ground at the bottom, as above.
@@ -47,7 +56,8 @@ above 199 or a ball designator of three or more characters (`AA1`, `A10`).
 - Pin names are uppercase. An active-low pin is marked active-low and drawn with Altium's overbar notation
   (`R\E\S\E\T\`) instead of a `_N` or `#` suffix. The datasheet spelling is kept in hidden metadata.
 - Boxed symbols show pin names and numbers; glyphs hide both.
-- Designator: dark navy `#000080`, Times New Roman 10, horizontal, at a fixed anchor (never auto-positioned):
+- Designator: dark navy `#000080`, Times New Roman 10 (12 on dense 300 mil parts), horizontal and
+  auto-positioned by Altium; etch writes an initial position:
   above the top-left body corner for boxed symbols, centred above the glyph for glyphs. The comment sits at the
   matching anchor below the body.
 - Only the designator and the comment are visible. Every other parameter is hidden.
@@ -58,4 +68,5 @@ above 199 or a ball designator of three or more characters (`AA1`, `A10`).
 `etch lint` takes a SchLib (it pulls Altium's native state first) or a library bundle JSON and reports each
 violation with a rule id (`L-GRID`, `L-LENGTH`, `L-SIDE`, `L-ANCHOR`, `L-COLOUR`, `L-STROKE`, `L-TEXT`,
 `L-NAME`, `L-PLACE`, `L-GROUP`, `L-BODY`, `L-DESIGNATOR`, `L-PARAMETER`). Exit code 0 means clean, 4 means
-violations were found.
+violations were found. `--drawing-profile NAME_OR_FILE` picks the rules; the report names the profile and its
+hash.

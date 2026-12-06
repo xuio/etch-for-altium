@@ -12,12 +12,12 @@ import re
 from typing import Any, Iterable
 
 from . import symbol_style as style
+from .drawing_profile import DrawingProfile
 
 MIL = 10_000
 DIRECTION = {0: (1, 0), 1: (0, 1), 2: (-1, 0), 3: (0, -1)}
 GROUND = re.compile(r"^(A|D|P|S)?(GND|VSS|VEE|DAP|SHIELD|SH|CHASSIS|EP)(\b|_|$)")
 SUPPLY = re.compile(r"^(\+?\d+V\d*|V(CC|DD|IN|BUS|BAT|REF|IO|DDQ|SYS|PP|S|CORE)|AVDD|DVDD|PVDD|IOVDD)")
-LAST = re.compile(r"^(DAP|SHIELD|SH|CHASSIS)\b")
 
 
 def _rgb(value: Any) -> str:
@@ -65,8 +65,9 @@ def _role(pin: dict) -> str:
     return "signal"
 
 
-def lint_symbol(name: str, primitives: list[dict]) -> list[dict]:
-    """Findings for one symbol given its full-form primitives."""
+def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | None = None) -> list[dict]:
+    """Findings for one symbol given its full-form primitives, judged by the drawing profile."""
+    r = style.rules(profile)
     issues: list[dict] = []
 
     def issue(rule: str, message: str, severity: str = "error") -> None:
@@ -77,72 +78,102 @@ def lint_symbol(name: str, primitives: list[dict]) -> list[dict]:
         return issues
     designators = [p for p in primitives if p.get("kind") == "designator"]
     prefix = re.sub(r"[?\d]+$", "", str(designators[0].get("value", ""))) if designators else ""
+    all_designators = [str(p.get("designator")) for p in primitives if p.get("kind") == "pin"]
+    want_font = style.text_font(prefix, all_designators, r.profile)
     if not designators:
         issue("L-DESIGNATOR", "no designator primitive")
     for item in designators:
         if item.get("hidden"): issue("L-DESIGNATOR", "designator is hidden")
-        if item.get("autoposition", True) or "at_internal" not in item:
+        if r.auto_position and not item.get("autoposition", True):
+            issue("L-DESIGNATOR", "designator is not auto-positioned; the profile auto-positions it")
+        if not r.auto_position and (item.get("autoposition", True) or "at_internal" not in item):
             issue("L-DESIGNATOR", "designator is auto-positioned; it needs the fixed house anchor")
-        if "color" in item and _rgb(item["color"]) != style.DESIGNATOR_COLOR:
-            issue("L-DESIGNATOR", f"designator colour {_rgb(item['color'])}, expected {style.DESIGNATOR_COLOR}")
+        if "color" in item and _rgb(item["color"]) != r.designator_color:
+            issue("L-DESIGNATOR", f"designator colour {_rgb(item['color'])}, expected {r.designator_color}")
         font = item.get("font_spec")
-        if font and (font.get("name"), font.get("size_internal")) != style.FONT:
-            issue("L-DESIGNATOR", f"designator font {font.get('name')} {font.get('size_internal')}, expected Times New Roman 10")
+        if font and (font.get("name"), font.get("size_internal")) != want_font:
+            issue("L-DESIGNATOR", f"designator font {font.get('name')} {font.get('size_internal')}, "
+                                  f"expected {want_font[0]} {want_font[1]}")
         if int(item.get("orientation", 0)) != 0: issue("L-DESIGNATOR", "designator is not horizontal")
     parameters = [p for p in primitives if p.get("kind") == "parameter"]
     comment = [p for p in parameters if str(p.get("name", "")).lower() == "comment"]
     if not comment: issue("L-PARAMETER", "no Comment parameter")
     for item in comment:
         if item.get("hidden"): issue("L-PARAMETER", "Comment is hidden")
-        if item.get("autoposition", True) or "at_internal" not in item:
+        if r.auto_position and not item.get("autoposition", True):
+            issue("L-PARAMETER", "Comment is not auto-positioned; the profile auto-positions it")
+        if not r.auto_position and (item.get("autoposition", True) or "at_internal" not in item):
             issue("L-PARAMETER", "Comment is auto-positioned; it needs the fixed house anchor")
+        if "color" in item and _rgb(item["color"]) != r.parameter_color:
+            issue("L-PARAMETER", f"Comment colour {_rgb(item['color'])}, expected {r.parameter_color}")
+        font = item.get("font_spec")
+        if font and (font.get("name"), font.get("size_internal")) != want_font:
+            issue("L-PARAMETER", f"Comment font {font.get('name')} {font.get('size_internal')}, "
+                                 f"expected {want_font[0]} {want_font[1]}")
+    visible = {str(v).lower() for v in r.profile.get("symbol.parameters.visible")}
+    if prefix in ("R", "C"):  # passive value text (sheet.passive_value_text): tolerance, voltage rating ...
+        from .etch_sheet_lint import passive_visible_parameters
+        values = {str(item.get("name", "")): str(item.get("value", "")) for item in parameters}
+        visible |= {name.lower() for name in passive_visible_parameters(prefix, values, r.profile)}
     for item in parameters:
-        if str(item.get("name", "")).lower() != "comment" and not item.get("hidden"):
+        if str(item.get("name", "")).lower() not in visible and not item.get("hidden"):
             issue("L-PARAMETER", f"parameter {item.get('name')} is visible; only designator and comment show")
 
     parts = sorted({int(p.get("part", 1)) for p in primitives if p.get("kind") == "pin"}) or [1]
     for part in parts:
         _lint_part(name, prefix, part, [p for p in primitives if int(p.get("part", 1)) in (part, 0) and p.get("kind") not in ("designator", "parameter")],
-                   [p for p in primitives if p.get("kind") == "pin"], issue)
+                   [p for p in primitives if p.get("kind") == "pin"], issue, r)
     return issues
 
 
-def _lint_part(name: str, prefix: str, part: int, prims: list[dict], all_pins: list[dict], issue) -> None:
+def _lint_part(name: str, prefix: str, part: int, prims: list[dict], all_pins: list[dict], issue, r) -> None:
     pins = [p for p in prims if p.get("kind") == "pin"]
     rects = [p for p in prims if p.get("kind") == "rectangle"]
-    bodies = [r for r in rects if _rgb(r.get("area_color")) == style.BODY_FILL]
+    bodies = [x for x in rects if _rgb(x.get("area_color")) == r.body_fill]
     boxed = bool(bodies)
     graphics = [p for p in prims if p.get("kind") in ("line", "polyline", "polygon", "rectangle", "arc", "ellipse")]
     where = f"part {part}"
     for pin in pins:
-        if _rgb(pin.get("color", 0)) != style.PIN_COLOR: issue("L-COLOUR", f"pin {pin.get('designator')} is not black")
+        if _rgb(pin.get("color", 0)) != r.pin_color: issue("L-COLOUR", f"pin {pin.get('designator')} is not black")
         name_ = str(pin.get("name", ""))
         if _plain(name_) != _plain(name_).upper(): issue("L-NAME", f"pin {pin.get('designator')} name {name_!r} is not uppercase")
-        stem = re.sub(r"(_N|#)$", "", name_)
+        stem = next((name_[:-len(x)] for x in r.active_low_suffixes if name_.endswith(x)), name_)
         if stem != name_ and not any(str(o.get("name")) == stem + "_P" for o in all_pins):
             issue("L-NAME", f"pin {pin.get('designator')} {name_}: active-low needs the overbar, not a suffix")
         at = _pt(pin["at_internal"]); length = _mil(int(pin["length_internal"])); orient = int(pin.get("orientation", 0))
         dx, dy = DIRECTION[orient]
         hot = (at[0] + dx * length, at[1] + dy * length)
-        if hot[0] % style.GRID or hot[1] % style.GRID:
+        if hot[0] % r.grid or hot[1] % r.grid:
             issue("L-GRID", f"pin {pin.get('designator')} hot spot {hot} is off the 100 mil grid")
     for item in graphics:
         if item in bodies: continue
-        if _rgb(item.get("color")) != style.GLYPH:
-            issue("L-COLOUR", f"{item.get('kind')} in {where} is {_rgb(item.get('color'))}, glyph strokes are {style.GLYPH}")
+        if _rgb(item.get("color")) != r.glyph:
+            issue("L-COLOUR", f"{item.get('kind')} in {where} is {_rgb(item.get('color'))}, glyph strokes are {r.glyph}")
         if not boxed and int(item.get("line_width", 0)) != 1:
             issue("L-STROKE", f"glyph {item.get('kind')} in {where} must use the Small stroke")
     if boxed:
-        _lint_boxed(prefix, where, pins, bodies, all_pins, issue)
+        _lint_boxed(name, prefix, part, where, pins, bodies, all_pins, issue, r)
     else:
-        _lint_glyph(where, pins, graphics, issue)
+        _lint_glyph(where, pins, graphics, issue, r)
 
 
-def _lint_glyph(where: str, pins: list[dict], graphics: list[dict], issue) -> None:
+def _physical_order(symbol: str, pins: list[dict], r) -> bool:
+    """A connector drawn in physical order: the profile says so, or its pins run 1..n top to bottom."""
+    override = r.connector_overrides.get(symbol)
+    if override is not None:
+        return (override if override in ("physical", "functional") else r.connector_orders.get(override)) == "physical"
+    ordered = sorted(pins, key=lambda p: -p["at_internal"][1])
+    keys = [style.designator_key(str(p.get("designator"))) for p in ordered]
+    rows = [p["at_internal"][1] for p in ordered]
+    contiguous = all(a - b == r.grid * MIL for a, b in zip(rows, rows[1:]))
+    return len(pins) > 1 and contiguous and keys == sorted(keys)
+
+
+def _lint_glyph(where: str, pins: list[dict], graphics: list[dict], issue, r) -> None:
     segments = [seg for item in graphics for seg in _segments(item)]
     for pin in pins:
         des = pin.get("designator")
-        if int(pin["length_internal"]) != 100 * MIL: issue("L-LENGTH", f"glyph pin {des} must be 100 mil")
+        if int(pin["length_internal"]) != r.glyph_length * MIL: issue("L-LENGTH", f"glyph pin {des} must be {r.glyph_length} mil")
         if pin.get("show_name", True) or pin.get("show_designator", True):
             issue("L-TEXT", f"glyph pin {des} shows its name or number")
         at = _pt(pin["at_internal"])
@@ -156,14 +187,20 @@ def _lint_glyph(where: str, pins: list[dict], graphics: list[dict], issue) -> No
             if int(first.get("orientation", 0)) != 2: issue("L-SIDE", "pin 1 / A / + belongs on the left")
 
 
-def _lint_boxed(prefix: str, where: str, pins: list[dict], bodies: list[dict], all_pins: list[dict], issue) -> None:
+def _lint_boxed(symbol: str, prefix: str, part: int, where: str, pins: list[dict], bodies: list[dict], all_pins: list[dict],
+                issue, r) -> None:
     for body in bodies:
-        if _rgb(body.get("color")) != style.BODY_LINE or int(body.get("line_width", 0)) != 0 or not body.get("solid"):
-            issue("L-COLOUR", f"body in {where} needs {style.BODY_LINE} Smallest outline and a solid {style.BODY_FILL} fill")
+        if _rgb(body.get("color")) != r.body_line or int(body.get("line_width", 0)) != 0 or not body.get("solid"):
+            issue("L-COLOUR", f"body in {where} needs {r.body_line} Smallest outline and a solid {r.body_fill} fill")
     (x1, y1), (x2, y2) = _pt(bodies[0]["at_internal"]), _pt(bodies[0]["corner_internal"])
     left, right, bottom, top = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
-    if any(v % style.GRID for v in (left, right, bottom, top)): issue("L-BODY", f"body in {where} is off the 100 mil grid")
-    want = style.dense_pin_length(prefix, [str(p.get("designator")) for p in all_pins])
+    if any(v % r.grid for v in (left, right, bottom, top)): issue("L-BODY", f"body in {where} is off the {r.grid} mil grid")
+    if top - bottom > r.max_height:
+        issue("L-BODY", f"body in {where} is {top - bottom:g} mil high; the sheet envelope allows {r.max_height}")
+    elif top - bottom > r.fit_height and not r.height_exception(symbol, part):
+        issue("L-BODY", f"body in {where} is {top - bottom:g} mil high (fit target {r.fit_height}); "
+                        "it needs a named atomic-interface exception", "warning")
+    want = style.dense_pin_length(prefix, [str(p.get("designator")) for p in all_pins], r.profile)
     columns: dict[str, list[dict]] = {"left": [], "right": []}
     for pin in pins:
         des = pin.get("designator"); orient = int(pin.get("orientation", 0)); at = _pt(pin["at_internal"])
@@ -180,42 +217,51 @@ def _lint_boxed(prefix: str, where: str, pins: list[dict], bodies: list[dict], a
         columns[side].append(pin)
     for col in columns.values(): col.sort(key=lambda p: -p["at_internal"][1])
     occupied = sorted({p["at_internal"][1] for p in pins}, reverse=True)
-    if occupied and (_mil(occupied[0]) != top - style.GRID or _mil(occupied[-1]) != bottom + style.GRID):
+    if occupied and (_mil(occupied[0]) != top - r.grid or _mil(occupied[-1]) != bottom + r.grid):
         issue("L-BODY", f"body in {where} is not the smallest fit (one empty row above the first and below the last pin)")
     names = {side: [str(p.get("name", "")) for p in col] for side, col in columns.items()}
-    need = style.body_width(names["left"], names["right"])
+    need = max(style.body_width(names["left"], names["right"], r.profile), r.reviewed_minimum(symbol, part))
     if right - left < need: issue("L-BODY", f"body in {where} is {right - left:g} mil wide; the pin names need {need}")
     elif right - left > need: issue("L-BODY", f"body in {where} is {right - left:g} mil wide; the smallest fit is {need}")
-    if right - left > style.MAX_WIDTH: issue("L-BODY", f"body in {where} exceeds {style.MAX_WIDTH} mil")
+    if right - left > r.max_width: issue("L-BODY", f"body in {where} exceeds {r.max_width} mil")
     roles = {id(p): _role(p) for p in pins}
-    connector = prefix in style.CONNECTOR_PREFIXES
+    connector = prefix in r.connector_prefixes
+    physical = connector and _physical_order(symbol, pins, r)
     power_unit = pins and all(roles[id(p)] in ("supply", "ground") for p in pins)
+    supply_only = power_unit and all(roles[id(p)] == "supply" for p in pins)
     if connector and columns["left"] and columns["right"]:
         issue("L-PLACE", "connector pins belong on one edge (the edge facing the circuit)")
     for pin in pins:
         role, side = roles[id(pin)], ("left" if int(pin.get("orientation", 0)) == 2 else "right")
         if connector: continue
         if power_unit:
-            if role == "supply" and side != "left": issue("L-PLACE", f"power unit: supply {pin.get('name')} goes left")
+            if role == "supply" and side != "left" and not (supply_only and r.balance_single_rail[0]):
+                issue("L-PLACE", f"power unit: supply {pin.get('name')} goes left")
             if role == "ground" and side != "right" and any(roles[id(p)] == "supply" for p in pins):
                 issue("L-PLACE", f"power unit: ground {pin.get('name')} goes right")
         elif role in ("supply", "ground") and side != "left":
             issue("L-PLACE", f"{role} {pin.get('name')} belongs on the left edge")
+    if physical:
+        return  # physical-order connector: pins 1..n, no functional regrouping (symbol.connectors)
     if not power_unit:
         for col in columns.values():
             seq = [roles[id(p)] for p in col]
             if "supply" in seq and seq[0] != "supply": issue("L-PLACE", "supplies belong at the top of their edge")
             grounds = [i for i, r in enumerate(seq) if r == "ground"]
             if grounds and grounds[-1] != len(seq) - 1: issue("L-PLACE", "grounds belong at the bottom of their edge")
-            if grounds and _mil(col[-1]["at_internal"][1]) != bottom + style.GRID and not connector:
+            if grounds and _mil(col[-1]["at_internal"][1]) != bottom + r.grid and not connector:
                 issue("L-PLACE", "grounds sit on the bottom row of the body")
-            last = [i for i, p in enumerate(col) if LAST.match(_plain(str(p.get("name", ""))).upper())]
+            last = [i for i, p in enumerate(col) if r.last_ground.match(_plain(str(p.get("name", ""))).upper())]
             if last and last[-1] != len(col) - 1: issue("L-PLACE", "DAP / shield comes last, below the grounds")
     for col in columns.values():
         for a, b in zip(col, col[1:]):
-            if a["at_internal"][1] - b["at_internal"][1] != style.GRID * MIL: continue
+            if a["at_internal"][1] - b["at_internal"][1] != r.grid * MIL: continue
             ra, rb = roles[id(a)], roles[id(b)]
             na, nb = _plain(str(a.get("name", ""))), _plain(str(b.get("name", "")))
+            ua, ub = style.unused_class(na), style.unused_class(nb)
+            if r.unused_separate and (ua or ub) and ua != ub:
+                issue("L-GROUP", f"{na} and {nb}: NC, DNU, RFU and TEST each form their own group; leave one empty row")
+                continue
             if (ra != rb) or (ra in ("supply", "ground") and na != nb):
                 issue("L-GROUP", f"{na} and {nb} are different groups or rails on adjacent rows; leave one empty row")
             col_names = {_plain(str(o.get("name"))) for o in col}
@@ -225,8 +271,44 @@ def _lint_boxed(prefix: str, where: str, pins: list[dict], bodies: list[dict], a
                 issue("L-GROUP", f"differential pair next to {na if pair_b else nb}; leave one empty row")
 
 
-def lint_bundle(bundle: dict) -> dict:
-    """Lint every symbol of a library bundle (short or full form)."""
+def _report(findings: list[dict], count: int, r) -> dict:
+    errors = [f for f in findings if f["severity"] == "error"]
+    return {"status": "clean" if not errors else "violations", "symbols": count, "errors": len(errors),
+            "warnings": len(findings) - len(errors), "findings": findings, "profile": r.profile.identity()}
+
+
+_CLONE_IGNORED = {"unique_id", "primitive_id", "index", "owner_index", "implementations"}
+
+
+def _clone_view(primitives: list[dict]) -> list[dict]:
+    """Primitives as the clone policy compares them: parameters may be added, pin names uppercased."""
+    out = []
+    for item in primitives:
+        if item.get("kind") == "parameter": continue
+        item = {k: v for k, v in item.items() if k not in _CLONE_IGNORED}
+        if item.get("kind") == "pin": item["name"] = str(item.get("name", "")).upper()
+        out.append(item)
+    return out
+
+
+def lint_clone(name: str, primitives: list[dict], source: list[dict] | None) -> list[dict]:
+    """Exact library copies are judged only by the clone policy: unchanged from their source."""
+    if source is None:
+        return [{"symbol": name, "rule": "L-CLONE", "severity": "warning",
+                 "message": "exact library copy: drawing rules not applied; source not supplied, unchanged-from-source not verified"}]
+    if _clone_view(primitives) != _clone_view(source):
+        return [{"symbol": name, "rule": "L-CLONE", "severity": "error",
+                 "message": "exact library copy differs from its source beyond the permitted mutations"}]
+    return []
+
+
+def lint_bundle(bundle: dict, profile: DrawingProfile | None = None, *, exact_clones: Iterable[str] | None = None,
+                clone_sources: dict[str, list[dict]] | None = None) -> dict:
+    """Lint every symbol of a library bundle (short or full form). Exact library copies (``exact_clones``, else
+    the profile's ``clone_import.exact_clone_symbols``) get only the clone check against ``clone_sources``."""
+    r = style.rules(profile)
+    clones = set(exact_clones if exact_clones is not None else r.profile.get("clone_import.exact_clone_symbols", []))
+    sources = clone_sources or {}
     from .library_form import expand
     full = expand(bundle)
     findings: list[dict] = []
@@ -234,26 +316,31 @@ def lint_bundle(bundle: dict) -> dict:
     for resource in full.get("resources", []):
         if resource.get("kind") != "symbol": continue
         names.append(resource["name"])
-        findings.extend(lint_symbol(resource["name"], resource.get("spec", {}).get("primitives", [])))
-    errors = [f for f in findings if f["severity"] == "error"]
-    return {"status": "clean" if not errors else "violations", "symbols": len(names),
-            "errors": len(errors), "warnings": len(findings) - len(errors), "findings": findings}
+        primitives = resource.get("spec", {}).get("primitives", [])
+        if resource["name"] in clones:
+            findings.extend(lint_clone(resource["name"], primitives, sources.get(resource["name"])))
+        else:
+            findings.extend(lint_symbol(resource["name"], primitives, r.profile))
+    report = _report(findings, len(names), r)
+    report["exact_clones"] = sorted(clones & set(names))
+    return report
 
 
-def lint_managed_operations(operations: Iterable[dict]) -> dict:
+def lint_managed_operations(operations: Iterable[dict], profile: DrawingProfile | None = None) -> dict:
     """Lint managed SchLib create/update operations (``managed_symbol``) before they are sent."""
+    r = style.rules(profile)
     findings: list[dict] = []
     count = 0
     for op in operations:
         if op.get("action") == "delete": continue
         count += 1
-        findings.extend(lint_symbol(op["name"], op.get("primitives", [])))
-    errors = [f for f in findings if f["severity"] == "error"]
-    return {"status": "clean" if not errors else "violations", "symbols": count,
-            "errors": len(errors), "warnings": len(findings) - len(errors), "findings": findings}
+        findings.extend(lint_symbol(op["name"], op.get("primitives", []), r.profile))
+    return _report(findings, count, r)
 
 
 def format_findings(report: dict) -> list[str]:
     lines = [f"{f['symbol']}: {f['rule']} {f['message']}" for f in report["findings"]]
-    lines.append(f"{report['symbols']} symbol(s), {report['errors']} error(s), {report['warnings']} warning(s)")
+    profile = report.get("profile") or {}
+    rules_used = f" [drawing profile {profile['name']} {profile['hash'][:12]}]" if profile else ""
+    lines.append(f"{report['symbols']} symbol(s), {report['errors']} error(s), {report['warnings']} warning(s){rules_used}")
     return lines

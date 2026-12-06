@@ -15,7 +15,7 @@
        "0mil",
        "90mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Bottom Center",
       "kind": "designator",
@@ -27,7 +27,7 @@
        "0mil",
        "-150mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Top Center",
       "kind": "parameter",
@@ -108,7 +108,7 @@
        "0mil",
        "150mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Bottom Center",
       "kind": "designator",
@@ -120,7 +120,7 @@
        "0mil",
        "-150mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Top Center",
       "kind": "parameter",
@@ -226,7 +226,7 @@
        "0mil",
        "160mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Bottom Center",
       "kind": "designator",
@@ -238,7 +238,7 @@
        "0mil",
        "-150mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Top Center",
       "kind": "parameter",
@@ -418,7 +418,7 @@
        "0mil",
        "150mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Bottom Center",
       "kind": "designator",
@@ -430,7 +430,7 @@
        "0mil",
        "-150mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Top Center",
       "kind": "parameter",
@@ -496,7 +496,7 @@
        "0mil",
        "50mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Bottom Left",
       "kind": "designator",
@@ -508,7 +508,7 @@
        "0mil",
        "-650mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Top Left",
       "kind": "parameter",
@@ -524,7 +524,7 @@
       ],
       "color": "#800000",
       "corner": [
-       "800mil",
+       "900mil",
        "0mil"
       ],
       "kind": "rectangle",
@@ -578,7 +578,7 @@
      },
      {
       "at": [
-       "800mil",
+       "900mil",
        "-100mil"
       ],
       "color": "#000000",
@@ -593,7 +593,7 @@
      },
      {
       "at": [
-       "800mil",
+       "900mil",
        "-300mil"
       ],
       "color": "#000000",
@@ -622,7 +622,7 @@
        "0mil",
        "50mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Bottom Left",
       "kind": "designator",
@@ -634,7 +634,7 @@
        "0mil",
        "-950mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Top Left",
       "kind": "parameter",
@@ -748,7 +748,7 @@
        "0mil",
        "50mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Bottom Left",
       "kind": "designator",
@@ -760,7 +760,7 @@
        "0mil",
        "-450mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Top Left",
       "kind": "parameter",
@@ -829,7 +829,7 @@
        "0mil",
        "50mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Bottom Left",
       "kind": "designator",
@@ -841,7 +841,7 @@
        "0mil",
        "-1050mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Top Left",
       "kind": "parameter",
@@ -970,7 +970,7 @@
        "0mil",
        "50mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Bottom Left",
       "kind": "designator",
@@ -982,7 +982,7 @@
        "0mil",
        "-1150mil"
       ],
-      "autoposition": false,
+      "autoposition": true,
       "color": "#000080",
       "justification": "Top Left",
       "kind": "parameter",
@@ -998,7 +998,7 @@
       ],
       "color": "#800000",
       "corner": [
-       "700mil",
+       "800mil",
        "0mil"
       ],
       "kind": "rectangle",
@@ -1112,7 +1112,7 @@
      },
      {
       "at": [
-       "700mil",
+       "800mil",
        "-100mil"
       ],
       "color": "#000000",

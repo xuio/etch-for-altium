@@ -15,15 +15,23 @@ from .managed_library import DEFAULT_LAYER_MAP
 
 
 _PRIMITIVE_IDENTITY_FIELDS = {"unique_id", "primitive_id", "index"}
-_V14_RELEASE_NAME_BY_SOURCE_NAME = {
-    "BGA153P50_1300X1150X120": "BGA153P50_1300X1150X100",
-    "SOT23-8P65_290X160X145": "SOT23-8P65_290X160X110",
-    "SOT583-8P50_160X210X100": "SOT583-8P50_160X210X60",
-    "SOIC8P127_525X590X200": "SOIC8P127_525X590X216",
-}
-_V14_SOURCE_NAME_BY_RELEASE_NAME = {
-    value: key for key, value in _V14_RELEASE_NAME_BY_SOURCE_NAME.items()
-}
+def _layout(profile=None) -> dict:
+    """The library source layout of the drawing profile (gates.library_source_layout)."""
+    from . import drawing_profile
+    return (profile or drawing_profile.active()).get("gates.library_source_layout")
+
+
+def _review_data(source_root: Path, layout: dict) -> dict:
+    """Per-library footprint review data (renames, polarity targets, reviewed pad overlaps ...), an optional
+    JSON file named by the layout. A library without one gets no special cases."""
+    relative = layout.get("footprint_review_data")
+    data = json.loads((source_root/relative).read_text(encoding="utf-8-sig")) if relative else {}
+    return {"release_name_by_source_name": dict(data.get("release_name_by_source_name", {})),
+            "polarity_targets": set(data.get("polarity_targets", [])),
+            "polarity_minimum_primitives": dict(data.get("polarity_minimum_primitives", {})),
+            "pad_field_long_axis_x": set(data.get("pad_field_long_axis_x", [])),
+            "allowed_pad_overlaps": {(name, frozenset(map(str, pads))) for name, pads in data.get("allowed_pad_overlaps", [])},
+            "exposed_pad_names": set(data.get("exposed_pad_names", []))}
 
 
 def exact_duplicate_primitive_groups(primitives: list[dict]) -> list[dict]:
@@ -46,8 +54,11 @@ def exact_duplicate_primitive_groups(primitives: list[dict]) -> list[dict]:
 
 
 IU_PER_MM = Decimal("393700.7874015748031496062992")
-COURTYARD_MARGIN_IU = int(IU_PER_MM * Decimal("0.12"))
-SILK_CLEARANCE_IU = int(IU_PER_MM * Decimal("0.10"))
+
+
+def _profile_mm(dotted: str, profile=None) -> int:
+    from . import drawing_profile
+    return int(IU_PER_MM * Decimal(str((profile or drawing_profile.active()).get(dotted))))
 
 
 def mm_to_iu(value: object) -> int:
@@ -246,15 +257,17 @@ def pads_share_copper_layer(left: dict, right: dict) -> bool:
             and (left_layer == right_layer or "MultiLayer" in {left_layer, right_layer}))
 
 
-def _released_footprints(source_root: Path) -> set[str]:
-    with (source_root/"components"/"footprints.csv").open(encoding="utf-8-sig", newline="") as handle:
+def _released_footprints(source_root: Path, layout: dict | None = None) -> set[str]:
+    layout = layout or _layout()
+    with (source_root/layout["footprint_registry"]).open(encoding="utf-8-sig", newline="") as handle:
         return {row["output_name"].strip() for row in csv.DictReader(handle)
                 if row.get("status", "").strip().upper() == "APPROVED"}
 
 
-def _generator_max_heights(source_root: Path) -> dict[str, str]:
+def _generator_max_heights(source_root: Path, layout: dict | None = None) -> dict[str, str]:
+    layout = layout or _layout()
     result: dict[str, str] = {}
-    for path in sorted((source_root/"footprints").glob("*.values.csv")):
+    for path in sorted(source_root.glob(layout["footprint_values_glob"])):
         with path.open(encoding="utf-8-sig", newline="") as handle:
             for row in csv.DictReader(handle):
                 if row.get("column") == "Amax" and row.get("value", "").strip():
@@ -294,15 +307,16 @@ def _area_internal(item: dict) -> Decimal:
     return Decimal(max(0, box[2]-box[0])) * Decimal(max(0, box[3]-box[1]))
 
 
-def _density_census(source_root: Path, resources: set[str]) -> dict:
+def _density_census(source_root: Path, resources: set[str], layout: dict | None = None) -> dict:
+    layout = layout or _layout()
     declared: dict[str, str] = {}
-    for path in sorted((source_root/"footprints").glob("*.values.csv")):
+    for path in sorted(source_root.glob(layout["footprint_values_glob"])):
         with path.open(encoding="utf-8-sig", newline="") as handle:
             for row in csv.DictReader(handle):
                 if row.get("column") == "DensityLevel" and row.get("value", "").strip():
                     declared[row["footprint_name"].strip()] = row["value"].strip()
     reuse: dict[str, str] = {}
-    with (source_root/"components"/"footprints.csv").open(
+    with (source_root/layout["footprint_registry"]).open(
             encoding="utf-8-sig", newline="") as handle:
         for row in csv.DictReader(handle):
             if row.get("output_name", "").strip() in resources:
@@ -470,20 +484,65 @@ def validate_native_model_pose(render_directory: Path, policy_path: Path,
     return report
 
 
-def validate(bundle: dict, source_root: Path) -> dict:
+def designator_text_findings(name: str, primitives: list[dict], profile=None) -> list[dict]:
+    """footprint.designator: exactly one ``.Designator`` string, its height, stroke and rotation; no literal
+    reference or value text (docs/DRAWING-PROFILE.md)."""
+    from . import drawing_profile
+    p = profile or drawing_profile.active()
+    rule = p.get("footprint.designator")
+    texts = [item for item in primitives if item.get("kind") == "text"]
+    special = [item for item in texts if item.get("is_designator") or str(item.get("text", "")).strip() == rule["text"]]
+    out = []
+    if len(special) != int(rule["count"]):
+        out.append({"footprint": name, "check": "footprint_designator", "reason": f"{len(special)} {rule['text']} strings, expected {rule['count']}"})
+    mil = 10_000
+    for item in special:
+        height = int(item.get("size_internal") or item.get("height_internal") or 0)
+        stroke = int(item.get("width_internal") or 0)
+        rotation = float(str(item.get("rotation_deg", "0")) or 0)
+        if height and height != int(rule["height_mil"]) * mil:
+            out.append({"footprint": name, "check": "footprint_designator", "reason": f"height {height / mil:g} mil, expected {rule['height_mil']}"})
+        if stroke and stroke != int(rule["stroke_mil"]) * mil:
+            out.append({"footprint": name, "check": "footprint_designator", "reason": f"stroke {stroke / mil:g} mil, expected {rule['stroke_mil']}"})
+        if rotation % 360 != float(rule["rotation_degrees"]):
+            out.append({"footprint": name, "check": "footprint_designator", "reason": f"rotation {rotation:g}, expected {rule['rotation_degrees']}"})
+    if p.get("footprint.literal_reference_or_value_text_forbidden", False):
+        for item in texts:
+            value = str(item.get("text", "")).strip()
+            if item in special or not value: continue
+            if value.startswith(".") or re.fullmatch(r"[A-Z]{1,3}\d+|[A-Z]{1,3}\?", value):
+                out.append({"footprint": name, "check": "footprint_literal_text", "reason": f"text {value!r} on {item.get('layer')}"})
+    return out
+
+
+def extrusion_findings(name: str, primitives: list[dict], profile=None) -> list[dict]:
+    """model3d.simple_extrusion_policy: a component body without an embedded model is a simple extrusion."""
+    from . import drawing_profile
+    p = profile or drawing_profile.active()
+    if p.get("model3d.simple_extrusion_policy") != "prohibited_in_release": return []
+    bodies = [item for item in primitives if item.get("kind") == "component-body"]
+    return [{"footprint": name, "check": "no_simple_extruded_3d_bodies", "reason": "component body is a simple extrusion"}
+            for item in bodies if not item.get("embedded")]
+
+
+def validate(bundle: dict, source_root: Path, profile=None) -> dict:
+    layout = _layout(profile)
+    review = _review_data(source_root, layout)
+    courtyard_margin = _profile_mm("footprint.courtyard_margin_mm", profile)
+    release_names = review["release_name_by_source_name"]
+    source_names = {value: key for key, value in release_names.items()}
     # A "native-layer-identities" profile has no role entries: primitives keep their native Altium
     # layer names, so roles resolve through the default map (explicit roles still win). Every other
     # profile must name its roles itself (fail closed: a missing role raises KeyError).
     layer_profile = bundle["layer_profile"]
-    profile = ({**DEFAULT_LAYER_MAP, **layer_profile["roles"]} if layer_profile.get("id") == "native-layer-identities"
-               else layer_profile["roles"])
-    courtyard_layer = profile["courtyard.top"]
-    assembly_layers = {profile["assembly.top"], "Mechanical9", "Mechanical13"}
+    layer_roles = ({**DEFAULT_LAYER_MAP, **layer_profile["roles"]} if layer_profile.get("id") == "native-layer-identities"
+                   else layer_profile["roles"])
+    courtyard_layer = layer_roles["courtyard.top"]
+    assembly_layers = {layer_roles["assembly.top"], "Mechanical9", "Mechanical13"}
     resources = {resource["name"]: resource for resource in bundle.get("resources", [])}
-    expected = {_V14_RELEASE_NAME_BY_SOURCE_NAME.get(name, name)
-                for name in _released_footprints(source_root)}
+    expected = {release_names.get(name, name) for name in _released_footprints(source_root, layout)}
     policy_resources = dict(resources)
-    for source_name, release_name in _V14_RELEASE_NAME_BY_SOURCE_NAME.items():
+    for source_name, release_name in release_names.items():
         if release_name in resources:
             policy_resources[source_name] = resources[release_name]
     findings: list[dict] = []
@@ -499,30 +558,19 @@ def validate(bundle: dict, source_root: Path) -> dict:
                          "unexpected": sorted(set(resources)-expected)})
     check_counts["coverage"] = len(resources)
 
-    vendor = json.loads((source_root/"footprints"/"vendor-custom.json").read_text(encoding="utf-8-sig"))
+    vendor = json.loads((source_root/layout["vendor_footprint_declarations"]).read_text(encoding="utf-8-sig"))
     debt_document = json.loads(
-        (source_root/"components"/"footprint-model-debt.json").read_text(encoding="utf-8-sig"))
+        (source_root/layout["footprint_model_debt"]).read_text(encoding="utf-8-sig"))
     model_debt = {name for names in debt_document["items"].values() for name in names}
     resolved_models = set(debt_document.get("resolved_required", []))
     native_generator_bodies = set(debt_document.get("native_generator_bodies", []))
-    generator_max_heights = _generator_max_heights(source_root)
+    generator_max_heights = _generator_max_heights(source_root, layout)
     manufacturing = json.loads(
-        (source_root/"footprints"/"manufacturing-policy.json").read_text(encoding="utf-8-sig"))
+        (source_root/layout["manufacturing_policy"]).read_text(encoding="utf-8-sig"))
     stencil = json.loads(
-        (source_root/"footprints"/"stencil-policy.json").read_text(encoding="utf-8-sig"))
-    polarity_targets = {
-        "CAPAE1030X1250-RUBYCON-PHV", "CAPAE830X1220-KEMET-KS", "DO214AC-SMA",
-        "DFN1006-2", "SOD-323", "LED_RGB_1616_4P_LITEON", "QFN20P50_EP",
-        "WSON10_250X250_TI_DSK", "VSON8_500X600_CSD18540", "RESARRAY_ACAS0612_8P",
-        "SOIC8P127_525X590X200", "SOT23THIN6_TI_DDC", "SOT583-8P50_160X210X100",
-        "TSSOP16P65_440X500X120", "TSSOP38P50_440X980X120_EP",
-        "SOT323_3P65_210X130X100", "VSSOP8P50_230X200X90-DCU",
-    }
-    allowed_overlap = {
-        ("VSON8_500X600_CSD18540", frozenset(("5", "6"))),
-        ("VSON8_500X600_CSD18540", frozenset(("5", "7"))),
-        ("VSON8_500X600_CSD18540", frozenset(("5", "8"))),
-    }
+        (source_root/layout["stencil_policy"]).read_text(encoding="utf-8-sig"))
+    polarity_targets = review["polarity_targets"]
+    allowed_overlap = review["allowed_pad_overlaps"]
     check_counts.update({name: 0 for name in (
         "minimum_printable_silkscreen", "explicit_nsmd", "manual_zero_solder_mask",
         "thermal_via_strategy", "paste_coverage_ratio", "ipc2221_b2_clearance",
@@ -532,7 +580,8 @@ def validate(bundle: dict, source_root: Path) -> dict:
     silk_layers = set(silk_policy["layers"])
     minimum_silk_width = mm_to_iu(silk_policy["minimum_line_width_mm"])
     minimum_silk_text = mm_to_iu(silk_policy["minimum_text_height_mm"])
-    default_silk_clearance = mm_to_iu(silk_policy["copper_clearance_mm"])
+    default_silk_clearance = (mm_to_iu(silk_policy["copper_clearance_mm"]) if "copper_clearance_mm" in silk_policy
+                              else _profile_mm("footprint.silkscreen.pad_clearance_mm", profile))
     silk_clearance_exceptions = silk_policy.get("clearance_exceptions", {})
     for exception_name, declaration in silk_clearance_exceptions.items():
         missing = [field for field in ("minimum_clearance_mm", "reason", "citation",
@@ -548,7 +597,7 @@ def validate(bundle: dict, source_root: Path) -> dict:
                     for row in manufacturing["solder_mask"]["explicit_nsmd_classes"]]
 
     for name, resource in sorted(resources.items()):
-        source_name = _V14_SOURCE_NAME_BY_RELEASE_NAME.get(name, name)
+        source_name = source_names.get(name, name)
         primitives = resource["spec"].get("primitives", [])
         check_counts["exact_duplicate_primitive"] += len(primitives)
         for duplicate in exact_duplicate_primitive_groups(primitives):
@@ -581,6 +630,11 @@ def validate(bundle: dict, source_root: Path) -> dict:
             "embedded_models": sum(bool(item.get("embedded")) for item in bodies),
             "extruded_models": sum(not bool(item.get("embedded")) for item in bodies),
         }
+
+        check_counts["footprint_designator"] = check_counts.get("footprint_designator", 0) + 1
+        findings.extend(designator_text_findings(name, primitives, profile))
+        check_counts["no_simple_extruded_3d_bodies"] = check_counts.get("no_simple_extruded_3d_bodies", 0) + 1
+        findings.extend(extrusion_findings(name, primitives, profile))
 
         for item in primitives:
             if item.get("layer") not in silk_layers:
@@ -635,7 +689,7 @@ def validate(bundle: dict, source_root: Path) -> dict:
                                      "reason": "zero expansion lacks a named policy declaration"})
         check_counts["courtyard_encloses_land_and_body"] += 1
         if name not in {"TP-1MM-TOP", "TP-1MM-BOTTOM"} and (
-            target is None or outer is None or not contains(outer, target, COURTYARD_MARGIN_IU)
+            target is None or outer is None or not contains(outer, target, courtyard_margin)
         ):
             findings.append({"footprint": name, "check": "courtyard_encloses_land_and_body",
                              "required_margin_mm": "0.12"})
@@ -720,12 +774,12 @@ def validate(bundle: dict, source_root: Path) -> dict:
             # two-line body outline. Native visual review still judges style.
             # SOT-323 legitimately consists of the body/orientation circle and
             # one filled pin-1 circle (encoded as a wide full-circle arc).
-            minimum_primitives = 2 if source_name == "SOT323_3P65_210X130X100" else 3
+            minimum_primitives = int(review["polarity_minimum_primitives"].get(source_name, 3))
             if len(overlay) < minimum_primitives:
                 findings.append({"footprint": name, "check": "polarity_orientation_mark",
                                  "reason": f"fewer than {minimum_primitives} top-overlay primitives"})
 
-        if name == "USON10_250X100_TI_DQA":
+        if name in review["pad_field_long_axis_x"]:
             check_counts["pad_field_orientation"] += 1
             field = union(box for _, box in pad_bounds)
             if field is None or field[2]-field[0] <= field[3]-field[1]:
@@ -775,13 +829,12 @@ def validate(bundle: dict, source_root: Path) -> dict:
         if name not in policy_resources or not declaration.get("source") or not declaration.get("reason"):
             findings.append({"footprint": name, "check": "thermal_via_strategy",
                              "reason": "non-exposed package declaration is absent or uncited"})
-    discovered_ep = {_V14_SOURCE_NAME_BY_RELEASE_NAME.get(name, name) for name in resources if (
+    # Exposed-pad packages: the generic name predicate, plus the library's reviewed names the predicate
+    # cannot see (footprint review data ``exposed_pad_names``).
+    discovered_ep = {source_names.get(name, name) for name in resources if (
         re.search(r"(?:^|_)(?:QFN|WQFN|VSON|HSOP|HTSSOP|TSSOP38)", name)
         and ("EP" in name or name.startswith(("WQFN", "VSON")))
-    )} | {"SUPERSO8_500X600_INF",
-         # [V14-ADJ V7 2026-09-03] USON6 DNP0006A carries an EP (designator 7) but the
-         # name predicate above knows no USON token; admitted by name like SUPERSO8.
-         "USON6_200X200_TI_DNP"}
+    )} | review["exposed_pad_names"]
     discovered_ep -= set(declared_non_ep)
     if discovered_ep != set(thermal_entries):
         findings.append({"check": "thermal_via_strategy",
@@ -892,7 +945,7 @@ def validate(bundle: dict, source_root: Path) -> dict:
         "expected_footprints": len(expected), "check_counts": check_counts,
         "declared_model_debt": sorted(model_debt),
         "resolved_models_required": sorted(resolved_models),
-        "courtyard_density_census": _density_census(source_root, set(resources)),
+        "courtyard_density_census": _density_census(source_root, set(resources), layout),
         # Compatibility summary for consumers that need per-footprint pad
         # technology/census data. It is derived from the same native IR and is
         # covered by this report's content hash.

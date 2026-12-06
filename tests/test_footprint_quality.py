@@ -177,7 +177,7 @@ def test_native_layer_identities_profile_uses_the_default_role_map(tmp_path):
     from etch_for_altium import footprint_quality
     seen = {}
     real = footprint_quality._released_footprints
-    footprint_quality._released_footprints = lambda root: (seen.setdefault("ok", True), [])[1]
+    footprint_quality._released_footprints = lambda root, layout=None: (seen.setdefault("ok", True), [])[1]
     try:
         validate(_bundle("native-layer-identities", {}), tmp_path)
     except KeyError as error:
@@ -192,3 +192,15 @@ def test_native_layer_identities_profile_uses_the_default_role_map(tmp_path):
 def test_explicit_profile_without_roles_stays_fail_closed(tmp_path):
     with pytest.raises(KeyError):
         validate(_bundle("my-profile", {}), tmp_path)
+
+
+def test_validate_never_rebinds_the_drawing_profile_argument():
+    # The drawing profile passed to validate() reaches the designator, extrusion and silkscreen checks; a local
+    # variable of the same name (the bundle's layer roles) once replaced it, so those checks read a plain dict.
+    import ast
+    import inspect
+    from etch_for_altium import footprint_quality
+    tree = ast.parse(inspect.getsource(footprint_quality.validate))
+    rebinds = [node.lineno for node in ast.walk(tree)
+               if isinstance(node, ast.Name) and node.id == "profile" and isinstance(node.ctx, ast.Store)]
+    assert rebinds == []

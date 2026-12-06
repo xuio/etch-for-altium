@@ -1,6 +1,6 @@
 {
   "category": "converter",
-  "content_hash": "sha256:9da341a1970c088be8174cb6e928ab0e955789bb0f7702c907b0707c92a49dbc",
+  "content_hash": "sha256:0c71fd4dc806dee365fa8657e10a780c845f04827758f6203da9a4195df39315",
   "description": "Converter flow: FB right below SW with one free row",
   "designator_prefix": "U",
   "footprints": [
@@ -58,7 +58,7 @@
     }
   ],
   "symbol": {
-    "content_hash": "sha256:05264b54632c8f8ff5ce71c6a62fe338d202cee495ad590660f16d5f5056f7f8",
+    "content_hash": "sha256:7d787a77a29c74411068f32821ccf47ce0f9d82f631bb706ba74acba33ca4e5b",
     "path": "library-ir/symbols/u-converter-golden.json"
   },
   "version": "0.1.0"

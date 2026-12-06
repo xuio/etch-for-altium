@@ -6,7 +6,7 @@
       "source": "docs/SYMBOL-STYLE.md"
     }
   ],
-  "content_hash": "sha256:163a9e90dc541e81988725358b420cb771edac33dbca6775dfb04668121b1466",
+  "content_hash": "sha256:bbc53506d7d46175105729387a1ed24ecabb4eb60bc5f0a5d7af9fed7f3df816",
   "description": "Large dense SoC split by complete interface and power domain",
   "designator_prefix": "U",
   "graphics": [
@@ -14,7 +14,7 @@
       "bounds_mil": [
         0,
         -600,
-        1500,
+        1700,
         0
       ],
       "fill_color": "#FFFFB0",
@@ -29,7 +29,7 @@
       "bounds_mil": [
         0,
         -200,
-        1000,
+        1100,
         0
       ],
       "fill_color": "#FFFFB0",
@@ -44,7 +44,7 @@
       "bounds_mil": [
         0,
         -400,
-        1400,
+        1500,
         0
       ],
       "fill_color": "#FFFFB0",
@@ -71,7 +71,7 @@
       "body_bounds_mil": [
         0,
         -200,
-        1000,
+        1100,
         0
       ],
       "id": "gpio",
@@ -83,7 +83,7 @@
       "body_bounds_mil": [
         0,
         -600,
-        1500,
+        1700,
         0
       ],
       "id": "pcie",
@@ -95,7 +95,7 @@
       "body_bounds_mil": [
         0,
         -400,
-        1400,
+        1500,
         0
       ],
       "id": "power",
@@ -107,7 +107,7 @@
   "pins": [
     {
       "at_mil": [
-        1400,
+        1500,
         -300
       ],
       "designator": "208",
@@ -144,7 +144,7 @@
     },
     {
       "at_mil": [
-        1000,
+        1100,
         -100
       ],
       "designator": "206",
@@ -202,7 +202,7 @@
     },
     {
       "at_mil": [
-        1500,
+        1700,
         -500
       ],
       "designator": "204",
@@ -222,7 +222,7 @@
     },
     {
       "at_mil": [
-        1500,
+        1700,
         -400
       ],
       "designator": "203",

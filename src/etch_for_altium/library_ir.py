@@ -234,11 +234,14 @@ def validate_symbol(document: dict) -> dict:
         bounds = item.get("body_bounds_mil", [])
         if not (isinstance(bounds, list) and len(bounds) == 4 and all(isinstance(value, int) for value in bounds)):
             _issue(issues, "error", "body-bounds", "$.parts", "integer [left,bottom,right,top] required"); continue
+        from .symbol_style import rules as _style_rules
+        style_rules = _style_rules()
         width, height = bounds[2] - bounds[0], bounds[3] - bounds[1]
-        if width <= 0 or height <= 0 or width > 14_500 or height > 9_500:
+        if width <= 0 or height <= 0 or width > style_rules.max_terminal_width or height > style_rules.max_height:
             _issue(issues, "error", "a3-envelope", "$.parts", f"part {item.get('part_id')} is {width}x{height} mil")
-        if height > 5_400 and not item.get("atomic_height_exception"):
-            _issue(issues, "error", "fit-height", "$.parts", "height over 5400 mil requires named atomic exception")
+        if height > style_rules.fit_height and not item.get("atomic_height_exception"):
+            _issue(issues, "error", "fit-height", "$.parts",
+                   f"height over {style_rules.fit_height} mil requires named atomic exception")
         part_pins = pins_by_part.get(item.get("part_id"), [])
         # Label room from the shared style estimate (docs/SYMBOL-STYLE.md); glyphs hide their pin names.
         if symbol_kind != "passive-glyph":
@@ -252,9 +255,12 @@ def validate_symbol(document: dict) -> dict:
 
     for graphic in document.get("graphics", []):
         if graphic.get("type") == "rectangle":
-            if graphic.get("line_color") != "#800000" or graphic.get("fill_color") != "#FFFFB0" or graphic.get("line_width") != "smallest":
-                _issue(issues, "error", "body-style", "$.graphics", "boxed bodies require #800000/#FFFFB0/smallest")
-        elif symbol_kind == "passive-glyph" and graphic.get("color") != "#0000FF":
+            from .symbol_style import rules as _style_rules
+            sr = _style_rules()
+            if graphic.get("line_color") != sr.body_line or graphic.get("fill_color") != sr.body_fill or graphic.get("line_width") != sr.body_stroke:
+                _issue(issues, "error", "body-style", "$.graphics",
+                       f"boxed bodies require {sr.body_line}/{sr.body_fill}/{sr.body_stroke}")
+        elif symbol_kind == "passive-glyph" and graphic.get("color") != _style_rules().glyph:
             _issue(issues, "error", "glyph-style", "$.graphics", "direct passive glyphs use blue lines")
     return _finish(document, issues, part_count=len(parts), pin_count=len(pins))
 

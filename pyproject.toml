@@ -65,7 +65,7 @@ packages = ["etch_for_altium", "etch_for_altium._data"]
 
 [tool.setuptools.package-data]
 # release-pin.json: the release plugin zip digest, stamped by scripts/stamp_release_pin.py in the release workflow only.
-etch_for_altium = ["skills/*/SKILL.md", "release-pin.json"]
+etch_for_altium = ["skills/*/SKILL.md", "release-pin.json", "profiles/*.json"]
 "etch_for_altium._data" = [
   "generated/actions.json",
   "generated/action-params.json",

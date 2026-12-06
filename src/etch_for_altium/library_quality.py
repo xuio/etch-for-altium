@@ -16,19 +16,37 @@ def _rows(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def _approved_symbol_rows(source_root: Path) -> dict[str, list[dict[str, str]]]:
+def _layout(profile=None) -> dict:
+    """Where the library's registries live (drawing profile ``gates.library_source_layout``)."""
+    from . import drawing_profile
+    return (profile or drawing_profile.active()).get("gates.library_source_layout")
+
+
+def _approved_symbol_rows(source_root: Path, layout: dict | None = None) -> dict[str, list[dict[str, str]]]:
+    layout = layout or _layout()
     result: dict[str, list[dict[str, str]]] = {}
-    for filename in ("symbols.csv", "passive-components.csv", "exact-components.csv"):
-        for row in _rows(source_root / "components" / filename):
+    for relative in layout["symbol_registries"]:
+        for row in _rows(source_root / relative):
             if (row.get("status") or "").strip().upper() == "APPROVED":
                 result.setdefault((row.get("symbol_name") or "").strip(), []).append(row)
     return result
 
 
-def _approved_footprint_rows(source_root: Path) -> dict[str, dict[str, str]]:
+def exact_clone_symbols(source_root: Path, layout: dict | None = None) -> set[str]:
+    """Approved symbols the registries mark as exact library copies (the layout's ``exact_clone_marker_column``
+    is non-empty); the symbol lint judges these only by the clone policy."""
+    layout = layout or _layout()
+    column = layout.get("exact_clone_marker_column")
+    if not column: return set()
+    return {name for name, rows in _approved_symbol_rows(source_root, layout).items()
+            if name and any((row.get(column) or "").strip() for row in rows)}
+
+
+def _approved_footprint_rows(source_root: Path, layout: dict | None = None) -> dict[str, dict[str, str]]:
+    layout = layout or _layout()
     return {
         row["output_name"].strip(): row
-        for row in _rows(source_root / "components" / "footprints.csv")
+        for row in _rows(source_root / layout["footprint_registry"])
         if (row.get("status") or "").strip().upper() == "APPROVED"
     }
 
@@ -64,7 +82,8 @@ def _repo_relative_prefix(source_root: Path) -> str | None:
     return None
 
 
-def _local_reference_exists(source_root: Path, reference: str) -> bool:
+def _local_reference_exists(source_root: Path, reference: str, layout: dict | None = None) -> bool:
+    roots = tuple((layout or _layout())["local_reference_roots"])
     value = reference.split("#", 1)[0].strip()
     if not value or "://" in value:
         return True
@@ -84,7 +103,7 @@ def _local_reference_exists(source_root: Path, reference: str) -> bool:
     match = re.match(r"^(.+?\.(?:csv|json|md|pdf|step))(?:\s+.*)?$", value, re.IGNORECASE)
     if match:
         value = match.group(1)
-    if value.startswith(("components/", "footprints/", "pins/", "sources/", "manual-sources/")):
+    if value.startswith(roots):
         if not (source_root / value).exists():
             return False
         if commit is not None:
@@ -99,17 +118,27 @@ def _local_reference_exists(source_root: Path, reference: str) -> bool:
     return True
 
 
+def _sheet_contract(source_root: Path, layout: dict, profile=None) -> dict:
+    """The sheet contract (page size, margin, body caps): the layout's sheet-contract file when it names one,
+    else the drawing profile (sheet.page, symbol.body, symbol.envelope)."""
+    from . import drawing_profile
+    if layout.get("sheet_contract_file"):
+        return json.loads((source_root / layout["sheet_contract_file"]).read_text(encoding="utf-8-sig"))["sheet_contract"]
+    p = profile or drawing_profile.active()
+    return {**p.get("sheet.page"), "maximum_body_width_mil": p.get("symbol.body.maximum_width_mil"),
+            "maximum_body_height_mil": p.get("symbol.envelope.maximum_body_height_mil")}
+
+
 def validate(pcblib: dict, schlib: dict, source_root: Path,
-             compilation_report: dict | None = None) -> dict:
-    policy = json.loads((source_root / "components" / "symbol-layout-policy.json").read_text(
-        encoding="utf-8-sig"))
-    sheet = policy["sheet_contract"]
-    maximum_width = int(sheet["maximum_body_width_mil"])
-    maximum_height = int(sheet["maximum_body_height_mil"])
+             compilation_report: dict | None = None, profile=None) -> dict:
+    layout = _layout(profile)
+    sheet = _sheet_contract(source_root, layout, profile)
+    maximum_width, maximum_height = int(sheet["maximum_body_width_mil"]), int(sheet["maximum_body_height_mil"])
+    sheet_width = int(sheet["width_mil"]) - 2 * int(sheet["margin_mil"])
     footprints = {item["name"]: item for item in pcblib.get("resources", [])}
     symbols = {item["name"]: item for item in schlib.get("resources", [])}
-    footprint_rows = _approved_footprint_rows(source_root)
-    symbol_rows = _approved_symbol_rows(source_root)
+    footprint_rows = _approved_footprint_rows(source_root, layout)
+    symbol_rows = _approved_symbol_rows(source_root, layout)
     contributed_addresses = {
         str(item.get("resource", ""))
         for item in (compilation_report or {}).get("contributions", [])
@@ -139,7 +168,6 @@ def validate(pcblib: dict, schlib: dict, source_root: Path,
                 fit_census.append({"symbol": name, "part": part,
                                    "width_mil": width, "height_mil": height,
                                    "body_kind": "line-art"})
-                sheet_width = int(sheet["width_mil"]) - 2 * int(sheet["margin_mil"])
                 if width > sheet_width or height > maximum_height:
                     findings.append({"resource": name, "check": "symbol_sheet_fit",
                                      "part": part, "width_mil": width, "height_mil": height,
@@ -243,7 +271,7 @@ def validate(pcblib: dict, schlib: dict, source_root: Path,
                                      "check": "traceability",
                                      "reason": "native generator contribution lacks hash-bound provenance",
                                      "source": source, "missing_fields": missing})
-            elif source and not _local_reference_exists(source_root, source):
+            elif source and not _local_reference_exists(source_root, source, layout):
                 unresolved_sources.append(source)
         for source in sorted(set(unresolved_sources)):
             findings.append({"resource": "source-compilation.report", "check": "traceability",

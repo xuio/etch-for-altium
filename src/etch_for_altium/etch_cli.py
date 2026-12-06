@@ -1157,6 +1157,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                         "Exit 0 clean, 4 violations.")
     lint_p.add_argument("path", help="A local .SchLib, a library bundle .json (desired or pulled), or a .SchDoc host path")
     lint_p.add_argument("--svg", help="Sheets: Altium's SVG export of the same sheet (from etch render) for the text checks")
+    lint_p.add_argument("--drawing-profile", metavar="NAME_OR_FILE",
+                        help="Drawing rules to judge by: a built-in profile name or a profile JSON file (default: "
+                             ".etch/profile.json of the project, else etch-default; docs/DRAWING-PROFILE.md)")
     lint_p.add_argument("--overwrite-host", action="store_true",
                         help="Replace a host working copy that changed since the last sync")
     lint_p.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
@@ -2022,6 +2025,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return 0
         if args.command == "profile":
             return _profile_command(args)
+        if args.command == "lint":
+            from . import drawing_profile
+            try:
+                drawing_profile.activate(getattr(args, "drawing_profile", None),
+                                         start=Path(args.path).parent if not str(args.path).lower().endswith(".schdoc") else None)
+            except drawing_profile.ProfileError as error:
+                raise etch_daily.InputError("ARGUMENT_INVALID", str(error)) from error
         if args.command == "lint" and not str(args.path).lower().endswith((".schlib", ".schdoc")):
             from .symbol_lint import format_findings, lint_bundle
             value = lint_bundle(json.loads(Path(args.path).read_text(encoding="utf-8")))
