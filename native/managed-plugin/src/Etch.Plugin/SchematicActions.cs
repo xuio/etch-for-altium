@@ -670,20 +670,23 @@ internal static class SchematicActions
                 polygon.SetState_VerticesCount(vertices.Length);
                 for (var index = 0; index < vertices.Length; index++)
                     polygon.SetState_Vertex(index + 1, Point(vertices[index], 0));
-                polygon.SetState_LineWidth(Int(properties, "line_width", 0));
+                if (properties.TryGetProperty("line_width", out _))
+                    polygon.SetState_LineWidth(Int(properties, "line_width", 0));
                 break;
             case "line":
             case "bus-entry":
                 var line = (SCH.ISch_Line)primitive;
                 line.SetState_Corner(Point(properties, "corner_internal"));
-                line.SetState_LineWidth(Int(properties, "line_width", 0));
+                if (properties.TryGetProperty("line_width", out _))
+                    line.SetState_LineWidth(Int(properties, "line_width", 0));
                 break;
             case "rectangle":
             case "text":
             case "image":
                 var rectangle = (SCH.ISch_Rectangle)primitive;
                 rectangle.SetState_Corner(Point(properties, "corner_internal"));
-                rectangle.SetState_LineWidth(Int(properties, "line_width", 0));
+                if (properties.TryGetProperty("line_width", out _))
+                    rectangle.SetState_LineWidth(Int(properties, "line_width", 0));
                 rectangle.SetState_IsSolid(Bool(properties, "solid", false));
                 rectangle.SetState_Transparent(Bool(properties, "transparent", false));
                 if (kind == "text")
@@ -719,16 +722,7 @@ internal static class SchematicActions
                 if (properties.TryGetProperty("rotation", out _))
                     SCH.ISch_LabelHelper.SetState_Orientation((SCH.ISch_Label)power, (SCH.TRotationBy90)(Int(properties, "rotation", 0) / 90));
                 if (properties.TryGetProperty("style_name", out _))
-                    power.SetState_Style(RequiredString(properties, "style_name") switch
-                    {
-                        "arrow" => 1,
-                        "wave" => 2,
-                        "power_gnd" => 3,
-                        "signal_gnd" => 4,
-                        "earth" => 5,
-                        "circle" => 6,
-                        _ => 0
-                    });
+                    power.SetState_Style(PowerStyle(RequiredString(properties, "style_name")));
                 if (properties.TryGetProperty("show_net_name", out _))
                     power.SetState_ShowNetName(Bool(properties, "show_net_name", true));
                 break;
@@ -747,7 +741,8 @@ internal static class SchematicActions
                     var vertex = Point(signalVertices[index], 0);
                     signal.SetState_Vertex(index + 1, new rt_basic.TLocation { X = vertex.X, Y = vertex.Y });
                 }
-                signal.SetState_LineWidth((Rt_Schematic.TSize)Int(properties, "line_width", 0));
+                if (properties.TryGetProperty("line_width", out _))
+                    signal.SetState_LineWidth((Rt_Schematic.TSize)Int(properties, "line_width", 0));
                 // The line inherits its type from the connected harness connector.
                 // AD does not expose a durable setter on this primitive.
                 break;
@@ -774,7 +769,8 @@ internal static class SchematicActions
                 ((SCHInterfaces.ISchHarnessConnector)harness).SetState_Side((Rt_Schematic.TLeftRightSide)HarnessExitSide(properties));
                 group.SetState_XSize(Int(properties, "width_internal", 1000));
                 group.SetState_YSize(Int(properties, "height_internal", 1000));
-                harness.SetState_LineWidth(Int(properties, "line_width", 0));
+                if (properties.TryGetProperty("line_width", out _))
+                    harness.SetState_LineWidth(Int(properties, "line_width", 0));
                 foreach (var owned in ownedEntries)
                 {
                     var item = owned.Spec;
@@ -800,7 +796,8 @@ internal static class SchematicActions
                 blanket.SetState_VerticesCount(blanketVertices.Length);
                 for (var index = 0; index < blanketVertices.Length; index++)
                     blanket.SetState_Vertex(index + 1, Point(blanketVertices[index], 0));
-                blanket.SetState_LineWidth(Int(properties, "line_width", 0));
+                if (properties.TryGetProperty("line_width", out _))
+                    blanket.SetState_LineWidth(Int(properties, "line_width", 0));
                 break;
             case "parameter-set":
             case "directive":
@@ -932,8 +929,8 @@ internal static class SchematicActions
             "eTextFrame" => new { kind = "text", text = value.GetState_Text(), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent(), word_wrap = ((SCH.ISch_TextFrame)value).GetState_WordWrap(), show_border = ((SCH.ISch_TextFrame)value).GetState_ShowBorder() },
             "eImage" => new { kind = "image", file_name = ((SCH.ISch_Image)value).GetState_FileName(), embedded = ((SCH.ISch_Image)value).GetState_EmbedImage(), keep_aspect = ((SCH.ISch_Image)value).GetState_KeepAspect(), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent() },
             "eJunction" => new { kind = "junction", size = SCH.ISch_JunctionHelper.GetState_Size((SCH.ISch_Junction)value) },
-            "eNetLabel" => new { kind = "net-label", text = value.GetState_Text() },
-            "ePowerObject" => new { kind = "power-port", name = value.GetState_Text() },
+            "eNetLabel" => new { kind = "net-label", text = value.GetState_Text(), orientation = (int)SCH.ISch_LabelHelper.GetState_Orientation((SCH.ISch_Label)value) * 90 },
+            "ePowerObject" => new { kind = "power-port", name = value.GetState_Text(), style = (int)SCH.ISch_PowerObjectHelper.GetState_Style((SCH.ISch_PowerObject)value), style_name = PowerStyleName((int)SCH.ISch_PowerObjectHelper.GetState_Style((SCH.ISch_PowerObject)value)), orientation = (int)SCH.ISch_LabelHelper.GetState_Orientation((SCH.ISch_Label)value) * 90 },
             "ePort" => new { kind = "port", name = ((SCH.ISch_Port)value).GetState_Name(), width_internal = ((SCH.ISch_Port)value).GetState_Width(), height_internal = ((SCH.ISch_Port)value).GetState_Height(), auto_size = ((SCH.ISch_Port)value).GetState_AutoSize(), harness_type = ReadHarnessType(value) },
             "eSignalHarness" => SignalHarnessDetail(value),
             "eBlanket" => Polyline((SCH.ISch_Polygon)value, "blanket"),
@@ -977,6 +974,25 @@ internal static class SchematicActions
             harness_type = signal.GetState_HarnessType()
         };
     }
+    // Sheet-plan power-port style names -> AD26 TPowerObjectStyle, resolved by enum name (the numeric
+    // order is Circle, Arrow, Bar, Wave, GndPower, GndSignal, GndEarth; an earlier hand-written table was
+    // off by one, so "bar" drew a circle and "power_gnd" a wave).
+    internal static readonly string[] PowerStyleNames = ["circle", "arrow", "bar", "wave", "power_gnd", "signal_gnd", "earth"];
+
+    internal static int PowerStyle(string name) => name switch
+    {
+        "circle" => (int)AltiumEnum.Value<SCH.TPowerObjectStyle>("ePowerCircle"),
+        "arrow" => (int)AltiumEnum.Value<SCH.TPowerObjectStyle>("ePowerArrow"),
+        "bar" => (int)AltiumEnum.Value<SCH.TPowerObjectStyle>("ePowerBar"),
+        "wave" => (int)AltiumEnum.Value<SCH.TPowerObjectStyle>("ePowerWave"),
+        "power_gnd" => (int)AltiumEnum.Value<SCH.TPowerObjectStyle>("ePowerGndPower"),
+        "signal_gnd" => (int)AltiumEnum.Value<SCH.TPowerObjectStyle>("ePowerGndSignal"),
+        "earth" => (int)AltiumEnum.Value<SCH.TPowerObjectStyle>("ePowerGndEarth"),
+        _ => throw new ApiException(400, "POWER_STYLE_INVALID", name)
+    };
+
+    private static string? PowerStyleName(int value) => PowerStyleNames.FirstOrDefault(name => PowerStyle(name) == value);
+
     private static object BusEntryDetail(SCH.ISch_Line value) => new { kind = "bus-entry", corner = SCH.ISch_LineHelper.GetState_Corner(value), line_width = (int)SCH.ISch_LineHelper.GetState_LineWidth(value) };
     private static object HarnessDetail(SCH.ISch_HarnessConnector value, bool includeNative)
     {
@@ -1290,6 +1306,8 @@ internal static class SchematicActions
                 break;
             case "power-port":
                 if (!string.Equals(RequiredString(properties, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal))
+                    return false;
+                if (properties.TryGetProperty("style_name", out _) && PowerStyle(RequiredString(properties, "style_name")) != specific.GetProperty("style").GetInt32())
                     return false;
                 break;
             case "port":

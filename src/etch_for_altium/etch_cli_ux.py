@@ -44,7 +44,7 @@ GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("new", "Create an empty SchLib (or a PcbLib from a template)"),
         ("ipc", "Generate footprints with Altium's IPC footprint generator"),
         ("model", "Place 3D models: inspect, preview, apply"),
-        ("lint", "Check SchLib symbols against the drawing rules"),
+        ("lint", "Check SchLib symbols or a drawn sheet against the drawing rules"),
     )),
     ("Ask the design", (
         ("export", "Write the design as JSON: parts, nets, BOM, board"),
@@ -118,7 +118,8 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
     "ipc": ("etch ipc footprints/out/QFN-batch.csv",),
     "model": ("etch model inspect libs/work/mylib.PcbLib SOT-23",
               "etch model preview libs/work/mylib.PcbLib SOT-23 --coarse"),
-    "lint": ("etch lint libs/work/mylib.SchLib", "etch lint libs/work/mylib.desired.json --json"),
+    "lint": ("etch lint libs/work/mylib.SchLib",
+             "etch lint C:\\Work\\Board\\Power.SchDoc --svg etch-render/Power/Power--sch-region-sheet.svg"),
     "export": ("etch export boards/main/Main.PrjPcb --out design.json",),
     "view": ("etch view netlist boards/main/Main.PrjPcb", "etch view part boards/main/Main.PrjPcb U5"),
     "trace": ("etch trace boards/main/Main.PrjPcb --net VBUS --depth 2",),
