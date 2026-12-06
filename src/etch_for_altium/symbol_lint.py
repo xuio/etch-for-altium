@@ -84,6 +84,8 @@ def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | Non
         issue("L-DESIGNATOR", "no designator primitive")
     for item in designators:
         if item.get("hidden"): issue("L-DESIGNATOR", "designator is hidden")
+        if r.auto_position and not item.get("autoposition", True):
+            issue("L-DESIGNATOR", "designator is not auto-positioned; the profile auto-positions it")
         if not r.auto_position and (item.get("autoposition", True) or "at_internal" not in item):
             issue("L-DESIGNATOR", "designator is auto-positioned; it needs the fixed house anchor")
         if "color" in item and _rgb(item["color"]) != r.designator_color:
@@ -98,6 +100,8 @@ def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | Non
     if not comment: issue("L-PARAMETER", "no Comment parameter")
     for item in comment:
         if item.get("hidden"): issue("L-PARAMETER", "Comment is hidden")
+        if r.auto_position and not item.get("autoposition", True):
+            issue("L-PARAMETER", "Comment is not auto-positioned; the profile auto-positions it")
         if not r.auto_position and (item.get("autoposition", True) or "at_internal" not in item):
             issue("L-PARAMETER", "Comment is auto-positioned; it needs the fixed house anchor")
         if "color" in item and _rgb(item["color"]) != r.parameter_color:
@@ -151,6 +155,18 @@ def _lint_part(name: str, prefix: str, part: int, prims: list[dict], all_pins: l
         _lint_boxed(name, prefix, part, where, pins, bodies, all_pins, issue, r)
     else:
         _lint_glyph(where, pins, graphics, issue, r)
+
+
+def _physical_order(symbol: str, pins: list[dict], r) -> bool:
+    """A connector drawn in physical order: the profile says so, or its pins run 1..n top to bottom."""
+    override = r.connector_overrides.get(symbol)
+    if override is not None:
+        return (override if override in ("physical", "functional") else r.connector_orders.get(override)) == "physical"
+    ordered = sorted(pins, key=lambda p: -p["at_internal"][1])
+    keys = [style.designator_key(str(p.get("designator"))) for p in ordered]
+    rows = [p["at_internal"][1] for p in ordered]
+    contiguous = all(a - b == r.grid * MIL for a, b in zip(rows, rows[1:]))
+    return len(pins) > 1 and contiguous and keys == sorted(keys)
 
 
 def _lint_glyph(where: str, pins: list[dict], graphics: list[dict], issue, r) -> None:
@@ -210,6 +226,7 @@ def _lint_boxed(symbol: str, prefix: str, part: int, where: str, pins: list[dict
     if right - left > r.max_width: issue("L-BODY", f"body in {where} exceeds {r.max_width} mil")
     roles = {id(p): _role(p) for p in pins}
     connector = prefix in r.connector_prefixes
+    physical = connector and _physical_order(symbol, pins, r)
     power_unit = pins and all(roles[id(p)] in ("supply", "ground") for p in pins)
     supply_only = power_unit and all(roles[id(p)] == "supply" for p in pins)
     if connector and columns["left"] and columns["right"]:
@@ -224,6 +241,8 @@ def _lint_boxed(symbol: str, prefix: str, part: int, where: str, pins: list[dict
                 issue("L-PLACE", f"power unit: ground {pin.get('name')} goes right")
         elif role in ("supply", "ground") and side != "left":
             issue("L-PLACE", f"{role} {pin.get('name')} belongs on the left edge")
+    if physical:
+        return  # physical-order connector: pins 1..n, no functional regrouping (symbol.connectors)
     if not power_unit:
         for col in columns.values():
             seq = [roles[id(p)] for p in col]
@@ -258,9 +277,38 @@ def _report(findings: list[dict], count: int, r) -> dict:
             "warnings": len(findings) - len(errors), "findings": findings, "profile": r.profile.identity()}
 
 
-def lint_bundle(bundle: dict, profile: DrawingProfile | None = None) -> dict:
-    """Lint every symbol of a library bundle (short or full form)."""
+_CLONE_IGNORED = {"unique_id", "primitive_id", "index", "owner_index", "implementations"}
+
+
+def _clone_view(primitives: list[dict]) -> list[dict]:
+    """Primitives as the clone policy compares them: parameters may be added, pin names uppercased."""
+    out = []
+    for item in primitives:
+        if item.get("kind") == "parameter": continue
+        item = {k: v for k, v in item.items() if k not in _CLONE_IGNORED}
+        if item.get("kind") == "pin": item["name"] = str(item.get("name", "")).upper()
+        out.append(item)
+    return out
+
+
+def lint_clone(name: str, primitives: list[dict], source: list[dict] | None) -> list[dict]:
+    """Exact library copies are judged only by the clone policy: unchanged from their source."""
+    if source is None:
+        return [{"symbol": name, "rule": "L-CLONE", "severity": "warning",
+                 "message": "exact library copy: drawing rules not applied; source not supplied, unchanged-from-source not verified"}]
+    if _clone_view(primitives) != _clone_view(source):
+        return [{"symbol": name, "rule": "L-CLONE", "severity": "error",
+                 "message": "exact library copy differs from its source beyond the permitted mutations"}]
+    return []
+
+
+def lint_bundle(bundle: dict, profile: DrawingProfile | None = None, *, exact_clones: Iterable[str] | None = None,
+                clone_sources: dict[str, list[dict]] | None = None) -> dict:
+    """Lint every symbol of a library bundle (short or full form). Exact library copies (``exact_clones``, else
+    the profile's ``clone_import.exact_clone_symbols``) get only the clone check against ``clone_sources``."""
     r = style.rules(profile)
+    clones = set(exact_clones if exact_clones is not None else r.profile.get("clone_import.exact_clone_symbols", []))
+    sources = clone_sources or {}
     from .library_form import expand
     full = expand(bundle)
     findings: list[dict] = []
@@ -268,8 +316,14 @@ def lint_bundle(bundle: dict, profile: DrawingProfile | None = None) -> dict:
     for resource in full.get("resources", []):
         if resource.get("kind") != "symbol": continue
         names.append(resource["name"])
-        findings.extend(lint_symbol(resource["name"], resource.get("spec", {}).get("primitives", []), r.profile))
-    return _report(findings, len(names), r)
+        primitives = resource.get("spec", {}).get("primitives", [])
+        if resource["name"] in clones:
+            findings.extend(lint_clone(resource["name"], primitives, sources.get(resource["name"])))
+        else:
+            findings.extend(lint_symbol(resource["name"], primitives, r.profile))
+    report = _report(findings, len(names), r)
+    report["exact_clones"] = sorted(clones & set(names))
+    return report
 
 
 def lint_managed_operations(operations: Iterable[dict], profile: DrawingProfile | None = None) -> dict:

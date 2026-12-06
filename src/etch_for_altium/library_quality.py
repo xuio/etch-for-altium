@@ -32,6 +32,16 @@ def _approved_symbol_rows(source_root: Path, layout: dict | None = None) -> dict
     return result
 
 
+def exact_clone_symbols(source_root: Path, layout: dict | None = None) -> set[str]:
+    """Approved symbols the registries mark as exact library copies (the layout's ``exact_clone_marker_column``
+    is non-empty); the symbol lint judges these only by the clone policy."""
+    layout = layout or _layout()
+    column = layout.get("exact_clone_marker_column")
+    if not column: return set()
+    return {name for name, rows in _approved_symbol_rows(source_root, layout).items()
+            if name and any((row.get(column) or "").strip() for row in rows)}
+
+
 def _approved_footprint_rows(source_root: Path, layout: dict | None = None) -> dict[str, dict[str, str]]:
     layout = layout or _layout()
     return {

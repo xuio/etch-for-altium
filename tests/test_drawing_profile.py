@@ -170,3 +170,41 @@ def test_passive_symbol_may_show_its_value_text_parameters():
     supplier = {**voltage, "name": "Supplier", "value": "X"}
     rules_hit = [f["message"] for f in lint_symbol("CAP", full + [voltage, supplier])]
     assert rules_hit == ["parameter Supplier is visible; only designator and comment show"]
+
+
+def _header(connector_class=None, profile=None):
+    return boxed("HDR_1X5", "J", [Part("H", [Group("s", [Pin("1", "3V3", "supply")]),
+                                             Group("i", [Pin("2", "SDA", "passive"), Pin("3", "SCL", "passive")]),
+                                             Group("n", [Pin("4", "NC", "unused")]),
+                                             Group("g", [Pin("5", "GND", "ground")])])],
+                 kind="connector", edge="right", connector_class=connector_class, profile=profile)
+
+
+def test_connector_class_picks_physical_or_functional_order(tmp_path):
+    physical = _header("pin-header")
+    rows = [(p["designator"], p["at"][1]) for p in physical["parts"][0]["pins"]]
+    assert rows == [("1", -100), ("2", -200), ("3", -300), ("4", -400), ("5", -500)]
+    assert physical["connector_order"] == "physical"
+    assert lint_bundle({"library_kind": "SchLib", "resources": [to_bundle_resource(physical)]})["errors"] == 0
+    functional = _header("usb")
+    assert functional["connector_order"] == "functional"
+    assert functional["parts"][0]["body"][1] < physical["parts"][0]["body"][1]  # blank rows between groups
+    assert _header()["connector_order"] == "functional"  # unclassified default
+    path = _write(tmp_path / "p.json", _child(symbol={"connectors": {"part_overrides": {"HDR_1X5": "terminal-block"}}}))
+    assert _header(profile=dp.load(path))["connector_order"] == "physical"
+    with pytest.raises(SymbolStyleError, match="connector class"):
+        _header("banana")
+
+
+def test_exact_clones_get_only_the_clone_check():
+    from etch_for_altium.library_form import expand
+    resource = to_bundle_resource(_header("usb"))
+    bundle = expand({"library_kind": "SchLib", "resources": [resource]})
+    prims = bundle["resources"][0]["spec"]["primitives"]
+    broken = [dict(p, color=255) if p.get("kind") == "pin" else p for p in prims]
+    bundle["resources"][0]["spec"]["primitives"] = broken
+    assert lint_bundle(bundle)["errors"] > 0
+    report = lint_bundle(bundle, exact_clones=["HDR_1X5"])
+    assert report["errors"] == 0 and [f["rule"] for f in report["findings"]] == ["L-CLONE"]
+    assert lint_bundle(bundle, exact_clones=["HDR_1X5"], clone_sources={"HDR_1X5": broken})["findings"] == []
+    assert lint_bundle(bundle, exact_clones=["HDR_1X5"], clone_sources={"HDR_1X5": prims})["errors"] == 1

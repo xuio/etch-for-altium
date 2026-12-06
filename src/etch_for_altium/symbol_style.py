@@ -73,6 +73,19 @@ class Rules:
         self.ball_min = int(dense["ball_designator_min_chars"])
         self.dense_excluded = set(dense.get("excluded_designators") or [])
         self.glyph_allowlist = tuple(s["direct_glyph"]["allowlist"])
+        conn = s["connectors"]
+        self.connector_orders, self.connector_overrides = dict(conn["order_by_class"]), dict(conn.get("part_overrides") or {})
+        self.unclassified_order = conn["unclassified_order"]
+
+    def connector_order(self, symbol: str, connector_class: str | None) -> str:
+        """``physical`` or ``functional``: the spec's class, else the profile's per-part override, else the default."""
+        chosen = connector_class or self.connector_overrides.get(symbol)
+        if chosen is None: return self.unclassified_order
+        if chosen in ("physical", "functional"): return chosen
+        if chosen not in self.connector_orders:
+            raise SymbolStyleError(f"{symbol}: connector class {chosen!r} is not in the profile "
+                                   f"({', '.join(sorted(self.connector_orders))})")
+        return self.connector_orders[chosen]
 
     def reviewed_minimum(self, symbol: str, part: int) -> int:
         value = self.profile.exception_value(f"{symbol}:{part}", "symbol.body.minimum_width_mil")
@@ -191,6 +204,12 @@ def unused_class(name: str) -> str | None:
     return match.group(1) if match else None
 
 
+def designator_key(designator: str) -> tuple:
+    """Natural order of pin designators: 1 < 2 < 10, A1 < A2 < B1."""
+    parts = re.findall(r"\d+|\D+", str(designator))
+    return tuple((0, int(x), "") if x.isdigit() else (1, 0, x) for x in parts)
+
+
 def _check_pin(pin: Pin, r: Rules) -> None:
     if pin.role not in ROLES:
         raise SymbolStyleError(f"pin {pin.designator}: role {pin.role!r} is not one of {', '.join(ROLES)}")
@@ -225,6 +244,8 @@ def _balanced_sides(part: Part, r: Rules) -> dict[int, str] | None:
 def _group_side(group: Group, part: Part, kind: str, edge: str | None, r: Rules,
                 balanced: dict[int, str] | None = None) -> str:
     roles = {pin.role for pin in group.pins}
+    if kind == "connector" and part.sequential and len(part.groups) == 1 and group.side == edge:
+        return edge  # type: ignore[return-value]  # physical order: one block, pins 1..n
     if "supply" in roles and "ground" in roles:
         raise SymbolStyleError(f"group {group.name}: supplies and grounds are distinct rails; use two groups")
     if kind == "connector":
@@ -296,9 +317,17 @@ def _column(groups: list[Group], r: Rules) -> tuple[list[Pin | None], list[Pin |
 
 
 def boxed(name: str, prefix: str, parts: list[Part], *, description: str = "", kind: str = "chip",
-          edge: str | None = None, pin_length: int | None = None, profile: DrawingProfile | None = None) -> dict:
-    """Lay out a boxed symbol (chip or connector) from grouped pins."""
+          edge: str | None = None, pin_length: int | None = None, profile: DrawingProfile | None = None,
+          connector_class: str | None = None) -> dict:
+    """Lay out a boxed symbol (chip or connector) from grouped pins.
+
+    A connector's pin order comes from its class (``symbol.connectors``): ``physical`` classes (headers,
+    sockets, terminal blocks, wire-to-board, board-to-board) list pins 1..n; ``functional`` classes (USB,
+    HDMI, RJ45, card slots, audio jacks) keep supply top, ground bottom and interfaces together."""
     r = rules(profile)
+    conn_order = r.connector_order(name, connector_class) if kind == "connector" else "functional"
+    if kind != "connector" and connector_class:
+        raise SymbolStyleError(f"{name}: only connectors have a connector class")
     if kind not in ("chip", "connector"):
         raise SymbolStyleError("boxed kind must be chip or connector")
     if kind == "connector" and edge not in ("left", "right"):
@@ -321,6 +350,10 @@ def boxed(name: str, prefix: str, parts: list[Part], *, description: str = "", k
         raise SymbolStyleError(f"{name}: {r.dense_length} mil pins are only for dense U parts")
     out_parts = []
     for number, part in enumerate(parts, 1):
+        if conn_order == "physical":
+            ordered = sorted((p for g in part.groups for p in g.pins), key=lambda p: designator_key(p.designator))
+            part = Part(part.name, [Group("pins", ordered, side=edge)], kind=part.kind,
+                        atomic_height_exception=part.atomic_height_exception, sequential=True)
         balanced = _balanced_sides(part, r)
         sides: dict[str, list[Group]] = {"left": [], "right": []}
         for group in part.groups: sides[_group_side(group, part, kind, edge, r, balanced)].append(group)
@@ -379,6 +412,7 @@ def boxed(name: str, prefix: str, parts: list[Part], *, description: str = "", k
     family, size = text_font(prefix, designators, r.profile)
     return {"name": name, "prefix": prefix, "description": description, "style": "boxed", "kind": kind,
             "parts": out_parts, "font": [family, size], "profile": r.profile.name,
+            "connector_order": conn_order if kind == "connector" else None,
             "designator": {"at": [first[0], first[3] + r.offset], "justification": "bottom-left"},
             "comment": {"at": [first[0], first[1] - r.offset], "justification": "top-left"}}
 

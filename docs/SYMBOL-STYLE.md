@@ -41,6 +41,9 @@ of three or more characters (`AA1`, `A10`). Terminal count alone is not the gate
   RFU and TEST are each a separate group.
 - Power-only units: supplies on the left, grounds on the right. A unit with only supplies (or only grounds)
   spreads its rails over both edges.
+- Connector pin order follows the connector class (`connector_class`): pins 1..n for headers, sockets,
+  terminal blocks, wire-to-board and board-to-board connectors; functional groups (below) for USB, HDMI/DP,
+  RJ45, card slots and audio jacks. Unclassified connectors use functional groups.
 - Connectors put every pin on one edge, the edge facing the circuit, and the symbol declares it: an input
   connector at the left of a sheet has its pins on the right; an output connector at the right of a sheet has
   its pins on the left. Supply at the top, ground at the bottom, as above.
@@ -53,8 +56,8 @@ of three or more characters (`AA1`, `A10`). Terminal count alone is not the gate
 - Pin names are uppercase. An active-low pin is marked active-low and drawn with Altium's overbar notation
   (`R\E\S\E\T\`) instead of a `_N` or `#` suffix. The datasheet spelling is kept in hidden metadata.
 - Boxed symbols show pin names and numbers; glyphs hide both.
-- Designator: dark navy `#000080`, Times New Roman 10 (12 on dense 300 mil parts), horizontal, at a fixed
-  anchor (never auto-positioned):
+- Designator: dark navy `#000080`, Times New Roman 10 (12 on dense 300 mil parts), horizontal and
+  auto-positioned by Altium; etch writes an initial position:
   above the top-left body corner for boxed symbols, centred above the glyph for glyphs. The comment sits at the
   matching anchor below the body.
 - Only the designator and the comment are visible. Every other parameter is hidden.

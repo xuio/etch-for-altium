@@ -73,7 +73,7 @@ def test_lint_reports_the_known_defects_of_hand_drawn_symbols():
         if item["kind"] == "pin" and item["name"] == "GND":  # a bottom-edge ground pin
             item.update(at=["0mil", "-500mil"], orientation="270 Degrees")
         if item["kind"] == "designator":
-            item.update(autoposition=True)
+            item.update(autoposition=False)  # the default profile auto-positions designators
     rules = {f["rule"] for f in lint_bundle({**_bundle(), "resources": [bad]})["findings"]}
     assert {"L-SIDE", "L-DESIGNATOR"} <= rules
 
@@ -98,7 +98,7 @@ def test_managed_request_matches_altium_readback_forms():
     assert pins and all(p.get("description", "x") != "" and not p["show_name"] and not p["show_designator"] for p in pins)
     assert params and all(p["color"] == 0x800000 and p["hidden"] for p in params)
     texts = [p for p in operation["primitives"] if p["kind"] == "designator" or p.get("name") == "Comment"]
-    assert len(texts) == 2 and all(p["autoposition"] is False and "at_internal" in p for p in texts)
+    assert len(texts) == 2 and all(p["autoposition"] is True and "at_internal" in p for p in texts)
 
 
 def test_managed_request_refuses_a_symbol_that_breaks_the_rules():

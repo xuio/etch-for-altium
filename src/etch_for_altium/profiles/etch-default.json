@@ -142,12 +142,14 @@
   },
   "designator": {
    "visible": true,
-   "auto_position": false,
+   "auto_position": true,
    "orientation_deg": 0,
    "anchor_offset_mil": 50,
    "boxed_anchor": "above_top_left_body_corner",
    "glyph_anchor": "centered_above_glyph",
-   "comment_anchor": "matching_anchor_below_body"
+   "comment_anchor": "matching_anchor_below_body",
+   "auto_position_applies_to_comment": true,
+   "anchor_is_initial_position_only": true
   },
   "parameters": {
    "visible": [
@@ -378,6 +380,35 @@
     "P",
     "CN"
    ]
+  },
+  "connectors": {
+   "order_by_class": {
+    "pin-header": "physical",
+    "socket": "physical",
+    "terminal-block": "physical",
+    "wire-to-board": "physical",
+    "board-to-board": "physical",
+    "mezzanine": "physical",
+    "usb": "functional",
+    "hdmi": "functional",
+    "displayport": "functional",
+    "rj45": "functional",
+    "ethernet": "functional",
+    "card-slot": "functional",
+    "audio-jack": "functional"
+   },
+   "orders": {
+    "physical": "pin 1..n from the top on the edge facing the circuit, contiguous rows, no regrouping",
+    "functional": "supply top, ground bottom, interfaces together with one blank row between groups"
+   },
+   "class_source": [
+    "spec_connector_class",
+    "part_overrides",
+    "unclassified_order"
+   ],
+   "unclassified_order": "functional",
+   "part_overrides": {},
+   "lint_recognizes_physical_order_when_pins_run_1_to_n": true
   }
  },
  "sheet": {
@@ -653,7 +684,9 @@
    "embedded_model_payload_hash",
    "embedded_model_transform_diff",
    "read_save_survival"
-  ]
+  ],
+  "lint_scope": "unchanged_from_source_only",
+  "exact_clone_symbols": []
  },
  "gates": {
   "required": [
@@ -732,7 +765,8 @@
     "footprints/",
     "pins/",
     "sources/"
-   ]
+   ],
+   "exact_clone_marker_column": null
   }
  },
  "exceptions": []

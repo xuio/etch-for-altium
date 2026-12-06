@@ -53,7 +53,9 @@ Compared with the constants etch used before:
 | single-rail power units | supplies left, grounds right | a supply-only or ground-only power unit spreads its rails over both edges (columns compacted independently) |
 | NC / DNU / RFU / TEST | may share one unused group | each class is its own contiguous group; a mixed group is refused, adjacent rows of different classes are a lint error |
 | Comment parameter | colour not checked | Comment colour checked against `symbol.colors.parameter` |
-| designator auto-position | fixed anchor | unchanged: fixed anchor (`symbol.designator.auto_position: false`) |
+| designator and comment position | fixed anchor, never auto-positioned | auto-positioned (`symbol.designator.auto_position: true`); the anchor is only the initial position; lint flags a designator or comment that is not auto-positioned |
+| connector pin order | always functional groups | by connector class (`symbol.connectors`): pins 1..n for headers, sockets, terminal blocks, wire-to-board and board-to-board; functional groups for USB, HDMI/DP, RJ45, card slots, audio jacks; unclassified connectors stay functional |
+| exact library copies | drawing rules applied | only the clone check (unchanged from source, `L-CLONE`) |
 | passive value text | free text | sheet lint checks visibility (R tolerance unless exactly 1 %, C voltage always, tolerance + dielectric for non-standard class) when the host reports placed parameters |
 | footprint designator | not checked | exactly one `.Designator`, 40 mil high, 6 mil stroke, 0 degrees; no literal reference/value text |
 | 3D bodies | simple extrusions counted only | a component body without an embedded model is a `no_simple_extruded_3d_bodies` finding |
@@ -91,7 +93,7 @@ finding below. A key covers all keys below it.
 | component line-colour field maroon | `symbol.colors.component_line_field` | not yet enforced (F3) |
 | audio-jack bodies carry a small blue contact/switch illustration | `symbol.illustrations.audio_jack` | not yet enforced (F4) |
 | pin names uppercase; datasheet spelling kept in a hidden per-pin parameter | `symbol.pin_names.display_case`, `symbol.pin_names.original_name_parameter` | builder, symbol lint (L-NAME); hidden parameter: Symbol IR `original_name` only (F5) |
-| designator visible, horizontal, fixed anchor, navy | `symbol.designator`, `symbol.colors.designator` | builder, symbol lint (L-DESIGNATOR) |
+| designator (and comment) visible, horizontal, auto-positioned, navy (the anchor is an initial position) | `symbol.designator`, `symbol.colors.designator` | builder, symbol lint (L-DESIGNATOR, L-PARAMETER) |
 | parameter text navy | `symbol.colors.parameter` | builder, symbol lint (L-PARAMETER) |
 | Times New Roman 10 pt; 12 pt on large devices; not bold, not italic | `symbol.font` | builder, symbol lint (family and size when read back; bold/italic: F6) |
 | manufacturing/database metadata hidden; designator and comment visible (plus the passive value text below on R and C symbols) | `symbol.parameters` | symbol lint (L-PARAMETER) |
@@ -112,6 +114,7 @@ finding below. A key covers all keys below it.
 |---|---|---|
 | boxed chips and connectors use the left and right edges only | `symbol.pin_placement.boxed_chip_allowed_sides`, `symbol.pin_placement.top_and_bottom_chip_pins_forbidden` | builder, symbol lint (L-SIDE) |
 | connector pins on the one edge facing the circuit | `symbol.pin_placement.connector_pins`, `symbol.designator_prefixes.connector_prefixes` | builder, symbol lint (L-PLACE) |
+| connector pin order by class: physical (1..n) for generic headers, sockets, terminal blocks, wire-to-board, board-to-board/mezzanine; functional for standard interface connectors; per-part override | `symbol.connectors` | builder (class from the spec's `connector_class`, else `part_overrides`, else `unclassified_order`); symbol lint (physical order recognized from the override or when pins run 1..n contiguously) |
 | supplies upper left, coherent by domain or voltage | `symbol.pin_placement.positive_supplies`, `symbol.pin_placement.supply_order` | builder, symbol lint (L-PLACE); order within the block: F9 |
 | grounds and returns lower left, matching grounds adjacent | `symbol.pin_placement.grounds_and_returns`, `symbol.pin_placement.matching_grounds_adjacent` | builder, symbol lint (L-PLACE) |
 | an attached thermal pad is `DAP`, last on the left below all grounds; vendor names stay in metadata | `symbol.pin_placement.attached_ground_pad_name`, `symbol.pin_placement.attached_ground_pad_position`, `symbol.pin_placement.attached_ground_pad_vendor_names_kept_in_metadata`, `symbol.pin_placement.last_ground_names` | builder, symbol lint (L-PLACE) |
@@ -187,7 +190,8 @@ finding below. A key covers all keys below it.
 |---|---|---|
 | only `apply` rows clone; review / style-only / not-applicable rows are blocked; exact atomic clone; symbol and footprint paired when both apply; package, numbering/polarity and BOM role must match | `clone_import.applicability_policy`, `clone_import.blocked_row_states`, `clone_import.transfer_mode`, `clone_import.pair_symbol_and_footprint_when_both_are_applicable`, `clone_import.exact_reuse_requires_matching` | not yet enforced (F19) |
 | permitted mutations only; preserve everything else exactly; released names normalized with source names kept as provenance; the applicability target name is only an alias; BOM values never alter the graphic; no redraw | `clone_import.permitted_mutations`, `clone_import.preserve_exactly`, `clone_import.normalize_released_symbol_name`, `clone_import.normalize_released_footprint_name`, `clone_import.applicability_target_name_is_logical_alias`, `clone_import.bom_value_does_not_alter_cloned_graphic`, `clone_import.redraw_or_regeneration_allowed` | not yet enforced (F19) |
-| verification: primitive diffs, model hash and transform diff, read/save survival | `clone_import.verification` | not yet enforced (F19) |
+| verification: primitive diffs, model hash and transform diff, read/save survival | `clone_import.verification` | symbol lint `L-CLONE` (symbol primitives vs a supplied source); the rest: F19 |
+| exact library copies are linted only for unchanged-from-source, never against the drawing rules | `clone_import.lint_scope`, `clone_import.exact_clone_symbols`, `gates.library_source_layout.exact_clone_marker_column` | symbol lint (`lint_bundle(exact_clones=, clone_sources=)`; without a source: `L-CLONE` warning) |
 
 ### Gates
 
