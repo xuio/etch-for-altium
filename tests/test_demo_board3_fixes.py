@@ -56,10 +56,10 @@ def test_mask_and_silk_rule_kinds_are_written_and_read_back():
 def test_reanalyze_nets_needs_no_selection_and_runs_before_the_save():
     advanced = (PLUGIN / "PcbAdvancedActions.cs").read_text(encoding="utf-8")
     body = advanced[advanced.index("internal static object Maintain("):advanced.index("internal static object Inspect(")]
-    assert 'operation is not ("repour-all" or "reanalyze-nets" or "gloss-selected")' in body
+    assert 'operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers" or "gloss-selected")' in body
     assert body.index("board.AnalyzeNet(net);") < body.index("DoSafeFileSave")
     selection = (ROOT / "native/managed-plugin/src/Etch.ProviderData/MaintenanceSelection.cs").read_text(encoding="utf-8")
-    assert 'operation is not ("repour-all" or "reanalyze-nets")' in selection
+    assert 'operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers")' in selection
 
 
 def test_connectivity_refresh_is_skipped_when_every_net_is_valid():

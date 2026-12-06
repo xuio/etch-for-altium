@@ -1,0 +1,84 @@
+"""Demo board round 4: designator at X/Y, saved violation objects, third-party and IPC 3D bodies, the end-to-end build."""
+import ast
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
+EX = ROOT / "examples/demo-usb-ldo"
+
+
+def test_reset_error_markers_removes_violation_objects_and_saves():
+    advanced = (PLUGIN / "PcbAdvancedActions.cs").read_text(encoding="utf-8")
+    body = advanced[advanced.index("internal static object Maintain("):advanced.index("internal static object Inspect(")]
+    assert '"reset-error-markers"' in body
+    assert body.index("PcbActions.ClearTransientViolations(path)") < body.index("DoSafeFileSave")
+    assert "PcbActions.ResetErrorMarkers(client, path)" in body
+    assert "remaining_violation_count" in body
+    selection = (ROOT / "native/managed-plugin/src/Etch.ProviderData/MaintenanceSelection.cs").read_text(encoding="utf-8")
+    assert '"reset-error-markers"' in selection
+    params = json.loads((ROOT / "generated/action-params.json").read_text())["actions"]["pcb.maintenance.run"]["params"]
+    assert "reset-error-markers" in params["operation"]["enum"]
+
+
+def test_designator_placement_goes_manual_before_the_move_and_reads_back():
+    finish = (PLUGIN / "PcbBoardFinishActions.cs").read_text(encoding="utf-8")
+    apply = finish[finish.index("internal static object SilkscreenApply("):finish.index("internal sealed record ClipRequest(")]
+    manual = apply.index('raw.ChangeNameAutoposition(AutoPos("eAutoPos_Manual"))')
+    assert manual < apply.index("SetState_Rotation(rotation") < apply.index(".MoveByXY(")
+    assert "PlanPlacements(reopened, request)" in apply          # save/reopen readback of every placement
+    assert '"placements"' in finish and "PLACEMENT_AUTOPOSITION_CONFLICT" in finish
+    params = json.loads((ROOT / "generated/action-params.json").read_text())["actions"]["pcb.silkscreen.apply"]["params"]
+    assert "placements" in params
+
+
+def test_board_designators_sit_inside_the_board_and_do_not_overlap():
+    board = json.loads((EX / "EtchDemoUsbLdo.board.json").read_text())
+    w, h = (v * 1_000_000 for v in board["board_mm"])
+    names = {row["designator"] for row in board["designators"]}
+    assert names == set(board["placement"])
+    boxes = []
+    for row in board["designators"]:
+        x, y = row["centre_nm"]
+        height = row["text_height_nm"]
+        width = height * 0.9 * len(row["designator"])             # stroke font: about 0.9 x height per character
+        half = (width / 2, height / 2) if row["rotation_udeg"] % 180_000_000 == 0 else (height / 2, width / 2)
+        box = (x - half[0], y - half[1], x + half[0], y + half[1])
+        assert box[0] > 0 and box[1] > 0 and box[2] < w and box[3] < h, row["designator"]
+        boxes.append((row["designator"], box))
+    for i, (a, p) in enumerate(boxes):
+        for b, q in boxes[i + 1:]:
+            assert p[2] <= q[0] or q[2] <= p[0] or p[3] <= q[1] or q[3] <= p[1], (a, b)
+
+
+def test_footprint_bodies_come_from_model_files_and_courtyards_are_0_05_mm():
+    bundle = json.loads((EX / "EtchDemoFootprints.desired.json").read_text())
+    assets = {a["path"] for a in bundle["assets"]}
+    for resource in bundle["resources"]:
+        prims = resource["spec"]["primitives"]
+        courtyard = [p for p in prims if p["kind"] == "track" and p["layer"] == "Mechanical 15"]
+        outline = [p for p in courtyard if p["width"] != "0.05mm"]
+        assert not outline, (resource["name"], outline[:1])
+        body = [p for p in prims if p["kind"] == "component-body"]
+        assert len(body) == 1 and body[0]["model_sha256"] + ".step" in assets
+    for name in ("chip-resistor-0603.step", "chip-capacitor-0603.step", "ipc-chip-led-0603.step", "ipc-sot23-5.step", "ipc-soic-8.step"):
+        assert (EX / "models" / name).is_file()
+    for path in (EX / "models").glob("*.step"):
+        file_name = re.search(r"FILE_NAME\s*\(\s*'([^']*)'", path.read_text(errors="ignore")).group(1)
+        assert "/" not in file_name and "\\" not in file_name, path.name   # no local path in the model header
+
+
+def test_end_to_end_build_script_covers_every_step_through_etch():
+    source = (ROOT / "scripts/build_demo_board.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    steps = next(node.value for node in tree.body if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "STEPS")
+    assert [e.value for e in steps.elts] == ["schlib", "pcblib", "sheets", "pcb", "eco", "place", "rules", "routes", "stitch",
+                                             "silk", "finish", "check", "render"]
+    for action in ("pcb.initialize", "project.documents.add", "design.pcb.pull", "design.pcb.plan", "design.pcb.apply",
+                   "pcb.rules.apply", "pcb.routing.topology.apply", "pcb.stitching.apply", "pcb.silkscreen.apply",
+                   "reset-error-markers", "pcb.drc", "render.document"):
+        assert f'"{action}"' in source, action
+    imported = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {
+        a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    assert not {"subprocess", "paramiko", "requests"} & imported      # no side channel: etch's client only

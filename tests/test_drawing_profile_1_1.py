@@ -150,7 +150,6 @@ def test_demo_footprints_follow_the_default_profile():
     assert '".Designator"' not in json.dumps(bundle)
 
 
-@pytest.mark.xfail(strict=True, reason="demo courtyard line 0.1016 mm until the demo footprint rebuild")
 def test_demo_footprints_courtyard_line_width():
     _, report, lines = _demo_footprint_lint()
     assert [f for f in report["findings"] if f["rule"] == "courtyard_line_width"] == [], lines
