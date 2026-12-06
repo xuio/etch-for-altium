@@ -107,6 +107,10 @@ def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | Non
             issue("L-PARAMETER", f"Comment font {font.get('name')} {font.get('size_internal')}, "
                                  f"expected {want_font[0]} {want_font[1]}")
     visible = {str(v).lower() for v in r.profile.get("symbol.parameters.visible")}
+    if prefix in ("R", "C"):  # passive value text (sheet.passive_value_text): tolerance, voltage rating ...
+        from .etch_sheet_lint import passive_visible_parameters
+        values = {str(item.get("name", "")): str(item.get("value", "")) for item in parameters}
+        visible |= {name.lower() for name in passive_visible_parameters(prefix, values, r.profile)}
     for item in parameters:
         if str(item.get("name", "")).lower() not in visible and not item.get("hidden"):
             issue("L-PARAMETER", f"parameter {item.get('name')} is visible; only designator and comment show")

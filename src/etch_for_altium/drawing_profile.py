@@ -8,7 +8,8 @@ one must say why: ``{target, rule, value, reason}``. The profile hash (sha256 of
 into lint reports and receipts, so a rule change is visible in review.
 
 Selection: an explicit path or built-in name (``--drawing-profile``), else ``.etch/profile.json`` in the
-working directory or one of its parents, else the built-in ``etch-default``.
+working directory or one of its parents, else the built-in ``etch-default``. Library scripts that never call
+:func:`activate` get ``ETCH_DRAWING_PROFILE`` (name or path) when it is set, else the default.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -168,10 +170,10 @@ _ACTIVE: DrawingProfile | None = None
 
 
 def active() -> DrawingProfile:
-    """The process-wide profile (the built-in default until :func:`activate` is called)."""
+    """The process-wide profile: ``ETCH_DRAWING_PROFILE`` or the built-in default until :func:`activate` is called."""
     global _ACTIVE
     if _ACTIVE is None:
-        _ACTIVE = load(DEFAULT)
+        _ACTIVE = load(os.environ.get("ETCH_DRAWING_PROFILE") or DEFAULT)
     return _ACTIVE
 
 

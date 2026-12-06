@@ -149,3 +149,24 @@ def test_footprint_designator_and_extrusion_checks():
     assert extrusion_findings("FP", [{"kind": "component-body", "embedded": False}])[0]["check"] == \
         "no_simple_extruded_3d_bodies"
     assert extrusion_findings("FP", [{"kind": "component-body", "embedded": True}]) == []
+
+
+def test_environment_selects_the_profile_for_scripts(tmp_path, monkeypatch):
+    path = _write(tmp_path / "p.json", _child(name="env-house"))
+    monkeypatch.setenv("ETCH_DRAWING_PROFILE", str(path))
+    monkeypatch.setattr(dp, "_ACTIVE", None)
+    assert dp.active().name == "env-house"
+    monkeypatch.setattr(dp, "_ACTIVE", None)
+
+
+def test_passive_symbol_may_show_its_value_text_parameters():
+    from etch_for_altium.symbol_lint import lint_symbol
+    from etch_for_altium.symbol_style import glyph
+    prims = to_bundle_resource(glyph("capacitor", "CAP", "C"))
+    bundle = {"library_kind": "SchLib", "resources": [prims]}
+    from etch_for_altium.library_form import expand
+    full = expand(bundle)["resources"][0]["spec"]["primitives"]
+    voltage = {**[p for p in full if p.get("kind") == "parameter"][0], "name": "Voltage Rating", "value": "16V"}
+    supplier = {**voltage, "name": "Supplier", "value": "X"}
+    rules_hit = [f["message"] for f in lint_symbol("CAP", full + [voltage, supplier])]
+    assert rules_hit == ["parameter Supplier is visible; only designator and comment show"]

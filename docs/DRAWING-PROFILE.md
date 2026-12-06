@@ -13,6 +13,7 @@ profile. The built-in profile is `etch-default`
 2. Otherwise `.etch/profile.json` in the directory of the linted file or any parent directory.
 3. Otherwise `etch-default`.
 
+Library scripts that never select one get `ETCH_DRAWING_PROFILE` (name or file) when it is set.
 In Python: `drawing_profile.activate("path/or/name")`, or pass `profile=` to `boxed`, `glyph`, `lint_bundle`,
 `lint`, `validate` and friends. `--profile` stays the plugin-profiling flag (docs/PROFILING.md).
 
@@ -93,7 +94,7 @@ finding below. A key covers all keys below it.
 | designator visible, horizontal, fixed anchor, navy | `symbol.designator`, `symbol.colors.designator` | builder, symbol lint (L-DESIGNATOR) |
 | parameter text navy | `symbol.colors.parameter` | builder, symbol lint (L-PARAMETER) |
 | Times New Roman 10 pt; 12 pt on large devices; not bold, not italic | `symbol.font` | builder, symbol lint (family and size when read back; bold/italic: F6) |
-| manufacturing/database metadata hidden; designator and comment visible | `symbol.parameters` | symbol lint (L-PARAMETER) |
+| manufacturing/database metadata hidden; designator and comment visible (plus the passive value text below on R and C symbols) | `symbol.parameters` | symbol lint (L-PARAMETER) |
 | active-low by overbar, not a `_N`/`#` suffix | `symbol.pin_names.active_low`, `symbol.pin_names.active_low_suffixes_forbidden` | builder, symbol lint (L-NAME) |
 | smallest grid rectangle that fits the pin names | `symbol.body.smallest_grid_rectangle`, `symbol.body.empty_row_above_first_and_below_last_pin`, `symbol.body.fit_pin_text_extents`, `symbol.body.char_width_mil`, `symbol.body.name_margin_mil`, `symbol.body.one_edge_label_gap_mil`, `symbol.body.minimum_width_mil` | builder, symbol lint (L-BODY), IR check |
 | 300 mil between opposing pin names | `symbol.body.opposing_label_gap_mil` | builder, symbol lint (L-BODY), IR check |
