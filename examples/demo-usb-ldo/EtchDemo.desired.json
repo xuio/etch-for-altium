@@ -793,7 +793,7 @@
      {
       "at": [
        "0mil",
-       "-450mil"
+       "-350mil"
       ],
       "autoposition": true,
       "color": "#000080",
@@ -807,7 +807,7 @@
       "area_color": "#FFFFB0",
       "at": [
        "0mil",
-       "-400mil"
+       "-300mil"
       ],
       "color": "#800000",
       "corner": [
@@ -836,7 +836,7 @@
      {
       "at": [
        "0mil",
-       "-300mil"
+       "-200mil"
       ],
       "color": "#000000",
       "designator": "2",
@@ -879,7 +879,7 @@
      {
       "at": [
        "0mil",
-       "-1050mil"
+       "-750mil"
       ],
       "autoposition": true,
       "color": "#000080",
@@ -893,7 +893,7 @@
       "area_color": "#FFFFB0",
       "at": [
        "0mil",
-       "-1000mil"
+       "-700mil"
       ],
       "color": "#800000",
       "corner": [
@@ -922,7 +922,7 @@
      {
       "at": [
        "500mil",
-       "-300mil"
+       "-200mil"
       ],
       "color": "#000000",
       "designator": "2",
@@ -937,7 +937,7 @@
      {
       "at": [
        "500mil",
-       "-400mil"
+       "-300mil"
       ],
       "color": "#000000",
       "designator": "3",
@@ -952,7 +952,7 @@
      {
       "at": [
        "500mil",
-       "-500mil"
+       "-400mil"
       ],
       "color": "#000000",
       "designator": "4",
@@ -967,22 +967,7 @@
      {
       "at": [
        "500mil",
-       "-700mil"
-      ],
-      "color": "#000000",
-      "designator": "6",
-      "electrical": "Passive",
-      "kind": "pin",
-      "length": "200mil",
-      "name": "NC",
-      "orientation": "0 Degrees",
-      "show_designator": true,
-      "show_name": true
-     },
-     {
-      "at": [
-       "500mil",
-       "-900mil"
+       "-500mil"
       ],
       "color": "#000000",
       "designator": "5",
@@ -990,6 +975,21 @@
       "kind": "pin",
       "length": "200mil",
       "name": "GND",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "500mil",
+       "-600mil"
+      ],
+      "color": "#000000",
+      "designator": "6",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "NC",
       "orientation": "0 Degrees",
       "show_designator": true,
       "show_name": true
