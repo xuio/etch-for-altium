@@ -72,17 +72,26 @@ class Step:
         return self.n
 
     def box(self, x0, y0, z0, x1, y1, z1, rgb):
-        c = [(x0, x1)[i & 1] for i in range(8)], [(y0, y1)[(i >> 1) & 1] for i in range(8)], [(z0, z1)[(i >> 2) & 1] for i in range(8)]
-        pts = [self.add(f"CARTESIAN_POINT('',({c[0][i]:.4f},{c[1][i]:.4f},{c[2][i]:.4f}))") for i in range(8)]
+        self.hexa([((x0, x1)[i & 1], (y0, y1)[(i >> 1) & 1], (z0, z1)[(i >> 2) & 1]) for i in range(8)], rgb)
+
+    def hexa(self, c8, rgb):
+        """One convex six-faced solid with planar faces. c8[i] is the corner with bits (i & 1, i >> 1 & 1, i >> 2 & 1)
+        on its three edge directions (a box, or a ring segment of a swept outline). Each face is oriented outward."""
+        pts = [self.add(f"CARTESIAN_POINT('',({x:.4f},{y:.4f},{z:.4f}))") for x, y, z in c8]
         verts = [self.add(f"VERTEX_POINT('',#{p})") for p in pts]
+        mid = [sum(q[k] for q in c8) / 8 for k in range(3)]
         edges: dict[tuple[int, int], int] = {}
+
+        def sub(a, b): return [a[k] - b[k] for k in range(3)]
+
+        def unit(v):
+            n = math.sqrt(sum(x * x for x in v)); return [x / n for x in v]
 
         def edge(a, b):
             key = (min(a, b), max(a, b))
             if key not in edges:
                 s, e = key
-                d = [c[k][e] - c[k][s] for k in range(3)]
-                length = math.sqrt(sum(v * v for v in d))
+                d = sub(c8[e], c8[s]); length = math.sqrt(sum(v * v for v in d))
                 dr = self.add("DIRECTION('',(%s))" % ",".join(f"{v / length:.6f}" for v in d))
                 vec = self.add(f"VECTOR('',#{dr},{length:.4f})")
                 line = self.add(f"LINE('',#{pts[s]},#{vec})")
@@ -93,20 +102,43 @@ class Step:
         for axis in range(3):
             u, v = (axis + 1) % 3, (axis + 2) % 3
             for side in (0, 1):
-                quad = [(0, 0), (1, 0), (1, 1), (0, 1)] if side else [(0, 0), (0, 1), (1, 1), (1, 0)]
-                corners = [(side << axis) | (a << u) | (b << v) for a, b in quad]
+                corners = [(side << axis) | (a << u) | (b << v) for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))]
+                p0, p1, p3 = c8[corners[0]], c8[corners[1]], c8[corners[3]]
+                e1, e2 = sub(p1, p0), sub(p3, p0)
+                normal = unit([e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]])
+                centre = [sum(c8[k][j] for k in corners) / 4 for j in range(3)]
+                if sum(n * d for n, d in zip(normal, sub(centre, mid))) < 0:   # loop counter-clockwise seen from outside
+                    corners = [corners[0]] + corners[:0:-1]; normal = [-x for x in normal]; e1 = e2
                 oes = [edge(corners[k], corners[(k + 1) % 4]) for k in range(4)]
                 loop = self.add("EDGE_LOOP('',(%s))" % ",".join(f"#{o}" for o in oes))
                 bound = self.add(f"FACE_OUTER_BOUND('',#{loop},.T.)")
-                normal = [0.0, 0.0, 0.0]; normal[axis] = 1.0 if side else -1.0
-                ref = [0.0, 0.0, 0.0]; ref[u] = 1.0
-                n_d = self.add("DIRECTION('',(%s))" % ",".join(f"{v_:.1f}" for v_ in normal))
-                r_d = self.add("DIRECTION('',(%s))" % ",".join(f"{v_:.1f}" for v_ in ref))
+                n_d = self.add("DIRECTION('',(%s))" % ",".join(f"{x:.6f}" for x in normal))
+                r_d = self.add("DIRECTION('',(%s))" % ",".join(f"{x:.6f}" for x in unit(e1)))
                 ax = self.add(f"AXIS2_PLACEMENT_3D('',#{pts[corners[0]]},#{n_d},#{r_d})")
                 plane = self.add(f"PLANE('',#{ax})")
                 faces.append(self.add(f"ADVANCED_FACE('',(#{bound}),#{plane},.T.)"))
         shell = self.add("CLOSED_SHELL('',(%s))" % ",".join(f"#{f_}" for f_ in faces))
         self.solids.append((self.add(f"MANIFOLD_SOLID_BREP('{self.name}',#{shell})"), rgb))
+
+    def ring_y(self, outer, inner, y0, y1, rgb):
+        """A tube along Y: closed outlines `outer` and `inner` (matching (x, z) point lists) swept from y0 to y1,
+        written as one convex segment per outline edge."""
+        n = len(outer)
+        for i in range(n):
+            j = (i + 1) % n
+            quad = (outer[i], outer[j], inner[i], inner[j])
+            self.hexa([(quad[(k & 1) | ((k >> 2 & 1) << 1)][0], (y0, y1)[k >> 1 & 1], quad[(k & 1) | ((k >> 2 & 1) << 1)][1])
+                       for k in range(8)], rgb)
+
+    def post_z(self, x, y, d, z0, z1, rgb, sides=8):
+        """A round post (regular polygon prism along Z), written as a fan of convex wedges around its axis."""
+        r = d / 2 / math.cos(math.pi / sides)
+        ring = [(x + r * math.cos(2 * math.pi * (k + 0.5) / sides), y + r * math.sin(2 * math.pi * (k + 0.5) / sides)) for k in range(sides)]
+        for k in range(0, sides, 2):
+            a, b, c = ring[k], ring[(k + 1) % sides], ring[(k + 2) % sides]
+            quad = ((x, y), a, c, b)   # centre, a, c, b: a convex kite (two neighbouring wedges)
+            self.hexa([(quad[(i & 1) | ((i >> 1 & 1) << 1)][0], quad[(i & 1) | ((i >> 1 & 1) << 1)][1], (z0, z1)[i >> 2 & 1])
+                       for i in range(8)], rgb)
 
     def text(self) -> str:
         a = self.add
@@ -337,19 +369,31 @@ def usb_c():
         fp.tht("5", x, 5.12, (1.0, 1.6), 0.6, "round", slot=1.2)
     for x in (-2.89, 2.89):
         fp.npth(x, 1.445, 0.65)
-    fp.body(-4.47, 0.395, 4.47, 7.695, 0.0, 0.2, GREY)                       # shell floor
-    fp.body(-4.47, 0.395, 4.47, 7.695, 3.06, 3.26, GREY, outline=False)       # shell roof
-    fp.body(-4.47, 0.395, -4.27, 7.695, 0.2, 3.06, GREY, outline=False)       # shell sides
-    fp.body(4.27, 0.395, 4.47, 7.695, 0.2, 3.06, GREY, outline=False)
-    fp.body(-4.27, 0.395, 4.27, 1.2, 0.2, 3.06, BLACK, outline=False)         # rear insulator
+    # Body from the published outline: shell 8.94 x 3.26 mm, an obround tube 7.3 mm long (wall 0.2 mm); tongue
+    # 6.6 x 0.7 mm with 12 contacts per side at 0.5 mm pitch; two plastic locating pegs (0.6 mm) in the NPTH holes;
+    # four shell tabs through the plated slots; one SMD lead tail per land.
+    W, H, T, Y0, Y1 = 4.47, 3.26, 0.2, 0.395, 7.695
+    R, cx, zc = H / 2, W - H / 2, H / 2
+    def obround(r, n=8):
+        right = [(cx + r * math.cos(math.pi * (k / n - 0.5)), zc + r * math.sin(math.pi * (k / n - 0.5))) for k in range(n + 1)]
+        return right + [(-x, 2 * zc - z) for x, z in right]
+    fp.step.ring_y(obround(R), obround(R - T), Y0, Y1, GREY)                    # shell
+    fp.extent.append((-W, Y0, W, Y1)); fp.height = max(fp.height, H)
+    fp.body(-cx, Y0, cx, 1.2, T, H - T, BLACK, outline=False)                  # rear insulator (inside the shell)
+    fp.body(-3.9, Y0, 3.9, 1.2, 0.7, 2.56, BLACK, outline=False)
     fp.body(-3.3, 1.2, 3.3, 6.9, 1.33, 2.03, BLACK, outline=False)            # tongue
+    for k in range(12):
+        x = -2.75 + 0.5 * k
+        fp.body(x - 0.125, 1.5, x + 0.125, 6.6, 2.03, 2.07, GOLD, outline=False)  # top-row contacts
+        fp.body(x - 0.125, 1.5, x + 0.125, 6.6, 1.29, 1.33, GOLD, outline=False)  # bottom-row contacts
     for x, w in ((-3.25, 0.6), (3.25, 0.6), (-2.45, 0.6), (2.45, 0.6), (-1.75, 0.3), (-1.25, 0.3), (-0.75, 0.3),
                  (-0.25, 0.3), (0.25, 0.3), (0.75, 0.3), (1.25, 0.3), (1.75, 0.3)):
-        fp.body(x - w / 2 * 0.8, -0.5, x + w / 2 * 0.8, 0.395, 0, 0.15, GOLD, outline=False)   # SMD lead tails
-        fp.body(x - 0.1, 1.5, x + 0.1, 6.6, 2.03, 2.08, GOLD, outline=False)                  # tongue contacts
-    for x in (-4.37, 4.37):
-        fp.body(x - 0.3, 0.94 - 0.85, x + 0.3, 0.94 + 0.85, -1.6, 0.2, GREY, outline=False)    # shell tabs
-        fp.body(x - 0.3, 5.12 - 0.6, x + 0.3, 5.12 + 0.6, -1.6, 0.2, GREY, outline=False)
+        fp.body(x - w / 2 * 0.8, -0.5, x + w / 2 * 0.8, Y0 + 0.2, 0, 0.15, GOLD, outline=False)   # SMD lead tails
+    for x in (-2.89, 2.89):
+        fp.step.post_z(x, 1.445, 0.6, -0.8, T, BLACK)                          # locating pegs
+    for x in (-4.32, 4.32):
+        fp.body(x - 0.15, 0.94 - 0.7, x + 0.15, 0.94 + 0.7, -1.05, zc, GREY, outline=False)    # shell tabs
+        fp.body(x - 0.15, 5.12 - 0.45, x + 0.15, 5.12 + 0.45, -1.05, zc, GREY, outline=False)
     for x in (-4.47, 4.47):
         fp.line(x, 2.25, x, 4.05); fp.line(x, 6.15, x, 7.695)
     fp.line(-4.47, 7.695, 4.47, 7.695)
