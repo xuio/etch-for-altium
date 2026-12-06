@@ -36,19 +36,22 @@ def symbols():
             Group("cc", [Pin("2", "CC1", "passive"), Pin("3", "CC2", "passive")]),
             Group("ground", [Pin("4", "GND", "ground")]),
             Group("shield", [Pin("5", "SHIELD", "ground", electrical="passive")])])],
-            description="USB Type-C receptacle, power only (VBUS, CC1, CC2, GND, shield)", kind="connector", edge="right"),
+            description="USB Type-C receptacle, power only (VBUS, CC1, CC2, GND, shield)", kind="connector", edge="right",
+            connector_class="usb"),
         # 3.3 V output header at the right of a sheet: pins face the circuit on the left.
         boxed("HDR_1X2", "J", [Part("HEADER", [
             Group("supply", [Pin("1", "3V3", "supply")]),
             Group("ground", [Pin("2", "GND", "ground")])])],
-            description="Pin header 1x2, 2.54 mm: 3.3 V output", kind="connector", edge="left"),
+            description="Pin header 1x2, 2.54 mm: 3.3 V output", kind="connector", edge="left",
+            connector_class="pin-header"),
         # I2C host connector: the host drives the bus into the board, so it sits left with pins facing right.
         boxed("HDR_1X6", "J", [Part("HEADER", [
             Group("supply", [Pin("1", "3V3", "supply")]),
             Group("i2c", [Pin("2", "SDA", "passive"), Pin("3", "SCL", "passive"), Pin("4", "ALERT", "passive")]),
             Group("spare", [Pin("6", "NC", "unused")]),
             Group("ground", [Pin("5", "GND", "ground")])])],
-            description="Pin header 1x6, 2.54 mm: I2C host connector", kind="connector", edge="right"),
+            description="Pin header 1x6, 2.54 mm: I2C host connector", kind="connector", edge="right",
+            connector_class="pin-header"),
         boxed("TEMP_SENSOR_I2C", "U", [Part("SENSOR", [
             Group("supply", [Pin("8", "VDD", "supply")]),
             Group("i2c", [Pin("1", "SDA", "bidirectional"), Pin("2", "SCL", "input")]),
