@@ -1060,7 +1060,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     ipc_p.add_argument("--probe", action="store_true", help="Only open and close Altium's batch dialog (no generation)")
     sheets_p = sub.add_parser("sheets", help="plan/apply an sch-layout sheet book; keep/restore hand-edited pages (PLAN_STALE)")
     sheets_p.add_argument("sheets_mode", choices=("plan", "apply", "keep", "restore"))
-    sheets_p.add_argument("items", nargs="+", help="plan/apply: the book JSON; keep/restore: page keys, e.g. DIGITAL")
+    sheets_p.add_argument("items", nargs="+", help="plan/apply: the book JSON; keep/restore: page keys, e.g. DIGITAL; "
+                                                   "lint: host SchDoc paths")
     sheets_p.add_argument("--project", required=True, help=".PrjPcb (local project folder is staged, or a host path)")
     sheets_p.add_argument("--target", default="Top.SchDoc", help="Top sheet of the book (name in the project folder or host path)")
     sheets_p.add_argument("--library", help="plan/apply: published SchLib the book binds to")
@@ -1149,10 +1150,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     profile_p.add_argument("--job", action="append", metavar="ID", help="report/trace: only these jobs (repeatable)")
     profile_p.add_argument("--out", type=Path, help="trace: write the Chrome trace JSON here (default etch-profile-trace.json)")
     profile_p.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
-    lint_p = sub.add_parser("lint", help="Check SchLib symbols against the drawing rules (docs/SYMBOL-STYLE.md)",
+    lint_p = sub.add_parser("lint", help="Check SchLib symbols or a drawn sheet against the drawing rules",
                             description="Lint every symbol of a SchLib (Altium's native read-back: the library is "
-                                        "pulled first) or of a library bundle JSON (offline). Exit 0 clean, 4 violations.")
-    lint_p.add_argument("path", help="A local .SchLib, or a library bundle .json (desired or pulled)")
+                                        "pulled first) or of a library bundle JSON (offline), or check a drawn .SchDoc "
+                                        "against the sheet layout contract (docs/SYMBOL-STYLE.md, docs/SHEET-STYLE.md). "
+                                        "Exit 0 clean, 4 violations.")
+    lint_p.add_argument("path", help="A local .SchLib, a library bundle .json (desired or pulled), or a .SchDoc host path")
+    lint_p.add_argument("--svg", help="Sheets: Altium's SVG export of the same sheet (from etch render) for the text checks")
     lint_p.add_argument("--overwrite-host", action="store_true",
                         help="Replace a host working copy that changed since the last sync")
     lint_p.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
@@ -2018,7 +2022,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return 0
         if args.command == "profile":
             return _profile_command(args)
-        if args.command == "lint" and not str(args.path).lower().endswith(".schlib"):
+        if args.command == "lint" and not str(args.path).lower().endswith((".schlib", ".schdoc")):
             from .symbol_lint import format_findings, lint_bundle
             value = lint_bundle(json.loads(Path(args.path).read_text(encoding="utf-8")))
             _emit(value, format_findings(value), args)
@@ -2077,6 +2081,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.capture_directory:
                 params["capture_directory"] = args.capture_directory
             value = bridge.call("design.cross_probe.inspect", params)
+        elif args.command == "lint" and str(args.path).lower().endswith(".schdoc"):
+            from . import etch_sheet_lint
+            inspected = bridge.call("schematic.inspect", {"path": args.path, "include_primitives": True, "page_limit": 5000})
+            svg = Path(args.svg).read_text(encoding="utf-8") if args.svg else None
+            value = {**etch_sheet_lint.lint(inspected.get("primitives") or [], svg), "document": args.path, "text_checks": svg is not None}
+            _emit(value, etch_sheet_lint.format_findings(value), args)
+            return 0 if value["status"] == "clean" else 4
         elif args.command == "lint":
             from .symbol_lint import format_findings, lint_bundle
             local = Path(args.path)

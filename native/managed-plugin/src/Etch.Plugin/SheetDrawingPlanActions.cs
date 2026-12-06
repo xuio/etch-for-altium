@@ -554,7 +554,11 @@ internal static class SheetDrawingPlanActions
             case "bus":
             case "signal_harness":
                 result["vertices_internal"] = new JsonArray(item["vertices"]!.AsArray().Select(node => Point(node!)).Select(value => (JsonNode)value).ToArray());
-                result["line_width"] = 0;
+                // Altium's own defaults (what its object factory and interactive
+                // placement give): wires and buses Small (1), signal harnesses
+                // Medium (2). Smallest (0) draws a hairline that vanishes in
+                // exported renders.
+                result["line_width"] = kind == "signal_harness" ? 2 : 1;
                 // Desired harness_type is a compiled connectivity assertion.
                 // Altium derives the line's type from its connected connector.
                 break;
@@ -611,8 +615,13 @@ internal static class SheetDrawingPlanActions
             case "text":
                 var value = item["value"]!.GetValue<string>();
                 var font = item["font_size_mil"]?.GetValue<int>() ?? 60;
-                var height = Math.Max(100_000, font * 10_000);
-                var width = Math.Max(height, checked((int)Math.Min(int.MaxValue, (long)Math.Max(1, value.Length) * height * 3 / 5)));
+                // The glyphs come from the document font (Times New Roman 10 by
+                // default: about 50 mil per character and a 110 mil line), so a
+                // frame sized from a smaller requested font clipped its own text.
+                // Size from the larger of the two, with one line of headroom.
+                var glyph = Math.Max(font, 100) * 10_000;
+                var height = glyph * 3 / 2;
+                var width = Math.Max(height, checked((int)Math.Min(int.MaxValue, (long)Math.Max(1, value.Length) * glyph * 3 / 5 + glyph)));
                 // Text-frame extent is deterministic from the requested font size.
                 // AD's SchDoc text frame has no durable per-object point-size field;
                 // the document font table owns glyph size.  Do not pass authoring

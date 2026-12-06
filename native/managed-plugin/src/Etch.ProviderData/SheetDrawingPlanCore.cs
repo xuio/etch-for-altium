@@ -21,7 +21,7 @@ public static class SheetDrawingPlanCore
     private static readonly Regex PortMember = new("^port:[^:@\\s]+$", RegexOptions.CultureInvariant);
     private static readonly Regex PowerMember = new("^power:[^@\\s]+@[^@\\s]+$", RegexOptions.CultureInvariant);
     private static readonly HashSet<string> TopFields = ["schema", "version", "project", "sheet", "objects", "expected_netlist", "bindings"];
-    private static readonly HashSet<string> TitleFields = ["Title", "Project", "SheetNumber", "SheetTotal", "Revision", "GeneratedBy", "Date"];
+    private static readonly HashSet<string> TitleFields = ["Title", "Project", "DocumentNumber", "SheetNumber", "SheetTotal", "Revision", "DrawnBy", "GeneratedBy", "Date"];
     private static readonly HashSet<string> ObjectKinds = ["symbol", "wire", "junction", "net_label", "power_port", "port", "no_erc", "text"];
 
     public static JsonObject Validate(JsonObject plan, JsonObject? publication = null, string? libraryPath = null, JsonObject? schlibBundle = null)

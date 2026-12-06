@@ -22,6 +22,9 @@ internal static class ProjectParameterActions
         var path = project.DM_ProjectFullPath();
         AutomationModule.LeaseDocumentPaths([path]);
         var expected = Required(parameters, "expected_sha256");
+        // Accept both the bare hex digest and the "sha256:<hex>" form other etch receipts print.
+        if (expected.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            expected = expected["sha256:".Length..];
         var before = Hash(path);
         if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project changed after planning.", new

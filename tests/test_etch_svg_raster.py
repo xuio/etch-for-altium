@@ -152,3 +152,18 @@ def test_no_download_env_is_accepted_and_a_no_op(tmp_path, monkeypatch):
     monkeypatch.setenv("ETCH_NO_DOWNLOAD", "1")
     result = etch_svg_raster.rasterize(svg, tmp_path / "crop.png")
     assert result["backend"] is None and "resvg_py not importable" in result["reason"]
+
+
+def test_altium_hairlines_render_one_device_pixel_wide():
+    # Altium writes Smallest lines as non-scaling 0.5 px and no-ERC crosses as "1px"; resvg ignores the
+    # vector effect, so both used to come out at a small fraction of a pixel and vanished (wires, power-port
+    # glyphs, no-ERC crosses, title block). They must be one device pixel, in viewBox units.
+    from etch_for_altium.etch_svg_raster import device_pixel_hairlines
+    svg = ('<svg viewBox="0 -48640 73600 48640" xmlns="http://www.w3.org/2000/svg">'
+           '<line stroke-width="0.5px" vector-effect="non-scaling-stroke"/>'
+           '<line stroke-width="1px"/><line stroke-width="64px"/></svg>')
+    out = device_pixel_hairlines(svg, 2400)
+    unit = 73600 / 2400
+    assert "non-scaling-stroke" not in out
+    assert out.count(f'stroke-width="{unit:.4g}"') == 2
+    assert 'stroke-width="64px"' in out  # Small and wider stay as Altium wrote them

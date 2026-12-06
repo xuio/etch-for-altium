@@ -27,7 +27,7 @@
         "format": { "enum": ["A4", "A3", "A2", "A1", "A0", "Letter", "Custom"] },
         "custom_size": { "$ref": "#/$defs/size" },
         "orientation": { "enum": ["landscape", "portrait"] },
-        "title_block": { "type": "object", "additionalProperties": false, "properties": { "Title": {"type":"string"}, "Project": {"type":"string"}, "SheetNumber": {"type":"string"}, "SheetTotal": {"type":"string"}, "Revision": {"type":"string"}, "GeneratedBy": {"type":"string"}, "Date": {"type":"string"} } }
+        "title_block": { "type": "object", "additionalProperties": false, "properties": { "Title": {"type":"string"}, "Project": {"type":"string"}, "DocumentNumber": {"type":"string"}, "SheetNumber": {"type":"string"}, "SheetTotal": {"type":"string"}, "Revision": {"type":"string"}, "DrawnBy": {"type":"string"}, "GeneratedBy": {"type":"string"}, "Date": {"type":"string"} } }
       },
       "if": { "properties": { "format": { "const": "Custom" } } },
       "then": { "required": ["format", "orientation", "custom_size"] }
