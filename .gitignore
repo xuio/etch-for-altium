@@ -14,3 +14,9 @@ dist/
 
 # Release plugin zip digest: stamped into the wheel by the release workflow (scripts/stamp_release_pin.py), never committed.
 src/etch_for_altium/release-pin.json
+
+# Build and test byproducts (.NET build output, Python caches).
+bin/
+obj/
+__pycache__/
+.pytest_cache/
