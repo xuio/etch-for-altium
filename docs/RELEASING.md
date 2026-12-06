@@ -12,8 +12,8 @@ into the wheel and attests every asset. What the attestations prove: [SECURITY.m
    etch plugin package --release        # -> dist\etch-plugin-X.Y.Z.zip; refuses a build with the test channel
    ```
 
-   The release compiles against the **oldest supported Altium (26.10.1.5)**, never the installed one, so the one
-   zip runs on 26.10, 26.12 and later. `-AltiumRefs` names a folder with that Altium's `X2.EXE` and `System`
+   The release compiles against the **pinned reference set (Altium 26.10.1.5)**, never the installed one, so the one
+   zip runs on every supported Altium (26.12 and later; `etch_product.ALTIUM_MINIMUM_SUPPORTED`). `-AltiumRefs` names a folder with that Altium's `X2.EXE` and `System`
    folder copied from an Altium 26.10.1.5 installation (default `ETCH_ALTIUM_REFS`, else
    `C:\Etch\altium-refs\26.10.1.5`); it stays outside the repository because Altium's binaries are proprietary.
    `build-plugin.ps1 -Release` stops with a clear message when the set is missing, incomplete or another Altium

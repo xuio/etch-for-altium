@@ -48,7 +48,7 @@ that the agent calls through MCP or the CLI; the skills teach it which one to us
 
 - **Altium Designer on Windows**, installed. etch automates your existing Altium; it does
   not replace it.
-- **Altium versions:** 26.10 and newer, on Windows 10/11 x64. Tested versions:
+- **Altium versions:** 26.12 and newer, on Windows 10/11 x64. Tested versions:
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 - Python 3.11 or newer on the Altium PC and on any other client machine (the Windows installer brings its
   own Python).
@@ -84,14 +84,14 @@ then choose *More info > Run anyway*. To remove etch, use *Settings > Apps*.
 ### Python package and plugin zip
 
 From the [latest release](https://github.com/xuio/etch-for-altium/releases/latest) download
-`etch_for_altium-1.8.0-py3-none-any.whl` and `etch-plugin-1.8.0.zip` into one folder (optional: check both
+`etch_for_altium-1.8.1-py3-none-any.whl` and `etch-plugin-1.8.1.zip` into one folder (optional: check both
 with `gh attestation verify <file> --repo xuio/etch-for-altium`, see
 [SECURITY.md](SECURITY.md#verify-a-release)). In a terminal opened with **Run as administrator**, close
 Altium, then:
 
 ```powershell
-pip install etch_for_altium-1.8.0-py3-none-any.whl
-etch setup --plugin-zip etch-plugin-1.8.0.zip    # registers the plugin, starts Altium, runs etch doctor
+pip install etch_for_altium-1.8.1-py3-none-any.whl
+etch setup --plugin-zip etch-plugin-1.8.1.zip    # registers the plugin, starts Altium, runs etch doctor
 etch mcp install --client claude-code            # MCP server + the four skills; or --client claude-desktop
 ```
 

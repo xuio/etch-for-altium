@@ -670,6 +670,37 @@ def installed_receipt(path: str = product.INSTALL_RECEIPT) -> dict:
         return {}
 
 
+#: Every package file install-plugin.ps1 copies into the release folder (installed name -> path in the package). The
+#: build overlay has no files of its own: its sources, binding tables and stamp are compiled into the plugin and worker
+#: DLLs, so an overlay-only change changes those hashes. The install/uninstall scripts run from the unpacked package.
+INSTALLED_PAYLOAD = {
+    **{name: f"bin/{name}" for name in product.PLUGIN_BINARIES},
+    "Etch.Worker.pdb": "bin/Etch.Worker.pdb",
+    product.DIALOG_POLICY: f"config/{product.DIALOG_POLICY}",
+    Path(product.DIALOG_RECOVERY_SCRIPT).name: product.DIALOG_RECOVERY_SCRIPT,
+    **{name: f"{product.PLUGIN_MANIFEST_DIR}/{name}" for name in product.PLUGIN_MANIFESTS},
+}
+
+
+def installed_payload_sources(source_root: Path, build_output: Path) -> dict[str, Path]:
+    """INSTALLED_PAYLOAD for a source build: binaries from the build output, the rest from the source tree."""
+    return {name: (build_output / Path(relative).name if relative.startswith("bin/") else source_root / relative)
+            for name, relative in INSTALLED_PAYLOAD.items()}
+
+
+def installed_payload_differs(release: Path, payload: Mapping[str, str | None]) -> list[str]:
+    """The installed files (INSTALLED_PAYLOAD: plugin host, worker, provider data, worker symbols, dialog policy,
+    dialog recovery script, plugin manifests) whose sha256 in the release folder differs from the package's, or that
+    one side lacks. Empty: the installed release is this package."""
+    differs = []
+    for name in INSTALLED_PAYLOAD:
+        expected, installed = payload.get(name), release / name
+        actual = _sha256(installed) if installed.is_file() else None
+        if expected != actual:
+            differs.append(name)
+    return differs
+
+
 def receipt_targets(receipt: Mapping[str, Any], altium: AltiumInstall) -> bool:
     """True when an install receipt belongs to THIS Altium (its extension registry folder)."""
     if not altium.extension_root:
@@ -854,6 +885,10 @@ def setup(args: argparse.Namespace, *, log: Callable[[str], None] = print,
         return _user_config_only(args, result, step=step)
     installs = detect_altium(builds)
     altium = choose_altium(installs, args.altium, ask=ask)
+    if not product.altium_supported(altium.version):
+        raise SetupError("ALTIUM_UNSUPPORTED", f"Altium {altium.version} is not supported by this etch; it needs Altium "
+                         f"{product.ALTIUM_MINIMUM_SUPPORTED} or newer",
+                         "update Altium Designer (or pass --altium <a newer installation>); etch 1.8.0 still runs on 26.10")
     result["altium"] = asdict(altium)
     if removed := remove_legacy_dev_stages(dry_run=dry, step=step):
         result["removed_legacy_dev_stages"] = removed
@@ -1015,6 +1050,8 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
                                  "close Altium (File > Exit), then re-run `etch setup --from-source`")
             build_output = build_from_source(altium, script_runner=script_runner)
         new_hash = _sha256(build_output / product.PLUGIN_DLL) if (build_output / product.PLUGIN_DLL).is_file() else None
+        payload = {name: _sha256(path) for name, path in installed_payload_sources(source_root, build_output).items()
+                   if path.is_file()}
     else:
         manifest, unpacked = verify_package(Path(args.plugin_zip), expected_sha256=args.sha256, extract=not dry,
                                             allow_unverified=bool(getattr(args, "allow_unverified", False)), log=log)
@@ -1023,6 +1060,7 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
         source_root = unpacked or Path(args.plugin_zip).with_suffix("")      # dry run: nothing unpacked
         build_output = source_root / "bin"
         new_hash = manifest["files"].get(f"bin/{product.PLUGIN_DLL}", {}).get("sha256")
+        payload = {name: manifest["files"].get(relative, {}).get("sha256") for name, relative in INSTALLED_PAYLOAD.items()}
         compatibility, differing = module_compatibility(manifest.get("altium_modules") or {}, Path(altium.system))
         result["package"] = {"etch_version": manifest.get("etch_version"), "altium_versions": manifest.get("altium_versions"),
                              "compatibility": compatibility, "differing_modules": differing[:10]}
@@ -1050,6 +1088,14 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
             log(f"Altium loads {active or 'no etch plugin'}, not the installed release {receipt.get('extension_root')}; "
                 "reinstalling the package")
             result["plugin_registration"] = {"active": active, "receipt": receipt.get("extension_root")}
+            up_to_date = False
+    if up_to_date:
+        # The plugin DLL alone is not the release: a rebuild can change only the worker, the dialog policy, ...
+        stale = installed_payload_differs(Path(str(receipt.get("extension_root", ""))), payload)
+        if stale:
+            log(f"installed release {receipt.get('extension_root')} differs from the package ({', '.join(stale)}); "
+                "reinstalling the package")
+            result["payload_differs"] = stale
             up_to_date = False
     if up_to_date and not args.force:
         log(f"plugin {new_hash[:12]} already installed at {receipt.get('extension_root')}; skipping (--force reinstalls)")

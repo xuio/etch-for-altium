@@ -1,6 +1,7 @@
 """`etch setup` treats the plugin as up to date only when Altium's ExtensionsRegistry.xml loads the release its
 install receipt names: after `etch dev install` (registry on a dev build, receipt unchanged) the release installer
 must switch Altium back. `etch doctor` on the host shows the same comparison."""
+import zipfile
 from pathlib import Path
 
 from etch_for_altium import etch_setup
@@ -22,6 +23,10 @@ def _installed(fake_altium, monkeypatch, tmp_path, active: str | None):
     extensions = Path(etch_setup.detect_altium(fake_altium.builds)[0].extension_root)
     release = tmp_path / "Etch.Plugin-releases" / "20261205-042206-fb8d5f4f5bb0"
     release.mkdir(parents=True)
+    with zipfile.ZipFile(archive) as package:                         # the installed release holds this package
+        for name, relative in etch_setup.INSTALLED_PAYLOAD.items():
+            if relative in package.namelist():
+                (release / name).write_bytes(package.read(relative))
     registry = _registry(extensions, str(release) if active == "release" else active)
     receipt = {"status": "installed", "dll_sha256": manifest["files"][f"bin/{product.PLUGIN_DLL}"]["sha256"],
                "extension_root": str(release), "registry_path": str(registry)}

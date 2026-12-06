@@ -4,14 +4,16 @@ Which Altium Designer versions etch 1.8 is tested with.
 
 | Altium Designer | Status |
 |---|---|
-| 26.12.2.9 | Supported. The self test passes in all 17 self-testable families; listed in the maintainer list. |
-| 26.10.1.5 | Supported. The oldest supported version, and the version etch is built against. |
+| 26.12.2.9 | Supported. The self test passes; 13 families are qualified for writes on the route basis; listed in the maintainer list. |
+| 26.10.1.5 | Not supported from etch 1.8.1 on (`etch setup` refuses it, `etch doctor` fails). etch 1.8.0 runs on it. |
 | 26.8.1.31 | Worked with earlier etch versions. Not tested with etch 1.8 and not supported. |
 
 - **Windows:** Windows 10 or 11, x64, where Altium Designer runs. The etch client also runs on macOS and Linux
   and drives Altium on the Windows PC in remote mode.
+- **Minimum version:** Altium 26.12. On an older Altium, `etch setup` stops with `ALTIUM_UNSUPPORTED`, `etch doctor`
+  fails its `altium` row, and no qualification is recorded.
 - **One build for every supported version.** The plugin is a .NET 8 x64 assembly. Each release is compiled against
-  the oldest supported Altium (26.10.1.5), and that one build runs on 26.10 and every newer Altium. You never
+  one pinned set of Altium reference assemblies, and that one build runs on 26.12 and every newer Altium. You never
   rebuild etch for an Altium update.
 
 ## Newer Altium
@@ -46,3 +48,12 @@ release: [ALTIUM-UPDATES.md](ALTIUM-UPDATES.md).
   date. `etch outputs --strict-outputs` (plugin parameter `strict_outputs`) fails instead. etch decides this from the
   exporter's own failure, not from the Altium version, so IPC-2581 comes back by itself once Altium ships a working
   extension.
+- **Via stitching Information box.** While `pcb.stitching.apply` fills the stitching vias, Altium shows a one-button
+  "Information" box. etch closes it and reports `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`, although the vias are
+  placed and saved. Confirm with `pcb.stitching.inspect`. The self test lists the stitching route as pending.
+- **Draftsman board views.** Adding a board view (assembly or drill view cloned from a template) opens Draftsman's
+  "Updating Board Information" progress window. etch closes it and reports `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`,
+  although the view is saved. Check the document in Altium, or leave board views out for now.
+- **Source builds and via-mask seeds.** A plugin built from a source checkout has no via-mask seed library, so
+  `library.apply` steps that need via-mask seeds fail with `PROVIDER_VIA_SEED_RESOURCE_MISSING`. Release zips
+  include it.
