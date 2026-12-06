@@ -39,6 +39,8 @@ def _altium(root: Path, version: str, folder: str, guid: str) -> dict:
 def fake_altium(tmp_path, monkeypatch, windows):
     monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "PD"))
     monkeypatch.setenv("ETCH_CONFIG", str(tmp_path / "cfg" / "config.json"))
+    # The setup-flow tests use older fake installs; the supported-version floor has its own tests below.
+    monkeypatch.setattr(product, "ALTIUM_MINIMUM_SUPPORTED", "25.0")
     builds = [_altium(tmp_path, "25.8.1.20", "AD25", "AAAA"), _altium(tmp_path, "26.10.1.5", "AD26", "BBBB")]
 
     def pin():   # the release wheel pins the release zip (here: whatever _zip wrote last)
@@ -208,6 +210,7 @@ def test_setup_is_idempotent_when_up_to_date(fake_altium, monkeypatch, tmp_path)
     installs = etch_setup.detect_altium(fake_altium.builds)
     release = tmp_path / "release"
     release.mkdir()
+    _install_payload(archive, release)                               # the installed release holds this package
     (Path(installs[0].extension_root) / "ExtensionsRegistry.xml").write_text(   # Altium loads that release
         f'<Extensions><Item HRID="{product.PLUGIN_HRID}"><Path>{release}</Path></Item></Extensions>')
     monkeypatch.setattr(etch_setup, "installed_receipt", lambda path=None: {
@@ -219,6 +222,45 @@ def test_setup_is_idempotent_when_up_to_date(fake_altium, monkeypatch, tmp_path)
     assert calls == []
     other = etch_setup.detect_altium(fake_altium.builds)[1]          # same DLL, other Altium: not up to date
     assert not etch_setup.receipt_targets({"registry_path": str(Path(installs[0].extension_root) / "x.xml")}, other)
+
+
+def test_setup_reinstalls_when_only_the_worker_changed(fake_altium, monkeypatch, tmp_path):
+    """Same plugin DLL, different worker: the installed release is not this package, so setup installs it
+    without --force (a rebuild that changed only the worker once kept the old worker)."""
+    archive = _zip(fake_altium)
+    manifest, _ = etch_setup.verify_package(archive)
+    installs = etch_setup.detect_altium(fake_altium.builds)
+    release = tmp_path / "release"
+    release.mkdir()
+    _install_payload(archive, release)
+    (release / product.WORKER_DLL).write_bytes(b"an older worker")
+    (Path(installs[0].extension_root) / "ExtensionsRegistry.xml").write_text(
+        f'<Extensions><Item HRID="{product.PLUGIN_HRID}"><Path>{release}</Path></Item></Extensions>')
+    monkeypatch.setattr(etch_setup, "installed_receipt", lambda path=None: {
+        "status": "installed", "dll_sha256": manifest["files"][f"bin/{product.PLUGIN_DLL}"]["sha256"],
+        "extension_root": str(release), "registry_path": str(Path(installs[0].extension_root) / "ExtensionsRegistry.xml")})
+    calls, lines = [], []
+    result = etch_setup.setup(_args(altium="26", plugin_zip=str(archive)), log=lines.append, builds=fake_altium.builds,
+                              running=False, admin=True, script_runner=lambda *a: calls.append(a) or {"status": "installed"},
+                              doctor=lambda: [])
+    assert len(calls) == 1 and result["payload_differs"] == [product.WORKER_DLL]
+    assert not any("already installed" in line for line in lines)
+    payload = {name: manifest["files"].get(relative, {}).get("sha256") for name, relative in etch_setup.INSTALLED_PAYLOAD.items()}
+    assert etch_setup.installed_payload_differs(release, payload) == [product.WORKER_DLL]
+    _install_payload(archive, release)                               # a dialog-policy-only change reinstalls too
+    (release / product.DIALOG_POLICY).write_text('{"older": true}')
+    assert etch_setup.installed_payload_differs(release, payload) == [product.DIALOG_POLICY]
+    _install_payload(archive, release)
+    assert etch_setup.installed_payload_differs(release, payload) == []
+
+
+def _install_payload(archive: Path, release: Path) -> None:
+    """What install-plugin.ps1 copies into a release folder (flat), from a package zip."""
+    import zipfile
+    with zipfile.ZipFile(archive) as package:
+        for name, relative in etch_setup.INSTALLED_PAYLOAD.items():
+            if relative in package.namelist():
+                (release / name).write_bytes(package.read(relative))
 
 
 def test_setup_refuses_running_altium_and_missing_source(fake_altium, monkeypatch):
@@ -420,3 +462,18 @@ def test_setup_refuses_unstamped_package_and_cleans_failed_unpack(fake_altium, m
     with pytest.raises(SetupError):
         etch_setup.verify_package(archive, allow_unverified=True)
     assert not folder.exists()
+
+
+def test_altium_minimum_supported_is_26_12():
+    assert product.ALTIUM_MINIMUM_SUPPORTED == "26.12"
+    assert [product.altium_supported(v) for v in ("26.12.2.9", "26.12", "27.1.0.4", "26.10.1.5", "25.8.1.20", "", None, "x")] \
+        == [True, True, True, False, False, False, False, False]
+
+
+def test_setup_refuses_an_altium_older_than_26_12(fake_altium, monkeypatch):
+    monkeypatch.setattr(product, "ALTIUM_MINIMUM_SUPPORTED", "26.12")
+    monkeypatch.setattr(etch_setup, "installed_receipt", lambda path=None: {})
+    with pytest.raises(SetupError) as error:
+        etch_setup.setup(_args(altium="26", plugin_zip=str(_zip(fake_altium))), log=lambda line: None,
+                         builds=fake_altium.builds, running=False, admin=True, script_runner=lambda *a: pytest.fail("ran"))
+    assert error.value.code == "ALTIUM_UNSUPPORTED" and "26.12 or newer" in str(error.value)

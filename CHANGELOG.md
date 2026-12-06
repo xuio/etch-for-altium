@@ -3,7 +3,21 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
-## Unreleased
+## 1.8.1
+
+### Schematic drawing
+
+- Symbols are built by one shared builder: pin side, order, spacing and length, body size, colours, strokes and
+  designator/comment anchors follow from the pin roles (docs/SYMBOL-STYLE.md); specs it cannot draw are refused.
+- `etch lint` checks symbols and drawn sheets (overlaps, grid, label placement, power-port direction) on Altium's
+  own read-back.
+- Sheets keep Altium's defaults: omitted widths stay Altium's, sheet symbols keep their body and child labels, text
+  frames size from the document font, and title block parameters are set per sheet.
+- Power-port styles map to Altium's style by name and are read back.
+- Hairline strokes in Altium's SVG render at one device pixel, as on Altium's screen and in print.
+- The demo project's sheets are redrawn from the library pin geometry (A4, left-to-right flow).
+
+### Added
 
 - Update placed parts from libraries: `schematic.parts_update.plan` / `.apply` compare each placed part with its
   SchLib symbol (pins in the symbol frame, graphics, parameters, footprint/model links) and update exactly the planned
@@ -23,9 +37,10 @@ which always share one version number.
   `ALTIUM_SIGN_IN_REQUIRED`; etch never retries around it.
 - Assembly part matrices with a projective column are refused (`MBA_MATRIX_INVALID`) instead of silently dropped.
 - `etch upgrade check` qualifies a family only when its smoke case **and every native write route case** of the
-  family passed (OutJob run with Gerber/drill/pick and place, board STEP, rules import, routing topology). Routes
-  with no self test yet (ECO, `design.pcb.apply`, `schematic.apply`, `library.apply`, harness, Draftsman) leave
-  their family `skipped`, not `passed`. The receipt lists every route (`routes`, `qualification_basis: routes`),
+  family passed (OutJob run with Gerber/drill/pick and place, board STEP, rules import, routing topology). The ECO,
+  `schematic.apply`, `library.apply` and harness routes run too; ECO runs without a plan approval only on files
+  in the instance's self-test canary folder. Routes with no self test yet (`design.pcb.apply`, stitching,
+  Draftsman) leave their family `skipped`, not `passed`. The receipt lists every route (`routes`, `qualification_basis: routes`),
   and maintainer-list entries made from such a receipt carry `"basis": "routes"`.
 - `etch doctor`, the etch panel and the new-Altium notice say "API surface compatible for N/M actions" instead
   of "N/M actions compatible": it is a static check, not proof that the actions work. A qualification that rests
@@ -41,67 +56,6 @@ which always share one version number.
 - `pcb.silkscreen.apply` clips silk regions (logos) too (`clip.silk_regions`, default `clip`) and can let Altium place
   the texts after setting the anchor (`autoposition_route: set`); `pcb.stitching.apply` takes `fill_route`.
 - Self-test routes `silkscreen` and `unions` (routing family); `stitching` is listed as pending (Information box).
-
-### Fixed (ownership)
-
-- etch routing, plane and teardrop ownership could claim Altium's own via-stitching vias: the old 15-bit prefix
-  namespace overlapped Altium's smart-union numbers (from `0x00100000`), and an apply could delete stitching vias.
-  Ownership now lives in a reserved band (`0x20000000-0x3FFFFFFF`), objects in native smart unions are never
-  etch-owned, and older etch objects are migrated in place on the next apply.
-
-### Known issues
-
-- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
-  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
-  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
-  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
-
-### Altium versions
-
-- On an Altium build newer than etch's own table, actions that use Altium entry points by name now resolve
-  automatically when the running Altium has exactly the declared name and signature (#26).
-- Build-specific data for some advanced actions can now arrive as a signed binding update attached to the newest
-  release (`etch update check`; offline `etch update bindings FILE`), so a new Altium build needs no new etch release.
-  The plugin verifies the signature itself and applies only data for actions it already knows on exactly that build.
-  `etch doctor` shows a `native_bindings` row on such builds.
-
-### Fixed
-
-- Placing a symbol (`symbol.placement.apply`, `schematic.apply`) whose library component has an alternate display
-  mode no longer fails `SCHEMATIC_COMPONENT_PIN_FRAME_INVALID`: the pin check counts only the pins of the current
-  part and display mode.
-- Board STEP export and file outputs work on Altium 26.12. Altium 26.12 added a new output-generation call and its
-  older call now returns without writing files, so `etch mcad export`, `pcb.mcad.export_step`, `etch outputs` folder
-  containers (such as STEP and Pick Place) and the pose-calibration board probe failed (`STEP_GENERATION_REJECTED`,
-  `OUTJOB_NATIVE_GENERATOR_REJECTED`, `MA1_STEP_OUTPUTER_REJECTED`). etch now uses whichever call the running
-  Altium offers; 26.10 is unchanged.
-- `etch release batch apply`, MCP `etch_apply_release` and `ir_cli apply-library-release` now go through the
-  reviewed approval flow. Before, they called `library.state.apply` without an approval and the plugin refused every
-  multi-library release. Each library row of a release draft now needs `approval_path` and
-  `attribution_ledger_path`; the first run plans every library and stops with phase `awaiting_approval`, and the next
-  run applies the approved plans and publishes. Recompile release drafts with these two fields.
-
-### Removed
-
-- Pre-rename names are no longer read. Published 1.8.0 builds already read only the current names, so an installed
-  1.8.0 needs nothing. Data written by pre-release builds must use the current names: schema ids `org.etch.*`,
-  sidecar folders `.etch-backups`, `.etch-staging`, `.etch-change-sets` and `.etch-library-transactions`, the
-  `etch-room:` room seed, the `testOnlyHostApprovals` key in `server.json`, the `ETCH_HOST_SSH`,
-  `ETCH_HOST_WORK_ROOT` and `ETCH_TEST_HOST_APPROVALS` variables, the `host_ssh` and `host_work_root` config keys,
-  `host-ca.pem`, and `host_drift`/`host_sha256` in snapshot manifests. Rename such files, keys and folders.
-- The layer profile no longer falls back to fixture files on a developer host; pass `layer_profile` or set
-  `ETCH_LAYER_PROFILE`.
-- The internal `etch ops` group (Operations view, fleet, history, SI/PI manifest) and the lab commands
-  `occ-probe-verify`, `model-transform-roundtrip-verify`, `placement-group`, `swap-optimize-probe`,
-  `pin-swap-option-set` and `upgrade-gate-fingerprint` / `-status` / `-run` are no longer part of etch. The MCP tools
-  `etch_swap_optimize_probe`, `etch_pin_swap_option_set`, `etch_upgrade_gate_fingerprint` / `_status` / `_run` and
-  `etch_si_pi_manifest` are gone too. The plugin actions stay: `etch call system.upgrade_gate.fingerprint` (and
-  `etch_call` in MCP) reach them.
-- The low-level protocol client `python -m etch_for_altium.cli` and the generated `etch_for_altium.generated_client`
-  module are gone. Use `etch call` / `etch job`, or `etch_for_altium.managed_bridge.ManagedBridge` from Python;
-  `python -m etch_for_altium.ir_cli apply-library-release` now uses it too.
-### Added
-
 - `project.documents.add` adds libraries to a project (SchLib, PcbLib, IntLib, DbLib, SvnDbLib) and reads back
   project libraries, library search paths and installed libraries.
 - Project scaffolds and `pcb.initialize` work without templates: Altium creates the SchDoc, PcbDoc or OutJob
@@ -124,6 +78,82 @@ which always share one version number.
 - `harness.document.create` / `harness.document.inspect`: create an empty Harness Design wiring diagram (`.WirDoc`)
   or layout drawing (`.LdrDoc`) through Altium's own new-document route, attach it to a project, read it back.
   Drawing content has no public API and is not authored.
+
+### Fixed (ownership)
+
+- etch routing, plane and teardrop ownership could claim Altium's own via-stitching vias: the old 15-bit prefix
+  namespace overlapped Altium's smart-union numbers (from `0x00100000`), and an apply could delete stitching vias.
+  Ownership now lives in a reserved band (`0x20000000-0x3FFFFFFF`), objects in native smart unions are never
+  etch-owned, and older etch objects are migrated in place on the next apply.
+
+### Known issues
+
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- `pcb.stitching.apply`: Altium shows an "Information" box while it fills the stitching vias. etch closes it, and
+  the job reports `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` although the vias are placed and saved. Check the result
+  with `pcb.stitching.inspect`.
+- Draftsman: adding a board view (`design.draftsman.initialize` with a cloned assembly or drill view) opens Altium's
+  "Updating Board Information" progress window. etch closes it, and the job reports
+  `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` although the view is saved. Check the document in Altium, or skip board
+  views for now.
+- A plugin built from a source checkout (not a release zip) has no via-mask seed library: `library.apply` steps that
+  need via-mask seeds fail with `PROVIDER_VIA_SEED_RESOURCE_MISSING`. Release zips include it.
+
+### Altium versions
+
+- On an Altium build newer than etch's own table, actions that use Altium entry points by name now resolve
+  automatically when the running Altium has exactly the declared name and signature (#26).
+- Build-specific data for some advanced actions can now arrive as a signed binding update attached to the newest
+  release (`etch update check`; offline `etch update bindings FILE`), so a new Altium build needs no new etch release.
+  The plugin verifies the signature itself and applies only data for actions it already knows on exactly that build.
+  `etch doctor` shows a `native_bindings` row on such builds.
+
+### Fixed
+
+- `etch setup` reinstalls when the installed release differs from the package in any installed file (plugin host,
+  worker, provider data, dialog policy, plugin manifests). Before, it compared only the plugin host DLL and kept an
+  older worker.
+- The test suite passes on Linux: the Windows PATH check matches its folder case-insensitively on any file
+  system, and the lock test no longer relies on inode numbers.
+- Placing a symbol (`symbol.placement.apply`, `schematic.apply`) whose library component has an alternate display
+  mode no longer fails `SCHEMATIC_COMPONENT_PIN_FRAME_INVALID`: the pin check counts only the pins of the current
+  part and display mode.
+- Board STEP export and file outputs work on Altium 26.12. Altium 26.12 added a new output-generation call and its
+  older call now returns without writing files, so `etch mcad export`, `pcb.mcad.export_step`, `etch outputs` folder
+  containers (such as STEP and Pick Place) and the pose-calibration board probe failed (`STEP_GENERATION_REJECTED`,
+  `OUTJOB_NATIVE_GENERATOR_REJECTED`, `MA1_STEP_OUTPUTER_REJECTED`). etch now uses whichever call the running
+  Altium offers; 26.10 is unchanged.
+- `etch release batch apply`, MCP `etch_apply_release` and `ir_cli apply-library-release` now go through the
+  reviewed approval flow. Before, they called `library.state.apply` without an approval and the plugin refused every
+  multi-library release. Each library row of a release draft now needs `approval_path` and
+  `attribution_ledger_path`; the first run plans every library and stops with phase `awaiting_approval`, and the next
+  run applies the approved plans and publishes. Recompile release drafts with these two fields.
+
+### Removed
+
+- Altium 26.10 is no longer supported: etch 1.8.1 needs Altium 26.12 or newer. `etch setup` refuses an older
+  Altium (`ALTIUM_UNSUPPORTED`), `etch doctor` fails its `altium` row there, and no qualification is recorded for it.
+  etch 1.8.0 keeps working on 26.10.
+- Pre-rename names are no longer read. Published 1.8.0 builds already read only the current names, so an installed
+  1.8.0 needs nothing. Data written by pre-release builds must use the current names: schema ids `org.etch.*`,
+  sidecar folders `.etch-backups`, `.etch-staging`, `.etch-change-sets` and `.etch-library-transactions`, the
+  `etch-room:` room seed, the `testOnlyHostApprovals` key in `server.json`, the `ETCH_HOST_SSH`,
+  `ETCH_HOST_WORK_ROOT` and `ETCH_TEST_HOST_APPROVALS` variables, the `host_ssh` and `host_work_root` config keys,
+  `host-ca.pem`, and `host_drift`/`host_sha256` in snapshot manifests. Rename such files, keys and folders.
+- The layer profile no longer falls back to fixture files on a developer host; pass `layer_profile` or set
+  `ETCH_LAYER_PROFILE`.
+- The internal `etch ops` group (Operations view, fleet, history, SI/PI manifest) and the lab commands
+  `occ-probe-verify`, `model-transform-roundtrip-verify`, `placement-group`, `swap-optimize-probe`,
+  `pin-swap-option-set` and `upgrade-gate-fingerprint` / `-status` / `-run` are no longer part of etch. The MCP tools
+  `etch_swap_optimize_probe`, `etch_pin_swap_option_set`, `etch_upgrade_gate_fingerprint` / `_status` / `_run` and
+  `etch_si_pi_manifest` are gone too. The plugin actions stay: `etch call system.upgrade_gate.fingerprint` (and
+  `etch_call` in MCP) reach them.
+- The low-level protocol client `python -m etch_for_altium.cli` and the generated `etch_for_altium.generated_client`
+  module are gone. Use `etch call` / `etch job`, or `etch_for_altium.managed_bridge.ManagedBridge` from Python;
+  `python -m etch_for_altium.ir_cli apply-library-release` now uses it too.
 
 ### Security
 

@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from . import __version__, ed25519_verify
+from . import etch_product as product
 
 SCHEMA = "org.etch.altium-qualification"
 FILE_NAME = "altium-qualification.json"
@@ -157,6 +158,9 @@ def append_record(kind: str, families: Iterable[str], by: str, reason: str | Non
     if kind == "manual" and not (reason or "").strip():
         raise CompatError("ALTIUM_QUALIFICATION_REASON", "a manual qualification needs --reason \"...\"")
     version, modules = _build(build)
+    if not product.altium_supported(version):
+        raise CompatError("ALTIUM_UNSUPPORTED", f"Altium {version} is not supported by this etch (needs "
+                          f"{product.ALTIUM_MINIMUM_SUPPORTED} or newer); nothing was recorded")
     path = _resolve(path)
     records = load_records(path)
     record = {"kind": kind, "altium_version": version, "modules_sha256": modules,
@@ -301,6 +305,11 @@ def doctor_check(bridge: Any, *, path: Path | None = None) -> tuple[str, str, st
     except CompatError as exc:
         return "fail", "altium", str(exc), exc.hint or ""
     status, detail, line = summary_line(summary, records)
+    running = str(summary.get("altium_version") or "") if isinstance(summary, Mapping) else ""
+    if running and not product.altium_supported(running):
+        return ("fail", "altium", f"Altium {running} is not supported by this etch (needs "
+                f"{product.ALTIUM_MINIMUM_SUPPORTED} or newer); writes are not qualified",
+                "update Altium Designer; etch 1.8.0 still runs on 26.10")
     return status, "altium", detail, line
 
 
