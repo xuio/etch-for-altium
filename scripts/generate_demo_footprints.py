@@ -170,7 +170,7 @@ class Footprint:
         self.prims.append(p); self.pads.append((x - size[0] / 2, y - size[1] / 2, x + size[0] / 2, y + size[1] / 2)); self.extent.append(self.pads[-1])
 
     def npth(self, x, y, hole):
-        self.prims.append({"kind": "pad", "designator": "", "layer": "Multi-Layer", "x": mm(x), "y": mm(y), "plated": False,
+        self.prims.append({"kind": "pad", "designator": "NP", "layer": "Multi-Layer", "x": mm(x), "y": mm(y), "plated": False,
                            "x_size": mm(hole), "y_size": mm(hole), "shape": "round", "hole_size": mm(hole)})
         self.pads.append((x - hole / 2, y - hole / 2, x + hole / 2, y + hole / 2))
 

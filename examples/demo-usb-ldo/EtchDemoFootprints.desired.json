@@ -1248,7 +1248,7 @@
       "y_size": "1.6mm"
      },
      {
-      "designator": "",
+      "designator": "NP",
       "hole_size": "0.65mm",
       "kind": "pad",
       "layer": "Multi-Layer",
@@ -1260,7 +1260,7 @@
       "y_size": "0.65mm"
      },
      {
-      "designator": "",
+      "designator": "NP",
       "hole_size": "0.65mm",
       "kind": "pad",
       "layer": "Multi-Layer",
