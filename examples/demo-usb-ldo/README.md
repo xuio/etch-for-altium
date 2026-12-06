@@ -34,8 +34,10 @@ Lands follow IPC-7351B at density level N (the script holds the package min/max 
 | TP150R | TP | 1.5 mm SMD test pad |
 | USB_C_RECEPT_TOP_16P | USB_C_POWER | 16-pin USB 2.0 Type-C receptacle, top mount (HRO TYPE-C-31-M-12 land pattern), used power-only: D+/D- and SBU pads stay unconnected |
 
-The 3D bodies are simple boxes the script writes as STEP files (`EtchDemoFootprints.desired.assets/`); no
-downloaded models. Check the USB-C land pattern against the maker's drawing before you order boards.
+The 3D bodies are multi-solid models the script builds from the datasheet dimensions (body, leads or
+terminations, contacts and markings as separate coloured solids, with the package standoff) and writes as STEP
+files (`EtchDemoFootprints.desired.assets/`); no downloaded models. Each footprint carries one `.Designator`
+string (40 mil, 6 mil stroke) above its courtyard; silk never touches a land. Check the USB-C land pattern against the maker's drawing before you order boards.
 
 ```sh
 python3 scripts/generate_demo_footprints.py

@@ -1149,7 +1149,7 @@ internal static class LibraryActions
     {
         var item = CodecSchPinCommon(pin);
         // Only a custom pin-number position is written, so pins at Altium's default position read back unchanged.
-        if (pin.GetState_Designator_PositionMode() == SCH.TPinItemMode.ePinItemMode_Custom)
+        if (AltiumEnum.Is(SCH.ISch_PinHelper.GetState_Designator_PositionMode(pin), "ePinItemMode_Custom"))
             item["designator_margin_internal"] = pin.GetState_Designator_CustomPosition_Margin();
         return item;
     }

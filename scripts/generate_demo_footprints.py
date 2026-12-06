@@ -4,11 +4,13 @@
 Lands follow IPC-7351B at density level N (nominal): toe/heel/side fillet goals, RMS tolerance stacking,
 fabrication tolerance F = 0.05 mm, placement tolerance P = 0.025 mm, Z rounded up, G rounded down and X rounded
 up to 0.05 mm, courtyard 0.25 mm around land and body on a 0.05 mm grid. Package dimensions (min/max) are the
-JEDEC/maker outline values written in PACKAGES below. The 3D bodies are simple boxes written here as STEP
-files (no downloaded models): body, leads/terminations and pins in their usual colours.
+JEDEC/maker outline values written in each call below. The 3D bodies are multi-solid models built here from
+those datasheet dimensions and written as STEP files (no downloaded models): separate coloured solids for the
+body, the leads or terminations, contacts and markings, with the package's standoff.
 
 Layers: copper Top Layer / Multi-Layer, silk Top Overlay, courtyard Mechanical 15, 3D body Mechanical 13.
-Silk never comes closer than 0.15 mm to copper (checked before the bundle is written).
+Silk never comes closer than 0.15 mm to copper (checked before the bundle is written). Each footprint has
+exactly one .Designator string on the silk: 40 mil high, 6 mil stroke, 0 degrees, centred above the courtyard.
 """
 from __future__ import annotations
 
@@ -25,6 +27,8 @@ OUT = ROOT / "examples/demo-usb-ldo"
 F, P = 0.05, 0.025          # fabrication and placement tolerance, mm
 COURTYARD = 0.25            # density N courtyard excess
 SILK_W, SILK_GAP, CY_W = 0.15, 0.15, 0.05
+DES_H, DES_W, DES_GAP = 1.016, 0.1524, 0.15   # .Designator: 40 mil high, 6 mil stroke, gap above the courtyard
+DES_CHAR = 0.75                               # stroke-font advance per character at 40 mil (for centring "U1")
 # IPC-7351B fillet goals, density N: (toe, heel, side)
 CHIP_N = (0.35, 0.0, 0.0)          # rectangular end-cap chips 1608 and larger
 GULL_N = (0.35, 0.35, 0.03)        # gull-wing leads, pitch > 0.625 mm
@@ -190,6 +194,10 @@ class Footprint:
         b = [down(min(xs0) - COURTYARD), down(min(ys0) - COURTYARD), up(max(xs1) + COURTYARD), up(max(ys1) + COURTYARD)]
         for (x1, y1, x2, y2) in ((b[0], b[1], b[2], b[1]), (b[2], b[1], b[2], b[3]), (b[2], b[3], b[0], b[3]), (b[0], b[3], b[0], b[1])):
             self.prims.append({"kind": "track", "layer": "Mechanical 15", "x1": mm(x1), "y1": mm(y1), "x2": mm(x2), "y2": mm(y2), "width": mm(CY_W)})
+        # The one .Designator string: centred on the footprint, just above the courtyard (two-character designator).
+        cx = round((b[0] + b[2]) / 2 - DES_CHAR, 4)
+        self.prims.append({"kind": "text", "layer": "Top Overlay", "text": ".Designator", "x": mm(cx), "y": mm(b[3] + DES_GAP),
+                           "size": mm(DES_H), "width": mm(DES_W)})
         text = self.step.text()
         sha = semantic_step_hash(text).split(":")[-1]
         self.prims.append({"kind": "component-body", "layer": "Mechanical 13", "model_sha256": sha,
@@ -216,12 +224,14 @@ def _seg_box(x, y, x0, y0, x1, y1):
 
 
 # ------------------------------------------------------------------ the nine footprints
-def chip(name, desc, L, W, T, H, body_rgb, term_rgb, pads=("1", "2"), polarity=False):
+def chip(name, desc, L, W, T, H, body_rgb, term_rgb, pads=("1", "2"), polarity=False, top_rgb=None):
     length, width, c = ipc_two_terminal_or_gull(L, T, W, CHIP_N)
     fp = Footprint(name, desc)
     fp.smd(pads[0], -c, 0, length, width); fp.smd(pads[1], c, 0, length, width)
     l, w, t = (L[0] + L[1]) / 2, (W[0] + W[1]) / 2, (T[0] + T[1]) / 2
-    fp.body(-l / 2 + t, -w / 2, l / 2 - t, w / 2, 0, H, body_rgb)
+    fp.body(-l / 2 + t, -w / 2, l / 2 - t, w / 2, 0, H - (0.05 if top_rgb else 0), body_rgb)
+    if top_rgb:  # resistor overcoat / LED lens as its own solid
+        fp.body(-l / 2 + t, -w / 2 + 0.05, l / 2 - t, w / 2 - 0.05, H - 0.05, H, top_rgb, outline=False)
     fp.body(-l / 2, -w / 2, -l / 2 + t, w / 2, 0, H, term_rgb); fp.body(l / 2 - t, -w / 2, l / 2, w / 2, 0, H, term_rgb)
     if polarity:  # cathode bar outside the land, on the pad-1 (cathode) side
         x = -c - length / 2 - SILK_GAP - SILK_W / 2 - 0.05
@@ -229,11 +239,15 @@ def chip(name, desc, L, W, T, H, body_rgb, term_rgb, pads=("1", "2"), polarity=F
     return fp
 
 
-def gull(name, desc, pins, pitch, L, T, W, body, H, rows):
+LEAD_T = 0.15   # lead frame thickness, mm
+
+
+def gull(name, desc, pins, pitch, L, T, W, body, H, rows, standoff=0.05):
     """Two-row gull-wing package. rows = (left column pin numbers top->bottom, right column top->bottom)."""
     length, width, c = ipc_two_terminal_or_gull(L, T, W, GULL_N)
     fp = Footprint(name, desc)
     lead_t, lead_w = (T[0] + T[1]) / 2, (W[0] + W[1]) / 2
+    shoulder = standoff + (H - standoff) * 0.45
     span = (L[0] + L[1]) / 2
     for side, column in ((-1, rows[0]), (1, rows[1])):
         n = len(column)
@@ -242,10 +256,18 @@ def gull(name, desc, pins, pitch, L, T, W, body, H, rows):
                 continue
             y = (n - 1) / 2 * pitch - i * pitch
             fp.smd(pin, side * c, y, length, width)
-            fp.body(min(side * span / 2, side * body[0] / 2), y - lead_w / 2, max(side * span / 2, side * body[0] / 2),
-                    y + lead_w / 2, 0, 0.25, TIN, outline=False)
+            toe, heel, edge = side * span / 2, side * (span / 2 - lead_t), side * body[0] / 2
+            lo, hi = sorted((toe, heel))
+            fp.body(lo, y - lead_w / 2, hi, y + lead_w / 2, 0, LEAD_T, TIN, outline=False)              # foot
+            lo, hi = sorted((heel, heel - side * LEAD_T))
+            fp.body(lo, y - lead_w / 2, hi, y + lead_w / 2, LEAD_T, shoulder, TIN, outline=False)        # riser
+            lo, hi = sorted((heel, edge))
+            fp.body(lo, y - lead_w / 2, hi, y + lead_w / 2, shoulder - LEAD_T, shoulder, TIN, outline=False)  # shoulder
     bw, bl = body
-    fp.body(-bw / 2, -bl / 2, bw / 2, bl / 2, 0.05, H, BLACK)
+    fp.body(-bw / 2, -bl / 2, bw / 2, bl / 2, standoff, H, BLACK)
+    d = min(bw, bl) * 0.12
+    x1d, y1d = -bw / 2 + 2 * d, bl / 2 - 2 * d
+    fp.body(x1d - d / 2, y1d - d / 2, x1d + d / 2, y1d + d / 2, H, H + 0.02, GREY, outline=False)          # pin-1 mark
     # silk: top and bottom body edges inside the land columns, pin-1 dot beside pad 1
     inner = c - length / 2 - SILK_GAP - SILK_W / 2
     top = bl / 2 + SILK_W / 2
@@ -259,11 +281,11 @@ def gull(name, desc, pins, pitch, L, T, W, body, H, rows):
 def build():
     fps = []
     fps.append(chip("RESC1608X55N", "Chip resistor 0603 (1608 metric), IPC-7351B density N",
-                    (1.5, 1.7), (0.7, 0.9), (0.10, 0.40), 0.55, BLACK, TIN))
+                    (1.5, 1.7), (0.7, 0.9), (0.10, 0.40), 0.55, WHITE_DIFF, TIN, top_rgb=BLACK))
     fps.append(chip("CAPC1608X90N", "Ceramic capacitor 0603 (1608 metric), IPC-7351B density N",
                     (1.5, 1.7), (0.7, 0.9), (0.20, 0.50), 0.90, BEIGE, TIN))
     fps.append(chip("LEDC1608X80N", "Chip LED 0603 (1608 metric), IPC-7351B density N; pad K = cathode",
-                    (1.5, 1.7), (0.7, 0.9), (0.20, 0.50), 0.80, WHITE_DIFF, TIN, pads=("K", "A"), polarity=True))
+                    (1.5, 1.7), (0.7, 0.9), (0.20, 0.50), 0.80, WHITE_DIFF, TIN, pads=("K", "A"), polarity=True, top_rgb=GREEN))
     fp, _ = gull("SOT95P280X145-5N", "SOT-23-5 (SOT-25), 0.95 mm pitch, IPC-7351B density N", 5, 0.95,
                  (2.6, 3.0), (0.30, 0.60), (0.30, 0.50), (1.6, 2.9), 1.45, (["1", "2", "3"], ["5", None, "4"]))
     fps.append(fp)
@@ -283,7 +305,9 @@ def build():
         fp.dot(-e - 0.35, y0, 0.25)
         fps.append(fp)
     fp = Footprint("TP150R", "Test point, 1.5 mm round SMD pad")
-    fp.smd("1", 0, 0, 1.5, 1.5, shape="round"); fp.body(-0.4, -0.4, 0.4, 0.4, 0, 0.05, TIN, outline=False)
+    fp.smd("1", 0, 0, 1.5, 1.5, shape="round")
+    fp.body(-0.53, -0.53, 0.53, 0.53, 0, 0.03, TIN, outline=False)   # solder-coated pad (a test pad has no component)
+    fp.body(-0.2, -0.2, 0.2, 0.2, 0.03, 0.05, GREY, outline=False)    # probe dimple
     fps.append(fp)
     fps.append(usb_c())
     return fps
@@ -303,8 +327,19 @@ def usb_c():
         fp.tht("5", x, 5.12, (1.0, 1.6), 0.6, "round", slot=1.2)
     for x in (-2.89, 2.89):
         fp.npth(x, 1.445, 0.65)
-    fp.body(-4.47, 0.395, 4.47, 7.695, 0, 3.26, GREY)
-    fp.body(-3.0, 0.395, 3.0, 7.695, 0.6, 2.66, BLACK, outline=False)
+    fp.body(-4.47, 0.395, 4.47, 7.695, 0.0, 0.2, GREY)                       # shell floor
+    fp.body(-4.47, 0.395, 4.47, 7.695, 3.06, 3.26, GREY, outline=False)       # shell roof
+    fp.body(-4.47, 0.395, -4.27, 7.695, 0.2, 3.06, GREY, outline=False)       # shell sides
+    fp.body(4.27, 0.395, 4.47, 7.695, 0.2, 3.06, GREY, outline=False)
+    fp.body(-4.27, 0.395, 4.27, 1.2, 0.2, 3.06, BLACK, outline=False)         # rear insulator
+    fp.body(-3.3, 1.2, 3.3, 6.9, 1.33, 2.03, BLACK, outline=False)            # tongue
+    for x, w in ((-3.25, 0.6), (3.25, 0.6), (-2.45, 0.6), (2.45, 0.6), (-1.75, 0.3), (-1.25, 0.3), (-0.75, 0.3),
+                 (-0.25, 0.3), (0.25, 0.3), (0.75, 0.3), (1.25, 0.3), (1.75, 0.3)):
+        fp.body(x - w / 2 * 0.8, -0.5, x + w / 2 * 0.8, 0.395, 0, 0.15, GOLD, outline=False)   # SMD lead tails
+        fp.body(x - 0.1, 1.5, x + 0.1, 6.6, 2.03, 2.08, GOLD, outline=False)                  # tongue contacts
+    for x in (-4.37, 4.37):
+        fp.body(x - 0.3, 0.94 - 0.85, x + 0.3, 0.94 + 0.85, -1.6, 0.2, GREY, outline=False)    # shell tabs
+        fp.body(x - 0.3, 5.12 - 0.6, x + 0.3, 5.12 + 0.6, -1.6, 0.2, GREY, outline=False)
     for x in (-4.47, 4.47):
         fp.line(x, 2.25, x, 4.05); fp.line(x, 6.15, x, 7.695)
     fp.line(-4.47, 7.695, 4.47, 7.695)

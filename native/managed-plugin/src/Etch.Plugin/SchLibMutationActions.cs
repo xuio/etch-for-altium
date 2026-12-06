@@ -329,7 +329,7 @@ internal static class SchLibMutationActions
                 var designatorMargin = Int(spec, "designator_margin_internal", 0);
                 if (designatorMargin < 0)
                     throw new ApiException(400, "INVALID_PIN_DESIGNATOR_MARGIN", "designator_margin_internal must not be negative.");
-                pin.SetState_Designator_PositionMode(designatorMargin > 0 ? SCH.TPinItemMode.ePinItemMode_Custom : SCH.TPinItemMode.ePinItemMode_Default);
+                SCH.ISch_PinHelper.SetState_Designator_PositionMode(pin, designatorMargin > 0 ? AltiumEnum.Value<SCH.TPinItemMode>("ePinItemMode_Custom") : AltiumEnum.Value<SCH.TPinItemMode>("ePinItemMode_Default"));
                 if (designatorMargin > 0)
                     pin.SetState_Designator_CustomPosition_Margin(designatorMargin);
                 pin.SetState_IsHidden(Bool(spec, "hidden", false));
