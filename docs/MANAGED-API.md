@@ -2931,6 +2931,31 @@ pre-import census (`PCB_RULES_IMPORT_ROLLED_BACK`, else `ROLLBACK_FAILED`). Cust
 rule sets in the file are flattened into the Default Rule Set, as in the UI. Whole
 board export still needs the native writer; the UI export selects only one category.
 
+### Design-rule export (`pcb.rules.export`, experimental)
+
+`pcb.rules.export` (`path`, `rules_file`, optional `expected_sha256`, `overwrite`) writes the board's rules to a
+`.RUL` file with Altium's own rule file writer (`IPCB_BoardEx.SaveRulesToFile`). The writer shows Altium's rule
+selector (*Select Design Rules*, *Export*); it is a declared dialog with its audited structure and anything else
+fails closed. The file is written to a temporary name, read back with the same projection `pcb.rules.import`
+uses, and kept only when its rule names equal the board's native rule names; the PcbDoc must be byte-unchanged.
+Result: `rules_file_sha256`, `rule_count`, `rule_names`, `projection`, `dialogs`. On Altium 26.12 the selector
+opened by this writer lists no rule and Export writes nothing, so the action fails with `RULES_EXPORT_REJECTED`.
+
+### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
+
+Both take `project_path`, `path` (the `.OutJob`) and `outputs`: a list of `{kind, name?, container?}` with `kind`
+one of `schematic-pdf` (Schematic Print of every physical sheet, container `PDF`), `step` (ExportSTEP), `pick-place`,
+`gerber`, `nc-drill` (container `Folder Structure` by default); `ipc-2581` is accepted and skipped with a warning.
+The plan lists `create-outjob`, `attach`, `bind-project`, `add-container`, `add-output` and `enable-output`
+operations and their `plan_sha256`; it is empty when the OutJob already carries every output, matched by generator
+and output name. `outjob.outputs.apply` (`expected_project_sha256`, `expected_sha256` when the OutJob exists,
+optional `expected_plan_sha256`) performs exactly those operations: a missing OutJob is made by Altium
+(`IClient.OpenNewDocument` and a native save-as) and added to the project; outputs come from the registered
+outputer factory with their source (the project's one PcbDoc, or `[Project Physical Documents]`) and Altium's stock
+configuration record (Gerber, STEP, pick and place); a missing container is cloned from a container of the same
+kind. Native save, close, reopen, readback of every output and an empty re-plan; any failure restores the project
+and the OutJob (a created OutJob is removed). With nothing to do it returns `status: unchanged` and writes nothing.
+
 ### Uniform declared moves
 
 `state.moves.capabilities` returns the provider-independent identity and writer

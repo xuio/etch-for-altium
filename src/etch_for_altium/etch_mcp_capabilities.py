@@ -518,6 +518,11 @@ ACTIONS: dict[str, dict] = {
     'outjob.attach': _d('write-design', {
         "expected_project_sha256": "handle", "path": "design-doc", "project_path": "design-doc",
     }),
+    'outjob.outputs.apply': _d('write-design', {
+        "expected_plan_sha256": "handle", "expected_project_sha256": "handle", "expected_sha256": "handle",
+        "outputs": "value", "path": "design-doc", "project_path": "design-doc",
+    }),
+    'outjob.outputs.plan': _d('read', {"outputs": "value", "path": "design-doc", "project_path": "design-doc"}),
     'outjob.compatibility_probe': _d('read', {
         "artifact_path": "output-path", "path": "design-doc", "project_path": "design-doc",
     }),
@@ -699,6 +704,9 @@ ACTIONS: dict[str, dict] = {
     'pcb.rules.apply': _d('write-design', {
         "allow_replace": "value", "expected_sha256": "handle", "path": "design-doc", "remove": "value",
         "rules": "value",
+    }),
+    'pcb.rules.export': _d('read', {
+        "expected_sha256": "handle", "overwrite": "value", "path": "design-doc", "rules_file": "output-path",
     }),
     'pcb.rules.import': _d('write-design', {
         "artifact_path": "output-path", "expected_rule_names": "value", "expected_rules_file_sha256": "handle",

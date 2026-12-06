@@ -1959,6 +1959,35 @@
       }
     },
     {
+      "action": "outjob.outputs.apply",
+      "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, nc-drill) through Altium's native new-document, project membership and outputer factory; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 is skipped with a warning.",
+      "effect": "write-design",
+      "family": "output",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_plan_sha256": "handle",
+        "expected_project_sha256": "handle",
+        "expected_sha256": "handle",
+        "outputs": "value",
+        "path": "design-doc",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "outjob.outputs.plan",
+      "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, nc-drill): create the OutJob, attach it, bind the project, add or enable outputs; empty when nothing is missing. IPC-2581 is skipped with a warning.",
+      "effect": "read",
+      "family": "output",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "outputs": "value",
+        "path": "design-doc",
+        "project_path": "design-doc"
+      }
+    },
+    {
       "action": "outjob.run",
       "description": "Run any compatible declared container through Altium's native output model (serial IWSM_Outputer generation for folder media; atomic IWSM_OutputMedium generation for PDF/print with recorded synchronous native OutputBatch fallback only after typed rejection), transiently select and restore the prior target with byte-exact OutJob preservation, and require valid project/container/page bindings, fresh nonzero hashed files, expected BOM artifacts and zero new native Messages errors.",
       "effect": "write-artifact",
@@ -2760,6 +2789,20 @@
         "path": "design-doc",
         "remove": "value",
         "rules": "value"
+      }
+    },
+    {
+      "action": "pcb.rules.export",
+      "description": "Export a board's design rules to a .RUL file with Altium's own rule file writer (on 26.12 the writer's rule selector lists no rule and nothing is written: the action then fails closed); readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available-experimental",
+      "mutating": false,
+      "params": {
+        "expected_sha256": "handle",
+        "overwrite": "value",
+        "path": "design-doc",
+        "rules_file": "output-path"
       }
     },
     {

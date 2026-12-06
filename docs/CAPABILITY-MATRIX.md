@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **301**.
+Total actions: **304**.
 
 ## connectivity
 
@@ -164,6 +164,8 @@ Total actions: **301**.
 | `outjob.compatibility_probe` | `available-diagnostic` | no | yes | Read native OutJob source, page-options and output-container compatibility state without preprocessing, generating output or relying on editor pixels. |
 | `outjob.discover` | `available` | no | yes | Enumerate typed project outputers and installed generator identities. |
 | `outjob.inspect` | `available` | no | yes | Inspect every authored OutJob medium, enabled generator, variant, print order and persisted output setting through typed native models. |
+| `outjob.outputs.apply` | `available` | yes | yes | Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, nc-drill) through Altium's native new-document, project membership and outputer factory; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 is skipped with a warning. |
+| `outjob.outputs.plan` | `available` | no | yes | Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, nc-drill): create the OutJob, attach it, bind the project, add or enable outputs; empty when nothing is missing. IPC-2581 is skipped with a warning. |
 | `outjob.run` | `available` | yes | yes | Run any compatible declared container through Altium's native output model (serial IWSM_Outputer generation for folder media; atomic IWSM_OutputMedium generation for PDF/print with recorded synchronous native OutputBatch fallback only after typed rejection), transiently select and restore the prior target with byte-exact OutJob preservation, and require valid project/container/page bindings, fresh nonzero hashed files, expected BOM artifacts and zero new native Messages errors. |
 | `outjob.validate` | `available` | no | yes | Fail closed on unresolved OutJob data sources, invalid BOM configuration, unsupported native page formats, incompatible output containers and stale output paths using native project and output models. |
 | `release.run` | `available` | yes | yes | Preflight native OutJob source/project/container bindings, generate into a dedicated empty local root, validate exact expected fabrication/assembly products, emit a hash-bound artifact ledger, and restore the authored OutJob variant state and exact native bytes without external publication. |
@@ -202,6 +204,7 @@ Total actions: **301**.
 | `pcb.room.inspect` | `available` | no | yes | Inspect native block-instance component classes, placements and ownership-tagged layout primitives. |
 | `pcb.room.verify` | `available` | no | yes | Verify every native placement, room membership, net and geometry postcondition from a replication plan. |
 | `pcb.rules.apply` | `available` | yes | yes | Create, replace or remove typed scalar design rules with save/reopen readback and rollback.; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags. |
+| `pcb.rules.export` | `available-experimental` | no | yes | Export a board's design rules to a .RUL file with Altium's own rule file writer (on 26.12 the writer's rule selector lists no rule and nothing is written: the action then fails closed); readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input. |
 | `pcb.rules.import` | `available` | yes | yes | Import an Altium-authored .RUL file through Altium's own Rules Editor (Import Rules..., all file rules, Default Rule Set) with mode replace-all (default), add or add-replace; every dialog is declared and anything else fails closed; native save, close/reopen, full rule and clearance-matrix census with a per-mode oracle, byte-exact rollback on failure. |
 | `pcb.stackup.apply` | `available` | yes | yes | Update an exact reviewed physical topology's copper and dielectric material properties; topology changes require native template initialization. |
 

@@ -325,11 +325,10 @@ def _c6_cases(run: Run) -> dict[str, dict]:
 #: POSE_COMPONENT with the STEP body; the OutJob is a stock AD26 file carrying the IPC2581 outputer.
 CANARY_INPUTS = {"schlib": "ETCH_CANARY_SCHLIB", "pcblib": "ETCH_CANARY_PCBLIB",
                  "outjob": "ETCH_CANARY_OUTJOB", "step": "ETCH_CANARY_STEP"}
-#: Site inputs of the route cases (etch_upgrade_families.ROUTES) that etch cannot ship: the OutJobs the OutJob-run
-#: and board-STEP routes run, and a .RUL file for the rules-import route. Missing -> that route (and so its family)
-#: is skipped, never passed.
-ROUTE_INPUTS = {"outjob_fab": "ETCH_CANARY_OUTJOB_FAB", "outjob_assembly": "ETCH_CANARY_OUTJOB_ASSEMBLY",
-                "rules": "ETCH_CANARY_RULES"}
+#: Optional site inputs of the route cases (etch_upgrade_families.ROUTES). The OutJob-run and board-STEP routes make
+#: their OutJobs themselves (outjob.outputs.apply); the rules-import route takes a site .RUL file when one is set and
+#: otherwise exports the staged board's rules (pcb.rules.export). No input -> that route (and its family) is skipped.
+ROUTE_INPUTS = {"rules": "ETCH_CANARY_RULES"}
 
 
 def canary_input(key: str, env: dict[str, str] | None = None) -> Path:

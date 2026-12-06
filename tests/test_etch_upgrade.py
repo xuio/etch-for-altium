@@ -546,3 +546,63 @@ def test_the_draftsman_route_is_expected_blocked(tmp_path, monkeypatch):
     route = next(r for r in fam.ROUTES if r.route == "draftsman")
     results = etch_upgrade._run_routes(None, (route,), {}, {}, lambda line: None)
     assert results["draftsman"]["status"] == "skipped" and "DRAFTSMAN-PROGRESS-DIALOG" in results["draftsman"]["reason"]
+
+
+def _outjob_answers():
+    """outjob.outputs.apply answers: the first call creates the OutJob, a repeat (with expected_sha256) is a no-op."""
+    def apply(params):
+        status = "unchanged" if "expected_sha256" in params else "applied"
+        return _ok({"status": status, "applied": {"outjob_sha256": "oj1"}})
+    return apply
+
+
+def test_outjob_routes_make_their_own_outjob(monkeypatch):
+    """outjob-run and board-step need no site OutJob: the self test creates one with outjob.outputs.apply, proves the
+    second apply is a no-op, then runs it."""
+    files = [{"path": rf"C:\x\{name}", "sha256": "s"} for name in ("board.GTL", "board.DRL", "Pick Place for board.csv")]
+    run = ScriptedRun({"outjob.outputs.apply": _outjob_answers(), "outjob.run": _ok({"files": files})})
+    monkeypatch.setattr(run, "remote_sha256", lambda path: "oj1")
+    cases = fam._route_outjob_run(run)
+    assert sorted(cases) == ["outjob_run_assembly", "outjob_run_fabrication"]
+    applies = [params for action, params in run.sent if action == "outjob.outputs.apply"]
+    assert [params.get("expected_sha256") for params in applies] == [None, "oj1"]
+    assert {(row["kind"], row["container"]) for row in applies[0]["outputs"]} == {
+        ("gerber", "Fabrication"), ("nc-drill", "Fabrication"), ("pick-place", "AssemblyData")}
+    assert all(params["path"].startswith(r"C:\Etch\canaries\upgrade-check-x" + "\\") for params in applies)
+    assert [params["output_medium"] for action, params in run.sent if action == "outjob.run"] == ["Fabrication", "AssemblyData"]
+
+
+def test_outjob_route_fails_when_the_second_apply_writes(monkeypatch):
+    run = ScriptedRun({"outjob.outputs.apply": _ok({"status": "applied", "applied": {"outjob_sha256": "oj1"}})})
+    monkeypatch.setattr(run, "remote_sha256", lambda path: "oj1")
+    with pytest.raises(RuntimeError, match="second apply was not a no-op"):
+        fam._route_outjob_run(run)
+
+
+def test_rules_import_route_exports_the_board_rules_without_a_site_file(monkeypatch):
+    monkeypatch.setattr(fam, "_route_input", lambda key: (_ for _ in ()).throw(fam.CaseSkipped("route input missing")))
+    run = ScriptedRun({"pcb.rules.export": _ok({"rules_file_sha256": "r1", "rule_names": ["Clearance", "Width"]}),
+                       "pcb.rules.import": _ok({"rules_after": {"names": ["Width", "Clearance"]}})})
+    assert list(fam._route_rules_import(run)) == ["rules_import"]
+    (export_action, export), (import_action, imported) = run.sent
+    assert (export_action, import_action) == ("pcb.rules.export", "pcb.rules.import")
+    assert export["rules_file"].endswith(r"route-rules-import\exported.RUL") and imported["rules_file"] == export["rules_file"]
+    assert imported["expected_rules_file_sha256"] == "r1" and imported["mode"] == "add-replace"
+
+
+def test_rules_import_route_skips_when_no_rules_file_can_be_made(monkeypatch):
+    monkeypatch.setattr(fam, "_route_input", lambda key: (_ for _ in ()).throw(fam.CaseSkipped("route input missing")))
+    run = ScriptedRun({"pcb.rules.export": {"status": "failed", "error": {"code": "RULES_EXPORT_REJECTED"}}})
+    def job(name, action, params, **_):
+        raise RuntimeError(f"{action}: failed RULES_EXPORT_REJECTED")
+    monkeypatch.setattr(run, "job", job)
+    with pytest.raises(fam.CaseSkipped, match="export failed"):
+        fam._route_rules_import(run)
+
+
+def test_rules_import_route_fails_when_reimport_changes_the_rule_names(monkeypatch):
+    monkeypatch.setattr(fam, "_route_input", lambda key: (_ for _ in ()).throw(fam.CaseSkipped("route input missing")))
+    run = ScriptedRun({"pcb.rules.export": _ok({"rules_file_sha256": "r1", "rule_names": ["Clearance"]}),
+                       "pcb.rules.import": _ok({"rules_after": {"names": ["Clearance", "Extra"]}})})
+    with pytest.raises(RuntimeError, match="rule names changed"):
+        fam._route_rules_import(run)

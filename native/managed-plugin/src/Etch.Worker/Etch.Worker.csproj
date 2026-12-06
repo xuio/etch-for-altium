@@ -108,6 +108,7 @@
     <Compile Include="..\Etch.Plugin\OutJobActions.cs" Link="OutJobActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobMirrorActions.cs" Link="OutJobMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobStateActions.cs" Link="OutJobStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\OutJobOutputsActions.cs" Link="OutJobOutputsActions.cs" />
     <Compile Include="..\Etch.Plugin\SiPiCarrierActions.cs" Link="SiPiCarrierActions.cs" />
     <Compile Include="..\Etch.Plugin\OccProbeActions.cs" Link="OccProbeActions.cs" />
     <Compile Include="..\Etch.Plugin\PlanLifecycleActions.cs" Link="PlanLifecycleActions.cs" />
@@ -147,6 +148,7 @@
     <Compile Include="..\Etch.Plugin\PcbGridActions.cs" Link="PcbGridActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleActions.cs" Link="PcbRuleActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleImportActions.cs" Link="PcbRuleImportActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbRuleExportActions.cs" Link="PcbRuleExportActions.cs" />
     <Compile Include="..\Etch.Plugin\RulFileProjection.cs" Link="RulFileProjection.cs" />
     <Compile Include="..\Etch.Plugin\PcbStackupActions.cs" Link="PcbStackupActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbTopologyActions.cs" Link="PcbTopologyActions.cs" />
