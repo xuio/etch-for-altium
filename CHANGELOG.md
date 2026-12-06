@@ -19,6 +19,13 @@ which always share one version number.
   per-instance dev worker (staged by `etch dev reload`) is older than the installed release; `etch doctor` fails
   on it (`worker build` row), and `etch setup` renames such workers to `worker\retired-<time>-<version>` (never
   deletes them) so the release worker loads at the next Altium start.
+- `etch setup --allow-remote` reuses the certificate the listener already serves when the certificate receipt is
+  missing or names another certificate, instead of creating a new one (remote clients keep their pinned
+  certificate). A new or renewed certificate replaces the `.cer` file and receipt only after the listener reports
+  it bound; otherwise it is removed again and setup fails with `CERTIFICATE_NOT_BOUND`. The listener script now
+  re-reads the TLS binding and fails when it still holds another certificate.
+- Local `etch doctor` names the certificate the listener serves and the one in the `.cer` file when they differ,
+  and gives the `etch setup --allow-remote` command that rewrites the file from the bound certificate.
 
 ## 1.8.1
 

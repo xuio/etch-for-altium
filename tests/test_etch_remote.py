@@ -125,8 +125,10 @@ def test_allow_remote_configures_listener_and_prints_one_connection_line(tmp_pat
     summary = etch_remote.allow_remote(_args(allow_remote=["192.0.2.20", "198.51.100.0/24"]), instance_id="default",
                                        log=logs.append, step=lambda s: None, script_runner=lambda script, a: calls.append((script.name, a)) or {},
                                        admin=True, tool_root=tmp_path, probe=lambda target: "192.0.2.10", cert_receipt=str(receipt))
-    assert [name for name, _ in calls] == ["configure-managed-http-listener.ps1"]       # certificate reused
-    arguments = calls[0][1]
+    # nothing bound yet ({} from Inspect): the recorded certificate is reused, no new one is made
+    assert [(name, a[1] if a[0] == "-Action" else "") for name, a in calls] == [
+        ("new-managed-api-certificate.ps1", "Inspect"), ("configure-managed-http-listener.ps1", "")]
+    arguments = calls[1][1]
     assert arguments[arguments.index("-AllowedClientAddresses") + 1] == "192.0.2.20,198.51.100.0/24"
     assert arguments[arguments.index("-FirewallRule") + 1] == "etch Altium API (host-only)"
     assert arguments[arguments.index("-Mode") + 1] == "HostOnly" and arguments[arguments.index("-Port") + 1] == "8766"
@@ -188,7 +190,7 @@ def test_rotate_credentials_passes_switch_and_requires_new_values(tmp_path, monk
     summary = etch_remote.allow_remote(_args(rotate_credentials=True), instance_id="default", log=logs.append,
                                        step=logs.append, script_runner=runner, admin=True, tool_root=tmp_path,
                                        probe=lambda target: "192.0.2.10", cert_receipt=str(receipt))
-    assert calls[0][-1] == "-RotateCredentials" and summary["credentials"] == "rotated"
+    assert calls[-1][-1] == "-RotateCredentials" and summary["credentials"] == "rotated"
     assert any("old etch-connect lines no longer work" in line for line in logs)
     assert any("n" * 64 in line for line in logs) and not any(TOKEN in line for line in logs)
 
@@ -395,3 +397,138 @@ def test_revoke_resolves_the_listener_script_from_a_wheel_layout(tmp_path, monke
     call = setup[setup.index("etch_remote.revoke_remote("):]
     assert "tool_root=None" in call[:300]                       # setup never hands revoke the checkout root
 
+
+
+# --------------------------------------------------------------------------- the bound certificate wins over the receipt
+
+BOUND = "9A" * 20
+NEW = "9F" * 20
+
+
+def _bound_facts(**override):
+    return {"action": "inspect", "listen_address": "192.0.2.10", "port": 8766, "bound_thumbprint": BOUND, "found": True,
+            "subject": "CN=192.0.2.10", "ip_addresses": ["192.0.2.10"], "has_private_key": True,
+            "not_after": "2099-01-01T00:00:00.0000000Z"} | override
+
+
+class FakeHost:
+    """Scripted cert/listener scripts: records (script, action) and answers like the .ps1 files would."""
+
+    def __init__(self, bound=None, listener_binds=True, listener_raises=False):
+        self.bound, self.listener_binds, self.listener_raises = bound, listener_binds, listener_raises
+        self.calls: list[tuple[str, str, list[str]]] = []
+
+    def __call__(self, script, arguments):
+        action = arguments[arguments.index("-Action") + 1] if "-Action" in arguments else ""
+        self.calls.append((script.name, action, arguments))
+        thumb = arguments[arguments.index("-Thumbprint") + 1] if "-Thumbprint" in arguments else ""
+        if script.name == "new-managed-api-certificate.ps1":
+            if action == "Inspect":
+                return self.bound or {"action": "inspect", "bound_thumbprint": "", "found": False}
+            if action == "Create":
+                return {"status": "created", "thumbprint": NEW, "staged": True}
+            if action in ("Reuse", "Promote"):
+                return {"status": "reused" if action == "Reuse" else "created", "thumbprint": thumb}
+            return {"action": "discard", "thumbprint": thumb, "removed": True}
+        if self.listener_raises:
+            if self.listener_binds:
+                self.bound = _bound_facts(bound_thumbprint=NEW)
+            raise etch_setup.SetupError("SCRIPT_FAILED", "firewall step failed", "")
+        thumbprint = arguments[arguments.index("-CertificateThumbprint") + 1]
+        return {"bound_thumbprint": thumbprint.upper() if self.listener_binds else BOUND}
+
+    def actions(self):
+        return [action or name for name, action, _ in self.calls]
+
+
+def _run(tmp_path, monkeypatch, host, receipt=False):
+    receipt_path = _host(tmp_path, monkeypatch, receipt=receipt)
+    logs = []
+    summary = etch_remote.allow_remote(_args(), instance_id="default", log=logs.append, step=logs.append, script_runner=host,
+                                       admin=True, tool_root=tmp_path, probe=lambda target: "192.0.2.10",
+                                       cert_receipt=str(receipt_path))
+    return summary, logs
+
+
+def test_missing_receipt_reuses_the_certificate_bound_to_the_listener(tmp_path, monkeypatch):
+    host = FakeHost(bound=_bound_facts())
+    summary, logs = _run(tmp_path, monkeypatch, host)
+    assert host.actions() == ["Inspect", "Reuse", "configure-managed-http-listener.ps1"]      # no Create
+    reuse = host.calls[1][2]
+    assert reuse[reuse.index("-Thumbprint") + 1] == BOUND and reuse[reuse.index("-Port") + 1] == "8766"
+    listener = host.calls[2][2]
+    assert listener[listener.index("-CertificateThumbprint") + 1] == BOUND
+    assert summary["certificate"] == "reused (bound to the listener)" and summary["status"] == "configured"
+
+
+def test_receipt_naming_another_thumbprint_reuses_the_bound_one(tmp_path, monkeypatch):
+    host = FakeHost(bound=_bound_facts())
+    _run(tmp_path, monkeypatch, host, receipt=True)                     # receipt names AB..AB, http.sys binds 9A..9A
+    assert host.actions() == ["Inspect", "Reuse", "configure-managed-http-listener.ps1"]
+
+
+@pytest.mark.parametrize("override", [{"has_private_key": False}, {"found": False}, {"subject": "CN=192.0.2.99", "ip_addresses": []},
+                                      {"not_after": "2026-12-20T00:00:00Z"}, {"bound_thumbprint": ""}])
+def test_an_unusable_bound_certificate_is_not_reused(override):
+    from datetime import datetime, timezone
+    usable, why = etch_remote.bound_reusable(_bound_facts(**override), "192.0.2.10", now=datetime(2026, 12, 6, tzinfo=timezone.utc))
+    assert not usable and why
+    assert etch_remote.bound_reusable(_bound_facts(subject="CN=etch", ip_addresses=["192.0.2.10"]), "192.0.2.10")[0]
+
+
+def test_new_certificate_is_staged_and_promoted_only_after_the_listener_bound_it(tmp_path, monkeypatch):
+    host = FakeHost(bound=None)
+    summary, _ = _run(tmp_path, monkeypatch, host)
+    assert host.actions() == ["Inspect", "Create", "configure-managed-http-listener.ps1", "Promote"]
+    assert "-Staged" in host.calls[1][2]
+    promote = host.calls[3][2]
+    assert promote[promote.index("-Thumbprint") + 1] == NEW and summary["certificate"] == "created"
+
+
+def test_new_certificate_that_did_not_bind_is_removed_and_old_files_kept(tmp_path, monkeypatch):
+    host = FakeHost(bound=_bound_facts(has_private_key=False), listener_binds=False)
+    with pytest.raises(etch_remote.RemoteSetupError) as failure:
+        _run(tmp_path, monkeypatch, host)
+    assert failure.value.code == "CERTIFICATE_NOT_BOUND" and "unchanged" in str(failure.value)
+    assert host.actions() == ["Inspect", "Create", "configure-managed-http-listener.ps1", "Inspect", "Discard"]
+    assert "Promote" not in host.actions() and host.calls[-1][2][host.calls[-1][2].index("-Thumbprint") + 1] == NEW
+    assert (tmp_path / "etch-host-only.cer").read_bytes() == DER                # the old public certificate stays
+
+
+def test_listener_failure_after_binding_promotes_so_files_follow_the_binding(tmp_path, monkeypatch):
+    host = FakeHost(bound=None, listener_binds=True, listener_raises=True)
+    with pytest.raises(etch_remote.RemoteSetupError, match="already binds the new certificate"):
+        _run(tmp_path, monkeypatch, host)
+    assert host.actions() == ["Inspect", "Create", "configure-managed-http-listener.ps1", "Inspect", "Promote"]
+
+
+def test_listener_failure_before_binding_discards_the_new_certificate(tmp_path, monkeypatch):
+    host = FakeHost(bound=None, listener_binds=False, listener_raises=True)
+    with pytest.raises(etch_remote.RemoteSetupError, match="CERTIFICATE_NOT_BOUND|removed"):
+        _run(tmp_path, monkeypatch, host)
+    assert host.actions()[-1] == "Discard"
+
+
+def test_certificate_script_stages_verifies_and_never_removes_a_bound_certificate():
+    script = (Path(__file__).resolve().parents[1] / "windows/new-managed-api-certificate.ps1").read_text()
+    assert "[ValidateSet('Create','Inspect','Reuse','Promote','Discard')][string]$Action='Create'" in script
+    assert "$stagedCertificatePath=$PublicCertificatePath+'.staged'" in script and "if($Staged){$certificateTarget=$stagedCertificatePath" in script
+    assert "if($bound -eq $Thumbprint){throw \"Refusing to remove" in script
+    assert "if($bound -ne $Thumbprint){throw \"Not promoting" in script and "if($bound -ne $Thumbprint){throw \"Refusing to reuse" in script
+    after_block = script[script.index("# <<< etch-nofollow"):]
+    assert "Move-Item" not in after_block and "File]::Replace" not in after_block
+    listener = (Path(__file__).resolve().parents[1] / "windows/configure-managed-http-listener.ps1").read_text()
+    assert "bound_thumbprint=$boundThumbprint" in listener and "throw \"HTTP.sys binds ${ListenAddress}:$Port to" in listener
+
+
+def test_local_doctor_names_both_thumbprints_and_the_fix(tmp_path, monkeypatch):
+    from etch_for_altium import etch_ops
+    ca = tmp_path / "etch-host-only.cer"
+    ca.write_bytes(b"cer-file-der")
+    served = b"served-der"
+    settings = argparse.Namespace(ca_file=str(ca), server_config="", local=True)
+    monkeypatch.setattr(etch_ops, "local_server_facts", lambda s: {"allowed_clients": ["127.0.0.1", "192.0.2.20"]})
+    detail, hint = etch_ops.local_tls_mismatch(settings, "192.0.2.10", 8766, fetch=lambda h, p: served)
+    assert etch_remote.certificate_thumbprint(served) in detail and etch_remote.certificate_thumbprint(b"cer-file-der") in detail
+    assert "etch setup --allow-remote 192.0.2.20" in hint and "127.0.0.1" not in hint
+    assert etch_ops.local_tls_mismatch(settings, "192.0.2.10", 8766, fetch=lambda h, p: b"cer-file-der") is None

@@ -4,7 +4,17 @@ param(
     [string]$FriendlyName='etch host-only API',
     [int]$ValidYears=3,
     [string]$PublicCertificatePath='C:\Etch\certificates\etch-host-only.cer',
-    [string]$ReceiptPath='C:\ProgramData\Etch\receipts\managed-api-certificate.json'
+    [string]$ReceiptPath='C:\ProgramData\Etch\receipts\managed-api-certificate.json',
+    # Create (default): a new certificate; with -Staged its .cer and receipt go to '<path>.staged' until Promote.
+    # Inspect: facts of the certificate http.sys binds to ListenAddress:Port (writes nothing).
+    # Reuse: rewrite the .cer and receipt from that bound certificate (status reused; no new certificate).
+    # Promote: after the listener bound -Thumbprint, move the staged receipt in place and write the .cer from the store.
+    # Discard: remove the staged, UNBOUND certificate -Thumbprint from LocalMachine\My and its staged files.
+    [ValidateSet('Create','Inspect','Reuse','Promote','Discard')][string]$Action='Create',
+    [int]$Port=0,
+    [string]$Thumbprint='',
+    [ValidateSet('created','renewed')][string]$Status='created',
+    [switch]$Staged
 )
 $ErrorActionPreference='Stop'
 # >>> etch-nofollow (the same block in every script that writes while elevated; a test keeps the copies identical)
@@ -67,13 +77,108 @@ $address=$null
 if(-not [Net.IPAddress]::TryParse($ListenAddress,[ref]$address)){throw 'ListenAddress must be an exact IP address.'}
 if([Net.IPAddress]::IsLoopback($address)){throw 'Use the VM host-only adapter address, not loopback.'}
 if($ValidYears -lt 1 -or $ValidYears -gt 10){throw 'ValidYears must be between 1 and 10.'}
-$subject="CN=$ListenAddress"
-$san="2.5.29.17={text}ipaddress=$ListenAddress"
-if($PSCmdlet.ShouldProcess($subject,'Create a non-exportable machine TLS certificate')){
-    $certificate=New-SelfSignedCertificate -Subject $subject -FriendlyName $FriendlyName -CertStoreLocation 'Cert:\LocalMachine\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -KeyUsage DigitalSignature,KeyEncipherment -TextExtension @($san,'2.5.29.37={text}1.3.6.1.5.5.7.3.1') -NotAfter (Get-Date).AddYears($ValidYears)
-    # Elevated: both files are written without following links (etch-nofollow), from the certificate bytes.
-    $null=Write-EtchFileNoFollow $PublicCertificatePath $certificate.Export([Security.Cryptography.X509Certificates.X509ContentType]::Cert)
-    $result=[ordered]@{schema='org.etch.altium-managed-api-certificate';version='1.0.0';status='created';listen_address=$ListenAddress;subject=$certificate.Subject;thumbprint=$certificate.Thumbprint;not_before=$certificate.NotBefore.ToUniversalTime().ToString('o');not_after=$certificate.NotAfter.ToUniversalTime().ToString('o');public_certificate=$PublicCertificatePath;private_key_exportable=$false;store='LocalMachine/My'}
-    $null=Write-EtchTextNoFollow $ReceiptPath ($result|ConvertTo-Json -Depth 6)
-    $result|ConvertTo-Json -Depth 6
+if($Action -ne 'Create' -and ($Port -lt 1 -or $Port -gt 65535)){throw "-Action $Action needs -Port (1-65535)."}
+if(@('Reuse','Promote','Discard') -contains $Action -and $Thumbprint -notmatch '^[0-9A-Fa-f]{40}$'){throw "-Action $Action needs -Thumbprint (40 hex digits)."}
+$Thumbprint=$Thumbprint.ToUpperInvariant()
+$stagedCertificatePath=$PublicCertificatePath+'.staged'
+$stagedReceiptPath=$ReceiptPath+'.staged'
+# The thumbprint http.sys binds to ip:port ('' when there is no binding). netsh labels are localised; the
+# certificate hash is the only 40-hex-digit value in the output (the application ID is a braced GUID).
+function Get-EtchBoundThumbprint{
+    $output=& netsh http show sslcert ipport="${ListenAddress}:$Port" 2>&1|Out-String
+    if($LASTEXITCODE -ne 0){return ''}
+    $match=[regex]::Match($output,'(?<![0-9A-Fa-f])[0-9A-Fa-f]{40}(?![0-9A-Fa-f])')
+    if($match.Success){$match.Value.ToUpperInvariant()}else{''}
+}
+function Get-EtchStoreCertificate([string]$Hash){
+    if(-not $Hash){return $null}
+    Get-Item -LiteralPath "Cert:\LocalMachine\My\$Hash" -ErrorAction SilentlyContinue
+}
+function Get-EtchIpAddresses($Certificate){
+    $san=$Certificate.Extensions|Where-Object{$_.Oid.Value -eq '2.5.29.17'}|Select-Object -First 1
+    if(-not $san){return @()}
+    @([regex]::Matches($san.Format($false),'\b\d{1,3}(?:\.\d{1,3}){3}\b')|ForEach-Object{$_.Value})
+}
+function New-EtchReceipt($Certificate,[string]$State,[string]$Source){
+    [ordered]@{schema='org.etch.altium-managed-api-certificate';version='1.0.0';status=$State;source=$Source;listen_address=$ListenAddress;subject=$Certificate.Subject;thumbprint=$Certificate.Thumbprint;not_before=$Certificate.NotBefore.ToUniversalTime().ToString('o');not_after=$Certificate.NotAfter.ToUniversalTime().ToString('o');public_certificate=$PublicCertificatePath;private_key_exportable=$false;store='LocalMachine/My'}
+}
+function Remove-EtchStagedFile([string]$Path){
+    $full=Assert-EtchNoLink $Path
+    if($null -ne (Get-EtchPathAttributes $full)){[IO.File]::Delete($full)}
+}
+function Read-EtchStagedReceipt{
+    $full=Assert-EtchNoLink $stagedReceiptPath
+    if($null -eq (Get-EtchPathAttributes $full)){throw "No staged certificate receipt at $full."}
+    $staged=[IO.File]::ReadAllText($full)|ConvertFrom-Json
+    if(([string]$staged.thumbprint).ToUpperInvariant() -ne $Thumbprint){throw "The staged receipt names $($staged.thumbprint), not $Thumbprint."}
+    $staged
+}
+$cerType=[Security.Cryptography.X509Certificates.X509ContentType]::Cert
+switch($Action){
+'Inspect'{
+    $bound=Get-EtchBoundThumbprint;$certificate=Get-EtchStoreCertificate $bound
+    $facts=[ordered]@{action='inspect';listen_address=$ListenAddress;port=$Port;bound_thumbprint=$bound;found=($null -ne $certificate)}
+    if($certificate){
+        $facts.subject=$certificate.Subject;$facts.ip_addresses=@(Get-EtchIpAddresses $certificate);$facts.has_private_key=[bool]$certificate.HasPrivateKey
+        $facts.not_before=$certificate.NotBefore.ToUniversalTime().ToString('o');$facts.not_after=$certificate.NotAfter.ToUniversalTime().ToString('o')
+    }
+    $facts|ConvertTo-Json -Depth 6
+}
+'Reuse'{
+    $bound=Get-EtchBoundThumbprint
+    if($bound -ne $Thumbprint){throw "Refusing to reuse ${Thumbprint}: ${ListenAddress}:$Port is bound to '$bound'."}
+    $certificate=Get-EtchStoreCertificate $Thumbprint
+    if(-not $certificate -or -not $certificate.HasPrivateKey){throw "The bound certificate $Thumbprint is not in LocalMachine\My with its private key."}
+    if($certificate.Subject -ne "CN=$ListenAddress" -and (Get-EtchIpAddresses $certificate) -notcontains $ListenAddress){throw "The bound certificate $Thumbprint is not issued for $ListenAddress."}
+    if($PSCmdlet.ShouldProcess($PublicCertificatePath,"Rewrite the public certificate and receipt from the bound certificate $Thumbprint")){
+        $result=New-EtchReceipt $certificate 'reused' 'listener-binding'
+        $null=Write-EtchFileNoFollow $PublicCertificatePath $certificate.Export($cerType)
+        $null=Write-EtchTextNoFollow $ReceiptPath ($result|ConvertTo-Json -Depth 6)
+        $result|ConvertTo-Json -Depth 6
+    }
+}
+'Promote'{
+    $bound=Get-EtchBoundThumbprint
+    if($bound -ne $Thumbprint){throw "Not promoting ${Thumbprint}: ${ListenAddress}:$Port is bound to '$bound'."}
+    $null=Read-EtchStagedReceipt
+    $certificate=Get-EtchStoreCertificate $Thumbprint
+    if(-not $certificate){throw "The certificate $Thumbprint is not in LocalMachine\My."}
+    if($PSCmdlet.ShouldProcess($PublicCertificatePath,"Promote the staged certificate $Thumbprint")){
+        # The .cer is written from the store, never moved from the runtime-user-writable staging name.
+        $null=Write-EtchFileNoFollow $PublicCertificatePath $certificate.Export($cerType)
+        $null=Move-EtchFileNoFollow $stagedReceiptPath $ReceiptPath
+        Remove-EtchStagedFile $stagedCertificatePath
+        $result=[IO.File]::ReadAllText((Assert-EtchNoLink $ReceiptPath))|ConvertFrom-Json
+        $result|Add-Member -NotePropertyName bound_thumbprint -NotePropertyValue $bound -Force
+        $result|ConvertTo-Json -Depth 6
+    }
+}
+'Discard'{
+    $bound=Get-EtchBoundThumbprint
+    if($bound -eq $Thumbprint){throw "Refusing to remove ${Thumbprint}: http.sys binds it to ${ListenAddress}:$Port."}
+    $null=Read-EtchStagedReceipt
+    if($PSCmdlet.ShouldProcess($Thumbprint,'Remove the unbound staged certificate from LocalMachine\My')){
+        $certificate=Get-EtchStoreCertificate $Thumbprint
+        if($certificate){Remove-Item -LiteralPath "Cert:\LocalMachine\My\$Thumbprint" -DeleteKey -ErrorAction Stop}
+        Remove-EtchStagedFile $stagedCertificatePath
+        Remove-EtchStagedFile $stagedReceiptPath
+        [ordered]@{action='discard';thumbprint=$Thumbprint;removed=($null -ne $certificate);bound_thumbprint=$bound}|ConvertTo-Json -Depth 6
+    }
+}
+default{
+    $subject="CN=$ListenAddress"
+    $san="2.5.29.17={text}ipaddress=$ListenAddress"
+    if($PSCmdlet.ShouldProcess($subject,'Create a non-exportable machine TLS certificate')){
+        $certificate=New-SelfSignedCertificate -Subject $subject -FriendlyName $FriendlyName -CertStoreLocation 'Cert:\LocalMachine\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -KeyUsage DigitalSignature,KeyEncipherment -TextExtension @($san,'2.5.29.37={text}1.3.6.1.5.5.7.3.1') -NotAfter (Get-Date).AddYears($ValidYears)
+        # Elevated: both files are written without following links (etch-nofollow), from the certificate bytes.
+        # -Staged keeps the current .cer and receipt: the new ones wait under '.staged' until Promote.
+        $certificateTarget=$PublicCertificatePath;$receiptTarget=$ReceiptPath
+        if($Staged){$certificateTarget=$stagedCertificatePath;$receiptTarget=$stagedReceiptPath}
+        $null=Write-EtchFileNoFollow $certificateTarget $certificate.Export($cerType)
+        $result=New-EtchReceipt $certificate $Status 'created'
+        $null=Write-EtchTextNoFollow $receiptTarget ($result|ConvertTo-Json -Depth 6)
+        if($Staged){$result.staged=$true;$result.staged_certificate=$stagedCertificatePath;$result.staged_receipt=$stagedReceiptPath}
+        $result|ConvertTo-Json -Depth 6
+    }
+}
 }

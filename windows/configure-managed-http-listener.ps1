@@ -119,6 +119,7 @@ $prefix="${scheme}://${ListenAddress}:$Port$routePath"
 $loopbackPrefix="http://127.0.0.1:$Port$routePath"
 $prefixes=if($Mode -eq 'HostOnly'){@($loopbackPrefix,$prefix)}else{@($prefix)}
 if($Mode -eq 'HostOnly' -and -not $CertificateThumbprint){throw 'HostOnly mode requires -CertificateThumbprint for TLS.'}
+$boundThumbprint=''
 if($Mode -eq 'HostOnly' -and $AllowedClientAddresses.Count -eq 0){throw 'HostOnly mode requires one or more exact -AllowedClientAddresses.'}
 if($AllowedRoots.Count -eq 0 -or @($AllowedRoots|Where-Object{[string]::IsNullOrWhiteSpace($_)}).Count -gt 0){throw 'AllowedRoots must contain explicit non-empty Windows paths.'}
 # Explicit -AllowedRoots get the plugin's textual rules (AllowedRootRules; etch setup --add-root also checks the
@@ -190,6 +191,12 @@ if($PSCmdlet.ShouldProcess($ConfigPath,"Configure managed Altium listener $prefi
         & netsh http add sslcert ipport="${ListenAddress}:$Port" certhash=$CertificateThumbprint appid=$appId certstorename=MY 2>$null|Out-Null
         if($LASTEXITCODE -ne 0){& netsh http update sslcert ipport="${ListenAddress}:$Port" certhash=$CertificateThumbprint appid=$appId certstorename=MY|Out-Null}
         if($LASTEXITCODE -ne 0){throw 'Failed to bind the TLS certificate with HTTP.sys.'}
+        # Re-read the binding: netsh can return 0 and keep the old certificate. The certificate hash is the only
+        # 40-hex-digit value in the (localised) output; etch setup promotes a new certificate only on a match.
+        $bindingText=& netsh http show sslcert ipport="${ListenAddress}:$Port" 2>&1|Out-String
+        $bindingMatch=[regex]::Match($bindingText,'(?<![0-9A-Fa-f])[0-9A-Fa-f]{40}(?![0-9A-Fa-f])')
+        $boundThumbprint=if($bindingMatch.Success){$bindingMatch.Value.ToUpperInvariant()}else{''}
+        if($boundThumbprint -ne $CertificateThumbprint.ToUpperInvariant()){throw "HTTP.sys binds ${ListenAddress}:$Port to '$boundThumbprint', not $CertificateThumbprint."}
         $staging="$FirewallRule (staging)"
         Get-NetFirewallRule -DisplayName $staging -ErrorAction SilentlyContinue|Remove-NetFirewallRule
         New-NetFirewallRule -DisplayName $staging -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -LocalAddress $ListenAddress -RemoteAddress $AllowedClientAddresses -Profile Any -ErrorAction Stop|Out-Null
@@ -210,4 +217,4 @@ if($PSCmdlet.ShouldProcess($ConfigPath,"Configure managed Altium listener $prefi
     }
     Write-ConfigReplacing $ConfigPath ($config|ConvertTo-Json -Depth 6)
 }
-[ordered]@{mode=$Mode;prefix=$prefix;prefixes=$prefixes;removed_prefixes=@($previousPrefixes|Where-Object{$_ -and $prefixes -notcontains $_});user=$user;firewall=$(if($Mode -eq 'HostOnly'){'enabled-exact-client-allowlist'}else{'not-required'});allowed_clients=$config.allowedClientAddresses;allowed_roots=$config.allowedRoots;config=$ConfigPath}|ConvertTo-Json
+[ordered]@{mode=$Mode;prefix=$prefix;prefixes=$prefixes;removed_prefixes=@($previousPrefixes|Where-Object{$_ -and $prefixes -notcontains $_});user=$user;firewall=$(if($Mode -eq 'HostOnly'){'enabled-exact-client-allowlist'}else{'not-required'});allowed_clients=$config.allowedClientAddresses;allowed_roots=$config.allowedRoots;config=$ConfigPath;bound_thumbprint=$boundThumbprint}|ConvertTo-Json

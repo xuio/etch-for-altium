@@ -35,7 +35,10 @@ Secrets (token, HMAC secret) stay in their own files; never put them in `config.
 
 On the host: `etch setup --allow-remote <address or CIDR>` (repeatable, administrator, `--dry-run` supported;
 `--listen-address`, `--port`). It folds in `windows/new-managed-api-certificate.ps1` (host-only TLS
-certificate, reused when one exists for the address) and `windows/configure-managed-http-listener.ps1`
+certificate: the one http.sys already binds to the address and port is reused when it is issued for the address,
+has its private key and 30 days left, and the `.cer` file and receipt are rewritten from it; a new certificate is
+staged and replaces the `.cer` file and receipt only after the listener reports it bound, otherwise it is removed
+again and the old files stay) and `windows/configure-managed-http-listener.ps1`
 (https prefix on the non-loopback IPv4 address plus the plain `http://127.0.0.1:<port>/` prefix for etch on
 the host itself, `requireSignedRequests`, `allowedClientAddresses` = loopback + the given IPv4 addresses/CIDR
 blocks (wider than /8 only with `--allow-broad-remote`; IPv6 is not supported yet), URL ACLs, TLS binding,

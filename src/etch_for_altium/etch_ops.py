@@ -876,7 +876,9 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
             add("warn" if days < 30 else "ok", "tls", f"certificate verified, expires in {days} days",
                 "renew the host listener certificate and copy the new CA to ~/.config/etch/host-ca.pem" if days < 30 else "")
         except (OSError, ssl.SSLError, KeyError) as exc:
-            add("fail", "tls", str(exc), "the host certificate does not match ~/.config/etch/host-ca.pem; copy the current CA")
+            mismatch = local_tls_mismatch(settings, url.hostname, port) if settings.local else None
+            add("fail", "tls", *(mismatch or (str(exc), "the host certificate does not match ~/.config/etch/host-ca.pem; "
+                                                       "copy the current CA")))
             return checks
     bridge = server_proof_row(bridge_factory, settings, add)
     if bridge is False:
@@ -958,6 +960,28 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
     add(*etch_compat.doctor_check(bridge))
     re_overlay_check(bridge, add)
     return checks
+
+
+def local_tls_mismatch(settings: etch_daily.EtchSettings, host: str, port: int, *,
+                       fetch: Callable[[str, int], bytes] | None = None) -> tuple[str, str] | None:
+    """Local mode, failed TLS check: (detail, hint) naming the thumbprint the listener serves and the one in the
+    certificate file, or None when they agree or either cannot be read."""
+    import ssl
+
+    from . import etch_remote
+    try:
+        served = etch_remote.certificate_thumbprint((fetch or etch_remote.fetch_certificate)(host, port))
+        on_file = etch_remote.certificate_thumbprint(Path(settings.ca_file).expanduser().read_bytes())
+    except (OSError, ValueError, ssl.SSLError, etch_remote.RemoteSetupError):
+        return None
+    if served == on_file:
+        return None
+    clients = [str(entry).strip() for entry in local_server_facts(settings).get("allowed_clients") or []
+               if str(entry).strip() and not loopback_only_entry(str(entry))]
+    allow = " ".join(f"--allow-remote {entry}" for entry in clients) or "--allow-remote <client address>"
+    return (f"the listener on {host}:{port} serves certificate {served}, but {settings.ca_file} holds {on_file}",
+            f"from an administrator terminal on this host run `etch setup {allow}`: it rewrites {settings.ca_file} and "
+            f"its receipt from the bound certificate {served} (no new certificate; remote clients keep their pin)")
 
 
 def local_server_facts(settings: etch_daily.EtchSettings) -> dict:
