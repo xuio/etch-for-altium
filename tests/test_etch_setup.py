@@ -39,6 +39,8 @@ def _altium(root: Path, version: str, folder: str, guid: str) -> dict:
 def fake_altium(tmp_path, monkeypatch, windows):
     monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "PD"))
     monkeypatch.setenv("ETCH_CONFIG", str(tmp_path / "cfg" / "config.json"))
+    # The setup-flow tests use older fake installs; the supported-version floor has its own tests below.
+    monkeypatch.setattr(product, "ALTIUM_MINIMUM_SUPPORTED", "25.0")
     builds = [_altium(tmp_path, "25.8.1.20", "AD25", "AAAA"), _altium(tmp_path, "26.10.1.5", "AD26", "BBBB")]
 
     def pin():   # the release wheel pins the release zip (here: whatever _zip wrote last)
@@ -460,3 +462,18 @@ def test_setup_refuses_unstamped_package_and_cleans_failed_unpack(fake_altium, m
     with pytest.raises(SetupError):
         etch_setup.verify_package(archive, allow_unverified=True)
     assert not folder.exists()
+
+
+def test_altium_minimum_supported_is_26_12():
+    assert product.ALTIUM_MINIMUM_SUPPORTED == "26.12"
+    assert [product.altium_supported(v) for v in ("26.12.2.9", "26.12", "27.1.0.4", "26.10.1.5", "25.8.1.20", "", None, "x")] \
+        == [True, True, True, False, False, False, False, False]
+
+
+def test_setup_refuses_an_altium_older_than_26_12(fake_altium, monkeypatch):
+    monkeypatch.setattr(product, "ALTIUM_MINIMUM_SUPPORTED", "26.12")
+    monkeypatch.setattr(etch_setup, "installed_receipt", lambda path=None: {})
+    with pytest.raises(SetupError) as error:
+        etch_setup.setup(_args(altium="26", plugin_zip=str(_zip(fake_altium))), log=lambda line: None,
+                         builds=fake_altium.builds, running=False, admin=True, script_runner=lambda *a: pytest.fail("ran"))
+    assert error.value.code == "ALTIUM_UNSUPPORTED" and "26.12 or newer" in str(error.value)

@@ -134,6 +134,9 @@ which always share one version number.
 
 ### Removed
 
+- Altium 26.10 is no longer supported: etch 1.8.1 needs Altium 26.12 or newer. `etch setup` refuses an older
+  Altium (`ALTIUM_UNSUPPORTED`), `etch doctor` fails its `altium` row there, and no qualification is recorded for it.
+  etch 1.8.0 keeps working on 26.10.
 - Pre-rename names are no longer read. Published 1.8.0 builds already read only the current names, so an installed
   1.8.0 needs nothing. Data written by pre-release builds must use the current names: schema ids `org.etch.*`,
   sidecar folders `.etch-backups`, `.etch-staging`, `.etch-change-sets` and `.etch-library-transactions`, the

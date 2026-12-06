@@ -885,6 +885,10 @@ def setup(args: argparse.Namespace, *, log: Callable[[str], None] = print,
         return _user_config_only(args, result, step=step)
     installs = detect_altium(builds)
     altium = choose_altium(installs, args.altium, ask=ask)
+    if not product.altium_supported(altium.version):
+        raise SetupError("ALTIUM_UNSUPPORTED", f"Altium {altium.version} is not supported by this etch; it needs Altium "
+                         f"{product.ALTIUM_MINIMUM_SUPPORTED} or newer",
+                         "update Altium Designer (or pass --altium <a newer installation>); etch 1.8.0 still runs on 26.10")
     result["altium"] = asdict(altium)
     if removed := remove_legacy_dev_stages(dry_run=dry, step=step):
         result["removed_legacy_dev_stages"] = removed

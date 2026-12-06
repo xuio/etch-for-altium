@@ -160,7 +160,7 @@ def test_source_only_commands_refuse_on_an_installed_package(tmp_path, monkeypat
     assert etch_cli.main(["dev", "reload"]) != 0
     assert "`etch dev` needs a source checkout of etch (see BUILDING.md)" in capsys.readouterr().err
     monkeypatch.setattr(etch_setup.etch_platform, "is_windows", lambda: True)
-    altium = etch_setup.AltiumInstall("26.10", "C:/A", "C:/A/System", "C:/A/X2.exe", "C:/ext")
+    altium = etch_setup.AltiumInstall("26.12", "C:/A", "C:/A/System", "C:/A/X2.exe", "C:/ext")
     monkeypatch.setattr(etch_setup, "detect_altium", lambda builds=None: [altium])
     with pytest.raises(etch_setup.SetupError) as refused:
         etch_setup.setup(argparse.Namespace(from_source=True, plugin_zip=None, altium=None, dry_run=True,

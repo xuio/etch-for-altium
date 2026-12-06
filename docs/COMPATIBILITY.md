@@ -4,14 +4,16 @@ Which Altium Designer versions etch 1.8 is tested with.
 
 | Altium Designer | Status |
 |---|---|
-| 26.12.2.9 | Supported. The self test passes in all 17 self-testable families; listed in the maintainer list. |
-| 26.10.1.5 | Supported. The oldest supported version, and the version etch is built against. |
+| 26.12.2.9 | Supported. The self test passes; 13 families are qualified for writes on the route basis; listed in the maintainer list. |
+| 26.10.1.5 | Not supported from etch 1.8.1 on (`etch setup` refuses it, `etch doctor` fails). etch 1.8.0 runs on it. |
 | 26.8.1.31 | Worked with earlier etch versions. Not tested with etch 1.8 and not supported. |
 
 - **Windows:** Windows 10 or 11, x64, where Altium Designer runs. The etch client also runs on macOS and Linux
   and drives Altium on the Windows PC in remote mode.
+- **Minimum version:** Altium 26.12. On an older Altium, `etch setup` stops with `ALTIUM_UNSUPPORTED`, `etch doctor`
+  fails its `altium` row, and no qualification is recorded.
 - **One build for every supported version.** The plugin is a .NET 8 x64 assembly. Each release is compiled against
-  the oldest supported Altium (26.10.1.5), and that one build runs on 26.10 and every newer Altium. You never
+  one pinned set of Altium reference assemblies, and that one build runs on 26.12 and every newer Altium. You never
   rebuild etch for an Altium update.
 
 ## Newer Altium

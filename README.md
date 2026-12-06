@@ -48,7 +48,7 @@ that the agent calls through MCP or the CLI; the skills teach it which one to us
 
 - **Altium Designer on Windows**, installed. etch automates your existing Altium; it does
   not replace it.
-- **Altium versions:** 26.10 and newer, on Windows 10/11 x64. Tested versions:
+- **Altium versions:** 26.12 and newer, on Windows 10/11 x64. Tested versions:
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 - Python 3.11 or newer on the Altium PC and on any other client machine (the Windows installer brings its
   own Python).

@@ -106,13 +106,13 @@ def test_family_qualification_prefers_maintainer_then_selftest_then_manual(store
 def test_revoke_removes_only_my_manual_records_for_the_running_build(store):
     compat.append_record("manual", ["pcb"], "alice", "r", None, build=BUILD)
     compat.append_record("manual", ["pcb"], "bob", "r", None, build=BUILD)
-    compat.append_record("manual", ["pcb"], "alice", "r", None, build={**BUILD, "altium_version": "26.10.1.5"})
+    compat.append_record("manual", ["pcb"], "alice", "r", None, build={**BUILD, "altium_version": "27.1.0.4"})
     compat.append_record("selftest", ["pcb"], "alice", "", None, build=BUILD)
     removed = compat.revoke_manual(BUILD, by="alice")
     assert len(removed) == 1
     left = compat.load_records()
     assert [(r["kind"], r["by"], r["altium_version"]) for r in left] == [
-        ("manual", "bob", "26.12.2.9"), ("manual", "alice", "26.10.1.5"), ("selftest", "alice", "26.12.2.9")]
+        ("manual", "bob", "26.12.2.9"), ("manual", "alice", "27.1.0.4"), ("selftest", "alice", "26.12.2.9")]
     assert compat.revoke_manual(BUILD, by="alice") == []
 
 
@@ -366,3 +366,14 @@ def test_pick_latest_finds_the_list_assets():
     release = up.pick_latest([{"tag_name": "v9.9.9", "draft": False, "prerelease": False, "assets": [
         {"name": compat.LIST_ASSET}, {"name": compat.LIST_SIGNATURE}]}])
     assert release.compat == {"name": compat.LIST_ASSET} and release.compat_signature == {"name": compat.LIST_SIGNATURE}
+
+
+def test_no_record_is_written_for_an_altium_older_than_26_12(store):
+    with pytest.raises(compat.CompatError) as error:
+        compat.append_record("manual", ["pcb"], "alice", "r", None, build={**BUILD, "altium_version": "26.10.1.5"})
+    assert error.value.code == "ALTIUM_UNSUPPORTED"
+
+
+def test_doctor_fails_on_an_altium_older_than_26_12(store):
+    status, name, detail, hint = compat.doctor_check(Bridge({**_summary(), "altium_version": "26.10.1.5"}))
+    assert (status, name) == ("fail", "altium") and "26.10.1.5 is not supported" in detail and "26.12 or newer" in detail
