@@ -8,7 +8,22 @@ using DXP;
 
 namespace Etch.Plugin;
 
-internal sealed record WorkerBriefStatus(bool ready, long generation, string? sha256, string? version, bool restart_required, int retained_context_count, int reload_budget, bool reload_ceiling_disabled, bool reload_enabled);
+internal sealed record WorkerBriefStatus(bool ready, long generation, string? sha256, string? version, bool restart_required, int retained_context_count, int reload_budget, bool reload_ceiling_disabled, bool reload_enabled, WorkerBuild? build = null);
+
+/// <summary>Which build the loaded worker is (/v1/health <c>worker.build</c>): its version, the host plugin's
+/// (installed release) version, where it was loaded from (<c>release</c>: next to the host plugin;
+/// <c>instance-dev</c>: a per-instance <c>worker\current</c> staged by <c>etch dev reload</c>) and whether that
+/// dev worker is older than the release. <c>etch doctor</c> fails on <c>older_than_host</c>; <c>etch setup</c>
+/// retires (renames) such dev workers.</summary>
+internal sealed record WorkerBuild(string? worker_version, string? host_version, string source, bool older_than_host)
+{
+    internal static WorkerBuild Describe(string? workerVersion, string? hostVersion, string? sourcePath, string stagedPath)
+    {
+        var dev = sourcePath is not null && string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(stagedPath), StringComparison.OrdinalIgnoreCase);
+        var older = dev && System.Version.TryParse(workerVersion, out var worker) && System.Version.TryParse(hostVersion, out var host) && worker < host;
+        return new(workerVersion, hostVersion, dev ? "instance-dev" : "release", older);
+    }
+}
 
 /// <summary>
 /// Stable extension-side owner of the collectible action assembly.  Altium only
@@ -156,7 +171,8 @@ internal static class ReloadableWorkerHost
             VerifyPendingUnloads();
             var retained = RetainedContextCount();
             var budget = EffectiveReloadBudget();
-            return new(_active is not null, _active?.Generation ?? 0, _active?.Sha256, _active?.Version, !ReloadCeilingDisabled && retained >= budget, retained, budget, ReloadCeilingDisabled, ReloadEnabled);
+            return new(_active is not null, _active?.Generation ?? 0, _active?.Sha256, _active?.Version, !ReloadCeilingDisabled && retained >= budget, retained, budget, ReloadCeilingDisabled, ReloadEnabled,
+                WorkerBuild.Describe(_active?.Version, typeof(ReloadableWorkerHost).Assembly.GetName().Version?.ToString(), _active?.SourcePath ?? SourcePath(), StagedWorkerPath()));
         }
     }
 
@@ -363,9 +379,11 @@ internal static class ReloadableWorkerHost
         return result.ToArray();
     }
 
+    private static string StagedWorkerPath() => Path.Combine(ServerConfig.Root, "worker", "current", WorkerFileName);
+
     private static string SourcePath()
     {
-        var staged = Path.Combine(ServerConfig.Root, "worker", "current", WorkerFileName);
+        var staged = StagedWorkerPath();
         return File.Exists(staged) ? staged : Path.Combine(Path.GetDirectoryName(typeof(ReloadableWorkerHost).Assembly.Location)!, WorkerFileName);
     }
 

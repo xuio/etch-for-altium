@@ -219,7 +219,7 @@ def test_download_verified_accepts_digest_and_signature(tmp_path):
 
 def test_download_refuses_a_digest_mismatch_and_deletes_the_file(tmp_path):
     release, files = _signed_release()
-    files[release.installer["name"]] = INSTALLER[:-1] + b"X"           # same size, other bytes
+    files[release.installer["name"]] = INSTALLER[:-1] + bytes([INSTALLER[-1] ^ 1])  # same size, other bytes
     with pytest.raises(UpdateError) as caught:
         up.download_verified(release, PUBLIC, tmp_path, env={}, opener=_opener(files))
     assert caught.value.code == "UPDATE_DIGEST_MISMATCH" and not list(tmp_path.iterdir())

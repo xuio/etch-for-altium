@@ -29,6 +29,28 @@ internal static class AltiumCompatCore
 
     internal sealed record Refused(string Code, string Message, Dictionary<string, object?> Details);
 
+    /// <summary>The oldest Altium release etch writes on (the Python side's ALTIUM_MINIMUM_SUPPORTED). Older builds keep
+    /// reads; a write is refused even when an old qualification record (for example a 26.10 compat record) applies.</summary>
+    internal const string MinimumSupported = "26.12";
+    internal const string UnsupportedMessage = "etch writes need Altium " + MinimumSupported + " or newer; reads still work";
+
+    /// <summary>True when an Altium version (<c>26.12.2.9</c>, <c>26.12</c>) is <see cref="MinimumSupported"/> or newer. Unreadable = false.</summary>
+    internal static bool Supported(string? altiumVersion)
+    {
+        static int[]? Key(string? value)
+        {
+            var parts = (value ?? "").Split('.');
+            if (parts.Length < 2) return null;
+            var key = new int[2];
+            for (var i = 0; i < 2; i++)
+                if (!int.TryParse(parts[i], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out key[i])) return null;
+            return key;
+        }
+        var version = Key(altiumVersion);
+        var minimum = Key(MinimumSupported)!;
+        return version is not null && (version[0] > minimum[0] || (version[0] == minimum[0] && version[1] >= minimum[1]));
+    }
+
     /// <summary>The dispatcher's compatibility decision before any lease (null = run): an incompatible host serves only
     /// system.ping/system.worker.status; an action the probe hid is refused (reads and writes); a write needs a qualified
     /// family, or a self-test marker whose targets are all inside its work dir. Reads are never blocked by qualification.</summary>
@@ -48,6 +70,8 @@ internal static class AltiumCompatCore
             d["reasons"] = verdict.Reasons;
             return new("ALTIUM_SURFACE_INCOMPATIBLE", IncompatibleHint(altiumVersion, action), d);
         }
+        if (mutating && !Supported(altiumVersion))
+            return new("ALTIUM_UNSUPPORTED", UnsupportedMessage, Details("update Altium Designer to " + MinimumSupported + " or newer; etch 1.8.0 still writes on 26.10"));
         if (!mutating || familyQualified() || selfTest is { Allowed: true })
             return null;
         var u = Details(UnqualifiedHint(altiumVersion, family));
@@ -75,6 +99,8 @@ internal static class AltiumCompatCore
     internal static Dictionary<string, (string Kind, string? At)> Qualification(IEnumerable<JsonNode?> records, string altiumVersion,
         IReadOnlyDictionary<string, string> running, IEnumerable<string> families)
     {
+        if (!Supported(altiumVersion))
+            return new Dictionary<string, (string, string?)>(StringComparer.Ordinal);   // no record qualifies an unsupported Altium
         var applying = records.Where(r => Applies(r, altiumVersion, running) && Array.IndexOf(Kinds, (string?)r!["kind"]) >= 0)
             .OrderBy(r => Array.IndexOf(Kinds, (string?)r!["kind"])).ToArray();
         var result = new Dictionary<string, (string, string?)>(StringComparer.Ordinal);

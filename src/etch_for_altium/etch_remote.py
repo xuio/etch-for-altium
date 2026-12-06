@@ -195,16 +195,43 @@ def allow_remote(args: Any, *, instance_id: str, log: Callable[[str], None], ste
     receipt = etch_platform.read_json(Path(cert_receipt)) if Path(cert_receipt).is_file() else {}
     certificate = Path(etch_platform.LOCAL_CERTIFICATE)
     reuse, certificate_state = certificate_reusable(receipt, listen, certificate)
+    cert_script = _script(tool_root, CERT_SCRIPT)
+    cert_paths = ["-ListenAddress", listen, "-PublicCertificatePath", str(certificate), "-ReceiptPath", cert_receipt]
+
+    def cert_action(action: str, *extra: str) -> dict:
+        return script_runner(cert_script, ["-Action", action, *cert_paths, "-Port", str(port), *extra])
+
+    bound: dict = {}
+    if not dry:
+        # The certificate http.sys actually serves wins over the receipt: a missing receipt, or one that names another
+        # thumbprint, must not mint a new certificate while a valid one is bound (clients pinned that one).
+        bound = cert_action("Inspect") or {}
+        bound_thumbprint = str(bound.get("bound_thumbprint") or "").upper()
+        recorded = str(receipt.get("thumbprint") or "").upper()
+        on_file = certificate_thumbprint(certificate.read_bytes()) if certificate.is_file() else ""
+        if bound_thumbprint and not (bound_thumbprint == recorded == on_file):
+            usable, why = bound_reusable(bound, listen)
+            if usable:
+                step(f"reuse the certificate bound to {listen}:{port} ({bound_thumbprint}); rewrite {certificate} and its receipt")
+                receipt = cert_action("Reuse", "-Thumbprint", bound_thumbprint)
+                reuse, certificate_state = True, "reused (bound to the listener)"
+            elif reuse:
+                log(f"The certificate bound to {listen}:{port} ({bound_thumbprint}) is not reusable ({why}); "
+                    f"the listener is rebound to {receipt.get('thumbprint')}.")
     summary: dict[str, Any] = {"listen_address": listen, "port": port, "allowed_clients": allowed,
                                "firewall_rule": rule, "server_config": str(server_path),
                                "certificate": certificate_state, "credentials": "rotated" if rotate else "kept"}
+    new_thumbprint = ""
     if not reuse:
-        step(f"{'renew' if certificate_state.startswith('renewed') else 'create'} the host-only TLS certificate for {listen} "
-             f"({CERT_SCRIPT}){' - ' + certificate_state if certificate_state.startswith('renewed') else ''}")
+        renew = certificate_state.startswith("renewed")
+        step(f"{'renew' if renew else 'create'} the host-only TLS certificate for {listen} "
+             f"({CERT_SCRIPT}){' - ' + certificate_state if renew else ''}; it replaces {certificate} only after the "
+             f"listener has bound it" + ("" if not dry else f" (reused instead when the certificate bound to {listen}:{port} fits)"))
         if not dry:
-            receipt = script_runner(_script(tool_root, CERT_SCRIPT), ["-ListenAddress", listen,
-                                                             "-PublicCertificatePath", str(certificate),
-                                                             "-ReceiptPath", cert_receipt])
+            receipt = cert_action("Create", "-Status", "renewed" if renew else "created", "-Staged")
+            new_thumbprint = str(receipt.get("thumbprint") or "").upper()
+            if not re.fullmatch(r"[0-9A-F]{40}", new_thumbprint):
+                raise RemoteSetupError("CERTIFICATE_NOT_CREATED", f"{CERT_SCRIPT} reported no thumbprint")
     step(f"listener https://{listen}:{port}/ + http://127.0.0.1:{port}/ (signed requests), firewall rule '{rule}' for {', '.join(allowed)}")
     if rotate:
         step("rotate the bearer token and signing secret: every existing etch-connect line stops working; "
@@ -213,11 +240,26 @@ def allow_remote(args: Any, *, instance_id: str, log: Callable[[str], None], ste
         log("would print (for `etch setup --connect -`): etch-connect/1 url=https://%s:%d cert-sha256=<sha256> token=<token> hmac=<secret> instance=%s"
             % (listen, port, instance_id))
         return {**summary, "status": "dry-run"}
-    script_runner(_script(tool_root, LISTENER_SCRIPT), ["-Mode", "HostOnly", "-ListenAddress", listen, "-Port", str(port),
-                                                "-ConfigPath", str(server_path), "-FirewallRule", rule,
-                                                "-CertificateThumbprint", str(receipt.get("thumbprint") or ""),
-                                                "-AllowedClientAddresses", ",".join(allowed)]
-                  + (["-RotateCredentials"] if rotate else []))
+    thumbprint = str(receipt.get("thumbprint") or "")
+    try:
+        listener = script_runner(_script(tool_root, LISTENER_SCRIPT),
+                                 ["-Mode", "HostOnly", "-ListenAddress", listen, "-Port", str(port),
+                                  "-ConfigPath", str(server_path), "-FirewallRule", rule,
+                                  "-CertificateThumbprint", thumbprint,
+                                  "-AllowedClientAddresses", ",".join(allowed)]
+                                 + (["-RotateCredentials"] if rotate else [])) or {}
+        reported = str(listener.get("bound_thumbprint") or "").upper()
+        if reported and reported != thumbprint.upper():
+            raise RemoteSetupError("CERTIFICATE_NOT_BOUND", f"the listener reports {reported} bound to {listen}:{port}, not {thumbprint}")
+        if new_thumbprint and reported != new_thumbprint:
+            raise RemoteSetupError("CERTIFICATE_NOT_BOUND", f"the listener did not report the new certificate {new_thumbprint} "
+                                   f"bound to {listen}:{port} (reported {reported or 'nothing'})")
+    except Exception as failure:
+        if new_thumbprint:
+            _settle_new_certificate(cert_action, new_thumbprint, listen, port, certificate, failure)
+        raise
+    if new_thumbprint:
+        receipt = cert_action("Promote", "-Thumbprint", new_thumbprint)
     server = etch_platform.read_json(server_path)
     token, secret = server.get("bearerToken"), server.get("hmacSecret")
     if not token or not secret:
@@ -233,6 +275,58 @@ def allow_remote(args: Any, *, instance_id: str, log: Callable[[str], None], ste
     log("and paste this line (it holds the credentials: pass it only to the client, keep it out of shell history):")
     log("  " + format_line(url, certificate_sha256(certificate), token, secret, instance_id))
     return {**summary, "status": "configured", "url": url, "connection_line_printed": True}
+
+
+def _settle_new_certificate(cert_action: Callable[..., dict], thumbprint: str, listen: str, port: int,
+                            certificate: Path, failure: BaseException) -> None:
+    """After a failed listener step: files follow whatever http.sys binds. Bound new certificate -> promote it;
+    unbound -> remove it from LocalMachine\\My and keep the old .cer and receipt. Raises a named error either way."""
+    try:
+        bound = str((cert_action("Inspect") or {}).get("bound_thumbprint") or "").upper()
+        if bound == thumbprint:
+            cert_action("Promote", "-Thumbprint", thumbprint)
+            outcome = f"http.sys already binds the new certificate {thumbprint}; {certificate} and the receipt now name it"
+        else:
+            cert_action("Discard", "-Thumbprint", thumbprint)
+            outcome = (f"the new certificate {thumbprint} was removed from LocalMachine\\My; {certificate} and the receipt "
+                       f"are unchanged (http.sys binds {bound or 'nothing'})")
+    except Exception as cleanup:  # noqa: BLE001  (reported together with the first failure)
+        raise RemoteSetupError("CERTIFICATE_CLEANUP_FAILED",
+                               f"binding the new certificate {thumbprint} to {listen}:{port} failed ({failure}) and the "
+                               f"cleanup failed too ({cleanup})",
+                               f"run `{CERT_SCRIPT} -Action Inspect -ListenAddress {listen} -Port {port}` elevated and "
+                               "remove the unbound certificate by hand") from failure
+    raise RemoteSetupError("CERTIFICATE_NOT_BOUND", f"binding the new certificate to {listen}:{port} failed ({failure}); {outcome}",
+                           "check that the shell is elevated and nothing else holds the binding, then re-run") from failure
+
+
+def bound_reusable(facts: Mapping[str, Any], listen: str, *, now: Any = None) -> tuple[bool, str]:
+    """Whether the certificate http.sys binds to listen:port (``-Action Inspect`` facts) can serve as the host
+    certificate: in LocalMachine\\My with its private key, issued for ``listen`` (CN or IP SAN), CERT_RENEW_DAYS left."""
+    from datetime import datetime, timedelta, timezone
+    if not re.fullmatch(r"[0-9A-Fa-f]{40}", str(facts.get("bound_thumbprint") or "")):
+        return False, "no certificate is bound"
+    if not facts.get("found"):
+        return False, "it is not in LocalMachine\\My"
+    if facts.get("has_private_key") is not True:
+        return False, "its private key is missing"
+    if facts.get("subject") != f"CN={listen}" and listen not in (facts.get("ip_addresses") or []):
+        return False, f"it is not issued for {listen}"
+    try:
+        not_after = datetime.fromisoformat(str(facts.get("not_after")).replace("Z", "+00:00"))
+        if not_after.tzinfo is None:
+            not_after = not_after.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return False, "it has no readable expiry"
+    if not_after - (now or datetime.now(timezone.utc)) < timedelta(days=CERT_RENEW_DAYS):
+        return False, f"it expires {not_after.date().isoformat()}"
+    return True, "reusable"
+
+
+def certificate_thumbprint(der_or_pem: bytes) -> str:
+    """Windows thumbprint (SHA-1 of the DER, upper-case hex) of a certificate."""
+    der = ssl.PEM_cert_to_DER_cert(der_or_pem.decode("ascii")) if b"-----BEGIN" in der_or_pem else der_or_pem
+    return hashlib.sha1(der).hexdigest().upper()  # noqa: S324  (identifier, not a security hash)
 
 
 def certificate_reusable(receipt: Mapping[str, Any], listen: str, certificate: Path, *, now: Any = None) -> tuple[bool, str]:

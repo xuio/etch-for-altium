@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from . import etch_daily, etch_design, etch_platform, etch_resources, etch_site, managed_bridge
+from . import __version__, etch_daily, etch_design, etch_platform, etch_resources, etch_site, managed_bridge
 from .managed_bridge import ManagedBridge, ManagedBridgeError
 
 TOOL_ROOT = Path(__file__).resolve().parents[2]
@@ -160,6 +160,34 @@ def worker_check(worker: dict) -> tuple[str, str, str, str]:
         return ("warn", "worker", f"generation {worker.get('generation')}, {remaining} hot reload(s) left",
                 "restart Altium soon")
     return "ok", "worker", f"generation {worker.get('generation')}, {remaining} hot reloads left", ""
+
+
+def _version_tuple(value: Any) -> tuple[int, ...] | None:
+    parts = re.findall(r"\d+", str(value or ""))
+    return tuple(int(part) for part in parts[:4]) + (0,) * (4 - min(len(parts), 4)) if parts else None
+
+
+def worker_build_check(worker: dict, *, local_release: str | None = None) -> tuple[str, str, str, str] | None:
+    """The `etch doctor` worker-build row: fail when the loaded worker is a per-instance dev worker (staged by
+    `etch dev reload`) older than the installed release. From ``/v1/health`` ``worker.build`` (plugin 1.8.2+);
+    an older plugin reports only ``worker.version``, which local doctor compares with this etch (the installed
+    release on the host). None when there is nothing to report."""
+    build = worker.get("build") if isinstance(worker.get("build"), dict) else None
+    hint = ("run `etch setup` on the host (it renames stale per-instance dev workers out of the way) and restart "
+            "Altium, or `etch dev reload` a current build")
+    if build is not None:
+        if build.get("older_than_host"):
+            return ("fail", "worker build", f"per-instance dev worker {build.get('worker_version')} is older than the "
+                    f"installed release {build.get('host_version')}", hint)
+        if build.get("source") == "instance-dev":
+            return ("ok", "worker build", f"per-instance dev worker {build.get('worker_version')} "
+                    f"(installed release {build.get('host_version')})", "")
+        return "ok", "worker build", f"release worker {build.get('worker_version')}", ""
+    loaded, release = _version_tuple(worker.get("version")), _version_tuple(local_release)
+    if loaded and release and loaded < release:
+        return ("fail", "worker build", f"the loaded worker {worker.get('version')} is older than this etch "
+                f"{local_release}", hint)
+    return None
 
 
 def export_on_save_check(bridge) -> tuple[str, str, str, str]:
@@ -848,7 +876,9 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
             add("warn" if days < 30 else "ok", "tls", f"certificate verified, expires in {days} days",
                 "renew the host listener certificate and copy the new CA to ~/.config/etch/host-ca.pem" if days < 30 else "")
         except (OSError, ssl.SSLError, KeyError) as exc:
-            add("fail", "tls", str(exc), "the host certificate does not match ~/.config/etch/host-ca.pem; copy the current CA")
+            mismatch = local_tls_mismatch(settings, url.hostname, port) if settings.local else None
+            add("fail", "tls", *(mismatch or (str(exc), "the host certificate does not match ~/.config/etch/host-ca.pem; "
+                                                       "copy the current CA")))
             return checks
     bridge = server_proof_row(bridge_factory, settings, add)
     if bridge is False:
@@ -864,6 +894,9 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
                 "check --instance and its configured URL; no jobs submitted")
             return checks
         add(*worker_check(health.get("worker") or {}))
+        if row := worker_build_check(health.get("worker") or {},
+                                     local_release=__version__ if etch_daily.is_local_mode() else None):
+            add(*row)
         add(*pause_check(health))
         plugin_config = health.get("config")
         if isinstance(plugin_config, dict) and plugin_config.get("status") == "invalid":
@@ -927,6 +960,28 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
     add(*etch_compat.doctor_check(bridge))
     re_overlay_check(bridge, add)
     return checks
+
+
+def local_tls_mismatch(settings: etch_daily.EtchSettings, host: str, port: int, *,
+                       fetch: Callable[[str, int], bytes] | None = None) -> tuple[str, str] | None:
+    """Local mode, failed TLS check: (detail, hint) naming the thumbprint the listener serves and the one in the
+    certificate file, or None when they agree or either cannot be read."""
+    import ssl
+
+    from . import etch_remote
+    try:
+        served = etch_remote.certificate_thumbprint((fetch or etch_remote.fetch_certificate)(host, port))
+        on_file = etch_remote.certificate_thumbprint(Path(settings.ca_file).expanduser().read_bytes())
+    except (OSError, ValueError, ssl.SSLError, etch_remote.RemoteSetupError):
+        return None
+    if served == on_file:
+        return None
+    clients = [str(entry).strip() for entry in local_server_facts(settings).get("allowed_clients") or []
+               if str(entry).strip() and not loopback_only_entry(str(entry))]
+    allow = " ".join(f"--allow-remote {entry}" for entry in clients) or "--allow-remote <client address>"
+    return (f"the listener on {host}:{port} serves certificate {served}, but {settings.ca_file} holds {on_file}",
+            f"from an administrator terminal on this host run `etch setup {allow}`: it rewrites {settings.ca_file} and "
+            f"its receipt from the bound certificate {served} (no new certificate; remote clients keep their pin)")
 
 
 def local_server_facts(settings: etch_daily.EtchSettings) -> dict:

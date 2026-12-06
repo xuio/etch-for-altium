@@ -353,6 +353,13 @@ closed without typing anything, and the job fails at once with `ALTIUM_SIGN_IN_R
 etch does not wait, dismiss-and-retry or resubmit around it. Sign in yourself in Altium only if you want to.
 Licence windows keep `ACTION_DIALOG_SIGNIN_LICENSE_DENIED`.
 
+**Progress windows.** A native progress window that has nothing to press (Draftsman's "Updating Board
+Information" / "Waiting for background tasks" while a board view is added) is waited for, not closed: the job
+keeps running and the dialog receipt records `DIALOG_PROGRESS_WAIT`. A progress window still open after
+10 minutes stops the job with `DIALOG_PROGRESS_TIMEOUT`. Altium's one-button "Information" box at the end of a
+via-stitching fill is acknowledged with its OK button by `pcb.stitching.apply` and listed in the receipt step
+(`acknowledged_dialogs`).
+
 ## Keeping the host fast
 
 - **Warm documents.** After a successful `etch eco` or `etch outputs` on a project in the daily

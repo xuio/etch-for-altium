@@ -183,6 +183,53 @@ var importFiles = new DialogDeclaredSettle(new[] { importFile, importFileLate })
 var importTransient = JsonSerializer.SerializeToElement(new { className = "#32770", title = "Import File", controls = new[] { new { path = "0", className = "DUIViewWndClassName", text = "", controlId = 0 } }, automationElements = Array.Empty<object>() });
 Check("real_import_file_transient_is_a_declared_form", importFiles.DeclaredForm(importTransient) && !DialogStructuralIdentity.Matches(importFile, importTransient) && !DialogStructuralIdentity.Matches(importFileLate, importTransient) &&
     !importFiles.DeclaredForm(JsonSerializer.SerializeToElement(new { className = "#32770", title = "Open", controls = Array.Empty<object>(), automationElements = Array.Empty<object>() })));
+// Sign-in classifier (owner rule: never sign in). Every sign-in/account/365 window gets the named sign-in code;
+// licence windows keep the licence code; ordinary dialogs are not denied at all.
+foreach (var (cls, title) in new[] { ("TEnterpriseSignInForm", "Hello"), ("TForm", "Sign in"), ("TForm", "Sign In to Altium 365"), ("TA365LoginDlg", ""),
+    ("TForm", "Altium 365"), ("TForm", "Log in"), ("TAccountForm", ""), ("HwndWrapper[Altium.Workspace;;*]", "Workspace Sign-in"), ("TForm", "Account Settings") })
+    Check("sign_in_code_" + cls + "_" + title, DialogStructuralIdentity.Denied(cls, title) && DialogStructuralIdentity.DeniedCode(cls, title) == DialogStructuralIdentity.SignInCode
+        && DialogStructuralIdentity.DeniedMessage(cls, title, "other") == DialogStructuralIdentity.SignInMessage);
+foreach (var (cls, title) in new[] { ("TLicenseForm", "License Management"), ("TForm", "Licensing") })
+    Check("licence_code_" + title, DialogStructuralIdentity.Denied(cls, title) && DialogStructuralIdentity.DeniedCode(cls, title) == "ACTION_DIALOG_SIGNIN_LICENSE_DENIED");
+foreach (var (cls, title) in new[] { ("TMessageForm", "Information"), ("WindowsForms10.Window.8.app.0.1320344_r3_ad1", "Draftsman"), ("TForm_DesignRules", "PCB Rules and Constraints Editor [mil]") })
+    Check("not_denied_" + title, !DialogStructuralIdentity.Denied(cls, title));
+
+// Draftsman "Updating Board Information" progress window (captured live on 26.12): waited for, never pressed.
+const string Wf = "WindowsForms10.Window.8.app.0.1320344_r3_ad1", WfLabel = "WindowsForms10.Static.app.0.1320344_r3_ad1", WfBar = "WindowsForms10.Window.b.app.0.1320344_r3_ad1";
+JsonElement Progress(string title = "Draftsman", string cls = Wf, bool button = false, bool edit = false, int bars = 1, string label = "Updating Board Information")
+{
+    var automation = new List<object> {
+        new { path = "0", controlType = "ControlType.Pane", className = cls, name = "", automationId = "Panel_Border", frameworkId = "WinForm" },
+        new { path = "1", controlType = "ControlType.Text", className = WfLabel, name = label, automationId = "OperationTitleLabel", frameworkId = "WinForm" },
+        new { path = "2", controlType = "ControlType.Text", className = WfLabel, name = "Waiting for background tasks", automationId = "MessageLabel", frameworkId = "WinForm" },
+        new { path = "4", controlType = "ControlType.TitleBar", className = "", name = title, automationId = "TitleBar", frameworkId = "WinForm" } };
+    var controls = new List<object> {
+        new { path = "0", className = cls, text = "", controlId = (int?)null },
+        new { path = "0/0", className = WfLabel, text = "", controlId = (int?)null },
+        new { path = "0/1", className = WfLabel, text = "", controlId = (int?)null } };
+    for (var i = 0; i < bars; i++)
+    {
+        automation.Add(new { path = "3" + i, controlType = "ControlType.ProgressBar", className = WfBar, name = label, automationId = "ProgressBar", frameworkId = "WinForm" });
+        controls.Add(new { path = "0/2" + i, className = WfBar, text = "", controlId = (int?)null });
+    }
+    if (button)
+    {
+        automation.Add(new { path = "6", controlType = "ControlType.Button", className = "WindowsForms10.BUTTON.app.0.1320344_r3_ad1", name = "Cancel", automationId = "CancelButton", frameworkId = "WinForm" });
+        controls.Add(new { path = "0/3", className = "WindowsForms10.BUTTON.app.0.1320344_r3_ad1", text = "Cancel", controlId = (int?)null });
+    }
+    if (edit)
+        controls.Add(new { path = "0/4", className = "WindowsForms10.EDIT.app.0.1320344_r3_ad1", text = "", controlId = (int?)null });
+    return JsonSerializer.SerializeToElement(new { className = cls, title, controls, automationElements = automation });
+}
+Check("progress_window_live_capture_waits", DialogStructuralIdentity.ProgressWindow(Progress()));
+Check("progress_window_other_build_suffix", DialogStructuralIdentity.ProgressWindow(Progress(cls: "WindowsForms10.Window.8.app.0.2bf8098_r9_ad1")));
+Check("progress_window_with_button_is_not_waited", !DialogStructuralIdentity.ProgressWindow(Progress(button: true)));
+Check("progress_window_with_edit_is_not_waited", !DialogStructuralIdentity.ProgressWindow(Progress(edit: true)));
+Check("progress_window_needs_exactly_one_bar", !DialogStructuralIdentity.ProgressWindow(Progress(bars: 0)) && !DialogStructuralIdentity.ProgressWindow(Progress(bars: 2)));
+Check("progress_window_other_title_is_not_waited", !DialogStructuralIdentity.ProgressWindow(Progress(title: "Altium Designer")));
+Check("progress_window_vcl_class_is_not_waited", !DialogStructuralIdentity.ProgressWindow(Progress(cls: "TMessageForm")));
+Check("progress_window_sign_in_text_is_denied", !DialogStructuralIdentity.ProgressWindow(Progress(label: "Sign in to Altium 365")));
+Check("progress_window_denied_title_is_not_waited", !DialogStructuralIdentity.ProgressWindow(Progress(title: "Sign in")));
 Console.WriteLine(JsonSerializer.Serialize(new { passed = passed.Count, failed = 0, cases = passed }));
 
 sealed record Box(JsonElement Content);

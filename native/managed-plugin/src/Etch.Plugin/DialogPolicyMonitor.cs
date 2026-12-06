@@ -36,6 +36,12 @@ internal static class DialogPolicyMonitor
         return true;
     }
     private static readonly ConcurrentDictionary<nint, OwnedDialogExpectation> OwnedWindows = new();
+    /// <summary>Native progress windows etch is waiting for (see <see cref="DialogStructuralIdentity.ProgressWindow"/>):
+    /// first seen, last structural re-check and the receipt of the wait.</summary>
+    private static readonly ConcurrentDictionary<nint, ProgressWait> ProgressWindows = new();
+    internal static readonly TimeSpan ProgressWindowTimeout = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ProgressRecheck = TimeSpan.FromSeconds(2);
+    private sealed record ProgressWait(DateTimeOffset FirstSeenUtc, DateTimeOffset LastCheckUtc, string? ReceiptPath, string Title);
     private static MainThreadDispatcher? _dispatcher;
     private static DialogPolicyRegistry? _registry;
     private static string? _registryPath;
@@ -118,6 +124,7 @@ internal static class DialogPolicyMonitor
                     threshold_stops = _thresholdStopsToday,
                     crash_recovery = _crashRecoveryToday
                 },
+                progress_windows_waiting = ProgressWindows.Count,
                 last_incident = _lastIncident is null ? null : includeSensitive ? _lastIncident : _lastIncident.Redacted(),
                 authority = "in-process process-owned HWND/control fingerprints and timeout-bounded window messages; no Altium object model, global input, coordinates, pixels, clipboard or focus"
             };
@@ -157,6 +164,7 @@ internal static class DialogPolicyMonitor
                 if (!HardStop && _configurationError is null)
                 {
                     ReconsiderOwnedWindows();
+                    ReconsiderProgressWindows();
                     DelegateExpectedPopupMenus();
                     var candidate = FindBlockingDialog();
                     // A denied (license/sign-in/account/365) dialog is re-closed until it is gone,
@@ -198,6 +206,18 @@ internal static class DialogPolicyMonitor
                 var denied = WriteIncident(deniedCode == DialogStructuralIdentity.SignInCode ? "blocked-sign-in" : "blocked-account-license", deniedCode, fingerprint, fingerprintHash, null, observedUtc, null,
                     DialogStructuralIdentity.DeniedMessage(fingerprint.ClassName, fingerprint.Title, "Raw form class/title hard deny-list wins over every structural identity and lease; dialog cancelled/closed, item stopped."));
                 Block(deniedCode, denied, fingerprint, denied.Reason);
+                return;
+            }
+            // A native progress window (nothing to press) is waited for, never closed or latched.
+            if (DialogStructuralIdentity.ProgressWindow(JsonSerializer.SerializeToElement(fingerprint, JsonOptions.Default)))
+            {
+                var waited = WriteIncident("waiting-progress-window", "DIALOG_PROGRESS_WAIT", fingerprint, fingerprintHash, null, observedUtc, null,
+                    $"Native progress window with no input controls; etch waits up to {ProgressWindowTimeout.TotalMinutes:0} minutes for it to close by itself and presses nothing.");
+                ProgressWindows[window] = new(observedUtc, DateTimeOffset.UtcNow, waited.ReceiptPath, fingerprint.Title);
+                lock (Gate)
+                    _lastIncident = waited;
+                _dispatcher?.PublishHealthEvent("health.dialog.progress_wait", new { receipt_path = waited.ReceiptPath, dialog_title = fingerprint.Title });
+                WriteHealth();
                 return;
             }
             var structuralPolicies = registry.Policies.Where(value => DialogStructuralIdentity.Matches(
@@ -653,6 +673,41 @@ internal static class DialogPolicyMonitor
 
     private static readonly DateTimeOffset ProcessStartedUtc = new(System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime());
 
+    /// <summary>Forget progress windows that closed; re-check the structure of open ones every
+    /// <see cref="ProgressRecheck"/> (one that changed is handed back to normal classification);
+    /// latch a hard stop when one stays open longer than <see cref="ProgressWindowTimeout"/>.</summary>
+    private static void ReconsiderProgressWindows()
+    {
+        foreach (var (window, wait) in ProgressWindows.ToArray())
+        {
+            if (!IsWindow(window) || !IsWindowVisible(window))
+            {
+                ProgressWindows.TryRemove(window, out _);
+                Seen.TryRemove(window, out _);
+                continue;
+            }
+            var now = DateTimeOffset.UtcNow;
+            if (now - wait.FirstSeenUtc > ProgressWindowTimeout)
+            {
+                ProgressWindows.TryRemove(window, out _);
+                var fingerprint = CaptureFingerprint(window);
+                var receipt = WriteIncident("blocked-progress-timeout", "DIALOG_PROGRESS_TIMEOUT", fingerprint, HashFingerprint(fingerprint), null, wait.FirstSeenUtc, null,
+                    $"The native progress window '{wait.Title}' stayed open longer than {ProgressWindowTimeout.TotalMinutes:0} minutes.");
+                Block("DIALOG_PROGRESS_TIMEOUT", receipt, fingerprint, receipt.Reason);
+                continue;
+            }
+            if (now - wait.LastCheckUtc < ProgressRecheck) continue;
+            var current = CaptureFingerprint(window);
+            if (DialogStructuralIdentity.ProgressWindow(JsonSerializer.SerializeToElement(current, JsonOptions.Default)))
+                ProgressWindows[window] = wait with { LastCheckUtc = now };
+            else
+            {
+                ProgressWindows.TryRemove(window, out _);
+                Seen.TryRemove(window, out _);   // classified again from scratch on the next pass
+            }
+        }
+    }
+
     private static void ReconsiderOwnedWindows()
     {
         foreach (var item in OwnedWindows.ToArray())
@@ -977,6 +1032,8 @@ internal static class DialogPolicyMonitor
             var className = ClassName(window);
             if (className is "#32768" or "tooltips_class32" or "TClientBarControl" or "TApplication" or "TDocumentForm")
                 continue;
+            if (ProgressWindows.ContainsKey(window))
+                continue;   // waited for in ReconsiderProgressWindows; never masks a dialog behind it
             var owner = GetWindow(window, 4); // GW_OWNER
             if (owner == IntPtr.Zero)
                 continue;

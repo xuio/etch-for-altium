@@ -188,6 +188,9 @@ internal static class PcbBoardFinishActions
         };
     }
 
+    /// <summary>Audited structure of Altium's one-button VCL "Information" box (TMessageForm, OK).</summary>
+    internal const string StitchInformationAlias = "sha256:6bac2d565315faaa4fdffb15c0dd4b3ac6742acd732d59a9ae6308245f843cea";
+
     internal static object StitchingApply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.stitching.apply params", "path", "expected_sha256", "stitching", "fill_route");
@@ -236,26 +239,40 @@ internal static class PcbBoardFinishActions
                 bool flooded;
                 var method = fillRoute == "flood" ? "ViaStitching_PerformFlood" : "RebuildAfterUpdate";
                 var before = PcbTopologyActions.Objects(context.Board).Count(IsVia);
-                context.Server.PreProcess();
-                try
+                ActionDialogPolicy.Event[] dialogEvents;
+                // Altium's stitching fill ends with a one-button "Information" box (TMessageForm, text not
+                // readable through UI Automation). It is acknowledged with its only button (OK) inside this
+                // scope, for this action only, and recorded in the receipt; any other dialog fails as usual.
+                using (var dialogs = ActionDialogPolicy.Start("pcb.stitching.apply",
+                    [new ActionDialogPolicy.Allow(StitchInformationAlias, "TMessageForm", "Information", "TXPBitBtn", "OK", ActionDialogPolicy.ControlActivation.UiaInvoke)], TimeSpan.FromSeconds(180)))
                 {
-                    // The quiet route first: register the smart union and rebuild it without the prompt. PerformFlood
-                    // (the command's own route) raises an Information box when it finishes.
-                    flooded = false;
-                    if (fillRoute != "flood")
+                    context.Server.PreProcess();
+                    try
                     {
-                        board2.UnionManager_RegisterUnion(su);
-                        su.RebuildAfterUpdate(false);
-                        flooded = PcbTopologyActions.Objects(context.Board).Count(IsVia) > before;
+                        // The quiet route first: register the smart union and rebuild it without the prompt. PerformFlood
+                        // (the command's own route) raises the Information box when it finishes.
+                        flooded = false;
+                        if (fillRoute != "flood")
+                        {
+                            board2.UnionManager_RegisterUnion(su);
+                            su.RebuildAfterUpdate(false);
+                            flooded = PcbTopologyActions.Objects(context.Board).Count(IsVia) > before;
+                        }
+                        if (!flooded && fillRoute != "rebuild")
+                        {
+                            method = "ViaStitching_PerformFlood";
+                            flooded = board2.ViaStitching_PerformFlood(su);
+                        }
                     }
-                    if (!flooded && fillRoute != "rebuild")
-                    {
-                        method = "ViaStitching_PerformFlood";
-                        flooded = board2.ViaStitching_PerformFlood(su);
-                    }
+                    finally { context.Server.PostProcess(); }
+                    dialogEvents = dialogs.Complete(TimeSpan.FromMilliseconds(500));
                 }
-                finally { context.Server.PostProcess(); }
-                steps.Add(new { op = change.Op, net = spec.NetName, flooded, method, union_index = su.GetState_UnionIndex(), template_via = template is not null });
+                var acknowledged = dialogEvents.Where(value => value.Status == "handled").Select(value => new
+                {
+                    dialog_class = value.DialogClass, dialog_title = value.DialogTitle, control = value.ControlText,
+                    structural_identity_sha256 = value.StructuralIdentitySha256, observed_utc = value.ObservedUtc
+                }).ToArray();
+                steps.Add(new { op = change.Op, net = spec.NetName, flooded, method, union_index = su.GetState_UnionIndex(), template_via = template is not null, acknowledged_dialogs = acknowledged });
                 if (!flooded)
                     throw new ApiException(422, "VIA_STITCHING_FLOOD_FAILED", "Altium placed no stitching vias for the net.", new { net = spec.NetName });
             }
