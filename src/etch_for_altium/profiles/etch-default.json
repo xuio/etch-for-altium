@@ -1,6 +1,6 @@
 {
  "schema": "org.etch.drawing-profile",
- "version": "1.0.0",
+ "version": "1.1.0",
  "name": "etch-default",
  "description": "etch's built-in drawing rules for schematic symbols, sheets, footprints, 3D models, names, exact clones and release gates (docs/DRAWING-PROFILE.md).",
  "precedence": [
@@ -199,7 +199,12 @@
     "TEST": "FOLLOW_DATASHEET"
    },
    "orphan_or_duplicate_override": "release_error",
-   "electrical_type_stays_semantic": true
+   "electrical_type_stays_semantic": true,
+   "nc_pins": {
+    "name_regex": "^NC([0-9]+|_[0-9]+)?$",
+    "electrical_type": "passive",
+    "visible": true
+   }
   },
   "body": {
    "smallest_grid_rectangle": true,
@@ -209,7 +214,6 @@
    "name_margin_mil": 70,
    "opposing_label_gap_mil": 300,
    "one_edge_label_gap_mil": 100,
-   "minimum_width_mil": 400,
    "maximum_width_mil": 3000,
    "reviewed_unit_minimums_mil": {},
    "overflow_policy": "fail_until_reviewed_display_alias_exists"
@@ -263,7 +267,6 @@
    "logical_inputs": "left",
    "logical_outputs": "right",
    "bidirectional": "follow_functional_block",
-   "unused_side": "right",
    "interfaces_are_atomic": true,
    "macro_function_overrides_individual_pin_side": true,
    "adc_dac_host_digital_interface": "left",
@@ -399,11 +402,13 @@
     "rj45": "functional",
     "ethernet": "functional",
     "card-slot": "functional",
-    "audio-jack": "functional"
+    "audio-jack": "functional",
+    "opposite-edge-contacts": "opposite-edge"
    },
    "orders": {
     "physical": "pin 1..n from the top on the edge facing the circuit, contiguous rows, no regrouping",
-    "functional": "supply top, ground bottom, interfaces together with one blank row between groups"
+    "functional": "supply top, ground bottom, interfaces together with one blank row between groups",
+    "opposite-edge": "functional order on the edge facing the circuit; contacts that belong to the other side of the part (switched-jack normal contacts, shell and mounting pins, the mirrored USB-C row, RJ45 pins 5-8) sit on the opposite edge"
    },
    "class_source": [
     "spec_connector_class",
@@ -412,7 +417,13 @@
    ],
    "unclassified_order": "functional",
    "part_overrides": {},
-   "lint_recognizes_physical_order_when_pins_run_1_to_n": true
+   "lint_recognizes_physical_order_when_pins_run_1_to_n": true,
+   "opposite_edge_examples": [
+    "switched_jack_normal_contacts",
+    "shell_and_mounting_pins",
+    "usb_c_a_and_b_rows",
+    "rj45_1_4_and_5_8"
+   ]
   }
  },
  "sheet": {
@@ -474,7 +485,7 @@
   "passive_pad_1": "left",
   "passive_pad_2": "right",
   "passive_centered": true,
-  "passive_lands": "rectangular_top_smd_explicit_mask",
+  "passive_lands": "rectangular_top_smd_mask_from_rules",
   "square_corner_chip_sizes": [
    "0201",
    "0402",
@@ -496,15 +507,13 @@
    ],
    "unassigned_layer_kinds_preserved": true
   },
-  "courtyard_margin_mm": 0.12,
+  "courtyard_margin_mm": 0.25,
+  "courtyard_line_width_mm": 0.05,
   "origin_inside_courtyard": true,
   "designator": {
    "text": ".Designator",
-   "count": 1,
-   "position": "center_bottom_justified_above_assembly_or_courtyard_envelope",
-   "height_mil": 40,
-   "stroke_mil": 6,
-   "rotation_degrees": 0
+   "count": 0,
+   "note": "the component designator comes from the board; a footprint carries no .Designator string"
   },
   "literal_reference_or_value_text_forbidden": true,
   "polarity_marks_are_literal_graphics": true,
@@ -529,7 +538,31 @@
    "square_body_is_defect": true
   },
   "geometry_follows_actual_package": true,
-  "scaling_a_similar_footprint_forbidden": true
+  "scaling_a_similar_footprint_forbidden": true,
+  "mask_and_paste": {
+   "solder_mask": "from_board_rules",
+   "paste": "from_board_rules",
+   "paste_reduction_only_on": "exposed_pads",
+   "exposed_pad_designators": [
+    "EP",
+    "DAP",
+    "PAD",
+    "TAB",
+    "THERMAL",
+    "0"
+   ],
+   "exposed_pad_min_area_ratio": 4
+  },
+  "pin1_marker": {
+   "accepted": [
+    "dot",
+    "chamfer",
+    "line",
+    "number"
+   ],
+   "filled_overlay_dot_required": false,
+   "applies_above_pad_count": 2
+  }
  },
  "model3d": {
   "source_priority": [
@@ -667,6 +700,7 @@
    "schematic_primitives_and_order",
    "schematic_pins_and_visibility",
    "schematic_colors_fonts_and_line_widths",
+   "designator_and_comment_autoposition_mode",
    "pcb_pads_and_numbering",
    "pcb_mask_settings",
    "pcb_overlay_and_mechanical_primitives",
@@ -690,7 +724,8 @@
    "read_save_survival"
   ],
   "lint_scope": "unchanged_from_source_only",
-  "exact_clone_symbols": []
+  "exact_clone_symbols": [],
+  "autopositioned_text_location_is_derived": true
  },
  "gates": {
   "required": [
@@ -714,13 +749,15 @@
     "valid_drill_and_copper_geometry",
     "assembly_on_assembly_layers",
     "courtyard_on_courtyard_layer",
+    "courtyard_line_width",
     "origin_inside_courtyard",
     "component_body_except_reviewed_test_points",
     "standard_smd_passive_square_corner_pads",
     "no_overlay_pad_intersection",
     "embedded_step_has_color_or_override",
-    "one_standard_positioned_designator",
-    "no_simple_extruded_3d_bodies"
+    "no_footprint_designator_string",
+    "no_simple_extruded_3d_bodies",
+    "mask_and_paste_from_rules_except_exposed_pad_paste"
    ],
    "explicit_review_warnings": [
     "THT_automatic_paste_mode",

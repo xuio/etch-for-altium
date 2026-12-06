@@ -37,8 +37,33 @@ a rule change shows up in review. The text output ends with `[drawing profile NA
   value (lists included) replaces the inherited one. Chains are allowed (depth 8, no cycles).
 - `exceptions`: `{target, rule, value, reason}`; all four are required, an exception without a reason is a
   load error (no silent exceptions). Exceptions accumulate along the chain. The builder and lint honour
-  `symbol.body.minimum_width_mil` (reviewed minimum width of `<symbol>:<unit>`) and
+  `symbol.body.minimum_width_mil` (reviewed minimum width of one `<symbol>:<unit>`; there is no global minimum
+  width since 1.1.0) and
   `symbol.envelope.fit_height_target_mil` (named atomic-interface height exception of `<symbol>:<unit>`).
+
+## Behaviour changes in etch-default 1.1.0
+
+Compared with 1.0.0:
+
+| rule | 1.0.0 | 1.1.0 |
+|---|---|---|
+| courtyard | 0.12 mm beyond lands and assembly | 0.25 mm (IPC nominal); courtyard lines 0.05 mm wide on the courtyard layer (`courtyard_line_width`, `courtyard_margin`) |
+| symbol body width | at least 400 mil | follows from the pin names only; a reviewed per-unit minimum is still an exception |
+| no-connect pins | not checked; unused pins drawn on the right | `NC` pins are Passive and visible (builder refuses another type, lint `L-NC`); no side rule: an unused group sits where its author declares, else left |
+| exact library copies | the designator location was compared | an auto-positioned designator keeps that mode like its source; its location is derived and not compared |
+| footprint `.Designator` string | exactly one, 40 mil, 6 mil stroke | none: the board places the component designator; a house profile may set `footprint.designator.count` (and optional `height_mil`, `stroke_mil`, `rotation_degrees`) |
+| solder mask and paste | not checked | from the board rules; the only per-pad override is a paste reduction on an exposed pad (`per_pad_solder_mask`, `per_pad_paste`) |
+| connector order classes | physical, functional | plus `opposite-edge` (class `opposite-edge-contacts`): switched-jack normal contacts, shell/mounting pins, the mirrored USB-C row, RJ45 pins 5-8 sit on the opposite edge; the lint accepts both edges when `symbol.connectors.part_overrides` names the class |
+| pin-1 marker | not ruled | any mark (dot, chamfer, line, number); a house profile may require a filled top-overlay dot (`footprint.pin1_marker.filled_overlay_dot_required`) |
+| `etch lint` on a PcbLib or PcbLib bundle | no footprint rules | the footprint rules above plus `no_simple_extruded_3d_bodies` |
+
+A house that wants the filled pin-1 dot, for example, extends `etch-default`:
+
+```json
+{"schema": "org.etch.drawing-profile", "version": "1.1.0", "name": "my-house", "extends": "etch-default",
+ "footprint": {"pin1_marker": {"filled_overlay_dot_required": true}},
+ "symbol": {"connectors": {"part_overrides": {"J-AUDIO-JACK": "opposite-edge-contacts"}}}}
+```
 
 ## Behaviour changes in etch-default 1.0.0
 
@@ -99,7 +124,7 @@ finding below. A key covers all keys below it.
 | Times New Roman 10 pt; 12 pt on large devices; not bold, not italic | `symbol.font` | builder, symbol lint (family and size when read back; bold/italic: F6) |
 | manufacturing/database metadata hidden; designator and comment visible (plus the passive value text below on R and C symbols) | `symbol.parameters` | symbol lint (L-PARAMETER) |
 | active-low by overbar, not a `_N`/`#` suffix | `symbol.pin_names.active_low`, `symbol.pin_names.active_low_suffixes_forbidden` | builder, symbol lint (L-NAME) |
-| smallest grid rectangle that fits the pin names | `symbol.body.smallest_grid_rectangle`, `symbol.body.empty_row_above_first_and_below_last_pin`, `symbol.body.fit_pin_text_extents`, `symbol.body.char_width_mil`, `symbol.body.name_margin_mil`, `symbol.body.one_edge_label_gap_mil`, `symbol.body.minimum_width_mil` | builder, symbol lint (L-BODY), IR check |
+| smallest grid rectangle that fits the pin names | `symbol.body.smallest_grid_rectangle`, `symbol.body.empty_row_above_first_and_below_last_pin`, `symbol.body.fit_pin_text_extents`, `symbol.body.char_width_mil`, `symbol.body.name_margin_mil`, `symbol.body.one_edge_label_gap_mil` (no global minimum width) | builder, symbol lint (L-BODY), IR check |
 | 300 mil between opposing pin names | `symbol.body.opposing_label_gap_mil` | builder, symbol lint (L-BODY), IR check |
 | body width cap 3000 mil; wider fails until a reviewed display alias exists | `symbol.body.maximum_width_mil`, `symbol.body.overflow_policy` | builder, symbol lint, library check |
 | reviewed minimum widths per unit | `symbol.body.reviewed_unit_minimums_mil` (+ exceptions) | builder, symbol lint |
@@ -115,13 +140,14 @@ finding below. A key covers all keys below it.
 |---|---|---|
 | boxed chips and connectors use the left and right edges only | `symbol.pin_placement.boxed_chip_allowed_sides`, `symbol.pin_placement.top_and_bottom_chip_pins_forbidden` | builder, symbol lint (L-SIDE) |
 | connector pins on the one edge facing the circuit | `symbol.pin_placement.connector_pins`, `symbol.designator_prefixes.connector_prefixes` | builder, symbol lint (L-PLACE) |
-| connector pin order by class: physical (1..n) for generic headers, sockets, terminal blocks, wire-to-board, board-to-board/mezzanine; functional for standard interface connectors; per-part override | `symbol.connectors` | builder (class from the spec's `connector_class`, else `part_overrides`, else `unclassified_order`); symbol lint (physical order recognized from the override or when pins run 1..n contiguously) |
+| connector pin order by class: physical (1..n) for generic headers, sockets, terminal blocks, wire-to-board, board-to-board/mezzanine; functional for standard interface connectors; opposite-edge contacts (switched jacks, shell/mounting pins, USB-C A/B rows, RJ45 1-4/5-8) for parts whose second contact set faces away; per-part override | `symbol.connectors` | builder (class from the spec's `connector_class`, else `part_overrides`, else `unclassified_order`; an opposite-edge connector may declare a group on the other edge); symbol lint (physical order recognized from the override or when pins run 1..n contiguously; both edges accepted when the override names the opposite-edge class) |
 | supplies upper left, coherent by domain or voltage | `symbol.pin_placement.positive_supplies`, `symbol.pin_placement.supply_order` | builder, symbol lint (L-PLACE); order within the block: F9 |
 | grounds and returns lower left, matching grounds adjacent | `symbol.pin_placement.grounds_and_returns`, `symbol.pin_placement.matching_grounds_adjacent` | builder, symbol lint (L-PLACE) |
 | an attached thermal pad is `DAP`, last on the left below all grounds; vendor names stay in metadata | `symbol.pin_placement.attached_ground_pad_name`, `symbol.pin_placement.attached_ground_pad_position`, `symbol.pin_placement.attached_ground_pad_vendor_names_kept_in_metadata`, `symbol.pin_placement.last_ground_names` | builder, symbol lint (L-PLACE) |
 | parallel terminals of one rail share one name and are contiguous; suffixes dropped only for the same net | `symbol.grouping.parallel_rail_terminals_share_name`, `symbol.grouping.parallel_rail_terminals_are_contiguous`, `symbol.grouping.parallel_suffix_removal_only_for_same_net` | builder keeps a group contiguous; naming: F10 |
 | one blank row between distinct rails and between unrelated groups | `symbol.grouping.blank_rows_between_unrelated_groups`, `symbol.grouping.blank_rows_between_distinct_power_rails`, `symbol.grouping.blank_rows_between_distinct_ground_rails` | builder, symbol lint (L-GROUP) |
-| inputs left, outputs right, bidirectional pins follow their block; unused pins right | `symbol.pin_placement.logical_inputs`, `symbol.pin_placement.logical_outputs`, `symbol.pin_placement.bidirectional`, `symbol.pin_placement.unused_side` | builder |
+| inputs left, outputs right, bidirectional pins follow their block; unused pins have no side rule (the author declares it, else left) | `symbol.pin_placement.logical_inputs`, `symbol.pin_placement.logical_outputs`, `symbol.pin_placement.bidirectional` | builder |
+| no-connect pins (`NC`, `NC1`, `NC_2`; not `NC_A` relay contacts) are Passive and visible | `symbol.pin_semantics.nc_pins` | builder (refuses another type), symbol lint (L-NC) |
 | interfaces are atomic and stay in one unit; vendor sub-interfaces may be atomic units; atomicity beats the height target | `symbol.pin_placement.interfaces_are_atomic`, `symbol.grouping.keep_interface_in_one_unit`, `symbol.grouping.vendor_subinterfaces_may_be_atomic_units`, `symbol.grouping.interface_atomicity_precedes_height_target` | builder (a group is never split; the height exception exists for this); cross-unit check: F11 |
 | macro function beats pin direction: converter host interface left, analog channels right | `symbol.pin_placement.macro_function_overrides_individual_pin_side`, `symbol.pin_placement.adc_dac_host_digital_interface`, `symbol.pin_placement.adc_dac_analog_channels` | builder via declared group side; not checked: F12 |
 | clocks, resets, enables, interrupts, straps and references grouped near their block | `symbol.pin_placement.control_pins_grouped_near_their_block` | not yet enforced (F12) |
@@ -161,11 +187,13 @@ finding below. A key covers all keys below it.
 
 | rule | profile key | enforced by |
 |---|---|---|
-| two-terminal passives centred, pad 1 left, pad 2 right, rectangular top SMD lands with explicit mask; square-corner 0201 to 1206 lands | `footprint.passive_pad_1`, `footprint.passive_pad_2`, `footprint.passive_centered`, `footprint.passive_lands`, `footprint.square_corner_chip_sizes` | not yet enforced (F18) |
+| two-terminal passives centred, pad 1 left, pad 2 right, rectangular top SMD lands with the mask from the board rules; square-corner 0201 to 1206 lands | `footprint.passive_pad_1`, `footprint.passive_pad_2`, `footprint.passive_centered`, `footprint.passive_lands`, `footprint.square_corner_chip_sizes` | not yet enforced (F18) |
 | imported footprints keep mask settings, mechanical geometry, embedded model and transform | `footprint.preserve_mask_settings`, `footprint.preserve_mechanical_geometry`, `footprint.preserve_embedded_model_and_transform` | not yet enforced (F19, see clone import) |
 | courtyard and assembly layers; unassigned layer kinds preserved | `footprint.layers` | footprint check (via the library layer profile; F20) |
-| courtyard encloses lands and assembly with margin; origin inside the courtyard | `footprint.courtyard_margin_mm`, `footprint.origin_inside_courtyard` | footprint check (margin); origin: F18 |
-| one `.Designator`, 40 mil, 6 mil stroke, 0 degrees, centre-bottom above the envelope; no literal reference or value text; polarity marks are literal graphics | `footprint.designator`, `footprint.literal_reference_or_value_text_forbidden`, `footprint.polarity_marks_are_literal_graphics` | footprint check (`footprint_designator`, `footprint_literal_text`, `polarity_orientation_mark`); position: F18 |
+| courtyard encloses lands and assembly by 0.25 mm; courtyard lines 0.05 mm; origin inside the courtyard | `footprint.courtyard_margin_mm`, `footprint.courtyard_line_width_mm`, `footprint.origin_inside_courtyard` | footprint check and `etch lint` (`courtyard_margin`, `courtyard_line_width`); origin: F18 |
+| solder mask and paste from the board rules; only an exposed pad (named `EP`/`DAP`/`PAD`/`TAB`/`THERMAL`/`0`, or 4x the median land) takes a paste reduction | `footprint.mask_and_paste` | footprint check and `etch lint` (`per_pad_solder_mask`, `per_pad_paste`; a mask override a library policy declares is exempt) |
+| any pin-1 mark; a house profile may require a filled top-overlay dot above two pads | `footprint.pin1_marker` | footprint check and `etch lint` (`pin1_marker`, only when required) |
+| no `.Designator` string (the board places the component designator); no literal reference or value text; polarity marks are literal graphics | `footprint.designator`, `footprint.literal_reference_or_value_text_forbidden`, `footprint.polarity_marks_are_literal_graphics` | footprint check and `etch lint` (`footprint_designator`, `footprint_literal_text`; `polarity_orientation_mark` in the footprint check) |
 | silkscreen never on lands; clearance; approved no-silk conventions; restrained overlay on small chips; others need body/orientation silk; a missing outline is reported as source debt; no silk between lands for uniformity | `footprint.silkscreen` | footprint check (`silk_off_copper`, `silk_clearance`; the profile clearance applies when the library policy names none); conventions: F18 |
 | radial electrolytics circular; a square body is a defect | `footprint.radial_electrolytic` | not yet enforced (F18) |
 | geometry follows the actual package; never scale a similar footprint | `footprint.geometry_follows_actual_package`, `footprint.scaling_a_similar_footprint_forbidden` | review rule (F18) |
@@ -192,14 +220,14 @@ finding below. A key covers all keys below it.
 | only `apply` rows clone; review / style-only / not-applicable rows are blocked; exact atomic clone; symbol and footprint paired when both apply; package, numbering/polarity and BOM role must match | `clone_import.applicability_policy`, `clone_import.blocked_row_states`, `clone_import.transfer_mode`, `clone_import.pair_symbol_and_footprint_when_both_are_applicable`, `clone_import.exact_reuse_requires_matching` | not yet enforced (F19) |
 | permitted mutations only; preserve everything else exactly; released names normalized with source names kept as provenance; the applicability target name is only an alias; BOM values never alter the graphic; no redraw | `clone_import.permitted_mutations`, `clone_import.preserve_exactly`, `clone_import.normalize_released_symbol_name`, `clone_import.normalize_released_footprint_name`, `clone_import.applicability_target_name_is_logical_alias`, `clone_import.bom_value_does_not_alter_cloned_graphic`, `clone_import.redraw_or_regeneration_allowed` | not yet enforced (F19) |
 | verification: primitive diffs, model hash and transform diff, read/save survival | `clone_import.verification` | symbol lint `L-CLONE` (symbol primitives vs a supplied source); the rest: F19 |
-| exact library copies are linted only for unchanged-from-source, never against the drawing rules | `clone_import.lint_scope`, `clone_import.exact_clone_symbols`, `gates.library_source_layout.exact_clone_marker_column` | symbol lint (`lint_bundle(exact_clones=, clone_sources=)`; without a source: `L-CLONE` warning) |
+| exact library copies are linted only for unchanged-from-source, never against the drawing rules; an auto-positioned designator stays auto-positioned like its source and its derived location is not compared | `clone_import.lint_scope`, `clone_import.exact_clone_symbols`, `clone_import.autopositioned_text_location_is_derived`, `gates.library_source_layout.exact_clone_marker_column` | symbol lint (`lint_bundle(exact_clones=, clone_sources=)`; without a source: `L-CLONE` warning) |
 
 ### Gates
 
 | rule | profile key | enforced by |
 |---|---|---|
 | release gate list (pin map first, style checks, pair check, unit review, label extents, clone diffs, model hashes, renders, perceptual baselines, synthetic project, integrated-library compile, no silent exceptions) | `gates.required` | the checks named above; renders, baselines, synthetic project and compile are etch actions run by the release flow (F23) |
-| manufacturing audit hard gates and review warnings | `gates.manufacturing_audit` | footprint check (courtyard, silk, overlap, designator, extrusion, model height); the rest: F18 |
+| manufacturing audit hard gates and review warnings | `gates.manufacturing_audit` | footprint check (courtyard and its line width, silk, overlap, designator string, mask and paste, extrusion, model height); the rest: F18 |
 | native render views, axis-aligned 2D camera, side views prove placement, perceptual baseline, baseline replacement is a review action | `gates.native_render` | not yet enforced as a gate (F23) |
 | where a library keeps its registries and policy files | `gates.library_source_layout` | library check, footprint check |
 
@@ -222,7 +250,7 @@ finding below. A key covers all keys below it.
 - **F15** Designator prefixes are not checked against the BOM role.
 - **F16** Inductor, ferrite-bead and protection-diode glyph templates are not drawn yet; the lint does not allow shown pin numbers on protection diodes.
 - **F17** `schematic.inspect` does not report placed parameter visibility yet; the sheet lint checks it only when present.
-- **F18** Passive land shape, origin, designator position, silk conventions, radial electrolytic geometry and package fidelity are not checked by etch code.
+- **F18** Passive land shape, origin, silk conventions, radial electrolytic geometry and package fidelity are not checked by etch code.
 - **F19** Exact clone import, model payload and transform round-trip checks are not etch checks yet.
 - **F20** Courtyard and assembly layers come from the library layer profile; `footprint.layers` documents the default mapping.
 - **F21** Model source priority and fallback model rules are not checked.

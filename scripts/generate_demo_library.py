@@ -28,7 +28,7 @@ def symbols():
             Group("control", [Pin("3", "EN", "input")]),
             Group("ground", [Pin("2", "GND", "ground")]),
             Group("output", [Pin("5", "VOUT", "output", electrical="power")]),
-            Group("unused", [Pin("4", "NC", "unused")])])],
+            Group("unused", [Pin("4", "NC", "unused")], side="right")])],  # NC beside the output (author choice)
             description="3.3 V 600 mA LDO regulator, SOT-23-5 (AP2112K-3.3 pinout)"),
         # Input connector at the left of a sheet: its pins face the circuit on the right.
         boxed("USB_C_POWER", "J", [Part("USB-C", [

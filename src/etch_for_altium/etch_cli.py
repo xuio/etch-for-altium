@@ -1150,12 +1150,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     profile_p.add_argument("--job", action="append", metavar="ID", help="report/trace: only these jobs (repeatable)")
     profile_p.add_argument("--out", type=Path, help="trace: write the Chrome trace JSON here (default etch-profile-trace.json)")
     profile_p.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
-    lint_p = sub.add_parser("lint", help="Check SchLib symbols or a drawn sheet against the drawing rules",
-                            description="Lint every symbol of a SchLib (Altium's native read-back: the library is "
-                                        "pulled first) or of a library bundle JSON (offline), or check a drawn .SchDoc "
+    lint_p = sub.add_parser("lint", help="Check SchLib/PcbLib parts or a drawn sheet against the drawing rules",
+                            description="Lint every symbol of a SchLib or every footprint of a PcbLib (Altium's native "
+                                        "read-back: the library is pulled first) or of a library bundle JSON (offline), "
+                                        "or check a drawn .SchDoc "
                                         "against the sheet layout contract (docs/SYMBOL-STYLE.md, docs/SHEET-STYLE.md). "
                                         "Exit 0 clean, 4 violations.")
-    lint_p.add_argument("path", help="A local .SchLib, a library bundle .json (desired or pulled), or a .SchDoc host path")
+    lint_p.add_argument("path", help="A local .SchLib or .PcbLib, a library bundle .json (desired or pulled), or a .SchDoc host path")
     lint_p.add_argument("--svg", help="Sheets: Altium's SVG export of the same sheet (from etch render) for the text checks")
     lint_p.add_argument("--drawing-profile", metavar="NAME_OR_FILE",
                         help="Drawing rules to judge by: a built-in profile name or a profile JSON file (default: "
@@ -2032,10 +2033,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                          start=Path(args.path).parent if not str(args.path).lower().endswith(".schdoc") else None)
             except drawing_profile.ProfileError as error:
                 raise etch_daily.InputError("ARGUMENT_INVALID", str(error)) from error
-        if args.command == "lint" and not str(args.path).lower().endswith((".schlib", ".schdoc")):
-            from .symbol_lint import format_findings, lint_bundle
-            value = lint_bundle(json.loads(Path(args.path).read_text(encoding="utf-8")))
-            _emit(value, format_findings(value), args)
+        if args.command == "lint" and not str(args.path).lower().endswith((".schlib", ".schdoc", ".pcblib")):
+            from .symbol_lint import lint_library_bundle
+            value, lines = lint_library_bundle(json.loads(Path(args.path).read_text(encoding="utf-8")))
+            _emit(value, lines, args)
             return 0 if value["status"] == "clean" else 4
         if args.command == "drift":
             from .dotnet_core import project_status
@@ -2099,13 +2100,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             _emit(value, etch_sheet_lint.format_findings(value), args)
             return 0 if value["status"] == "clean" else 4
         elif args.command == "lint":
-            from .symbol_lint import format_findings, lint_bundle
+            from .symbol_lint import lint_library_bundle
             local = Path(args.path)
             stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
             observed = local.with_name(local.stem + ".observed.json")
             etch_daily.pull_library(stager, local, observed)
-            value = {**lint_bundle(json.loads(observed.read_text(encoding="utf-8"))), "bundle": str(observed)}
-            _emit(value, format_findings(value), args)
+            value, lines = lint_library_bundle(json.loads(observed.read_text(encoding="utf-8")))
+            value = {**value, "bundle": str(observed)}
+            _emit(value, lines, args)
             return 0 if value["status"] == "clean" else 4
         elif args.command == "pull" and etch_daily.is_local_file(args.path):
             local = Path(args.path)
