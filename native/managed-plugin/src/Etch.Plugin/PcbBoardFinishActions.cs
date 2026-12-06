@@ -426,7 +426,7 @@ internal static class PcbBoardFinishActions
 
     internal static object SilkscreenPlan(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.silkscreen.plan params", "path", "designator", "comment", "components", "clip");
+        JsonFields.Only(parameters, "pcb.silkscreen.plan params", "path", "designator", "comment", "components", "clip", "placements");
         var context = PcbTopologyActions.Open(client, parameters);
         var request = SilkRequest(parameters);
         return new
@@ -436,14 +436,15 @@ internal static class PcbBoardFinishActions
             path = context.Path,
             sha256 = PcbTopologyActions.Hash(context.Path),
             changes = PlanSilk(context.Board, request),
+            placements = PlanPlacements(context.Board, request),
             clip = request.Clip is null ? null : new { requested = request.Clip, current = ClipState(context.Board) },
-            authority = "AD26 IPCB_Component name/comment autoposition readback and IPCB_SilkscreenClipperSettings"
+            authority = "AD26 IPCB_Component name/comment autoposition readback, designator text bounds and IPCB_SilkscreenClipperSettings"
         };
     }
 
     internal static object SilkscreenApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.silkscreen.apply params", "path", "expected_sha256", "designator", "comment", "components", "clip", "autoposition_route");
+        JsonFields.Only(parameters, "pcb.silkscreen.apply params", "path", "expected_sha256", "designator", "comment", "components", "clip", "autoposition_route", "placements");
         var setRoute = JsonFields.String(parameters, "autoposition_route", "change") == "set";
         var context = PcbTopologyActions.Open(client, parameters, true);
         PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
@@ -475,6 +476,37 @@ internal static class PcbBoardFinishActions
                 }
             }
             finally { context.Server.PostProcess(); }
+            if (request.Placements.Length > 0)
+            {
+                // Explicit designator positions: the text goes to manual autoposition first (otherwise Altium puts it
+                // back on its anchor), then rotation, then a translation of the whole text so its bounding-box centre
+                // lands on the requested point. Inside BeginModify/EndModify so the spatial index follows.
+                context.Server.PreProcess();
+                try
+                {
+                    foreach (var placement in request.Placements)
+                    {
+                        var component = Components(context.Board, new HashSet<string>([placement.Designator], StringComparer.OrdinalIgnoreCase))[0];
+                        var raw = (RT_PCB.IPCB_Component)(object)component;
+                        var text = PCB.IPCB_ComponentHelper.GetState_Name(component) ?? throw new ApiException(422, "COMPONENT_OVERLAY_TEXT_MISSING", placement.Designator);
+                        component.BeginModify();
+                        raw.ChangeNameAutoposition(AutoPos("eAutoPos_Manual"));
+                        text.BeginModify();
+                        if (placement.TextHeightNm is { } height)
+                            text.SetState_Size(NativeUnits.NanometersToCoord(height));
+                        if (placement.StrokeWidthNm is { } stroke)
+                            text.SetState_Width(NativeUnits.NanometersToCoord(stroke));
+                        if (placement.RotationUdeg is { } rotation)
+                            ((PCB.IPCB_RectangularPrimitive)text).SetState_Rotation(rotation / 1_000_000.0);
+                        var centre = TextCentre(text);
+                        ((PCB.IPCB_Primitive)text).MoveByXY(NativeUnits.NanometersToCoord(placement.CentreNm[0]) - centre[0], NativeUnits.NanometersToCoord(placement.CentreNm[1]) - centre[1]);
+                        text.EndModify();
+                        component.EndModify();
+                        ((PCB.IPCB_Primitive)text).GraphicallyInvalidate();
+                    }
+                }
+                finally { context.Server.PostProcess(); }
+            }
             if (request.Clip is not null)
             {
                 var board = (RT_PCB.IPCB_BoardEx2)(object)context.Board;
@@ -502,7 +534,8 @@ internal static class PcbBoardFinishActions
             }
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
-            var residual = PlanSilk(reopened, request).Where(change => change.Op != "noop").ToArray();
+            var residual = PlanSilk(reopened, request).Where(change => change.Op != "noop").Cast<object>()
+                .Concat(PlanPlacements(reopened, request).Where(change => change.Op != "noop")).ToArray();
             if (residual.Length > 0)
                 throw new ApiException(422, "SILKSCREEN_READBACK_MISMATCH", "Autoposition did not survive save/reopen.", new { residual });
             return new
@@ -513,15 +546,43 @@ internal static class PcbBoardFinishActions
                 input_sha256 = PcbTopologyActions.Required(parameters, "expected_sha256"),
                 output_sha256 = PcbTopologyActions.Hash(context.Path),
                 changes = plan,
+                placements = PlanPlacements(reopened, request),
                 clip = request.Clip is null ? null : ClipState(reopened),
-                authority = "AD26 IPCB_Component.ChangeNameAutoposition/ChangeCommentAutoposition + IPCB_BoardEx2.ClipSilkscreenObjects; save/close/reopen readback"
+                authority = "AD26 IPCB_Component.ChangeNameAutoposition/ChangeCommentAutoposition, designator text rotation + MoveByXY at manual autoposition, IPCB_BoardEx2.ClipSilkscreenObjects; save/close/reopen readback"
             };
         }
         catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_SILKSCREEN_ROLLED_BACK"); throw; }
     }
 
     internal sealed record ClipRequest(long DistanceToMaskNm, long MinimumLengthNm, long DistanceToBoardNm, bool MoveText, bool IncludeLocked, bool UseRules, string SilkRegions);
-    internal sealed record SilkRequestRecord(string? Designator, string? Comment, HashSet<string>? Components, ClipRequest? Clip);
+    internal sealed record SilkRequestRecord(string? Designator, string? Comment, HashSet<string>? Components, ClipRequest? Clip, PlacementRequest[] Placements);
+    internal sealed record PlacementRequest(string Designator, long[] CentreNm, long? RotationUdeg, long? TextHeightNm, long? StrokeWidthNm);
+    internal sealed record PlacementChange(string Op, string Designator, long[] CentreFromNm, long[] CentreToNm, double RotationFromDeg, double? RotationToDeg, string AutopositionFrom);
+
+    /// <summary>Bounding-box centre of a text in native coordinates.</summary>
+    private static int[] TextCentre(PCB.IPCB_Text text)
+    {
+        var r = PCB.IPCB_PrimitiveHelper.BoundingRectangle((PCB.IPCB_Primitive)text);
+        return [(int)(((long)r.X1 + r.X2) / 2), (int)(((long)r.Y1 + r.Y2) / 2)];
+    }
+
+    /// <summary>One row per requested placement: noop when the designator is at manual autoposition, its bounding-box
+    /// centre is within 2 µm of the request and the rotation matches.</summary>
+    private static PlacementChange[] PlanPlacements(PCB.IPCB_Board board, SilkRequestRecord request) => request.Placements.Select(placement =>
+    {
+        var component = Components(board, new HashSet<string>([placement.Designator], StringComparer.OrdinalIgnoreCase))[0];
+        var raw = (RT_PCB.IPCB_Component)(object)component;
+        var text = PCB.IPCB_ComponentHelper.GetState_Name(component) ?? throw new ApiException(422, "COMPONENT_OVERLAY_TEXT_MISSING", placement.Designator);
+        var centre = TextCentre(text);
+        long[] from = [NativeUnits.CoordToNanometers(centre[0]), NativeUnits.CoordToNanometers(centre[1])];
+        var rotation = ((PCB.IPCB_RectangularPrimitive)text).GetState_Rotation();
+        var autopos = AltiumEnum.NameOf(raw.GetState_NameAutoPos());
+        var same = autopos == "eAutoPos_Manual" && Math.Abs(from[0] - placement.CentreNm[0]) <= 2_000 && Math.Abs(from[1] - placement.CentreNm[1]) <= 2_000
+            && (placement.RotationUdeg is null || Math.Abs(((rotation - placement.RotationUdeg.Value / 1_000_000.0) % 360 + 360) % 360) < 0.001)
+            && (placement.TextHeightNm is null || Math.Abs(NativeUnits.CoordToNanometers(text.GetState_Size()) - placement.TextHeightNm.Value) <= 10)
+            && (placement.StrokeWidthNm is null || Math.Abs(NativeUnits.CoordToNanometers(text.GetState_Width()) - placement.StrokeWidthNm.Value) <= 10);
+        return new PlacementChange(same ? "noop" : "update", placement.Designator, from, placement.CentreNm, rotation, placement.RotationUdeg / 1_000_000.0, Friendly(autopos) ?? autopos ?? "");
+    }).ToArray();
     internal sealed record SilkChange(string Op, string Designator, string? NameFrom, string? NameTo, string? CommentFrom, string? CommentTo);
 
     private static readonly Dictionary<string, string> Positions = new(StringComparer.OrdinalIgnoreCase)
@@ -567,9 +628,30 @@ internal static class PcbBoardFinishActions
             if (clip.SilkRegions is not ("none" or "clip" or "move"))
                 throw new ApiException(400, "SILK_REGION_ACTION_INVALID", clip.SilkRegions);
         }
-        var request = new SilkRequestRecord(Position("designator"), Position("comment"), components, clip);
-        if (request.Designator is null && request.Comment is null && request.Clip is null)
-            throw new ApiException(400, "SILKSCREEN_NOTHING_REQUESTED", "Name designator, comment or clip.");
+        var placements = new List<PlacementRequest>();
+        if (parameters.TryGetProperty("placements", out var rows))
+        {
+            if (rows.ValueKind != JsonValueKind.Array)
+                throw new ApiException(400, "INVALID_FIELD_TYPE", "placements must be an array.");
+            foreach (var row in rows.EnumerateArray())
+            {
+                JsonFields.Only(row, "placement", "designator", "centre_nm", "rotation_udeg", "text_height_nm", "stroke_width_nm");
+                var designator = JsonFields.String(row, "designator") ?? throw new ApiException(400, "FIELD_REQUIRED", "placements[].designator");
+                if (!row.TryGetProperty("centre_nm", out var at) || at.ValueKind != JsonValueKind.Array || at.GetArrayLength() != 2)
+                    throw new ApiException(400, "INVALID_POINT", "placements[].centre_nm must be [x, y] in nm.", new { designator });
+                long? rotation = row.TryGetProperty("rotation_udeg", out var r) ? r.GetInt64() : null;
+                if (placements.Any(value => value.Designator.Equals(designator, StringComparison.OrdinalIgnoreCase)))
+                    throw new ApiException(400, "PLACEMENT_DUPLICATE", designator);
+                long? height = row.TryGetProperty("text_height_nm", out var h) ? h.GetInt64() : null;
+                long? stroke = row.TryGetProperty("stroke_width_nm", out var w) ? w.GetInt64() : null;
+                placements.Add(new PlacementRequest(designator, [at[0].GetInt64(), at[1].GetInt64()], rotation, height, stroke));
+            }
+        }
+        var request = new SilkRequestRecord(Position("designator"), Position("comment"), components, clip, [.. placements]);
+        if (request.Designator is null && request.Comment is null && request.Clip is null && request.Placements.Length == 0)
+            throw new ApiException(400, "SILKSCREEN_NOTHING_REQUESTED", "Name designator, comment, clip or placements.");
+        if (request.Components is not null && request.Placements.Any(value => request.Components.Contains(value.Designator)) && request.Designator is not null)
+            throw new ApiException(400, "PLACEMENT_AUTOPOSITION_CONFLICT", "A component cannot get both an autoposition and an explicit placement in one call.");
         return request;
     }
 

@@ -16,6 +16,15 @@ which always share one version number.
   `silk-to-silk-clearance` (native rule objects, close/reopen readback).
 - `pcb.maintenance.run` operation `reanalyze-nets`: rebuilds ratsnest connections left at old pad positions after
   component moves.
+- `pcb.maintenance.run` operation `reset-error-markers`: removes every violation object saved with the board (Altium's
+  Reset Error Markers, typed: `IPCB_Board.RemovePCBObject` plus the native marker reset), saves, reopens and reports
+  the removed and remaining counts. A saved violation object is drawn in every later view: a part rendered solid
+  green and a distance label outside the board.
+- `pcb.silkscreen.apply` `placements`: a designator at an explicit position (bounding-box centre), rotation, text
+  height and stroke width. The text goes to manual autoposition first; plan and save/reopen readback per designator.
+- `scripts/build_demo_board.py`: builds the demo board end to end with etch from an empty host folder (libraries,
+  sheets, PcbDoc, ECO, placement and pours, rules, routes, stitching, designators, net analysis, marker reset, DRC
+  with the 3D clearance pass, renders).
 - Demo library: hand-drawn 0603 resistor and capacitor land patterns; the footprints carry no `.Designator` string.
 - Demo board: scoped 4 mil mask sliver rule for the USB-C receptacle, silk clearance to exposed copper (0.15 mm),
   R6 and C1 moved clear of J3 and R2, GND and +3V3 vias moved off the C3 and R5 lands.

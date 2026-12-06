@@ -2101,6 +2101,21 @@ net and saves. A component moved through its X/Y state keeps its ratsnest connec
 positions, and they are saved: the board shows connection lines to places where no pad is. This operation rebuilds
 them. Altium's analysis also splits tracks at T-junctions, so run it after the last managed route apply.
 
+`pcb.maintenance.run` operation `reset-error-markers` removes every violation object on the board
+(`IPCB_Board.RemovePCBObject`), runs Altium's marker reset (`PCB:ResetAllErrorMarkers`), saves, closes and reopens,
+and returns `removed_violation_count` and `remaining_violation_count` (re-read after the reopen). `pcb.drc` clears
+violations only in memory; a violation object that was saved with the file (or copied with a board) stays and is
+drawn in every view: the part goes solid green and the measured distance floats beside the board. Run it last,
+before the final DRC and the renders.
+
+`pcb.silkscreen.apply` `placements` puts designators at explicit positions:
+`[{"designator": "R4", "centre_nm": [x, y], "rotation_udeg": 0, "text_height_nm": 1000000, "stroke_width_nm": 150000}]`
+(rotation, height and stroke optional). `centre_nm` is the centre of the text's bounding box in board coordinates.
+Each text is set to manual autoposition first (otherwise Altium puts it back on its anchor), then sized and rotated,
+then moved by the difference between its bounding-box centre and the request. A row is `noop` when the text is at
+manual autoposition, within 2 um of the request, with the requested rotation and size; the apply re-plans after
+save/reopen and fails on any residual. A component cannot get an autoposition and a placement in the same call.
+
 Design-plan diffs (`design.pcb.plan`, `design.pcb.apply` second plan) treat two nanometre lengths (any field under
 a `*_nm` key) within half an Altium internal unit (1e-7 inch = 2.54 nm, so 1 nm) as equal: a millimetre value off
 the internal grid converges without snapping the desired file to the readback value.

@@ -3,8 +3,8 @@
 
 The file holds what the board is made of, in board millimetres from the bottom-left origin: component placement
 (design.pcb.apply component transforms), design rules (pcb.rules.apply), routes and vias (pcb.routing.topology.apply),
-the two GND pours (design.pcb.apply polygons), GND via stitching (pcb.stitching.apply) and designator positions
-(pcb.silkscreen.apply). Coordinates are snapped to Altium's 1e-7 inch grid, the value Altium reads back.
+the two GND pours (design.pcb.apply polygons), GND via stitching (pcb.stitching.apply) and explicit designator
+positions (pcb.silkscreen.apply placements). Coordinates are snapped to Altium's 1e-7 inch grid, the value Altium reads back.
 """
 import json
 import sys
@@ -82,8 +82,13 @@ LAYER = {"T": "Top Layer", "B": "Bottom Layer"}
 POUR_INSET_MM = 0.3
 STITCHING = [{"net_name": "GND", "step_nm": 5000000, "via_diameter_nm": 600000, "via_hole_nm": 300000,
               "via_clearance_nm": 300000, "pullback_nm": 1000000, "stagger": False, "present": True}]
-DESIGNATORS = {"top-center": ["J1", "R2", "C1", "C2", "R3", "D1", "J3"], "bottom-center": ["R1", "U1"], "center": ["U2"],
-               "center-left": ["C3", "R4", "R5", "R6", "J2"]}
+# designator: (text centre x mm, y mm, rotation deg): outside the part, readable from the bottom or the right edge,
+# clear of lands and vias, inside the board edge. 1.0 mm text with a 0.15 mm stroke, a common board-house minimum.
+DESIGNATOR_AT = {"J1": (4.5, 21.3, 0), "R1": (11.0, 12.4, 0), "R2": (11.0, 18.1, 0), "C1": (13.6, 17.4, 0),
+                 "U1": (17.0, 12.3, 0), "C2": (20.5, 17.4, 0), "R3": (24.0, 25.5, 0), "D1": (27.0, 25.5, 0),
+                 "U2": (28.0, 18.7, 0), "C3": (23.7, 11.2, 0), "R4": (34.0, 9.9, 0), "R5": (33.1, 15.19, 90),
+                 "R6": (33.55, 19.0, 90), "J2": (34.6, 6.0, 0), "J3": (37.5, 25.6, 0)}
+TEXT_HEIGHT_MM, TEXT_STROKE_MM = 1.0, 0.15
 
 
 def routes() -> list[dict]:
@@ -113,7 +118,8 @@ def board() -> dict:
         "pours": [{"name": name, "layer": layer, "net": "GND", "outline_nm": outline, "solid": True, "pour_over_same_net": True,
                    "remove_dead_copper": True} for name, layer in (("GND_Top", "Top Layer"), ("GND_Bottom", "Bottom Layer"))],
         "stitching": STITCHING,
-        "designators": DESIGNATORS,
+        "designators": [{"designator": d, "centre_nm": [nm(x), nm(y)], "rotation_udeg": rot * 1_000_000,
+                         "text_height_nm": nm(TEXT_HEIGHT_MM), "stroke_width_nm": nm(TEXT_STROKE_MM)} for d, (x, y, rot) in DESIGNATOR_AT.items()],
     }
 
 

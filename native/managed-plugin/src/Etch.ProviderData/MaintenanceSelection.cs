@@ -8,7 +8,7 @@ namespace Etch.ProviderData;
 public static class MaintenanceSelection
 {
     /// <summary>True when the operation acts on an exact native selection.</summary>
-    public static bool Needed(string operation) => operation is not ("repour-all" or "reanalyze-nets");
+    public static bool Needed(string operation) => operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers");
 
     /// <summary>The requested UniqueIds the board walk did not find, in request order, without duplicates.</summary>
     public static string[] Missing(IEnumerable<string> requested, IReadOnlySet<string> found) =>
