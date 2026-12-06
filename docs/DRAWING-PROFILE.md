@@ -94,6 +94,7 @@ finding below. A key covers all keys below it.
 | audio-jack bodies carry a small blue contact/switch illustration | `symbol.illustrations.audio_jack` | not yet enforced (F4) |
 | pin names uppercase; datasheet spelling kept in a hidden per-pin parameter | `symbol.pin_names.display_case`, `symbol.pin_names.original_name_parameter` | builder, symbol lint (L-NAME); hidden parameter: Symbol IR `original_name` only (F5) |
 | designator (and comment) visible, horizontal, auto-positioned, navy (the anchor is an initial position) | `symbol.designator`, `symbol.colors.designator` | builder, symbol lint (L-DESIGNATOR, L-PARAMETER) |
+| pin numbers on a side with an I/O pin sit 130 mil from the body (clear of Altium's I/O direction marker); the whole side moves as one column | `symbol.pin_numbers.io_side_margin_mil` | builder |
 | parameter text navy | `symbol.colors.parameter` | builder, symbol lint (L-PARAMETER) |
 | Times New Roman 10 pt; 12 pt on large devices; not bold, not italic | `symbol.font` | builder, symbol lint (family and size when read back; bold/italic: F6) |
 | manufacturing/database metadata hidden; designator and comment visible (plus the passive value text below on R and C symbols) | `symbol.parameters` | symbol lint (L-PARAMETER) |

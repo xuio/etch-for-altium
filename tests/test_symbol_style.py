@@ -114,7 +114,9 @@ def test_managed_request_refuses_a_symbol_that_breaks_the_rules():
 
 
 def test_io_pin_numbers_clear_the_direction_marker():
-    from etch_for_altium.symbol_style import IO_NUMBER_MARGIN, Group, Part, Pin, boxed, to_bundle_resource
+    from etch_for_altium.symbol_style import Group, Part, Pin, Rules, boxed, to_bundle_resource
+    margin = Rules().io_number_margin
+    assert margin == 130  # profile symbol.pin_numbers.io_side_margin_mil
     symbol = boxed("IO_DEMO", "U", [Part("IO", [
         Group("supply", [Pin("4", "VDD", "supply")]),
         Group("bus", [Pin("1", "SDA", "bidirectional"), Pin("2", "SCL", "input")]),
@@ -123,5 +125,5 @@ def test_io_pin_numbers_clear_the_direction_marker():
     pins = {p["designator"]: p for p in to_bundle_resource(symbol)["spec"]["primitives"] if p["kind"] == "pin"}
     left = [d for d, p in pins.items() if p.get("designator_margin")]
     assert set(left) == {"1", "2", "4", "5"} or set(left) == {"1", "2"}  # the I/O side moves as one column
-    assert all(pins[d]["designator_margin"] == f"{IO_NUMBER_MARGIN}mil" for d in left)
+    assert all(pins[d]["designator_margin"] == f"{margin}mil" for d in left)
     assert "designator_margin" not in pins["3"]  # a side without I/O pins keeps Altium's default
