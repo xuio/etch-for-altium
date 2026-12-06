@@ -192,9 +192,10 @@ def allow_remote(args: Any, *, instance_id: str, log: Callable[[str], None], ste
     before = etch_platform.read_json(server_path)
     port = int(args.port or _port_of(before))
     rotate = bool(getattr(args, "rotate_credentials", False))
+    forced = bool(getattr(args, "renew_certificate", False))
     receipt = etch_platform.read_json(Path(cert_receipt)) if Path(cert_receipt).is_file() else {}
     certificate = Path(etch_platform.LOCAL_CERTIFICATE)
-    reuse, certificate_state = certificate_reusable(receipt, listen, certificate)
+    reuse, certificate_state = (False, "renewed (on request)") if forced else certificate_reusable(receipt, listen, certificate)
     cert_script = _script(tool_root, CERT_SCRIPT)
     cert_paths = ["-ListenAddress", listen, "-PublicCertificatePath", str(certificate), "-ReceiptPath", cert_receipt]
 
@@ -202,6 +203,7 @@ def allow_remote(args: Any, *, instance_id: str, log: Callable[[str], None], ste
         return script_runner(cert_script, ["-Action", action, *cert_paths, "-Port", str(port), *extra])
 
     bound: dict = {}
+    previous = ""                       # the certificate a renewal replaces (bound, else the recorded one)
     if not dry:
         # The certificate http.sys actually serves wins over the receipt: a missing receipt, or one that names another
         # thumbprint, must not mint a new certificate while a valid one is bound (clients pinned that one).
@@ -209,7 +211,8 @@ def allow_remote(args: Any, *, instance_id: str, log: Callable[[str], None], ste
         bound_thumbprint = str(bound.get("bound_thumbprint") or "").upper()
         recorded = str(receipt.get("thumbprint") or "").upper()
         on_file = certificate_thumbprint(certificate.read_bytes()) if certificate.is_file() else ""
-        if bound_thumbprint and not (bound_thumbprint == recorded == on_file):
+        previous = bound_thumbprint or recorded
+        if bound_thumbprint and not forced and not (bound_thumbprint == recorded == on_file):
             usable, why = bound_reusable(bound, listen)
             if usable:
                 step(f"reuse the certificate bound to {listen}:{port} ({bound_thumbprint}); rewrite {certificate} and its receipt")
@@ -226,7 +229,10 @@ def allow_remote(args: Any, *, instance_id: str, log: Callable[[str], None], ste
         renew = certificate_state.startswith("renewed")
         step(f"{'renew' if renew else 'create'} the host-only TLS certificate for {listen} "
              f"({CERT_SCRIPT}){' - ' + certificate_state if renew else ''}; it replaces {certificate} only after the "
-             f"listener has bound it" + ("" if not dry else f" (reused instead when the certificate bound to {listen}:{port} fits)"))
+             f"listener has bound it" + ("" if not dry or forced else f" (reused instead when the certificate bound to {listen}:{port} fits)"))
+        if renew:
+            step(f"then remove the old certificate from LocalMachine\\My ({CERT_SCRIPT} -Action Retire; kept while anything binds it); "
+                 "every client re-pins with `etch setup --connect -` and the new line")
         if not dry:
             receipt = cert_action("Create", "-Status", "renewed" if renew else "created", "-Staged")
             new_thumbprint = str(receipt.get("thumbprint") or "").upper()
@@ -260,6 +266,9 @@ def allow_remote(args: Any, *, instance_id: str, log: Callable[[str], None], ste
         raise
     if new_thumbprint:
         receipt = cert_action("Promote", "-Thumbprint", new_thumbprint)
+        summary["thumbprint"] = new_thumbprint
+        if certificate_state.startswith("renewed"):
+            summary["previous_certificate"] = _retire_previous(cert_action, previous, new_thumbprint, receipt, log)
     server = etch_platform.read_json(server_path)
     token, secret = server.get("bearerToken"), server.get("hmacSecret")
     if not token or not secret:
@@ -271,10 +280,33 @@ def allow_remote(args: Any, *, instance_id: str, log: Callable[[str], None], ste
         log("Credentials rotated: old etch-connect lines no longer work. Every client must run "
             "`etch setup --connect -` again with the line below.")
     url = f"https://{listen}:{port}"
+    if new_thumbprint and certificate_state.startswith("renewed"):
+        log(f"New TLS certificate {new_thumbprint}: clients still pin the old one, so every client (of every instance on "
+            f"{listen}:{port}) must run `etch setup --connect -` again with its instance's line; this instance's line is below.")
     log("Restart Altium so the plugin listens on the new address. Then, on the client, run `etch setup --connect -`")
     log("and paste this line (it holds the credentials: pass it only to the client, keep it out of shell history):")
     log("  " + format_line(url, certificate_sha256(certificate), token, secret, instance_id))
     return {**summary, "status": "configured", "url": url, "connection_line_printed": True}
+
+
+def _retire_previous(cert_action: Callable[..., dict], previous: str, new: str, promoted: Mapping[str, Any],
+                     log: Callable[[str], None]) -> dict:
+    """After a renewal: remove the replaced certificate from LocalMachine\\My once the new one is bound and promoted.
+    A failure here is a warning (the renewal itself succeeded); the script refuses a certificate anything still binds."""
+    if not re.fullmatch(r"[0-9A-F]{40}", previous) or previous == new:
+        return {"thumbprint": previous or None, "status": "none"}
+    if str(promoted.get("bound_thumbprint") or "").upper() != new:
+        log(f"Warning: the new certificate {new} was not confirmed bound after promotion; the old certificate {previous} stays.")
+        return {"thumbprint": previous, "status": "kept", "reason": "new certificate not confirmed bound"}
+    try:
+        result = cert_action("Retire", "-Thumbprint", previous) or {}
+    except Exception as failure:  # noqa: BLE001  (the renewal stands; removing the old certificate is best effort)
+        log(f"Warning: the old certificate {previous} could not be removed from LocalMachine\\My ({failure}); "
+            f"remove it by hand once nothing binds it ({CERT_SCRIPT} -Action Retire -Thumbprint {previous}).")
+        return {"thumbprint": previous, "status": "kept", "reason": str(failure)}
+    removed = bool(result.get("removed"))
+    log(f"Old certificate {previous} " + ("removed from LocalMachine\\My." if removed else "was not in LocalMachine\\My any more."))
+    return {"thumbprint": previous, "status": "removed" if removed else "absent"}
 
 
 def _settle_new_certificate(cert_action: Callable[..., dict], thumbprint: str, listen: str, port: int,

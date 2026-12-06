@@ -58,7 +58,22 @@ certificate, used as `ca_file`) and `config.json` (`url`, `mode`, file paths; na
 To replace the token and signing secret (for example after a laptop is lost), run
 `etch setup --allow-remote <current client addresses> --rotate-credentials` on the host (`--dry-run`
 first shows the plan). Old connection lines stop working; every client runs `etch setup --connect -`
-again with the new line. To drop a client, run `etch setup --revoke-remote <address>` on the host;
+again with the new line.
+
+To replace the host TLS certificate before it expires (it is renewed automatically only within 30 days of
+expiry), run `etch setup --allow-remote <current client addresses> --renew-certificate` on the host, elevated
+(`--dry-run` first shows the plan and runs nothing; without `--allow-remote` it refuses with
+`RENEW_NEEDS_ALLOW_REMOTE`). It stages a new certificate, binds it to the listener, and only then replaces the
+`.cer` file and receipt; if binding fails, the new certificate is removed and the old files and binding stay. After
+the new certificate is bound, the old one is removed from `LocalMachine\My` (`new-managed-api-certificate.ps1
+-Action Retire`, which refuses a certificate that any listener still binds or that the receipt names); if that
+removal fails, setup only warns. The summary names the new thumbprint (`thumbprint`) and the old certificate
+(`previous_certificate`). Token and signing secret are kept. Clients pin the certificate, so every client of
+every instance on that address and port re-pins: run `etch setup --connect -` on the client with the new line for
+its instance (this rewrites `host-ca.pem` in the client's config folder, `instances/<id>/` for a named
+instance). Restart Altium on the host afterwards, as after any `--allow-remote`.
+
+To drop a client, run `etch setup --revoke-remote <address>` on the host;
 `--revoke-remote --all` returns the plugin to loopback only and rotates the credentials. The plugin
 touches only files under its allowed roots (`C:\Etch` by default): `etch setup --add-root D:\Work` (or
 `--remove-root`) changes them.
