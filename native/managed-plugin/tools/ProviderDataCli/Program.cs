@@ -38,6 +38,10 @@ static int Run(string[] args)
                     ["candidates"] = Etch.EtchPaths.HasRootSegment(path, "candidates"),
                     ["test_host_canary"] = TestHostApprovalCore.IsCanaryPath(path),
                     ["design_file"] = OutputFolderCore.IsDesignFile(path),
+                    // Candidate-target rule (sheet book, sheet plan, design.pcb.apply without approval).
+                    ["candidate_target"] = Etch.EtchPaths.IsCandidateTarget(path,
+                        options.TryGetValue("daily-work-root", out var dailyRoots) && dailyRoots.Count == 1 ? dailyRoots[0] : @"C:\Etch\work",
+                        options.TryGetValue("release-root", out var releaseRoots) ? releaseRoots : null),
                     ["root_for"] = Etch.EtchPaths.RootFor(path),
                     ["default_release_roots"] = new System.Text.Json.Nodes.JsonArray(Etch.EtchPaths.DefaultReleaseRoots.Select(r => (System.Text.Json.Nodes.JsonNode?)r).ToArray())
                 };

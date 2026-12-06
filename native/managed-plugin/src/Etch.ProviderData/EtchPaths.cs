@@ -63,6 +63,37 @@ public static class EtchPaths
         return WorkRoots.Any(root => path.StartsWith(root + "\\" + segment + "\\", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>Candidate target of the apply-without-approval exception (sheet book, sheet plan, design.pcb.apply):
+    /// below <c>&lt;work root&gt;\canaries\</c>, or below the daily work root and below no release root. An anchored
+    /// string test on a plain absolute path: a relative, <c>..</c>, <c>.</c>, dot/space-tail, stream, device or UNC
+    /// form is never a candidate, and a sibling that only shares a prefix (<c>work2</c>, <c>work.bak</c>) is not below.</summary>
+    public static bool IsCandidateTarget(string? path, string? dailyWorkRoot, IEnumerable<string>? releaseRoots)
+    {
+        var full = PlainAbsolute(path);
+        if (full is null)
+            return false;
+        if (HasRootSegment(full, "canaries"))
+            return true;
+        var daily = PlainAbsolute(dailyWorkRoot);
+        if (daily is null || !Below(full, daily))
+            return false;
+        return !(releaseRoots ?? DefaultReleaseRoots).Select(PlainAbsolute).Any(root => root is not null && (Below(full, root) || full.Equals(root, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary><c>X:\a\b</c> with no empty, <c>.</c>, <c>..</c>, dot/space-tail or colon segment; null otherwise.</summary>
+    public static string? PlainAbsolute(string? path)
+    {
+        var p = (path ?? "").Replace('/', '\\');
+        if (p.Length < 3 || !char.IsAsciiLetter(p[0]) || p[1] != ':' || p[2] != '\\' || p.IndexOf('\0') >= 0)
+            return null;
+        var parts = p[3..].Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0 || parts.Any(s => s == "." || s == ".." || s.EndsWith('.') || s.EndsWith(' ') || s.Contains(':')))
+            return null;
+        return char.ToUpperInvariant(p[0]) + @":\" + string.Join('\\', parts);
+    }
+
+    private static bool Below(string full, string root) => full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Default release roots: C:\Etch\release.</summary>
     public static string[] DefaultReleaseRoots => [AutomationRootNew + "\\release"];
 }

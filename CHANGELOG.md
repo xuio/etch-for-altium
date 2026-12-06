@@ -43,6 +43,15 @@ which always share one version number.
 - Local `etch doctor` names the certificate the listener serves and the one in the `.cer` file when they differ,
   and gives the `etch setup --allow-remote` command that rewrites the file from the bound certificate.
 
+### Board state
+
+- `design.pcb.apply` applies without an approval on a candidate target: a board under `<work root>\canaries\` or
+  under the daily work root, outside every release root (the sheet book's anchored rule). The plan grants its own
+  tuples there and the receipt records `approval: "candidate-target"`. Release roots keep the approval ledger and the
+  sealed approval unchanged.
+- The candidate-target rule is one pure function shared by the sheet book, the sheet plan and board apply;
+  `etch-path-check` reports it as `candidate_target`.
+
 ## 1.8.1
 
 ### Schematic drawing

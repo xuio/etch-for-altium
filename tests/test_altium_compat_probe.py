@@ -287,5 +287,5 @@ def test_self_test_canary_exemption_is_wired_host_and_worker_side():
     assert "SelfTestCanaryCore.CurrentCovers(pcbPath) && SelfTestCanaryCore.CurrentCovers(projectPath)" in eco
     assert "(ServerConfig.IsDailyWorkPath(pcbPath) || selfTestCanary)" in eco
     pcb = (src / "Etch.Plugin/DesignPcbStateActions.cs").read_text()
-    assert "var attribution = selfTestCanary ? null : ApprovalAttributionActions.Require(parameters, freshPlan);" in pcb
-    assert "Inputs(parameters, ledgerRequired: !selfTestCanary)" in pcb
+    assert "var attribution = selfTestCanary || candidateTarget ? null : ApprovalAttributionActions.Require(parameters, freshPlan);" in pcb
+    assert "if (!selfTestCanary && !candidateTarget && input.ApprovalLedgerPath is null)" in pcb

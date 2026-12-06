@@ -19,7 +19,8 @@ internal static class DesignPcbStateActions
         JsonFields.Only(parameters, "design.pcb.plan params", "path", "desired_bundle_path", "observed_bundle_path",
             "plan_path", "approval_request_path", "approval_ledger_path", "migration_registry_fingerprint", "artifact_path");
         var input = Inputs(parameters);
-        var (plan, request) = Build(input);
+        var candidateTarget = input.ApprovalLedgerPath is null && ServerConfig.IsCandidateOrDaily(input.Path);
+        var (plan, request) = Build(input, candidateTarget: candidateTarget);
         DesignMerkle.WriteBomFree(input.PlanPath, plan, true);
         DesignMerkle.WriteBomFree(input.ApprovalRequestPath, request, true);
         return new
@@ -31,6 +32,7 @@ internal static class DesignPcbStateActions
             plan_hash = plan["content_hash"]?.GetValue<string>(),
             request_hash = request["content_hash"]?.GetValue<string>(),
             summary = plan["summary"]?.DeepClone(),
+            approval = candidateTarget ? "candidate-target" : "approval-ledger",
             altium_object_model_touched = false,
             authority = "shared .NET IR-v2 canonical planner with exact request-bound approval tuples"
         };
@@ -47,7 +49,14 @@ internal static class DesignPcbStateActions
         var selfTestCanary = !parameters.TryGetProperty("approval_path", out _)
             && parameters.TryGetProperty("path", out var canaryPath) && canaryPath.ValueKind == JsonValueKind.String
             && SelfTestCanaryCore.CurrentCovers(canaryPath.GetString()!);
-        var input = Inputs(parameters, ledgerRequired: !selfTestCanary);
+        // Candidate-target rule (the sheet book's anchored test, ServerConfig.IsCandidateOrDaily): a board below
+        // <work root>\canaries\ or below the daily work root, never below a release root, applies without the sealed
+        // approval and attribution ledger when no approval is supplied; the receipt says approval=candidate-target.
+        // A release-root target keeps the sealed approval unchanged.
+        var input = Inputs(parameters);
+        var candidateTarget = !selfTestCanary && !ApprovalAttributionActions.InComposite && !parameters.TryGetProperty("approval_path", out _) && ServerConfig.IsCandidateOrDaily(input.Path);
+        if (!selfTestCanary && !candidateTarget && input.ApprovalLedgerPath is null)
+            throw new ApiException(400, "APPROVAL_LEDGER_REQUIRED", "design.pcb.apply requires approval_ledger_path outside a candidate target.");
         var config = ServerConfig.Load();
         var journalPath = config.RequireAllowedPath(Required(parameters, "journal_path"));
         var receiptPath = config.RequireAllowedPath(Required(parameters, "receipt_path"));
@@ -58,7 +67,7 @@ internal static class DesignPcbStateActions
         OutputFolders.Prepare(parameters, config, "journal_path", "receipt_path", "attribution_ledger_path", "artifact_path");
         using var stateLock = ProviderStateLock.Acquire(input.Path, "design.pcb.apply");
 
-        var (freshPlan, request) = Build(input);
+        var (freshPlan, request) = Build(input, candidateTarget: candidateTarget && input.ApprovalLedgerPath is null);
         if (freshPlan["content_hash"]?.GetValue<string>() != expectedPlanHash
             || savedPlan["content_hash"]?.GetValue<string>() != expectedPlanHash
             || !JsonNode.DeepEquals(savedPlan, freshPlan))
@@ -71,7 +80,7 @@ internal static class DesignPcbStateActions
                 });
         if ((freshPlan["blockers"]?.AsArray().Count ?? 0) != 0)
             throw new ApiException(409, "DESIGN_PLAN_BLOCKED", "The exact approved plan still contains blockers.", freshPlan["blockers"]?.DeepClone());
-        var attribution = selfTestCanary ? null : ApprovalAttributionActions.Require(parameters, freshPlan);
+        var attribution = selfTestCanary || candidateTarget ? null : ApprovalAttributionActions.Require(parameters, freshPlan);
         var operations = freshPlan["operations"]?.AsArray().OfType<JsonObject>().ToArray() ?? [];
         if (operations.Length == 0)
             return new
@@ -309,7 +318,7 @@ internal static class DesignPcbStateActions
             if (attribution is not null)
                 ApprovalAttributionActions.Attach(receipt, attribution);
             else
-                receipt["approval"] = "self-test canary exemption";
+                receipt["approval"] = candidateTarget ? "candidate-target" : "self-test canary exemption";
             StampWrite(receiptPath, receipt);
             journal["status"] = "complete";
             journal["receipt_path"] = receiptPath;
@@ -376,19 +385,26 @@ internal static class DesignPcbStateActions
         }
     }
 
-    private static (JsonObject Plan, JsonObject Request) Build(InputsValue input, bool useApprovalLedger = true)
+    /// <summary>The plan, bound to the approval ledger when one is supplied. For a candidate target without a ledger
+    /// every tuple the plan requires counts as granted (no approval is needed there); release roots never get this.</summary>
+    private static (JsonObject Plan, JsonObject Request) Build(InputsValue input, bool useApprovalLedger = true, bool candidateTarget = false)
     {
         var desiredManifest = Path.Combine(input.DesiredRoot, "manifest.json");
         var observedManifest = Path.Combine(input.ObservedRoot, "manifest.json");
         var unapproved = DesignPlanCore.BuildPcbPlan(desiredManifest, input.DesiredRoot, observedManifest, input.ObservedRoot, input.MigrationFingerprint);
         var request = DesignPlanCore.ApprovalRequest(unapproved);
+        if (useApprovalLedger && candidateTarget && input.ApprovalLedgerPath is null && ServerConfig.IsCandidateOrDaily(input.Path))
+        {
+            var granted = request["approvals"]?.DeepClone().AsArray() ?? [];
+            return (ApprovalInputGuard.Core(() => DesignPlanCore.BuildPcbPlan(desiredManifest, input.DesiredRoot, observedManifest, input.ObservedRoot, input.MigrationFingerprint, granted)), request);
+        }
         if (!useApprovalLedger || input.ApprovalLedgerPath is null)
             return (unapproved, request);
         var approvals = ApprovalInputGuard.Run(() => DesignPlanCore.RequireApprovalLedgerFile(input.ApprovalLedgerPath, request));
         return (ApprovalInputGuard.Core(() => DesignPlanCore.BuildPcbPlan(desiredManifest, input.DesiredRoot, observedManifest, input.ObservedRoot, input.MigrationFingerprint, approvals)), request);
     }
 
-    private static InputsValue Inputs(JsonElement parameters, bool ledgerRequired = false)
+    private static InputsValue Inputs(JsonElement parameters)
     {
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "path"));
@@ -401,9 +417,9 @@ internal static class DesignPcbStateActions
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
         var requestPath = config.RequireAllowedPath(Required(parameters, "approval_request_path"));
         var ledger = JsonFields.String(parameters, "approval_ledger_path");
-        if (ledgerRequired && string.IsNullOrWhiteSpace(ledger))
-            throw new ApiException(400, "APPROVAL_LEDGER_REQUIRED", "design.pcb.apply requires approval_ledger_path.");
-        if (!string.IsNullOrWhiteSpace(ledger))
+        if (string.IsNullOrWhiteSpace(ledger))
+            ledger = null;
+        else
         {
             ledger = config.RequireAllowedPath(ledger);
             if (!File.Exists(ledger))

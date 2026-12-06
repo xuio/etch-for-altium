@@ -321,15 +321,10 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
         return DailyWorkRoots.Any(root => full.StartsWith(Path.GetFullPath(root).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Candidate (canaries) or daily work-root path, never a release root: where
-    /// generated sheet books may be applied without a separate promotion.</summary>
-    internal static bool IsCandidateOrDaily(string supplied)
-    {
-        var full = Path.GetFullPath(supplied).Replace('/', '\\');
-        if (EtchPaths.HasRootSegment(full, "canaries"))
-            return true;
-        return IsDailyWorkPath(full) && !Load().IsReleasePath(full);
-    }
+    /// <summary>Candidate (canaries) or daily work-root path, never a release root: where generated sheet books and
+    /// design.pcb.apply may be applied without a separate promotion. The rule is the pure <see cref="EtchPaths.IsCandidateTarget"/>.</summary>
+    internal static bool IsCandidateOrDaily(string supplied) =>
+        EtchPaths.IsCandidateTarget(Path.GetFullPath(supplied), DailyWorkRoot, Load().ReleaseRoots);
 
     internal string RequireAllowedPath(string supplied)
     {

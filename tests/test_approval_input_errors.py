@@ -151,7 +151,7 @@ PREFLIGHT_ORDER = [
     ("LibraryStateActions.cs", "private static object ConvergeCoreFrozen(",
      ["ProviderStateLock.Acquire(", "ApprovalAttributionActions.Require("]),
     ("DesignPcbStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
-     ["ProviderStateLock.Acquire(", "Build(input)", "ApprovalAttributionActions.Require("]),
+     ["ProviderStateLock.Acquire(", "Build(input, candidateTarget:", "ApprovalAttributionActions.Require("]),
 ]
 
 

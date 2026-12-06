@@ -91,7 +91,7 @@ def test_plan_schema_constants_have_one_source():
 # The anchor starts the "before the read" window; pcb.eco's plan_now branch plans fresh and reads no plan.
 PLAN_READS = [
     ("design.pcb.apply", "DesignPcbStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
-     "SavedPlanInputs.DesignPcb(input.PlanPath)", ["ProviderStateLock.Acquire(", "Build(input)", "IClientHelper."], "DESIGN_PLAN_STALE", None),
+     "SavedPlanInputs.DesignPcb(input.PlanPath)", ["ProviderStateLock.Acquire(", "Build(input, candidateTarget:", "IClientHelper."], "DESIGN_PLAN_STALE", None),
     ("design.outjob.apply", "OutJobStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
      "SavedPlanInputs.OutJob(input.PlanPath)", ["WorkspaceActions.ResolveProject(", "ProviderStateLock.Acquire(", "Build(input)"], "OUTJOB_PLAN_STALE", None),
     ("design.draftsman.apply", "DraftsmanStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",

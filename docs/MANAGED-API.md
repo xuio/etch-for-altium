@@ -900,7 +900,16 @@ widen what a request may do.
   roots, native hash, policy, provider and migration fingerprints plus exact
   TOP-tier approval tuples. A corrupt or unreadable approval ledger, or one
   that fails the ledger contract, refuses as 409 `APPROVAL_INPUT_INVALID`
-  (see "Approval-input refusals"). Apply preflights an unmodified candidate, writes a
+  (see "Approval-input refusals"). Candidate targets apply without an
+  approval: a PcbDoc under `<work root>\canaries\`, or under the daily work
+  root outside every release root (the sheet book's rule), needs no
+  `approval_ledger_path`, `approval_path` or `attribution_ledger_path`. Without
+  a ledger, the plan of a candidate target counts its own approval tuples as
+  granted; the plan result and the apply receipt say
+  `approval: "candidate-target"`. A release-root target, a path that only looks
+  like a work root (`..`, a sibling that shares the prefix, a stream or device
+  form), an apply that supplies `approval_path` and a composite member keep the
+  ledger and the sealed approval. Apply preflights an unmodified candidate, writes a
   durable backup/journal before the first setter, executes one serial
   PCBServer transaction, safe-saves, closes/reopens, forces a native pull and
   requires an empty unapproved second plan with zero unrelated resource
@@ -2372,6 +2381,16 @@ plan is a no-op.
 
 `design.pcb.plan/apply` read the ledger before any document access. `plan.*`
 never enters the Altium object model.
+
+Candidate targets need no approval on these routes (same anchored rule
+everywhere: under `<work root>\canaries\`, or under the daily work root
+outside every release root):
+
+| Route | Candidate target | Release root and everywhere else |
+| --- | --- | --- |
+| `schematic.sheet_book.apply` | applies, no approval | not allowed |
+| `schematic.sheet_plan.apply` | applies, no approval | sealed `approval_path` |
+| `design.pcb.apply` | applies without ledger or sealed approval; receipt `approval: "candidate-target"` | `approval_ledger_path` plus sealed `approval_path` |
 
 ### Test-only approvals (development builds only)
 
