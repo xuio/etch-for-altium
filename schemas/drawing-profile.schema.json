@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/etch/drawing-profile.schema.json",
+  "title": "etch drawing profile: every drawing rule for symbols, sheets, footprints, 3D models, names, clones and gates",
+  "description": "docs/DRAWING-PROFILE.md. A profile either is complete (the built-in etch-default) or extends one by built-in name or relative path; objects merge key by key, other values replace. Exceptions accumulate along the chain.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "name"],
+  "properties": {
+    "schema": {"const": "org.etch.drawing-profile"},
+    "version": {"type": "string", "pattern": "^1\\.[0-9]+\\.[0-9]+$"},
+    "name": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "extends": {"type": "string", "minLength": 1, "description": "Built-in profile name (etch-default) or a profile file path relative to this file"},
+    "precedence": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "rule_classes": {"type": "object", "additionalProperties": {"type": "string"}},
+    "symbol": {"type": "object"},
+    "sheet": {"type": "object"},
+    "footprint": {"type": "object"},
+    "model3d": {"type": "object"},
+    "naming": {"type": "object"},
+    "clone_import": {"type": "object"},
+    "gates": {"type": "object"},
+    "part_data": {"type": "object", "description": "Per-part input (unit splits, reviewed minimums, abbreviations) that is data, not style"},
+    "exceptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "rule", "value", "reason"],
+        "properties": {
+          "target": {"type": "string", "minLength": 1, "description": "<symbol>:<unit>, <symbol>, <footprint> or another named asset"},
+          "rule": {"type": "string", "minLength": 1, "description": "Dotted profile key the exception overrides, e.g. symbol.body.minimum_width_mil"},
+          "value": {},
+          "reason": {"type": "string", "minLength": 1, "description": "The readability or datasheet reason; no silent exceptions"}
+        }
+      }
+    }
+  }
+}

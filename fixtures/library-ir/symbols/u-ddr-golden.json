@@ -6,7 +6,7 @@
       "source": "docs/SYMBOL-STYLE.md"
     }
   ],
-  "content_hash": "sha256:086963134912ebb1293654056956523c4f4e11defffcefe6d9c360bb30afa484",
+  "content_hash": "sha256:e714157080b68503a26a743096a2e8ee39b3a323f23701d026b7db2cc166cd86",
   "description": "Multipart DDR with atomic A/B channels and balanced power",
   "designator_prefix": "U",
   "graphics": [
@@ -14,7 +14,7 @@
       "bounds_mil": [
         0,
         -1100,
-        900,
+        1100,
         0
       ],
       "fill_color": "#FFFFB0",
@@ -29,7 +29,7 @@
       "bounds_mil": [
         0,
         -1100,
-        900,
+        1100,
         0
       ],
       "fill_color": "#FFFFB0",
@@ -44,7 +44,7 @@
       "bounds_mil": [
         0,
         -600,
-        1200,
+        1400,
         0
       ],
       "fill_color": "#FFFFB0",
@@ -71,7 +71,7 @@
       "body_bounds_mil": [
         0,
         -1100,
-        900,
+        1100,
         0
       ],
       "id": "ddr-channel-a",
@@ -83,7 +83,7 @@
       "body_bounds_mil": [
         0,
         -1100,
-        900,
+        1100,
         0
       ],
       "id": "ddr-channel-b",
@@ -95,7 +95,7 @@
       "body_bounds_mil": [
         0,
         -600,
-        1200,
+        1400,
         0
       ],
       "id": "ddr-power",
@@ -187,7 +187,7 @@
     },
     {
       "at_mil": [
-        900,
+        1100,
         -900
       ],
       "designator": "AA6",
@@ -206,7 +206,7 @@
     },
     {
       "at_mil": [
-        900,
+        1100,
         -1000
       ],
       "designator": "AA7",
@@ -324,7 +324,7 @@
     },
     {
       "at_mil": [
-        900,
+        1100,
         -900
       ],
       "designator": "AA26",
@@ -343,7 +343,7 @@
     },
     {
       "at_mil": [
-        900,
+        1100,
         -1000
       ],
       "designator": "AA27",
@@ -381,7 +381,7 @@
     },
     {
       "at_mil": [
-        1200,
+        1400,
         -400
       ],
       "designator": "AB3",
@@ -400,7 +400,7 @@
     },
     {
       "at_mil": [
-        1200,
+        1400,
         -500
       ],
       "designator": "AB4",

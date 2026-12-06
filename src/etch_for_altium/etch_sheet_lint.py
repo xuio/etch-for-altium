@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+
+from . import drawing_profile
+from .drawing_profile import DrawingProfile
 
 MIL = 10_000
 GRID = 100 * MIL
@@ -160,19 +164,52 @@ def _body(item: dict) -> tuple[float, float, float, float] | None:
     return None
 
 
-def lint(primitives: list[dict], svg_text: str | None = None, *, title_fields: tuple[str, ...] = (
-        "Title", "DocumentNumber", "Revision", "SheetNumber", "SheetTotal")) -> dict:
+def _percent(value: str) -> Decimal | None:
+    text = str(value or "").strip().replace("\u00b1", "").replace("+/-", "").rstrip("%").strip()
+    try:
+        return Decimal(text)
+    except InvalidOperation:
+        return None
+
+
+def passive_visible_parameters(prefix: str, parameters: dict[str, str], profile: DrawingProfile | None = None) -> set[str]:
+    """Parameters a placed passive must show (sheet.passive_value_text): the value line, a resistor's tolerance
+    unless it is exactly 1 %, a capacitor's voltage rating, and tolerance + dielectric for a non-standard class."""
+    rule = (profile or drawing_profile.active()).get("sheet.passive_value_text")
+    shown = {rule["value_parameter"]}
+    if prefix == "R" and "Tolerance" in parameters:
+        if rule["resistor_tolerance_visibility"] != "visible_unless_normalized_exactly_1_percent" or _percent(parameters["Tolerance"]) != 1:
+            shown.add("Tolerance")
+    if prefix == "C":
+        if rule["capacitor_voltage_rating_visible"]: shown.add("Voltage Rating")
+        special = rule["capacitor_special_quality"]
+        if str(parameters.get(special["parameter"], special["standard_value"])).upper() != special["standard_value"]:
+            shown.update(special["visible"])
+    return shown
+
+
+def lint(primitives: list[dict], svg_text: str | None = None, *, title_fields: tuple[str, ...] | None = None,
+         profile: DrawingProfile | None = None) -> dict:
+    p = profile or drawing_profile.active()
+    sheet = p.get("sheet")
+    grid = int(sheet["grid_mil"]) * MIL
+    title_fields = tuple(title_fields or sheet["title_block_fields"])
+    ground_styles = set(sheet["power_port_direction"]["ground_styles"])
+    ground_down, rail_up = int(sheet["power_port_direction"]["ground_deg"]), int(sheet["power_port_direction"]["rail_deg"])
+    min_wire = {"smallest": 0, "small": 1, "medium": 2, "large": 3}[sheet["wire_minimum_line_width"]]
+    text_margin, wire_margin = int(sheet["text_overlap_margin_mil"]) * MIL, int(sheet["text_wire_margin_mil"]) * MIL
+    body_margin = int(sheet["text_in_body_margin_mil"]) * MIL
     findings: list[Finding] = []
     ends, polylines = _wire_ends(primitives)
 
     for item in primitives:
         kind, spec = _kind(item), item.get("specific") or {}
         at = _xy(item.get("location"))
-        if kind in {"wire", "bus"} and int(spec.get("line_width", 0)) < 1:
+        if kind in {"wire", "bus"} and int(spec.get("line_width", 0)) < min_wire:
             findings.append(Finding("wire-width", "error", "wire drawn at Smallest; Altium's default is Small", [_name(item)]))
         if kind in {"wire", "bus", "net-label", "power-port", "port", "junction", "component", "no_erc"} and at is not None:
             points = [at] + [p for p in (_xy(v) for v in spec.get("vertices", [])) if p is not None]
-            if any(x % GRID or y % GRID for x, y in points):
+            if any(x % grid or y % grid for x, y in points):
                 findings.append(Finding("grid", "error", "not on the 100 mil grid", [_name(item)]))
         if kind == "net-label" and at is not None:
             if int(spec.get("orientation", 0)) % 180:
@@ -184,21 +221,31 @@ def lint(primitives: list[dict], svg_text: str | None = None, *, title_fields: t
         if kind == "power-port" and at is not None:
             style, orientation = spec.get("style_name"), spec.get("orientation")
             if style is not None and orientation is not None:
-                wanted = GROUND_DOWN if style in GROUND_STYLES else RAIL_UP
+                wanted = ground_down if style in ground_styles else rail_up
                 if int(orientation) != wanted:
-                    direction = "down" if wanted == GROUND_DOWN else "up"
+                    direction = "down" if wanted == ground_down else "up"
                     findings.append(Finding("power-direction", "error", f"{style} port {spec.get('name')} must point {direction}", [_name(item)]))
             if style is None:
                 findings.append(Finding("power-style-unread", "warning", "power-port style not reported by the host", [_name(item)]))
             if at not in ends:
                 findings.append(Finding("power-at-wire-end", "warning", "power port is not at a wire end", [_name(item)]))
+        params = spec.get("parameters")
+        if kind == "component" and isinstance(params, list):
+            designator = str(spec.get("designator") or "")
+            prefix = designator.rstrip("0123456789?")
+            values = {str(x.get("name")): str(x.get("value", "")) for x in params if isinstance(x, dict)}
+            if prefix in ("R", "C"):
+                for wanted_name in sorted(passive_visible_parameters(prefix, values, p)):
+                    entry = next((x for x in params if isinstance(x, dict) and x.get("name") == wanted_name), None)
+                    if entry is not None and entry.get("hidden"):
+                        findings.append(Finding("value-text", "error", f"{designator}: {wanted_name} must be visible", [_name(item)]))
 
     if svg_text:
         boxes = svg_text_boxes(svg_text)
         # Text of one object must not overlap text of another object (designators, comments, labels, ports).
         for index, (owner, text, box) in enumerate(boxes):
             for other_owner, other_text, other_box in boxes[index + 1:]:
-                if owner and other_owner and owner != other_owner and _overlap(box, other_box, 5 * MIL):
+                if owner and other_owner and owner != other_owner and _overlap(box, other_box, text_margin):
                     findings.append(Finding("text-overlap", "error", f"'{text}' overlaps '{other_text}'", [owner, other_owner]))
         # Text must not be crossed by a wire it does not belong to (net labels sit on their own wire).
         labels = {_name(item) for item in primitives if _kind(item) in {"net-label", "power-port", "port"}}
@@ -206,7 +253,7 @@ def lint(primitives: list[dict], svg_text: str | None = None, *, title_fields: t
             if not owner or owner in labels:
                 continue
             for vertices in polylines:
-                if any(_segment_hits(a, b, box, 10 * MIL) for a, b in zip(vertices, vertices[1:])):
+                if any(_segment_hits(a, b, box, wire_margin) for a, b in zip(vertices, vertices[1:])):
                     findings.append(Finding("text-on-wire", "error", f"'{text}' is crossed by a wire", [owner]))
                     break
         # Text of one object must not sit inside another part's body.
@@ -215,7 +262,7 @@ def lint(primitives: list[dict], svg_text: str | None = None, *, title_fields: t
         bodies += svg_part_bodies(svg_text, parts)
         for owner, text, box in boxes:
             for part, body in bodies:
-                if owner and body and owner != part and _overlap(box, body, 5 * MIL):
+                if owner and body and owner != part and _overlap(box, body, body_margin):
                     findings.append(Finding("text-in-body", "error", f"'{text}' overlaps the body of {part}", [owner, part]))
         values = [text for owner, text, _ in boxes if owner.startswith("ETBL")]
         if len(values) < len(title_fields):
@@ -223,12 +270,15 @@ def lint(primitives: list[dict], svg_text: str | None = None, *, title_fields: t
 
     errors = sum(1 for finding in findings if finding.severity == "error")
     return {"status": "clean" if errors == 0 else "violations", "errors": errors,
-            "warnings": len(findings) - errors, "findings": [finding.as_dict() for finding in findings]}
+            "warnings": len(findings) - errors, "findings": [finding.as_dict() for finding in findings],
+            "profile": p.identity()}
 
 
 def format_findings(report: dict) -> list[str]:
     lines = [f"{finding['severity']}: {finding['rule']} {finding['message']} ({', '.join(finding['objects'])})"
              for finding in report["findings"]]
     checks = "" if report.get("text_checks", True) else " (no --svg: text checks skipped)"
-    lines.append(f"{report['errors']} error(s), {report['warnings']} warning(s){checks}")
+    profile = report.get("profile") or {}
+    rules_used = f" [drawing profile {profile['name']} {profile['hash'][:12]}]" if profile else ""
+    lines.append(f"{report['errors']} error(s), {report['warnings']} warning(s){checks}{rules_used}")
     return lines

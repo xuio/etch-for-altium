@@ -14,24 +14,96 @@ import math
 import re
 from typing import Any
 
-GRID = 100
-BODY_LINE = "#800000"
-BODY_FILL = "#FFFFB0"
-GLYPH = "#0000FF"
-PIN_COLOR = "#000000"
-DESIGNATOR_COLOR = "#000080"
-FONT = ("Times New Roman", 10)
-GLYPH_STROKE = "small"
-BODY_STROKE = "smallest"
-CHAR_MIL, NAME_MARGIN, CENTER_GAP, ONE_SIDE_GAP, MIN_WIDTH = 65, 70, 150, 100, 400
-MAX_WIDTH, MAX_HEIGHT = 3000, 5400
+from . import drawing_profile
+from .drawing_profile import DrawingProfile
+
 ROLES = ("supply", "ground", "input", "output", "bidirectional", "passive", "unused")
 ELECTRICAL = {"supply": "power", "ground": "power", "input": "input", "output": "output",
               "bidirectional": "bidirectional", "passive": "passive", "unused": "passive"}
-CONNECTOR_PREFIXES = ("J", "P", "CN")
-LAST_GROUND = re.compile(r"^(DAP|SHIELD|SH|CHASSIS)\b")
 JUSTIFY = {"bottom-left": "Bottom Left", "bottom-center": "Bottom Center",
            "top-left": "Top Left", "top-center": "Top Center"}
+UNUSED_CLASS = re.compile(r"^(NC|DNU|RFU|TEST)(?![A-Z])")
+
+
+def _profile(profile: DrawingProfile | None = None) -> DrawingProfile:
+    return profile or drawing_profile.active()
+
+
+class Rules:
+    """The symbol numbers of one drawing profile (``docs/DRAWING-PROFILE.md``, section ``symbol``)."""
+
+    def __init__(self, profile: DrawingProfile | None = None):
+        p = self.profile = _profile(profile)
+        s = p.get("symbol")
+        self.grid = int(s["grid_mil"])
+        lengths = s["pin_length_mil"]
+        self.boxed_length, self.dense_length, self.glyph_length = (int(lengths["boxed_symbol"]), int(lengths["dense_ic"]),
+                                                                   int(lengths["direct_glyph"]))
+        self.allowed_lengths = tuple(int(v) for v in lengths["allowed"])
+        colors = s["colors"]
+        self.body_line, self.body_fill, self.glyph, self.pin_color = (colors["boxed_body_border"], colors["body_area"],
+                                                                      colors["graphic"], colors["pin"])
+        self.designator_color, self.parameter_color = colors["designator"], colors["parameter"]
+        self.body_stroke, self.glyph_stroke = colors["boxed_body_line_width"], s["direct_glyph"]["stroke"]
+        font = s["font"]
+        self.font_family, self.font_size, self.large_font_size = font["family"], int(font["size_pt"]), int(font["large_device_size_pt"])
+        body = s["body"]
+        self.char_mil, self.name_margin = int(body["char_width_mil"]), int(body["name_margin_mil"])
+        self.center_gap, self.one_side_gap = int(body["opposing_label_gap_mil"]), int(body["one_edge_label_gap_mil"])
+        self.min_width, self.max_width = int(body["minimum_width_mil"]), int(body["maximum_width_mil"])
+        self.reviewed_minimums = dict(body.get("reviewed_unit_minimums_mil") or {})
+        env = s["envelope"]
+        self.max_height, self.fit_height = int(env["maximum_body_height_mil"]), int(env["fit_height_target_mil"])
+        self.max_terminal_width = int(env["maximum_terminal_width_mil"])
+        self.height_exceptions = dict(env.get("interface_atomic_height_exceptions") or {})
+        place = s["pin_placement"]
+        self.unused_side = place["unused_side"]
+        self.last_ground = re.compile(r"^(" + "|".join(map(re.escape, place["last_ground_names"])) + r")\b")
+        self.balance_single_rail = (place["power_only_unit"]["positive_supply_only_unit"].startswith("balance"),
+                                    place["power_only_unit"]["ground_only_unit"].startswith("balance"))
+        self.unused_separate = bool(s["grouping"]["unused_pin_classes_have_separate_contiguous_groups"])
+        self.connector_prefixes = tuple(s["designator_prefixes"]["connector_prefixes"])
+        self.active_low_suffixes = tuple(s["pin_names"]["active_low_suffixes_forbidden"])
+        self.offset = int(s["designator"]["anchor_offset_mil"])
+        self.auto_position = bool(s["designator"]["auto_position"])
+        dense = s["dense_ic"]
+        self.dense_prefixes = tuple(dense["prefixes"])
+        self.dense_above = int(dense["numeric_designator_above"])
+        self.ball = re.compile(dense["ball_designator_regex"])
+        self.ball_min = int(dense["ball_designator_min_chars"])
+        self.dense_excluded = set(dense.get("excluded_designators") or [])
+        self.glyph_allowlist = tuple(s["direct_glyph"]["allowlist"])
+
+    def reviewed_minimum(self, symbol: str, part: int) -> int:
+        value = self.profile.exception_value(f"{symbol}:{part}", "symbol.body.minimum_width_mil")
+        return int(value if value is not None else self.reviewed_minimums.get(f"{symbol}:{part}", 0))
+
+    def height_exception(self, symbol: str, part: int) -> str | None:
+        found = self.profile.exceptions_for(f"{symbol}:{part}", "symbol.envelope.fit_height_target_mil")
+        if found: return found[-1]["reason"]
+        return self.height_exceptions.get(f"{symbol}:{part}")
+
+
+def rules(profile: DrawingProfile | None = None) -> Rules:
+    p = _profile(profile)
+    cached = _RULES.get(p.hash)
+    if cached is None:
+        cached = _RULES[p.hash] = Rules(p)
+    return cached
+
+
+_RULES: dict[str, Rules] = {}
+
+
+def __getattr__(name: str):
+    """Old module constants (``GRID``, ``BODY_FILL`` ...) read from the active profile."""
+    legacy = {"GRID": "grid", "BODY_LINE": "body_line", "BODY_FILL": "body_fill", "GLYPH": "glyph", "PIN_COLOR": "pin_color",
+              "DESIGNATOR_COLOR": "designator_color", "GLYPH_STROKE": "glyph_stroke", "BODY_STROKE": "body_stroke",
+              "MAX_WIDTH": "max_width", "MAX_HEIGHT": "fit_height", "CONNECTOR_PREFIXES": "connector_prefixes",
+              "LAST_GROUND": "last_ground"}
+    if name in legacy: return getattr(rules(), legacy[name])
+    if name == "FONT": return (rules().font_family, rules().font_size)
+    raise AttributeError(name)
 
 
 class SymbolStyleError(ValueError):
@@ -70,40 +142,88 @@ class Part:
     sequential: bool = False
 
 
-def text_width(name: str) -> int:
+def text_width(name: str, profile: DrawingProfile | None = None) -> int:
     """Estimated rendered width (mil) of a pin name; overbar markers take no room."""
-    return len(name.replace("\\", "")) * CHAR_MIL
+    return len(name.replace("\\", "")) * rules(profile).char_mil
 
 
-def body_width(left: list[str], right: list[str]) -> int:
-    """Smallest 100 mil body width that fits the left and right pin names (docs/SYMBOL-STYLE.md)."""
-    wl = max((text_width(n) for n in left), default=0)
-    wr = max((text_width(n) for n in right), default=0)
-    if left and right: need = 2 * NAME_MARGIN + wl + wr + CENTER_GAP
-    else: need = NAME_MARGIN + max(wl, wr) + ONE_SIDE_GAP
-    return max(MIN_WIDTH, math.ceil(need / GRID) * GRID)
+def body_width(left: list[str], right: list[str], profile: DrawingProfile | None = None) -> int:
+    """Smallest grid body width that fits the left and right pin names (docs/DRAWING-PROFILE.md, symbol.body)."""
+    r = rules(profile)
+    wl = max((text_width(n, profile) for n in left), default=0)
+    wr = max((text_width(n, profile) for n in right), default=0)
+    if left and right: need = 2 * r.name_margin + wl + wr + r.center_gap
+    else: need = r.name_margin + max(wl, wr) + r.one_side_gap
+    return max(r.min_width, math.ceil(need / r.grid) * r.grid)
 
 
 def overbar(name: str) -> str:
     return "".join(ch + "\\" for ch in name)
 
 
-def dense_pin_length(prefix: str, designators: list[str]) -> int:
-    """300 mil only for a dense ``U`` part (numeric > 199 or ball names of 3+ characters), else 200."""
-    dense = [d for d in designators if d != "DAP" and ((d.isdigit() and int(d) > 199) or (not d.isdigit() and len(d) >= 3))]
-    return 300 if prefix == "U" and len(dense) >= 3 and len(dense) * 5 >= len(designators) else 200
+def is_dense(prefix: str, designators: list[str], profile: DrawingProfile | None = None) -> bool:
+    """A dense (large) IC: a ``U`` part with a numeric pin above 199 or a ball designator of 3+ characters."""
+    r = rules(profile)
+    if prefix not in r.dense_prefixes: return False
+    for d in designators:
+        if d in r.dense_excluded: continue
+        if d.isdigit():
+            if int(d) > r.dense_above: return True
+        elif r.ball.match(d) and len(d) >= r.ball_min:
+            return True
+    return False
 
 
-def _check_pin(pin: Pin) -> None:
+def dense_pin_length(prefix: str, designators: list[str], profile: DrawingProfile | None = None) -> int:
+    """The large/dense-IC pin length for a dense part (:func:`is_dense`), else the boxed length."""
+    r = rules(profile)
+    return r.dense_length if is_dense(prefix, designators, profile) else r.boxed_length
+
+
+def text_font(prefix: str, designators: list[str], profile: DrawingProfile | None = None) -> tuple[str, int]:
+    """(family, size pt) of the designator and comment: the large-device size for dense parts."""
+    r = rules(profile)
+    return r.font_family, (r.large_font_size if is_dense(prefix, designators, profile) else r.font_size)
+
+
+def unused_class(name: str) -> str | None:
+    match = UNUSED_CLASS.match(name.replace("\\", "").upper())
+    return match.group(1) if match else None
+
+
+def _check_pin(pin: Pin, r: Rules) -> None:
     if pin.role not in ROLES:
         raise SymbolStyleError(f"pin {pin.designator}: role {pin.role!r} is not one of {', '.join(ROLES)}")
     if not pin.name or not pin.designator:
         raise SymbolStyleError("every pin needs a name and a designator")
-    if re.search(r"(_N|#)$", pin.name) and not pin.pair:
+    if pin.name.endswith(r.active_low_suffixes) and not pin.pair:
         raise SymbolStyleError(f"pin {pin.designator} {pin.name}: mark it active_low instead of a _N/# suffix")
 
 
-def _group_side(group: Group, part: Part, kind: str, edge: str | None) -> str:
+def _check_group(group: Group, r: Rules) -> None:
+    if r.unused_separate and group.pins and all(p.role == "unused" for p in group.pins):
+        classes = {unused_class(p.name) or "NC" for p in group.pins}
+        if len(classes) > 1:
+            raise SymbolStyleError(f"group {group.name}: {', '.join(sorted(classes))} pins each form their own group")
+
+
+def _balanced_sides(part: Part, r: Rules) -> dict[int, str] | None:
+    """Single-rail power units (only supplies, or only grounds): rails spread over both edges, in order."""
+    roles = {pin.role for group in part.groups for pin in group.pins}
+    if part.kind != "power" or roles not in ({"supply"}, {"ground"}): return None
+    if not r.balance_single_rail[0 if roles == {"supply"} else 1]: return None
+    if any(group.side for group in part.groups) or len(part.groups) < 2: return None
+    rows = {"left": 0, "right": 0}
+    sides: dict[int, str] = {}
+    for group in part.groups:
+        side = "left" if rows["left"] <= rows["right"] else "right"
+        sides[id(group)] = side
+        rows[side] += len(_group_rows(group)) + 1
+    return sides
+
+
+def _group_side(group: Group, part: Part, kind: str, edge: str | None, r: Rules,
+                balanced: dict[int, str] | None = None) -> str:
     roles = {pin.role for pin in group.pins}
     if "supply" in roles and "ground" in roles:
         raise SymbolStyleError(f"group {group.name}: supplies and grounds are distinct rails; use two groups")
@@ -114,6 +234,8 @@ def _group_side(group: Group, part: Part, kind: str, edge: str | None) -> str:
     if part.kind == "power":
         if roles - {"supply", "ground"}:
             raise SymbolStyleError(f"power unit {part.name}: only supply and ground pins belong here")
+        if balanced is not None:
+            return balanced[id(group)]
         expected = "left" if roles == {"supply"} else "right"
         if group.side and group.side != expected:
             raise SymbolStyleError(f"power unit {part.name}: supplies go left, grounds right")
@@ -126,7 +248,7 @@ def _group_side(group: Group, part: Part, kind: str, edge: str | None) -> str:
         if group.side not in ("left", "right"):
             raise SymbolStyleError(f"group {group.name}: side must be left or right (no top or bottom pins)")
         return group.side
-    if roles == {"unused"}: return "right"
+    if roles == {"unused"}: return r.unused_side
     outputs = sum(pin.role == "output" for pin in group.pins)
     return "right" if outputs * 2 > len(group.pins) else "left"
 
@@ -159,19 +281,24 @@ def _join(groups: list[Group]) -> list[Pin | None]:
     return rows
 
 
-def _column(groups: list[Group]) -> tuple[list[Pin | None], list[Pin | None]]:
+def _last_ground_key(group: Group, r: Rules) -> int:
+    return 1 if any(r.last_ground.match(p.name.upper()) for p in group.pins) else 0
+
+
+def _column(groups: list[Group], r: Rules) -> tuple[list[Pin | None], list[Pin | None]]:
     """Top block (supplies, signals, unused) and bottom block (grounds; DAP/shield last)."""
     supplies = [g for g in groups if g.pins and all(p.role == "supply" for p in g.pins)]
     grounds = [g for g in groups if g.pins and all(p.role == "ground" for p in g.pins)]
     unused = [g for g in groups if g.pins and all(p.role == "unused" for p in g.pins)]
     signals = [g for g in groups if g.pins and g not in supplies and g not in grounds and g not in unused]
-    grounds.sort(key=lambda g: 1 if any(LAST_GROUND.match(p.name.upper()) for p in g.pins) else 0)
+    grounds.sort(key=lambda g: _last_ground_key(g, r))
     return _join(supplies + signals + unused), _join(grounds)
 
 
 def boxed(name: str, prefix: str, parts: list[Part], *, description: str = "", kind: str = "chip",
-          edge: str | None = None, pin_length: int | None = None) -> dict:
+          edge: str | None = None, pin_length: int | None = None, profile: DrawingProfile | None = None) -> dict:
     """Lay out a boxed symbol (chip or connector) from grouped pins."""
+    r = rules(profile)
     if kind not in ("chip", "connector"):
         raise SymbolStyleError("boxed kind must be chip or connector")
     if kind == "connector" and edge not in ("left", "right"):
@@ -181,26 +308,31 @@ def boxed(name: str, prefix: str, parts: list[Part], *, description: str = "", k
     if not parts:
         raise SymbolStyleError(f"{name}: at least one part required")
     every = [pin for part in parts for group in part.groups for pin in group.pins]
-    for pin in every: _check_pin(pin)
+    for pin in every: _check_pin(pin, r)
+    for part in parts:
+        for group in part.groups: _check_group(group, r)
     if len({pin.designator for pin in every}) != len(every):
         raise SymbolStyleError(f"{name}: pin designators must be unique")
-    length = pin_length or dense_pin_length(prefix, [pin.designator for pin in every])
-    if length not in (200, 300):
-        raise SymbolStyleError(f"{name}: boxed pins are 200 mil (300 mil for dense U parts)")
-    if length == 300 and dense_pin_length(prefix, [pin.designator for pin in every]) != 300:
-        raise SymbolStyleError(f"{name}: 300 mil pins are only for dense U parts")
+    designators = [pin.designator for pin in every]
+    length = pin_length or dense_pin_length(prefix, designators, r.profile)
+    if length not in (r.boxed_length, r.dense_length) or length not in r.allowed_lengths:
+        raise SymbolStyleError(f"{name}: boxed pins are {r.boxed_length} mil ({r.dense_length} mil for dense U parts)")
+    if length == r.dense_length != r.boxed_length and not is_dense(prefix, designators, r.profile):
+        raise SymbolStyleError(f"{name}: {r.dense_length} mil pins are only for dense U parts")
     out_parts = []
     for number, part in enumerate(parts, 1):
+        balanced = _balanced_sides(part, r)
         sides: dict[str, list[Group]] = {"left": [], "right": []}
-        for group in part.groups: sides[_group_side(group, part, kind, edge)].append(group)
-        columns = {side: _column(groups) for side, groups in sides.items()}
-        sequential = part.sequential or part.kind == "power" or any(p.pair for g in part.groups for p in g.pins)
+        for group in part.groups: sides[_group_side(group, part, kind, edge, r, balanced)].append(group)
+        columns = {side: _column(groups, r) for side, groups in sides.items()}
+        sequential = (part.sequential or (part.kind == "power" and balanced is None)
+                      or any(p.pair for g in part.groups for p in g.pins))
         placed_rows: dict[str, list[tuple[int, Pin]]] = {"left": [], "right": []}
         if sequential:
             order = ([g for g in part.groups if all(p.role == "supply" for p in g.pins)] +
                      [g for g in part.groups if not all(p.role in ("supply", "ground") for p in g.pins)] +
                      sorted([g for g in part.groups if all(p.role == "ground" for p in g.pins)],
-                            key=lambda g: 1 if any(LAST_GROUND.match(p.name.upper()) for p in g.pins) else 0))
+                            key=lambda g: _last_ground_key(g, r)))
             cursor = 0
             for group in order:
                 side = next(side for side, groups in sides.items() if group in groups)
@@ -217,29 +349,38 @@ def boxed(name: str, prefix: str, parts: list[Part], *, description: str = "", k
             raise SymbolStyleError(f"{name} part {part.name}: no pins")
         names = {side: [(p.name if not p.active_low else overbar(p.name.upper())) for p in top + bottom if p]
                  for side, (top, bottom) in columns.items()}
-        width = body_width(names["left"], names["right"])
-        height = (height_rows + 1) * GRID
-        if width > MAX_WIDTH:
-            raise SymbolStyleError(f"{name} part {part.name}: body would be {width} mil wide (cap {MAX_WIDTH}); "
+        width = max(body_width(names["left"], names["right"], r.profile), r.reviewed_minimum(name, number))
+        height = (height_rows + 1) * r.grid
+        exception = part.atomic_height_exception or r.height_exception(name, number)
+        if width > r.max_width:
+            raise SymbolStyleError(f"{name} part {part.name}: body would be {width} mil wide (cap {r.max_width}); "
                                    "split by interface or use a reviewed display alias")
-        if height > MAX_HEIGHT and not part.atomic_height_exception:
-            raise SymbolStyleError(f"{name} part {part.name}: body would be {height} mil high (fit {MAX_HEIGHT}); "
+        if height > r.max_height:
+            raise SymbolStyleError(f"{name} part {part.name}: body would be {height} mil high (sheet envelope {r.max_height}); "
+                                   "split by complete interface, I/O bank or power domain")
+        if height > r.fit_height and not exception:
+            raise SymbolStyleError(f"{name} part {part.name}: body would be {height} mil high (fit {r.fit_height}); "
                                    "split by complete interface or name an atomic-height exception")
+        if width + 2 * length > r.max_terminal_width:
+            raise SymbolStyleError(f"{name} part {part.name}: terminals span {width + 2 * length} mil "
+                                   f"(sheet envelope {r.max_terminal_width})")
         pins = []
         for side, placed in placed_rows.items():
             for row, pin in placed:
-                pins.append(_placed(pin, number, side, 0 if side == "left" else width, -(row + 1) * GRID, length,
+                pins.append(_placed(pin, number, side, 0 if side == "left" else width, -(row + 1) * r.grid, length,
                                     group=next(g.name for g in part.groups if pin in g.pins), labels=True))
         body = [0, -height, width, 0]
         out_parts.append({"part_id": number, "name": part.name, "kind": part.kind, "body": body,
-                          "atomic_height_exception": part.atomic_height_exception, "pins": pins,
-                          "graphics": [{"type": "rectangle", "bounds": body, "line_color": BODY_LINE,
-                                        "fill_color": BODY_FILL, "line_width": BODY_STROKE, "solid": True}]})
+                          "atomic_height_exception": exception if height > r.fit_height else part.atomic_height_exception,
+                          "pins": pins,
+                          "graphics": [{"type": "rectangle", "bounds": body, "line_color": r.body_line,
+                                        "fill_color": r.body_fill, "line_width": r.body_stroke, "solid": True}]})
     first = out_parts[0]["body"]
+    family, size = text_font(prefix, designators, r.profile)
     return {"name": name, "prefix": prefix, "description": description, "style": "boxed", "kind": kind,
-            "parts": out_parts,
-            "designator": {"at": [first[0], first[3] + 50], "justification": "bottom-left"},
-            "comment": {"at": [first[0], first[1] - 50], "justification": "top-left"}}
+            "parts": out_parts, "font": [family, size], "profile": r.profile.name,
+            "designator": {"at": [first[0], first[3] + r.offset], "justification": "bottom-left"},
+            "comment": {"at": [first[0], first[1] - r.offset], "justification": "top-left"}}
 
 
 def _placed(pin: Pin, part: int, side: str, x: int, y: int, length: int, *, group: str, labels: bool,
@@ -254,7 +395,7 @@ def _placed(pin: Pin, part: int, side: str, x: int, y: int, length: int, *, grou
 
 
 def _line(points: list[tuple[int, int]]) -> dict:
-    return {"type": "line", "points": [list(p) for p in points], "color": GLYPH, "line_width": GLYPH_STROKE}
+    return {"type": "line", "points": [list(p) for p in points], "color": None, "line_width": None}  # profile colour/stroke, see glyph()
 
 
 _LEADS = [_line([(-100, 0), (-30, 0)]), _line([(30, 0), (100, 0)])]
@@ -277,27 +418,38 @@ GLYPHS: dict[str, dict[str, Any]] = {
 
 
 def glyph(glyph_class: str, name: str, prefix: str, *, description: str = "",
-          designators: tuple[str, ...] | None = None) -> dict:
+          designators: tuple[str, ...] | None = None, profile: DrawingProfile | None = None) -> dict:
     """A direct-glyph symbol (no body box, 100 mil pins, hidden pin text) from the reviewed templates."""
+    r = rules(profile)
     template = GLYPHS.get(glyph_class)
     if template is None:
         raise SymbolStyleError(f"unknown glyph {glyph_class!r}; known: {', '.join(sorted(GLYPHS))}")
+    if glyph_class not in r.glyph_allowlist:
+        raise SymbolStyleError(f"glyph {glyph_class!r} is not on the profile's direct-glyph allowlist; draw it boxed")
+    length = r.glyph_length
     names = template["pins"]
     designators = designators or tuple(str(i + 1) for i in range(len(names)))
     if len(designators) != len(names):
         raise SymbolStyleError(f"{name}: glyph {glyph_class} has {len(names)} pin(s)")
     if len(names) == 1:
-        pins = [_placed(Pin(designators[0], names[0], "passive"), 1, "bottom", 0, 0, 100, group="terminal",
+        pins = [_placed(Pin(designators[0], names[0], "passive"), 1, "bottom", 0, 0, length, group="terminal",
                         labels=False, orientation=270)]
     else:
-        pins = [_placed(Pin(designators[0], names[0], "passive"), 1, "left", -100, 0, 100, group="terminal", labels=False),
-                _placed(Pin(designators[1], names[1], "passive"), 1, "right", 100, 0, 100, group="terminal", labels=False)]
+        pins = [_placed(Pin(designators[0], names[0], "passive"), 1, "left", -100, 0, length, group="terminal", labels=False),
+                _placed(Pin(designators[1], names[1], "passive"), 1, "right", 100, 0, length, group="terminal", labels=False)]
     left, bottom, right, top = template["extent"]
     return {"name": name, "prefix": prefix, "description": description, "style": "glyph", "kind": glyph_class,
             "parts": [{"part_id": 1, "name": name, "kind": "signal", "body": [left, bottom, right, top],
-                       "pins": pins, "graphics": [dict(item) for item in template["graphics"]]}],
-            "designator": {"at": [0, max(top, 0) + 50 if len(names) > 1 else top + 50], "justification": "bottom-center"},
-            "comment": {"at": [0, min(bottom, -100) - 50 if len(names) > 1 else -150], "justification": "top-center"}}
+                       "pins": pins, "graphics": [dict(item, color=r.glyph, line_width=r.glyph_stroke)
+                                                  for item in template["graphics"]]}],
+            "font": [r.font_family, r.font_size], "profile": r.profile.name,
+            **_glyph_anchors(top, bottom, len(names) > 1, r)}
+
+
+def _glyph_anchors(top: int, bottom: int, two: bool, r: Rules) -> dict:
+    o = r.offset
+    return {"designator": {"at": [0, max(top, 0) + o if two else top + o], "justification": "bottom-center"},
+            "comment": {"at": [0, min(bottom, -100) - o if two else -100 - o], "justification": "top-center"}}
 
 
 # ------------------------------------------------------------------ emitters
@@ -306,13 +458,14 @@ def _mil(value: int) -> str:
     return f"{value}mil"
 
 
-def to_bundle_resource(symbol: dict) -> dict:
+def to_bundle_resource(symbol: dict, profile: DrawingProfile | None = None) -> dict:
     """Library bundle (short form) resource for one single-part symbol."""
+    r = rules(profile)
     if len(symbol["parts"]) != 1:
         raise SymbolStyleError(f"{symbol['name']}: the bundle emitter writes single-part symbols")
     part = symbol["parts"][0]
-    prims: list[dict] = [_text("designator", symbol, symbol["designator"], value=symbol["prefix"] + "?"),
-                         _text("parameter", symbol, symbol["comment"], value="*", name="Comment")]
+    prims: list[dict] = [_text("designator", symbol, symbol["designator"], r, value=symbol["prefix"] + "?"),
+                         _text("parameter", symbol, symbol["comment"], r, value="*", name="Comment")]
     for item in part["graphics"]:
         if item["type"] == "rectangle":
             b = item["bounds"]
@@ -332,31 +485,50 @@ def to_bundle_resource(symbol: dict) -> dict:
         prims.append({"kind": "pin", "designator": pin["designator"], "name": pin["name"],
                       "at": [_mil(pin["at"][0]), _mil(pin["at"][1])], "length": _mil(pin["length"]),
                       "orientation": f"{pin['orientation']} Degrees", "electrical": names[pin["electrical"]],
-                      "show_name": pin["show_name"], "show_designator": pin["show_number"], "color": PIN_COLOR})
+                      "show_name": pin["show_name"], "show_designator": pin["show_number"], "color": r.pin_color})
     return {"address": "schlib.symbol." + symbol["name"].lower(), "kind": "symbol", "name": symbol["name"],
             "spec": {"description": symbol["description"], "implementations": [], "primitives": prims}}
 
 
-def _text(kind: str, symbol: dict, anchor: dict, *, value: str, name: str | None = None) -> dict:
+def _font_spec(symbol: dict, r: Rules, size_key: str) -> dict | None:
+    """An explicit font only where the profile wants other than Altium's default text font (large devices)."""
+    family, size = symbol.get("font") or (r.font_family, r.font_size)
+    if (family, size) == ("Times New Roman", 10): return None
+    return {"name": family, size_key: size, "rotation": 0, "underline": False, "italic": False, "bold": False,
+            "strikeout": False}
+
+
+def _text(kind: str, symbol: dict, anchor: dict, r: Rules, *, value: str, name: str | None = None) -> dict:
     item = {"kind": kind, "part": -1, "value": value, "at": [_mil(anchor["at"][0]), _mil(anchor["at"][1])],
-            "autoposition": False, "justification": JUSTIFY[anchor["justification"]], "color": DESIGNATOR_COLOR}
+            "autoposition": r.auto_position, "justification": JUSTIFY[anchor["justification"]],
+            "color": r.designator_color if kind == "designator" else r.parameter_color}
     if name: item["name"] = name
+    font = _font_spec(symbol, r, "size")
+    if font: item["font_spec"] = font
     return item
 
 
-def anchors_internal(symbol: dict) -> list[dict]:
+def _bgr(color: str) -> int:
+    rgb = int(color[1:], 16)
+    return ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | (rgb >> 16)
+
+
+def anchors_internal(symbol: dict, profile: DrawingProfile | None = None) -> list[dict]:
     """Designator and Comment primitives (Altium internal units) for the managed SchLib writer."""
     from .native_units import mil_to_coord
-    rgb = int(DESIGNATOR_COLOR[1:], 16)
-    color = ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | (rgb >> 16)
+    r = rules(profile)
     out = []
     for kind, anchor, value, name in (("designator", symbol["designator"], symbol["prefix"] + "?", "Designator"),
                                       ("parameter", symbol["comment"], "*", "Comment")):
         just = list(JUSTIFY).index(anchor["justification"])
-        out.append({"kind": kind, "part": -1, "display_mode": 0, "name": name, "value": value,
-                    "at_internal": [mil_to_coord(anchor["at"][0]), mil_to_coord(anchor["at"][1])],
-                    "autoposition": False, "hidden": False, "show_name": False, "color": color,
-                    "justification": {0: 0, 1: 1, 2: 6, 3: 7}[just]})
+        item = {"kind": kind, "part": -1, "display_mode": 0, "name": name, "value": value,
+                "at_internal": [mil_to_coord(anchor["at"][0]), mil_to_coord(anchor["at"][1])],
+                "autoposition": r.auto_position, "hidden": False, "show_name": False,
+                "color": _bgr(r.designator_color if kind == "designator" else r.parameter_color),
+                "justification": {0: 0, 1: 1, 2: 6, 3: 7}[just]}
+        font = _font_spec(symbol, r, "size_internal")
+        if font: item["font_spec"] = font
+        out.append(item)
     return out
 
 
@@ -395,14 +567,16 @@ def to_symbol_ir_geometry(symbol: dict) -> dict:
             "symbol_kind": "passive-glyph" if symbol["style"] == "glyph" else symbol["kind"]}
 
 
-def anchors_for_ir(document: dict) -> dict:
+def anchors_for_ir(document: dict, profile: DrawingProfile | None = None) -> dict:
     """Recompute the fixed designator/comment anchors of a Symbol IR document (style-derived, not stored)."""
+    r = rules(profile)
     first = sorted(document["parts"], key=lambda item: item["part_id"])[0]["body_bounds_mil"]
+    prefix = document["designator_prefix"]
     if document.get("symbol_kind") == "passive-glyph":
         two = len([p for p in document["pins"] if p["part_id"] == 1]) > 1
-        return {"name": document["name"], "prefix": document["designator_prefix"],
-                "designator": {"at": [0, max(first[3], 0) + 50 if two else first[3] + 50], "justification": "bottom-center"},
-                "comment": {"at": [0, min(first[1], -100) - 50 if two else -150], "justification": "top-center"}}
-    return {"name": document["name"], "prefix": document["designator_prefix"],
-            "designator": {"at": [first[0], first[3] + 50], "justification": "bottom-left"},
-            "comment": {"at": [first[0], first[1] - 50], "justification": "top-left"}}
+        return {"name": document["name"], "prefix": prefix, "font": [r.font_family, r.font_size],
+                **_glyph_anchors(first[3], first[1], two, r)}
+    return {"name": document["name"], "prefix": prefix,
+            "font": list(text_font(prefix, [str(p["designator"]) for p in document["pins"]], r.profile)),
+            "designator": {"at": [first[0], first[3] + r.offset], "justification": "bottom-left"},
+            "comment": {"at": [first[0], first[1] - r.offset], "justification": "top-left"}}

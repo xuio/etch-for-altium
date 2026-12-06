@@ -6,7 +6,7 @@
       "source": "docs/SYMBOL-STYLE.md"
     }
   ],
-  "content_hash": "sha256:05264b54632c8f8ff5ce71c6a62fe338d202cee495ad590660f16d5f5056f7f8",
+  "content_hash": "sha256:7d787a77a29c74411068f32821ccf47ce0f9d82f631bb706ba74acba33ca4e5b",
   "description": "Converter flow: FB right below SW with one free row",
   "designator_prefix": "U",
   "graphics": [
@@ -14,7 +14,7 @@
       "bounds_mil": [
         0,
         -600,
-        700,
+        800,
         0
       ],
       "fill_color": "#FFFFB0",
@@ -41,7 +41,7 @@
       "body_bounds_mil": [
         0,
         -600,
-        700,
+        800,
         0
       ],
       "id": "switch-mode-converter",
@@ -71,7 +71,7 @@
     },
     {
       "at_mil": [
-        700,
+        800,
         -300
       ],
       "designator": "4",
@@ -107,7 +107,7 @@
     },
     {
       "at_mil": [
-        700,
+        800,
         -100
       ],
       "designator": "3",

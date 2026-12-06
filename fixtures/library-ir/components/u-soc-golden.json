@@ -1,6 +1,6 @@
 {
   "category": "processor",
-  "content_hash": "sha256:d9330380644b89d8a610604f1c94f6b0d0417047d3f5a1bf2406cd698aaa113e",
+  "content_hash": "sha256:ba6bc5e6cb213df5884c37732e8f83ebaa73f673e5e4caa2d574e31b4e7ddf51",
   "description": "Large dense SoC split by complete interface and power domain",
   "designator_prefix": "U",
   "footprints": [
@@ -70,7 +70,7 @@
     }
   ],
   "symbol": {
-    "content_hash": "sha256:163a9e90dc541e81988725358b420cb771edac33dbca6775dfb04668121b1466",
+    "content_hash": "sha256:bbc53506d7d46175105729387a1ed24ecabb4eb60bc5f0a5d7af9fed7f3df816",
     "path": "library-ir/symbols/u-soc-golden.json"
   },
   "version": "0.1.0"

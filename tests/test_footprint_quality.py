@@ -177,7 +177,7 @@ def test_native_layer_identities_profile_uses_the_default_role_map(tmp_path):
     from etch_for_altium import footprint_quality
     seen = {}
     real = footprint_quality._released_footprints
-    footprint_quality._released_footprints = lambda root: (seen.setdefault("ok", True), [])[1]
+    footprint_quality._released_footprints = lambda root, layout=None: (seen.setdefault("ok", True), [])[1]
     try:
         validate(_bundle("native-layer-identities", {}), tmp_path)
     except KeyError as error:
