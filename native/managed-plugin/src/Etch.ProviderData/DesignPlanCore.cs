@@ -254,6 +254,22 @@ public static class DesignPlanCore
         return result;
     }
 
+    // Altium stores lengths in 1e-7 inch units (2.54 nm). A millimetre value off that grid reads back as the nearest
+    // unit, e.g. 37.5 mm as 37500001 nm. Two nanometre lengths within half a unit (1.27 nm, so 1 nm for integers) are
+    // the same native length and are no change (the Python twin design_plan._same_native_length agrees).
+    internal const long HalfNativeUnitNm = 1;
+
+    internal static bool SameNativeLength(string path, JsonNode? before, JsonNode? after)
+    {
+        if (!path.Split('/').Any(segment => segment.EndsWith("_nm", StringComparison.Ordinal)))
+            return false;
+        if (before is not JsonValue left || after is not JsonValue right
+            || left.GetValueKind() != System.Text.Json.JsonValueKind.Number || right.GetValueKind() != System.Text.Json.JsonValueKind.Number
+            || !left.TryGetValue<long>(out var a) || !right.TryGetValue<long>(out var b))
+            return false;
+        return Math.Abs(a - b) <= HalfNativeUnitNm;
+    }
+
     private static JsonArray Changes(JsonObject? before, JsonObject after)
     {
         var ignored = after["ignore_changes"]?.AsArray().Select(value => value!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
@@ -267,7 +283,7 @@ public static class DesignPlanCore
     {
         if (ignored.Any(value => path == value || path.StartsWith(value + "/", StringComparison.Ordinal)))
             return;
-        if (JsonNode.DeepEquals(before, after))
+        if (JsonNode.DeepEquals(before, after) || SameNativeLength(path, before, after))
             return;
         if (before is JsonObject left && after is JsonObject right)
         {

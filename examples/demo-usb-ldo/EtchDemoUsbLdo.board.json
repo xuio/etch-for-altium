@@ -33,7 +33,7 @@
   },
   "C1": {
    "at_nm": [
-    12999999,
+    13099999,
     15000000
    ],
    "rotation_udeg": 90000000,
@@ -105,7 +105,7 @@
   },
   "R6": {
    "at_nm": [
-    35600000,
+    35000001,
     19000000
    ],
    "rotation_udeg": 90000000,
@@ -166,6 +166,25 @@
     "preferred_nm": 500000,
     "max_nm": 600000
    }
+  },
+  {
+   "name": "MaskSliverUsbC",
+   "kind": "minimum-solder-mask-sliver",
+   "scope1": "InComponent('J1')",
+   "scope2": "InComponent('J1')",
+   "properties": {
+    "min_sliver_nm": 101600
+   }
+  },
+  {
+   "name": "SilkToSolderMaskClearance",
+   "kind": "silk-to-solder-mask-clearance",
+   "scope1": "IsPad",
+   "scope2": "All",
+   "properties": {
+    "gap_nm": 150000,
+    "clearance_to_exposed_copper": true
+   }
   }
  ],
  "routing": {
@@ -218,7 +237,7 @@
       15775000
      ],
      "end_nm": [
-      12999999,
+      13099999,
       15775000
      ],
      "width_nm": 499999,
@@ -326,7 +345,7 @@
       17950000
      ],
      "end_nm": [
-      12999999,
+      13099999,
       17950000
      ],
      "width_nm": 499999,
@@ -340,11 +359,11 @@
      "layer": "Top Layer",
      "net_name": "VBUS",
      "start_nm": [
-      12999999,
+      13099999,
       17950000
      ],
      "end_nm": [
-      12999999,
+      13099999,
       15775000
      ],
      "width_nm": 499999,
@@ -412,7 +431,7 @@
      "layer": "Top Layer",
      "net_name": "GND",
      "start_nm": [
-      12999999,
+      13099999,
       14225001
      ],
      "end_nm": [
@@ -561,7 +580,7 @@
      ],
      "end_nm": [
       25525001,
-      9600001
+      9100000
      ],
      "width_nm": 499999,
      "locked": false
@@ -686,7 +705,7 @@
       25999999
      ],
      "end_nm": [
-      35600000,
+      35000001,
       25999999
      ],
      "width_nm": 499999,
@@ -700,11 +719,11 @@
      "layer": "Top Layer",
      "net_name": "+3V3",
      "start_nm": [
-      35600000,
+      35000001,
       25999999
      ],
      "end_nm": [
-      35600000,
+      35000001,
       19825000
      ],
      "width_nm": 499999,
@@ -899,11 +918,11 @@
      "net_name": "+3V3",
      "start_nm": [
       34500000,
-      16999999
+      17099999
      ],
      "end_nm": [
       35200001,
-      16300000
+      16400000
      ],
      "width_nm": 499999,
      "locked": false
@@ -917,7 +936,7 @@
      "net_name": "+3V3",
      "start_nm": [
       35200001,
-      16300000
+      16400000
      ],
      "end_nm": [
       35200001,
@@ -939,7 +958,7 @@
      ],
      "end_nm": [
       34500000,
-      16999999
+      17099999
      ],
      "width_nm": 499999,
      "locked": false
@@ -1144,7 +1163,7 @@
      "net_name": "GND",
      "at_nm": [
       25525001,
-      9600001
+      9100000
      ],
      "diameter_nm": 599999,
      "hole_diameter_nm": 299999,
@@ -1192,7 +1211,7 @@
      "net_name": "+3V3",
      "at_nm": [
       34500000,
-      16999999
+      17099999
      ],
      "diameter_nm": 599999,
      "hole_diameter_nm": 299999,

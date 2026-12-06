@@ -185,16 +185,24 @@ internal static class ConnectivityActions
         var modifiedBefore = document.GetModified();
         var hashBefore = HashFile(path);
         string? refreshError = null;
-        try { board.ConnectivelyValidateNets(); }
-        catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException or NullReferenceException)
+        // The refresh sets the document's modified flag even when every net is already valid. A read-only
+        // inspection (etch export) of a clean board then failed its read-only guard and left the PcbDoc dirty,
+        // so the next write refused UNSAVED_DOCUMENT_CHANGES. With no connectively invalid net there is nothing
+        // to compute: the refresh is skipped and the flag stays as found.
+        var refreshed = invalidBefore > 0;
+        if (refreshed)
         {
-            refreshError = error.GetType().Name + ": " + error.Message;
+            try { board.ConnectivelyValidateNets(); }
+            catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException or NullReferenceException)
+            {
+                refreshError = error.GetType().Name + ": " + error.Message;
+            }
         }
         var modifiedAfter = document.GetModified();
         var hashAfter = HashFile(path);
         return new
         {
-            refresh = "IPCB_Board.ConnectivelyValidateNets",
+            refresh = refreshed ? "IPCB_Board.ConnectivelyValidateNets" : "skipped: no connectively invalid net",
             refresh_error = refreshError,
             invalid_before_refresh = invalidBefore,
             invalid_after_refresh = nets.Count(net => net.GetState_ConnectivelyInvalid()),

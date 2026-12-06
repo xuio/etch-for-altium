@@ -9,8 +9,9 @@ those datasheet dimensions and written as STEP files (no downloaded models): sep
 body, the leads or terminations, contacts and markings, with the package's standoff.
 
 Layers: copper Top Layer / Multi-Layer, silk Top Overlay, courtyard Mechanical 15, 3D body Mechanical 13.
-Silk never comes closer than 0.15 mm to copper (checked before the bundle is written). Each footprint has
-exactly one .Designator string on the silk: 40 mil high, 6 mil stroke, 0 degrees, centred above the courtyard.
+Silk never comes closer than 0.15 mm to copper (checked before the bundle is written). The footprints carry no
+.Designator string: the placed component's own designator is the only reference text on the board silk (a second
+copy in the footprint doubles every reference and collides with it).
 """
 from __future__ import annotations
 
@@ -27,12 +28,6 @@ OUT = ROOT / "examples/demo-usb-ldo"
 F, P = 0.05, 0.025          # fabrication and placement tolerance, mm
 COURTYARD = 0.25            # density N courtyard excess
 SILK_W, SILK_GAP, CY_W = 0.15, 0.15, 0.05
-DES_H, DES_W, DES_GAP = 1.016, 0.1524, 0.15   # .Designator: 40 mil high, 6 mil stroke, gap above the courtyard
-# Fields Altium writes back for a stroke text (its TrueType fallback extents); a desired text must carry them to
-# converge (finding F39).
-TEXT_READBACK = {"use_ttf": False, "font_name": "Arial", "charset": 1, "font_id": 1, "ttf_text_height": "1.65903mm",
-                 "ttf_text_width": "10.461523mm", "inverted_rect_height": "1.65903mm", "inverted_rect_width": "10.461523mm"}
-DES_CHAR = 0.75                               # stroke-font advance per character at 40 mil (for centring "U1")
 # IPC-7351B fillet goals, density N: (toe, heel, side)
 CHIP_N = (0.35, 0.0, 0.0)          # rectangular end-cap chips 1608 and larger
 GULL_N = (0.35, 0.35, 0.03)        # gull-wing leads, pitch > 0.625 mm
@@ -189,7 +184,7 @@ class Footprint:
     def __init__(self, name: str, description: str):
         self.name, self.description, self.prims, self.pads, self.silk, self.extent = name, description, [], [], [], []
         self.step = Step(name)
-        self.height = 0.0
+        self.height, self.own_courtyard = 0.0, False
 
     def smd(self, des, x, y, sx, sy, shape="rectangular", radius=0.25):
         # Rectangular lands: a rounded-rectangle pad reads back in Top-Middle-Bottom mode and fails the
@@ -212,11 +207,19 @@ class Footprint:
                            "x_size": mm(hole), "y_size": mm(hole), "shape": "round", "hole_size": mm(hole)})
         self.pads.append((x - hole / 2, y - hole / 2, x + hole / 2, y + hole / 2))
 
-    def line(self, x1, y1, x2, y2):
+    def line(self, x1, y1, x2, y2, width=SILK_W):
+        x1, y1, x2, y2 = self.track("Top Overlay", x1, y1, x2, y2, width)
+        self.silk.append(("line", x1, y1, x2, y2, width))
+
+    def track(self, layer, x1, y1, x2, y2, width):
         if (x1, y1) > (x2, y2):  # Altium stores a track with its lower end first
             x1, y1, x2, y2 = x2, y2, x1, y1
-        self.prims.append({"kind": "track", "layer": "Top Overlay", "x1": mm(x1), "y1": mm(y1), "x2": mm(x2), "y2": mm(y2), "width": mm(SILK_W)})
-        self.silk.append(("line", x1, y1, x2, y2))
+        self.prims.append({"kind": "track", "layer": layer, "x1": mm(x1), "y1": mm(y1), "x2": mm(x2), "y2": mm(y2), "width": mm(width)})
+        return x1, y1, x2, y2
+
+    def rect(self, layer, x0, y0, x1, y1, width):
+        for a in ((x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0)):
+            self.track(layer, *a, width)
 
     def dot(self, x, y, r=0.1):
         self.prims.append({"kind": "arc", "layer": "Top Overlay", "center_x": mm(x), "center_y": mm(y), "radius": mm(r / 2),
@@ -229,17 +232,11 @@ class Footprint:
         if outline:
             self.extent.append((x0, y0, x1, y1))
 
-    def finish(self) -> tuple[dict, str]:
-        xs0, ys0, xs1, ys1 = zip(*self.extent)
-        b = [down(min(xs0) - COURTYARD), down(min(ys0) - COURTYARD), up(max(xs1) + COURTYARD), up(max(ys1) + COURTYARD)]
-        for (x1, y1, x2, y2) in ((b[0], b[1], b[2], b[1]), (b[2], b[1], b[2], b[3]), (b[2], b[3], b[0], b[3]), (b[0], b[3], b[0], b[1])):
-            if (x1, y1) > (x2, y2):
-                x1, y1, x2, y2 = x2, y2, x1, y1
-            self.prims.append({"kind": "track", "layer": "Mechanical 15", "x1": mm(x1), "y1": mm(y1), "x2": mm(x2), "y2": mm(y2), "width": mm(CY_W)})
-        # The one .Designator string: centred on the footprint, just above the courtyard (two-character designator).
-        cx = round((b[0] + b[2]) / 2 - DES_CHAR, 4)
-        self.prims.append({"kind": "text", "layer": "Top Overlay", "text": ".Designator", "x": mm(cx), "y": mm(b[3] + DES_GAP),
-                           "size": mm(DES_H), "width": mm(DES_W), **TEXT_READBACK})
+    def finish(self, courtyard=True) -> tuple[dict, str]:
+        if courtyard:
+            xs0, ys0, xs1, ys1 = zip(*self.extent)
+            b = [down(min(xs0) - COURTYARD), down(min(ys0) - COURTYARD), up(max(xs1) + COURTYARD), up(max(ys1) + COURTYARD)]
+            self.rect("Mechanical 15", *b, CY_W)
         text = self.step.text()
         sha = semantic_step_hash(text).split(":")[-1]
         self.prims.append({"kind": "component-body", "layer": "Mechanical 13", "model_sha256": sha,
@@ -253,8 +250,8 @@ class Footprint:
         for s in self.silk:
             for (x0, y0, x1, y1) in self.pads:
                 if s[0] == "line":
-                    _, ax, ay, bx, by = s
-                    d = min(_seg_box(ax + (bx - ax) * t / 20, ay + (by - ay) * t / 20, x0, y0, x1, y1) for t in range(21)) - SILK_W / 2
+                    _, ax, ay, bx, by, w = s
+                    d = min(_seg_box(ax + (bx - ax) * t / 20, ay + (by - ay) * t / 20, x0, y0, x1, y1) for t in range(21)) - w / 2
                 else:
                     d = _seg_box(s[1], s[2], x0, y0, x1, y1) - s[3]
                 if d < SILK_GAP - 1e-6:
@@ -278,6 +275,28 @@ def chip(name, desc, L, W, T, H, body_rgb, term_rgb, pads=("1", "2"), polarity=F
     if polarity:  # cathode bar outside the land, on the pad-1 (cathode) side
         x = -c - length / 2 - SILK_GAP - SILK_W / 2 - 0.05
         fp.line(x, -width / 2, x, width / 2)
+    return fp
+
+
+def passive_0603(name, desc, H, body_rgb, term_rgb, top_rgb=None):
+    """0603 chip resistor or capacitor on a hand-drawn land pattern (IPC-7351B nominal density): 0.9 x 1.0 mm lands
+    at +-0.8 mm, two short silk ticks at the body edge between the lands, the courtyard (3.0 x 1.5 mm) with a centre
+    cross on Mechanical 15 and a copy on Mechanical 2, the 1.7 x 0.95 mm assembly outline on Mechanical 13. Nominal
+    rather than least density: the board is reflowed, not space-limited, and the larger toe fillet is easier to
+    inspect and rework. The 3D body is built here from the chip dimensions (no downloaded model)."""
+    fp = Footprint(name, desc)
+    fp.smd("1", -0.8, 0, 0.9, 1.0); fp.smd("2", 0.8, 0, 0.9, 1.0)
+    fp.line(-0.05, 0.4, 0.05, 0.4, 0.2); fp.line(-0.05, -0.4, 0.05, -0.4, 0.2)
+    fp.rect("Mechanical 15", -1.5, -0.75, 1.5, 0.75, 0.1016)
+    fp.track("Mechanical 15", -0.475, 0, 0.475, 0, 0.05); fp.track("Mechanical 15", 0, -0.475, 0, 0.475, 0.05)
+    fp.rect("Mechanical 13", -0.85, -0.475, 0.85, 0.475, 0.1)
+    fp.rect("Mechanical 2", -1.5, -0.75, 1.5, 0.75, 0.0508)
+    l, w, t = 1.6, 0.8, 0.35
+    fp.body(-l / 2 + t, -w / 2, l / 2 - t, w / 2, 0, H - (0.05 if top_rgb else 0), body_rgb)
+    if top_rgb:
+        fp.body(-l / 2 + t, -w / 2 + 0.05, l / 2 - t, w / 2 - 0.05, H - 0.05, H, top_rgb, outline=False)
+    fp.body(-l / 2, -w / 2, -l / 2 + t, w / 2, 0, H, term_rgb); fp.body(l / 2 - t, -w / 2, l / 2, w / 2, 0, H, term_rgb)
+    fp.own_courtyard = True
     return fp
 
 
@@ -322,10 +341,10 @@ def gull(name, desc, pins, pitch, L, T, W, body, H, rows, standoff=0.05):
 
 def build():
     fps = []
-    fps.append(chip("RESC1608X55N", "Chip resistor 0603 (1608 metric), IPC-7351B density N",
-                    (1.5, 1.7), (0.7, 0.9), (0.10, 0.40), 0.55, WHITE_DIFF, TIN, top_rgb=BLACK))
-    fps.append(chip("CAPC1608X90N", "Ceramic capacitor 0603 (1608 metric), IPC-7351B density N",
-                    (1.5, 1.7), (0.7, 0.9), (0.20, 0.50), 0.90, BEIGE, TIN))
+    fps.append(passive_0603("RESC1608X55N", "Chip resistor 0603 (1608 metric), IPC-7351B nominal density, hand-drawn land",
+                            0.55, WHITE_DIFF, TIN, top_rgb=BLACK))
+    fps.append(passive_0603("CAPC1608X90N", "Ceramic capacitor 0603 (1608 metric), IPC-7351B nominal density, hand-drawn land",
+                            0.90, BEIGE, TIN))
     fps.append(chip("LEDC1608X80N", "Chip LED 0603 (1608 metric), IPC-7351B density N; pad K = cathode",
                     (1.5, 1.7), (0.7, 0.9), (0.20, 0.50), 0.80, WHITE_DIFF, TIN, pads=("K", "A"), polarity=True, top_rgb=GREEN))
     fp, _ = gull("SOT95P280X145-5N", "SOT-23-5 (SOT-25), 0.95 mm pitch, IPC-7351B density N", 5, 0.95,
@@ -419,7 +438,7 @@ def main() -> int:
     asset_dir = OUT / "EtchDemoFootprints.desired.assets"
     asset_dir.mkdir(exist_ok=True)
     for fp in build():
-        resource, text = fp.finish()
+        resource, text = fp.finish(courtyard=not fp.own_courtyard)
         sha = resource["spec"]["primitives"][-1]["model_sha256"]
         (asset_dir / f"{sha}.step").write_text(text, encoding="utf-8", newline="\n")
         assets.append({"kind": "step", "path": f"{sha}.step", "sha256": sha})

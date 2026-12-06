@@ -32,13 +32,13 @@
   },
   {
    "kind": "step",
-   "path": "afb95202ee7fbc1ce17c4f6e6a548802f769a315effdd0326d5473d8428d0aaf.step",
-   "sha256": "afb95202ee7fbc1ce17c4f6e6a548802f769a315effdd0326d5473d8428d0aaf"
+   "path": "c13a04f0d0c3581dba25c55c7bfc17f4efbde3b86b3f17a6efe55023376a576f.step",
+   "sha256": "c13a04f0d0c3581dba25c55c7bfc17f4efbde3b86b3f17a6efe55023376a576f"
   },
   {
    "kind": "step",
-   "path": "c13a04f0d0c3581dba25c55c7bfc17f4efbde3b86b3f17a6efe55023376a576f.step",
-   "sha256": "c13a04f0d0c3581dba25c55c7bfc17f4efbde3b86b3f17a6efe55023376a576f"
+   "path": "ec8568b3908e28e9f6a24452f1419ec3140f193e87f0e2ed12350ddd615a05d5.step",
+   "sha256": "ec8568b3908e28e9f6a24452f1419ec3140f193e87f0e2ed12350ddd615a05d5"
   },
   {
    "kind": "step",
@@ -61,7 +61,7 @@
    "kind": "footprint",
    "name": "RESC1608X55N",
    "spec": {
-    "description": "Chip resistor 0603 (1608 metric), IPC-7351B density N",
+    "description": "Chip resistor 0603 (1608 metric), IPC-7351B nominal density, hand-drawn land",
     "primitives": [
      {
       "designator": "1",
@@ -69,10 +69,10 @@
       "layer": "Top Layer",
       "plated": true,
       "shape": "rectangular",
-      "x": "-0.825mm",
-      "x_size": "0.8mm",
+      "x": "-0.8mm",
+      "x_size": "0.9mm",
       "y": "0mm",
-      "y_size": "0.95mm"
+      "y_size": "1mm"
      },
      {
       "designator": "2",
@@ -80,15 +80,33 @@
       "layer": "Top Layer",
       "plated": true,
       "shape": "rectangular",
-      "x": "0.825mm",
-      "x_size": "0.8mm",
+      "x": "0.8mm",
+      "x_size": "0.9mm",
       "y": "0mm",
-      "y_size": "0.95mm"
+      "y_size": "1mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.2mm",
+      "x1": "-0.05mm",
+      "x2": "0.05mm",
+      "y1": "0.4mm",
+      "y2": "0.4mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.2mm",
+      "x1": "-0.05mm",
+      "x2": "0.05mm",
+      "y1": "-0.4mm",
+      "y2": "-0.4mm"
      },
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.05mm",
+      "width": "0.1016mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -97,7 +115,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.05mm",
+      "width": "0.1016mm",
       "x1": "1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -106,7 +124,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.05mm",
+      "width": "0.1016mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "0.75mm",
@@ -115,34 +133,107 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.05mm",
+      "width": "0.1016mm",
       "x1": "-1.5mm",
       "x2": "-1.5mm",
       "y1": "-0.75mm",
       "y2": "0.75mm"
      },
      {
-      "charset": 1,
-      "font_id": 1,
-      "font_name": "Arial",
-      "inverted_rect_height": "1.65903mm",
-      "inverted_rect_width": "10.461523mm",
-      "kind": "text",
-      "layer": "Top Overlay",
-      "size": "1.016mm",
-      "text": ".Designator",
-      "ttf_text_height": "1.65903mm",
-      "ttf_text_width": "10.461523mm",
-      "use_ttf": false,
-      "width": "0.1524mm",
-      "x": "-0.75mm",
-      "y": "0.9mm"
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-0.475mm",
+      "x2": "0.475mm",
+      "y1": "0mm",
+      "y2": "0mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "0mm",
+      "x2": "0mm",
+      "y1": "-0.475mm",
+      "y2": "0.475mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "0.85mm",
+      "y1": "-0.475mm",
+      "y2": "-0.475mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "0.85mm",
+      "x2": "0.85mm",
+      "y1": "-0.475mm",
+      "y2": "0.475mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "0.85mm",
+      "y1": "0.475mm",
+      "y2": "0.475mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "-0.85mm",
+      "y1": "-0.475mm",
+      "y2": "0.475mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 2",
+      "width": "0.0508mm",
+      "x1": "-1.5mm",
+      "x2": "1.5mm",
+      "y1": "-0.75mm",
+      "y2": "-0.75mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 2",
+      "width": "0.0508mm",
+      "x1": "1.5mm",
+      "x2": "1.5mm",
+      "y1": "-0.75mm",
+      "y2": "0.75mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 2",
+      "width": "0.0508mm",
+      "x1": "-1.5mm",
+      "x2": "1.5mm",
+      "y1": "0.75mm",
+      "y2": "0.75mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 2",
+      "width": "0.0508mm",
+      "x1": "-1.5mm",
+      "x2": "-1.5mm",
+      "y1": "-0.75mm",
+      "y2": "0.75mm"
      },
      {
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "afb95202ee7fbc1ce17c4f6e6a548802f769a315effdd0326d5473d8428d0aaf",
+      "model_sha256": "ec8568b3908e28e9f6a24452f1419ec3140f193e87f0e2ed12350ddd615a05d5",
       "overall_height": "0.55mm"
      }
     ]
@@ -153,7 +244,7 @@
    "kind": "footprint",
    "name": "CAPC1608X90N",
    "spec": {
-    "description": "Ceramic capacitor 0603 (1608 metric), IPC-7351B density N",
+    "description": "Ceramic capacitor 0603 (1608 metric), IPC-7351B nominal density, hand-drawn land",
     "primitives": [
      {
       "designator": "1",
@@ -161,10 +252,10 @@
       "layer": "Top Layer",
       "plated": true,
       "shape": "rectangular",
-      "x": "-0.775mm",
+      "x": "-0.8mm",
       "x_size": "0.9mm",
       "y": "0mm",
-      "y_size": "0.95mm"
+      "y_size": "1mm"
      },
      {
       "designator": "2",
@@ -172,15 +263,33 @@
       "layer": "Top Layer",
       "plated": true,
       "shape": "rectangular",
-      "x": "0.775mm",
+      "x": "0.8mm",
       "x_size": "0.9mm",
       "y": "0mm",
-      "y_size": "0.95mm"
+      "y_size": "1mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.2mm",
+      "x1": "-0.05mm",
+      "x2": "0.05mm",
+      "y1": "0.4mm",
+      "y2": "0.4mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.2mm",
+      "x1": "-0.05mm",
+      "x2": "0.05mm",
+      "y1": "-0.4mm",
+      "y2": "-0.4mm"
      },
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.05mm",
+      "width": "0.1016mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -189,7 +298,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.05mm",
+      "width": "0.1016mm",
       "x1": "1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -198,7 +307,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.05mm",
+      "width": "0.1016mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "0.75mm",
@@ -207,28 +316,101 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.05mm",
+      "width": "0.1016mm",
       "x1": "-1.5mm",
       "x2": "-1.5mm",
       "y1": "-0.75mm",
       "y2": "0.75mm"
      },
      {
-      "charset": 1,
-      "font_id": 1,
-      "font_name": "Arial",
-      "inverted_rect_height": "1.65903mm",
-      "inverted_rect_width": "10.461523mm",
-      "kind": "text",
-      "layer": "Top Overlay",
-      "size": "1.016mm",
-      "text": ".Designator",
-      "ttf_text_height": "1.65903mm",
-      "ttf_text_width": "10.461523mm",
-      "use_ttf": false,
-      "width": "0.1524mm",
-      "x": "-0.75mm",
-      "y": "0.9mm"
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-0.475mm",
+      "x2": "0.475mm",
+      "y1": "0mm",
+      "y2": "0mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "0mm",
+      "x2": "0mm",
+      "y1": "-0.475mm",
+      "y2": "0.475mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "0.85mm",
+      "y1": "-0.475mm",
+      "y2": "-0.475mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "0.85mm",
+      "x2": "0.85mm",
+      "y1": "-0.475mm",
+      "y2": "0.475mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "0.85mm",
+      "y1": "0.475mm",
+      "y2": "0.475mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "-0.85mm",
+      "y1": "-0.475mm",
+      "y2": "0.475mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 2",
+      "width": "0.0508mm",
+      "x1": "-1.5mm",
+      "x2": "1.5mm",
+      "y1": "-0.75mm",
+      "y2": "-0.75mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 2",
+      "width": "0.0508mm",
+      "x1": "1.5mm",
+      "x2": "1.5mm",
+      "y1": "-0.75mm",
+      "y2": "0.75mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 2",
+      "width": "0.0508mm",
+      "x1": "-1.5mm",
+      "x2": "1.5mm",
+      "y1": "0.75mm",
+      "y2": "0.75mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 2",
+      "width": "0.0508mm",
+      "x1": "-1.5mm",
+      "x2": "-1.5mm",
+      "y1": "-0.75mm",
+      "y2": "0.75mm"
      },
      {
       "color_3d": "#808080",
@@ -313,23 +495,6 @@
       "x2": "-1.5mm",
       "y1": "-0.75mm",
       "y2": "0.75mm"
-     },
-     {
-      "charset": 1,
-      "font_id": 1,
-      "font_name": "Arial",
-      "inverted_rect_height": "1.65903mm",
-      "inverted_rect_width": "10.461523mm",
-      "kind": "text",
-      "layer": "Top Overlay",
-      "size": "1.016mm",
-      "text": ".Designator",
-      "ttf_text_height": "1.65903mm",
-      "ttf_text_width": "10.461523mm",
-      "use_ttf": false,
-      "width": "0.1524mm",
-      "x": "-0.75mm",
-      "y": "0.9mm"
      },
      {
       "color_3d": "#808080",
@@ -466,23 +631,6 @@
       "x2": "-2.15mm",
       "y1": "-1.7mm",
       "y2": "1.7mm"
-     },
-     {
-      "charset": 1,
-      "font_id": 1,
-      "font_name": "Arial",
-      "inverted_rect_height": "1.65903mm",
-      "inverted_rect_width": "10.461523mm",
-      "kind": "text",
-      "layer": "Top Overlay",
-      "size": "1.016mm",
-      "text": ".Designator",
-      "ttf_text_height": "1.65903mm",
-      "ttf_text_width": "10.461523mm",
-      "use_ttf": false,
-      "width": "0.1524mm",
-      "x": "-0.75mm",
-      "y": "1.85mm"
      },
      {
       "color_3d": "#808080",
@@ -654,23 +802,6 @@
       "y2": "2.7mm"
      },
      {
-      "charset": 1,
-      "font_id": 1,
-      "font_name": "Arial",
-      "inverted_rect_height": "1.65903mm",
-      "inverted_rect_width": "10.461523mm",
-      "kind": "text",
-      "layer": "Top Overlay",
-      "size": "1.016mm",
-      "text": ".Designator",
-      "ttf_text_height": "1.65903mm",
-      "ttf_text_width": "10.461523mm",
-      "use_ttf": false,
-      "width": "0.1524mm",
-      "x": "-0.75mm",
-      "y": "2.85mm"
-     },
-     {
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
@@ -792,23 +923,6 @@
       "x2": "-1.55mm",
       "y1": "-2.8mm",
       "y2": "2.8mm"
-     },
-     {
-      "charset": 1,
-      "font_id": 1,
-      "font_name": "Arial",
-      "inverted_rect_height": "1.65903mm",
-      "inverted_rect_width": "10.461523mm",
-      "kind": "text",
-      "layer": "Top Overlay",
-      "size": "1.016mm",
-      "text": ".Designator",
-      "ttf_text_height": "1.65903mm",
-      "ttf_text_width": "10.461523mm",
-      "use_ttf": false,
-      "width": "0.1524mm",
-      "x": "-0.75mm",
-      "y": "2.95mm"
      },
      {
       "color_3d": "#808080",
@@ -982,23 +1096,6 @@
       "y2": "7.9mm"
      },
      {
-      "charset": 1,
-      "font_id": 1,
-      "font_name": "Arial",
-      "inverted_rect_height": "1.65903mm",
-      "inverted_rect_width": "10.461523mm",
-      "kind": "text",
-      "layer": "Top Overlay",
-      "size": "1.016mm",
-      "text": ".Designator",
-      "ttf_text_height": "1.65903mm",
-      "ttf_text_width": "10.461523mm",
-      "use_ttf": false,
-      "width": "0.1524mm",
-      "x": "-0.75mm",
-      "y": "8.05mm"
-     },
-     {
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
@@ -1061,23 +1158,6 @@
       "x2": "-1mm",
       "y1": "-1mm",
       "y2": "1mm"
-     },
-     {
-      "charset": 1,
-      "font_id": 1,
-      "font_name": "Arial",
-      "inverted_rect_height": "1.65903mm",
-      "inverted_rect_width": "10.461523mm",
-      "kind": "text",
-      "layer": "Top Overlay",
-      "size": "1.016mm",
-      "text": ".Designator",
-      "ttf_text_height": "1.65903mm",
-      "ttf_text_width": "10.461523mm",
-      "use_ttf": false,
-      "width": "0.1524mm",
-      "x": "-0.75mm",
-      "y": "1.15mm"
      },
      {
       "color_3d": "#808080",
@@ -1392,23 +1472,6 @@
       "x2": "-5.1mm",
       "y1": "-1mm",
       "y2": "7.95mm"
-     },
-     {
-      "charset": 1,
-      "font_id": 1,
-      "font_name": "Arial",
-      "inverted_rect_height": "1.65903mm",
-      "inverted_rect_width": "10.461523mm",
-      "kind": "text",
-      "layer": "Top Overlay",
-      "size": "1.016mm",
-      "text": ".Designator",
-      "ttf_text_height": "1.65903mm",
-      "ttf_text_width": "10.461523mm",
-      "use_ttf": false,
-      "width": "0.1524mm",
-      "x": "-0.75mm",
-      "y": "8.1mm"
      },
      {
       "color_3d": "#808080",

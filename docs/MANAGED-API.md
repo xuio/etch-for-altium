@@ -2090,6 +2090,21 @@ Physical construction is split per concern: `pcb.stackup.apply`,
 `pcb.cutouts.apply` (`generated/actions.json` lists each request's params). `pcb.eco_from_schematic` is separate so schematic import
 can preserve routing and placement independently of physical construction.
 
+`pcb.rules.apply` also writes the mask and silk manufacturing rules: `minimum-solder-mask-sliver`
+(`min_sliver_nm`), `silk-to-solder-mask-clearance` (`gap_nm`, optional `clearance_to_exposed_copper`) and
+`silk-to-silk-clearance` (`gap_nm`). Each is a native rule object of that kind, read back after close/reopen. A new
+rule takes the top priority of its kind, so a scoped rule (for example a 4 mil sliver for one fine-pitch connector)
+overrides the board-wide default; a rule edited in place keeps its priority.
+
+`pcb.maintenance.run` operation `reanalyze-nets` runs Altium's net analysis (`IPCB_Board.AnalyzeNet`) for every
+net and saves. A component moved through its X/Y state keeps its ratsnest connection objects at the old pad
+positions, and they are saved: the board shows connection lines to places where no pad is. This operation rebuilds
+them. Altium's analysis also splits tracks at T-junctions, so run it after the last managed route apply.
+
+Design-plan diffs (`design.pcb.plan`, `design.pcb.apply` second plan) treat two nanometre lengths (any field under
+a `*_nm` key) within half an Altium internal unit (1e-7 inch = 2.54 nm, so 1 nm) as equal: a millimetre value off
+the internal grid converges without snapping the desired file to the readback value.
+
 The ECO path is entirely Altium-native and non-UI. `ProjectHelper.DoCompare`
 creates typed workspace differences. `IDifferenceManager2.CheckSupportForActions`
 establishes which target-document mappings the installed provider supports;
