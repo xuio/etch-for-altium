@@ -836,6 +836,16 @@ hidden metadata. `etch lint BUNDLE.json` checks a desired or pulled library bund
 4 means violations (each with a rule id). The demo and golden symbol generators and the managed SchLib
 writer run the same lint and refuse a symbol that fails it.
 
+## Sheet layout lint
+
+`etch lint SHEET.SchDoc --svg SHEET--sch-region-sheet.svg` reads a drawn sheet back through Altium
+(`schematic.inspect` with primitives) and checks it against the sheet layout contract: wires at Small width,
+everything on the 100 mil grid, net labels horizontal and on a wire, supply ports pointing up and ground ports
+pointing down, and, from the SVG Altium's own painter exports for `etch render`, no text of one object over
+another object's text or part body, no wire through a designator or comment, and a filled title block. Labels or
+ports that are not at a wire end are warnings. Exit 0 is clean, 4 means violations. Without `--svg` the text
+checks are skipped.
+
 ## Canonical footprint IR
 
 The IR tool (`python -m etch_for_altium.ir_cli`) provides a deterministic, versioned footprint interchange format

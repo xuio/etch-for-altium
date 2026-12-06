@@ -36,8 +36,31 @@ def pixel_size(svg_text: str, long_edge: int = DEFAULT_LONG_EDGE) -> tuple[int, 
     return max(1, round(edge * width / height)), edge
 
 
+# Altium's SVG export writes stroke widths in viewBox units ("64px" = Small on a schematic), except its
+# thinnest lines: "Smallest" comes out as a 0.5 px hairline with vector-effect="non-scaling-stroke" and
+# no-ERC crosses as "1px". resvg ignores that vector effect, so all of these rendered at a small fraction of
+# a device pixel: wires, power-port glyphs, no-ERC crosses, body outlines and the title block vanished.
+# Altium's own screen and print never draw a line thinner than one device pixel; do the same.
+_STROKE = re.compile(r"""stroke-width\s*=\s*(["'])([\d.]+)px\1(\s+vector-effect\s*=\s*(["'])non-scaling-stroke\4)?""")
+
+
+def device_pixel_hairlines(svg_text: str, width_px: int) -> str:
+    """Every stroke thinner than one device pixel at ``width_px`` drawn as one device pixel (viewBox units)."""
+    root = _ROOT.search(svg_text)
+    box = _VIEWBOX.search(root.group(0)) if root else None
+    if box is None or width_px <= 0:
+        return svg_text
+    unit = abs(float(box.group(3))) / width_px
+
+    def widen(match: re.Match) -> str:
+        width = float(match.group(2)) * (unit if match.group(3) else 1.0)
+        return match.group(0) if width >= unit and not match.group(3) else f'stroke-width="{max(width, unit):.4g}"'
+    return _STROKE.sub(widen, svg_text)
+
+
 def pixel_sized_svg(svg_text: str, width_px: int, height_px: int) -> str:
     """Same SVG with the root width/height in px (resvg-py 0.5 refuses mm sizes); the viewBox is untouched."""
+    svg_text = device_pixel_hairlines(svg_text, width_px)
     root = _ROOT.search(svg_text)
     if root is None:
         raise ValueError("SVG has no root element")

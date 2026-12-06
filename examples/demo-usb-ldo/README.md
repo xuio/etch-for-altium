@@ -27,5 +27,6 @@ the I2C temperature sensor) that uses the symbols above. Regenerate it with
 `python3 scripts/generate_demo_book.py examples/demo-usb-ldo/EtchDemo.book.json <schlib content hash>` and draw it with
 `etch sheets apply EtchDemo.book.json --project <new empty project dir>\EtchDemoUsbLdo.PrjPcb --target Power.SchDoc
 --library <EtchDemo.SchLib> --library-hashes <hashes.json> --template <a scaffolded Power.SchDoc> --json`.
-Status: the netlist matches; wires, the sheet symbol body and the title block do not render yet, and the board is not
-drawn (no footprints yet).
+Status: the netlist matches and both sheets pass `etch lint` (A4, filled title blocks, left-to-right flow, supply
+ports up, ground ports down, decouplers at their pins). Wire ends at pins are computed from this library, so the
+book follows the symbol geometry. The board is not drawn yet (no footprints).

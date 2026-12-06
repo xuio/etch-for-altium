@@ -52,9 +52,8 @@ internal static class SheetDrawingBookActions
         foreach (var definition in desired["harness_definitions"]?.AsArray().OfType<JsonObject>() ?? [])
             harnessFiles.Add(definition["name"]!.GetValue<string>(), Allowed(Path.Combine(directory, definition["file_name"]!.GetValue<string>())));
         var blockers = new JsonArray();
-        if (desired["sheet"]?["title_block"] is JsonObject topTitle && topTitle.Count > 0 ||
-            desired["children"]!.AsArray().OfType<JsonObject>().Any(child => child["sheet"]?["title_block"] is JsonObject title && title.Count > 0))
-            blockers.Add(Blocker("SHEET_TITLE_BLOCK_NOT_PROMOTED", "Per-sheet title-block values need a native sheet-parameter round-trip; they cannot be silently treated as project globals."));
+        // Per-sheet title-block values are written as document parameters of
+        // each SchDoc (SchematicDocumentActions.ApplyTitleBlock), never as project globals.
         if (!File.Exists(libraryPath))
             blockers.Add(Blocker("LIBRARY_BLOCKER", "Bound SchLib file is absent."));
         else if (publication is null)
@@ -337,6 +336,9 @@ internal static class SheetDrawingBookActions
                         delete_stable_ids = blockDeletions,
                         allow_delete = blockDeletions.Count > 0
                     }, JsonOptions.Default)), JsonOptions.Default);
+                if (page["title_block"] is JsonObject titleBlock && titleBlock.Count > 0 && page["set_title_block"]!.GetValue<bool>())
+                    pageReceipt["title_block"] = JsonSerializer.SerializeToNode(SchematicDocumentActions.ApplyTitleBlock(client, path, HashFile(path),
+                        titleBlock.ToDictionary(pair => pair.Key, pair => pair.Value!.GetValue<string>(), StringComparer.Ordinal)), JsonOptions.Default);
                 pageReceipt["after_sha256"] = HashFile(path);
                 journal["pages"]!.AsArray().Add(pageReceipt);
                 if (key == faultAfterPage)
@@ -1010,7 +1012,9 @@ internal static class SheetDrawingBookActions
                 ["block_instances"] = blocks,
                 ["block_deletions"] = blockDeletions,
                 ["set_sheet"] = document["sheet_options_changed"]!.GetValue<bool>(),
-                ["sheet_options"] = sheet.DeepClone()
+                ["sheet_options"] = sheet.DeepClone(),
+                ["title_block"] = sheet["title_block"]?.DeepClone(),
+                ["set_title_block"] = document["created"]!.GetValue<bool>() || document["sheet_options_changed"]!.GetValue<bool>()
             });
         }
         return result;

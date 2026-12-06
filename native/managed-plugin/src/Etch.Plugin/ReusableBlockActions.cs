@@ -159,7 +159,8 @@ internal static class ReusableBlockActions
         var group = (SCH.ISch_RectangularGroup)symbol;
         group.SetState_XSize(NativeUnits.NanometersToCoord(spec.SizeNm[0]));
         group.SetState_YSize(NativeUnits.NanometersToCoord(spec.SizeNm[1]));
-        symbol.SetState_IsSolid(false);
+        // Fill, colours and border width stay at Altium's factory defaults
+        // (eCreate_Default): a solid filled body, as interactive placement draws it.
         symbol.SetState_ShowHiddenFields(true);
         var sheetName = SCH.ISch_SheetSymbolHelper.GetState_SchSheetName(symbol) ?? throw new ApiException(422, "SHEET_NAME_CREATE_FAILED", spec.StableId);
         sheetName.SetState_UniqueId(spec.StableId + ":name");
@@ -169,6 +170,12 @@ internal static class ReusableBlockActions
         fileName.SetState_UniqueId(spec.StableId + ":file");
         fileName.SetState_Text(spec.FileName);
         fileName.SetState_OverrideDisplayString(spec.FileName);
+        // The factory leaves both labels at the sheet origin. Place them the
+        // way Altium's interactive placement does: name just above the top-left
+        // corner, file name just below the bottom-left corner.
+        var (nameAt, fileAt) = SheetSymbolLabelLocations(spec.AtNm[0], spec.AtNm[1], spec.SizeNm[1]);
+        ((SCH.ISch_GraphicalObject)sheetName).SetState_Location(new DXP.Point { X = NativeUnits.NanometersToCoord(nameAt.X), Y = NativeUnits.NanometersToCoord(nameAt.Y) });
+        ((SCH.ISch_GraphicalObject)fileName).SetState_Location(new DXP.Point { X = NativeUnits.NanometersToCoord(fileAt.X), Y = NativeUnits.NanometersToCoord(fileAt.Y) });
         foreach (var pair in spec.Parameters.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             var parameter = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("eParameter"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) as SCH.ISch_Parameter
@@ -204,6 +211,14 @@ internal static class ReusableBlockActions
         }
         return symbol;
     }
+
+    // 40 mil above the top edge and 100 mil below the bottom edge (baseline),
+    // from the symbol's top-left Location.
+    internal const long SheetNameRiseNm = 40 * 25_400;
+    internal const long SheetFileNameDropNm = 100 * 25_400;
+
+    internal static ((long X, long Y) Name, (long X, long Y) File) SheetSymbolLabelLocations(long topLeftXNm, long topLeftYNm, long heightNm) =>
+        ((topLeftXNm, topLeftYNm + SheetNameRiseNm), (topLeftXNm, topLeftYNm - heightNm - SheetFileNameDropNm));
 
     private static SheetSymbolReadback SheetSymbolDetail(SCH.ISch_SheetSymbol symbol)
     {
