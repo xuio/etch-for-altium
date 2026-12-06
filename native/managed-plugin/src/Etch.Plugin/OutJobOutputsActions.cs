@@ -257,14 +257,15 @@ internal static class OutJobOutputsActions
         return (project, path, wanted.ToArray(), warnings.ToArray());
     }
 
-    /// <summary>A PCB output's source is the project's one PcbDoc (file name, as Altium stores it); schematic prints take
+    /// <summary>A PCB output's source is the project's one PcbDoc, set as its full path (a bare file name made the generators
+    /// plot a new, empty document of that name: header-only Gerbers, an empty pick-place file); schematic prints take
     /// every physical sheet.</summary>
     private static string Source(IProject project, Preset preset)
     {
         if (preset.Source == "schematics") return SchematicSource;
         var boards = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
             .Where(value => value is not null && value.DM_FullPath().EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase)).Select(value => value!.DM_FullPath()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return boards.Length == 1 ? Path.GetFileName(boards[0]) : throw new ApiException(409, "PROJECT_PCB_AMBIGUOUS", "A PCB output needs exactly one PcbDoc in the project.", new { boards });
+        return boards.Length == 1 ? boards[0] : throw new ApiException(409, "PROJECT_PCB_AMBIGUOUS", "A PCB output needs exactly one PcbDoc in the project.", new { boards });
     }
 
     private static WS_Interfaces.IWSM_Outputer? Match(List<WS_Interfaces.IWSM_Outputer> outputers, Wanted want)
