@@ -57,4 +57,22 @@ Status: the netlist matches and both sheets pass `etch lint` (A4, filled title b
 ports up, ground ports down, decouplers at their pins). Wire ends at pins are computed from this library, so the
 book follows the symbol geometry. Every symbol links its footprint, so the book has no provisional entries; SCL
 carries a No ERC marker because the off-board I2C host on J3 drives it. Both libraries converge in one apply pass.
-The board (40 x 30 mm, components from the schematic by ECO) is not placed and routed yet.
+## Board
+
+`EtchDemoUsbLdo.board.json` (written by `python3 scripts/generate_demo_board.py`) is the 40 x 30 mm two-layer board as
+etch action inputs, in board millimetres from the bottom-left origin and snapped to Altium's 1e-7 inch grid:
+
+| Step | etch action | Input in the file |
+|---|---|---|
+| Placement | `design.pcb.apply` (component transforms in a desired bundle from `design.pcb.pull`) | `placement` |
+| Rules | `pcb.rules.apply` | `rules` (0.2 mm clearance, 0.3 mm to pours, 0.25 mm signals, 0.5 mm VBUS/+3V3/GND) |
+| Routes and vias | `pcb.routing.topology.apply` | `routing` (one +3V3 jumper on the bottom layer) |
+| GND pours, top and bottom | `design.pcb.apply` (polygon resources) | `pours` |
+| GND via stitching | `pcb.stitching.apply` | `stitching` |
+| Designators | `pcb.silkscreen.apply` (Altium's autoposition and silkscreen clipping) | `designators` |
+
+A board under a candidate work root (the daily work root or `<work root>\canaries\`) applies without an approval.
+Status: placed, routed, poured and stitched. There are no clearance, short-circuit, width or unrouted-net
+violations. Altium's DRC still reports silkscreen text clearances and solder mask slivers: each footprint carries its
+own `.Designator` text next to the component designator, and the USB-C receptacle's 0.5 mm pitch pads are below
+Altium's default 10 mil mask sliver.

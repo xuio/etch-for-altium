@@ -9,6 +9,9 @@ internal static class ApprovalAttributionActions
 {
     [ThreadStatic] private static CompositeContext? _composite;
 
+    /// <summary>True inside a composite member execution, where the composite approval rules (no candidate exception).</summary>
+    internal static bool InComposite => _composite is not null;
+
     /// <summary>
     /// Plan-independent refusal of the generic <c>approval_path</c> channel, called by every attributed
     /// apply before any lock, backup, document open, UI or mutation: a missing, unreadable, corrupt or

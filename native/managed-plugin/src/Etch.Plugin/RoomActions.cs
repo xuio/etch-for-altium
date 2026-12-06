@@ -854,7 +854,7 @@ internal static class RoomActions
         static bool PointMatches(long[] expected, long[] actual) => Near(expected[0], actual[0]) && Near(expected[1], actual[1]);
         return AltiumEnum.NameOf((PCB.TObjectId)primitive.Internal_GetState_ObjectID()) switch
         {
-            "eTrackObject" => PointMatches(Point(props, "start_nm"), [(long)NativeUnits.CoordToNanometers(((PCB.IPCB_Track)primitive).GetState_X1()), NativeUnits.CoordToNanometers(((PCB.IPCB_Track)primitive).GetState_Y1())]) && PointMatches(Point(props, "end_nm"), [(long)NativeUnits.CoordToNanometers(((PCB.IPCB_Track)primitive).GetState_X2()), NativeUnits.CoordToNanometers(((PCB.IPCB_Track)primitive).GetState_Y2())]) && Near(RequiredInteger(props, "width_nm"), NativeUnits.CoordToNanometers(((PCB.IPCB_Track)primitive).GetState_Width())),
+            "eTrackObject" => TrackMatches((PCB.IPCB_Track)primitive, props),
             "eViaObject" => PointMatches(Point(props, "at_nm"), [(long)NativeUnits.CoordToNanometers(((PCB.IPCB_Via)primitive).GetState_XLocation()), NativeUnits.CoordToNanometers(((PCB.IPCB_Via)primitive).GetState_YLocation())]) && Near(RequiredInteger(props, "diameter_nm"), NativeUnits.CoordToNanometers(((PCB.IPCB_Via)primitive).GetState_Size())) && Near(RequiredInteger(props, "hole_diameter_nm"), NativeUnits.CoordToNanometers(((PCB.IPCB_Via)primitive).GetState_HoleSize())) && ViaSpanMatches(board, (PCB.IPCB_Via)primitive, props) && TestpointMatches(primitive, props),
             "eArcObject" => ArcMatches((PCB.IPCB_Arc)primitive, props),
             "eFillObject" => FillMatches((PCB.IPCB_Fill)primitive, props),
@@ -864,6 +864,19 @@ internal static class RoomActions
             "eDimensionObject" => DimensionMatches((PCB.IPCB_Dimension)primitive, props),
             _ => false
         };
+    }
+    /// <summary>A track is an undirected segment: Altium stores its end points in its own order on save (the lower x, then
+    /// the lower y, first), so a desired start/end matches either orientation.</summary>
+    private static bool TrackMatches(PCB.IPCB_Track track, JsonElement props)
+    {
+        static bool Near(long expected, long actual) => Math.Abs(expected - actual) <= 10;
+        static bool Same(long[] expected, long[] actual) => Near(expected[0], actual[0]) && Near(expected[1], actual[1]);
+        long[] first = [NativeUnits.CoordToNanometers(track.GetState_X1()), NativeUnits.CoordToNanometers(track.GetState_Y1())];
+        long[] second = [NativeUnits.CoordToNanometers(track.GetState_X2()), NativeUnits.CoordToNanometers(track.GetState_Y2())];
+        var start = Point(props, "start_nm");
+        var end = Point(props, "end_nm");
+        return ((Same(start, first) && Same(end, second)) || (Same(start, second) && Same(end, first)))
+            && Near(RequiredInteger(props, "width_nm"), NativeUnits.CoordToNanometers(track.GetState_Width()));
     }
     private static bool ArcMatches(PCB.IPCB_Arc arc, JsonElement props)
     {

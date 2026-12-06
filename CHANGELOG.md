@@ -43,6 +43,28 @@ which always share one version number.
 - Local `etch doctor` names the certificate the listener serves and the one in the `.cer` file when they differ,
   and gives the `etch setup --allow-remote` command that rewrites the file from the bound certificate.
 
+### Board state
+
+- `design.pcb.apply` applies without an approval on a candidate target: a board under `<work root>\canaries\` or
+  under the daily work root, outside every release root (the sheet book's anchored rule). The plan grants its own
+  tuples there and the receipt records `approval: "candidate-target"`. Release roots keep the approval ledger and the
+  sealed approval unchanged.
+- The candidate-target rule is one pure function shared by the sheet book, the sheet plan and board apply;
+  `etch-path-check` reports it as `candidate_target`.
+- A candidate target is refused when the target or any existing folder above it is a junction, symlink or mount
+  point, or when its attributes cannot be read, so a link under the work root cannot lead into a release root.
+
+### Routing
+
+- `pcb.routing.topology.apply` treats a track as undirected. Altium stores a track's end points in its own order on
+  save, so a route given end-to-start no longer fails the save/reopen readback, and re-applying the same routes is a
+  no-op.
+
+### Examples
+
+- The demo board: `examples/demo-usb-ldo/EtchDemoUsbLdo.board.json` (placement, rules, routes, GND pours, stitching,
+  designators) from `scripts/generate_demo_board.py`.
+
 ## 1.8.1
 
 ### Schematic drawing
