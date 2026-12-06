@@ -27,7 +27,7 @@ def test_worker_reload_key_defaults_off_and_gates_the_unlimited_override():
     assert reload.index('"WORKER_RELOAD_DISABLED"') < reload.index("LoadCandidate(")
     assert "if (_active is not null && !ReloadEnabled)" in reload
     assert "reinstalling" in reload and "developmentWorkerReload=true" in reload
-    assert "reload_enabled = reloadEnabled" in host and "bool reload_enabled);" in host
+    assert "reload_enabled = reloadEnabled" in host and "bool reload_enabled, WorkerBuild? build = null);" in host
     lifecycle = (NATIVE / "DocumentLifecycle.cs").read_text()
     assert lifecycle.count('{ "reload_enabled", ReloadableWorkerHost.ReloadEnabled }') == 2
     assert "reload_enabled = ReloadableWorkerHost.ReloadEnabled" in lifecycle

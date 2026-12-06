@@ -3,6 +3,23 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+
+- Draftsman board views: the "Updating Board Information" progress window is waited for instead of being closed as
+  an unknown blocking dialog (the job failed although the view was saved). Host plugin change.
+- `pcb.stitching.apply` acknowledges Altium's one-button "Information" box after the fill and records it in the
+  receipt step (`acknowledged_dialogs`); the job no longer fails on it.
+- Sign-in windows whose form class has no word breaks (for example `TA365LoginDlg`) are denied and fail with
+  `ALTIUM_SIGN_IN_REQUIRED`, like titled sign-in windows.
+- Writes on Altium older than 26.12 are refused by the plugin itself (`ALTIUM_UNSUPPORTED`), also when an old 26.10
+  qualification record exists; reads still work.
+- Stale dev workers: `/v1/health` `worker.build` reports the worker and host plugin versions and whether a
+  per-instance dev worker (staged by `etch dev reload`) is older than the installed release; `etch doctor` fails
+  on it (`worker build` row), and `etch setup` renames such workers to `worker\retired-<time>-<version>` (never
+  deletes them) so the release worker loads at the next Altium start.
+
 ## 1.8.1
 
 ### Schematic drawing

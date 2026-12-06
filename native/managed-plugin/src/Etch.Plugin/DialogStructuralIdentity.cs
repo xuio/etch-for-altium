@@ -21,7 +21,11 @@ internal static class DialogStructuralIdentity
     // Checked against raw class/title BEFORE normalization, profile lookup or a lease.
     internal static bool Denied(string className, string title) => Regex.IsMatch(className + "\n" + title,
         @"license|licensing|sign[\s_-]*in|signin|\blog[\s_-]*in\b|\blogin\b|\ba365\b|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)) || CamelSignIn(className);
+
+    // Form class names are CamelCase without word breaks (TEnterpriseSignInForm, TA365LoginDlg).
+    private static bool CamelSignIn(string className) =>
+        Regex.IsMatch(className, @"Sign_?[Ii]n|Log_?[Ii]n|A365|Account|Licen[cs]", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     // Altium 365 / account sign-in (owner rule 2026-12-06): etch never triggers, uses or completes a sign-in.
     // A matching window is cancelled/closed without typing and the job fails fast with SignInCode.
@@ -29,7 +33,47 @@ internal static class DialogStructuralIdentity
     internal const string SignInMessage = "Altium opened an Altium 365 / account sign-in window. etch never signs in: it closed the window without typing anything and stopped this job. Sign in yourself in Altium only if you want to, then run the job again.";
     internal static bool SignIn(string className, string title) => Regex.IsMatch(className + "\n" + title,
         @"\bsign[\s_-]*in\b|\bsignin\b|\blog[\s_-]*in\b|\blogin\b|\ba365\b|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)|account",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100))
+        || Regex.IsMatch(className, @"Sign_?[Ii]n|Log_?[Ii]n|A365|Account", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    // A WinForms window class carries a per-build app-domain suffix: WindowsForms10.Window.8.app.0.1320344_r3_ad1.
+    private static readonly Regex WinFormsClass = new(@"^WindowsForms10\.(?<kind>[A-Za-z0-9]+(\.[0-9a-f]+)?)\.app\.[0-9]+\.[0-9a-f]+(_r[0-9]+_ad[0-9]+)?$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    internal static bool IsWinFormsWindow(string className) => WinFormsClass.IsMatch(className) && className.StartsWith("WindowsForms10.Window.", StringComparison.Ordinal);
+
+    /// <summary>Titles of native progress windows etch waits for (they close by themselves and have nothing to press).</summary>
+    internal static readonly string[] ProgressWindowTitles = ["Draftsman"];
+
+    /// <summary>A pure progress window: Draftsman's "Updating Board Information" ("Waiting for background
+    /// tasks") is a WinForms window with exactly one progress bar, text labels and nothing that takes input.
+    /// It disables Altium's main window while Draftsman finishes, then closes by itself. etch waits for it;
+    /// it never presses, closes or types into it. Anything else (a button, edit, list, menu, a denied
+    /// class/title, a second progress bar or another title) is not a progress window and is classified as usual.</summary>
+    internal static bool ProgressWindow(JsonElement content)
+    {
+        var className = Text(content, "className");
+        var title = Text(content, "title");
+        if (Denied(className, title) || !IsWinFormsWindow(className) || !ProgressWindowTitles.Contains(title, StringComparer.Ordinal)) return false;
+        if (!content.TryGetProperty("automationElements", out var automation) || automation.ValueKind != JsonValueKind.Array) return false;
+        var progressBars = 0;
+        foreach (var element in automation.EnumerateArray())
+        {
+            var type = Text(element, "controlType");
+            if (type == "ControlType.ProgressBar") { progressBars++; continue; }
+            if (type is not ("ControlType.Pane" or "ControlType.Text" or "ControlType.TitleBar")) return false;
+            if (Denied("", Text(element, "name"))) return false;
+        }
+        if (progressBars != 1) return false;
+        if (!content.TryGetProperty("controls", out var controls) || controls.ValueKind != JsonValueKind.Array) return false;
+        foreach (var control in controls.EnumerateArray())
+        {
+            var kind = Text(control, "className");
+            if (!WinFormsClass.IsMatch(kind)) return false;
+            var part = WinFormsClass.Match(kind).Groups["kind"].Value;
+            // Window = panel/progress bar host, Static = label; nothing else (no BUTTON, EDIT, COMBOBOX, ...).
+            if (!(part.StartsWith("Window", StringComparison.Ordinal) || part == "Static")) return false;
+        }
+        return true;
+    }
     /// <summary>The job error code of a denied window: the sign-in code for sign-in/account windows, else the licence deny code.</summary>
     internal static string DeniedCode(string className, string title) => SignIn(className, title) ? SignInCode : "ACTION_DIALOG_SIGNIN_LICENSE_DENIED";
     internal static string DeniedMessage(string className, string title, string other) => SignIn(className, title) ? SignInMessage : other;

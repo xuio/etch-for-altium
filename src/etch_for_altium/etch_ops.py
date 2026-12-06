@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from . import etch_daily, etch_design, etch_platform, etch_resources, etch_site, managed_bridge
+from . import __version__, etch_daily, etch_design, etch_platform, etch_resources, etch_site, managed_bridge
 from .managed_bridge import ManagedBridge, ManagedBridgeError
 
 TOOL_ROOT = Path(__file__).resolve().parents[2]
@@ -160,6 +160,34 @@ def worker_check(worker: dict) -> tuple[str, str, str, str]:
         return ("warn", "worker", f"generation {worker.get('generation')}, {remaining} hot reload(s) left",
                 "restart Altium soon")
     return "ok", "worker", f"generation {worker.get('generation')}, {remaining} hot reloads left", ""
+
+
+def _version_tuple(value: Any) -> tuple[int, ...] | None:
+    parts = re.findall(r"\d+", str(value or ""))
+    return tuple(int(part) for part in parts[:4]) + (0,) * (4 - min(len(parts), 4)) if parts else None
+
+
+def worker_build_check(worker: dict, *, local_release: str | None = None) -> tuple[str, str, str, str] | None:
+    """The `etch doctor` worker-build row: fail when the loaded worker is a per-instance dev worker (staged by
+    `etch dev reload`) older than the installed release. From ``/v1/health`` ``worker.build`` (plugin 1.8.2+);
+    an older plugin reports only ``worker.version``, which local doctor compares with this etch (the installed
+    release on the host). None when there is nothing to report."""
+    build = worker.get("build") if isinstance(worker.get("build"), dict) else None
+    hint = ("run `etch setup` on the host (it renames stale per-instance dev workers out of the way) and restart "
+            "Altium, or `etch dev reload` a current build")
+    if build is not None:
+        if build.get("older_than_host"):
+            return ("fail", "worker build", f"per-instance dev worker {build.get('worker_version')} is older than the "
+                    f"installed release {build.get('host_version')}", hint)
+        if build.get("source") == "instance-dev":
+            return ("ok", "worker build", f"per-instance dev worker {build.get('worker_version')} "
+                    f"(installed release {build.get('host_version')})", "")
+        return "ok", "worker build", f"release worker {build.get('worker_version')}", ""
+    loaded, release = _version_tuple(worker.get("version")), _version_tuple(local_release)
+    if loaded and release and loaded < release:
+        return ("fail", "worker build", f"the loaded worker {worker.get('version')} is older than this etch "
+                f"{local_release}", hint)
+    return None
 
 
 def export_on_save_check(bridge) -> tuple[str, str, str, str]:
@@ -864,6 +892,9 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
                 "check --instance and its configured URL; no jobs submitted")
             return checks
         add(*worker_check(health.get("worker") or {}))
+        if row := worker_build_check(health.get("worker") or {},
+                                     local_release=__version__ if etch_daily.is_local_mode() else None):
+            add(*row)
         add(*pause_check(health))
         plugin_config = health.get("config")
         if isinstance(plugin_config, dict) and plugin_config.get("status") == "invalid":

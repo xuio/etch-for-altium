@@ -176,6 +176,15 @@ not depend on the calling controller.
 
 ### Governed unsolicited blocking dialogs
 
+Before any policy lookup (after the hard deny), the host monitor recognises a pure progress window
+(`DialogStructuralIdentity.ProgressWindow`): a WinForms window titled `Draftsman` with exactly one progress bar,
+text labels and no button, edit, list or menu. It is waited for, never pressed or closed: the incident is
+`waiting-progress-window` / `DIALOG_PROGRESS_WAIT` (not blocking, so the job's lifecycle check does not fail),
+the window is skipped while other dialogs are searched, its structure is re-checked every 2 s (a changed window
+is classified again from scratch) and a window still open after 10 minutes latches `DIALOG_PROGRESS_TIMEOUT`.
+Denied sign-in/account/365 windows are classified with CamelCase form classes too (`TEnterpriseSignInForm`,
+`TA365LoginDlg`) and fail with `ALTIUM_SIGN_IN_REQUIRED`.
+
 The stable host loads `config/dialog-policy-registry.json` from its immutable
 extension release. Policies are matched by **structural identity**
 (`DialogStructuralIdentity`, shared by host and Worker): form class, title

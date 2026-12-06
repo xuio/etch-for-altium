@@ -134,6 +134,20 @@ if (loaded.Count > 0 && altiums.Count > 0)
         && r1.Details["hint"] is string h1 && h1.Contains("26.12.2.9") && r1.Details["family"] as string == "pcb");
     Case("incompatible write is refused even when qualified", Decide("pcb.grids.apply", true, broken, true)?.Code == "ALTIUM_SURFACE_INCOMPATIBLE");
     Case("read in an unqualified family runs", Decide("pcb.inspect", false, ok, false) is null);
+    // 26.10 dropped from 1.8.1 on: writes need 26.12+, even with an old qualification record or a self-test marker.
+    AltiumCompatCore.Refused? On(string version, bool mutating, bool qualified, (bool, string)? selfTest = null) =>
+        AltiumCompatCore.Refusal("pcb.grids.apply", "pcb", mutating, version, ok, ok, () => qualified, selfTest);
+    Case("26.10 write is refused ALTIUM_UNSUPPORTED even when a 26.10 record qualifies it", On("26.10.1.2", true, true) is { Code: "ALTIUM_UNSUPPORTED" } oldRefused
+        && oldRefused.Details["hint"] is string oldHint && oldHint.Contains("26.12"));
+    Case("26.10 write is refused even with a self-test marker", On("26.10.1.2", true, false, (true, "inside")) is { Code: "ALTIUM_UNSUPPORTED" });
+    Case("26.10 read still runs", On("26.10.1.2", false, false) is null);
+    Case("26.12 and later qualified writes run", On("26.12.2.9", true, true) is null && On("27.1.0.4", true, true) is null && On("26.13", true, true) is null);
+    Case("unreadable Altium version refuses writes", On("", true, true)?.Code == "ALTIUM_UNSUPPORTED" && On("x.y", true, true)?.Code == "ALTIUM_UNSUPPORTED");
+    Case("supported boundary", AltiumCompatCore.Supported("26.12") && AltiumCompatCore.Supported("26.12.0.1") && !AltiumCompatCore.Supported("26.11.9.9") && !AltiumCompatCore.Supported("25.99"));
+    {
+        var oldRecords = new[] { JsonNode.Parse("{\"kind\":\"maintainer\",\"altium_version\":\"26.10.1.2\",\"modules_sha256\":{\"Altium.SDK.dll\":\"aa\"},\"families\":[\"*\"]}") };
+        Case("a 26.10 compat record qualifies nothing", AltiumCompatCore.Qualification(oldRecords, "26.10.1.2", new Dictionary<string, string> { ["Altium.SDK.dll"] = "aa" }, ["pcb"]).Count == 0);
+    }
     var u = Decide("pcb.grids.apply", true, ok, false);
     Case("write in an unqualified family is refused 409 ALTIUM_FAMILY_UNQUALIFIED with the contract hint", u?.Code == "ALTIUM_FAMILY_UNQUALIFIED"
         && u.Details["hint"] as string == "Altium 26.12.2.9 is new for etch: run `etch upgrade check` (self test) or `etch upgrade qualify --manual --family pcb --reason \"...\"`, or wait for the maintainer list (`etch update check`)");

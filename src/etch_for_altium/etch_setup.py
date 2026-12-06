@@ -1018,6 +1018,75 @@ def remove_legacy_dev_stages(*, dry_run: bool, step: Callable[[str], None], base
     return removed
 
 
+WORKER_DLL = "Etch.Worker.dll"
+
+
+def pe_file_version(path: Path) -> str | None:
+    """The FileVersion string of a .NET/Win32 DLL's version resource (UTF-16), or None. Pure bytes: no Windows API,
+    so it also runs in tests."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    key = "FileVersion".encode("utf-16-le") + b"\x00\x00"
+    at = data.rfind(key)
+    if at < 0:
+        return None
+    at += len(key)
+    while at + 1 < len(data) and data[at:at + 2] == b"\x00\x00":     # DWORD padding before the value
+        at += 2
+    end = at
+    while end + 1 < len(data) and data[end:end + 2] != b"\x00\x00" and end - at < 64:
+        end += 2
+    value = data[at:end].decode("utf-16-le", errors="ignore").strip()
+    return value if re.fullmatch(r"\d+(\.\d+){1,3}", value) else None
+
+
+def stale_dev_workers(release_version: str, root: Path | None = None) -> list[tuple[Path, str | None]]:
+    """Per-instance dev workers (``<plugin root>\\worker\\current`` and ``instances\\<id>\\worker\\current``, staged by
+    `etch dev reload`) older than the release being installed. The plugin loads such a worker instead of the
+    release's own, so after an upgrade the instance would silently keep running the old actions. A worker whose
+    version cannot be read counts as stale. Links are never followed."""
+    root = root or etch_platform.plugin_root()
+    folders = [root / "worker" / "current"]
+    instances = root / "instances"
+    if instances.is_dir() and not _is_link(instances):
+        folders += [child / "worker" / "current" for child in sorted(instances.iterdir()) if child.is_dir() and not _is_link(child)]
+    release = _version_key(release_version)
+    stale = []
+    for folder in folders:
+        if _is_link(folder) or _is_link(folder.parent) or not (folder / WORKER_DLL).is_file():
+            continue
+        version = pe_file_version(folder / WORKER_DLL)
+        if version is None or _version_key(version) < release:
+            stale.append((folder, version))
+    return stale
+
+
+def retire_stale_dev_workers(release_version: str | None, *, dry_run: bool, step: Callable[[str], None],
+                             root: Path | None = None, now: datetime | None = None) -> list[dict[str, str | None]]:
+    """Rename every stale per-instance dev worker folder to ``worker\\retired-<UTC time>-<version>`` (never delete:
+    a developer can rename it back). The plugin then loads the release's worker at the next Altium start."""
+    if not release_version:
+        return []
+    stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+    retired = []
+    for folder, version in stale_dev_workers(release_version, root):
+        target = folder.parent / f"retired-{stamp}-{version or 'unknown'}"
+        step(f"retire the per-instance dev worker {folder} ({version or 'unknown version'}, older than {release_version}): "
+             f"rename it to {target.name}")
+        if not dry_run:
+            if os.path.lexists(target):
+                raise SetupError("DEV_WORKER_RETIRE", f"{target} already exists", "rename or remove it, then re-run")
+            try:
+                folder.rename(target)
+            except OSError as error:
+                raise SetupError("DEV_WORKER_RETIRE", f"could not rename the stale dev worker {folder}: {error}",
+                                 "close Altium (it may hold the folder), then re-run `etch setup`") from None
+        retired.append({"folder": str(folder), "version": version, "renamed_to": str(target)})
+    return retired
+
+
 def _roots(args: argparse.Namespace, result: dict, *, log: Callable[[str], None], step: Callable[[str], None]) -> dict:
     """``--add-root`` / ``--remove-root``: edit the plugin's allowedRoots (etch_host_config)."""
     from . import etch_host_config
@@ -1112,6 +1181,12 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
         step(f"register the plugin: {product.INSTALL_SCRIPT} {' '.join(arguments)}")
         if not dry:
             result["install"] = script_runner(source_root / product.INSTALL_SCRIPT, arguments)
+    # A per-instance dev worker staged by `etch dev reload` wins over the release's worker: retire the old ones.
+    release_version = __version__ if from_source else (result.get("package") or {}).get("etch_version")
+    if retired := retire_stale_dev_workers(release_version, dry_run=dry, step=step):
+        result["retired_dev_workers"] = retired
+        if running and up_to_date:
+            log("restart Altium to load the release worker in place of the retired dev worker(s)")
     # Start Altium, wait for the listener, write config, doctor.
     instance = _instance(args)
     if not running or not up_to_date:
