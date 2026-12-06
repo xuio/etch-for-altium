@@ -413,11 +413,13 @@ def test_lock_reopens_when_its_file_was_unlinked_while_waiting(env):
     target = base / "abcdefabcdef"
     order: list[str] = []
     with etch_snapshot._lock(target) as first:
-        inode = first.stat().st_ino
+        # Mark the old file by content, not inode: Linux filesystems hand the freed inode number of the
+        # unlinked file straight to the re-created one, so an inode comparison cannot tell them apart.
+        first.write_bytes(b"old")
 
         def waiter():
             with etch_snapshot._lock(target) as second:
-                order.append(f"got {second.stat().st_ino != inode}")
+                order.append(f"got {second.exists() and second.read_bytes() == b''}")
         thread = threading.Thread(target=waiter)
         thread.start()
         thread.join(0.3)                        # blocked on the old file
