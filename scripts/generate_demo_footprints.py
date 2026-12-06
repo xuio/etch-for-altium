@@ -28,6 +28,10 @@ F, P = 0.05, 0.025          # fabrication and placement tolerance, mm
 COURTYARD = 0.25            # density N courtyard excess
 SILK_W, SILK_GAP, CY_W = 0.15, 0.15, 0.05
 DES_H, DES_W, DES_GAP = 1.016, 0.1524, 0.15   # .Designator: 40 mil high, 6 mil stroke, gap above the courtyard
+# Fields Altium writes back for a stroke text (its TrueType fallback extents); a desired text must carry them to
+# converge (finding F39).
+TEXT_READBACK = {"use_ttf": False, "font_name": "Arial", "charset": 1, "font_id": 1, "ttf_text_height": "1.65903mm",
+                 "ttf_text_width": "10.461523mm", "inverted_rect_height": "1.65903mm", "inverted_rect_width": "10.461523mm"}
 DES_CHAR = 0.75                               # stroke-font advance per character at 40 mil (for centring "U1")
 # IPC-7351B fillet goals, density N: (toe, heel, side)
 CHIP_N = (0.35, 0.0, 0.0)          # rectangular end-cap chips 1608 and larger
@@ -155,11 +159,13 @@ class Footprint:
         self.step = Step(name)
         self.height = 0.0
 
-    def smd(self, des, x, y, sx, sy, shape="rounded", radius=25):
+    def smd(self, des, x, y, sx, sy, shape="rectangular", radius=0.25):
+        # Rectangular lands: a rounded-rectangle pad reads back in Top-Middle-Bottom mode and fails the
+        # apply read-back check (finding F38); switch to shape="rounded" once that is fixed.
         p = {"kind": "pad", "designator": des, "layer": "Top Layer", "x": mm(x), "y": mm(y), "x_size": mm(sx), "y_size": mm(sy),
              "shape": "roundedrectangular" if shape == "rounded" else shape, "plated": True}
         if shape == "rounded":
-            p["corner_radius"] = radius
+            p["corner_radius"] = mm(round(radius * min(sx, sy), 4))   # IPC-7351B: 25 % of the smaller side
         self.prims.append(p); self.pads.append((x - sx / 2, y - sy / 2, x + sx / 2, y + sy / 2)); self.extent.append(self.pads[-1])
 
     def tht(self, des, x, y, size, hole, shape="round", slot=None):
@@ -175,6 +181,8 @@ class Footprint:
         self.pads.append((x - hole / 2, y - hole / 2, x + hole / 2, y + hole / 2))
 
     def line(self, x1, y1, x2, y2):
+        if (x1, y1) > (x2, y2):  # Altium stores a track with its lower end first
+            x1, y1, x2, y2 = x2, y2, x1, y1
         self.prims.append({"kind": "track", "layer": "Top Overlay", "x1": mm(x1), "y1": mm(y1), "x2": mm(x2), "y2": mm(y2), "width": mm(SILK_W)})
         self.silk.append(("line", x1, y1, x2, y2))
 
@@ -193,15 +201,17 @@ class Footprint:
         xs0, ys0, xs1, ys1 = zip(*self.extent)
         b = [down(min(xs0) - COURTYARD), down(min(ys0) - COURTYARD), up(max(xs1) + COURTYARD), up(max(ys1) + COURTYARD)]
         for (x1, y1, x2, y2) in ((b[0], b[1], b[2], b[1]), (b[2], b[1], b[2], b[3]), (b[2], b[3], b[0], b[3]), (b[0], b[3], b[0], b[1])):
+            if (x1, y1) > (x2, y2):
+                x1, y1, x2, y2 = x2, y2, x1, y1
             self.prims.append({"kind": "track", "layer": "Mechanical 15", "x1": mm(x1), "y1": mm(y1), "x2": mm(x2), "y2": mm(y2), "width": mm(CY_W)})
         # The one .Designator string: centred on the footprint, just above the courtyard (two-character designator).
         cx = round((b[0] + b[2]) / 2 - DES_CHAR, 4)
         self.prims.append({"kind": "text", "layer": "Top Overlay", "text": ".Designator", "x": mm(cx), "y": mm(b[3] + DES_GAP),
-                           "size": mm(DES_H), "width": mm(DES_W)})
+                           "size": mm(DES_H), "width": mm(DES_W), **TEXT_READBACK})
         text = self.step.text()
         sha = semantic_step_hash(text).split(":")[-1]
         self.prims.append({"kind": "component-body", "layer": "Mechanical 13", "model_sha256": sha,
-                           "overall_height": mm(self.height)})
+                           "overall_height": mm(self.height), "color_3d": "#808080"})
         self.check()
         return {"address": "pcblib.footprint." + self.name.lower(), "kind": "footprint", "name": self.name,
                 "spec": {"description": self.description, "primitives": self.prims}}, text
