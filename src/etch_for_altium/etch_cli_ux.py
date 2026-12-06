@@ -140,7 +140,7 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
     "pcb distance": ("etch pcb distance boards/main/Main.PcbDoc --from U5.1 --to C3.2",),
     "pcb pair": ("etch pcb pair boards/main/Main.PcbDoc --nets USB_DP,USB_DN",),
     "pcb reference": ("etch pcb reference boards/main/Main.PcbDoc --net CLK --reference-nets @ground",),
-    "setup": ("etch setup --plugin-zip etch-plugin-1.8.0.zip", "etch setup --allow-remote 192.168.1.20"),
+    "setup": ("etch setup --plugin-zip etch-plugin-1.8.1.zip", "etch setup --allow-remote 192.168.1.20"),
     "doctor": ("etch doctor",),
     "upgrade": ("etch upgrade check",),
     "mcp": ("etch mcp install --client claude-code", "etch mcp access read-only"),

@@ -3,7 +3,21 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
-## Unreleased
+## 1.8.1
+
+### Schematic drawing
+
+- Symbols are built by one shared builder: pin side, order, spacing and length, body size, colours, strokes and
+  designator/comment anchors follow from the pin roles (docs/SYMBOL-STYLE.md); specs it cannot draw are refused.
+- `etch lint` checks symbols and drawn sheets (overlaps, grid, label placement, power-port direction) on Altium's
+  own read-back.
+- Sheets keep Altium's defaults: omitted widths stay Altium's, sheet symbols keep their body and child labels, text
+  frames size from the document font, and title block parameters are set per sheet.
+- Power-port styles map to Altium's style by name and are read back.
+- Hairline strokes in Altium's SVG render at one device pixel, as on Altium's screen and in print.
+- The demo project's sheets are redrawn from the library pin geometry (A4, left-to-right flow).
+
+### Added
 
 - Update placed parts from libraries: `schematic.parts_update.plan` / `.apply` compare each placed part with its
   SchLib symbol (pins in the symbol frame, graphics, parameters, footprint/model links) and update exactly the planned
@@ -23,9 +37,10 @@ which always share one version number.
   `ALTIUM_SIGN_IN_REQUIRED`; etch never retries around it.
 - Assembly part matrices with a projective column are refused (`MBA_MATRIX_INVALID`) instead of silently dropped.
 - `etch upgrade check` qualifies a family only when its smoke case **and every native write route case** of the
-  family passed (OutJob run with Gerber/drill/pick and place, board STEP, rules import, routing topology). Routes
-  with no self test yet (ECO, `design.pcb.apply`, `schematic.apply`, `library.apply`, harness, Draftsman) leave
-  their family `skipped`, not `passed`. The receipt lists every route (`routes`, `qualification_basis: routes`),
+  family passed (OutJob run with Gerber/drill/pick and place, board STEP, rules import, routing topology). The ECO,
+  `schematic.apply`, `library.apply` and harness routes run too; ECO runs without a plan approval only on files
+  in the instance's self-test canary folder. Routes with no self test yet (`design.pcb.apply`, stitching,
+  Draftsman) leave their family `skipped`, not `passed`. The receipt lists every route (`routes`, `qualification_basis: routes`),
   and maintainer-list entries made from such a receipt carry `"basis": "routes"`.
 - `etch doctor`, the etch panel and the new-Altium notice say "API surface compatible for N/M actions" instead
   of "N/M actions compatible": it is a static check, not proof that the actions work. A qualification that rests
@@ -41,6 +56,29 @@ which always share one version number.
 - `pcb.silkscreen.apply` clips silk regions (logos) too (`clip.silk_regions`, default `clip`) and can let Altium place
   the texts after setting the anchor (`autoposition_route: set`); `pcb.stitching.apply` takes `fill_route`.
 - Self-test routes `silkscreen` and `unions` (routing family); `stitching` is listed as pending (Information box).
+- Altium's Draftsman progress window and the via-stitching Information box are handled by the dialog policy.
+- `project.documents.add` adds libraries to a project (SchLib, PcbLib, IntLib, DbLib, SvnDbLib) and reads back
+  project libraries, library search paths and installed libraries.
+- Project scaffolds and `pcb.initialize` work without templates: Altium creates the SchDoc, PcbDoc or OutJob
+  itself (its own new-document route), and the sheet format and board outline are applied as before.
+- Scaffold lengths in mm (`vertices_mm`, `at_mm`, …) or with a unit (`"30mm"`, `"200mil"`) next to the `*_nm`
+  integers; the schema accepts all three and every client path (`etch call`, MCP, CLI) sends the expanded form.
+- `harness.apply` creates harness connectors with their entries on the left, right, top or bottom (entry `side`
+  0-3, one side per connector) and reads the connector side back (Altium's connector side is the edge the harness
+  leaves from, opposite the entries).
+- `etch render` renders a framed PcbDoc 2D view (`--region`/`--part`) larger than the host's native viewport as
+  native tiles at one zoom (exact camera tokens, at the zoom precision Altium keeps), stitched without resampling;
+  at most 0.01 % of overlap pixels may differ between neighbouring tiles (the count and largest difference are
+  reported) and each tile's own affine must match its planned place, else the image is refused (before: a smaller
+  same-aspect render). A whole-document render without a frame still falls back to the smaller render.
+- `render.document` with `sch_region_mils`: when the vector region crop is unavailable, the canvas fallback zooms
+  onto the region first, so regions on large sheets pass the position proof.
+- `render.library` (PcbLib, `projection: perspective`) takes `camera_distance` (relative to Altium's camera) or
+  `camera_fov_deg`; the verified fit keeps the framing, the field of view is read back, Altium's camera is restored.
+  CLI: `etch render X.PcbLib --projection perspective --camera-distance 3`.
+- `harness.document.create` / `harness.document.inspect`: create an empty Harness Design wiring diagram (`.WirDoc`)
+  or layout drawing (`.LdrDoc`) through Altium's own new-document route, attach it to a project, read it back.
+  Drawing content has no public API and is not authored.
 
 ### Fixed (ownership)
 
@@ -67,6 +105,8 @@ which always share one version number.
 
 ### Fixed
 
+- The test suite passes on Linux: the Windows PATH check matches its folder case-insensitively on any file
+  system, and the lock test no longer relies on inode numbers.
 - Placing a symbol (`symbol.placement.apply`, `schematic.apply`) whose library component has an alternate display
   mode no longer fails `SCHEMATIC_COMPONENT_PIN_FRAME_INVALID`: the pin check counts only the pins of the current
   part and display mode.
@@ -100,30 +140,6 @@ which always share one version number.
 - The low-level protocol client `python -m etch_for_altium.cli` and the generated `etch_for_altium.generated_client`
   module are gone. Use `etch call` / `etch job`, or `etch_for_altium.managed_bridge.ManagedBridge` from Python;
   `python -m etch_for_altium.ir_cli apply-library-release` now uses it too.
-### Added
-
-- `project.documents.add` adds libraries to a project (SchLib, PcbLib, IntLib, DbLib, SvnDbLib) and reads back
-  project libraries, library search paths and installed libraries.
-- Project scaffolds and `pcb.initialize` work without templates: Altium creates the SchDoc, PcbDoc or OutJob
-  itself (its own new-document route), and the sheet format and board outline are applied as before.
-- Scaffold lengths in mm (`vertices_mm`, `at_mm`, …) or with a unit (`"30mm"`, `"200mil"`) next to the `*_nm`
-  integers; the schema accepts all three and every client path (`etch call`, MCP, CLI) sends the expanded form.
-- `harness.apply` creates harness connectors with their entries on the left, right, top or bottom (entry `side`
-  0-3, one side per connector) and reads the connector side back (Altium's connector side is the edge the harness
-  leaves from, opposite the entries).
-- `etch render` renders a framed PcbDoc 2D view (`--region`/`--part`) larger than the host's native viewport as
-  native tiles at one zoom (exact camera tokens, at the zoom precision Altium keeps), stitched without resampling;
-  at most 0.01 % of overlap pixels may differ between neighbouring tiles (the count and largest difference are
-  reported) and each tile's own affine must match its planned place, else the image is refused (before: a smaller
-  same-aspect render). A whole-document render without a frame still falls back to the smaller render.
-- `render.document` with `sch_region_mils`: when the vector region crop is unavailable, the canvas fallback zooms
-  onto the region first, so regions on large sheets pass the position proof.
-- `render.library` (PcbLib, `projection: perspective`) takes `camera_distance` (relative to Altium's camera) or
-  `camera_fov_deg`; the verified fit keeps the framing, the field of view is read back, Altium's camera is restored.
-  CLI: `etch render X.PcbLib --projection perspective --camera-distance 3`.
-- `harness.document.create` / `harness.document.inspect`: create an empty Harness Design wiring diagram (`.WirDoc`)
-  or layout drawing (`.LdrDoc`) through Altium's own new-document route, attach it to a project, read it back.
-  Drawing content has no public API and is not authored.
 
 ### Security
 
