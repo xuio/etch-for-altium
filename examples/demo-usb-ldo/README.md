@@ -36,7 +36,8 @@ Lands follow IPC-7351B at density level N (the script holds the package min/max 
 
 The 3D bodies are multi-solid models the script builds from the datasheet dimensions (body, leads or
 terminations, contacts and markings as separate coloured solids, with the package standoff) and writes as STEP
-files (`EtchDemoFootprints.desired.assets/`); no downloaded models. Each footprint carries one `.Designator`
+files (`EtchDemoFootprints.desired.assets/`); no downloaded models. The USB-C receptacle has an obround shell
+(swept as planar segments), the tongue with 12 contacts per side, two locating pegs, four shell tabs and the lead tails. Each footprint carries one `.Designator`
 string (40 mil, 6 mil stroke) above its courtyard; silk never touches a land. Check the USB-C land pattern against the maker's drawing before you order boards.
 
 ```sh
@@ -54,4 +55,6 @@ the I2C temperature sensor) that uses the symbols above. Regenerate it with
 --library <EtchDemo.SchLib> --library-hashes <hashes.json> --template <a scaffolded Power.SchDoc> --json`.
 Status: the netlist matches and both sheets pass `etch lint` (A4, filled title blocks, left-to-right flow, supply
 ports up, ground ports down, decouplers at their pins). Wire ends at pins are computed from this library, so the
-book follows the symbol geometry. The board is not drawn yet.
+book follows the symbol geometry. Every symbol links its footprint, so the book has no provisional entries; SCL
+carries a No ERC marker because the off-board I2C host on J3 drives it. Both libraries converge in one apply pass.
+The board (40 x 30 mm, components from the schematic by ECO) is not placed and routed yet.
