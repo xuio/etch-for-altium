@@ -81,6 +81,7 @@ internal static class WorkspaceActions
     private static readonly HashSet<string> NativeServerCommandAllowlist = new(["Client", "PCB", "SCH", "WorkspaceManager", "MultiBoardAssembly", "CAMtastic"], StringComparer.OrdinalIgnoreCase);
     internal static object CloseDocument(IClient client, JsonElement parameters)
     {
+        using var profSpan = Prof.Span("document.close");
         JsonFields.Only(parameters, "workspace.close_document params", "path");
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("path", out var value) || value.ValueKind != JsonValueKind.String)
             throw new ApiException(400, "PATH_REQUIRED", "workspace.close_document requires params.path.");
@@ -237,15 +238,23 @@ internal static class WorkspaceActions
         client.BeginDocumentLoad();
         try
         {
-            document ??= IClientHelper.OpenDocumentShowOrHide(client, kind, path, true)
-                ?? throw new ApiException(422, "DOCUMENT_OPEN_FAILED", path, new
-                {
-                    kind
-                });
-            document.SetIsShown(true);
-            ForegroundLease.ShowDocument(client, document);
+            if (document is null)
+                using (Prof.Span("document.open_show_or_hide"))
+                    document = IClientHelper.OpenDocumentShowOrHide(client, kind, path, true)
+                        ?? throw new ApiException(422, "DOCUMENT_OPEN_FAILED", path, new
+                        {
+                            kind
+                        });
+            using (Prof.Span("document.set_shown"))
+                document.SetIsShown(true);
+            using (Prof.Span("document.foreground"))
+                ForegroundLease.ShowDocument(client, document);
         }
-        finally { client.EndDocumentLoad(true); }
+        finally
+        {
+            using (Prof.Span("document.end_load"))
+                client.EndDocumentLoad(true);
+        }
         if (document.GetCount() > 0)
         {
             var view = IServerDocumentHelper.GetView(document, 0);
@@ -287,6 +296,7 @@ internal static class WorkspaceActions
 
     internal static object CloseDocuments(IClient client, JsonElement parameters)
     {
+        using var profSpan = Prof.Span("document.close");
         JsonFields.Only(parameters, "workspace.close_documents params", "paths", "include_loaded_project_documents", "include_focused_document", "force_modified");
         var requested = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (parameters.TryGetProperty("paths", out var paths))
@@ -791,6 +801,7 @@ internal static class WorkspaceActions
 
     internal static object Compile(IClient client, JsonElement parameters, bool includeDiagnostics)
     {
+        using var profCompile = Prof.Span("project.compile");
         JsonFields.Only(parameters, includeDiagnostics ? "project.compile_diagnostics params" : "project.compile params",
             includeDiagnostics ? ["project_path", "page_offset", "page_limit", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"] : ["project_path", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"]);
         if (parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("max_diagnostics", out _))
@@ -871,10 +882,13 @@ internal static class WorkspaceActions
         var messages = IWorkspaceHelper.DM_MessagesManager(workspace);
         messages?.ClearMessages();
         var started = DateTimeOffset.UtcNow;
-        var success = project.DM_Compile();
+        bool success;
+        using (Prof.Span("project.dm_compile"))
+            success = project.DM_Compile();
         var compileTransientCleanup = compileSourceGuards.Select(guard => VerifyCompileTransient(client, guard)).ToArray();
         object? nativeCensus = null;
         var censusValid = true;
+        var profCensus = Prof.Span("project.compile.census");
         if (loadMode != "hidden")
         {
             var sourceDocuments = new List<object>();
@@ -933,6 +947,8 @@ internal static class WorkspaceActions
         // action can select a newly loaded hidden project and silently return
         // zero nets even though this shown/loaded compile was nonvacuous.
         var connectivity = includeConnectivity ? ConnectivityActions.BuildCompiledSchematic(project, compiled: true) : null;
+        profCensus.Dispose();
+        var profDiagnostics = Prof.Span("project.compile.diagnostics");
         var harnessDefinitions = includeHarnessDefinitions ? BuildHarnessInspection(project, null) : null;
         var violations = new List<object>();
         var compilerMessages = new List<object>();

@@ -18,6 +18,7 @@ from etch_for_altium.sync_result import (
     SEMANTIC_SCHEMA,
     VERSION,
     hash_payload,
+    public_advisory,
     replay,
     verify,
 )
@@ -227,3 +228,23 @@ def test_dotnet_sync_cache_is_exact_input_altium_free_and_hash_invalidated():
             "--report", str(replay_report)], text=True, capture_output=True, check=False)
         assert missed.returncode == 3
         assert json.loads(missed.stdout) == {"status": "miss", "altium_required": True}
+
+
+def test_replay_output_has_no_host_paths_pointers_or_enum_prefixes():
+    artifact = json.loads(NATIVE_FIXTURE.read_text(encoding="utf-8"))
+    result = replay(artifact)
+    text = json.dumps({key: value for key, value in result.items() if key != "canonical"})
+    assert "C:\\\\" not in text and "eDifference_" not in text and "object_address" not in text and "eIdDifference" not in text
+    assert result["advisory"]["project"] == "Eco.PrjPcb" and result["advisory"]["pcb"] == "Eco.PcbDoc"
+    assert result["advisory"]["native_report"]["file"].endswith("-report.txt")
+    row = next(item for item in result["differences"] if item["kind"] == "ExtraComponentClass")
+    assert row == {"difference_id": row["difference_id"], "kind": "ExtraComponentClass",
+                   "descriptor": "Extra Component Classes", "valid_update_target": True}
+    assert result["canonical"] == artifact["canonical"]          # the hashed part is untouched
+
+
+def test_replay_advisory_names_schematic_documents_by_file():
+    advisory = {"schematic_documents": [{"path": "C:\\Etch\\work\\board\\Main.SchDoc", "sha256": "sha256:" + "a" * 64}]}
+    result = public_advisory(advisory)
+    assert result == {"schematic_documents": [{"sha256": "sha256:" + "a" * 64, "file": "Main.SchDoc"}]}
+    assert "C:\\" not in json.dumps(result)

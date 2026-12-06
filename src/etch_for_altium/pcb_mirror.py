@@ -51,6 +51,15 @@ DURABLE_RULE_FIELDS = {
 }
 
 
+def _legacy_internal_plane(layer: dict[str, Any]) -> bool:
+    """Internal plane test for a pre-M7 snapshot layer: the Altium member name (``layer_kind``) wins; the number
+    range 39..54 (the TV6_Layer numbering those snapshots were written under) is used only without a name."""
+    kind = layer.get("layer_kind")
+    if isinstance(kind, str):
+        return kind.startswith("eV6_InternalPlane")
+    return 39 <= int(layer.get("layer_id") or 0) <= 54
+
+
 def _mint(prefix: str, seed: str) -> str:
     return prefix + hashlib.sha256(seed.encode()).hexdigest()[:20]
 
@@ -272,7 +281,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         # a deterministic migration input, never as apply-capable evidence.
         if "copper_thickness_internal" in layer:
             layer["copper_thickness_nm"] = round(layer.pop("copper_thickness_internal") * 2.54)
-            layer["role"] = "internal-plane" if 39 <= layer["layer_id"] <= 54 else "signal"
+            layer["role"] = "internal-plane" if _legacy_internal_plane(layer) else "signal"
             layer["dielectric"] = {
                 "material": layer.pop("dielectric_material", ""),
                 "height_nm": round(layer.pop("dielectric_height_internal", 0) * 2.54),
@@ -287,6 +296,8 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             blocker("PLANE_NET_UNRESOLVED", "pcb/layer-stack/physical",
                     f"Internal plane '{layer.get('name')}' references native net '{plane_net_name}' without a stable IR address.",
                     "plane-assignment", source)
+        # layer_kind (the Altium member name) is snapshot evidence; the IR names layers by "name" and keeps its shape.
+        layer.pop("layer_kind", None)
         layer_rows.append(layer)
     resources.append(_resource("pcb/layer-stack/physical", "layer-stack", {
         "name": "physical-stack", "region_id": "physical", "layers": layer_rows,
@@ -297,7 +308,11 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
     }))
 
     for profile in sorted(snapshot.get("via_profiles", []), key=lambda row: row.get("name", "").lower()):
-        resources.append(_resource(_mint("pcb/via-profile/", profile.get("name", "")), "via-profile", deepcopy(profile),
+        spec = deepcopy(profile)
+        for row in spec.get("stack") or []:
+            if isinstance(row, dict):
+                row.pop("layer_kind", None)
+        resources.append(_resource(_mint("pcb/via-profile/", profile.get("name", "")), "via-profile", spec,
                                    "IPCB_ViaTemplate", {"identity": "internal pad/via library template name"}))
     for profile in sorted(snapshot.get("impedance_profiles", []), key=lambda row: row.get("name", "").lower()):
         spec = deepcopy(profile); calculated = spec.pop("calculated", None)

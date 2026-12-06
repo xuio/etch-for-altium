@@ -492,14 +492,14 @@ internal static class ProjectScaffoldActions
         foreach (var root in SheetChildren(schematic))
         {
             var objectId = root.Internal_GetState_ObjectId();
-            if (objectId is not ((int)SCH.TObjectId.eSheetSymbol) and not ((int)SCH.TObjectId.eReuseSheetSymbol))
+            if (AltiumEnum.NameOf((SCH.TObjectId)objectId) is not "eSheetSymbol" and not "eReuseSheetSymbol")
                 continue;
             var symbol = (SCH.ISch_SheetSymbol)root;
             var location = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)symbol);
             var width = ((SCH.ISch_RectangularGroup)symbol).GetState_XSize();
             foreach (var child in SheetChildren(symbol))
             {
-                if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSheetEntry)
+                if (child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSheetEntry"))
                     continue;
                 var entry = (SCH.ISch_SheetEntry)child;
                 var name = entry.GetState_Name();

@@ -327,6 +327,41 @@ traffic and can break them could read it, including the bearer token and design 
 path could change responses. They would not learn the signing secret, so they still could not send their own
 requests to the host. Run remote mode on a trusted LAN or VPN, never on the open internet.
 
+## Automatic updates (Windows installer)
+
+An etch installed with the Windows installer checks once a day for a newer published, non-prerelease release
+of xuio/etch-for-altium and asks before installing it ([docs/INSTALL.md](docs/INSTALL.md#automatic-updates)).
+It installs nothing unless every check passes; any failure stops with an error code and nothing is run:
+
+- **Where from.** Only HTTPS to `api.github.com` (the release list) and GitHub's release download hosts
+  (`github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`), with Python's default
+  certificate checks; every redirect is checked against the same list. No credentials are sent.
+- **Digest** (`UPDATE_DIGEST_MISMATCH`, `UPDATE_DIGEST_MISSING`). The sha256 of the downloaded
+  `etch-for-altium-setup-X.Y.Z.exe` must equal the digest the GitHub API reports for that asset, and the size
+  must match.
+- **Signature** (`UPDATE_SIGNATURE_INVALID`, `UPDATE_SIGNATURE_MISSING`). `etch-for-altium-setup-X.Y.Z.exe.sig`
+  (base64 of a 64-byte Ed25519 signature over the installer bytes) must verify with the public key shipped in
+  the installed etch, `config/update-signing-key.pub`. Verification is a small pure-Python RFC 8032
+  implementation (`src/etch_for_altium/ed25519_verify.py`, verify only, tested against the RFC's vectors); the
+  private key exists only offline with the maintainer and as the release workflow's secret
+  ([docs/RELEASING.md](docs/RELEASING.md#update-signing-key)). The digest alone would only prove that the file is
+  the one on the release; the signature also proves that the maintainer's key signed it, so a stolen GitHub
+  token that can upload release assets is not enough to push an update.
+- **No key, no update** (`UPDATE_KEY_PLACEHOLDER`). A build whose key file is still the placeholder refuses to
+  install anything.
+- **Where it runs.** The installer is downloaded into a new folder in the user's own profile
+  (`%LOCALAPPDATA%`, writable only by that user, SYSTEM and administrators), hashed again right before it runs,
+  started from there with a UAC prompt and deleted afterwards. It never runs from a folder another user can
+  write. Altium is never closed by etch: the update waits until the user closes it.
+- **Test feed.** `ETCH_UPDATE_FEED_URL` replaces the release-list URL, for tests of the update flow. It must be a
+  loopback address or a GitHub URL, and the digest and signature checks with the shipped key still apply to
+  whatever it lists, so it cannot be used to install an unsigned installer.
+
+**If the key is lost or rotated**, older etch versions keep trusting only the old key and so refuse installers
+signed with the new one: users install that one release by hand (the release notes say so), and update
+automatically again afterwards. A leaked private key is announced in a security advisory, and the key is rotated
+the same way.
+
 ## Verify a release
 
 The release wheel carries the sha256 of the release plugin zip of the same version. `etch setup

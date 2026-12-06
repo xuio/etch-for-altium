@@ -1687,7 +1687,7 @@ internal static class IpcFootprintActions
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null;
                 primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
-                if (primitive.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentBodyObject)
+                if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                     continue;
                 var clone = (PCB.IPCB_Primitive)primitive.Internal_Replicate();
                 replacement.AddPCBObject(clone);
@@ -1721,7 +1721,7 @@ internal static class IpcFootprintActions
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
-                if (primitive.Internal_GetState_ObjectID() != (int)PCB.TObjectId.ePadObject)
+                if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
                     continue;
                 var pad = (PCB.IPCB_Pad)primitive;
                 rows.Add(new
@@ -1765,7 +1765,7 @@ internal static class IpcFootprintActions
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null;
                 primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                if (primitive.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentBodyObject)
+                if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                     bodies.Add(primitive);
         }
         finally
@@ -2317,7 +2317,7 @@ internal static class IpcFootprintActions
                         primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
                     {
                         primitiveCount++;
-                        if (primitive.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentBodyObject)
+                        if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                             bodyCount++;
                     }
                 }

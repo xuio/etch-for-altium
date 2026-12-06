@@ -69,11 +69,27 @@ def openapi(rows: list[dict[str, object]]) -> str:
                 "content": {"application/json": {"schema": {"$ref": "#/components/schemas/JobRequest"}}}},
                 "responses": {"202": {"description": "Queued job"}}}},
             "/v1/jobs/{job_id}": {"get": {"operationId": "getJob", "parameters": [{"name": "job_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                "responses": {"200": {"description": "Job state"}}}},
+                "responses": {"200": {"description": "Job state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Job"}}}}}}},
         },
         "components": {"schemas": {"JobRequest": {"type": "object", "additionalProperties": False,
             "required": ["action", "params"], "properties": {"action": {"type": "string", "enum": names},
-            "params": {"type": "object", "additionalProperties": True}}}}},
+            "params": {"type": "object", "additionalProperties": True}}},
+            "Job": {"type": "object", "additionalProperties": True, "required": ["id", "action", "status"], "properties": {
+                "id": {"type": "string"}, "action": {"type": "string"},
+                "status": {"type": "string", "enum": ["queued", "running", "succeeded", "failed", "canceled", "interrupted"]},
+                "progress": {"$ref": "#/components/schemas/JobProgress"}}},
+            "JobProgress": {"type": ["object", "null"], "additionalProperties": False,
+                "description": "Present while the job is queued or running; null once it has finished. Updated at most ~4 times per second.",
+                "required": ["label", "done", "total", "rate", "eta_s", "elapsed_s", "stalled", "queue_ahead"],
+                "properties": {
+                    "label": {"type": "string", "description": "What the job is doing now; 'queued (n ahead)' while queued"},
+                    "done": {"type": ["number", "null"], "description": "Items done; null for a step without a count"},
+                    "total": {"type": ["number", "null"], "description": "Items in the step; null when unknown"},
+                    "rate": {"type": ["number", "null"], "description": "Smoothed items per second"},
+                    "eta_s": {"type": ["number", "null"], "description": "Seconds left; null until >= 3 samples over >= 2 s, with an unknown total, or while stalled"},
+                    "elapsed_s": {"type": "number", "description": "Seconds since the job started"},
+                    "stalled": {"type": "boolean", "description": "The count has not moved for much longer than the rate predicts"},
+                    "queue_ahead": {"type": ["integer", "null"], "description": "Queued jobs that run before this one"}}}}},
     }
     return json.dumps(document, indent=2, sort_keys=True) + "\n"
 

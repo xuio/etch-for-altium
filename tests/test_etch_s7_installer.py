@@ -132,7 +132,9 @@ def test_run_lines_per_option_run_as_the_original_user() -> None:
         assert "postinstall" not in flags and "shellexec" not in flags
         assert entry["Filename"] == "{cmd}" and entry["Parameters"].startswith("/d /c ")
         by_check.setdefault(entry["Check"], []).append(entry)
-    assert sorted(by_check) == ["WantMcp", "WantSkills"]
+    # `update auto on` runs from [Code] (TurnOnAutoUpdate), so a failure is logged and shown on the finish page.
+    assert sorted(by_check) == ["NoAutoUpdate", "WantMcp", "WantSkills"]
+    assert [_etch_args(entry["Parameters"]) for entry in by_check["NoAutoUpdate"]] == [["update", "auto", "off"]]
 
     mcp = [_etch_args(entry["Parameters"]) for entry in by_check["WantMcp"]]
     assert [argv[:4] for argv in mcp] == [["mcp", "install", "--client", "claude-desktop"],
@@ -303,7 +305,7 @@ def test_workflow_builds_from_attested_release_assets() -> None:
         assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", uses), uses
     assert "gh attestation download" in workflow and ".attestation.jsonl" in workflow
     assert "./scripts/build-installer.ps1" in workflow
-    assert "subject-path: dist/etch-for-altium-setup-*.exe" in workflow
+    assert "subject-path: |\n            dist/etch-for-altium-setup-*.exe\n" in workflow
     assert "persist-credentials: false" in workflow
 
 

@@ -3,58 +3,141 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
-## Unreleased
-
-- `etch setup` (and so the release installer) no longer skips the plugin when Altium loads another build
-  than the one its install receipt names, for example after `etch dev install`. Before, it logged
-  "already installed … skipping" and Altium stayed on the dev build until `etch setup --force`. If the
-  registry cannot be read, setup trusts the receipt as before and logs why. `etch doctor` on the host has a
-  new `plugin` row: ok when Altium loads the installed release, a warning naming the active build when not.
-- `work.inventory` no longer lists the slots of the work root's own `_results` twice. `etch clean` showed
-  them twice and counted their bytes twice, and so did the `work root` size in `etch doctor`. The client
-  now also counts each slot once when an older host sends the doubled list.
-- MCP: no tool reply is sent inline above 16 MiB. `etch_export` of a large board, `etch_exec_read` of a big
-  inspection or a job result the host wrote to a file now come back as `result_file` (local path, bytes,
-  sha256), `result_inline: false` and a short summary; the full reply is in
-  `<state dir>/results/mcp/`. If that file cannot be written the tool fails with `RESULT_TOO_LARGE`.
-- `etch clean` now also removes job result folders (`<work root>\_results\<job or key>\`) older than
-  `--older-than` days (default 14); they were never removed before. Only plain folders directly below
-  `_results` qualify; links are refused.
-- A job result file over 256 MiB now downloads when the client sets its own `host_work_root`
-  (for example `C:\Etch\work\proj`): the host allows 2 GiB for `_results` files under any work root
-  inside an allowed root, not only under its own. Before, such a call failed with `ARTIFACT_TOO_LARGE`
-  after the job had run. `etch clean` also lists the result folders of a work root inside `C:\Etch\work`.
-- `etch upgrade check` from a remote client now stops at once with `UPGRADE_HOST_SSH_MISSING` (and a hint
-  naming `ETCH_HOST_SSH`) when no developer ssh target is set or `ssh` is not on PATH. Before, it ran for
-  about 7 minutes and then failed in the pose matrix with a raw `ValueError`. Errors that carry their own
-  hint now print it.
-- A library bundle whose `schema` is a name etch does not know is still refused with
-  `LIBRARY_BUNDLE_SCHEMA_UNSUPPORTED`, but the message now names the schema and version found and the
-  expected `org.etch.` form, and the error carries a hint (before, the message was only the file path).
-  The CLI prints a hint from an error's details.
-- MCP `etch_digest` and `etch_query`: a schematic report without `index_path` is now refused with
-  `ARGUMENT_REQUIRED` naming `index_path` (before, every such call returned `INVALID_REPORT`, even for a
-  missing report file). The index cannot be derived from the report, so the tool descriptions now say that
-  `index_path` is needed unless `design` is true.
-- Upgrade-gate baseline (`config/upgrade-gate-baseline.json`) refreshed from the 1.8.0 release host (plugin
-  zip sha256 72f095dc…): only the host, worker and provider-data hashes changed; the 285 capabilities and
-  11 native modules are unchanged.
-- `pcb.connectivity.inspect`: when a net's `track_length_mm` is null, `routed_length_reason` points at
-  `track_length_reason`.
-- New `test` extra: `pip install -e ".[test]"` installs what the test suite needs (pytest, PyYAML).
-- Removed an unused SchLib writer helper.
-
 ## 1.8.0 (first public release)
 
 First public release of etch for Altium Designer as its own repository.
 
+### Altium versions
+
+- **Altium Designer 26.10 and newer**, tested on 26.10.1.5 and 26.12.2.9
+  ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)). One plugin build serves every supported Altium: releases
+  compile against the oldest supported version (26.10.1.5) from a pinned reference set outside the repository
+  (`build-plugin.ps1 -AltiumRefs`, default `C:\Etch\altium-refs\26.10.1.5`). `-Release` and
+  `etch plugin package --release` refuse any other build (`PACKAGE_ALTIUM_REFS`), and the zip records
+  `altium_compiled_against`. `etch setup --plugin-zip` installs that zip on a later Altium with a note instead of
+  refusing it with `PACKAGE_ALTIUM_MISMATCH`.
+- **An Altium update needs no rebuild.** When Altium loads the plugin, and after each worker reload, the plugin
+  checks every action against the running Altium. Only an action whose Altium API really changed is hidden
+  (`unavailable-altium-incompatible`, 409 `ALTIUM_SURFACE_INCOMPATIBLE`); reads and all other actions keep
+  working. If this etch cannot run on an Altium at all, the plugin says "update etch" and answers 409
+  `ALTIUM_HOST_INCOMPATIBLE`. `GET /v1/altium-compat` serves the summary. `UPGRADE_GATE_BUILD_STALE` is gone from
+  the daily path.
+- **Writes wait for a check on a new Altium build.** Writes are qualified per action family on the exact Altium
+  build; until then they answer 409 `ALTIUM_FAMILY_UNQUALIFIED` with a one-line hint instead of a traceback.
+  There are three ways to qualify a build:
+  - the self test, `etch upgrade check`;
+  - the maintainer list of known-good Altium builds, signed with the update key, shipped with etch and fetched
+    by `etch update check` (`scripts/sign-altium-compat-list.sh` signs it and checks it with etch's own
+    verifier);
+  - your own `etch upgrade qualify --manual --family F --reason "..."` (`--revoke` takes it back).
+
+  `etch upgrade status` lists every family, and `etch doctor` has an `altium` row in place of `writes`. Remote
+  clients hand their records to the plugin (`POST /v1/altium-compat/records`; maintainer records only with the
+  signed list).
+- **`etch upgrade check` is a zero-config self test**, family by family: one command, no site files, and it runs
+  from an installed etch (the installer or the wheel) as well as from a source checkout. It copies bundled public
+  fixtures (the NodeMCU project, a PcbLib, a DXF; about 4.9 MB in the wheel) to a throwaway work dir on the host,
+  runs at least one verified write case for every family with writes (readback, persistence or byte
+  preservation), and reports each family as `passed`, `failed(reason)`, `skipped(reason)` (for example an action
+  the plugin hid) or `not-self-testable` (draftsman, harness-multiboard, project-state, variant-bom, state: these
+  need the maintainer list or a manual qualification). Its writes are allowed only inside its own work dir, which
+  is deleted afterwards (`POST /v1/upgrade-check/cleanup`). Passed families get a `selftest` record in
+  `altium-qualification.json`; the receipt is `org.etch.upgrade-selftest-receipt`. It builds nothing, and its
+  first output line names the mode and confirms the plugin Altium has loaded. New: `--family F` and `--json`.
+  The four `ETCH_CANARY_*` site inputs are optional now: they add the extended canary (pin frame, pose matrix)
+  to a full run. It stops before staging anything when the plugin reports the running Altium build as
+  incompatible (`UPGRADE_CHECK_ALTIUM_INCOMPATIBLE`) or when an installed etch lacks a fixture
+  (`UPGRADE_CANARY_FIXTURES_MISSING`), and it names missing inputs before it connects to the host. All 17
+  self-testable families pass on Altium 26.12.2.9.
+- **One notice per new Altium build.** The first time Altium starts on a build that no qualification covers, the
+  plugin writes one line to Altium's Messages panel and the etch panel with the probe counts, any hidden actions
+  and the three ways to qualify. It is never a dialog, never runs the check itself, and is shown once per build
+  (`altium-notice-shown.json`). When this etch cannot run on that Altium at all, a shorter "update etch" line
+  replaces it.
+- **Altium surface manifest** (for contributors): every plugin and worker build embeds
+  `Etch.AltiumSurface.json.gz`, which lists per action the Altium API items it uses (members, enum names,
+  interface IDs, reflection names). If code reflects on Altium with a name that is not a constant, the build
+  fails until the member names its target with `[AltiumSurface("Type", "Member")]` (docs/MANAGED-API.md,
+  "Altium surface manifest").
+- What a maintainer checks and changes when a new Altium version comes out:
+  [docs/ALTIUM-UPDATES.md](docs/ALTIUM-UPDATES.md).
+
 ### Added
 
+- **Faster repeat jobs on the same board.** etch no longer rereads Altium's whole Messages panel before and after
+  every job: it reads only what changed, so small jobs stay fast after a large DRC filled the panel. Status and
+  reload requests that never touch Altium skip it entirely. The message file of a job is only written when messages
+  changed. When several jobs for the same document are queued (for example a DRC and then a render of the same
+  board), the board stays open for the next job instead of being closed and reopened; it is closed as soon as no
+  queued job needs it, when its file changes on disk, or after an error. The DRC (`pcb.drc`, `etch check --drc`) skips its separate component
+  clearance pass when Altium's own DRC already checked those rules completely (same result), and DRC finds its
+  objects faster. DRC violations now come in the same order in every run (by rule and objects), so row numbers
+  such as `etch render --violation N` stay the same between runs.
+- **Faster jobs.** Identical read requests that arrive together (for example from several agents) run once and
+  every caller gets the answer. Several small reads run back to back in one go while Altium stays responsive.
+  Altium's own thread now only does Altium work: saving results, logs and render images happens in the background
+  while Altium works on the next item. The CLI and MCP get told the moment a job moves or finishes instead of
+  asking repeatedly, and reuse one connection to the plugin. Bulk changes, change sets and applies run without
+  Altium redrawing the screen after every step. After Altium starts, the plugin starts the PCB, schematic and 3D
+  engines in the background, so the first job of the day is not slow; the etch panel and `etch doctor` show it
+  (`warmUpAtStart` and `quietBatchWrites` in `server.json` turn the last two off).
+- **Faster library renders and model previews.** Each footprint needs fewer Altium frames: the frame that confirms the
+  fit also counts as the first of the two identical frames a capture needs, and most footprints are framed right on
+  the first try (the pixel refit only runs when the footprint would touch the image edge or fills clearly less of it
+  than before, as tiny parts can). Frames reuse their memory and are compared with a fast checksum (saved images keep
+  their SHA-256), library images are PNG-encoded in the background while Altium renders the next footprint, and the
+  selection is only touched where it has to change. Model previews apply each candidate once for all its views, reuse
+  the library inspect the CLI just ran, and download their images in parallel. Altium's PCB view no longer repaints
+  while a library renders; the etch panel's progress bar and time estimate keep updating. The images look the same,
+  though a footprint can sit very slightly differently in its frame; cached library images are rendered once again
+  after the update.
+
+- The **etch** panel in Altium (View ▸ Panels ▸ etch; dockable, pinnable, floating like Properties) replaces the
+  small floating status window, which stays only as the fallback. It shows the etch and Altium versions, plugin
+  state, MCP access mode, the compatibility and write-qualification summary (with the commands for an
+  unqualified build), the documents list, and a live **access log** (filter all / changes / errors). A **Pause
+  changes by agents** switch refuses every changing job, self-test job and changing route with 409
+  `ETCH_PAUSED` while reads keep working; only the panel can turn it off and it survives restarts. The plugin
+  writes the access log to `logs\access\` (daily JSONL, 30 files); `GET /v1/access-log` and `etch log` read
+  it; `etch doctor` shows a `pause` line ([docs/ETCH-PANEL.md](docs/ETCH-PANEL.md)).
+  The panel looks like Altium's own: colours from Altium's light or dark UI theme, Altium's panel font,
+  collapsible sections like Properties, status dots, a flat access-log grid with search. It opens once by
+  itself once on the first Altium start (floating, without focus); dock it anywhere, Altium keeps the spot after
+  File > Exit. Remote clients show with an amber dot; the access log drops columns it cannot show readably in a
+  narrow panel, and the row details (with Copy) show only for a selected row. Refreshes touch only what changed
+  (no flicker).
+- **Progress and an estimate for long jobs.** Library scans, library renders and refreshes, bulk and change-set
+  runs, OutJob and release runs, checks and the other long actions report how far they are. The etch panel shows
+  a **Running** section (action, client, a flat progress bar, "123 / 456", elapsed time, "about 2 min left";
+  queued jobs as "queued (n ahead)"); `GET /v1/jobs/{id}` carries `progress {label, done, total, rate, eta_s,
+  elapsed_s, stalled, queue_ahead}`; the CLI draws a one-line bar on a terminal (plain lines when piped, nothing
+  with `--json`); MCP `etch_job` returns it too ([docs/ETCH-PANEL.md](docs/ETCH-PANEL.md),
+  [docs/MANAGED-API.md](docs/MANAGED-API.md)).
 - **Plugin** inside Altium Designer with an authenticated HTTP job service; all Altium API work runs on
   Altium's UI thread.
 - **Client:** the `etch` CLI and the `etch-mcp` stdio MCP server (Python 3.11+). The wheel on the GitHub
   release is self-contained: it carries the action catalogue, the host scripts and the selftest library, and
   pulls in Pillow and `resvg-py` at install time; nothing is downloaded at run time.
+- **Short, readable library bundles:** `etch pull` leaves out values that equal Altium's defaults, writes
+  one `shape` and size for a pad whose layers match, lengths with units (mm in footprints, `"x_size": "0.8mm"`;
+  mil in symbols, `"length": "200mil"`), layers with Altium's UI names (`"Top Layer"`, `"Mechanical 15"`; the
+  IDs `TopLayer`, `Mechanical15` are accepted), named enums
+  (`"electrical": "Passive"`, `"orientation": "180 Degrees"`, as Altium shows them) and `#RRGGBB` colours, and no host paths. A one-idea edit is one line: pad 1 from
+  rectangular to rounded is `"shape": "rectangular"` → `"shape": "rounded"`. `etch apply` reads that form, the
+  long form earlier builds wrote, and any mix (mm, mil or in; old `*_internal` integers; numbers for enums,
+  colours and angles), and sends the host the full form; all forms of one library share one content hash.
+  Field reference: [docs/LIBRARY-IR.md](docs/LIBRARY-IR.md).
+- **Readable board files:** `etch board pull` writes lengths with units (`"gap": "0.1778mm"`), the dielectric
+  `thickness` and `dielectric_constant`, rule kinds with Altium's names (`Clearance`, `MaxMinHoleSize`), class
+  kinds `net`/`component`, and leaves out defaults and nulls; `etch board apply` reads that, the earlier form
+  (`*_nm`, `height_nm`, `max-min-hole-size`) and any mix. `board.json` takes `pcb.outline` with units next to
+  `outline_mm`; the project scaffold takes lengths with units and `dielectric_constant` (expanded to the
+  `*_nm` / `_ppm` form before planning, same hash).
+- **One set of units and names across formats:** [docs/FORMATS.md](docs/FORMATS.md) lists which formats are
+  public and the units and names they share: mm on the PCB side, mil on the schematic side, Altium's layer
+  names, pins as `R1-1`, rule kinds without `eRule_`.
+- **DRC violations in `etch check`:** `drc[].rows` lists each violation (rule, Altium's message, objects with
+  kind, designator, net and bounds).
 - **Windows installer** (`etch-for-altium-setup-<version>.exe`) with its own Python, the plugin zip, an
   unattended mode, rollback on a failed upgrade, and a choice of agent access mode
   ([docs/INSTALL.md](docs/INSTALL.md)).
@@ -71,7 +154,7 @@ First public release of etch for Altium Designer as its own repository.
   (`etch sheets`), copper queries (`etch pcb gaps|net|clearance|pair|...`) and offline snapshots
   (`etch snapshot`).
 - **In-Altium sync:** each save exports the document in the background (on by default, switchable in the
-  panel), plus an **etch status** panel and a **Sync to etch** command ([docs/IN-ALTIUM-SYNC.md](docs/IN-ALTIUM-SYNC.md)).
+  panel), plus the etch panel and a **Sync to etch** command ([docs/IN-ALTIUM-SYNC.md](docs/IN-ALTIUM-SYNC.md)).
 - **MCP server** with a compact default tool list: direct daily tools (`etch_status`, `etch_pull`,
   `etch_apply`, `etch_check`, `etch_render`, `etch_find`, `etch_show`, `etch_plan`, `etch_review`), one
   searchable catalogue over verbs, actions and tools (`etch_search`, `etch_describe`), and `etch_exec_read` /
@@ -88,9 +171,35 @@ First public release of etch for Altium Designer as its own repository.
 - `etch apply --assets` lets Altium normalize each STEP model once (`library.model.normalize`) and sends Altium's
   copy, so a new vendor model converges on its first apply. `etch export` and `etch diff` now include the parameters
   each PCB component holds itself (export 1.3.0, diff 1.4.0, design-state 2.4.0).
+- Automatic updates for etch installed with the Windows installer, in the style of Sparkle: once a day etch
+  asks GitHub for a newer published release and, if there is one, shows its notes with *Install Update*,
+  *Remind Me Later* and *Skip This Version*. It installs only when the installer's sha256 equals the digest
+  GitHub reports and its Ed25519 signature verifies with the key built into etch; it waits for Altium to be
+  closed and never closes it. New installer option *Check for etch updates automatically* (on;
+  `/AUTOUPDATE=0|1`), new commands `etch update check|install|auto on|off|status|skip`, an `update` row in
+  `etch doctor`. The uninstaller removes the update tasks and state. Releases now carry
+  `etch-for-altium-setup-X.Y.Z.exe.sig`; the installer workflow needs the `ETCH_UPDATE_SIGNING_KEY` secret
+  (docs/RELEASING.md "Update signing key").
+- New `test` extra: `pip install -e ".[test]"` installs what the test suite needs (pytest, PyYAML).
 
 ### Command line
 
+- **Optional profiling** ([docs/PROFILING.md](docs/PROFILING.md)). It is off by default and costs one flag read
+  per hook while off. It records hierarchical spans for each job (queue wait, preflight, action, serialization),
+  for the shared choke points (Altium process calls, document open/close, capture, PNG encode, UI pumping,
+  artifact transfer, HTTP requests) and for the hot actions. It keeps them in a bounded in-memory ring with
+  per-span and per-action aggregates (self time, p50/p95/max, GC and allocation counters). `etch profile
+  start|stop|status|report|trace|clear`, `etch <command> --profile [--profile-trace FILE]` (merges the client's
+  own spans into the trace), `/v1/profile` routes (authenticated, signed, never paused), the MCP tools
+  `etch_profile` (read-only) and `etch_profile_control` (full access), and "Profiling on: N events" in the panel.
+  Span details never carry design data.
+  Long jobs are broken down too: the library to IR export and IR to library apply (per stage, component and
+  native mutation), the IntLib package compile, `outjob.run` and `release.run` (compile, fingerprints, each
+  generator, collection), project compile, `design.check`, the schematic to PCB ECO, STEP export, PCB reads
+  and writes (board walks, snapshot parts, polygon repour, `design.pcb` apply and pull) and Draftsman.
+- Faster IR to library apply of a whole PcbLib: the readback no longer forces two full garbage collections after
+  every footprint; it collects, releases the library and checks the memory ceiling every 8 footprints as before.
+  `library.import` hashes the observed bundle once instead of twice. Output and hashes are unchanged.
 - `etch --help` lists the commands in groups, one line each; `--help-all` adds the release, evidence and lab
   commands. Every option has help text and every command's help ends with examples.
 - A mistyped command or subcommand gets "Did you mean ...?".
@@ -103,6 +212,48 @@ First public release of etch for Altium Designer as its own repository.
 - `etch completion zsh|bash|powershell` prints a completion script generated from the CLI.
 
 ### Changed
+
+- **Altium enum values in files carry the member name.** Every Altium enum number etch writes to a file or returns
+  (`layer_id`, `object_id`) now has the member name beside it (`layer_kind`, `object_kind`), and readers prefer the
+  name, so files written under one Altium build read correctly after Altium renumbers the enum. Numbers alone are
+  still read (older files) and are deprecated as input; an unknown name fails with 422 `ALTIUM_KIND_UNKNOWN`. The
+  PcbDoc mirror IR keeps its shape. See MANAGED-API.md.
+- **Altium enum values by name.** The plugin and the worker look up every Altium enum member by its name in the
+  running Altium (`AltiumEnum.Value<T>("member")`, about 1,100 sites) instead of baking its number into the build, so
+  an Altium update that renumbers an enum (AD26.10 renumbered 48 `TWorkspaceObjectId` values, 26.12 shifted
+  `TObjectAttribute`) changes nothing for etch. A member that the running Altium no longer has fails the job with
+  409 `ALTIUM_SURFACE_INCOMPATIBLE` (reason `enum-member-missing`) instead of acting on a wrong number. The build
+  rejects a baked Altium enum value (analyzer rules ETCH001/ETCH002).
+- **Renders are true to Altium's colours.** PcbLib/PcbDoc captures (2D, 3D, `etch model preview`) no longer force a
+  white 3D background, a black 2D workspace, grid colours or realistic 3D colours: every colour is Altium's current
+  view configuration, and 3D camera results report the values Altium drew with (`altium_colors`, e.g. `copper_3d`).
+  The net-colour composite fills the net in the colour Altium draws it in (default white), not amber. Render cache
+  entries from earlier versions are not reused.
+- **`etch render --drc` / `--violation N`** (`render.document` `drc`): Altium's own DRC display in the capture (its
+  violation markers on the DRC Error/Detail Markers layers, e.g. the Net Antennae marker); `--violation` frames one
+  `etch check --drc` row. The transient violations are cleared after the capture.
+- **`--projection perspective`** (`render.library`/`render.document` `projection`, MCP `etch_render`): Altium's own
+  perspective projection for 3D views; orthographic stays the default.
+- **Altium's names in reports.** `etch export` 1.4.0 writes pins as Altium does (`R1-1`, was `R1.1`) and uses
+  the names of the editable formats (`copper_thickness_mm`, dielectric `thickness_mm`/`dielectric_constant`,
+  drill pairs `start_layer`/`stop_layer`, rule kinds by name, sheet positions `x_mil`/`y_mil`); `etch diff`
+  is 1.5.0. Saved, cached and snapshot exports of earlier versions are read in the new form, so a diff across
+  versions shows no spurious change. `--net`, `--part`, `--pin`, `--pad` and trace filters accept `R1-1` and
+  `R1.1`.
+- **No host paths in `etch check`, `etch eco` and `etch sync` output.** Files are named by file name; a
+  message's level is `severity`; `etch evidence sync-replay` drops native object pointers and the
+  `eDifference_` prefix and adds a readable `differences` list (the hashed part is unchanged); its advisory
+  names schematic documents by `file`. DRC rows give `bounds_mm` as the shortest exact decimal (`72.377518`).
+- **Plan text shows each changed field.** Under each library plan row, `etch apply` and `etch release plan`
+  print the edit in the file's own spelling, for example `pad 1: shape: "rectangular" -> "rounded"` (mm for
+  footprints, mil for symbols). Primitives are paired by identity using the desired file, so an edit that
+  re-sorts the primitive list is one line; without the desired file at hand, re-sorted rows are counted in one
+  line. The plan and its hashes are unchanged.
+- `etch diff` reports `"identical": true` when every compared section is empty, with a `note` if the exports
+  still differ (a sheet zone, for example, depends on whether the sheet is open in Altium).
+- Symbol fonts are written as `font_spec.size` (points); `size_internal` is still read, same hash. A file
+  whose upgrade the content hash does not see (a pin map in another order) is no longer reported as
+  upgraded or restamped.
 
 Commands were regrouped before the first release. Old names are gone (no aliases); a mistyped or old name gets
 the usual "Did you mean ...?". MCP tool names are unchanged; the `etch_exec` verb names follow the CLI, and the
@@ -135,11 +286,55 @@ Also changed:
 
 ### Fixed
 
+- The first library render after an Altium start no longer fails with `EDITOR_CANVAS_NOT_FOUND`. The plugin answers
+  while Altium still shows its start-up window; jobs now wait in the queue until Altium's main window is up (at most
+  3 minutes) instead of running during Altium's start.
+- `pcb.maintenance.run` no longer hangs Altium. It remembered the selection as references to every board
+  object and restored it after the save, close and reopen, so it wrote to objects of a board Altium had already
+  freed. The selection is now kept by UniqueId and restored on the live board before the save, and `repour-all`
+  does not touch the selection at all. Each step now shows as a job phase and a profiler span.
+- `design.check` no longer fails with "IR v2 forbids floating-point ... numbers" on a board with DRC
+  violations. The embedded native results (DRC, ECO, project snapshot, messages) carry their non-integer
+  numbers, such as violation `bounds_mm`, as exact strings, so the report hash stays IR v2.
+- Self test on Altium 26.12: the DXF, drill-pair, placement, routing-rule and sheet-style cases use the parameters
+  the plugin takes; `outjob.activebom.create` leases the BomDoc it opens (it failed with
+  `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`); the self-test cleanup removes read-only git objects; a bundled
+  maintainer list's base64 `.sig` verifies.
+- `etch pull` no longer overwrites another library's bundle: `X.PcbLib` and `X.SchLib` in one folder both
+  default to `X.observed.json`, so pulling the second one now stops with `BUNDLE_KIND_MISMATCH` and suggests
+  a `--bundle` name such as `X.SchLib.observed.json` before anything is staged.
+- The stale `content_hash` line after a hand edit now says what happens: the host gets a copy with the
+  recomputed hash and your file is unchanged (`restamped conn.desired.json: content_hash a145…
+  is stale after an edit; sent a copy with 3410… (your file is unchanged)`).
+- Automatic updates: *Install Update* and `etch update install` now really start the installer. The hand-off
+  helper was started with `DETACHED_PROCESS`, which makes Windows PowerShell exit at once without running
+  anything; etch now also waits for the helper to report that it is running, and stops with
+  `UPDATE_INSTALL_NOT_STARTED` (nothing installed) when it does not.
+- `etch update auto on` takes the account for the scheduled task from the process token (its SID), not from
+  `USERDOMAIN`, so it also works in an OpenSSH session. When the installer cannot create the task, its log and
+  finish page say so, and the `etch doctor` `update` row warns "auto on, but the scheduled task is missing"
+  instead of reporting "auto on".
+- The downloaded update installer is deleted after the installer ran (installed, failed or administrator
+  prompt declined), retrying while the file is still in use; the next check removes folders left by earlier
+  runs.
+- A declined administrator prompt during an update says so ("administrator permission was declined. etch
+  will ask again later.") instead of reporting a setup failure with a log that does not exist. The "etch is
+  still running" box lists the processes with their ids.
+- `etch update check` without a network reports the reason in plain words, without the raw `urlopen` text.
+- `etch doctor`: the plugin registration row is named `registration` (it shared the name `plugin` with the
+  listener row), and the summary no longer says "all good" while a row warns ("no problems, N warning(s)").
+- The committed upgrade-gate baseline describes the 1.8.0 release plugin (host, worker and provider-data
+  hashes; capabilities and native modules unchanged).
+
+- A pad shape written as `round`, `rect`, `roundrect` or `octagon` (or a mask mode `no-mask`) is read as its
+  canonical name, so it no longer plans a change that never converges (`LIBRARY_STATE_DRIFT_REMAINS`); an
+  angle written as a number (`"rotation_deg": 90`) is the same as `"90"`.
+- Editing only `shape` of a pad in a long-form bundle applies to all its layers instead of failing readback;
+  a `top_shape` edited alone on a simple pad stops with `PAD_SHAPE_CONFLICT` and says which field to edit.
+- `etch apply` finds the 3D models `etch pull` downloaded (`<library>.observed.assets/`) without `--assets`,
+  also for a desired bundle in another folder; when models are missing, the error names that folder.
 - The Windows uninstaller removes `Program Files\etch\logs`, the Claude Desktop and Claude Code entries that run
   its own Python, and the unchanged agent skills (new `etch mcp uninstall` and `etch skills uninstall`).
-- `etch upgrade check` from an installed etch stops with `UPGRADE_CHECK_NEEDS_SOURCE` and says how to confirm a
-  new Altium; from a checkout without the canary inputs it stops with `UPGRADE_CANARY_INPUTS_MISSING` before
-  staging anything.
 - `etch setup` (and so the installer's setup log) prints the plugin zip's sha256 and the digest it matched, and
   warns when an older etch comes first on PATH; `etch doctor` shows an `etch on PATH` row for an installed etch.
 - `etch open --close` and `etch eco --apply` no longer fail with `UNSAVED_DOCUMENT_CHANGES` or a lifecycle
@@ -219,6 +414,40 @@ Also changed:
   `font_id` without `font_spec` stops `etch apply` up front with `SCHLIB_FONT_ID_UNRESOLVED`, and two different
   designator or Comment texts in one symbol stop it with `SYMBOL_DUPLICATE_BUILTIN_TEXT` (the host also
   refuses them before any write).
+
+- `etch setup` (and so the release installer) no longer skips the plugin when Altium loads another build
+  than the one its install receipt names, for example after `etch dev install`. Before, it logged
+  "already installed … skipping" and Altium stayed on the dev build until `etch setup --force`. If the
+  registry cannot be read, setup trusts the receipt as before and logs why. `etch doctor` on the host has a
+  new `plugin` row: ok when Altium loads the installed release, a warning naming the active build when not.
+- `work.inventory` no longer lists the slots of the work root's own `_results` twice. `etch clean` showed
+  them twice and counted their bytes twice, and so did the `work root` size in `etch doctor`. The client
+  now also counts each slot once when an older host sends the doubled list.
+- MCP: no tool reply is sent inline above 16 MiB. `etch_export` of a large board, `etch_exec_read` of a big
+  inspection or a job result the host wrote to a file now come back as `result_file` (local path, bytes,
+  sha256), `result_inline: false` and a short summary; the full reply is in
+  `<state dir>/results/mcp/`. If that file cannot be written the tool fails with `RESULT_TOO_LARGE`.
+- `etch clean` now also removes job result folders (`<work root>\_results\<job or key>\`) older than
+  `--older-than` days (default 14); they were never removed before. Only plain folders directly below
+  `_results` qualify; links are refused.
+- A job result file over 256 MiB now downloads when the client sets its own `host_work_root`
+  (for example `C:\Etch\work\proj`): the host allows 2 GiB for `_results` files under any work root
+  inside an allowed root, not only under its own. Before, such a call failed with `ARTIFACT_TOO_LARGE`
+  after the job had run. `etch clean` also lists the result folders of a work root inside `C:\Etch\work`.
+- `etch upgrade check` from a remote client now stops at once with `UPGRADE_HOST_SSH_MISSING` (and a hint
+  naming `ETCH_HOST_SSH`) when no developer ssh target is set or `ssh` is not on PATH. Before, it ran for
+  about 7 minutes and then failed in the pose matrix with a raw `ValueError`. Errors that carry their own
+  hint now print it.
+- A library bundle whose `schema` is a name etch does not know is still refused with
+  `LIBRARY_BUNDLE_SCHEMA_UNSUPPORTED`, but the message now names the schema and version found and the
+  expected `org.etch.` form, and the error carries a hint (before, the message was only the file path).
+  The CLI prints a hint from an error's details.
+- MCP `etch_digest` and `etch_query`: a schematic report without `index_path` is now refused with
+  `ARGUMENT_REQUIRED` naming `index_path` (before, every such call returned `INVALID_REPORT`, even for a
+  missing report file). The index cannot be derived from the report, so the tool descriptions now say that
+  `index_path` is needed unless `design` is true.
+- `pcb.connectivity.inspect`: when a net's `track_length_mm` is null, `routed_length_reason` points at
+  `track_length_reason`.
 
 ### Security
 

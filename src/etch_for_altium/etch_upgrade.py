@@ -1,11 +1,20 @@
-"""`etch upgrade check`: the behavioral canary that confirms a new Altium version.
+"""`etch upgrade check`: the self test that qualifies a new Altium build, family by family.
 
-Runs the ten cases of ``BehavioralCanaryCore`` as fresh read-only native jobs on candidate copies
-under ``C:\\Etch\\canaries\\upgrade-check-<stamp>`` (repo fixtures, copied unchanged),
-saves every job record under ``<state>/upgrade/<stamp>/``, and hands the receipt to
-``system.upgrade_gate.accept_canary``. The host keys the receipt on the installed Altium modules, so
-it stays valid across etch hot reloads; until it exists every job carries a warning.
+Zero-config: it copies the bundled public fixtures to a throwaway work dir on the host
+(``C:\\Etch\\canaries\\upgrade-check-<stamp>``, one sub-folder per family) and never touches user
+documents. Every catalogue family with writes has a case (etch_upgrade_families.CASES) that runs real etch
+actions through the plugin and verifies the result, or a ``not-self-testable`` reason. Per family the result
+is ``passed | failed(reason) | skipped(reason) | not-self-testable``; the receipt
+(``org.etch.upgrade-selftest-receipt``) and every job record are saved under ``<state>/upgrade/<stamp>/``, and
+the passed families get a ``selftest`` qualification record (``etch_compat.qualification_path()``).
+Writes carry the self-test flag (job-request field ``self_test``), which the plugin honours only inside the
+work dir. With the four site inputs configured, a full run also runs the extended canary (pin frame, pose
+matrix) and hands the behavioral-canary receipt to ``system.upgrade_gate.accept_canary`` as before.
 ``evidence_sha256`` of a case is the SHA-256 of its saved job record.
+
+The fixtures (FIXTURES) ship in the wheel as package data and resolve through ``etch_resources``, so an
+installed etch runs the same check as a source checkout. Neither form builds or deploys anything: the check
+always confirms the etch plugin already loaded on the host.
 """
 from __future__ import annotations
 
@@ -17,16 +26,42 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any, Callable
 
-from . import etch_site
+from . import etch_resources, etch_site
 from .managed_bridge import ManagedBridge, ManagedBridgeError
 
-TOOL_ROOT = Path(__file__).resolve().parents[2]
-NODEMCU = TOOL_ROOT / "fixtures/open-source/nodemcu-devkit"
-RENDER_PCBLIB = TOOL_ROOT / "native/managed-plugin/fixtures/provider-pad-mask-seeds.PcbLib"
+#: Canary fixtures, tool-root-relative names of etch_resources.SHIPPED files (package data when installed).
+NODEMCU = "fixtures/open-source/nodemcu-devkit"
+NODEMCU_FILES = ("NODEMCU_ESP12.PrjPCB", "NODEMCU_ESP12.PcbDoc", "NODEMCU_ESP12.SchDoc")
+RENDER_PCBLIB = "native/managed-plugin/fixtures/provider-pad-mask-seeds.PcbLib"
+POSE_MATRIX = "fixtures/model-transform-calibration-matrix.json"
+DXF = "fixtures/dxf/native-import-mm.dxf"
+FIXTURES = (*(f"{NODEMCU}/{name}" for name in NODEMCU_FILES), RENDER_PCBLIB, DXF, POSE_MATRIX)
 PIN_FRAME_PART = "U-SN74AXC4T774"
 CANARY_ROOT = r"C:\Etch\canaries"
 
 Log = Callable[[str], None]
+
+
+def fixture(relative: str) -> Path:
+    """A canary fixture: from the installed package, else from the source checkout (FileNotFoundError if neither)."""
+    return etch_resources.path(relative)
+
+
+def _nodemcu(name: str) -> Path:
+    return fixture(f"{NODEMCU}/{name}")
+
+
+def describe_mode() -> dict[str, str]:
+    """Where the fixtures come from and which plugin the check confirms (printed at the start of a run)."""
+    from . import __version__
+    checkout = etch_resources.source_checkout()
+    if checkout is None:
+        return {"mode": "installed", "fixtures": f"installed etch {__version__} package",
+                "plugin": ("the etch plugin Altium has loaded, the installed release unless a dev build replaced it "
+                           "(`etch doctor` shows which; nothing is built or deployed)")}
+    plugin = ("the etch plugin loaded on the host (nothing is built or deployed; "
+              "`etch dev install` first to confirm a fresh build)")
+    return {"mode": "source", "fixtures": f"source checkout {checkout}", "plugin": plugin}
 
 
 def _sha256(path: Path) -> str:
@@ -45,6 +80,7 @@ class Run:
         self.local = state_dir / "upgrade" / self.stamp
         self.local.mkdir(parents=True, exist_ok=True)
         self.hashes: dict[str, str] = {}
+        self.self_test_supported = True
 
     def stage(self, source: Path, relative: str) -> str:
         native = rf"{self.root}\{relative}"
@@ -52,9 +88,52 @@ class Run:
         self.hashes[native] = _sha256(source)
         return native
 
-    def job(self, name: str, action: str, params: dict, *, expect_error: str | None = None) -> tuple[dict, str]:
-        """Run one job; save its record; return (job, evidence_sha256)."""
-        submitted = self.bridge.submit(action, params)
+    def folder(self, name: str) -> str:
+        """The host folder of one family case (inside the throwaway work dir)."""
+        return rf"{self.root}\{name}"
+
+    def project(self, name: str) -> dict[str, str]:
+        """Fresh throwaway copies of the bundled NodeMCU project under ``<root>\\<name>``."""
+        staged = {key: self.stage(_nodemcu(f"NODEMCU_ESP12.{suffix}"), rf"{name}\NODEMCU_ESP12.{suffix}")
+                  for key, suffix in (("project", "PrjPCB"), ("pcb", "PcbDoc"), ("sch", "SchDoc"))}
+        return staged
+
+    def remote_sha256(self, native: str) -> str | None:
+        """SHA-256 of a host file (None when absent), without downloading it."""
+        from .etch_daily import _PROBE_SHA
+        from urllib.parse import urlencode
+        try:
+            self.bridge._request_bytes("/v1/artifacts/content?" + urlencode({"path": native, "sha256": _PROBE_SHA}))
+        except ManagedBridgeError as exc:
+            error = (exc.payload.get("error") if isinstance(exc.payload, dict) else None) or {}
+            if exc.status == 404:
+                return None
+            details = error.get("details") if isinstance(error.get("details"), dict) else {}
+            if exc.status == 409 and details.get("actual"):
+                return str(details["actual"]).lower()
+            raise
+        raise RuntimeError(f"host hash probe for {native} unexpectedly matched")
+
+    def job(self, name: str, action: str, params: dict, *, expect_error: str | None = None,
+            write: bool = False) -> tuple[dict, str]:
+        """Run one job; save its record; return (job, evidence_sha256). ``write`` sends the self-test flag
+        (SELF_TEST_FIELD naming this run's work dir): the plugin lets the write through while the family is
+        still unqualified, and only when every target path is inside that work dir."""
+        submitted = None
+        if write and self.self_test_supported:
+            try:
+                submitted = self.bridge.submit(action, params, self_test={"work_dir": self.root, "run": self.stamp})
+            except ManagedBridgeError as error:
+                # A plugin without the per-family gate rejects the unknown field; it does not block writes
+                # either, so the flag is dropped (dropping it can only narrow what the plugin allows).
+                payload = error.payload.get("error") if isinstance(error.payload, dict) else None
+                if error.status != 400 or not isinstance(payload, dict) or payload.get("code") != "UNKNOWN_FIELD" \
+                        or SELF_TEST_FIELD not in str(payload.get("message") or payload.get("details") or ""):
+                    raise
+                self.self_test_supported = False
+                self.log("note: this etch plugin predates the self-test flag; writes run without it")
+        if submitted is None:
+            submitted = self.bridge.submit(action, params)
         job = self.bridge.wait_job(submitted["id"])
         record = self.local / f"{name}.job.json"
         record.write_text(json.dumps(job, indent=2, sort_keys=True, default=str), encoding="utf-8")
@@ -84,18 +163,22 @@ def _policy_cases(run: Run) -> dict[str, dict]:
     return cases
 
 
-def _schematic_cases(run: Run, project: dict[str, str]) -> dict[str, dict]:
+def _pin_frame_case(run: Run) -> dict[str, dict]:
+    """Extended canary (site SchLib): a pin frame of PIN_FRAME_PART on a copy of the NodeMCU sheet."""
     library = run.stage(canary_input("schlib"), r"pin-frame\etch-canary.SchLib")
-    sheet = run.stage(NODEMCU / "NODEMCU_ESP12.SchDoc", r"pin-frame\NODEMCU_ESP12.SchDoc")
+    sheet = run.stage(_nodemcu("NODEMCU_ESP12.SchDoc"), r"pin-frame\NODEMCU_ESP12.SchDoc")
     job, evidence = run.job("pin_frame", "system.process_policy.inspect", {"probe_pin_frame": {
         "path": sheet, "expected_sha256": run.hashes[sheet], "library_path": library,
         "library_sha256": run.hashes[library], "lib_reference": PIN_FRAME_PART, "at_internal": [100000000, 100000000]}})
     probe = job["result"]["pin_frame_probe"]
     if probe.get("status") != "passed":
         raise RuntimeError(f"pin frame probe: {probe.get('status')}")
-    cases = {"pin_frame": {"status": "passed", "pin_count": probe.get("pin_count"),
-                           "candidate_sha256_after": probe.get("native_sha256"), "evidence_sha256": evidence}}
+    return {"pin_frame": {"status": "passed", "pin_count": probe.get("pin_count"),
+                          "candidate_sha256_after": probe.get("native_sha256"), "evidence_sha256": evidence}}
 
+
+def _compile_stage_case(run: Run, project: dict[str, str]) -> dict[str, dict]:
+    cases: dict[str, dict] = {}
     job, evidence = run.job("compile_stage_reassertion", "system.process_policy.inspect",
                             {"probe_compile_stage": {"project_path": project["project"]}})
     probe = job["result"]["compile_stage_probe"]
@@ -104,8 +187,12 @@ def _schematic_cases(run: Run, project: dict[str, str]) -> dict[str, dict]:
     cases["compile_stage_reassertion"] = {"status": "passed", "compile_count": probe.get("compile_count"),
                                           "phase_reassertions": probe.get("phase_reassertions"),
                                           "source_unchanged": True, "evidence_sha256": evidence}
+    return cases
 
-    scene = run.stage(NODEMCU / "NODEMCU_ESP12.SchDoc", r"svg-scene\NODEMCU_ESP12.SchDoc")  # not the pin-frame copy
+
+def _svg_scene_case(run: Run) -> dict[str, dict]:
+    cases: dict[str, dict] = {}
+    scene = run.stage(_nodemcu("NODEMCU_ESP12.SchDoc"), r"svg-scene\NODEMCU_ESP12.SchDoc")  # not the pin-frame copy
     job, evidence = run.job("sch_svg_scene", "render.schdoc.vector.probe",
                             {"path": scene, "output_directory": rf"{run.root}\svg-scene\out"})
     golden = job["result"].get("golden_svg") or {}
@@ -138,7 +225,7 @@ def _sync_case(run: Run, project: dict[str, str]) -> dict[str, dict]:
 
 
 def _render_cases(run: Run) -> dict[str, dict]:
-    library = run.stage(RENDER_PCBLIB, r"render\render.PcbLib")
+    library = run.stage(fixture(RENDER_PCBLIB), r"render\render.PcbLib")
     params = {"path": library, "output_directory": rf"{run.root}\render", "width": 800, "height": 600,
               "views": ["2d"], "formats": ["png"]}
     first, _ = run.job("capture_warm", "render.library", params)
@@ -170,8 +257,8 @@ def _bbox_gap(a: list[float], b: list[float]) -> float:
 
 def _c6_cases(run: Run) -> dict[str, dict]:
     """Native query languages, primitive distance and highlight cleanup keep their known answers."""
-    pcb = run.stage(NODEMCU / "NODEMCU_ESP12.PcbDoc", r"c6\NODEMCU_ESP12.PcbDoc")
-    sch = run.stage(NODEMCU / "NODEMCU_ESP12.SchDoc", r"c6\NODEMCU_ESP12.SchDoc")
+    pcb = run.stage(_nodemcu("NODEMCU_ESP12.PcbDoc"), r"c6\NODEMCU_ESP12.PcbDoc")
+    sch = run.stage(_nodemcu("NODEMCU_ESP12.SchDoc"), r"c6\NODEMCU_ESP12.SchDoc")
     counts: dict[str, int] = {}
     for action, path, expected in (("pcb.query", pcb, C6_PCB_COUNTS), ("sch.query", sch, C6_SCH_COUNTS)):
         for expression, answer in expected.items():
@@ -202,7 +289,6 @@ def _c6_cases(run: Run) -> dict[str, dict]:
                                 "highlight_cleanup_proven": True, "evidence_sha256": evidence}}
 
 
-POSE_MATRIX = TOOL_ROOT / "fixtures/model-transform-calibration-matrix.json"
 #: Site-provided canary inputs (docs/STANDALONE.md): the SchLib must hold PIN_FRAME_PART, the PcbLib
 #: POSE_COMPONENT with the STEP body; the OutJob is a stock AD26 file carrying the IPC2581 outputer.
 CANARY_INPUTS = {"schlib": "ETCH_CANARY_SCHLIB", "pcblib": "ETCH_CANARY_PCBLIB",
@@ -239,15 +325,15 @@ def pose_matrix(run: Run, only: set[str] | None = None) -> dict[str, dict]:
     def stage(source: Path, relative: str) -> str:
         return _stage_at(run, source, rf"{root}\{relative}")
     library = stage(canary_input("pcblib"), r"lib\etch-canary.PcbLib")
-    project = stage(NODEMCU / "NODEMCU_ESP12.PrjPCB", r"proj\NODEMCU_ESP12.PrjPCB")
-    board = stage(NODEMCU / "NODEMCU_ESP12.PcbDoc", r"proj\NODEMCU_ESP12.PcbDoc")
-    stage(NODEMCU / "NODEMCU_ESP12.SchDoc", r"proj\NODEMCU_ESP12.SchDoc")
+    project = stage(_nodemcu("NODEMCU_ESP12.PrjPCB"), r"proj\NODEMCU_ESP12.PrjPCB")
+    board = stage(_nodemcu("NODEMCU_ESP12.PcbDoc"), r"proj\NODEMCU_ESP12.PcbDoc")
+    stage(_nodemcu("NODEMCU_ESP12.SchDoc"), r"proj\NODEMCU_ESP12.SchDoc")
     outjob = stage(canary_input("outjob"), r"proj\candidate.OutJob")
     run.job("pose_outjob_attach", "outjob.attach", {"project_path": project, "path": outjob, "expected_project_sha256": run.hashes[project]})
     inspected, _ = run.job("pose_inspect", "library.model_transform.inspect", {"path": library, "components": [POSE_COMPONENT]})
     body = inspected["result"]["components"][0]["models"][0]
     run.bridge.call("workspace.close_documents", {"paths": [outjob, board, project]})
-    cases = json.loads(POSE_MATRIX.read_text(encoding="utf-8"))["cases"]
+    cases = json.loads(fixture(POSE_MATRIX).read_text(encoding="utf-8"))["cases"]
     evidence_root = run.local / "pose"
     worker_before = run.bridge.call("system.worker.status", {})
     jobs = []
@@ -323,7 +409,7 @@ def _pose_case(run: Run) -> dict[str, dict]:
     result = pose_matrix(run)
     evidence_root = Path(result["evidence_root"])
     binding = runtime_binding(result["worker"], result["jobs"], run.local / "pose-runtime-binding.json")
-    report = verify_pose_calibration(evidence_root, POSE_MATRIX, canary_input("step"), binding)     # raises ValueError on any failure
+    report = verify_pose_calibration(evidence_root, fixture(POSE_MATRIX), canary_input("step"), binding)     # raises ValueError on any failure
     report_path = run.local / "pose-calibration.json"
     write_pose_calibration(report_path, report)
     identity = json.loads((evidence_root / "identity_all" / "probe.json").read_text(encoding="utf-8"))
@@ -347,9 +433,10 @@ def _stage_at(run: Run, source: Path, native: str) -> str:
     return native
 
 
-class UpgradeCheckNeedsSource(ValueError):
-    """`etch upgrade check` from an installed etch: the canary runs on source fixtures the package does not carry."""
-    code = "UPGRADE_CHECK_NEEDS_SOURCE"
+class UpgradeCanaryFixturesMissing(ValueError):
+    """A canary fixture is in neither the installed package nor a source checkout: a damaged or partial install."""
+    code = "UPGRADE_CANARY_FIXTURES_MISSING"
+    hint = "reinstall etch (the installer, or `pip install --force-reinstall etch-for-altium`)"
 
 
 class UpgradeCanaryInputsMissing(ValueError):
@@ -387,60 +474,182 @@ def _ssh_problem(env: dict[str, str] | None, local: bool) -> str | None:
     return None
 
 
-def preflight(env: dict[str, str] | None = None, *, local: bool | None = None) -> None:
-    """Refuse before staging anything when the check cannot pass here: an installed etch has no fixtures
-    (the NODEMCU board, the render library, the pose matrix), a checkout needs the four site inputs, and a remote
-    client needs a developer ssh target (and `ssh`) for the pose matrix. Every problem is named at once."""
-    from . import etch_resources, __version__
-    if etch_resources.source_checkout() is None:
-        raise UpgradeCheckNeedsSource(
-            "`etch upgrade check` needs a source checkout of etch: the canary runs on test boards and libraries "
-            "that the installed package does not carry. Until it runs, etch keeps working and native jobs carry "
-            "the unconfirmed-Altium warning. To confirm this Altium: on any machine that reaches this host, check "
-            f"out the etch repository at tag v{__version__}, set the four canary inputs (ETCH_CANARY_SCHLIB, "
-            "ETCH_CANARY_PCBLIB, ETCH_CANARY_OUTJOB, ETCH_CANARY_STEP; docs/STANDALONE.md) and run "
-            "`etch upgrade check` there (docs/INSTALL.md, \"After an Altium update\")")
+def extended_inputs_missing(env: dict[str, str] | None = None) -> list[str]:
+    """Why the extended canary (pin frame + pose matrix, site files) cannot run here; empty when it can."""
     missing = []
     for key in CANARY_INPUTS:
         try:
             canary_input(key, env)
         except FileNotFoundError as error:
             missing.append(str(error))
+    return missing
+
+
+def preflight(env: dict[str, str] | None = None, *, local: bool | None = None) -> None:
+    """Refuse before staging anything when the self test cannot run here: every bundled fixture (the NodeMCU
+    project, the render library, the DXF, the pose matrix) must resolve from the installed package or a
+    checkout. No site file is needed. When the four site inputs of the extended canary are all configured, a
+    remote client also needs a developer ssh target (and `ssh`) for its pose matrix."""
+    absent = []
+    for relative in FIXTURES:
+        try:
+            fixture(relative)
+        except FileNotFoundError:
+            absent.append(relative)
+    if absent:
+        raise UpgradeCanaryFixturesMissing(
+            "`etch upgrade check`: canary fixtures missing from this etch (" + ", ".join(absent) + "); nothing "
+            "was staged. Until the check runs, etch keeps working and native jobs carry the unconfirmed-Altium warning")
+    if extended_inputs_missing(env):
+        return
     if local is None:
         from . import etch_daily
         local = etch_daily.is_local_mode()
     ssh = _ssh_problem(env, local)
-    if missing:
-        raise UpgradeCanaryInputsMissing("; ".join(missing + ([ssh] if ssh else [])) + " (nothing was staged)")
     if ssh:
         raise UpgradeHostSshMissing(ssh + " (nothing was staged)")
 
 
-def check(bridge: ManagedBridge, state_dir: Path, log: Log, *, pose: Callable[[Run], dict[str, dict]] | None = None) -> dict:
-    """Run every case; on success record the receipt on the host. Returns a summary."""
+class UnknownFamily(ValueError):
+    code = "UPGRADE_CHECK_UNKNOWN_FAMILY"
+    hint = "`etch upgrade check --family F` takes a catalogue family (`etch upgrade check --json` lists them)"
+
+
+#: Cases of the behavioral-canary receipt the host accepts (system.upgrade_gate.accept_canary).
+CANARY_RECEIPT_CASES = ("interactive_process_policy", "reserved_keys", "pin_frame", "compile_stage_reassertion",
+                        "sch_svg_scene", "sync_cold_compare", "capture_cold_hash", "rendertodc_bounds_retry",
+                        "c6_query_render", "pose_matrix_18", "replicate_link_pad_assertion")
+#: Name of the job-request field that marks a self-test write (see Run.job).
+SELF_TEST_FIELD = "self_test"
+
+
+class UpgradeAltiumIncompatible(ValueError):
+    """The plugin reports the running Altium build as incompatible with this etch build (host API check)."""
+    code = "UPGRADE_CHECK_ALTIUM_INCOMPATIBLE"
+    hint = ("this etch build cannot drive this Altium build: install the etch release that supports it "
+            "(`etch update check`); nothing was staged")
+
+
+def live_preflight(bridge: ManagedBridge) -> tuple[dict | None, str | None]:
+    """Ask the plugin's compatibility probe before anything is staged. Returns (probe, None), or (None, why)
+    when the plugin predates the probe (the self test still runs; no record can be keyed). Raises
+    UpgradeAltiumIncompatible when the plugin reports the build/API as incompatible: stop, do not fail mid-run."""
+    from . import etch_compat
+    try:
+        probe = etch_compat.probe(bridge)
+    except etch_compat.CompatError as error:
+        return None, f"{error} ({error.hint})" if error.hint else str(error)
+    host = probe.get("host") if isinstance(probe.get("host"), dict) else {}
+    if host.get("state") == "incompatible":
+        reasons = "; ".join(str(reason.get("why") or reason) if isinstance(reason, dict) else str(reason)
+                            for reason in host.get("reasons") or []) or "no reason given"
+        raise UpgradeAltiumIncompatible(f"`etch upgrade check`: the etch plugin reports Altium "
+                                        f"{probe.get('altium_version') or '?'} as incompatible ({reasons}); nothing was staged")
+    return probe, None
+
+
+def probe_incompatible(probe: dict | None) -> dict[str, list]:
+    """Actions the probe marks ``incompatible`` (contract B ``actions.<action>.state``), with their reasons."""
+    rows = (probe or {}).get("actions")
+    if not isinstance(rows, dict):
+        return {}
+    return {str(action): list(row.get("reasons") or []) for action, row in rows.items()
+            if isinstance(row, dict) and row.get("state") == "incompatible"}
+
+
+def append_selftest_record(build: dict, families: list[str], evidence: dict, path: Path | None = None) -> dict:
+    """Append one ``selftest`` qualification record through the shared record helper (atomic, append-only)."""
+    from . import etch_compat
+    return etch_compat.append_record("selftest", families, etch_compat.user_name(), "etch upgrade check passed",
+                                     evidence, build=build, path=path)
+
+
+def _family_plan(selected: list[str] | None, catalogue: dict[str, dict[str, list[str]]]) -> list[str]:
+    known = sorted(catalogue)
+    if not selected:
+        return known
+    unknown = sorted(set(selected) - set(known))
+    if unknown:
+        raise UnknownFamily(f"unknown family {', '.join(unknown)}; families: {', '.join(known)}")
+    return sorted(set(selected))
+
+
+def validate_families(selected: list[str] | None) -> list[str]:
+    """The families a run covers; UnknownFamily (before anything is staged) for a name not in the catalogue."""
+    from . import etch_upgrade_families
+    return _family_plan(selected, etch_upgrade_families.families())
+
+
+def check(bridge: ManagedBridge, state_dir: Path, log: Log, *, pose: Callable[[Run], dict[str, dict]] | None = None,
+          families: list[str] | None = None, env: dict[str, str] | None = None,
+          qualification_file: Path | None = None) -> dict:
+    """Run the per-family self test (all families, or ``families``); write the receipt and, for the passed
+    families, a ``selftest`` qualification record. A full run with the site inputs configured also runs the
+    extended canary and, when every canary case passed, records the behavioral-canary receipt on the host."""
+    from . import etch_upgrade_families as cases_module
+    from . import __version__
+    catalogue = cases_module.families()
+    plan = _family_plan(families, catalogue)
+    probe, no_probe = live_preflight(bridge)          # stops here, before staging, on an incompatible build
+    mode = describe_mode()
+    log(f"etch upgrade check: {mode['mode']} mode; fixtures from the {mode['fixtures']}; confirms {mode['plugin']}")
+    try:
+        hidden = cases_module.incompatible_actions(bridge.capabilities())
+    except (ManagedBridgeError, AttributeError, OSError):
+        hidden = {}
+    hidden.update(probe_incompatible(probe))
     run = Run(bridge, state_dir, log)
-    project = {"project": run.stage(NODEMCU / "NODEMCU_ESP12.PrjPCB", r"nodemcu\NODEMCU_ESP12.PrjPCB"),
-               "pcb": run.stage(NODEMCU / "NODEMCU_ESP12.PcbDoc", r"nodemcu\NODEMCU_ESP12.PcbDoc")}
-    run.stage(NODEMCU / "NODEMCU_ESP12.SchDoc", r"nodemcu\NODEMCU_ESP12.SchDoc")
+    by_family = {case.family: case for case in cases_module.CASES}
+    results: dict[str, dict] = {}
     cases: dict[str, dict] = {}
-    failures: dict[str, str] = {}
-    steps: list[tuple[str, Callable[[], dict[str, dict]]]] = [
-        ("process policy + reserved keys", lambda: _policy_cases(run)),
-        ("pin frame + compile stage + svg scene", lambda: _schematic_cases(run, project)),
-        ("sync cold compare", lambda: _sync_case(run, project)),
-        ("render cold hash + RenderToDC bounds", lambda: _render_cases(run)),
-        ("C6 query/distance/highlight answers", lambda: _c6_cases(run)),
-        ("pose matrix (18 cases, STEP + IPC-2581)", lambda: (pose or _pose_case)(run)),
-    ]
-    for label, step in steps:
+    from .etch_progress import FamilyEta
+    eta = FamilyEta(len(plan))
+    for family in plan:
+        eta.step_done()   # counts this family as done for the PASS/FAIL line's [n/N, about ... left]
+        writes = catalogue[family]["writes"]
+        case = by_family.get(family)
+        if case is None:
+            if family in cases_module.NOT_SELF_TESTABLE:
+                results[family] = {"status": "not-self-testable", "reason": cases_module.NOT_SELF_TESTABLE[family]}
+            else:
+                results[family] = {"status": "skipped", "reason": "no mutating actions (reads are never blocked)"}
+            log(f"{results[family]['status'].upper():<6} {family:<18} {results[family]['reason']}")
+            continue
+        blocked = sorted(action for action in case.actions if action in hidden)
+        if blocked:
+            results[family] = {"status": "skipped", "reason": "api-incompatible: " + ", ".join(blocked),
+                               "incompatible": {action: hidden[action] for action in blocked}}
+            log(f"SKIP   {family:<18} api-incompatible: {', '.join(blocked)} (hidden by the plugin; nothing was run)")
+            continue
         started = time.monotonic()
         try:
-            found = step()
+            found = case.run(run)
             cases.update(found)
-            log(f"PASS  {label:<42} {time.monotonic() - started:6.1f}s  {', '.join(found)}")
-        except (ManagedBridgeError, RuntimeError, KeyError, ValueError, OSError) as error:
-            failures[label] = f"{getattr(error, 'code', None) or type(error).__name__}: {error}"
-            log(f"FAIL  {label:<42} {time.monotonic() - started:6.1f}s  {failures[label][:300]}")
+            results[family] = {"status": "passed", "cases": sorted(found), "writes": len(writes),
+                               "seconds": round(time.monotonic() - started, 1)}
+            log(f"PASS   {family:<18} {time.monotonic() - started:6.1f}s  {case.label}  {eta.text()}")
+        except (ManagedBridgeError, RuntimeError, KeyError, ValueError, OSError, TypeError, IndexError) as error:
+            reason = f"{getattr(error, 'code', None) or type(error).__name__}: {error}"
+            results[family] = {"status": "failed", "reason": reason[:500], "seconds": round(time.monotonic() - started, 1)}
+            log(f"FAIL   {family:<18} {time.monotonic() - started:6.1f}s  {reason[:300]}  {eta.text()}")
+    extended: dict[str, Any]
+    missing = extended_inputs_missing(env)
+    if families:
+        extended = {"status": "skipped", "reason": "--family run"}
+    elif missing:
+        extended = {"status": "skipped", "reason": "site inputs not configured (optional): " + "; ".join(missing)}
+    else:
+        extended = {"status": "passed", "failures": {}}
+        for label, step in (("pin frame", lambda: _pin_frame_case(run)),
+                            ("pose matrix (18 cases, STEP + IPC-2581)", lambda: (pose or _pose_case)(run))):
+            started = time.monotonic()
+            try:
+                cases.update(step())
+                log(f"PASS   extended: {label:<30} {time.monotonic() - started:6.1f}s")
+            except (ManagedBridgeError, RuntimeError, KeyError, ValueError, OSError) as error:
+                extended["status"] = "failed"
+                extended["failures"][label] = f"{getattr(error, 'code', None) or type(error).__name__}: {error}"
+                log(f"FAIL   extended: {label:<30} {time.monotonic() - started:6.1f}s  {extended['failures'][label][:300]}")
     # The geometry/rule/multi-board engine settings change native results, so the receipt records
     # which ones were active (recorded, not gated: a canary on other settings is still a valid canary).
     try:
@@ -449,16 +658,72 @@ def check(bridge: ManagedBridge, state_dir: Path, log: Log, *, pose: Callable[[R
                     "values": {f"{row['section']}/{row['key']}": row["value"] for row in engine["settings"]}}
     except (ManagedBridgeError, KeyError, TypeError) as error:
         settings = {"engine_fingerprint": None, "error": f"{type(error).__name__}: {error}"}
-    receipt = {"schema": "org.etch.behavioral-canary-receipt", "version": "1.0.0", "cases": cases, "settings": settings,
-               "authority": "fresh read-only native jobs on candidate copies of repo fixtures (etch upgrade check)",
-               "derivation": {"kind": "etch-upgrade-check", "run": run.stamp, "canary_root": run.root}}
-    (run.local / "receipt-cases.json").write_text(json.dumps(receipt, indent=2, sort_keys=True), encoding="utf-8")
-    summary: dict[str, Any] = {"run": run.stamp, "evidence": str(run.local), "cases": sorted(cases), "failures": failures,
-                               "settings": settings}
-    if failures:
-        summary["status"] = "failed"
-        return summary
-    accepted = bridge.call("system.upgrade_gate.accept_canary", {"receipt": receipt})
-    summary["status"] = "accepted"
-    summary["accepted"] = accepted
+    build = {"altium_version": probe.get("altium_version"), "modules_sha256": probe.get("modules_sha256")} if probe else None
+    passed = sorted(family for family, result in results.items() if result["status"] == "passed")
+    failed = sorted(family for family, result in results.items() if result["status"] == "failed")
+    receipt = {"schema": "org.etch.upgrade-selftest-receipt", "version": 1, "etch_version": __version__,
+               "altium": build, "run": run.stamp, "work_dir": run.root, "self_test_field": SELF_TEST_FIELD,
+               "families": results, "cases": cases, "extended": extended, "settings": settings}
+    receipt_path = run.local / "selftest-receipt.json"
+    receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True), encoding="utf-8")
+    evidence = {"receipt": str(receipt_path), "sha256": _sha256(receipt_path)}
+    summary: dict[str, Any] = {"run": run.stamp, "evidence": str(run.local), "receipt": evidence, "families": results,
+                               "passed": passed, "failed": failed, "cases": sorted(cases), "extended": extended,
+                               "settings": settings, "mode": mode, "status": "failed" if failed else "passed"}
+    if not passed:
+        summary["record"] = {"written": False, "reason": "no family passed"}
+    elif build is None:
+        summary["record"] = {"written": False, "reason": "no qualification record: " + str(no_probe)}
+    else:
+        from . import etch_compat
+        target = qualification_file or etch_compat.qualification_path()
+        record = append_selftest_record(build, passed, evidence, target)
+        summary["record"] = {"written": True, "path": str(target), "families": record["families"]}
+        if qualification_file is None and etch_compat.plugin_holds_records():
+            summary["record"]["plugin"] = etch_compat.push_record(bridge, record)
+    canary = {name: cases[name] for name in CANARY_RECEIPT_CASES if name in cases}
+    if extended["status"] == "passed" and len(canary) == len(CANARY_RECEIPT_CASES):
+        legacy = {"schema": "org.etch.behavioral-canary-receipt", "version": "1.0.0", "cases": canary, "settings": settings,
+                  "authority": "fresh read-only native jobs on candidate copies of repo fixtures (etch upgrade check)",
+                  "derivation": {"kind": "etch-upgrade-check", "run": run.stamp, "canary_root": run.root}}
+        (run.local / "receipt-cases.json").write_text(json.dumps(legacy, indent=2, sort_keys=True), encoding="utf-8")
+        summary["accepted"] = bridge.call("system.upgrade_gate.accept_canary", {"receipt": legacy})
+    _close_work_dir(run)
+    _remove_work_dir(run)
     return summary
+
+
+def _close_work_dir(run: Run) -> None:
+    """Close every throwaway document the run opened (the files stay under the canary root on the host)."""
+    documents = (".prjpcb", ".pcbdoc", ".schdoc", ".pcblib", ".schlib", ".outjob", ".bomdoc")
+    paths = sorted(path for path in run.hashes if path.startswith(run.root) and path.lower().endswith(documents))
+    if not paths:
+        return
+    try:
+        run.bridge.call("workspace.close_documents", {"paths": paths})
+    except (ManagedBridgeError, AttributeError, OSError) as error:
+        run.log(f"note: could not close the self-test documents ({error}); close them in Altium")
+
+
+def _remove_work_dir(run: Run) -> None:
+    """Delete the run's throwaway work dir on the host (plugins without the route keep it; nothing else is touched)."""
+    cleanup = getattr(run.bridge, "cleanup_self_test", None)
+    if cleanup is None:
+        return
+    try:
+        cleanup(run.root)
+    except (ManagedBridgeError, OSError) as error:
+        run.log(f"note: the self-test work dir {run.root} stays on the host ({error})")
+
+
+def format_summary(summary: dict) -> str:
+    """Plain per-family lines for a terminal (``--json`` prints the whole summary)."""
+    lines = []
+    for family, result in summary["families"].items():
+        detail = result.get("reason") or ", ".join(result.get("cases") or [])
+        lines.append(f"{result['status']:<18} {family:<18} {detail}")
+    record = summary.get("record") or {}
+    lines.append("qualified for writes: " + (", ".join(record["families"]) if record.get("written")
+                                             else f"none ({record.get('reason', 'no record')})"))
+    lines.append(f"receipt: {summary['receipt']['receipt']}")
+    return "\n".join(lines)

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Build-time Altium surface manifest (Etch.AltiumSurface.json.gz). Run by src/AltiumSurface.targets
+       before CoreCompile of Etch.Plugin and Etch.Worker. It uses the Roslyn compiler assemblies that ship
+       inside the .NET SDK doing the build (no NuGet package: the host builds offline), so it targets the
+       SDK's own runtime. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The runtime MSBuild itself runs on (the dotnet CLI): its Roslyn assemblies target exactly that. -->
+    <TargetFramework>net$([System.Environment]::Version.Major).0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+    <AssemblyName>AltiumSurface</AssemblyName>
+    <RootNamespace>Etch.AltiumSurface</RootNamespace>
+    <Deterministic>true</Deterministic>
+    <_EtchRoslynDir>$(MSBuildBinPath)\Roslyn\bincore\</_EtchRoslynDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(_EtchRoslynDir)Microsoft.CodeAnalysis.dll</HintPath></Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(_EtchRoslynDir)Microsoft.CodeAnalysis.CSharp.dll</HintPath></Reference>
+  </ItemGroup>
+  <Target Name="EtchRequireSdkRoslyn" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(_EtchRoslynDir)Microsoft.CodeAnalysis.CSharp.dll')">
+    <Error Text="etch: the Altium surface tool needs the .NET SDK's Roslyn assemblies; not found in $(_EtchRoslynDir). Build with the dotnet CLI." />
+  </Target>
+</Project>

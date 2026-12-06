@@ -110,6 +110,7 @@ internal static class ActionDialogPolicy
 
     internal static Driver Start(string action, IEnumerable<Allow> allowList, TimeSpan timeout)
     {
+        QuietGate.BeforeVisualWork();   // a dialog may appear: Altium paints normally from here on
         var session = new Session(action, allowList.ToArray(), timeout);
         lock (Gate)
         {

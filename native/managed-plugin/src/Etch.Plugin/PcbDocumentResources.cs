@@ -13,7 +13,7 @@ internal static class PcbDocumentResources
         {
             ["document"] = new JsonObject
             {
-                ["units"] = board.Internal_GetState_DisplayUnit() == (int)PCB.TUnit.eMetric ? "mm" : "mil",
+                ["units"] = board.Internal_GetState_DisplayUnit() == (int)AltiumEnum.Value<PCB.TUnit>("eMetric") ? "mm" : "mil",
                 ["coordinate_origin_nm"] = Point(board.GetState_XOrigin(), board.GetState_YOrigin()),
                 ["world_origin_nm"] = Point(board.GetState_WorldXOrigin(), board.GetState_WorldYOrigin()),
                 ["draw_dot_grid"] = board.GetState_DrawDotGrid(),
@@ -64,7 +64,7 @@ internal static class PcbDocumentResources
         var units = Required(spec, "units");
         if (units is not ("mm" or "mil"))
             throw new ApiException(422, "PCB_DOCUMENT_UNIT_INVALID", units);
-        board.SetState_DisplayUnit(units == "mm" ? (int)PCB.TUnit.eMetric : (int)PCB.TUnit.eImperial);
+        board.SetState_DisplayUnit(units == "mm" ? (int)AltiumEnum.Value<PCB.TUnit>("eMetric") : (int)AltiumEnum.Value<PCB.TUnit>("eImperial"));
         changed();
         SetPoint(spec, "coordinate_origin_nm", board.SetState_XOrigin, board.SetState_YOrigin);
         changed();
@@ -387,8 +387,8 @@ internal static class PcbDocumentResources
     private static double Ratio(JsonObject value, string name) => NonNegative(value, name) / 1_000_000d;
     private static long Udeg(double value) => checked((long)Math.Round(value * 1_000_000d));
     private static long Microdegrees(JsonObject value, string name) => value[name]?.GetValue<long>() is long v ? v : throw new ApiException(422, "MICRODEGREES_REQUIRED", name);
-    private static string Unit(int value) => value == (int)PCB.TUnit.eMetric ? "mm" : value == (int)PCB.TUnit.eImperial ? "mil" : throw new ApiException(422, "PCB_GRID_UNIT_UNSUPPORTED", value.ToString());
-    private static int Unit(string value) => value switch { "mm" => (int)PCB.TUnit.eMetric, "mil" => (int)PCB.TUnit.eImperial, _ => throw new ApiException(422, "PCB_GRID_UNIT_UNSUPPORTED", value) };
+    private static string Unit(int value) => value == (int)AltiumEnum.Value<PCB.TUnit>("eMetric") ? "mm" : value == (int)AltiumEnum.Value<PCB.TUnit>("eImperial") ? "mil" : throw new ApiException(422, "PCB_GRID_UNIT_UNSUPPORTED", value.ToString());
+    private static int Unit(string value) => value switch { "mm" => (int)AltiumEnum.Value<PCB.TUnit>("eMetric"), "mil" => (int)AltiumEnum.Value<PCB.TUnit>("eImperial"), _ => throw new ApiException(422, "PCB_GRID_UNIT_UNSUPPORTED", value) };
     private static void SetPoint(JsonObject value, string name, Action<int> x, Action<int> y)
     {
         var p = RequiredPoint(value, name);

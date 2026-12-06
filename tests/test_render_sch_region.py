@@ -15,7 +15,7 @@ def _section(source: str, start: str, end: str) -> str:
 
 
 def test_region_is_validated_before_native_work_and_guarded_read_only():
-    document = _section(RENDER, "internal static object RenderDocument(", "internal static IReadOnlyList<SchDocCapture> CaptureSchDocSheets(")
+    document = _section(RENDER, "private static object RenderDocumentCore(", "internal static IReadOnlyList<SchDocCapture> CaptureSchDocSheets(")
     assert document.index("var schRegion = ReadSchRegion(") < document.index("var framing = ReadFraming(") \
         < document.index("WorkspaceActions.OpenShownDocument(")
     assert "var modifiedBefore = (framing is not null || schRegion is not null) &&" in document

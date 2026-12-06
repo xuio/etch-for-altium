@@ -26,6 +26,8 @@ internal static partial class LibraryModelActions
         return value;
     }
 
+    private static readonly InspectedRowCache InspectedRows = new();
+
     private static string HashText(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 
     internal static object Inspect(IClient client, JsonElement parameters)
@@ -51,8 +53,12 @@ internal static partial class LibraryModelActions
             Directory.CreateDirectory(output);
         }
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
+        // Rows read from a library loaded off-screen (not open in the editor, which reports absolute coordinates)
+        // without model export are cached by file hash, for the model preview of a byte-identical copy.
+        var loadedSha = !export && includePads && PCB.IPCB_ServerInterfaceHelper.GetPCBLibraryByPath(server, path) is null ? Hash(path) : null;
         var library = LibraryActions.FindOrLoadPcbLibraryForRead(server, path) ?? throw new ApiException(422, "PCBLIB_NOT_AVAILABLE_BY_PATH", path);
         var requested = JsonFields.Strings(parameters, "components");
+        var cacheRows = new List<(string Name, object Row)>();
         var names = requested.Length > 0 ? requested : Enumerable.Range(0, library.ComponentCount()).Select(index => PCB.IPCB_LibraryHelper.GetComponent(library, index)?.GetState_Pattern() ?? "").Where(value => value.Length > 0 && !string.Equals(value, "FileVersionInfo", StringComparison.Ordinal)).ToArray();
         var rows = new List<object>();
         foreach (var name in names)
@@ -107,7 +113,7 @@ internal static partial class LibraryModelActions
                 iterator.SetState_FilterAll();
                 for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
                 {
-                    if (primitive.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eComponentBodyObject)
+                    if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                         continue;
                     var body = (PCB.IPCB_ComponentBody)primitive;
                     var model = PCB.IPCB_ComponentBodyHelper.GetModel(body);
@@ -177,7 +183,7 @@ internal static partial class LibraryModelActions
                 }
             }
             finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
-            rows.Add(new
+            var row = new
             {
                 footprint = name,
                 pads,
@@ -185,14 +191,21 @@ internal static partial class LibraryModelActions
                 courtyard_bounds_mm = courtyard,
                 model_count = bodies.Count,
                 models = bodies
-            });
+            };
+            rows.Add(row);
+            if (loadedSha is not null)
+                cacheRows.Add((name, row));
         }
+        var sourceSha = Hash(path);
+        if (loadedSha is not null && loadedSha == sourceSha)
+            foreach (var (name, row) in cacheRows)
+                InspectedRows.Put(sourceSha, name, JsonSerializer.SerializeToNode(row, JsonOptions.Default)!.ToJsonString());
         return InspectionArtifacts.Complete(parameters, new
         {
             schema = "org.etch.altium-native-model-transform-inspection",
             version = "1.0.0",
             path,
-            source_sha256 = Hash(path),
+            source_sha256 = sourceSha,
             component_count = rows.Count,
             components = rows,
             models_extracted = extractCount,
@@ -590,8 +603,8 @@ internal static partial class LibraryModelActions
                     boardPath,
                     clear_existing_board = JsonFields.Bool(parameters, "clear_existing_board", false)
                 });
-            var target = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, PCB.TObjectId.eComponentObject, PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default) as PCB.IPCB_Component ?? throw new ApiException(422, "PCB_COMPONENT_CREATE_FAILED", componentName);
-            PCB.IPCB_PrimitiveHelper.SetState_Layer((PCB.IPCB_Primitive)target, PCB.TV6_Layer.eV6_TopLayer);
+            var target = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("eComponentObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_Component ?? throw new ApiException(422, "PCB_COMPONENT_CREATE_FAILED", componentName);
+            PCB.IPCB_PrimitiveHelper.SetState_Layer((PCB.IPCB_Primitive)target, AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"));
             target.SetState_UniqueID("ETCHMA1");
             target.SetState_Pattern(componentName);
             target.SetState_SourceDesignator("U1");
@@ -617,7 +630,7 @@ internal static partial class LibraryModelActions
                 File.Delete(extractedModel);
             if (!sourceBody.SaveModelToFile(extractedModel) || !File.Exists(extractedModel) || new FileInfo(extractedModel).Length < 64)
                 throw new ApiException(422, "MA1_EMBEDDED_MODEL_EXPORT_FAILED", componentName);
-            var targetBody = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, PCB.TObjectId.eComponentBodyObject, PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default) as PCB.IPCB_ComponentBody ?? throw new ApiException(422, "MA1_COMPONENT_BODY_CREATE_FAILED", componentName);
+            var targetBody = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_ComponentBody ?? throw new ApiException(422, "MA1_COMPONENT_BODY_CREATE_FAILED", componentName);
             targetBody.SetState_UniqueID("ETCHMA1BODY");
             var importedModel = PCB.IPCB_ComponentBodyHelper.ModelFactory_FromFilename(targetBody, extractedModel, false) ?? throw new ApiException(422, "MA1_MODEL_ATTACH_FAILED", componentName);
             PCB.IPCB_ComponentBodyHelper.SetModel(targetBody, importedModel);
@@ -631,7 +644,7 @@ internal static partial class LibraryModelActions
             targetGroup.SetState_YLocation(0);
             target.Rebuild();
             var targetPrimitive = (PCB.IPCB_Primitive)target;
-            var expectedLayer = componentBottom ? PCB.TV6_Layer.eV6_BottomLayer : PCB.TV6_Layer.eV6_TopLayer;
+            var expectedLayer = componentBottom ? AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer") : AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer");
             PCB.IPCB_PrimitiveHelper.SetState_Layer(targetPrimitive, expectedLayer);
             target.SetState_FlippedOnLayer(componentBottom);
             target.SetState_Rotation(componentRotation);
@@ -885,11 +898,11 @@ internal static partial class LibraryModelActions
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
                 var id = primitive.Internal_GetState_ObjectID();
-                if (id == (int)PCB.TObjectId.eRegionObject && string.IsNullOrEmpty(primitive.GetState_UniqueId()))
+                if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && string.IsNullOrEmpty(primitive.GetState_UniqueId()))
                     continue;
-                if (id == (int)PCB.TObjectId.ePolyObject && !string.IsNullOrEmpty(outlineUniqueId) && primitive.GetState_UniqueId().Equals(outlineUniqueId, StringComparison.Ordinal))
+                if (id == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && !string.IsNullOrEmpty(outlineUniqueId) && primitive.GetState_UniqueId().Equals(outlineUniqueId, StringComparison.Ordinal))
                     continue;
-                if (id != (int)PCB.TObjectId.eRuleObject && id != (int)PCB.TObjectId.eNetObject && id != (int)PCB.TObjectId.eClassObject && id != (int)PCB.TObjectId.eDifferentialPairObject && id != (int)PCB.TObjectId.eFromToObject && id != (int)PCB.TObjectId.eBoardObject && id != (int)PCB.TObjectId.eBoardOutlineObject)
+                if (id != (int)AltiumEnum.Value<PCB.TObjectId>("eRuleObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eDifferentialPairObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eFromToObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eBoardObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eBoardOutlineObject"))
                     values.Add(primitive);
             }
         }
@@ -1024,7 +1037,7 @@ internal static partial class LibraryModelActions
         {
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                if (primitive.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject)
+                if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
                     values.Add((PCB.IPCB_Component)primitive);
         }
         finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
@@ -1038,7 +1051,7 @@ internal static partial class LibraryModelActions
         {
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                if (primitive.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentBodyObject)
+                if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                     values.Add((PCB.IPCB_ComponentBody)primitive);
         }
         finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
@@ -1055,7 +1068,7 @@ internal static partial class LibraryModelActions
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
-                if (primitive.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentBodyObject)
+                if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                     continue;
                 var clone = (PCB.IPCB_Primitive)primitive.Internal_Replicate();
                 PCB.IPCB_PrimitiveHelper.SetState_Board(clone, board);
@@ -1170,7 +1183,7 @@ internal static partial class LibraryModelActions
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
-                if (primitive.Internal_GetState_ObjectID() != (int)PCB.TObjectId.ePadObject)
+                if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
                     continue;
                 var pad = (PCB.IPCB_Pad)primitive;
                 pads.Add(new PadSignature(pad.GetState_Name() ?? "", pad.GetState_XLocation(), pad.GetState_YLocation(), pad.GetState_Rotation(), (int)pad.Internal_GetState_Mode(), pad.GetState_Plated(), pad.GetState_HoleSize(), pad.GetState_HoleWidth(), pad.GetState_HoleRotation(), (int)pad.Internal_GetState_DrillType(), (int)pad.Internal_GetState_HoleType(), pad.GetState_TopXSize(), pad.GetState_TopYSize(), pad.GetState_MidXSize(), pad.GetState_MidYSize(), pad.GetState_BotXSize(), pad.GetState_BotYSize(), (int)pad.Internal_GetState_TopShape(), (int)pad.Internal_GetState_MidShape(), (int)pad.Internal_GetState_BotShape(), ((PCB.IPCB_Pad2)pad).GetState_CornerRadiusOnLayer(pad.Internal_GetState_V7Layer())));
@@ -1203,6 +1216,7 @@ internal static partial class LibraryModelActions
     }
     private static void CloseDocument(IClient client, string path, string code)
     {
+        using var profSpan = Prof.Span("document.close");
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var document = IClientHelper.GetDocumentByPath(client, path);
@@ -1292,7 +1306,7 @@ internal static partial class LibraryModelActions
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
-                if (primitive.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eComponentBodyObject)
+                if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                     continue;
                 var body = (PCB.IPCB_ComponentBody)primitive;
                 var model = PCB.IPCB_ComponentBodyHelper.GetModel(body) ?? throw new ApiException(422, "COMPONENT_BODY_MODEL_UNAVAILABLE", component.GetState_Pattern());

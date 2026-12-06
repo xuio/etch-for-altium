@@ -172,7 +172,7 @@ internal static class SelectionActions
         var mapping = new SelectionMapping(path);
         var records = first.Select(item =>
         {
-            var designator = item.value.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eSchComponent ? SCH.ISch_ComponentHelper.GetState_SchDesignator((SCH.ISch_Component)item.value)?.GetState_Text() : null;
+            var designator = item.value.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent") ? SCH.ISch_ComponentHelper.GetState_SchDesignator((SCH.ISch_Component)item.value)?.GetState_Text() : null;
             var result = mapping.For(item.value, designator);
             return ObjectRecords.Sch(item.value, item.owner, path, sha, result, SelectionMapping.SingleNet(result.logical.nets));
         }).ToArray();
@@ -428,12 +428,12 @@ internal static class SelectionActions
                 return new(Judge(target, index, sha, "unverifiable", null), null);
             if (locator.identity == "dimension_parent")
             {
-                var dimensions = (ByGuid.GetValueOrDefault(locator.dimension_guid!) ?? []).Where(primitive => primitive.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eDimensionObject).ToArray();
+                var dimensions = (ByGuid.GetValueOrDefault(locator.dimension_guid!) ?? []).Where(primitive => primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eDimensionObject")).ToArray();
                 if (dimensions.Length != 1)
                     return new(Judge(target, index, sha, dimensions.Length == 0 ? "missing" : "ambiguous", null), null);
                 // Generated dimension tracks/text regenerate their own GUIDs; find the child
                 // through its owning dimension and compare fingerprints among its children.
-                var children = Objects.Where(primitive => primitive.Internal_GetState_ObjectID() is (int)PCB.TObjectId.eTrackObject or (int)PCB.TObjectId.eTextObject && primitive.GetState_InDimension())
+                var children = Objects.Where(primitive => AltiumEnum.NameOf((PCB.TObjectId)primitive.Internal_GetState_ObjectID()) is "eTrackObject" or "eTextObject" && primitive.GetState_InDimension())
                     .Where(primitive => PCB.IPCB_PrimitiveHelper.GetState_Dimension(primitive) is { } owner && string.Equals(Guid(owner), locator.dimension_guid, StringComparison.OrdinalIgnoreCase))
                     .Select(primitive => (primitive, record: ObjectRecords.Pcb(_board, primitive, path, sha))).Where(item => target.kind is null || item.record.kind == target.kind).ToArray();
                 var same = children.FirstOrDefault(item => item.record.locator.fingerprint_sha256 == locator.fingerprint_sha256);

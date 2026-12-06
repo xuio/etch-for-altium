@@ -279,7 +279,7 @@ internal static partial class RenderActions
                 var objectId = value.Internal_GetState_ObjectId();
                 try
                 {
-                    if (objectId == (int)SCH.TObjectId.eWire)
+                    if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eWire"))
                     {
                         var polygon = (SCH.ISch_Polygon)value;
                         var vertices = new List<(double X, double Y)>();
@@ -291,7 +291,7 @@ internal static partial class RenderActions
                         found.AddRange(SchRegionMath.WireSegments("wire", vertices));
                         continue;
                     }
-                    if (objectId == (int)SCH.TObjectId.eSheetSymbol)
+                    if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetSymbol"))
                     {
                         var at = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)value);
                         var group = (SCH.ISch_RectangularGroup)value;
@@ -304,7 +304,7 @@ internal static partial class RenderActions
                     }
                 }
                 catch (Exception error) when (error is not ApiException) { continue; /* optional native read: skip the primitive, never guess */ }
-                if (objectId != (int)SCH.TObjectId.eSchComponent)
+                if (objectId != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     continue;
                 var component = (SCH.ISch_Component)value;
                 var designator = SCH.ISch_ComponentHelper.GetState_SchDesignator(component)?.GetState_Text() ?? "?";
@@ -321,7 +321,7 @@ internal static partial class RenderActions
                         try
                         {
                             var id = child.Internal_GetState_ObjectId();
-                            if (id != (int)SCH.TObjectId.ePin && id != (int)SCH.TObjectId.eRectangle)
+                            if (id != (int)AltiumEnum.Value<SCH.TObjectId>("ePin") && id != (int)AltiumEnum.Value<SCH.TObjectId>("eRectangle"))
                                 continue;
                             var graphical = (SCH.ISch_GraphicalObject)child;
                             if (graphical.GetState_OwnerPartId() is var owner && owner != 0 && owner != part)
@@ -329,7 +329,7 @@ internal static partial class RenderActions
                             if (mode is { } displayMode && Convert.ToInt32(graphical.GetState_OwnerPartDisplayMode()) != displayMode)
                                 continue;
                             var box = Box(graphical);
-                            if (id == (int)SCH.TObjectId.ePin)
+                            if (id == (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
                             {
                                 var pin = (SCH.ISch_Pin)child;
                                 if (pin.GetState_IsHidden())
@@ -681,7 +681,7 @@ internal static partial class RenderActions
                 try
                 {
                     var objectId = value.Internal_GetState_ObjectId();
-                    if (objectId == (int)SCH.TObjectId.eWire)
+                    if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eWire"))
                     {
                         var polygon = (SCH.ISch_Polygon)value;
                         var vertices = new List<(double X, double Y)>();
@@ -695,7 +695,7 @@ internal static partial class RenderActions
                         Add("Wire", wireId, "wire " + wireId, vertices.ToArray());
                         continue;
                     }
-                    if (objectId != (int)SCH.TObjectId.eSchComponent)
+                    if (objectId != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                         continue;
                     var component = (SCH.ISch_Component)value;
                     var designator = SCH.ISch_ComponentHelper.GetState_SchDesignator(component)?.GetState_Text() ?? "?";
@@ -707,7 +707,7 @@ internal static partial class RenderActions
                     {
                         for (var child = SCH.ISch_IteratorHelper.FirstSchObject(children); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(children))
                         {
-                            if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.ePin)
+                            if (child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
                                 continue;
                             var pin = (SCH.ISch_Pin)child;
                             // Review U6c F4: hidden pins and pins of other parts / display modes are not drawn (no SVG group).

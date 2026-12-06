@@ -139,7 +139,7 @@ internal static class ConnectivityActions
             var copper = NetCopperStats(objects);
             var nets = Nets(objects).Select(net => NetRow(net, copper, includeInternal)).OrderBy(v => (string)v["name"]!, StringComparer.OrdinalIgnoreCase).ToArray();
             var classes = ObjectClasses(objects).Select(ClassDetail).OrderBy(v => v.name, StringComparer.OrdinalIgnoreCase).ToArray();
-            var assignments = objects.Where(v => v.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eNetObject).Select(v => new { primitive = v, net_name = NetName(v) }).Where(v => v.net_name is not null).Select(v => new { unique_id = v.primitive.GetState_UniqueId(), object_id = v.primitive.Internal_GetState_ObjectID(), v.net_name }).OrderBy(v => v.unique_id, StringComparer.Ordinal).ToArray();
+            var assignments = objects.Where(v => v.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Select(v => new { primitive = v, net_name = NetName(v) }).Where(v => v.net_name is not null).Select(v => new { unique_id = v.primitive.GetState_UniqueId(), object_id = v.primitive.Internal_GetState_ObjectID(), v.net_name }).OrderBy(v => v.unique_id, StringComparer.Ordinal).ToArray();
             return InspectionArtifacts.Complete(parameters, guard.Seal(new
             {
                 schema = "org.etch.pcb-connectivity-inspect",
@@ -451,13 +451,13 @@ internal static class ConnectivityActions
     }
     /// <summary>Net and component classes as pcb.connectivity.apply upsert operations (built-in "All ..." classes excluded).</summary>
     internal static object[] ClassSpecs(PCB.IPCB_Board board) => ObjectClasses(Objects(board))
-        .Where(c => PCB.IPCB_ObjectClassHelper.GetState_MemberKind(c) is PCB.TClassMemberKind.eClassMemberKind_Net or PCB.TClassMemberKind.eClassMemberKind_Component)
+        .Where(c => AltiumEnum.NameOf(PCB.IPCB_ObjectClassHelper.GetState_MemberKind(c)) is "eClassMemberKind_Net" or "eClassMemberKind_Component")
         .Select(ClassDetail)
         .Where(c => !c.name.StartsWith("All ", StringComparison.OrdinalIgnoreCase) && !c.name.EndsWith("Board Components", StringComparison.OrdinalIgnoreCase) && !c.name.EndsWith("Side Components", StringComparison.OrdinalIgnoreCase))
         .OrderBy(c => c.name, StringComparer.OrdinalIgnoreCase)
         .Select(c => (object)new
         {
-            kind = c.member_kind == (int)PCB.TClassMemberKind.eClassMemberKind_Net ? "upsert-net-class" : "upsert-component-class",
+            kind = c.member_kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net") ? "upsert-net-class" : "upsert-component-class",
             c.name,
             members = c.members.Order(StringComparer.OrdinalIgnoreCase).ToArray()
         }).ToArray();
@@ -570,7 +570,7 @@ internal static class ConnectivityActions
             var net = Nets(objects).FirstOrDefault(v => string.Equals(v.GetState_Name(), name, StringComparison.OrdinalIgnoreCase));
             if (net is null)
             {
-                net = (PCB.IPCB_Net)(PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, PCB.TObjectId.eNetObject, PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default) ?? throw new ApiException(422, "NET_CREATE_FAILED", name));
+                net = (PCB.IPCB_Net)(PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("eNetObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) ?? throw new ApiException(422, "NET_CREATE_FAILED", name));
                 net.SetState_Name(name);
                 net.SetState_UniqueID("net:" + name);
                 board.AddPCBObject(net);
@@ -594,7 +594,7 @@ internal static class ConnectivityActions
         }
         if (kind is "upsert-net-class" or "upsert-component-class")
         {
-            var memberKind = kind == "upsert-net-class" ? PCB.TClassMemberKind.eClassMemberKind_Net : PCB.TClassMemberKind.eClassMemberKind_Component;
+            var memberKind = kind == "upsert-net-class" ? AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net") : AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component");
             var name = RequiredString(op, "name");
             var cls = ObjectClasses(objects).FirstOrDefault(v => string.Equals(v.GetState_Name(), name, StringComparison.OrdinalIgnoreCase));
             if (cls is null)
@@ -692,6 +692,7 @@ internal static class ConnectivityActions
     }
     private static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
     {
+        using var profWalk = Prof.Span("pcb.board_walk");
         var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "");
         var values = new List<PCB.IPCB_Primitive>();
         try
@@ -703,9 +704,9 @@ internal static class ConnectivityActions
         finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
         return [.. values];
     }
-    private static PCB.IPCB_Component[] Components(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject).Cast<PCB.IPCB_Component>().ToArray();
-    private static PCB.IPCB_Net[] Nets(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eNetObject).Cast<PCB.IPCB_Net>().ToArray();
-    private static PCB.IPCB_ObjectClass[] ObjectClasses(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eClassObject).Cast<PCB.IPCB_ObjectClass>().ToArray();
+    private static PCB.IPCB_Component[] Components(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).Cast<PCB.IPCB_Component>().ToArray();
+    private static PCB.IPCB_Net[] Nets(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToArray();
+    private static PCB.IPCB_ObjectClass[] ObjectClasses(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>().ToArray();
     private static string? NetName(PCB.IPCB_Primitive primitive)
     {
         try
@@ -729,29 +730,29 @@ internal static class ConnectivityActions
         foreach (var value in objects)
         {
             var id = value.Internal_GetState_ObjectID();
-            if (id != (int)PCB.TObjectId.eTrackObject && id != (int)PCB.TObjectId.eArcObject && id != (int)PCB.TObjectId.ePolyObject
-                && id != (int)PCB.TObjectId.eRegionObject && id != (int)PCB.TObjectId.eFillObject)
+            if (id != (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")
+                && id != (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eFillObject"))
                 continue;
             if (NetName(value) is not { } net)
                 continue;
             try
             {
-                if (RoomActions.LayerKind(value) != "copper" && id != (int)PCB.TObjectId.ePolyObject || PcbKeepoutState.IsKeepout(value))
+                if (RoomActions.LayerKind(value) != "copper" && id != (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") || PcbKeepoutState.IsKeepout(value))
                     continue;
                 sums.TryGetValue(net, out var sum);
-                if (id == (int)PCB.TObjectId.eTrackObject && !value.GetState_InPolygon())
+                if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject") && !value.GetState_InPolygon())
                 {
                     var track = (PCB.IPCB_Track)value;
                     sum.Coord += Math.Sqrt(Math.Pow((double)track.GetState_X2() - track.GetState_X1(), 2) + Math.Pow((double)track.GetState_Y2() - track.GetState_Y1(), 2));
                     sum.Tracks++;
                 }
-                else if (id == (int)PCB.TObjectId.eArcObject && !value.GetState_InPolygon())
+                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject") && !value.GetState_InPolygon())
                 {
                     var arc = (PCB.IPCB_Arc)value;
                     sum.Coord += ArcLength(arc.GetState_Radius(), arc.GetState_StartAngle(), arc.GetState_EndAngle());
                     sum.Arcs++;
                 }
-                else if (id is (int)PCB.TObjectId.ePolyObject or (int)PCB.TObjectId.eRegionObject or (int)PCB.TObjectId.eFillObject)
+                else if (AltiumEnum.NameOf((PCB.TObjectId)id) is "ePolyObject" or "eRegionObject" or "eFillObject")
                     sum.Pours++;
                 sums[net] = sum;
             }

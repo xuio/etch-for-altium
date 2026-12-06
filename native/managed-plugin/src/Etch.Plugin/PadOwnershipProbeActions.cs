@@ -118,7 +118,7 @@ internal static partial class PadOwnershipProbeActions
             return value;
         }
         var filtered = route == "component-filtered-iterator";
-        var values = BoardObjects(board, filtered ? "component" : "all", out detail).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject).Cast<PCB.IPCB_Component>().Where(value => (PCB.IPCB_ComponentHelper.GetState_Name(value)?.GetState_Text() ?? "").Equals(designator, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var values = BoardObjects(board, filtered ? "component" : "all", out detail).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).Cast<PCB.IPCB_Component>().Where(value => (PCB.IPCB_ComponentHelper.GetState_Name(value)?.GetState_Text() ?? "").Equals(designator, StringComparison.OrdinalIgnoreCase)).ToArray();
         candidateCount = values.Length;
         return values.Length == 1 ? values[0] : null;
     }
@@ -126,7 +126,7 @@ internal static partial class PadOwnershipProbeActions
     private static PCB.IPCB_Pad[] AcquirePads(PCB.IPCB_Board board, PCB.IPCB_Component component, string route, string filter, out JsonObject detail)
     {
         var values = route == "component-group" ? GroupObjects(component, filter, out detail) : BoardObjects(board, filter, out detail);
-        return values.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePadObject).Cast<PCB.IPCB_Pad>().OrderBy(value => value.GetState_UniqueId() ?? "", StringComparer.Ordinal).ToArray();
+        return values.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")).Cast<PCB.IPCB_Pad>().OrderBy(value => value.GetState_UniqueId() ?? "", StringComparer.Ordinal).ToArray();
     }
 
     private static PCB.IPCB_Primitive[] BoardObjects(PCB.IPCB_Board board, string filter, out JsonObject detail)
@@ -168,10 +168,10 @@ internal static partial class PadOwnershipProbeActions
         var objectName = filter == "component" ? nameof(PCB.TObjectId.eComponentObject) : nameof(PCB.TObjectId.ePadObject);
         var layerName = filter == "pad+toplayer" ? nameof(PCB.TV6_Layer.eV6_TopLayer) : nameof(PCB.TV6_Layer.eV6_MultiLayer);
         Invoke(iterator, "SetState_FilterAll", null);
-        var objectResult = Invoke(iterator, "AddFilter_ObjectSet", PCB.TObjectId.ePadObject, objectName);
+        var objectResult = Invoke(iterator, "AddFilter_ObjectSet", AltiumEnum.Value<PCB.TObjectId>("ePadObject"), objectName);
         if (filter == "component")
-            objectResult = Invoke(iterator, "AddFilter_ObjectSet", PCB.TObjectId.eComponentObject, objectName);
-        var layerResult = filter == "component" ? new JsonObject { { "requested", false } } : Invoke(iterator, "AddFilter_LayerSet", filter == "pad+toplayer" ? PCB.TV6_Layer.eV6_TopLayer : PCB.TV6_Layer.eV6_MultiLayer, layerName);
+            objectResult = Invoke(iterator, "AddFilter_ObjectSet", AltiumEnum.Value<PCB.TObjectId>("eComponentObject"), objectName);
+        var layerResult = filter == "component" ? new JsonObject { { "requested", false } } : Invoke(iterator, "AddFilter_LayerSet", filter == "pad+toplayer" ? AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer") : AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer"), layerName);
         return new JsonObject { { "object_set", objectName }, { "layer_set", filter == "component" ? "all" : layerName }, { "object_filter", objectResult }, { "layer_filter", layerResult }, { "applied", objectResult["invoked"]?.GetValue<bool>() == true && (filter == "component" || layerResult["invoked"]?.GetValue<bool>() == true) } };
     }
 

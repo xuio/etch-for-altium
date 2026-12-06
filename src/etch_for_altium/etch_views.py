@@ -3,7 +3,7 @@
 Every view is derived from one ``etch export`` document (``org.etch.design-export``, see
 ``etch_design.normalize``); nothing here talks to Altium. Kinds:
 
-- ``netlist``   one line per net: name, pin count, pins (``U500.19``)
+- ``netlist``   one line per net: name, pin count, pins (``U500-19``)
 - ``parts``     designator, value, part number, fitted, sheet, footprint
 - ``placement`` designator, x, y, rotation, side
 - ``stackup``   one line per layer
@@ -20,8 +20,11 @@ import fnmatch
 import json
 import math
 import re
+import dataclasses
 from dataclasses import dataclass
 from typing import Any
+
+from .etch_design import pin_ref, split_pin, upgrade
 
 KINDS = ("netlist", "parts", "placement", "stackup", "part", "net", "near")
 TARGET_KINDS = {"part", "net", "near"}
@@ -104,15 +107,17 @@ class Design:
     def __init__(self, document: dict):
         if "components" not in document or "nets" not in document:
             raise ViewError("not an etch export document (expected 'components' and 'nets')")
+        document = upgrade(document)
         self.document = document
         self.components: dict[str, dict] = document.get("components") or {}
-        self.nets: dict[str, list[str]] = document.get("nets") or {}
+        self.nets: dict[str, list[str]] = {name: [pin_ref(*split_pin(pin)) for pin in pins]
+                                           for name, pins in (document.get("nets") or {}).items()}
         self.pin_net: dict[str, str] = {}
         self.part_pins: dict[str, list[str]] = {}
         for name, pins in self.nets.items():
             for pin in pins:
                 self.pin_net[pin] = name
-                designator = pin.rsplit(".", 1)[0]
+                designator = split_pin(pin)[0]
                 self.part_pins.setdefault(designator, []).append(pin)
         for pins in self.part_pins.values():
             pins.sort(key=_natural)
@@ -123,6 +128,21 @@ class Design:
         self.origin_mm: list | None = board.get("origin_mm")
 
     # ---------------------------------------------------------------- filters
+    def pin(self, text: str | None) -> str | None:
+        """The pin ``text`` names, in either spelling (``R1-1`` or ``R1.1``), when the design has it."""
+        if not text or any(char in text for char in "*?["):
+            return None
+        ref = pin_ref(*split_pin(text))
+        return ref if ref in self.pin_net and text not in self.nets and text not in self.components else None
+
+    def pin_filters(self, filters: Filters) -> Filters:
+        """``--net R1-1`` means the net on that pin, ``--part R1-1`` its part (``R1.1`` works too)."""
+        net, part = self.pin(filters.net), self.pin(filters.part)
+        if net is None and part is None:
+            return filters
+        return dataclasses.replace(filters, net=self.pin_net[net] if net else filters.net,
+                                   part=split_pin(part)[0] if part else filters.part)
+
     def part_matches(self, designator: str, filters: Filters) -> bool:
         component = self.components.get(designator) or {}
         if filters.fitted_only and not component.get("fitted", True):
@@ -177,8 +197,8 @@ def netlist_rows(design: Design, filters: Filters) -> list[dict]:
             continue
         pins = design.nets[name]
         if filters.fitted_only:
-            pins = [pin for pin in pins if design.components.get(pin.rsplit(".", 1)[0], {}).get("fitted", True)]
-        if part_filtered and not any(design.part_matches(pin.rsplit(".", 1)[0], filters) for pin in pins):
+            pins = [pin for pin in pins if design.components.get(split_pin(pin)[0], {}).get("fitted", True)]
+        if part_filtered and not any(design.part_matches(split_pin(pin)[0], filters) for pin in pins):
             continue
         if not pins:
             continue
@@ -189,7 +209,7 @@ def netlist_rows(design: Design, filters: Filters) -> list[dict]:
 def _filtered_designators(design: Design, filters: Filters) -> list[str]:
     designators = [d for d in sorted(design.components, key=_natural) if design.part_matches(d, filters)]
     if filters.net is not None:
-        touching = {pin.rsplit(".", 1)[0] for name, pins in design.nets.items() if _glob(filters.net, name) for pin in pins}
+        touching = {split_pin(pin)[0] for name, pins in design.nets.items() if _glob(filters.net, name) for pin in pins}
         designators = [d for d in designators if d in touching]
     return designators
 
@@ -221,9 +241,9 @@ def stackup_rows(design: Design) -> list[dict]:
     rows = []
     for layer in (design.document.get("board") or {}).get("stackup") or []:
         dielectric = layer.get("dielectric") or {}
-        rows.append({"layer": layer.get("name"), "copper_mm": layer.get("copper_mm"),
-                     "dielectric": dielectric.get("material") or "", "dielectric_mm": dielectric.get("height_mm"),
-                     "er": dielectric.get("er")})
+        rows.append({"layer": layer.get("name"), "copper_thickness_mm": layer.get("copper_thickness_mm"),
+                     "dielectric": dielectric.get("material") or "", "thickness_mm": dielectric.get("thickness_mm"),
+                     "dielectric_constant": dielectric.get("dielectric_constant")})
     return rows
 
 
@@ -241,13 +261,13 @@ def part_card(design: Design, designator: str) -> dict:
         card["sheet"] = component.get("sheet") or ""
     placement = component.get("placement")
     if location := component.get("sheet_position"):
-        card["sheet_position"] = {key: location.get(key) for key in ("sheet", "x_mils", "y_mils", "zone", "zone_reason")}
+        card["sheet_position"] = {key: location.get(key) for key in ("sheet", "x_mil", "y_mil", "zone", "zone_reason")}
     if placement:
         card["placement"] = {**{key: placement.get(key) for key in ("x_mm", "y_mm", "rotation_deg", "side")},
                              "frame": design.frame, **({"origin_mm": design.origin_mm} if design.origin_mm else {})}
     card["pin_count"] = component.get("pin_count")
     names = component.get("pin_names") or {}
-    card["pins"] = [{"pin": (number := pin.rsplit(".", 1)[1]), "name": names.get(number, ""), "net": design.pin_net[pin]}
+    card["pins"] = [{"pin": (number := split_pin(pin)[1]), "name": names.get(number, ""), "net": design.pin_net[pin]}
                     for pin in pins]
     return card
 
@@ -269,7 +289,7 @@ def net_card(design: Design, name: str) -> dict:
     name = design.net_name(name)
     pins = []
     for pin in design.nets[name]:
-        designator, number = pin.rsplit(".", 1)
+        designator, number = split_pin(pin)
         component = design.components.get(designator) or {}
         row = {"pin": pin, "value": value_of(component)}
         if _two_pin(design, designator):
@@ -346,8 +366,8 @@ def _part_card_text(card: dict) -> str:
             lines.append(f"{label}: {card[key]}")
     location = card.get("sheet_position")
     if location:
-        text = f"sheet position: {location.get('sheet') or '-'} x {_num(location.get('x_mils'))} mil, " \
-               f"y {_num(location.get('y_mils'))} mil"
+        text = f"sheet position: {location.get('sheet') or '-'} x {_num(location.get('x_mil'))} mil, " \
+               f"y {_num(location.get('y_mil'))} mil"
         if location.get("zone"):
             text += f", zone {location['zone']}"
         elif location.get("zone_reason"):
@@ -395,6 +415,7 @@ def render(document: dict, kind: str, *, target: str | None = None, within: floa
         raise ViewError("view near needs --within <mm>")
     filters = filters or Filters()
     design = Design(document)
+    filters = design.pin_filters(filters)
     design.check_filters(filters)
     if kind == "netlist":
         rows = netlist_rows(design, filters)
@@ -411,7 +432,7 @@ def render(document: dict, kind: str, *, target: str | None = None, within: floa
         return table if fmt == "tsv" else frame_line(design.frame, design.origin_mm) + "\n" + table
     if kind == "stackup":
         rows = stackup_rows(design)
-        return _dump(rows) if fmt == "json" else _table(rows, ["layer", "copper_mm", "dielectric", "dielectric_mm", "er"], fmt)
+        return _dump(rows) if fmt == "json" else _table(rows, ["layer", "copper_thickness_mm", "dielectric", "thickness_mm", "dielectric_constant"], fmt)
     if kind == "part":
         card = part_card(design, target)
         if fmt == "json":

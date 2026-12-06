@@ -1,4 +1,5 @@
 import copy
+import json
 
 import pytest
 
@@ -131,3 +132,53 @@ def test_apply_stays_strict_about_missing_libraries(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="is not an"):
         etch_board.apply(_Bridge(), stager, str(folder / "P.PrjPcb"), setup=setup)
     assert staged == [{"allow_missing_libraries": False}]
+
+
+def _host_shape():
+    """CURRENT as the host's pcb.board_setup.inspect projects it (the 0.3 mm width is coordinate 118110)."""
+    current = copy.deepcopy(CURRENT)
+    current["rules"].append({"name": "Holes", "kind": "max-min-hole-size", "scope1": "InNetClass('PWR')", "scope2": "All",
+                             "enabled": False, "comment": "fab", "properties": {"min_nm": 200000, "max_nm": 6300000}})
+    return current
+
+
+def test_pull_writes_the_short_readable_form():
+    short = etch_board.compact(_host_shape())
+    assert short["stackup"] == [
+        {"name": "Top Layer", "copper_thickness": "0.03556mm",
+         "dielectric": {"material": "FR-4", "thickness": "0.32004mm", "dielectric_constant": 4.8}},
+        {"name": "Bottom Layer", "copper_thickness": "0.03556mm"}]
+    assert short["rules"][0] == {"name": "Clearance", "kind": "Clearance", "properties": {"gap": "0.1778mm"}}
+    assert short["rules"][2] == {"name": "Holes", "kind": "MaxMinHoleSize", "scope1": "InNetClass('PWR')", "enabled": False,
+                                 "comment": "fab", "properties": {"min": "0.2mm", "max": "6.3mm"}}
+    assert short["classes"] == [{"kind": "net", "name": "PWR", "members": ["GND", "VCC"]}]
+    profile = short["impedance_profiles"][0]
+    assert profile["trace_width"] == "0.3mm" and "trace_gap_nm" not in profile and "trace_gap" not in profile
+    assert short["drill_pairs"] == [{"start_layer": "Top Layer", "stop_layer": "Bottom Layer", "kind": "regular"}]
+
+
+def test_short_old_and_mixed_forms_expand_to_the_host_shape_and_plan_nothing():
+    current = _host_shape()
+    short = json.loads(json.dumps(etch_board.compact(current)))       # through JSON text, as the file is read back
+    assert etch_board.expand(short, current) == current
+    assert etch_board.plan(current, short) == {"warnings": []}
+    assert etch_board.plan(current, copy.deepcopy(current)) == {"warnings": []}   # the 1.8.0 form
+    mixed = copy.deepcopy(short)
+    mixed["rules"][0].update(kind="eRule_Clearance", properties={"gap_nm": 177800})
+    mixed["rules"][2]["kind"] = "max-min-hole-size"
+    mixed["stackup"][0]["dielectric"] = {"material": "FR-4", "height_nm": 320040, "dielectric_constant": 4.8}
+    mixed["stackup"][1]["copper_thickness"] = "1.4mil"
+    mixed["classes"][0]["kind"] = "upsert-net-class"
+    assert etch_board.plan(current, mixed) == {"warnings": []}
+
+
+def test_short_form_edit_is_sent_in_the_writer_shape():
+    current = _host_shape()
+    short = etch_board.compact(current)
+    short["rules"][0]["properties"]["gap"] = "8mil"
+    short["impedance_profiles"][0]["trace_width"] = "0.25mm"
+    changes = etch_board.plan(current, short)
+    assert changes["rules"] == {"write": [{**current["rules"][0], "properties": {"gap_nm": 203200}}], "remove": []}
+    assert changes["impedance_profiles"][0]["trace_width_nm"] == 250000
+    with pytest.raises(ValueError, match="gap and gap_nm"):
+        etch_board.expand({"rules": [{"name": "C", "kind": "Clearance", "properties": {"gap": "1mm", "gap_nm": 1}}]})

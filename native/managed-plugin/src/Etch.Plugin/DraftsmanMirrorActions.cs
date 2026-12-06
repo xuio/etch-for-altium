@@ -11,6 +11,7 @@ internal static class DraftsmanMirrorActions
 {
     internal static object Pull(IClient client, JsonElement parameters)
     {
+        using var profAction = Prof.Span("draftsman.pull");
         JsonFields.Only(parameters, "design.draftsman.pull params", "path", "output_directory", "snapshot_path", "policy_hash", "force_refresh");
         JsonFields.Require(parameters, "path", "output_directory");
         var config = ServerConfig.Load();
@@ -115,6 +116,7 @@ internal static class DraftsmanMirrorActions
     }
     internal static object Capture(IClient client, JsonElement parameters)
     {
+        using var profAction = Prof.Span("draftsman.capture");
         JsonFields.Only(parameters, "design.draftsman.capture params", "path", "manifest_path", "objects_path", "page_address", "output_directory", "width", "height", "force");
         JsonFields.Require(parameters, "path", "manifest_path", "objects_path", "page_address", "output_directory");
         var config = ServerConfig.Load();

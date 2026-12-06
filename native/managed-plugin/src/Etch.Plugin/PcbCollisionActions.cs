@@ -82,8 +82,8 @@ internal static class PcbCollisionActions
 
     // ---------------------------------------------------------------- component clearance rules
 
-    internal static PCB.IPCB_Rule[] ComponentClearanceRules(PCB.IPCB_Board board) => PcbRuleActions.Rules(board)
-        .Where(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == PCB.TRuleKind.eRule_ComponentClearance)
+    internal static PCB.IPCB_Rule[] ComponentClearanceRules(PCB.IPCB_Board board) => PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eRuleObject")).Cast<PCB.IPCB_Rule>()
+        .Where(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == AltiumEnum.Value<PCB.TRuleKind>("eRule_ComponentClearance"))
         .OrderBy(rule => rule.GetState_UniqueId() ?? "", StringComparer.Ordinal).ThenBy(rule => rule.GetState_Name(), StringComparer.Ordinal).ToArray();
 
     internal static string CollisionModeName(int mode) => mode == ComponentBodyModeValue ? ComponentBodyMode : "native-mode-" + mode;
@@ -156,6 +156,8 @@ internal static class PcbCollisionActions
             File.Delete(report);
         var options = Options(board);
         var timer = System.Diagnostics.Stopwatch.StartNew();
+        var configureSpan = Prof.Span("drc.collision.configure");
+        var configureOpen = true;
         try
         {
             server.PreProcess();
@@ -166,11 +168,11 @@ internal static class PcbCollisionActions
                     {
                         var typed = (RT_PCB.IPCB_ComponentClearanceConstraint)(object)rule;
                         rule.SetState_DRCEnabled(true);
-                        typed.SetState_CollisionCheckMode(RT_PCB.TComponentCollisionCheckMode.eComponentBodyCheck);
+                        typed.SetState_CollisionCheckMode(AltiumEnum.Value<RT_PCB.TComponentCollisionCheckMode>("eComponentBodyCheck"));
                         typed.SetState_CheckComponentBoundary(false);
                         typed.SetState_DoNotCheckWithout3DBody(false);
                     }
-                var kinds = new RT_PCB.TRuleSet([RT_PCB.TRuleKind.eRule_ComponentClearance]);
+                var kinds = new RT_PCB.TRuleSet([AltiumEnum.Value<RT_PCB.TRuleKind>("eRule_ComponentClearance")]);
                 options.SetState_RuleSetToCheck(ref kinds);
                 options.SetState_MaxViolationCount(maxViolations);
                 options.SetState_DoMakeDRCFile(true);
@@ -183,19 +185,24 @@ internal static class PcbCollisionActions
             // readback must show exactly kind 24 and the requested limit before DRC runs.
             var adopted = Census(options);
             var adoptedRules = RuleStates(nativeRules);
-            if (!adopted.batch_rule_kinds.SequenceEqual([(int)RT_PCB.TRuleKind.eRule_ComponentClearance]) || adopted.max_violations != maxViolations
+            if (!adopted.batch_rule_kinds.SequenceEqual([(int)AltiumEnum.Value<RT_PCB.TRuleKind>("eRule_ComponentClearance")]) || adopted.max_violations != maxViolations
                 || !adopted.make_report || !adopted.create_violation_objects || adopted.check_external_netlist || adopted.include_pcb_health
                 || enforce && adoptedRules.Any(state => !state.enabled || state.mode != ComponentBodyModeValue || state.check_component_boundary || state.do_not_check_without_3d_body)
                 || !enforce && CanonicalJson.Hash(adoptedRules) != CanonicalJson.Hash(ruleStates))
                 throw new ApiException(422, "DRC_COLLISION_CONFIGURATION_NOT_ADOPTED", "Native DRC options/rules did not read back the kind-24 collision configuration.",
                     new { adopted, adopted_rules = adoptedRules, requested_max_violations = maxViolations, rule_policy = rulePolicy });
-            var nativePassed = PCB.IPCB_BoardHelper.RunBatchDesignRuleCheck(board, report, PCB.TDRCReportFileFormat.eDRC_Text, false, false);
+            configureSpan.Dispose();
+            configureOpen = false;
+            bool nativePassed;
+            using (Prof.Span("drc.collision.run"))
+                nativePassed = PCB.IPCB_BoardHelper.RunBatchDesignRuleCheck(board, report, AltiumEnum.Value<PCB.TDRCReportFileFormat>("eDRC_Text"), false, false);
+            using var readbackSpan = Prof.Span("drc.collision.readback");
             if (!File.Exists(report))
                 throw new ApiException(422, "DRC_COLLISION_EXECUTION_FAILED", "Native kind-24 batch DRC did not produce its report.", new { path, report, native_pass_result = nativePassed });
             var summary = PcbActions.ParseTextDrcSummary(report);
             // Consume violation identities before any clear (07 gotcha); records branch on the
             // object id before any primitive cast (E08) inside ObjectRecords.Pcb.
-            var violations = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eViolationObject)
+            var violations = DrcCollisionCore.Ordered(PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eViolationObject")), PcbActions.ViolationOrderKey)
                 .Select(value => CollisionViolation(board, value, path, documentSha256)).ToArray();
             if (summary.Violations != violations.Length)
                 throw new ApiException(422, "DRC_COLLISION_REPORT_MISMATCH", "The fresh kind-24 report count differs from the typed violation objects.",
@@ -219,6 +226,7 @@ internal static class PcbCollisionActions
                 report_rule_violation_count = summary.RuleViolations,
                 truncated = violations.Length >= maxViolations,
                 max_violations = maxViolations,
+                source = "dedicated-pass",
                 checked_rule_kinds = adopted.batch_rule_kinds,
                 report_path = report,
                 report_sha256 = reportSha,
@@ -231,6 +239,9 @@ internal static class PcbCollisionActions
         }
         finally
         {
+            if (configureOpen)
+                configureSpan.Dispose();
+            using var restoreSpan = Prof.Span("drc.collision.restore");
             try
             {
                 server.PreProcess();
@@ -257,6 +268,57 @@ internal static class PcbCollisionActions
             }
             finally { PcbActions.ClearTransientViolations(path); }
         }
+    }
+
+    /// <summary>Whether the board has an enabled authored kind-24 rule (the main pass can then stand in, see
+    /// DrcCollisionCore.MainPassMayCover).</summary>
+    internal static bool AnyEnabledRule(PCB.IPCB_Board board) => ComponentClearanceRules(board).Any(rule => rule.GetState_DRCEnabled());
+
+    /// <summary>The collision block from the main batch pass, which checked the same authored kind-24 rules (the
+    /// caller proved MainPassMayCover before the pass). Null on any doubt: truncated, at the collision limit, or the
+    /// main report's kind-24 rows do not count exactly the typed kind-24 violations; the caller then runs the
+    /// separate pass as before. Same records, counts and passed flag as the separate pass.</summary>
+    internal static (object Result, bool? Passed)? FromMainPass(PCB.IPCB_Board board, string path, string documentSha256, string report, bool htmlReport,
+        IReadOnlyList<PCB.IPCB_Primitive> mainViolations, DrcOptionsCensus census, int maxViolations)
+    {
+        using var span = Prof.Span("drc.collision.from_main_pass");
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var kind24 = mainViolations.Where(value => PCB.IPCB_ViolationHelper.GetState_Rule((PCB.IPCB_Violation)value) is PCB.IPCB_Rule rule
+            && (int)PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == DrcCollisionCore.ComponentClearanceKind).ToArray();
+        int? reportCount;
+        try { reportCount = DrcCollisionCore.Kind24ReportCount(File.ReadAllText(report), htmlReport); }
+        catch (IOException) { return null; }
+        if (!DrcCollisionCore.MainPassCovered(mainViolations.Count, census.max_violations, kind24.Length, maxViolations, reportCount))
+            return null;
+        var rules = ComponentClearanceRules(board).Select(Describe).ToArray();
+        // The same stable order as the separate pass (PcbActions.ViolationOrderKey), whatever order the caller passed.
+        var violations = DrcCollisionCore.Ordered(kind24, PcbActions.ViolationOrderKey).Select(value => CollisionViolation(board, value, path, documentSha256)).ToArray();
+        using var stream = File.OpenRead(report);
+        var reportSha = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+        return (new
+        {
+            kind_checked = true,
+            reason = (string?)null,
+            passed = (bool?)(violations.Length == 0),
+            native_pass_result = violations.Length == 0,
+            rule_policy = "as-authored",
+            rules,
+            warnings = RuleWarnings(rules),
+            violation_count = violations.Length,
+            violations,
+            report_warning_count = (int?)null,
+            report_violation_count = reportCount,
+            report_rule_violation_count = reportCount,
+            truncated = false,
+            max_violations = maxViolations,
+            source = "main-pass",
+            checked_rule_kinds = new[] { DrcCollisionCore.ComponentClearanceKind },
+            report_path = report,
+            report_sha256 = reportSha,
+            elapsed_ms = timer.Elapsed.TotalMilliseconds,
+            options_mode = "main batch pass on the board's own options; it checked the authored kind-24 rules, so no separate pass ran",
+            authority = "Native batch DRC on the board's own rule set, which includes Component Clearance (kind 24) with the rules as authored; the kind-24 violations are the typed IPCB_Violation objects whose rule is kind 24, counted against the main report's Component Clearance rows; not truncated"
+        }, violations.Length == 0);
     }
 
     private static object CollisionViolation(PCB.IPCB_Board board, PCB.IPCB_Primitive value, string path, string sha)
@@ -343,7 +405,7 @@ internal static class PcbCollisionActions
             int colliding = 0, notApplicable = 0, missingRule = 0;
             foreach (var (a, b) in candidates)
             {
-                var gate = GeometryDistanceActions.GatedActualCheck(board, a.Component, b.Component, PCB.TRuleKind.eRule_ComponentClearance, "COLLISION_CHECK_MUTATED");
+                var gate = GeometryDistanceActions.GatedActualCheck(board, a.Component, b.Component, AltiumEnum.Value<PCB.TRuleKind>("eRule_ComponentClearance"), "COLLISION_CHECK_MUTATED");
                 if (gate.Rule is null && declared is not null)
                     throw new ApiException(422, "COLLISION_DOMINANT_RULE_MISSING", "No dominant Component Clearance rule for a declared pair.", new { first = a.Designator, second = b.Designator });
                 if (gate.Rule is null)
@@ -415,7 +477,7 @@ internal static class PcbCollisionActions
     private static List<Part> Parts(List<PCB.IPCB_Primitive> objects)
     {
         var bodies = new Dictionary<string, List<long[]>>(StringComparer.Ordinal);
-        foreach (var body in objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentBodyObject))
+        foreach (var body in objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject")))
         {
             if (Owner(body)?.GetState_UniqueId() is not { Length: > 0 } owner)
                 continue;
@@ -423,7 +485,7 @@ internal static class PcbCollisionActions
                 bodies[owner] = boxes = [];
             boxes.Add(Bounds(body));
         }
-        return objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject).Cast<PCB.IPCB_Component>().Select(component =>
+        return objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).Cast<PCB.IPCB_Component>().Select(component =>
         {
             var box = Bounds(component);
             if (Empty(component.GetState_UniqueId()) is { } uid && bodies.TryGetValue(uid, out var boxes))

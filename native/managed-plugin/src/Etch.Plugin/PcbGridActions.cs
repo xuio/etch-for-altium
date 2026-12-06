@@ -38,7 +38,7 @@ internal static class PcbGridActions
             var units = (JsonFields.String(parameters, "units") ?? "mm").ToLowerInvariant();
             if (units is not ("mm" or "mil"))
                 throw new ApiException(400, "PCB_UNITS_INVALID", "units must be mm or mil.");
-            context.Board.SetState_DisplayUnit(units == "mm" ? (int)PCB.TUnit.eMetric : (int)PCB.TUnit.eImperial);
+            context.Board.SetState_DisplayUnit(units == "mm" ? (int)AltiumEnum.Value<PCB.TUnit>("eMetric") : (int)AltiumEnum.Value<PCB.TUnit>("eImperial"));
             applied.Add(new
             {
                 op = "set-units",
@@ -116,7 +116,7 @@ internal static class PcbGridActions
         grid.SetProperty_NameW(name);
         grid.SetProperty_Enabled(JsonFields.Bool(spec, "enabled", true));
         grid.SetProperty_ComponentGrid(JsonFields.Bool(spec, "component_grid", false));
-        grid.SetProperty_DisplayUnit((int)PCB.TUnit.eMetric);
+        grid.SetProperty_DisplayUnit((int)AltiumEnum.Value<PCB.TUnit>("eMetric"));
         grid.SetProperty_Priority((uint)Math.Max(0, JsonFields.Int(spec, "priority", 0)));
         var origin = Point(spec, "origin_nm");
         PCB.IPCB_PlacementGridHelper.SetProperty_Origin(grid, new PCB.CoordPoint { X = NativeUnits.NanometersToCoord(origin[0]), Y = NativeUnits.NanometersToCoord(origin[1]) });
@@ -153,7 +153,7 @@ internal static class PcbGridActions
             status = "succeeded",
             path,
             sha256 = Hash(path),
-            units = board.Internal_GetState_DisplayUnit() == (int)PCB.TUnit.eMetric ? "mm" : "mil",
+            units = board.Internal_GetState_DisplayUnit() == (int)AltiumEnum.Value<PCB.TUnit>("eMetric") ? "mm" : "mil",
             snap_grid_nm = Nm(board.GetState_SnapGridSize()),
             visible_grid_nm = Nm(board.GetState_VisibleGridSize()),
             track_grid_nm = Nm(board.GetState_TrackGridSize()),

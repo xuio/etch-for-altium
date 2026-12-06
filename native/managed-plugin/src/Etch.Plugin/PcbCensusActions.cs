@@ -22,6 +22,7 @@ internal static class PcbCensusActions
 
     internal static object Inspect(IClient client, JsonElement parameters)
     {
+        JobProgress.Phase("Reading every PCB object");
         JsonFields.Only(parameters, "design.pcb.census params", "path", "artifact_path", "sample_limit", "property_sample_limit");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "path"));
@@ -279,38 +280,38 @@ internal static class PcbCensusActions
         };
     }
 
-    private static Type? InterfaceType(int objectId) => (PCB.TObjectId)objectId switch
+    private static Type? InterfaceType(int objectId) => AltiumEnum.NameOf((PCB.TObjectId)objectId) switch
     {
-        PCB.TObjectId.eTrackObject => typeof(PCB.IPCB_Track),
-        PCB.TObjectId.eArcObject => typeof(PCB.IPCB_Arc),
-        PCB.TObjectId.eViaObject => typeof(PCB.IPCB_Via),
-        PCB.TObjectId.ePadObject => typeof(PCB.IPCB_Pad),
-        PCB.TObjectId.eFillObject => typeof(PCB.IPCB_Fill),
-        PCB.TObjectId.eTextObject => typeof(PCB.IPCB_Text),
-        PCB.TObjectId.eRegionObject => typeof(PCB.IPCB_Region),
-        PCB.TObjectId.ePolyObject => typeof(PCB.IPCB_Polygon),
-        PCB.TObjectId.eDimensionObject => typeof(PCB.IPCB_Dimension),
-        PCB.TObjectId.eComponentObject => typeof(PCB.IPCB_Component),
-        PCB.TObjectId.eComponentBodyObject => typeof(PCB.IPCB_ComponentBody),
-        PCB.TObjectId.eNetObject => typeof(PCB.IPCB_Net),
-        PCB.TObjectId.eClassObject => typeof(PCB.IPCB_ObjectClass),
-        PCB.TObjectId.eRuleObject => typeof(PCB.IPCB_Rule),
-        PCB.TObjectId.eDifferentialPairObject => typeof(PCB.IPCB_DifferentialPair),
+        "eTrackObject" => typeof(PCB.IPCB_Track),
+        "eArcObject" => typeof(PCB.IPCB_Arc),
+        "eViaObject" => typeof(PCB.IPCB_Via),
+        "ePadObject" => typeof(PCB.IPCB_Pad),
+        "eFillObject" => typeof(PCB.IPCB_Fill),
+        "eTextObject" => typeof(PCB.IPCB_Text),
+        "eRegionObject" => typeof(PCB.IPCB_Region),
+        "ePolyObject" => typeof(PCB.IPCB_Polygon),
+        "eDimensionObject" => typeof(PCB.IPCB_Dimension),
+        "eComponentObject" => typeof(PCB.IPCB_Component),
+        "eComponentBodyObject" => typeof(PCB.IPCB_ComponentBody),
+        "eNetObject" => typeof(PCB.IPCB_Net),
+        "eClassObject" => typeof(PCB.IPCB_ObjectClass),
+        "eRuleObject" => typeof(PCB.IPCB_Rule),
+        "eDifferentialPairObject" => typeof(PCB.IPCB_DifferentialPair),
         _ => typeof(PCB.IPCB_Primitive)
     };
 
-    private static string Family(PCB.IPCB_Primitive primitive) => (PCB.TObjectId)primitive.Internal_GetState_ObjectID() switch
+    private static string Family(PCB.IPCB_Primitive primitive) => AltiumEnum.NameOf((PCB.TObjectId)primitive.Internal_GetState_ObjectID()) switch
     {
-        PCB.TObjectId.ePadObject => "pad",
-        PCB.TObjectId.eComponentObject => "component",
-        PCB.TObjectId.eComponentBodyObject => "component-body",
-        PCB.TObjectId.eNetObject => "net",
-        PCB.TObjectId.eClassObject => "class",
-        PCB.TObjectId.eRuleObject => "rule",
-        PCB.TObjectId.eDifferentialPairObject => "differential-pair",
-        PCB.TObjectId.eFromToObject => "from-to",
-        PCB.TObjectId.eViolationObject => "violation",
-        PCB.TObjectId.eConnectionObject => "connection",
+        "ePadObject" => "pad",
+        "eComponentObject" => "component",
+        "eComponentBodyObject" => "component-body",
+        "eNetObject" => "net",
+        "eClassObject" => "class",
+        "eRuleObject" => "rule",
+        "eDifferentialPairObject" => "differential-pair",
+        "eFromToObject" => "from-to",
+        "eViolationObject" => "violation",
+        "eConnectionObject" => "connection",
         _ => RoomActions.Family(primitive)
     };
 
@@ -371,11 +372,11 @@ internal static class PcbCensusActions
             return "dielectric";
         if (!electrical)
             return null;
-        if (id == PCB.TV6_Layer.eV6_TopLayer)
+        if (id == AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"))
             return "top-copper";
-        if (id == PCB.TV6_Layer.eV6_BottomLayer)
+        if (id == AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"))
             return "bottom-copper";
-        if (id >= PCB.TV6_Layer.eV6_InternalPlane1 && id <= PCB.TV6_Layer.eV6_InternalPlane16)
+        if (id >= AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16"))
             return "internal-plane";
         return id.ToString().Contains("MidLayer", StringComparison.Ordinal) ? "inner-copper" : "copper";
     }

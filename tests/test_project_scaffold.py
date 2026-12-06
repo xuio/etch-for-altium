@@ -99,3 +99,25 @@ def test_second_plan_is_empty_when_destination_matches(tmp_path):
     second = plan_scaffold(first["desired"], dest, observed={"desired_hash": first["desired_hash"]})
     assert second["summary"]["empty"] is True
     assert second["operations"] == []
+
+
+def test_readable_lengths_and_dielectric_constant_plan_like_the_nm_form():
+    from etch_for_altium.project_scaffold import expand
+    readable = _desired()
+    block = readable["documents"][0]["sheet_blocks"][0]
+    block["at"], block["size"] = ["30mm", "20mm"], [block.pop("size_nm")[0] / 1e6, "787.4015748mil"]
+    block.pop("at_nm")
+    block["entries"][0]["offset"] = "100mil"
+    del block["entries"][0]["offset_nm"]
+    readable["documents"][1]["ports"][0] = {"name": "AUDIO_L", "at": ["60mm", "20mm"]}
+    pcb = {"id": "pcb", "kind": "pcbdoc", "file": "B.PcbDoc", "template": "t.PcbDoc",
+           "vertices": [["0mm", "0mm"], ["10mm", "0mm"], ["10mm", "10mm"], ["0mm", "0mm"]],
+           "stackup": {"layers": [{"copper_thickness": "1.4mil", "dielectric_thickness": "0.1mm", "dielectric_constant": 4.2}]}}
+    readable["documents"].append(pcb)
+    nm = _desired()
+    nm["documents"].append({**{k: v for k, v in pcb.items() if k not in ("vertices", "stackup")},
+                            "vertices_nm": [[0, 0], [10000000, 0], [10000000, 10000000], [0, 0]],
+                            "stackup": {"layers": [{"copper_thickness_nm": 35560, "dielectric_thickness_nm": 100000,
+                                                    "dielectric_constant_ppm": 4200000}]}})
+    assert expand(readable) == nm and expand(nm) == nm
+    assert plan_scaffold(readable, "/tmp/empty-scaffold")["desired_hash"] == plan_scaffold(nm, "/tmp/empty-scaffold")["desired_hash"]

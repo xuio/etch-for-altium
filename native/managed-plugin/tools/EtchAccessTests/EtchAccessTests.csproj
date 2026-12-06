@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the plugin's exact pause policy (EtchPauseCore.cs) and access-log core (AccessLogCore.cs) on any OS:
+       neither file uses Altium or Windows types. Prints "PASS <case>" / "FAIL <case>: <detail>" and "<n> passed, <m> failed". -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net$([System.Environment]::Version.Major).0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+    <RootNamespace>Etch.Plugin</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Etch.Plugin\EtchPauseCore.cs" Link="EtchPauseCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\AccessLogCore.cs" Link="AccessLogCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\EtchPanelLookCore.cs" Link="EtchPanelLookCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\EtchClientsCore.cs" Link="EtchClientsCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\JobProgressCore.cs" Link="JobProgressCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\JobProgress.cs" Link="JobProgress.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\Prof.cs" Link="Prof.cs" />
+  </ItemGroup>
+</Project>

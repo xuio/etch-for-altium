@@ -33,6 +33,7 @@ internal static class LibraryActions
         PCB.GlobalVars.PCBServer is { } server && PCB.IPCB_ServerInterfaceHelper.GetPCBLibraryByPath(server, path) is not null;
     internal static object Inspect(IClient client, JsonElement parameters)
     {
+        using var profSpan = Prof.Span("library.inspect");
         JsonFields.Only(parameters, "library.inspect params", "path", "component", "footprint", "include_primitives", "page_offset", "page_limit", "artifact_path");
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("path", out var value) || value.ValueKind != JsonValueKind.String)
             throw new ApiException(400, "PATH_REQUIRED", "library.inspect requires params.path.");
@@ -81,8 +82,11 @@ internal static class LibraryActions
         var symbols = new JsonArray();
         var sources = new JsonArray();
         var totalOccurrences = 0;
+        var documentIndex = 0;
+        var documentCount = pathsValue.GetArrayLength();
         foreach (var pathNode in pathsValue.EnumerateArray())
         {
+            JobProgress.Report(documentIndex++, documentCount, "Reading SchDoc symbols");
             if (pathNode.ValueKind != JsonValueKind.String)
                 throw new ApiException(400, "INVALID_PATH", "Every paths entry must be a string.");
             var path = ServerConfig.Load().RequireAllowedPath(pathNode.GetString()!);
@@ -100,7 +104,7 @@ internal static class LibraryActions
             {
                 for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
                 {
-                    if (value.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSchComponent)
+                    if (value.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                         continue;
                     var component = (SCH.ISch_Component)value;
                     var designItem = component.GetState_DesignItemId();
@@ -314,6 +318,7 @@ internal static class LibraryActions
 
     private static void CloseDocument(IClient client, string path)
     {
+        using var profSpan = Prof.Span("document.close");
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var document = IClientHelper.GetDocumentByPath(client, path);
@@ -330,11 +335,14 @@ internal static class LibraryActions
         if (PCB.GlobalVars.PCBServer is null)
             client.StartServer("PCB");
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable after native StartServer.");
+        JobProgress.Phase("Loading " + Path.GetFileName(path));
         var library = FindOrLoadPcbLibraryForRead(server, path)
             ?? throw new ApiException(422, "PCBLIB_NOT_AVAILABLE_BY_PATH", $"Altium did not expose the requested library by path: {path}.");
         var components = new List<object>();
+        var footprintCount = library.ComponentCount();
         for (var index = 0; index < library.ComponentCount(); index++)
         {
+            JobProgress.Report(index, footprintCount, "Reading footprints");
             var component = PCB.IPCB_LibraryHelper.GetComponent(library, index);
             if (component is null)
                 continue;
@@ -491,8 +499,10 @@ internal static class LibraryActions
                 var common = new
                 {
                     object_id = (int)objectId,
+                    object_kind = AltiumKinds.PcbObject((int)objectId),
                     object_id_string = value.GetState_ObjectIDString(),
                     layer_id = (int)value.Internal_GetState_Layer(),
+                    layer_kind = AltiumKinds.Layer((int)value.Internal_GetState_Layer()),
                     layer_name = ((PCB.TV6_Layer)value.Internal_GetState_Layer()).ToString(),
                     identifier = value.GetState_Identifier(),
                     descriptor = value.GetState_DescriptorString(),
@@ -532,16 +542,16 @@ internal static class LibraryActions
                         y2 = NativeUnits.CoordToMillimeters(paint.Y2)
                     }
                 };
-                object specific = objectId switch
+                object specific = AltiumEnum.NameOf((PCB.TObjectId)objectId) switch
                 {
-                    (int)PCB.TObjectId.ePadObject => Pad((PCB.IPCB_Pad)value),
-                    (int)PCB.TObjectId.eViaObject => Via((PCB.IPCB_Via)value),
-                    (int)PCB.TObjectId.eTrackObject => Track((PCB.IPCB_Track)value),
-                    (int)PCB.TObjectId.eArcObject => Arc((PCB.IPCB_Arc)value),
-                    (int)PCB.TObjectId.eFillObject => Fill((PCB.IPCB_Fill)value),
-                    (int)PCB.TObjectId.eTextObject => Text((PCB.IPCB_Text)value),
-                    (int)PCB.TObjectId.eComponentBodyObject => Body((PCB.IPCB_ComponentBody)value),
-                    (int)PCB.TObjectId.eRegionObject => Region((PCB.IPCB_Region)value),
+                    "ePadObject" => Pad((PCB.IPCB_Pad)value),
+                    "eViaObject" => Via((PCB.IPCB_Via)value),
+                    "eTrackObject" => Track((PCB.IPCB_Track)value),
+                    "eArcObject" => Arc((PCB.IPCB_Arc)value),
+                    "eFillObject" => Fill((PCB.IPCB_Fill)value),
+                    "eTextObject" => Text((PCB.IPCB_Text)value),
+                    "eComponentBodyObject" => Body((PCB.IPCB_ComponentBody)value),
+                    "eRegionObject" => Region((PCB.IPCB_Region)value),
                     _ => new { kind = "other" }
                 };
                 result.Add(new
@@ -757,12 +767,14 @@ internal static class LibraryActions
         var iterator = SCH.ISch_LibHelper.SchLibIterator_Create(library) ?? throw new ApiException(422, "SCHLIB_ITERATOR_UNAVAILABLE", "Could not create SchLib iterator.");
         var components = new List<object>();
         var warnings = new List<object>();
+        var symbolsRead = 0;
         try
         {
             for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (value.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSchComponent)
+                if (value.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     continue;
+                JobProgress.Report(symbolsRead++, null, "Reading symbols");
                 var component = (SCH.ISch_Component)value;
                 var name = component.GetState_LibReference();
                 if (!string.IsNullOrWhiteSpace(selected) && !name.Equals(selected, StringComparison.OrdinalIgnoreCase))
@@ -828,7 +840,7 @@ internal static class LibraryActions
             for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
                 var objectId = value.Internal_GetState_ObjectId();
-                if (objectId is (int)SCH.TObjectId.eImplementation or (int)SCH.TObjectId.eImplementationMap or (int)SCH.TObjectId.eImplementationsList or (int)SCH.TObjectId.eMapDefiner)
+                if (AltiumEnum.NameOf((SCH.TObjectId)objectId) is "eImplementation" or "eImplementationMap" or "eImplementationsList" or "eMapDefiner")
                     continue;
                 var itemIndex = total++;
                 if (itemIndex < offset || result.Count >= limit)
@@ -838,6 +850,7 @@ internal static class LibraryActions
                 var common = new
                 {
                     object_id = (int)objectId,
+                    object_kind = AltiumKinds.SchObject((int)objectId),
                     identifier = Read(value.GetState_IdentifierString, warnings, componentName, itemIndex, objectId, "identifier"),
                     description = Read(value.GetState_DescriptionString, warnings, componentName, itemIndex, objectId, "description"),
                     unique_id = Read(value.GetState_UniqueId, warnings, componentName, itemIndex, objectId, "unique_id"),
@@ -850,19 +863,19 @@ internal static class LibraryActions
                     color = Read<int?>(() => (int)SCH.ISch_GraphicalObjectHelper.GetState_Color(graphical), warnings, componentName, itemIndex, objectId, "color"),
                     area_color = Read<int?>(() => (int)SCH.ISch_GraphicalObjectHelper.GetState_AreaColor(graphical), warnings, componentName, itemIndex, objectId, "area_color")
                 };
-                object specific = objectId switch
+                object specific = AltiumEnum.NameOf((SCH.TObjectId)objectId) switch
                 {
-                    (int)SCH.TObjectId.ePin => Pin((SCH.ISch_Pin)value),
-                    (int)SCH.TObjectId.eRectangle => new { kind = "rectangle", corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent() },
-                    (int)SCH.TObjectId.eLine => new { kind = "line", corner = SCH.ISch_LineHelper.GetState_Corner((SCH.ISch_Line)value), line_width = (int)SCH.ISch_LineHelper.GetState_LineWidth((SCH.ISch_Line)value), line_style = (int)SCH.ISch_LineHelper.GetState_LineStyle((SCH.ISch_Line)value) },
-                    (int)SCH.TObjectId.eArc => new { kind = "arc", radius_internal = ((SCH.ISch_Arc)value).GetState_Radius(), start_angle_deg = ((SCH.ISch_Arc)value).GetState_StartAngle(), end_angle_deg = ((SCH.ISch_Arc)value).GetState_EndAngle(), line_width = (int)SCH.ISch_ArcHelper.GetState_LineWidth((SCH.ISch_Arc)value) },
-                    (int)SCH.TObjectId.eEllipticalArc => new { kind = "elliptical-arc", radius_internal = ((SCH.ISch_Arc)value).GetState_Radius(), secondary_radius_internal = ((SCH.ISch_EllipticalArc)value).GetState_SecondaryRadius(), start_angle_deg = ((SCH.ISch_Arc)value).GetState_StartAngle(), end_angle_deg = ((SCH.ISch_Arc)value).GetState_EndAngle(), line_width = (int)SCH.ISch_ArcHelper.GetState_LineWidth((SCH.ISch_Arc)value) },
-                    (int)SCH.TObjectId.eEllipse => new { kind = "ellipse", radius_internal = ((SCH.ISch_Ellipse)value).GetState_Radius(), secondary_radius_internal = ((SCH.ISch_Ellipse)value).GetState_SecondaryRadius(), line_width = (int)SCH.ISch_CircleHelper.GetState_LineWidth((SCH.ISch_Circle)value), solid = ((SCH.ISch_Ellipse)value).GetState_IsSolid(), transparent = ((SCH.ISch_Ellipse)value).GetState_Transparent() },
-                    (int)SCH.TObjectId.ePolygon or (int)SCH.TObjectId.ePolyline => SchPolygon((SCH.ISch_Polygon)value, objectId),
-                    (int)SCH.TObjectId.eTextFrame => new { kind = "text", text = Read(value.GetState_Text, warnings, componentName, itemIndex, objectId, "text"), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent(), word_wrap = ((SCH.ISch_TextFrame)value).GetState_WordWrap(), show_border = ((SCH.ISch_TextFrame)value).GetState_ShowBorder() },
-                    (int)SCH.TObjectId.eLabel => Label((SCH.ISch_Label)value),
-                    (int)SCH.TObjectId.eDesignator => Parameter((SCH.ISch_Parameter)value, "designator"),
-                    (int)SCH.TObjectId.eParameter => Parameter((SCH.ISch_Parameter)value, "parameter"),
+                    "ePin" => Pin((SCH.ISch_Pin)value),
+                    "eRectangle" => new { kind = "rectangle", corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent() },
+                    "eLine" => new { kind = "line", corner = SCH.ISch_LineHelper.GetState_Corner((SCH.ISch_Line)value), line_width = (int)SCH.ISch_LineHelper.GetState_LineWidth((SCH.ISch_Line)value), line_style = (int)SCH.ISch_LineHelper.GetState_LineStyle((SCH.ISch_Line)value) },
+                    "eArc" => new { kind = "arc", radius_internal = ((SCH.ISch_Arc)value).GetState_Radius(), start_angle_deg = ((SCH.ISch_Arc)value).GetState_StartAngle(), end_angle_deg = ((SCH.ISch_Arc)value).GetState_EndAngle(), line_width = (int)SCH.ISch_ArcHelper.GetState_LineWidth((SCH.ISch_Arc)value) },
+                    "eEllipticalArc" => new { kind = "elliptical-arc", radius_internal = ((SCH.ISch_Arc)value).GetState_Radius(), secondary_radius_internal = ((SCH.ISch_EllipticalArc)value).GetState_SecondaryRadius(), start_angle_deg = ((SCH.ISch_Arc)value).GetState_StartAngle(), end_angle_deg = ((SCH.ISch_Arc)value).GetState_EndAngle(), line_width = (int)SCH.ISch_ArcHelper.GetState_LineWidth((SCH.ISch_Arc)value) },
+                    "eEllipse" => new { kind = "ellipse", radius_internal = ((SCH.ISch_Ellipse)value).GetState_Radius(), secondary_radius_internal = ((SCH.ISch_Ellipse)value).GetState_SecondaryRadius(), line_width = (int)SCH.ISch_CircleHelper.GetState_LineWidth((SCH.ISch_Circle)value), solid = ((SCH.ISch_Ellipse)value).GetState_IsSolid(), transparent = ((SCH.ISch_Ellipse)value).GetState_Transparent() },
+                    "ePolygon" or "ePolyline" => SchPolygon((SCH.ISch_Polygon)value, objectId),
+                    "eTextFrame" => new { kind = "text", text = Read(value.GetState_Text, warnings, componentName, itemIndex, objectId, "text"), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent(), word_wrap = ((SCH.ISch_TextFrame)value).GetState_WordWrap(), show_border = ((SCH.ISch_TextFrame)value).GetState_ShowBorder() },
+                    "eLabel" => Label((SCH.ISch_Label)value),
+                    "eDesignator" => Parameter((SCH.ISch_Parameter)value, "designator"),
+                    "eParameter" => Parameter((SCH.ISch_Parameter)value, "parameter"),
                     _ => new { kind = "other" }
                 };
                 result.Add(new
@@ -950,7 +963,7 @@ internal static class LibraryActions
     }
     private static object SchPolygon(SCH.ISch_Polygon polygon, int objectId) => new
     {
-        kind = objectId == (int)SCH.TObjectId.ePolygon ? "polygon" : "polyline",
+        kind = objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePolygon") ? "polygon" : "polyline",
         vertices = Enumerable.Range(1, polygon.GetState_VerticesCount()).Select(index => SCH.ISch_PolygonHelper.GetState_Vertex(polygon, index)).ToArray(),
         line_width = (int)SCH.ISch_PolygonHelper.GetState_LineWidth(polygon),
         solid = polygon.GetState_IsSolid(),
@@ -963,8 +976,10 @@ internal static class LibraryActions
     /// </summary>
     internal static List<CodecComponentPage> InspectSchLibraryCodec(IClient client, string path)
     {
+        var profOpen = Prof.Span("library.codec.open");
         _ = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCHLIB", path)
             ?? throw new ApiException(422, "SCHLIB_OPEN_FAILED", path);
+        profOpen.Dispose();
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var library = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) as SCH.ISch_Lib
             ?? throw new ApiException(422, "SCHLIB_NATIVE_UNAVAILABLE", path);
@@ -974,13 +989,14 @@ internal static class LibraryActions
         {
             for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (value.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSchComponent)
+                if (value.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     continue;
                 var component = (SCH.ISch_Component)value;
                 var name = component.GetState_LibReference();
                 if (string.IsNullOrWhiteSpace(name))
                     continue;
                 var warnings = new List<object>();
+                using var profComponent = Prof.Span("library.codec.sch_component");
                 var page = InspectSchPrimitivesCodec(component, 0, int.MaxValue, warnings, name);
                 pages.Add(new CodecComponentPage(CodecSchHeader(component, name), page.Primitives, warnings.Count == 0, null, page.Total));
             }
@@ -1001,7 +1017,7 @@ internal static class LibraryActions
         {
             for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (value.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSchComponent)
+                if (value.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     continue;
                 var component = (SCH.ISch_Component)value;
                 if (!component.GetState_LibReference().Equals(name, StringComparison.OrdinalIgnoreCase))
@@ -1048,7 +1064,7 @@ internal static class LibraryActions
             for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
                 var objectId = value.Internal_GetState_ObjectId();
-                if (objectId is (int)SCH.TObjectId.eImplementation or (int)SCH.TObjectId.eImplementationMap or (int)SCH.TObjectId.eImplementationsList or (int)SCH.TObjectId.eMapDefiner)
+                if (AltiumEnum.NameOf((SCH.TObjectId)objectId) is "eImplementation" or "eImplementationMap" or "eImplementationsList" or "eMapDefiner")
                     continue;
                 var itemIndex = total++;
                 if (itemIndex < offset || primitives.Count >= limit)
@@ -1070,6 +1086,7 @@ internal static class LibraryActions
         var common = new JsonObject
         {
             ["object_id"] = objectId,
+            ["object_kind"] = AltiumKinds.SchObject(objectId),
             ["identifier"] = Read(value.GetState_IdentifierString, warnings, componentName, itemIndex, objectId, "identifier"),
             ["description"] = Read(value.GetState_DescriptionString, warnings, componentName, itemIndex, objectId, "description"),
             ["unique_id"] = Read(value.GetState_UniqueId, warnings, componentName, itemIndex, objectId, "unique_id")
@@ -1102,18 +1119,18 @@ internal static class LibraryActions
         // though reflection and Internal_GetState_ObjectId both report 9.
         if (objectId == 9)
             return CodecSchEllipticalArc((SCH.ISch_EllipticalArc)value);
-        return objectId switch
+        return AltiumEnum.NameOf((SCH.TObjectId)objectId) switch
         {
-            (int)SCH.TObjectId.ePin => CodecSchPin((SCH.ISch_Pin)value),
-            (int)SCH.TObjectId.eRectangle => CodecSchRectangle((SCH.ISch_Rectangle)value, "rectangle"),
-            (int)SCH.TObjectId.eLine => CodecSchLine((SCH.ISch_Line)value),
-            (int)SCH.TObjectId.eArc => CodecSchArc((SCH.ISch_Arc)value),
-            (int)SCH.TObjectId.eEllipse => CodecSchEllipse((SCH.ISch_Ellipse)value),
-            (int)SCH.TObjectId.ePolygon or (int)SCH.TObjectId.ePolyline => CodecSchPolygon((SCH.ISch_Polygon)value, objectId),
-            (int)SCH.TObjectId.eTextFrame => CodecSchText((SCH.ISch_TextFrame)value, warnings, componentName, itemIndex, objectId),
-            (int)SCH.TObjectId.eLabel => CodecSchLabel((SCH.ISch_Label)value),
-            (int)SCH.TObjectId.eDesignator => CodecSchParameter((SCH.ISch_Parameter)value, "designator"),
-            (int)SCH.TObjectId.eParameter => CodecSchParameter((SCH.ISch_Parameter)value, "parameter"),
+            "ePin" => CodecSchPin((SCH.ISch_Pin)value),
+            "eRectangle" => CodecSchRectangle((SCH.ISch_Rectangle)value, "rectangle"),
+            "eLine" => CodecSchLine((SCH.ISch_Line)value),
+            "eArc" => CodecSchArc((SCH.ISch_Arc)value),
+            "eEllipse" => CodecSchEllipse((SCH.ISch_Ellipse)value),
+            "ePolygon" or "ePolyline" => CodecSchPolygon((SCH.ISch_Polygon)value, objectId),
+            "eTextFrame" => CodecSchText((SCH.ISch_TextFrame)value, warnings, componentName, itemIndex, objectId),
+            "eLabel" => CodecSchLabel((SCH.ISch_Label)value),
+            "eDesignator" => CodecSchParameter((SCH.ISch_Parameter)value, "designator"),
+            "eParameter" => CodecSchParameter((SCH.ISch_Parameter)value, "parameter"),
             _ => new JsonObject { ["kind"] = "other" }
         };
     }
@@ -1192,7 +1209,7 @@ internal static class LibraryActions
             vertices.Add(CodecPoint(SCH.ISch_PolygonHelper.GetState_Vertex(polygon, index)));
         return new JsonObject
         {
-            ["kind"] = objectId == (int)SCH.TObjectId.ePolygon ? "polygon" : "polyline",
+            ["kind"] = objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePolygon") ? "polygon" : "polyline",
             ["vertices"] = vertices,
             ["line_width"] = (int)SCH.ISch_PolygonHelper.GetState_LineWidth(polygon),
             ["solid"] = polygon.GetState_IsSolid(),
@@ -1292,7 +1309,7 @@ internal static class LibraryActions
         {
             for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (value.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eImplementation)
+                if (value.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eImplementation"))
                     continue;
                 var implementation = (SCHInterfaces.IImplementation)(object)value;
                 var key = implementation.GetState_ModelType() + "\n" + implementation.GetState_ModelName();
@@ -1368,11 +1385,14 @@ internal static class LibraryActions
         if (PCB.GlobalVars.PCBServer is null)
             client.StartServer("PCB");
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable after native StartServer.");
+        var profOpen = Prof.Span("library.codec.open");
         var library = FindOrLoadPcbLibraryForRead(server, path)
             ?? throw new ApiException(422, "PCBLIB_NOT_AVAILABLE_BY_PATH", path);
+        profOpen.Dispose();
         var pages = new List<CodecComponentPage>();
         for (var index = 0; index < library.ComponentCount(); index++)
         {
+            using var profComponent = Prof.Span("library.codec.pcb_component");
             var component = PCB.IPCB_LibraryHelper.GetComponent(library, index);
             if (component is null)
                 continue;
@@ -1476,16 +1496,16 @@ internal static class LibraryActions
     private static JsonObject CodecSpecific(PCB.IPCB_Primitive value)
     {
         var objectId = value.Internal_GetState_ObjectID();
-        return objectId switch
+        return AltiumEnum.NameOf((PCB.TObjectId)objectId) switch
         {
-            (int)PCB.TObjectId.ePadObject => CodecPad((PCB.IPCB_Pad)value),
-            (int)PCB.TObjectId.eViaObject => CodecVia((PCB.IPCB_Via)value),
-            (int)PCB.TObjectId.eTrackObject => CodecTrack((PCB.IPCB_Track)value),
-            (int)PCB.TObjectId.eArcObject => CodecArc((PCB.IPCB_Arc)value),
-            (int)PCB.TObjectId.eFillObject => CodecFill((PCB.IPCB_Fill)value),
-            (int)PCB.TObjectId.eTextObject => CodecText((PCB.IPCB_Text)value),
-            (int)PCB.TObjectId.eComponentBodyObject => CodecBody((PCB.IPCB_ComponentBody)value),
-            (int)PCB.TObjectId.eRegionObject => CodecRegion((PCB.IPCB_Region)value),
+            "ePadObject" => CodecPad((PCB.IPCB_Pad)value),
+            "eViaObject" => CodecVia((PCB.IPCB_Via)value),
+            "eTrackObject" => CodecTrack((PCB.IPCB_Track)value),
+            "eArcObject" => CodecArc((PCB.IPCB_Arc)value),
+            "eFillObject" => CodecFill((PCB.IPCB_Fill)value),
+            "eTextObject" => CodecText((PCB.IPCB_Text)value),
+            "eComponentBodyObject" => CodecBody((PCB.IPCB_ComponentBody)value),
+            "eRegionObject" => CodecRegion((PCB.IPCB_Region)value),
             _ => new JsonObject { ["kind"] = "other" }
         };
     }

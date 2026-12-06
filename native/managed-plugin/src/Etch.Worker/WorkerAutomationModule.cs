@@ -67,8 +67,11 @@ internal static class AutomationModule
     internal static bool HasExclusiveOperation => Volatile.Read(ref _exclusiveOperations) > 0;
     internal static void ReportActivity(string phase, string? message = null, double? completed = null, double? total = null, object? details = null)
     {
+        using var profSpan = Prof.Span("job.report_activity");
         var previous = Volatile.Read(ref _activity);
         Volatile.Write(ref _activity, new(phase, message, completed, total, previous.Phase, DateTimeOffset.UtcNow, details));
+        // Every activity report is also the running job's progress (panel, job status route, CLI, MCP).
+        JobProgress.FromActivity(phase, message, completed, total);
     }
     internal static void LeaseDocumentPaths(string[] paths) => (_documentLeaseRegistrar ?? throw new InvalidOperationException("Native document lease registrar is unavailable."))(paths);
     internal static void RetainNativeDependencyPaths(string[] paths) => (_nativeDependencyRetentionRegistrar ?? throw new InvalidOperationException("Native dependency retention registrar is unavailable."))(paths);

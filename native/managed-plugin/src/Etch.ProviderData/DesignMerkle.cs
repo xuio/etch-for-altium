@@ -73,6 +73,43 @@ public static class DesignMerkle
     public static string QualifiedHash(JsonNode value) =>
         "sha256:" + Convert.ToHexString(SHA256.HashData(CanonicalBytes(value))).ToLowerInvariant();
 
+    /// <summary>
+    /// Detached copy of a native action result that IR v2 can hash: every JSON number that is not a
+    /// 64-bit integer (a millimetre bound, a reflected double getter, a contact point) becomes its exact
+    /// invariant JSON literal as a string ("115.847"). Integers, strings, booleans and nulls are unchanged.
+    /// Reports that embed whole native results (design.check: snapshot, ECO, DRC, messages) use this
+    /// before <see cref="QualifiedHash"/>, which rejects floating-point numbers.
+    /// </summary>
+    public static JsonNode? IrNumbers(JsonNode? value)
+    {
+        switch (value)
+        {
+            case null:
+                return null;
+            case JsonObject obj:
+            {
+                var copy = new JsonObject();
+                foreach (var (key, child) in obj)
+                    copy[key] = IrNumbers(child);
+                return copy;
+            }
+            case JsonArray array:
+            {
+                var copy = new JsonArray();
+                foreach (var child in array)
+                    copy.Add(IrNumbers(child));
+                return copy;
+            }
+            default:
+                if (value.GetValueKind() != JsonValueKind.Number)
+                    return value.DeepClone();
+                var raw = value.ToJsonString();
+                return long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer)
+                    ? JsonValue.Create(integer)
+                    : JsonValue.Create(raw);
+        }
+    }
+
     public static JsonObject ManifestHashPayload(JsonObject value)
     {
         var payload = value.DeepClone().AsObject();

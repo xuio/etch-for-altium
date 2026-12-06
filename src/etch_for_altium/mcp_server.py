@@ -200,7 +200,7 @@ DAILY_TOOLS = [
         "(host path or local, staged) or a saved pcb.copper.inspect result .json (no host). query picks the question: "
         "geometry (fetch/cache + counts), under (part + one layer [+ margin]), gaps (net + within [+ layers, plan_view, kinds]), "
         "net (net), clearance (source_nets -> target_nets: names/globs/@ground/@supply [+ layers]), distance "
-        "(from_pad -> to_pad, DESIGNATOR.PIN), pair (nets [A,B] [+ coupled_within, layers]), reference (net + reference_nets). "
+        "(from_pad -> to_pad, DESIGNATOR-PIN), pair (nets [A,B] [+ coupled_within, layers]), reference (net + reference_nets). "
         "Distances in mm. status 'indeterminate' (exit_code 3) lists indeterminate_reasons: the numbers are bounds, not facts. "
         "No snapshot handle for the geometry: snapshots store the design export, not copper geometry; clearance source_nets/"
         "target_nets also take island:<id|name|member net> and class:<net class glob>, read from design (saved export "
@@ -216,8 +216,8 @@ DAILY_TOOLS = [
                              "kinds": {"type": "array", "items": {"enum": sorted(etch_spatial.NEAR_KINDS)},
                                        "description": "near: only these neighbour kinds"},
                              "source_nets": _STRINGS, "target_nets": _STRINGS,
-                             "from_pad": {"type": "string", "description": "distance: DESIGNATOR.PIN"},
-                             "to_pad": {"type": "string", "description": "distance: DESIGNATOR.PIN"},
+                             "from_pad": {"type": "string", "description": "distance: DESIGNATOR-PIN"},
+                             "to_pad": {"type": "string", "description": "distance: DESIGNATOR-PIN"},
                              "nets": _STRINGS,
                              "coupled_within": {"type": "number", "description": "pair: mm edge gap counted as coupled"},
                              "reference_nets": _STRINGS,
@@ -297,6 +297,9 @@ DAILY_TOOLS = [
          "part": _STRINGS, "net": {"type": "string"}, "region": {"type": "string"}, "region_absolute": {"type": "boolean"},
          "layers": _STRINGS, "size": {"type": "string"}, "all_sheets": {"type": "boolean"}, "pdf": {"type": "boolean"},
          "force": {"type": "boolean"}, "margin": {"type": "number"},
+         "drc": {"type": "boolean", "description": "PcbDoc: run Altium's DRC and show its own violation markers"},
+         "violation": {"type": "integer", "description": "PcbDoc: frame DRC violation N (1-based, etch check --drc order); implies drc"},
+         "projection": {"type": "string", "enum": ["orthographic", "perspective"], "description": "3D views: Altium's own projection (default orthographic)"},
          "output_directory": {"type": "string"}, "options": {"type": "object"}, "path": {"type": "string"}})},
     {"name": "etch_ipc", "description": (
         "Like `etch ipc`: run Altium's IPC footprint batch generator on CSV/XLSX inputs (local files are staged) and "
@@ -373,6 +376,17 @@ DAILY_TOOLS = [
 TOOLS = [
     *DAILY_TOOLS,
     {"name": "etch_health", "description": "Read the in-process Altium host health without dispatching native work.", "inputSchema": _schema()},
+    {"name": "etch_profile", "description": "Read the plugin profiler (`etch profile status|report`, docs/PROFILING.md): on/off, event counts, "
+                                            "the top spans by self time, the per-action breakdown and the measured profiler overhead. "
+                                            "job limits the report to those job ids. Read-only; starting and stopping is etch_profile_control.",
+     "inputSchema": _schema({"top": {"type": "integer", "minimum": 1, "maximum": 500},
+                             "job": {"type": "array", "items": {"type": "string"}, "maxItems": 100}})},
+    {"name": "etch_profile_control", "description": "Start, stop or clear the plugin profiler (`etch profile start|stop|clear`). Full MCP "
+                                                    "access only. Never a design write; scope limits it to jobs of those actions.",
+     "inputSchema": _schema({"op": {"type": "string", "enum": ["start", "stop", "clear"]},
+                             "scope": {"type": "array", "items": {"type": "string"}, "maxItems": 64},
+                             "max_events": {"type": "integer", "minimum": 1000, "maximum": 2000000},
+                             "include_details": {"type": "boolean"}}, ["op"])},
     {"name": "etch_convergence_plan", "description": "Run the declared library-to-output member planners serially and emit one hash-bound whole-project composite plan.", "inputSchema": _schema({"request_path": {"type": "string"}, "plan_path": {"type": "string"}, "receipt_path": {"type": "string"}}, ["request_path", "plan_path"])},
     {"name": "etch_convergence_apply", "description": "Apply one exact ELEVATED-or-higher whole-project plan through existing gated member transactions; stop at the first failure.", "inputSchema": _schema({"request_path": {"type": "string"}, "plan_path": {"type": "string"}, "expected_plan_hash": {"type": "string"}, "approval_path": {"type": "string"}, "attribution_ledger_path": {"type": "string"}, "receipt_path": {"type": "string"}, "rollback_on_failure": {"type": "boolean"}}, ["request_path", "plan_path", "expected_plan_hash", "approval_path", "attribution_ledger_path", "receipt_path"])},
     {"name": "etch_actions", "description": "Like `etch actions`: list managed actions by family as [name, flags (r/w + maturity), one-line summary]; filter matches name or description. No Altium; start here, then etch_describe.", "inputSchema": _schema({"filter": {"type": "string"}, "family": {"type": "string"}, "read_only": {"type": "boolean"}})},
@@ -382,7 +396,7 @@ TOOLS = [
     {"name": "etch_wait_idle", "description": "Wait for stable native Altium readiness without CPU or UI heuristics.", "inputSchema": _schema({"timeout_ms": {"type": "integer", "minimum": 0, "maximum": 60000}, "stable_ms": {"type": "integer", "minimum": 0, "maximum": 5000}})},
     {"name": "etch_recovery", "description": "Read crash-recovery journals and stale document-lock recovery.", "inputSchema": _schema()},
     {"name": "etch_submit", "description": "Submit a promoted native action without waiting.", "inputSchema": _schema({"action": {"type": "string"}, "params": {"type": "object"}, "idempotency_key": {"type": "string"}}, ["action"])},
-    {"name": "etch_job", "description": "Read a managed job and its message diagnostics.", "inputSchema": _schema({"job_id": {"type": "string", "pattern": "^[0-9a-fA-F]{32}$"}}, ["job_id"])},
+    {"name": "etch_job", "description": "Read a managed job and its message diagnostics; while it is queued or running, progress {label, done, total, rate, eta_s, elapsed_s, stalled, queue_ahead} says how far it is and about how long is left.", "inputSchema": _schema({"job_id": {"type": "string", "pattern": "^[0-9a-fA-F]{32}$"}}, ["job_id"])},
     {"name": "etch_cancel", "description": "Cancel a queued job; running native calls fail closed as not cancellable.", "inputSchema": _schema({"job_id": {"type": "string"}}, ["job_id"])},
     {"name": "etch_replay", "description": "Explicitly replay a terminal immutable job journal with a fresh idempotency key.", "inputSchema": _schema({"job_id": {"type": "string"}, "idempotency_key": {"type": "string"}}, ["job_id", "idempotency_key"])},
     {"name": "etch_artifacts", "description": "List opaque hash-bound artifacts attached to a managed job.", "inputSchema": _schema({"job_id": {"type": "string"}}, ["job_id"])},
@@ -881,7 +895,8 @@ def _design_document(bridge: Any, arguments: dict[str, Any], log: Log, *, use_ca
     if not project:
         raise etch_daily.InputError("ARGUMENT_REQUIRED", "name project (.PrjPcb or saved export .json) or snapshot")
     if str(project).lower().endswith(".json"):
-        return json.loads(Path(project).expanduser().read_text(encoding="utf-8")), {"exit_code": 0}
+        from .etch_design import upgrade
+        return upgrade(json.loads(Path(project).expanduser().read_text(encoding="utf-8"))), {"exit_code": 0}
     etch_ops.require_resolvable(project)
     return etch_ops.export(bridge, _stager(bridge, log), project, use_cache=use_cache), {"exit_code": 0}
 
@@ -1043,7 +1058,8 @@ def _render_document(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[s
         margin=float(arguments.get("margin", 3.0)), net=arguments.get("net"),
         region=etch_render_doc.parse_region(arguments.get("region")), region_absolute=bool(arguments.get("region_absolute")),
         all_sheets=bool(arguments.get("all_sheets")), pdf=bool(arguments.get("pdf")), force=bool(arguments.get("force")),
-        overwrite_host=bool(arguments.get("overwrite_host")), log=log)
+        overwrite_host=bool(arguments.get("overwrite_host")), log=log, drc=bool(arguments.get("drc")),
+        violation=arguments.get("violation"), projection=arguments.get("projection"))
     files = [{"document": item["document"], "file": entry["file"]} for item in manifest["documents"] for entry in item["files"]]
     value = {"target": document, "local_output_directory": manifest["output_directory"],
              "manifest": str(Path(manifest["output_directory"]) / "manifest.json"), "file_count": len(files), "files": files}
@@ -1054,6 +1070,9 @@ def _render_document(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[s
                   if item.get("highlight")]
     if highlights:                      # --net: matches and whether the native highlight was proven cleared
         value["highlights"] = highlights
+    drcs = [{"document": item["document"], **item["drc"]} for item in manifest["documents"] if item.get("drc")]
+    if drcs:                            # drc/violation: Altium's violation display was shown and cleared
+        value["drc"] = drcs
     _cap(value, "files")
     return {**value, "exit_code": 0}
 
@@ -1066,7 +1085,7 @@ def _daily_render(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
     result, code = etch_ops.render(
         bridge, library, arguments.get("output_directory"), only=_strings(arguments.get("only")),
         options=arguments.get("options"), strict=bool(arguments.get("strict")),
-        overwrite_host=bool(arguments.get("overwrite_host")), log=log)
+        overwrite_host=bool(arguments.get("overwrite_host")), projection=arguments.get("projection"), log=log)
     value = {key: result[key] for key in ("status", "kind", "path", "capture_count", "downloaded_count",
                                           "local_output_directory") if key in result}
     value["captures"] = [{"name": capture.get("name"), "view": capture.get("view"), "layer": capture.get("layer"),
@@ -1589,6 +1608,11 @@ class McpServer:
             return execute(load(arguments["manifest"]),self.bridge.call_job,journal_path=Path(arguments["journal"]))
         handlers: dict[str, Callable[[], Any]]={
             "etch_health": self.bridge.health,
+            "etch_profile": lambda: self.bridge.profile_status(top=int(arguments.get("top") or 30), jobs=arguments.get("job") or None),
+            "etch_profile_control": lambda: (self.bridge.profile_start(scope=arguments.get("scope"), max_events=arguments.get("max_events"),
+                                                                       include_details=bool(arguments.get("include_details")))
+                                             if arguments["op"] == "start" else self.bridge.profile_stop() if arguments["op"] == "stop"
+                                             else self.bridge.profile_clear()),
             "etch_status": lambda: _etch_status(arguments),
             "etch_convergence_plan": lambda: self.bridge.call("project.convergence.plan", {key: value for key, value in arguments.items() if value is not None}),
             "etch_convergence_apply": lambda: self.bridge.call("project.convergence.apply", {key: value for key, value in arguments.items() if value is not None}),
@@ -1768,6 +1792,7 @@ def main(argv: list[str] | None = None) -> int:
     effective_argv=list(argv) if argv is not None else sys.argv[1:]
     args=parser.parse_args(effective_argv)
     os.environ[etch_mcp_catalog.CONFINE_ENV]="1"      # in-process daily routes confine extra local files too
+    os.environ["ETCH_CLIENT_KIND"]="mcp"              # the plugin's access log shows MCP requests (X-Etch-Client)
     url_given=any(item == "--url" or item.startswith("--url=") for item in effective_argv)
     url_explicit=url_given or env_has("ETCH_URL")
     bridge=raw_bridge(args.url, url_explicit=url_explicit, token_file=args.token_file)

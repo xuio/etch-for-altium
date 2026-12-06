@@ -1,0 +1,74 @@
+<Project>
+  <!-- Altium surface manifest (docs/MANAGED-API.md, "Altium surface manifest"): for every dispatched action, the Altium
+       API items its code uses. Built from the same sources, references, defines and language options that csc compiles
+       (so an overlay build includes the overlay), embedded as Etch.AltiumSurface.json.gz and written uncompressed next
+       to the build output. The tool fails the build on an unannotated non-constant reflection name, a catalogue action
+       without a dispatch arm, or a compilation the tool cannot bind exactly. -p:EtchAltiumSurface=false skips it. -->
+  <PropertyGroup>
+    <EtchAltiumSurface Condition="'$(EtchAltiumSurface)' == ''">true</EtchAltiumSurface>
+    <ProvideCommandLineArgs Condition="'$(EtchAltiumSurface)' == 'true'">true</ProvideCommandLineArgs>
+    <_EtchSurfaceToolDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../tools/AltiumSurface'))/</_EtchSurfaceToolDir>
+    <_EtchSurfaceToolOut>$(_EtchSurfaceToolDir)bin/tool/</_EtchSurfaceToolOut>
+    <_EtchSurfaceDotnet>$(DOTNET_HOST_PATH)</_EtchSurfaceDotnet>
+    <_EtchSurfaceDotnet Condition="'$(_EtchSurfaceDotnet)' == ''">dotnet</_EtchSurfaceDotnet>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(EtchAltiumSurface)' == 'true'">
+    <_EtchSurfaceToolSource Include="$(_EtchSurfaceToolDir)*.cs;$(_EtchSurfaceToolDir)AltiumSurface.csproj" />
+  </ItemGroup>
+
+  <Target Name="EtchBuildAltiumSurfaceTool" Condition="'$(EtchAltiumSurface)' == 'true'" Inputs="@(_EtchSurfaceToolSource)" Outputs="$(_EtchSurfaceToolOut)AltiumSurface.dll">
+    <Exec Command="&quot;$(_EtchSurfaceDotnet)&quot; build &quot;$(_EtchSurfaceToolDir)AltiumSurface.csproj&quot; -c Release -o &quot;$(_EtchSurfaceToolDir)bin/tool&quot; -nologo -v q -p:NuGetAudit=false" />
+  </Target>
+
+  <!-- IntermediateOutputPath is known only after the SDK targets are evaluated, so the paths are set at run time. -->
+  <Target Name="_EtchAltiumSurfacePaths">
+    <PropertyGroup>
+      <_EtchSurfaceRsp>$(IntermediateOutputPath)altium-surface.rsp</_EtchSurfaceRsp>
+      <_EtchSurfaceGz>$(IntermediateOutputPath)Etch.AltiumSurface.json.gz</_EtchSurfaceGz>
+      <_EtchSurfaceJson>$(IntermediateOutputPath)Etch.AltiumSurface.json</_EtchSurfaceJson>
+    </PropertyGroup>
+  </Target>
+
+  <!-- The csc arguments that decide binding, from the items CoreCompile passes to csc. -->
+  <Target Name="EtchWriteAltiumSurfaceArgs" Condition="'$(EtchAltiumSurface)' == 'true'" DependsOnTargets="_EtchAltiumSurfacePaths;FindReferenceAssembliesForReferences;GenerateGlobalUsings">
+    <ItemGroup>
+      <_EtchSurfaceArg Include="/target:library;/nostdlib+" />
+      <_EtchSurfaceArg Include="/unsafe+" Condition="'$(AllowUnsafeBlocks)' == 'true'" />
+      <_EtchSurfaceArg Include="/langversion:$(LangVersion)" Condition="'$(LangVersion)' != ''" />
+      <_EtchSurfaceArg Include="/nullable:$(Nullable)" Condition="'$(Nullable)' != ''" />
+      <_EtchSurfaceArg Include="/define:$(DefineConstants.Replace(';', ','))" Condition="'$(DefineConstants)' != ''" />
+      <_EtchSurfaceArg Include="@(ReferencePathWithRefAssemblies->'/reference:&quot;%(FullPath)&quot;')" Condition="'%(ReferencePathWithRefAssemblies.Aliases)' == ''" />
+      <_EtchSurfaceArg Include="@(ReferencePathWithRefAssemblies->'/reference:%(Aliases)=&quot;%(FullPath)&quot;')" Condition="'%(ReferencePathWithRefAssemblies.Aliases)' != ''" />
+      <_EtchSurfaceArg Include="@(Compile->'&quot;%(FullPath)&quot;')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_EtchSurfaceRsp)" Lines="@(_EtchSurfaceArg)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup><_EtchSurfaceArg Remove="@(_EtchSurfaceArg)" /></ItemGroup>
+  </Target>
+
+  <Target Name="EtchAltiumSurfaceManifest" Condition="'$(EtchAltiumSurface)' == 'true'" BeforeTargets="CoreCompile"
+          DependsOnTargets="EtchBuildAltiumSurfaceTool;EtchWriteAltiumSurfaceArgs;_EtchAltiumSurfaceRun">
+    <ItemGroup>
+      <_CoreCompileResourceInputs Include="$(_EtchSurfaceGz)" LogicalName="Etch.AltiumSurface.json.gz" WithCulture="false" Type="Non-Resx" />
+      <FileWrites Include="$(_EtchSurfaceRsp);$(_EtchSurfaceGz);$(_EtchSurfaceJson)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_EtchAltiumSurfaceRun" Inputs="$(_EtchSurfaceRsp);@(Compile);@(ReferencePathWithRefAssemblies);$(_EtchSurfaceToolOut)AltiumSurface.dll" Outputs="$(_EtchSurfaceGz)">
+    <Exec Command="&quot;$(_EtchSurfaceDotnet)&quot; exec &quot;$(_EtchSurfaceToolOut)AltiumSurface.dll&quot; manifest --rsp &quot;$(_EtchSurfaceRsp)&quot; --base &quot;$(MSBuildProjectDirectory)&quot; --altium-system &quot;$(AltiumSystem)&quot; --out-json &quot;$(_EtchSurfaceJson)&quot; --out-gz &quot;$(_EtchSurfaceGz)&quot;" />
+  </Target>
+
+  <!-- Same compilation: csc must have compiled exactly the sources the manifest saw (catches target-order drift). -->
+  <Target Name="EtchAltiumSurfaceParity" AfterTargets="CoreCompile" DependsOnTargets="_EtchAltiumSurfacePaths" Condition="'$(EtchAltiumSurface)' == 'true' and '@(CscCommandLineArgs)' != ''">
+    <ReadLinesFromFile File="$(_EtchSurfaceRsp)"><Output TaskParameter="Lines" ItemName="_EtchSurfaceRspLine" /></ReadLinesFromFile>
+    <ItemGroup>
+      <_EtchSurfaceSeen Include="@(_EtchSurfaceRspLine)" Condition="$([System.String]::Copy('%(Identity)').EndsWith('.cs&quot;'))" />
+      <_EtchCscSource Include="@(CscCommandLineArgs)" Condition="$([System.String]::Copy('%(Identity)').EndsWith('.cs'))" />
+    </ItemGroup>
+    <Error Condition="'@(_EtchSurfaceSeen->Count())' != '@(_EtchCscSource->Count())'" Text="etch: the Altium surface manifest saw @(_EtchSurfaceSeen->Count()) source files but csc compiled @(_EtchCscSource->Count()); the manifest would not describe this assembly." />
+  </Target>
+
+  <Target Name="EtchCopyAltiumSurfaceJson" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="_EtchAltiumSurfacePaths" Condition="'$(EtchAltiumSurface)' == 'true'">
+    <Copy SourceFiles="$(_EtchSurfaceJson)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

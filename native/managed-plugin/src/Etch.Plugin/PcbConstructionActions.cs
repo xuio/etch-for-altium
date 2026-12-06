@@ -191,6 +191,7 @@ internal static class PcbConstructionActions
     }
     private static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
     {
+        using var profWalk = Prof.Span("pcb.board_walk");
         var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board)!;
         var values = new List<PCB.IPCB_Primitive>();
         try

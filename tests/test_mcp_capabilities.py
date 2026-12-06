@@ -21,10 +21,14 @@ PERSON_ONLY = {"model apply", "library.model_transform.apply", "release approve"
                "library.converge", "etch_converge", "work.remove",
                # Sealed approvals are person-only in restricted mode too
                "system.upgrade_gate.accept_canary", "schematic.sheet_book.accept",
+               # A manual Altium qualification approves writes on the user's word
+               "upgrade qualify",
                # Wrappers that always run a person-only action inherit its step
                "sheets keep", "project complete", "etch_project_complete", "upgrade check",
                # Selftest runs a no-op library.converge on its fixture library
-               "selftest", "etch_selftest"}
+               "selftest", "etch_selftest",
+               # Starting, stopping or clearing the plugin profiler (reading it is etch_profile)
+               "etch_profile_control"}
 
 
 def _all_tools():

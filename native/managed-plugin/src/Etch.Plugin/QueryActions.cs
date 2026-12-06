@@ -58,14 +58,14 @@ internal static class QueryActions
             {
                 foreach (var value in objects)
                     value.SetState_Selected(false);
-                var methods = new RT_Workspace.THighlightMethodSet(new[] { RT_Workspace.THighlightMethod.eHighlight_Select });
+                var methods = new RT_Workspace.THighlightMethodSet(new[] { AltiumEnum.Value<RT_Workspace.THighlightMethod>("eHighlight_Select") });
                 if (!manager.HighlightByExpression(expression, raw, methods))
                     throw new ApiException(422, "PCB_QUERY_EVALUATION_FAILED", "AD26 HighlightByExpression returned false.", new { expression });
                 matches = objects.Where(value => value.GetState_Selected()).ToArray();
             }
             finally { RestoreSelection(objects, snapshot); }
 
-            var packageByNet = matches.Any(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eNetObject) ? PinPackageLengths(objects) : null;
+            var packageByNet = matches.Any(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")) ? PinPackageLengths(objects) : null;
             var shaped = new List<JsonNode>();
             var unresolved = new List<object>();
             foreach (var match in matches.Take(limit))
@@ -125,7 +125,7 @@ internal static class QueryActions
     private static Dictionary<string, double> PinPackageLengths(List<PCB.IPCB_Primitive> objects)
     {
         var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-        foreach (var pad in objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePadObject))
+        foreach (var pad in objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")))
         {
             var net = RoomActions.NetName(pad);
             if (string.IsNullOrEmpty(net))
@@ -144,25 +144,25 @@ internal static class QueryActions
             catch (Exception error) when (error is COMException or InvalidCastException) { unavailable.Add(name); return null; }
         }
         double? length = null, width = null, routed = null, package = null;
-        switch (value.Internal_GetState_ObjectID())
+        switch (AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()))
         {
-            case (int)PCB.TObjectId.eTrackObject:
+            case "eTrackObject":
                 var track = (PCB.IPCB_Track)value;
                 length = Read("length_mm", () => NativeUnits.CoordToMillimeters((long)Math.Round(Math.Sqrt(Math.Pow((long)track.GetState_X2() - track.GetState_X1(), 2) + Math.Pow((long)track.GetState_Y2() - track.GetState_Y1(), 2)))));
                 width = Read("width_mm", () => NativeUnits.CoordToMillimeters(track.GetState_Width()));
                 break;
-            case (int)PCB.TObjectId.eArcObject:
+            case "eArcObject":
                 var arc = (PCB.IPCB_Arc)value;
                 length = Read("length_mm", () => NativeUnits.CoordToMillimeters(arc.GetState_Radius()) * Sweep(arc.GetState_StartAngle(), arc.GetState_EndAngle()) * Math.PI / 180.0);
                 width = Read("width_mm", () => NativeUnits.CoordToMillimeters(arc.GetState_LineWidth()));
                 break;
-            case (int)PCB.TObjectId.ePadObject:
+            case "ePadObject":
                 package = Read("pin_package_length_mm", () => NativeUnits.CoordToMillimeters(((RT_PCB.IPCB_Pad2)(object)value).GetState_PinPackageLength()));
                 break;
-            case (int)PCB.TObjectId.eFromToObject:
+            case "eFromToObject":
                 length = routed = Read("routed_length_mm", () => NativeUnits.CoordToMillimeters(((RT_PCB.IPCB_FromTo)(object)value).GetState_RoutedLength()));
                 break;
-            case (int)PCB.TObjectId.eNetObject:
+            case "eNetObject":
                 var net = (PCB.IPCB_Net)value;
                 length = routed = Read("routed_length_mm", () => NativeUnits.CoordToMillimeters(net.GetState_RoutedLength()));
                 var name = TryString(net.GetState_Name);
@@ -170,7 +170,7 @@ internal static class QueryActions
                 break;
         }
         // Net length = native routed length plus the pads' pin-package lengths on that net.
-        var netLength = value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eNetObject
+        var netLength = value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")
             ? new { routed_length_mm = routed, pin_package_length_mm = package, total_length_mm = routed + (package ?? 0) }
             : null;
         return new { length_mm = length, width_mm = width, pin_package_length_mm = package, net_length = netLength, unavailable_fields = unavailable };
@@ -327,10 +327,10 @@ internal static class QueryActions
         return null;
     }
 
-    private static string? SchematicNet(SCH.ISch_BasicContainer value, int id) => id switch
+    private static string? SchematicNet(SCH.ISch_BasicContainer value, int id) => AltiumEnum.NameOf((SCH.TObjectId)id) switch
     {
-        (int)SCH.TObjectId.eNetLabel or (int)SCH.TObjectId.ePowerObject => ((SCH.ISch_GraphicalObject)value).GetState_Text(),
-        (int)SCH.TObjectId.ePort => ((SCH.ISch_Port)value).GetState_Name(),
+        "eNetLabel" or "ePowerObject" => ((SCH.ISch_GraphicalObject)value).GetState_Text(),
+        "ePort" => ((SCH.ISch_Port)value).GetState_Name(),
         _ => null
     };
 

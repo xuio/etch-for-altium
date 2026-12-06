@@ -85,9 +85,18 @@ internal static class ReloadableWorkerHost
         }
         try
         {
+            // The running job's progress sink into the worker's own JobProgress copy (a missing method on an older
+            // worker is a no-op: Invoke returns null).
+            try { worker.Invoke("AttachProgress", (object?)JobProgress.Current); }
+            catch (Exception) { }
             return Decode(worker.Invoke("Execute", client, dispatcher, (Action<string[]>)DocumentLifecycleSession.LeaseDocumentPaths, (Action<string[]>)DocumentLifecycleSession.RetainNativeDependencyPaths, action, parameters.GetRawText()), action);
         }
-        finally { InvocationComplete(); }
+        finally
+        {
+            try { worker.Invoke("AttachProgress", (object?)null); }
+            catch (Exception) { }
+            InvocationComplete();
+        }
     }
 
     internal static object ActivityStatus()
@@ -185,9 +194,12 @@ internal static class ReloadableWorkerHost
 
     internal static ActionCapability[] Capabilities()
     {
+        ActionCapability[] list;
         lock (Gate)
             // Parsed once per loaded worker generation (a reload, i.e. a new worker file, brings a new generation).
-            return _active is null ? CapabilityCatalog.All : _active.CapabilityList;
+            list = _active is null ? CapabilityCatalog.All : _active.CapabilityList;
+        // Actions the running Altium's API no longer supports are marked unavailable-altium-incompatible (cached probe).
+        return AltiumCompat.Apply(list);
     }
 
     internal static ActionCapability? FindCapability(string action) => Capabilities().FirstOrDefault(item => item.Action == action);
@@ -243,6 +255,8 @@ internal static class ReloadableWorkerHost
                     _lastUnloadVerified = false;
                 }
                 var result = StatusObject();
+                try { _ = AltiumCompat.Current(); }   // probe the new generation's surface manifest once, now
+                catch (Exception ex) { AutomationModule.WriteDiagnostic("altium-surface-probe-error", ex.ToString()); }
                 AutomationModule.WriteDiagnostic("worker-reloaded", JsonSerializer.Serialize(result, JsonOptions.Indented));
                 return result;
             }

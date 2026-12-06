@@ -25,8 +25,8 @@ clone, never from a larger checkout: the wheel and sdist take LICENSE, package d
 they are built in. `tests/test_etch_resources.py` builds both and checks that the wheel is complete.
 The release publishes the wheel only; the sdist is not a release asset.
 
-`etch setup --from-source`, `etch dev` and `etch upgrade check` need this source checkout; an installed wheel
-refuses them with a pointer here.
+`etch setup --from-source` and `etch dev` need this source checkout; an installed wheel refuses them with a
+pointer here. `etch upgrade check` runs from either.
 
 ## .NET pieces that do not need Altium (any OS)
 
@@ -44,7 +44,7 @@ PATH they build it on first use; without `dotnet` they skip with that reason.
 
 You need:
 
-- Windows 10/11 x64 with Altium Designer installed and licensed;
+- Windows 10/11 x64 with Altium Designer installed;
 - the .NET 8 SDK (`dotnet --list-sdks`);
 - PowerShell 5.1 or 7, in a terminal opened with **Run as administrator** for the install step.
 
@@ -60,29 +60,49 @@ By hand, step by step:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass -Force
-.\windows\build-plugin.ps1 -AltiumSystem 'C:\Program Files\Altium\<version>\System' [-Dotnet <path to dotnet.exe>]
+.\windows\build-plugin.ps1 [-AltiumRefs <folder>] [-Dotnet <path to dotnet.exe>]
 .\windows\install-plugin.ps1
 .\windows\configure-managed-http-listener.ps1 -Mode Loopback -AllowedRoots @('C:\Etch')
 .\windows\start-managed-altium.ps1
 etch doctor
 ```
 
-`build-plugin.ps1` builds `Etch.Plugin` and `Etch.Worker` against the given `System` folder with
-warnings as errors (including the banned-API analyzer, vendored under `vendor/nuget/`).
+`build-plugin.ps1` builds `Etch.Plugin` and `Etch.Worker` with warnings as errors (including the banned-API
+analyzer, vendored under `vendor/nuget/`). One etch build runs on every supported Altium, so it compiles against the
+**oldest** supported Altium (26.10.1.5), not the installed one: a *reference set* is a folder with that Altium's
+`X2.EXE` and its `System` folder, copied from an Altium 26.10.1.5 installation. Altium's binaries are proprietary:
+keep the set outside the repository (default `C:\Etch\altium-refs\26.10.1.5`, or `-AltiumRefs <folder>` /
+`ETCH_ALTIUM_REFS`) and never commit it. Without a reference set a development build falls back to the installed
+Altium's `System` folder (`-AltiumSystem <folder>` picks another one); that fails on Altium 26.12 and later, which
+reference .NET 10 assemblies. `-Release` refuses anything but the 26.10.1.5 set. The build records the Altium it
+compiled against in its surface manifest (`compiled_against`).
 
-To make a zip that `etch setup --plugin-zip` accepts on another machine with the same Altium build:
+The build also runs etch's own analyzer (`src/Etch.Analyzers`, compiled first against the Roslyn inside the .NET SDK,
+so no package download). Its rule ETCH001 rejects any direct use of an Altium enum member, such as
+`PCB.TV6_Layer.eV6_TopLayer`, and ETCH002 rejects a constant number cast to an Altium enum: C# would bake the number
+into the build, and Altium renumbers enums between releases. Look the member up by name instead:
+`AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer")`, `AltiumEnum.Is(layer, "eV6_TopLayer")`, or switch on
+`AltiumEnum.NameOf(layer)` with string cases. `nameof(PCB.TV6_Layer.eV6_TopLayer)` stays allowed. The analyzer targets
+the runtime of the SDK that builds it, so build with the `dotnet` CLI (as `build-plugin.ps1` does); a Visual Studio
+build that runs the .NET Framework compiler cannot load it.
+
+To make a zip that `etch setup --plugin-zip` installs on another machine:
 
 ```powershell
 etch plugin package                 # -> dist/etch-plugin-<version>.zip + .sha256, with a manifest of module hashes
 ```
 
-A package records the Altium modules it was built against; setup refuses it on a different Altium build
-unless you pass `--force` (or build there with `--from-source`).
+A package records the Altium modules it was built against. On a different Altium build setup installs it with a
+note: the plugin checks every action against the running Altium when it loads, and writes wait for a
+qualification ([docs/INSTALL.md](docs/INSTALL.md#after-an-altium-update)). A zip without that record is refused
+(`PACKAGE_ALTIUM_UNKNOWN`) unless you pass `--force`.
 
 ## After changing the plugin
 
 - `etch selftest` (about 8 s) checks readiness, dialogs, the action catalogue and a refresh/converge/render
   round trip on a fixture.
-- `etch upgrade check` (several minutes) runs the behavioural canary; run it after an Altium update too.
+- `etch upgrade check` (a few minutes) runs the self test, one write case per action family on throwaway
+  copies of bundled fixtures; run it after an Altium update too. What to check for a new Altium release:
+  [docs/ALTIUM-UPDATES.md](docs/ALTIUM-UPDATES.md).
 - If you added or changed an action, regenerate `generated/` (`python scripts/generate_api_surface.py`)
   and run the Python suite again.

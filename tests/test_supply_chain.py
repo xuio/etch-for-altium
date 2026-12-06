@@ -27,6 +27,9 @@ def _tree(root: Path, payload: bytes = b"plugin") -> Path:
     (root / product.PLUGIN_MANIFEST_DIR).mkdir(parents=True)
     for name in product.PLUGIN_MANIFESTS:
         (root / product.PLUGIN_MANIFEST_DIR / name).write_text(name)
+    surface = root / product.PLUGIN_SURFACE_OUTPUT        # compiled against the pinned reference set
+    surface.parent.mkdir(parents=True)
+    surface.write_text(json.dumps({"compiled_against": {"altium_version": product.ALTIUM_COMPILE_TARGET}}))
     (root / "config").mkdir()
     (root / "config" / product.DIALOG_POLICY).write_text("{}")
     (root / "windows").mkdir()
@@ -183,6 +186,39 @@ def test_release_profile_drops_the_test_channel_and_refuses_it(tmp_path):
         etch_setup.package(tmp_path / "x.zip", root=root, release=True)
     assert error.value.code == "PACKAGE_TEST_CHANNEL" and "-Release" in error.value.hint
     assert etch_setup.package(tmp_path / "dev.zip", root=root)["test_host_approvals"] is True   # dev builds keep it
+
+
+def test_release_compiles_against_the_pinned_oldest_altium(tmp_path):
+    """One release serves every supported Altium: it is built against the oldest one's reference set, never the
+    installed Altium, and the zip records which Altium that was."""
+    script = (WINDOWS / "build-plugin.ps1").read_text()
+    assert f"$CompileTarget = '{product.ALTIUM_COMPILE_TARGET}'" in script
+    assert "[string]$AltiumRefs = ''" in script and "$env:ETCH_ALTIUM_REFS" in script
+    assert "A release build compiles against the pinned Altium $CompileTarget reference set, not an installed" in script
+    assert "if ($Release -and $refsVersion -ne $CompileTarget)" in script and "is missing or incomplete" in script
+    assert "@refs" in (WINDOWS / "package-release.ps1").read_text().split("build-plugin.ps1")[1].split("\n")[0]
+    root = _tree(tmp_path / "t")
+    ok = etch_setup.package(tmp_path / "ok.zip", root=root, release=True, altium_version="26.12.2.9")  # built on 26.12
+    assert ok["altium_compiled_against"] == "26.10.1.5" and ok["altium_versions"] == ["26.10.1.5"]
+    surface = root / product.PLUGIN_SURFACE_OUTPUT
+    for compiled in ({"altium_version": "26.12.2.9"}, {"altium_version": "unknown"}, None):
+        if compiled is None:
+            surface.unlink()
+        else:
+            surface.write_text(json.dumps({"compiled_against": compiled}))
+        with pytest.raises(SetupError) as error:
+            etch_setup.package(tmp_path / "x.zip", root=root, release=True)
+        assert error.value.code == "PACKAGE_ALTIUM_REFS" and "-AltiumRefs" in error.value.hint
+    dev = etch_setup.package(tmp_path / "dev.zip", root=root)          # a dev build may use any Altium
+    assert dev["altium_compiled_against"] is None and dev["altium_versions"] == []
+    with zipfile.ZipFile(tmp_path / "ok.zip") as archive:          # the release workflow refuses a zip without it
+        manifest = json.loads(archive.read("etch-plugin.json"))
+    manifest["test_host_approvals"] = manifest["legacy_names"] = False
+    manifest.pop("altium_compiled_against")
+    with zipfile.ZipFile(tmp_path / "old.zip", "w") as archive:
+        archive.writestr("etch-plugin.json", json.dumps(manifest))
+    with pytest.raises(SystemExit, match="not the pinned 26.10.1.5 reference set"):
+        stamp_release_pin.pin_for(tmp_path / "old.zip", manifest["etch_version"])
 
 
 def _built_dlls() -> list[Path]:

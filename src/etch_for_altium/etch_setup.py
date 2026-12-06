@@ -330,10 +330,20 @@ def test_channel_hits(paths: list[Path], markers: tuple[bytes, ...] = TEST_CHANN
     return hits
 
 
+def compiled_against(surface: Path) -> str | None:
+    """The Altium version a build compiled against (its surface manifest's ``compiled_against``), or None."""
+    try:
+        value = json.loads(surface.read_text(encoding="utf-8-sig")).get("compiled_against", {}).get("altium_version")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, str) and value and value != "unknown" else None
+
+
 def package(output: Path, *, root: Path = TOOL_ROOT, build_output: Path | None = None, stamp: Path | None = None,
-            altium_version: str | None = None, release: bool = False) -> dict:
+            altium_version: str | None = None, release: bool = False, surface: Path | None = None) -> dict:
     """Write a self-contained plugin zip + ``<zip>.sha256``; returns the manifest (also inside the zip).
-    ``release``: refuse binaries that carry the test-only approval channel (build with -p:EtchReleaseBuild=true)."""
+    ``release``: refuse binaries that carry the test-only approval channel (build with -p:EtchReleaseBuild=true)
+    and binaries not compiled against the pinned oldest supported Altium (``product.ALTIUM_COMPILE_TARGET``)."""
     layout = package_layout(root, build_output)
     missing = [str(source) for source, _ in layout if not source.is_file()]
     if missing:
@@ -346,12 +356,21 @@ def package(output: Path, *, root: Path = TOOL_ROOT, build_output: Path | None =
                          "or pre-rename names): " + "; ".join(hits + legacy),
                          "rebuild with the release profile: windows/build-plugin.ps1 -Release (or dotnet build "
                          "-p:EtchReleaseBuild=true), then package again")
+    compiled = compiled_against(surface or root / product.PLUGIN_SURFACE_OUTPUT)
+    if release and compiled != product.ALTIUM_COMPILE_TARGET:
+        raise SetupError("PACKAGE_ALTIUM_REFS", f"the built plugin was compiled against Altium {compiled or 'unknown'}, "
+                         f"not the pinned reference set of Altium {product.ALTIUM_COMPILE_TARGET}",
+                         "rebuild with windows/build-plugin.ps1 -Release -AltiumRefs <folder with that Altium's X2.EXE "
+                         "and System> (docs/RELEASING.md), then package again")
     stamp = stamp or root / product.PLUGIN_STAMP_OUTPUT
     modules = parse_stamp(stamp.read_text(encoding="utf-8-sig")) if stamp.is_file() else {}
     manifest = {
         "schema": product.PACKAGE_SCHEMA, "hrid": product.PLUGIN_HRID, "etch_version": __version__,
         "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "altium_versions": [altium_version] if altium_version else [],
+        # the Altium the DLLs were compiled against wins over the detected installed one (a release built on 26.12
+        # against the 26.10.1.5 reference set is "for 26.10.1.5"; its altium_modules are that set's)
+        "altium_versions": [compiled] if compiled else ([altium_version] if altium_version else []),
+        "altium_compiled_against": compiled,
         "altium_modules": modules,
         "test_host_approvals": bool(hits),
         "legacy_names": bool(legacy),
@@ -689,8 +708,8 @@ def plugin_registration_check(receipt: Mapping[str, Any] | None = None) -> tuple
     if active is None:
         return None
     if _same_folder(active, installed):
-        return "ok", "plugin", f"Altium loads the installed release {installed}", ""
-    return ("warn", "plugin", f"Altium loads {active or 'no etch plugin'}, not the release etch setup installed "
+        return "ok", "registration", f"Altium loads the installed release {installed}", ""
+    return ("warn", "registration", f"Altium loads {active or 'no etch plugin'}, not the release etch setup installed "
             f"({installed})", "re-run the etch installer, or `etch setup --plugin-zip <etch-plugin-*.zip>` "
             "(switches Altium back to the release build)")
 
@@ -1034,11 +1053,12 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
             raise SetupError("PACKAGE_ALTIUM_UNKNOWN", "the package carries no Altium module stamp, so its fit "
                              "with this Altium cannot be checked", "use a package from `etch plugin package`, "
                              "--from-source, or --force")
-        if compatibility == "mismatch" and not args.force:
-            raise SetupError("PACKAGE_ALTIUM_MISMATCH",
-                             f"the package was built against different Altium modules ({', '.join(differing[:5])})",
-                             "use the package for this Altium version, or --from-source (or --force: writes stay "
-                             "blocked/unconfirmed until the canary passes)")
+        if compatibility == "mismatch":
+            # One release serves every supported Altium: it compiles against the oldest one, so on a later Altium
+            # the modules differ by design. The plugin checks each action's Altium API at load (incompatible ones
+            # are hidden), and writes wait for a qualification record (`etch upgrade check`, the maintainer list).
+            log(f"note: this Altium differs from the build's Altium ({len(differing)} modules); etch checks each "
+                "action against it when Altium loads, and writes wait for `etch upgrade check` or the maintainer list")
     up_to_date = bool(new_hash and receipt.get("dll_sha256") == new_hash and receipt.get("status") == "installed"
                       and Path(str(receipt.get("extension_root", ""))).is_dir()
                       and receipt_targets(receipt, altium))
@@ -1212,7 +1232,7 @@ def add_arguments(sub: Any) -> None:
                          help="only write this user's etch config (mode local); no plugin, Altium or doctor. The "
                               "installer runs it as the user who started setup when an admin account elevates it")
     setup_p.add_argument("--wait", type=float, default=240.0, help="seconds to wait for the plugin listener (default 240)")
-    setup_p.add_argument("--force", action="store_true", help="reinstall even when up to date / accept a module mismatch")
+    setup_p.add_argument("--force", action="store_true", help="reinstall even when up to date / accept a package without a module stamp")
     setup_p.add_argument("--allow-remote", action="append", metavar="ADDRESS_OR_CIDR",
                          help="host: serve the plugin over https to this client address/CIDR (repeatable); "
                               "prints the connection line for `etch setup --connect`")

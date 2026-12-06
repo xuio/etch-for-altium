@@ -44,6 +44,8 @@ internal static class NativeProcessPolicy
     internal static void Dispatch(IClient client, string process, ref string parameters, object? view)
     {
         RequireProcessAllowed(process);
+        using var profSpan = Prof.Span("altium.process", process);
+        Prof.Count("altium_process_calls");
         ((IProcessLauncher)client).SendMessage(process, ref parameters, view);
     }
 

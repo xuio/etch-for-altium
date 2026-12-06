@@ -24,6 +24,7 @@ internal static class McadActions
 
     internal static object Inspect(IClient client, JsonElement parameters)
     {
+        using var profAction = Prof.Span("mcad.inspect");
         JsonFields.Only(parameters, "pcb.mcad.inspect params", "path", "include_vias");
         var path = OpenPath(client, parameters, "pcb.mcad.inspect");
         var board = Board(path);
@@ -39,9 +40,9 @@ internal static class McadActions
         var outlineRaw = new Lazy<JsonObject>(() => PcbCopperActions.OutlineRaw(board));
         foreach (var value in objects)
         {
-            switch (value.Internal_GetState_ObjectID())
+            switch (AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()))
             {
-                case (int)PCB.TObjectId.ePadObject:
+                case "ePadObject":
                     var pad = (PCB.IPCB_Pad)value;
                     if (pad.GetState_HoleSize() <= 0)
                         break;
@@ -63,7 +64,7 @@ internal static class McadActions
                         pad_nm = NativeUnits.CoordToNanometers(Math.Max(pad.GetState_TopXSize(), pad.GetState_TopYSize()))
                     });
                     break;
-                case (int)PCB.TObjectId.eViaObject when includeVias:
+                case "eViaObject" when includeVias:
                     var via = (PCB.IPCB_Via)value;
                     holes.Add(new
                     {
@@ -77,7 +78,7 @@ internal static class McadActions
                         pad_nm = NativeUnits.CoordToNanometers(via.GetState_Size())
                     });
                     break;
-                case (int)PCB.TObjectId.eComponentObject:
+                case "eComponentObject":
                     var component = (PCB.IPCB_Component)value;
                     var row = PcbMirrorActions.Component(component);
                     var (x1, y1, x2, y2) = FootprintBounds(component);
@@ -87,7 +88,7 @@ internal static class McadActions
                         NativeUnits.CoordToNanometers(x2), NativeUnits.CoordToNanometers(y2));
                     components.Add(row);
                     break;
-                case (int)PCB.TObjectId.eRegionObject when PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)value) == PCB.TRegionKind.eRegionKind_BoardCutout:
+                case "eRegionObject" when PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)value) == AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout"):
                 {
                     // Same predicate as pcb.copper.inspect (identity OR outline-sized bbox + >= 99 % area): the board shape is never a cutout.
                     var cutout = new { unique_id = ExchangeId(value, "cutout"), owner = IsMcad(value) ? "mcad" : "ecad", detail = RoomActions.PrimitiveDetail(board, value) };
@@ -144,6 +145,7 @@ internal static class McadActions
     /// </summary>
     internal static object ExportStep(IClient client, JsonElement parameters)
     {
+        using var profAction = Prof.Span("mcad.export_step");
         JsonFields.Only(parameters, "pcb.mcad.export_step params", "project_path", "outjob_path", "output_directory", "overrides");
         var project = WorkspaceActions.ResolveProject(parameters);
         var config = ServerConfig.Load();
@@ -177,7 +179,10 @@ internal static class McadActions
         Directory.CreateDirectory(outputDirectory);
         var before = Directory.EnumerateFiles(outputDirectory, "*", SearchOption.AllDirectories).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var request = new System.Text.StringBuilder(overrides);
-        var accepted = step.DM_Generate_OutputFilesTo(outputDirectory, request);
+        bool accepted;
+        using (Prof.Span("mcad.step_generate"))
+            accepted = step.DM_Generate_OutputFilesTo(outputDirectory, request);
+        using var profHash = Prof.Span("mcad.step_hash");
         var files = Directory.EnumerateFiles(outputDirectory, "*", SearchOption.AllDirectories)
             .Where(path => !before.Contains(path) || File.GetLastWriteTimeUtc(path) > DateTime.UtcNow.AddMinutes(-5))
             .Select(path => new { path, bytes = new FileInfo(path).Length, sha256 = Sha256(path) }).ToArray();
@@ -198,6 +203,7 @@ internal static class McadActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
+        using var profAction = Prof.Span("mcad.apply");
         JsonFields.Only(parameters, "pcb.mcad.apply params", "path", "expected_sha256", "outline", "cutouts", "holes", "keepouts", "height_zones");
         var path = OpenPath(client, parameters, "pcb.mcad.apply");
         var expected = JsonFields.String(parameters, "expected_sha256") ?? throw new ApiException(400, "EXPECTED_SHA256_REQUIRED", "");
@@ -249,7 +255,7 @@ internal static class McadActions
                             layer = "Multi-Layer",
                             points_nm = Points(row),
                             name = Id(row),
-                            region_kind = (int)PCB.TRegionKind.eRegionKind_BoardCutout
+                            region_kind = (int)AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout")
                         }, JsonOptions.Default), []));
                 if (keepouts is { } keepoutRows)
                     counts["keepouts"] = Replace(board, server, objects, "keepout", keepoutRows, (id, row) => RoomActions.CreateGeometry(server, board, "keepout", id,
@@ -281,7 +287,7 @@ internal static class McadActions
             if (heightZones is { } requestedZones)
             {
                 var zones = PcbRuleActions.Rules(Board(path)).Count(rule => (rule.GetState_Name() ?? "").StartsWith(ZonePrefix, StringComparison.Ordinal)
-                    && PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == PCB.TRuleKind.eRule_ConfinementConstraint);
+                    && PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint"));
                 if (zones != requestedZones.GetArrayLength())
                     throw new ApiException(422, "MCAD_READBACK_MISMATCH", "height_zones", new
                     {
@@ -339,7 +345,7 @@ internal static class McadActions
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
-                if (primitive.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eTextObject)
+                if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eTextObject"))
                     continue;
                 var rectangle = PCB.IPCB_PrimitiveHelper.BoundingRectangle(primitive);
                 if (rectangle.X1 > rectangle.X2 || rectangle.Y1 > rectangle.Y2)
@@ -381,7 +387,7 @@ internal static class McadActions
             if (side is not ("top" or "bottom"))
                 throw new ApiException(400, "MCAD_ZONE_SIDE_INVALID", side);
             var points = Points(row);
-            var room = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, PCB.TRuleKind.eRule_ConfinementConstraint) as PCB.IPCB_ConfinementConstraint
+            var room = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint")) as PCB.IPCB_ConfinementConstraint
                 ?? throw new ApiException(422, "ROOM_CREATE_FAILED", id);
             var name = ZonePrefix + id;
             room.SetState_Name(name);
@@ -389,17 +395,17 @@ internal static class McadActions
             room.SetState_Scope2Expression("All");
             room.SetState_DRCEnabled(false);
             room.SetState_Comment("mcad height zone");
-            PCB.IPCB_ConfinementConstraintHelper.SetState_ConstraintLayer(room, side == "top" ? PCB.TV6_Layer.eV6_TopLayer : PCB.TV6_Layer.eV6_BottomLayer);
+            PCB.IPCB_ConfinementConstraintHelper.SetState_ConstraintLayer(room, side == "top" ? AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer") : AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"));
             room.SetState_PointCount(points.Length);
             for (var index = 0; index < points.Length; index++)
                 PCB.IPCB_ConfinementConstraintHelper.SetState_Segments(room, index, new PCB.PolySegment
                 {
-                    Kind = PCB.TPolySegmentType.ePolySegmentLine,
+                    Kind = AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"),
                     Vx = NativeUnits.NanometersToCoord(points[index][0]),
                     Vy = NativeUnits.NanometersToCoord(points[index][1])
                 });
             board.AddPCBObject(room);
-            var limit = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, PCB.TRuleKind.eRule_MaxMinHeight)
+            var limit = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinHeight"))
                 ?? throw new ApiException(422, "RULE_CREATE_FAILED", id);
             var max = row.GetProperty("max_height_nm").GetInt64();
             var min = row.TryGetProperty("min_height_nm", out var minValue) ? minValue.GetInt64() : 0;
@@ -429,10 +435,10 @@ internal static class McadActions
     {
         var rules = PcbRuleActions.Rules(board);
         var result = new List<object>();
-        foreach (var room in rules.Where(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == PCB.TRuleKind.eRule_ConfinementConstraint).Cast<PCB.IPCB_ConfinementConstraint>())
+        foreach (var room in rules.Where(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint")).Cast<PCB.IPCB_ConfinementConstraint>())
         {
             var name = room.GetState_Name() ?? "";
-            var limit = rules.FirstOrDefault(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == PCB.TRuleKind.eRule_MaxMinHeight
+            var limit = rules.FirstOrDefault(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinHeight")
                 && ((rule.GetState_Scope1Expression() ?? "").Replace(" ", "").Equals($"WithinRoom('{name}')", StringComparison.OrdinalIgnoreCase)
                     || (rule.GetState_Scope1Expression() ?? "").Replace(" ", "").Equals($"TouchesRoom('{name}')", StringComparison.OrdinalIgnoreCase)));
             if (limit is null)
@@ -443,7 +449,7 @@ internal static class McadActions
                 room = name,
                 owner = name.StartsWith(ZonePrefix, StringComparison.Ordinal) ? "mcad" : "ecad",
                 rule = limit.GetState_Name(),
-                side = PCB.IPCB_ConfinementConstraintHelper.GetState_ConstraintLayer(room) == PCB.TV6_Layer.eV6_BottomLayer ? "bottom" : "top",
+                side = PCB.IPCB_ConfinementConstraintHelper.GetState_ConstraintLayer(room) == AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer") ? "bottom" : "top",
                 points_nm = Enumerable.Range(0, room.GetState_PointCount()).Select(index =>
                 {
                     var segment = PCB.IPCB_ConfinementConstraintHelper.GetState_Segments(room, index);
@@ -484,9 +490,9 @@ internal static class McadActions
         var size = row.TryGetProperty("pad_nm", out var padValue) ? NativeUnits.NanometersToCoord(padValue.GetInt64()) : hole;
         if (size < hole)
             throw new ApiException(400, "MCAD_HOLE_PAD_TOO_SMALL", uniqueId);
-        var pad = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, PCB.TObjectId.ePadObject, PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default) as PCB.IPCB_Pad
+        var pad = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("ePadObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_Pad
             ?? throw new ApiException(422, "PAD_CREATE_FAILED", uniqueId);
-        pad.SetState_Layer((int)PCB.TV6_Layer.eV6_MultiLayer);
+        pad.SetState_Layer((int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer"));
         pad.SetState_Name(Id(row));
         pad.SetState_XLocation(NativeUnits.NanometersToCoord(at[0].GetInt64()));
         pad.SetState_YLocation(NativeUnits.NanometersToCoord(at[1].GetInt64()));
@@ -518,20 +524,20 @@ internal static class McadActions
 
     internal static bool IsMcad(PCB.IPCB_Primitive value) => (value.GetState_UnionIndex() & 0x7FFF0000) == Tag;
 
-    private static string? Kind(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() switch
+    private static string? Kind(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) switch
     {
-        (int)PCB.TObjectId.ePadObject => "hole",
-        (int)PCB.TObjectId.eRegionObject when PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)value) == PCB.TRegionKind.eRegionKind_BoardCutout => "cutout",
+        "ePadObject" => "hole",
+        "eRegionObject" when PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)value) == AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout") => "cutout",
         _ when PcbKeepoutState.IsKeepout(value) => "keepout",
         _ => null
     };
 
     /// <summary>"mcad:&lt;kind&gt;:&lt;name&gt;" for mcad-owned objects, else the native unique id.</summary>
     private static string ExchangeId(PCB.IPCB_Primitive value, string kind) => IsMcad(value)
-        ? $"mcad:{kind}:{value.Internal_GetState_ObjectID() switch
+        ? $"mcad:{kind}:{AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) switch
         {
-            (int)PCB.TObjectId.ePadObject => ((PCB.IPCB_Pad)value).GetState_Name(),
-            (int)PCB.TObjectId.eRegionObject => ((PCB.IPCB_Region)value).GetState_Name(),
+            "ePadObject" => ((PCB.IPCB_Pad)value).GetState_Name(),
+            "eRegionObject" => ((PCB.IPCB_Region)value).GetState_Name(),
             _ => ""
         }}"
         : value.GetState_UniqueId() ?? "";
@@ -543,7 +549,7 @@ internal static class McadActions
         var vertex = row.GetProperty("vertex_nm");
         var segment = new PCB.PolySegment
         {
-            Kind = kind == "arc" ? PCB.TPolySegmentType.ePolySegmentArc : PCB.TPolySegmentType.ePolySegmentLine,
+            Kind = kind == "arc" ? AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentArc") : AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"),
             Vx = NativeUnits.NanometersToCoord(vertex[0].GetInt64()),
             Vy = NativeUnits.NanometersToCoord(vertex[1].GetInt64())
         };

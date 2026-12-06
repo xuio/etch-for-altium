@@ -157,7 +157,9 @@ def canonical_bytes(value: Any) -> bytes:
 
 
 def content_hash(value: Any) -> str:
-    return "sha256:" + hashlib.sha256(canonical_bytes(value)).hexdigest()
+    """Identity of a canonical document. A library bundle is hashed in its full form, so the short
+    form ``etch pull`` writes and the full form the host reads carry the same hash."""
+    return "sha256:" + hashlib.sha256(canonical_bytes(expand_form(value))).hexdigest()
 
 
 #: Font 1 of a new SchLib: Altium's default system font, in the current ``font_spec`` form.
@@ -356,7 +358,14 @@ def canonical(value: dict) -> dict:
 
 
 def load(path: str | Path) -> dict:
-    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    """Read a canonical document. A library bundle in the short form comes back in the full form."""
+    return expand_form(json.loads(Path(path).read_text(encoding="utf-8-sig")))
+
+
+def expand_form(document: Any) -> Any:
+    """A library bundle in any accepted form -> the full form the host plans with (other documents unchanged)."""
+    from . import library_form
+    return library_form.expand(document) if library_form.is_bundle(document) else document
 
 
 def _text_value(value: Any) -> Any:

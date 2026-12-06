@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from .etch_design import pin_ref, split_pin, upgrade
 from .etch_views import part_number, value_of
 
 #: Part kinds. ``unknown`` is a part no rule recognised.
@@ -371,11 +372,13 @@ class Netlist:
     def __init__(self, document: dict, *, overrides: dict[str, tuple[str, str]] | None = None):
         if "components" not in document or "nets" not in document:
             raise ValueError("not an etch export document (expected 'components' and 'nets')")
-        self.nets: dict[str, list[str]] = {name: list(pins) for name, pins in (document.get("nets") or {}).items()}
+        document = upgrade(document)
+        self.nets: dict[str, list[str]] = {name: [pin_ref(*split_pin(pin)) for pin in pins]
+                                           for name, pins in (document.get("nets") or {}).items()}
         self.pin_net: dict[str, str] = {pin: name for name, pins in self.nets.items() for pin in pins}
         pins_of: dict[str, dict[str, str]] = {}
         for pin, net in self.pin_net.items():
-            designator, _, number = pin.rpartition(".")
+            designator, number = split_pin(pin)
             pins_of.setdefault(designator, {})[number] = net
         components = document.get("components") or {}
         self.parts: dict[str, Part] = {}

@@ -71,11 +71,23 @@ etch_for_altium = ["skills/*/SKILL.md", "release-pin.json"]
   "generated/action-params.json",
   "native/managed-plugin/src/Etch.Plugin/ReOverlay.cs",
   "native/managed-plugin/fixtures/provider-pad-mask-seeds.PcbLib",
+  "fixtures/open-source/nodemcu-devkit/NODEMCU_ESP12.PrjPCB",
+  "fixtures/open-source/nodemcu-devkit/NODEMCU_ESP12.PcbDoc",
+  "fixtures/open-source/nodemcu-devkit/NODEMCU_ESP12.SchDoc",
+  "fixtures/open-source/nodemcu-devkit/LICENSE.upstream",
+  "fixtures/model-transform-calibration-matrix.json",
+  "fixtures/dxf/native-import-mm.dxf",
   "windows/new-managed-api-certificate.ps1",
   "windows/configure-managed-http-listener.ps1",
   "windows/uninstall-managed-plugin.ps1",
   "windows/dismiss-altium-dialog.ps1",
   "windows/dismiss-altium-dialog.vbs",
+  "windows/etch-update-prompt.ps1",
+  "windows/etch-update-run.ps1",
+  "config/update-signing-key.pub",
+  # The signed maintainer list of known-good Altium builds (etch_resources.OPTIONAL).
+  "config/etch-altium-compat.json",
+  "config/etch-altium-compat.json.sig",
 ]
 
 # Test helpers in tests/ are imported as top-level modules (monorepo_files, providerdata_cli, ...).

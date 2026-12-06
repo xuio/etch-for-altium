@@ -66,6 +66,8 @@ internal static class AltiumNotifications
         var path = data is null ? null : DocumentPath(data);
         // A save raised inside an etch job (the job's own DoSafeFileSave) is a self-write.
         var selfWrite = EtchSelfWriteGuard.IsActive || _dispatcher?.DialogRunningAction is not null;
+        if (type == DocumentType)
+            _dispatcher?.NoteDocumentChange();   // coalescing state generation
         if (type == DocumentType && !string.IsNullOrEmpty(path) && !selfWrite && (code == DocumentSaved.ToString() || (code == DocumentModifiedChanged.ToString() && SavedEdge(data!, path))))
         {
             Interlocked.Increment(ref _saves);

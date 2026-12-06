@@ -58,7 +58,7 @@ internal sealed class SelectionMapping
     {
         var logical = new Logical(Nets(value));
         // A pin, wire or label maps to a logical net only, never to a physical pad or channel (S2).
-        if (value.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSchComponent)
+        if (value.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
             return new(logical, Verdict("unmapped", "logical_only"));
         if (_missing is not null)
             return new(logical, Verdict("unmapped", _missing));
@@ -159,7 +159,7 @@ internal sealed class SelectionMapping
                 iterator.SetState_FilterAll();
                 for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
                 {
-                    if (primitive.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eComponentObject)
+                    if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
                         continue;
                     var component = (PCB.IPCB_Component)primitive;
                     var source = component.GetState_SourceUniqueId();

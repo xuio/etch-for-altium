@@ -19,6 +19,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "src" / "etch_for_altium" / "release-pin.json"
 SCHEMA = "org.etch.release-pin/1"
+# The oldest supported Altium, which every release compiles against (read from source: this script needs no install).
+ALTIUM_COMPILE_TARGET = re.search(r'(?m)^ALTIUM_COMPILE_TARGET = "([^"]+)"',
+                                  (ROOT / "src" / "etch_for_altium" / "etch_product.py").read_text(encoding="utf-8")).group(1)
 
 
 def project_version(root: Path = ROOT) -> str:
@@ -37,6 +40,10 @@ def pin_for(zip_path: Path, version: str) -> dict:
     if manifest.get("test_host_approvals") is not False or manifest.get("legacy_names") is not False:
         raise SystemExit(f"stamp_release_pin: {zip_path.name} does not declare test_host_approvals=false and legacy_names=false; package it "
                          "with `etch plugin package --release` from a -Release build")
+    if manifest.get("altium_compiled_against") != ALTIUM_COMPILE_TARGET:
+        raise SystemExit(f"stamp_release_pin: {zip_path.name} was compiled against Altium "
+                         f"{manifest.get('altium_compiled_against') or 'unknown'}, not the pinned {ALTIUM_COMPILE_TARGET} "
+                         "reference set; rebuild with build-plugin.ps1 -Release -AltiumRefs <folder>")
     return {"schema": SCHEMA, "etch_version": version, "plugin_zip": zip_path.name,
             "sha256": hashlib.sha256(data).hexdigest()}
 

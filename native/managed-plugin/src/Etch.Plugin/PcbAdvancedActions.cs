@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.IO;
 using DXP;
 using EDP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -12,6 +13,7 @@ internal static class PcbAdvancedActions
     internal static object Maintain(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.maintenance.run params", "path", "expected_sha256", "operation", "selected_unique_ids");
+        using var profMaintain = Prof.Span("pcb.maintenance");
         JsonFields.Require(parameters, "path", "expected_sha256", "operation");
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
         var expected = Required(parameters, "expected_sha256");
@@ -30,38 +32,40 @@ internal static class PcbAdvancedActions
         var selected = parameters.TryGetProperty("selected_unique_ids", out _) ? JsonFields.Strings(parameters, "selected_unique_ids") : [];
         if (operation != "repour-all" && selected.Length == 0)
             throw new ApiException(400, "SELECTION_REQUIRED", operation);
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
-        if (document.GetModified())
-            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
-        ForegroundLease.ShowDocument(client, document);
-        document.Focus();
+        JobProgress.Phase("Opening the PcbDoc");
+        IServerDocument document;
+        using (Prof.Span("pcb.maintenance.open"))
+        {
+            document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+            if (document.GetModified())
+                throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
+            ForegroundLease.ShowDocument(client, document);
+            document.Focus();
+        }
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
-        var restored = new List<(PCB.IPCB_Primitive, bool)>();
-        var found = new HashSet<string>(StringComparer.Ordinal);
-        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", path);
-        try
+        // Selection is remembered by UniqueId, never by primitive reference: the operation may replace primitives
+        // (gloss rewrites tracks, a repour rebuilds polygon pieces) and the save/close/reopen frees the whole board,
+        // so references taken before the operation are dangling afterwards. repour-all does not use the selection.
+        var originallySelected = new HashSet<string>(StringComparer.Ordinal);
+        var selectionChanged = false;
+        if (MaintenanceSelection.Needed(operation))
         {
-            iterator.SetState_FilterAll();
-            for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+            JobProgress.Phase("Selecting the requested objects");
+            HashSet<string> found;
+            using (Prof.Span("pcb.maintenance.select"))
+                found = SetSelection(board, path, new HashSet<string>(selected, StringComparer.Ordinal), originallySelected);
+            selectionChanged = true;
+            var missing = MaintenanceSelection.Missing(selected, found);
+            if (missing.Length > 0)
             {
-                restored.Add((primitive, primitive.GetState_Selected()));
-                var choose = selected.Contains(primitive.GetState_UniqueId(), StringComparer.Ordinal);
-                primitive.SetState_Selected(choose);
-                if (choose)
-                    found.Add(primitive.GetState_UniqueId());
+                using (Prof.Span("pcb.maintenance.restore_selection"))
+                    SetSelection(board, path, originallySelected, null);
+                throw new ApiException(404, "PCB_PRIMITIVE_NOT_FOUND", "Selected native UniqueIDs were not found.", new
+                {
+                    missing
+                });
             }
-        }
-        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
-        var missing = selected.Where(value => !found.Contains(value)).ToArray();
-        if (missing.Length > 0)
-        {
-            foreach (var state in restored)
-                state.Item1.SetState_Selected(state.Item2);
-            throw new ApiException(404, "PCB_PRIMITIVE_NOT_FOUND", "Selected native UniqueIDs were not found.", new
-            {
-                missing
-            });
         }
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
@@ -70,22 +74,45 @@ internal static class PcbAdvancedActions
         try
         {
             if (operation == "repour-all")
-                ((RT_PCB.IPCB_BoardEx2)(object)board).RepourAllPolygons();
+            {
+                JobProgress.Phase("Repouring all polygons");
+                using (Prof.Span("pcb.repour_all"))
+                    ((RT_PCB.IPCB_BoardEx2)(object)board).RepourAllPolygons();
+            }
             else
             {
+                JobProgress.Phase("Running the PCB command on the selection");
                 var command = "Gloss";
                 var record = IClientHelper.GetServerRecordByName(client, "PCB") ?? throw new ApiException(503, "PCB_SERVER_RECORD_UNAVAILABLE", "PCB");
                 if (!Enumerable.Range(0, record.GetCommandCount()).Select(index => IServerRecordHelper.GetCommand(record, index)?.GetOriginalId()).Contains(command, StringComparer.Ordinal))
                     throw new ApiException(409, "PCB_COMMAND_NOT_REGISTERED", command);
                 var args = "";
-                NativeProcessPolicy.Dispatch(client, "PCB:" + command, ref args, IClientHelper.GetCurrentView(client));
+                using (Prof.Span("pcb.maintenance.command"))
+                    NativeProcessPolicy.Dispatch(client, "PCB:" + command, ref args, IClientHelper.GetCurrentView(client));
             }
-            System.Windows.Forms.Application.DoEvents();
-            document.SetModified(true);
-            document.DoSafeFileSave("");
-            Close(client, path);
-            if (IClientHelper.OpenDocument(client, "PCB", path) is null)
-                throw new ApiException(422, "PCBDOC_REOPEN_FAILED", path);
+            using (Prof.Span("pcb.maintenance.do_events"))
+                System.Windows.Forms.Application.DoEvents();
+            if (selectionChanged)
+            {
+                // Restore on the live board, before the save: a fresh walk, so primitives the command replaced are
+                // never touched; the saved file keeps the user's own selection.
+                JobProgress.Phase("Restoring the selection");
+                using (Prof.Span("pcb.maintenance.restore_selection"))
+                    SetSelection(board, path, originallySelected, null);
+                selectionChanged = false;
+            }
+            JobProgress.Phase("Saving the PcbDoc");
+            using (Prof.Span("pcb.maintenance.save"))
+            {
+                document.SetModified(true);
+                document.DoSafeFileSave("");
+            }
+            JobProgress.Phase("Closing and reopening the PcbDoc");
+            using (Prof.Span("pcb.maintenance.close"))
+                Close(client, path);
+            using (Prof.Span("pcb.maintenance.reopen"))
+                if (IClientHelper.OpenDocument(client, "PCB", path) is null)
+                    throw new ApiException(422, "PCBDOC_REOPEN_FAILED", path);
             var after = Hash(path);
             return new
             {
@@ -101,7 +128,32 @@ internal static class PcbAdvancedActions
             };
         }
         catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB maintenance failed and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_MAINTENANCE_ROLLED_BACK", "PCB maintenance failed; original file restored.", new { operation, error = error.Message, backup }); }
-        finally { foreach (var state in restored) try { state.Item1.SetState_Selected(state.Item2); } catch { } }
+    }
+
+    /// <summary>One fresh walk of the live board: selects exactly the objects whose UniqueId is in <paramref name="choose"/>,
+    /// records the previously selected UniqueIds in <paramref name="before"/> when given, and returns the chosen ids found.</summary>
+    private static HashSet<string> SetSelection(PCB.IPCB_Board board, string path, IReadOnlySet<string> choose, HashSet<string>? before)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", path);
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+            {
+                var id = primitive.GetState_UniqueId();
+                var selectedNow = primitive.GetState_Selected();
+                if (before is not null && selectedNow)
+                    before.Add(id);
+                var want = choose.Contains(id);
+                if (want)
+                    found.Add(id);
+                if (want != selectedNow)
+                    primitive.SetState_Selected(want);
+            }
+        }
+        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        return found;
     }
     internal static object Inspect(IClient client, JsonElement parameters)
     {
@@ -136,9 +188,9 @@ internal static class PcbAdvancedActions
                 var type = ((PCB.TObjectId)primitive.Internal_GetState_ObjectID()).ToString();
                 counts[type] = counts.GetValueOrDefault(type) + 1;
                 var id = primitive.GetState_UniqueId();
-                switch ((PCB.TObjectId)primitive.Internal_GetState_ObjectID())
+                switch (AltiumEnum.NameOf((PCB.TObjectId)primitive.Internal_GetState_ObjectID()))
                 {
-                    case PCB.TObjectId.ePadObject:
+                    case "ePadObject":
                         var pad = (PCB.IPCB_Pad)primitive;
                         var rawPad = (RT_PCB.IPCB_Pad2)(object)pad;
                         var packageLength = rawPad.GetState_PinPackageLength();
@@ -179,7 +231,7 @@ internal static class PcbAdvancedActions
                             });
                         }
                         break;
-                    case PCB.TObjectId.eViaObject when vias.Count < limit:
+                    case "eViaObject" when vias.Count < limit:
                         var via = (PCB.IPCB_Via)primitive;
                         vias.Add(new
                         {
@@ -197,7 +249,7 @@ internal static class PcbAdvancedActions
                             counter_hole = via.IsCounterHole()
                         });
                         break;
-                    case PCB.TObjectId.ePolyObject when polygons.Count < limit:
+                    case "ePolyObject" when polygons.Count < limit:
                         var polygon = (PCB.IPCB_Polygon)primitive;
                         polygons.Add(new
                         {
@@ -215,7 +267,7 @@ internal static class PcbAdvancedActions
                             priority_authority = "native pour_index"
                         });
                         break;
-                    case PCB.TObjectId.eComponentBodyObject when bodies.Count < limit:
+                    case "eComponentBodyObject" when bodies.Count < limit:
                         var body = (PCB.IPCB_ComponentBody)primitive;
                         bodies.Add(new
                         {
@@ -232,7 +284,7 @@ internal static class PcbAdvancedActions
                             override_color = body.GetOverrideColor()
                         });
                         break;
-                    case PCB.TObjectId.eComponentObject when components.Count < limit:
+                    case "eComponentObject" when components.Count < limit:
                         var component = (PCB.IPCB_Component)primitive;
                         components.Add(new
                         {
@@ -246,10 +298,10 @@ internal static class PcbAdvancedActions
                             flipped = component.GetState_FlippedOnLayer()
                         });
                         break;
-                    case PCB.TObjectId.eNetObject when nativeNets.Count < limit:
+                    case "eNetObject" when nativeNets.Count < limit:
                         nativeNets.Add((PCB.IPCB_Net)primitive);
                         break;
-                    case PCB.TObjectId.eDifferentialPairObject when differentialPairs.Count < limit:
+                    case "eDifferentialPairObject" when differentialPairs.Count < limit:
                         var pair = (PCB.IPCB_DifferentialPair)primitive;
                         var rawPair = (RT_PCB.IPCB_DifferentialPair)(object)pair;
                         var positive = rawPair.GetState_PositiveNet();
@@ -266,7 +318,7 @@ internal static class PcbAdvancedActions
                             negative_routed_length_mm = negative is null ? null : (double?)NativeUnits.CoordToMillimeters(negative.GetState_RoutedLength())
                         });
                         break;
-                    case PCB.TObjectId.eFromToObject when fromTos.Count < limit:
+                    case "eFromToObject" when fromTos.Count < limit:
                         var fromTo = (RT_PCB.IPCB_FromTo)(object)primitive;
                         var from = fromTo.GetFromPad();
                         var to = fromTo.GetToPad();
@@ -334,14 +386,14 @@ internal static class PcbAdvancedActions
             routing_passed = findings.Length == 0,
             truncated = new
             {
-                pads = counts.GetValueOrDefault(PCB.TObjectId.ePadObject.ToString()) > pads.Count,
-                vias = counts.GetValueOrDefault(PCB.TObjectId.eViaObject.ToString()) > vias.Count,
-                polygons = counts.GetValueOrDefault(PCB.TObjectId.ePolyObject.ToString()) > polygons.Count,
-                bodies = counts.GetValueOrDefault(PCB.TObjectId.eComponentBodyObject.ToString()) > bodies.Count,
-                components = counts.GetValueOrDefault(PCB.TObjectId.eComponentObject.ToString()) > components.Count,
-                nets = counts.GetValueOrDefault(PCB.TObjectId.eNetObject.ToString()) > nets.Count,
-                differential_pairs = counts.GetValueOrDefault(PCB.TObjectId.eDifferentialPairObject.ToString()) > differentialPairs.Count,
-                from_tos = counts.GetValueOrDefault(PCB.TObjectId.eFromToObject.ToString()) > fromTos.Count
+                pads = counts.GetValueOrDefault(AltiumEnum.Value<PCB.TObjectId>("ePadObject").ToString()) > pads.Count,
+                vias = counts.GetValueOrDefault(AltiumEnum.Value<PCB.TObjectId>("eViaObject").ToString()) > vias.Count,
+                polygons = counts.GetValueOrDefault(AltiumEnum.Value<PCB.TObjectId>("ePolyObject").ToString()) > polygons.Count,
+                bodies = counts.GetValueOrDefault(AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject").ToString()) > bodies.Count,
+                components = counts.GetValueOrDefault(AltiumEnum.Value<PCB.TObjectId>("eComponentObject").ToString()) > components.Count,
+                nets = counts.GetValueOrDefault(AltiumEnum.Value<PCB.TObjectId>("eNetObject").ToString()) > nets.Count,
+                differential_pairs = counts.GetValueOrDefault(AltiumEnum.Value<PCB.TObjectId>("eDifferentialPairObject").ToString()) > differentialPairs.Count,
+                from_tos = counts.GetValueOrDefault(AltiumEnum.Value<PCB.TObjectId>("eFromToObject").ToString()) > fromTos.Count
             },
             authority = "AD26 typed IPCB board primitives, FromTo topology and compiled IxSignalClass membership; no geometry inference"
         };
@@ -493,12 +545,12 @@ internal static class PcbAdvancedActions
                 component_count = components,
                 body_count = bodies
             });
-        if (JsonFields.Bool(parameters, "require_height_rules", true) && !ruleKinds.Contains((int)PCB.TRuleKind.eRule_MaxMinHeight))
+        if (JsonFields.Bool(parameters, "require_height_rules", true) && !ruleKinds.Contains((int)AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinHeight")))
             findings.Add(new
             {
                 code = "MISSING_NATIVE_HEIGHT_RULE"
             });
-        if (JsonFields.Bool(parameters, "require_clearance_rules", true) && !ruleKinds.Contains((int)PCB.TRuleKind.eRule_ComponentClearance))
+        if (JsonFields.Bool(parameters, "require_clearance_rules", true) && !ruleKinds.Contains((int)AltiumEnum.Value<PCB.TRuleKind>("eRule_ComponentClearance")))
             findings.Add(new
             {
                 code = "MISSING_NATIVE_COMPONENT_CLEARANCE_RULE"

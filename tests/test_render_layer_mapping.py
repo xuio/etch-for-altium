@@ -17,7 +17,7 @@ def test_resolution_goes_through_the_pure_resolver_with_all_errors():
 
 
 def test_render_document_resolves_once_before_views_and_captures_the_resolved_layer():
-    document = RENDER[RENDER.index("internal static object RenderDocument("):RENDER.index("private static object BuildPcbPixelMapping(")]
+    document = RENDER[RENDER.index("private static object RenderDocumentCore("):RENDER.index("private static object BuildPcbPixelMapping(")]
     assert "FixedLayerName(value) ?? " in document and "layers.Select(CanonicalLayer)" not in document
     assert document.index("ResolveRequestedLayers(pcbBoard, layers)") < document.index("foreach (var view in views)")
     assert document.count("ResolveRequestedLayers(") == 1

@@ -18,13 +18,19 @@ internal static class LibraryPackageActions
         var output = ServerConfig.Load().RequireAllowedPath(RequiredString(parameters, "output_path"));
         if (!output.EndsWith(".IntLib", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "INTLIB_OUTPUT_REQUIRED", output);
+        var profSources = Prof.Span("package.source_hash");
         var sources = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)).Where(document => document is not null && File.Exists(document.DM_FullPath()) && (document.DM_FullPath().EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase) || document.DM_FullPath().EndsWith(".SchLib", StringComparison.OrdinalIgnoreCase))).Select(document => new { path = document!.DM_FullPath(), kind = Path.GetExtension(document.DM_FullPath()).TrimStart('.'), sha256 = Hash(document.DM_FullPath()) }).OrderBy(document => document.path, StringComparer.OrdinalIgnoreCase).ToArray();
         if (sources.Length == 0)
             throw new ApiException(422, "INTLIB_SOURCE_LIBRARIES_MISSING", projectPath);
         var before = File.Exists(output) ? Fingerprint(output) : null;
+        profSources.Dispose();
         var started = DateTimeOffset.UtcNow;
-        if (!project.DM_Compile())
+        bool compiled;
+        using (Prof.Span("package.dm_compile"))
+            compiled = project.DM_Compile();
+        if (!compiled)
             throw new ApiException(422, "INTLIB_COMPILE_FAILED", projectPath);
+        using var profVerify = Prof.Span("package.verify");
         if (!File.Exists(output))
             throw new ApiException(422, "INTLIB_OUTPUT_MISSING", output);
         var after = Fingerprint(output);

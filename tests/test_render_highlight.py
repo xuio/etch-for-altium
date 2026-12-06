@@ -17,8 +17,10 @@ def _section(start: str, end: str, source: str = SOURCE) -> str:
 
 def test_render_document_branches_out_after_validation_and_focus():
     assert "internal static partial class RenderActions" in RENDER and "internal static partial class RenderActions" in SOURCE
-    document = _section("internal static object RenderDocument(", "internal static IReadOnlyList<SchDocCapture> CaptureSchDocSheets(", RENDER)
-    assert '"highlight", "pcb_region_nm", "pcb_region_frame", "camera", "sch_region_mils");' in document
+    document = _section("private static object RenderDocumentCore(", "internal static IReadOnlyList<SchDocCapture> CaptureSchDocSheets(", RENDER)
+    style = (POC / "RenderStyle.cs").read_text(encoding="utf-8")
+    assert '"highlight", "pcb_region_nm", "pcb_region_frame", "camera", "sch_region_mils", "projection", "drc");' in style
+    assert "JsonFields.Only(" not in document[:200]
     framing = document.index("var framing = ReadFraming(")
     assert framing < document.index("ReadResourceBinding(") < document.index("WorkspaceActions.OpenShownDocument(")
     assert document.index("var modifiedBefore = ") < document.index("WorkspaceActions.OpenShownDocument(")

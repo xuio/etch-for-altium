@@ -38,6 +38,7 @@ internal static class DesignPcbStateActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
+        using var profApply = Prof.Span("design_pcb.apply");
         JsonFields.Only(parameters, "design.pcb.apply params", "path", "desired_bundle_path", "observed_bundle_path",
             "plan_path", "approval_request_path", "approval_ledger_path", "migration_registry_fingerprint",
             "expected_plan_hash", "journal_path", "receipt_path", "approval_path", "attribution_ledger_path", "fault_after", "artifact_path");
@@ -231,7 +232,8 @@ internal static class DesignPcbStateActions
                     polygonManagerState = ApplyPolygonManager(board, polygonManagerResource!, desiredIndex, () => Fault(ref setters, faultAfter));
                 if (polygonResources.Length != 0 || polygonDeleteAddresses.Length != 0 || polygonManagerAffected)
                 {
-                    ((RT_PCB.IPCB_BoardEx2)(object)board).RepourAllPolygons();
+                    using (Prof.Span("pcb.repour_all"))
+                        ((RT_PCB.IPCB_BoardEx2)(object)board).RepourAllPolygons();
                     polygonRepourCount++;
                     Fault(ref setters, faultAfter);
                     if (polygonManagerState is not null)
@@ -241,14 +243,17 @@ internal static class DesignPcbStateActions
                     PcbKeepoutState.Apply(board, server, keepoutResources, () => Fault(ref setters, faultAfter));
             }
             finally { server.PostProcess(); }
+            var profSave = Prof.Span("design_pcb.save_reopen");
             document.SetModified(true);
             document.DoSafeFileSave("");
             Close(client, input.Path);
             _ = IClientHelper.OpenDocument(client, "PCB", input.Path) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", input.Path);
+            profSave.Dispose();
             journal["status"] = "saved";
             journal["native_sha256_after"] = QualifiedFileHash(input.Path);
             StampWrite(journalPath, journal);
 
+            using var profReadback = Prof.Span("design_pcb.readback_pull");
             _ = PcbMirrorActions.Pull(client, JsonSerializer.SerializeToElement(new
             {
                 path = input.Path,
@@ -462,7 +467,7 @@ internal static class DesignPcbStateActions
     private static void ApplyClasses(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources,
         Dictionary<string, JsonObject> desired, Action setter)
     {
-        var nativeClasses = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eClassObject)
+        var nativeClasses = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject"))
             .Cast<PCB.IPCB_ObjectClass>().ToArray();
         var existing = nativeClasses.ToDictionary(ClassKey, StringComparer.OrdinalIgnoreCase);
         var byUniqueId = nativeClasses.Where(value => !string.IsNullOrEmpty(value.GetState_UniqueId()))
@@ -475,10 +480,10 @@ internal static class DesignPcbStateActions
             var kindName = Required(spec, "class_kind");
             var kind = kindName switch
             {
-                "net" => PCB.TClassMemberKind.eClassMemberKind_Net,
-                "component" => PCB.TClassMemberKind.eClassMemberKind_Component,
-                "differential-pair" => PCB.TClassMemberKind.eClassMemberKind_DifferentialPair,
-                "xsignal" => PCB.TClassMemberKind.eClassMemberKind_FromTo,
+                "net" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net"),
+                "component" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component"),
+                "differential-pair" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair"),
+                "xsignal" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo"),
                 _ => throw new ApiException(409, "CLASS_KIND_UNPROMOTED", kindName)
             };
             var desiredUniqueId = resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>() ?? "";
@@ -580,7 +585,7 @@ internal static class DesignPcbStateActions
             var name = Required(spec, "name");
             if (!existing.TryGetValue(name, out var template))
             {
-                template = PCB.IPCB_PadViaLibraryManagerHelper.CreateTemplate(manager, PCB.TObjectId.eViaObject)
+                template = PCB.IPCB_PadViaLibraryManagerHelper.CreateTemplate(manager, AltiumEnum.Value<PCB.TObjectId>("eViaObject"))
                     ?? throw new ApiException(422, "VIA_PROFILE_CREATE_FAILED", name);
                 PCB.IPCB_PadViaLibraryHelper.AddTemplate_1(library, template);
                 setter();
@@ -710,9 +715,9 @@ internal static class DesignPcbStateActions
         Dictionary<string, JsonObject> desired, Action setter)
     {
         var objects = PcbRuleActions.Objects(board);
-        var existing = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eDifferentialPairObject)
+        var existing = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eDifferentialPairObject"))
             .Cast<PCB.IPCB_DifferentialPair>().ToDictionary(value => value.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase);
-        var nets = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eNetObject).Cast<PCB.IPCB_Net>()
+        var nets = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>()
             .ToDictionary(value => value.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase);
         foreach (var resource in resources)
         {
@@ -720,8 +725,8 @@ internal static class DesignPcbStateActions
             var name = Required(spec, "name");
             if (!existing.TryGetValue(name, out var pair))
             {
-                pair = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, PCB.TObjectId.eDifferentialPairObject,
-                    PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default) as PCB.IPCB_DifferentialPair
+                pair = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("eDifferentialPairObject"),
+                    AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_DifferentialPair
                     ?? throw new ApiException(422, "DIFFERENTIAL_PAIR_CREATE_FAILED", name);
                 pair.SetState_Name(name);
                 pair.SetState_UniqueID("etch:" + Required(resource, "address"));
@@ -762,7 +767,7 @@ internal static class DesignPcbStateActions
     private static void ApplyXSignals(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources,
         Dictionary<string, JsonObject> desired, Action setter)
     {
-        var existing = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eFromToObject)
+        var existing = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eFromToObject"))
             .Cast<PCB.IPCB_FromTo>().ToArray();
         foreach (var resource in resources)
         {
@@ -774,8 +779,8 @@ internal static class DesignPcbStateActions
                 && string.Equals(item.GetState_ToPad(), nativeTo, StringComparison.OrdinalIgnoreCase));
             if (value is null)
             {
-                value = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, PCB.TObjectId.eFromToObject,
-                    PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default) as PCB.IPCB_FromTo
+                value = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("eFromToObject"),
+                    AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_FromTo
                     ?? throw new ApiException(422, "XSIGNAL_CREATE_FAILED", name);
                 value.SetState_NetName(NativeMemberName(desired[Required(spec, "net_address")], "net"));
                 value.SetState_FromPad(nativeFrom);
@@ -924,7 +929,7 @@ internal static class DesignPcbStateActions
     {
         if (resources.Length == 0)
             return;
-        var native = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject)
+        var native = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
             .Cast<PCB.IPCB_Component>().ToArray();
         foreach (var resource in resources)
         {
@@ -951,7 +956,7 @@ internal static class DesignPcbStateActions
             try
             {
                 component.SetState_Rotation(spec["rotation_udeg"]!.GetValue<long>() / 1_000_000d);
-                PCB.IPCB_PrimitiveHelper.SetState_Layer(primitive, bottom ? PCB.TV6_Layer.eV6_BottomLayer : PCB.TV6_Layer.eV6_TopLayer);
+                PCB.IPCB_PrimitiveHelper.SetState_Layer(primitive, bottom ? AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer") : AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"));
                 component.SetState_FlippedOnLayer(bottom);
                 // Side/rotation setters may rebuild the component transform and
                 // quantize its anchor. Write the declared native anchor last.
@@ -990,7 +995,7 @@ internal static class DesignPcbStateActions
     {
         if (addresses.Length == 0)
             return;
-        var native = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eClassObject)
+        var native = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject"))
             .Cast<PCB.IPCB_ObjectClass>().ToArray();
         foreach (var address in addresses)
         {
@@ -1001,10 +1006,10 @@ internal static class DesignPcbStateActions
             var kindName = Required(spec, "class_kind");
             var kind = kindName switch
             {
-                "net" => PCB.TClassMemberKind.eClassMemberKind_Net,
-                "component" => PCB.TClassMemberKind.eClassMemberKind_Component,
-                "differential-pair" => PCB.TClassMemberKind.eClassMemberKind_DifferentialPair,
-                "xsignal" => PCB.TClassMemberKind.eClassMemberKind_FromTo,
+                "net" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net"),
+                "component" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component"),
+                "differential-pair" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair"),
+                "xsignal" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo"),
                 _ => throw new ApiException(409, "CLASS_KIND_UNPROMOTED", kindName)
             };
             var matches = native.Where(value => PCB.IPCB_ObjectClassHelper.GetState_MemberKind(value) == kind
@@ -1031,7 +1036,7 @@ internal static class DesignPcbStateActions
     }
 
     private static PCB.IPCB_ConfinementConstraint[] NativeRooms(PCB.IPCB_Board board) => PcbRuleActions.Rules(board)
-        .Where(value => PCB.IPCB_RuleHelper.GetState_RuleKind(value) == PCB.TRuleKind.eRule_ConfinementConstraint)
+        .Where(value => PCB.IPCB_RuleHelper.GetState_RuleKind(value) == AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint"))
         .Cast<PCB.IPCB_ConfinementConstraint>().ToArray();
 
     private static void ApplyRooms(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources,
@@ -1055,7 +1060,7 @@ internal static class DesignPcbStateActions
             PCB.IPCB_Rule? rule = matches.SingleOrDefault();
             if (rule is null)
             {
-                rule = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, PCB.TRuleKind.eRule_ConfinementConstraint)
+                rule = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint"))
                     ?? throw new ApiException(422, "ROOM_CREATE_FAILED", name);
                 rule.SetState_UniqueID("etch:" + address);
                 board.AddPCBObject(rule);
@@ -1084,7 +1089,7 @@ internal static class DesignPcbStateActions
                 var point = points[index]!.AsArray();
                 PCB.IPCB_ConfinementConstraintHelper.SetState_Segments(room, index, new PCB.PolySegment
                 {
-                    Kind = PCB.TPolySegmentType.ePolySegmentLine,
+                    Kind = AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"),
                     Vx = NativeUnits.NanometersToCoord(point[0]!.GetValue<long>()),
                     Vy = NativeUnits.NanometersToCoord(point[1]!.GetValue<long>())
                 });
@@ -1188,14 +1193,14 @@ internal static class DesignPcbStateActions
         if (resources.Length == 0)
             return;
         var objects = PcbRuleActions.Objects(board);
-        var polygonsByName = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePolyObject)
+        var polygonsByName = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject"))
             .Cast<PCB.IPCB_Polygon>().GroupBy(value => value.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
-        var polygonsByUid = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePolyObject)
+        var polygonsByUid = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject"))
             .Cast<PCB.IPCB_Polygon>().Where(value => !string.IsNullOrWhiteSpace(value.GetState_UniqueId()))
             .GroupBy(value => value.GetState_UniqueId(), StringComparer.Ordinal)
             .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
-        var nets = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eNetObject).Cast<PCB.IPCB_Net>()
+        var nets = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>()
             .GroupBy(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.Single(), StringComparer.OrdinalIgnoreCase);
         foreach (var resource in resources)
@@ -1216,8 +1221,8 @@ internal static class DesignPcbStateActions
             var created = polygon is null;
             if (created)
             {
-                polygon = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, PCB.TObjectId.ePolyObject,
-                    PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default) as PCB.IPCB_Polygon
+                polygon = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("ePolyObject"),
+                    AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_Polygon
                     ?? throw new ApiException(422, "POLYGON_CREATE_FAILED", name);
                 polygon.SetState_UniqueID("etch:" + address);
             }
@@ -1242,7 +1247,7 @@ internal static class DesignPcbStateActions
                     var kind = Required(row, "kind");
                     var segment = new PCB.PolySegment
                     {
-                        Kind = kind == "line" ? PCB.TPolySegmentType.ePolySegmentLine : PCB.TPolySegmentType.ePolySegmentArc,
+                        Kind = kind == "line" ? AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine") : AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentArc"),
                         Vx = NativeUnits.NanometersToCoord(vertex[0]!.GetValue<long>()),
                         Vy = NativeUnits.NanometersToCoord(vertex[1]!.GetValue<long>())
                     };
@@ -1295,7 +1300,7 @@ internal static class DesignPcbStateActions
     {
         if (addresses.Length == 0)
             return;
-        var native = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePolyObject).Cast<PCB.IPCB_Polygon>().ToArray();
+        var native = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).Cast<PCB.IPCB_Polygon>().ToArray();
         foreach (var address in addresses)
         {
             if (!observed.TryGetValue(address, out var resource) || resource["resource_type"]?.GetValue<string>() != "polygon")
@@ -1320,7 +1325,7 @@ internal static class DesignPcbStateActions
         var spec = resource["spec"]!.AsObject();
         var order = StringArray(spec, "order");
         var shelved = StringArray(spec, "shelved_polygon_addresses").ToHashSet(StringComparer.Ordinal);
-        var objects = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePolyObject)
+        var objects = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject"))
             .Cast<PCB.IPCB_Polygon>().ToArray();
         var byUid = objects.Where(value => !string.IsNullOrWhiteSpace(value.GetState_UniqueId()))
             .GroupBy(value => value.GetState_UniqueId(), StringComparer.Ordinal).Where(group => group.Count() == 1)
@@ -1416,7 +1421,7 @@ internal static class DesignPcbStateActions
         foreach (var layer in NativeLayers(stack).Where(layer => !desiredIds.Contains(LayerId(layer))).ToArray())
         {
             var id = LayerId(layer);
-            if (id is (int)PCB.TV6_Layer.eV6_TopLayer or (int)PCB.TV6_Layer.eV6_BottomLayer)
+            if (AltiumEnum.NameOf((PCB.TV6_Layer)id) is "eV6_TopLayer" or "eV6_BottomLayer")
                 throw new ApiException(409, "MANDATORY_COPPER_LAYER_REMOVAL", "Top and Bottom Layer cannot be removed.");
             if (layer is PCB.IPCB_LayerObject legacy && legacy.GetState_UsedByPrims())
                 throw new ApiException(409, "LAYER_IN_USE", "Cannot remove a layer used by native primitives.", new
@@ -1496,7 +1501,7 @@ internal static class DesignPcbStateActions
             throw new ApiException(422, "LAYER_STACK_TOO_SMALL", "A physical stack requires at least Top and Bottom Layer.");
         if (layers.Select(LayerId).Distinct().Count() != layers.Length)
             throw new ApiException(422, "DUPLICATE_LAYER_ID", "Layer IDs must be unique.");
-        if (LayerId(layers[0]) != (int)PCB.TV6_Layer.eV6_TopLayer || LayerId(layers[^1]) != (int)PCB.TV6_Layer.eV6_BottomLayer)
+        if (LayerId(layers[0]) != (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer") || LayerId(layers[^1]) != (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"))
             throw new ApiException(422, "LAYER_STACK_BOUNDARIES_INVALID", "Top Layer must be first and Bottom Layer last.");
         for (var index = 0; index < layers.Length; index++)
         {
@@ -1543,7 +1548,7 @@ internal static class DesignPcbStateActions
 
     private static int LayerId(PCB.IPCB_LayerObject_V7 layer) => (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
     private static int LayerId(JsonObject layer) => RequiredInt(layer, "layer_id");
-    private static bool IsPlane(int id) => id >= (int)PCB.TV6_Layer.eV6_InternalPlane1 && id <= (int)PCB.TV6_Layer.eV6_InternalPlane16;
+    private static bool IsPlane(int id) => id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
     private static void Fault(ref int setters, string? faultAfter)
     {
         setters++;

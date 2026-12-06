@@ -234,7 +234,7 @@ internal static class PcbTopologyActions
         var context = Open(client, parameters);
         var prefix = JsonFields.String(parameters, "managed_prefix");
         var planes = InternalPlanes(context.Board);
-        var split = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eSplitPlaneObject).Cast<PCB.IPCB_SplitPlane>().Where(value => prefix is null || OwnedBy(value, prefix)).Select(value => SplitDetail(context.Board, value)).ToArray();
+        var split = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject")).Cast<PCB.IPCB_SplitPlane>().Where(value => prefix is null || OwnedBy(value, prefix)).Select(value => SplitDetail(context.Board, value)).ToArray();
         var teardrops = Objects(context.Board).Where(value => value.GetState_TearDrop()).Select(value => new { unique_id = value.GetState_UniqueId(), ownership_index = value.GetState_UnionIndex(), family = RoomActions.Family(value), net_name = RoomActions.NetName(value) }).ToArray();
         return InspectionArtifacts.Complete(parameters, new
         {
@@ -306,7 +306,7 @@ internal static class PcbTopologyActions
                     if (owned.Length > 1)
                         throw new ApiException(409, "SPLIT_PLANE_OWNERSHIP_AMBIGUOUS", id);
                     var old = owned.SingleOrDefault();
-                    if (old is not null && old.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eSplitPlaneObject)
+                    if (old is not null && old.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject"))
                         throw new ApiException(409, "SPLIT_PLANE_OWNERSHIP_COLLISION", id);
                     if (old is PCB.IPCB_SplitPlane existing && SplitMatches(context.Board, existing, spec))
                     {
@@ -321,7 +321,7 @@ internal static class PcbTopologyActions
                     }
                     if (old is not null)
                         context.Board.RemovePCBObject(old);
-                    var plane = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(context.Server, PCB.TObjectId.eSplitPlaneObject, PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default) as PCB.IPCB_SplitPlane ?? throw new ApiException(422, "SPLIT_PLANE_CREATE_FAILED", id);
+                    var plane = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(context.Server, AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_SplitPlane ?? throw new ApiException(422, "SPLIT_PLANE_CREATE_FAILED", id);
                     plane.SetState_UniqueID(Guid.NewGuid().ToString("N")[..8].ToUpperInvariant());
                     plane.SetState_UnionIndex(ownership);
                     RoomActions.SetLayer(context.Board, plane, Required(spec, "layer"));
@@ -332,7 +332,7 @@ internal static class PcbTopologyActions
                     var points = Points(spec, "points_nm");
                     plane.SetState_PointCount(points.Length);
                     for (var index = 0; index < points.Length; index++)
-                        PCB.IPCB_SplitPlaneHelper.SetState_Segments(plane, index, new PCB.PolySegment { Kind = PCB.TPolySegmentType.ePolySegmentLine, Vx = NativeUnits.NanometersToCoord(points[index][0]), Vy = NativeUnits.NanometersToCoord(points[index][1]) });
+                        PCB.IPCB_SplitPlaneHelper.SetState_Segments(plane, index, new PCB.PolySegment { Kind = AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"), Vx = NativeUnits.NanometersToCoord(points[index][0]), Vy = NativeUnits.NanometersToCoord(points[index][1]) });
                     context.Board.AddPCBObject(plane);
                     plane.Pour();
                     applied.Add(new
@@ -343,7 +343,7 @@ internal static class PcbTopologyActions
                         ownership_index = ownership
                     });
                 }
-                foreach (var stale in initial.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eSplitPlaneObject && OwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex())))
+                foreach (var stale in initial.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject") && OwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex())))
                 {
                     context.Board.RemovePCBObject(stale);
                     applied.Add(new
@@ -393,7 +393,7 @@ internal static class PcbTopologyActions
                         native_count = owned.Length
                     });
             }
-            var managedCount = persisted.Count(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eSplitPlaneObject && OwnedBy(value, prefix));
+            var managedCount = persisted.Count(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject") && OwnedBy(value, prefix));
             if (managedCount != desired.Count)
                 differences.Add(new
                 {
@@ -427,7 +427,7 @@ internal static class PcbTopologyActions
         var context = Open(client, parameters);
         var prefix = JsonFields.String(parameters, "managed_prefix");
         var ownershipScope = prefix is null ? null : "teardrop:" + prefix;
-        var regions = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRegionObject && !value.GetState_IsKeepout()).Cast<PCB.IPCB_Region>().Where(value => ownershipScope is not null ? OwnedBy(value, ownershipScope) : (value.GetState_Name() ?? "").StartsWith("TEARDROP:", StringComparison.Ordinal)).Select(value => RoomActions.PrimitiveDetail(context.Board, value)).ToArray();
+        var regions = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && !value.GetState_IsKeepout()).Cast<PCB.IPCB_Region>().Where(value => ownershipScope is not null ? OwnedBy(value, ownershipScope) : (value.GetState_Name() ?? "").StartsWith("TEARDROP:", StringComparison.Ordinal)).Select(value => RoomActions.PrimitiveDetail(context.Board, value)).ToArray();
         return InspectionArtifacts.Complete(parameters, new
         {
             path = context.Path,
@@ -471,7 +471,7 @@ internal static class PcbTopologyActions
                     if (owned.Length > 1)
                         throw new ApiException(409, "TEARDROP_OWNERSHIP_AMBIGUOUS", id);
                     var old = owned.SingleOrDefault();
-                    if (old is not null && old.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eRegionObject)
+                    if (old is not null && old.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject"))
                         throw new ApiException(409, "TEARDROP_OWNERSHIP_COLLISION", id);
                     if (old is not null && RoomActions.GeometryMatches(context.Board, old, props) && MatchesPlacement(context.Board, old, props))
                     {
@@ -495,7 +495,7 @@ internal static class PcbTopologyActions
                         ownership_index = ownership
                     });
                 }
-                foreach (var stale in initial.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRegionObject && OwnedBy(value, scope) && !desired.Contains(value.GetState_UnionIndex())))
+                foreach (var stale in initial.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && OwnedBy(value, scope) && !desired.Contains(value.GetState_UnionIndex())))
                 {
                     context.Board.RemovePCBObject(stale);
                     changes.Add(new
@@ -517,7 +517,7 @@ internal static class PcbTopologyActions
                 var ownership = OwnershipIndex(scope, id);
                 var owned = persisted.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
                 var props = TeardropProps(spec, id);
-                if (owned.Length != 1 || owned[0].Internal_GetState_ObjectID() != (int)PCB.TObjectId.eRegionObject || !RoomActions.GeometryMatches(reopened, owned[0], props) || !MatchesPlacement(reopened, owned[0], props))
+                if (owned.Length != 1 || owned[0].Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") || !RoomActions.GeometryMatches(reopened, owned[0], props) || !MatchesPlacement(reopened, owned[0], props))
                     differences.Add(new
                     {
                         id,
@@ -526,7 +526,7 @@ internal static class PcbTopologyActions
                         native_count = owned.Length
                     });
             }
-            var managedCount = persisted.Count(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRegionObject && OwnedBy(value, scope));
+            var managedCount = persisted.Count(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && OwnedBy(value, scope));
             if (managedCount != desired.Count)
                 differences.Add(new
                 {
@@ -571,7 +571,7 @@ internal static class PcbTopologyActions
         try
         {
             var found = new List<object>();
-            foreach (var value in Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() is (int)PCB.TObjectId.ePadObject or (int)PCB.TObjectId.eViaObject))
+            foreach (var value in Objects(context.Board).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "ePadObject" or "eViaObject"))
             {
                 stage = "testpoint flags " + value.GetState_UniqueId();
                 if (value.GetState_IsTestPoint_Top() || value.GetState_IsTestPoint_Bottom() || value.GetState_IsAssyTestPoint_Top() || value.GetState_IsAssyTestPoint_Bottom())
@@ -582,7 +582,7 @@ internal static class PcbTopologyActions
             }
             points = [.. found];
             stage = "rule kinds";
-            ruleKinds = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRuleObject).Cast<PCB.IPCB_Rule>().Select(PCB.IPCB_RuleHelper.GetState_RuleKind).ToArray();
+            ruleKinds = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRuleObject")).Cast<PCB.IPCB_Rule>().Select(PCB.IPCB_RuleHelper.GetState_RuleKind).ToArray();
         }
         catch (Exception error) when (error is COMException or InvalidCastException)
         {
@@ -593,10 +593,10 @@ internal static class PcbTopologyActions
             path = context.Path,
             sha256 = Hash(context.Path),
             testpoints = points,
-            has_fabrication_style_rule = ruleKinds.Contains(PCB.TRuleKind.eRule_TestPointStyle),
-            has_fabrication_usage_rule = ruleKinds.Contains(PCB.TRuleKind.eRule_TestPointUsage),
-            has_assembly_style_rule = ruleKinds.Contains(PCB.TRuleKind.eRule_AssyTestPointStyle),
-            has_assembly_usage_rule = ruleKinds.Contains(PCB.TRuleKind.eRule_AssyTestPointUsage),
+            has_fabrication_style_rule = ruleKinds.Contains(AltiumEnum.Value<PCB.TRuleKind>("eRule_TestPointStyle")),
+            has_fabrication_usage_rule = ruleKinds.Contains(AltiumEnum.Value<PCB.TRuleKind>("eRule_TestPointUsage")),
+            has_assembly_style_rule = ruleKinds.Contains(AltiumEnum.Value<PCB.TRuleKind>("eRule_AssyTestPointStyle")),
+            has_assembly_usage_rule = ruleKinds.Contains(AltiumEnum.Value<PCB.TRuleKind>("eRule_AssyTestPointUsage")),
             authority = "AD26 native testpoint flags, physical pad/via state, ownership and rule kinds"
         });
     }
@@ -615,7 +615,7 @@ internal static class PcbTopologyActions
         var minimum = JsonFields.Long(parameters, "minimum_diameter_nm", 500000);
         var allowComponent = JsonFields.Bool(parameters, "allow_component_pads", false);
         var assembly = JsonFields.Bool(parameters, "assembly", false);
-        var candidates = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() is (int)PCB.TObjectId.ePadObject or (int)PCB.TObjectId.eViaObject).Where(value => allowComponent || PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null).Select(value => new { value, net = RoomActions.NetName(value), diameter = Diameter(value), at = Location(value), top = SideAccessible(context.Board, value, true), bottom = SideAccessible(context.Board, value, false) }).Where(value => value.diameter >= minimum && value.net is not null && (side == "either" ? value.top || value.bottom : side == "top" ? value.top : value.bottom)).ToArray();
+        var candidates = Objects(context.Board).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "ePadObject" or "eViaObject").Where(value => allowComponent || PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null).Select(value => new { value, net = RoomActions.NetName(value), diameter = Diameter(value), at = Location(value), top = SideAccessible(context.Board, value, true), bottom = SideAccessible(context.Board, value, false) }).Where(value => value.diameter >= minimum && value.net is not null && (side == "either" ? value.top || value.bottom : side == "top" ? value.top : value.bottom)).ToArray();
         var chosen = new List<TestpointChoice>();
         var backup = Backup(context.Path);
         try
@@ -817,6 +817,7 @@ internal static class PcbTopologyActions
     }
     private static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
     {
+        using var profWalk = Prof.Span("pcb.board_walk");
         var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "");
         var result = new List<PCB.IPCB_Primitive>();
         try
@@ -828,7 +829,7 @@ internal static class PcbTopologyActions
         finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
         return result.ToArray();
     }
-    private static Dictionary<string, PCB.IPCB_Net> Nets(PCB.IPCB_Board board) => Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eNetObject).Cast<PCB.IPCB_Net>().ToDictionary(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase);
+    private static Dictionary<string, PCB.IPCB_Net> Nets(PCB.IPCB_Board board) => Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToDictionary(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase);
     private static JsonObject RouteRecord(PCB.IPCB_Board board, PCB.IPCB_Primitive value, string layerKind)
     {
         var record = JsonSerializer.SerializeToNode(RoomActions.PrimitiveDetail(board, value), JsonOptions.Default) as JsonObject ?? throw new ApiException(500, "ROUTE_RECORD_INVALID", value.GetState_UniqueId() ?? "");
@@ -838,8 +839,8 @@ internal static class PcbTopologyActions
         record["stable_id"] = RoomActions.StableId(value);   // D3: deterministic geometry id, beside an honest unique_id
         return record;
     }
-    private static bool Route(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() is (int)PCB.TObjectId.eTrackObject or (int)PCB.TObjectId.eArcObject or (int)PCB.TObjectId.eViaObject;
-    private static bool Reconnectable(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() is (int)PCB.TObjectId.eTrackObject or (int)PCB.TObjectId.eArcObject or (int)PCB.TObjectId.eViaObject or (int)PCB.TObjectId.ePadObject;
+    private static bool Route(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "eTrackObject" or "eArcObject" or "eViaObject";
+    private static bool Reconnectable(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "eTrackObject" or "eArcObject" or "eViaObject" or "ePadObject";
     private static bool OwnedBy(PCB.IPCB_Primitive value, string prefix) => (value.GetState_UnionIndex() & unchecked((int)0x7FFF0000)) == OwnershipNamespace(prefix);
     private static int OwnershipNamespace(string prefix)
     {
@@ -870,7 +871,7 @@ internal static class PcbTopologyActions
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
         {
             var id = PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
-            if (id < PCB.TV6_Layer.eV6_InternalPlane1 || id > PCB.TV6_Layer.eV6_InternalPlane16)
+            if (id < AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") || id > AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16"))
                 continue;
             var legacy = layer as PCB.IPCB_LayerObject ?? throw new ApiException(422, "LAYER_OBJECT_UNAVAILABLE", id.ToString());
             result.Add(new
@@ -889,7 +890,7 @@ internal static class PcbTopologyActions
             if (layer is PCB.IPCB_LayerObject legacy && legacy.GetState_LayerName()?.Equals(name, StringComparison.OrdinalIgnoreCase) == true)
             {
                 var id = PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
-                if (requirePlane && (id < PCB.TV6_Layer.eV6_InternalPlane1 || id > PCB.TV6_Layer.eV6_InternalPlane16))
+                if (requirePlane && (id < AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") || id > AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16")))
                     throw new ApiException(400, "INTERNAL_PLANE_LAYER_REQUIRED", name);
                 return PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy);
             }
@@ -938,12 +939,12 @@ internal static class PcbTopologyActions
             physically_accessible_bottom = Field("physically_accessible_bottom", () => SideAccessible(board, value, false))
         };
     }
-    private static long Diameter(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eViaObject && value is PCB.IPCB_Via via ? NativeUnits.CoordToNanometers(via.GetState_Size()) : value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePadObject && value is PCB.IPCB_Pad pad ? NativeUnits.CoordToNanometers(Math.Max(pad.GetState_TopXSize(), pad.GetState_TopYSize())) : 0;
-    private static long[] Location(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eViaObject && value is PCB.IPCB_Via via ? [NativeUnits.CoordToNanometers(via.GetState_XLocation()), NativeUnits.CoordToNanometers(via.GetState_YLocation())] : value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePadObject && value is PCB.IPCB_Pad pad ? [NativeUnits.CoordToNanometers(pad.GetState_XLocation()), NativeUnits.CoordToNanometers(pad.GetState_YLocation())] : [0, 0];
+    private static long Diameter(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject") && value is PCB.IPCB_Via via ? NativeUnits.CoordToNanometers(via.GetState_Size()) : value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") && value is PCB.IPCB_Pad pad ? NativeUnits.CoordToNanometers(Math.Max(pad.GetState_TopXSize(), pad.GetState_TopYSize())) : 0;
+    private static long[] Location(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject") && value is PCB.IPCB_Via via ? [NativeUnits.CoordToNanometers(via.GetState_XLocation()), NativeUnits.CoordToNanometers(via.GetState_YLocation())] : value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") && value is PCB.IPCB_Pad pad ? [NativeUnits.CoordToNanometers(pad.GetState_XLocation()), NativeUnits.CoordToNanometers(pad.GetState_YLocation())] : [0, 0];
     private static bool SideAccessible(PCB.IPCB_Board board, PCB.IPCB_Primitive value, bool top)
     {
         // Dispatch on ObjectID first: AD26 answers QueryInterface(IPCB_Via) for some pads, and the via getters then fail (test-board XDKEDGEX).
-        if (value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eViaObject && value is PCB.IPCB_Via via)
+        if (value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject") && value is PCB.IPCB_Via via)
         {
             var low = PCB.IPCB_ViaHelper.GetState_LowLayer(via);
             var high = PCB.IPCB_ViaHelper.GetState_HighLayer(via);

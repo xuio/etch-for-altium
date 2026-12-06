@@ -7,6 +7,13 @@ namespace Etch.ProviderData;
 /// <summary>Pure-.NET native-snapshot to canonical PcbDoc IR-v2 projection.</summary>
 public static class PcbMirrorCodec
 {
+    /// <summary>Internal plane test for a pre-M7 snapshot layer: the Altium member name (<c>layer_kind</c>) wins; the
+    /// number range 39..54 (the TV6_Layer numbering those snapshots were written under) is used only without a name.</summary>
+    internal static bool IsLegacyInternalPlane(JsonObject layer)
+        => layer["layer_kind"] is JsonValue kind && kind.TryGetValue<string>(out var name)
+            ? name.StartsWith("eV6_InternalPlane", StringComparison.Ordinal)
+            : (layer["layer_id"]?.GetValue<int>() ?? 0) is >= 39 and <= 54;
+
     public const string SnapshotSchema = "org.etch.pcb-native-snapshot";
     public static readonly string DefaultPolicyHash = DesignMerkle.QualifiedHash(new JsonObject
     {
@@ -278,10 +285,9 @@ public static class PcbMirrorCodec
             // suitable for managed apply.
             if (layer["copper_thickness_internal"]?.GetValue<long>() is long copperInternal)
             {
-                var layerId = layer["layer_id"]?.GetValue<int>() ?? 0;
                 layer["copper_thickness_nm"] = (long)Math.Round(copperInternal * 2.54d);
                 layer.Remove("copper_thickness_internal");
-                layer["role"] = layerId is >= 39 and <= 54 ? "internal-plane" : "signal";
+                layer["role"] = IsLegacyInternalPlane(layer) ? "internal-plane" : "signal";
                 var material = layer["dielectric_material"]?.GetValue<string>() ?? "";
                 var dielectricInternal = layer["dielectric_height_internal"]?.GetValue<long>() ?? 0;
                 layer.Remove("dielectric_material");
@@ -307,6 +313,8 @@ public static class PcbMirrorCodec
                     $"Internal plane '{layer["name"]?.GetValue<string>()}' references native net '{planeNetName}' without a stable IR address.",
                     "plane-assignment", sourceLayer);
             }
+            // layer_kind (the Altium member name) is snapshot evidence; the IR names layers by "name" and keeps its shape.
+            layer.Remove("layer_kind");
             layerRows.Add(layer);
         }
         resources.Add(Resource("pcb/layer-stack/physical", "layer-stack", "observe", new JsonObject
@@ -325,6 +333,8 @@ public static class PcbMirrorCodec
         {
             var name = profile["name"]?.GetValue<string>() ?? "";
             var spec = profile.DeepClone().AsObject();
+            foreach (var row in (spec["stack"] as JsonArray ?? []).OfType<JsonObject>())
+                row.Remove("layer_kind");
             resources.Add(Resource(Mint("pcb/via-profile/", name), "via-profile", "observe", spec,
                 "IPCB_ViaTemplate", new JsonObject { ["identity"] = "internal pad/via library template name" }));
         }

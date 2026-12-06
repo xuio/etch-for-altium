@@ -376,7 +376,7 @@ internal static partial class PinTerminalActions
         {
             for (var item = SCH.ISch_IteratorHelper.FirstSchObject(iterator); item is not null; item = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (item.Internal_GetState_ObjectId() != (int)SCH.TObjectId.ePin)
+                if (item.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
                     continue;
                 var pin = (SCH.ISch_Pin)item;
                 var unique = pin.GetState_UniqueId();
@@ -400,7 +400,7 @@ internal static partial class PinTerminalActions
         {
             for (var item = SCH.ISch_IteratorHelper.FirstSchObject(iterator); item is not null; item = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (item.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eSchComponent)
+                if (item.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     values.Add((SCH.ISch_Component)item);
             }
         }
@@ -422,7 +422,7 @@ internal static partial class PinTerminalActions
         {
             for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.ePin)
+                if (child.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
                     values.Add((SCH.ISch_Pin)child);
             }
         }

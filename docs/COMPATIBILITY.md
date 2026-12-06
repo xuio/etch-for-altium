@@ -1,0 +1,38 @@
+# Altium versions
+
+Which Altium Designer versions etch 1.8 is tested with.
+
+| Altium Designer | Status |
+|---|---|
+| 26.12.2.9 | Supported. The self test passes in all 17 self-testable families; listed in the maintainer list. |
+| 26.10.1.5 | Supported. The oldest supported version, and the version etch is built against. |
+| 26.8.1.31 | Worked with earlier etch versions. Not tested with etch 1.8 and not supported. |
+
+- **Windows:** Windows 10 or 11, x64, where Altium Designer runs. The etch client also runs on macOS and Linux
+  and drives Altium on the Windows PC in remote mode.
+- **One build for every supported version.** The plugin is a .NET 8 x64 assembly. Each release is compiled against
+  the oldest supported Altium (26.10.1.5), and that one build runs on 26.10 and every newer Altium. You never
+  rebuild etch for an Altium update.
+
+## Newer Altium
+
+An Altium release newer than the table usually works without an etch update:
+
+- **etch checks Altium's API when Altium loads the plugin.** It compares each etch action with the classes,
+  members and enum names it finds in the running Altium. Only an action whose API is really gone is hidden
+  (`ALTIUM_SURFACE_INCOMPATIBLE`); everything else, reads included, keeps working.
+- **Writes wait for a check.** On an Altium build that nothing has qualified yet, a change answers
+  `ALTIUM_FAMILY_UNQUALIFIED` with a one-line hint. Altium's Messages panel and the etch panel say so once.
+- **Qualify the build in one of three ways:**
+  1. `etch upgrade check`: the self test. It runs on throwaway copies of bundled fixtures, never on your
+     documents, and qualifies every family that passes.
+  2. `etch upgrade qualify --manual --family <family> --reason "..."`: your own decision, for example after you
+     tried the family by hand. `--revoke` takes it back.
+  3. The maintainer list: a signed list of known-good Altium builds. `etch update check` fetches the newest
+     one.
+
+`etch doctor` and `etch upgrade status` show where you stand. If this etch cannot run on a new Altium at all, the
+plugin says "update etch" and serves only its health and compatibility routes.
+
+Details: [INSTALL.md](INSTALL.md#after-an-altium-update). What maintainers check and change for a new Altium
+release: [ALTIUM-UPDATES.md](ALTIUM-UPDATES.md).

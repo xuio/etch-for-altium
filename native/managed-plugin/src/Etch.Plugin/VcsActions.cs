@@ -61,7 +61,7 @@ internal static class VcsActions
                 project_root = projectRoot
             });
         var manager = Manager(client);
-        var provider = IVcsManagerHelper.GetProviderByType(manager, TProviderType.ptGit) ?? throw new ApiException(503, "GIT_PROVIDER_UNAVAILABLE", "Altium's native Git provider is unavailable.");
+        var provider = IVcsManagerHelper.GetProviderByType(manager, AltiumEnum.Value<TProviderType>("ptGit")) ?? throw new ApiException(503, "GIT_PROVIDER_UNAVAILABLE", "Altium's native Git provider is unavailable.");
         var repository = root;
         if (!provider.CreateRepositorySilently(ref repository, true))
             throw new ApiException(422, "GIT_REPOSITORY_CREATE_FAILED", repository);

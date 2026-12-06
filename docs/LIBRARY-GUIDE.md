@@ -64,6 +64,7 @@ Symbols are edited as data and applied by Altium:
 
 ```sh
 etch pull libs/work/my-parts.SchLib          # -> my-parts.observed.json (+ .assets/) next to the library
+# a my-parts.PcbLib in the same folder pulls to the same name: give one of them --bundle my-parts.PcbLib.observed.json
 # copy a similar symbol in the observed bundle, rename it, edit pins/graphics/parameters, save as desired.json
 etch apply libs/work/my-parts.SchLib desired.json --dry-run   # diff + electrical-risk table only
 etch apply libs/work/my-parts.SchLib desired.json             # converge, then the library is downloaded back
@@ -85,8 +86,11 @@ Two cases stop `etch apply` before anything is sent, because the library could n
   library's font table. Add a `font_spec` by hand, or pull the old library again with this etch.
 - `SYMBOL_DUPLICATE_BUILTIN_TEXT`: a symbol has two designators or two Comment texts that differ. Keep one.
 
-`etch pull` writes the bundle with sorted keys, two-space indent and LF line endings, so editing one field
-changes one line of the diff.
+`etch pull` writes the bundle in the short form: defaults left out, one `shape` and size per pad when all
+layers match, lengths with units (`"0.8mm"`), enums named as Altium shows them and `#RRGGBB` colours. It uses sorted keys,
+two-space indent and LF line endings, so one change is one line of the diff: pad 1 from rectangular to
+rounded is `"shape": "rectangular"` → `"shape": "rounded"`. Bundles in the long form earlier etch versions
+wrote still work. Every field is listed in [LIBRARY-IR.md](LIBRARY-IR.md).
 
 ## 6. Change a footprint the same way
 
@@ -99,7 +103,8 @@ libraries open on the host.
 ## 7. Add and align the 3D model
 
 Put the manufacturer STEP next to the bundle as an asset (`<bundle stem>.assets/`) and reference it from
-the footprint's body in the desired bundle, then `etch apply ... --assets <dir>`. Manufacturer models
+the footprint's body in the desired bundle, then `etch apply`. The models `etch pull` downloaded
+(`<library>.observed.assets/`) are found without `--assets`; pass `--assets <dir>` for any other folder. Manufacturer models
 take precedence over generated ones ([ECAD-IR.md](ECAD-IR.md)).
 
 You do not type model hashes. When an asset has no `sha256`, or a `component-body` has no `model_sha256`,

@@ -497,9 +497,10 @@ def _verdict_of(rows: list[dict[str, Any]]) -> str:
 
 
 def copper_at(result: dict[str, Any], pad_ref: str, layer: str, net: str, *, project: bool = False) -> dict[str, Any]:
-    designator, _, pin = pad_ref.rpartition(".")
+    from .etch_design import split_pin
+    designator, pin = split_pin(pad_ref)
     if not designator or not pin:
-        raise ValueError("pad must be DESIGNATOR.PIN, e.g. U500.21")
+        raise ValueError("pad must be DESIGNATOR-PIN, e.g. U500-21 (U500.21 works too)")
     include = (result.get("filter") or {}).get("include", [])
     if "pads" not in include:
         raise ValueError("the result has no pads; call pcb.copper.inspect with include containing pads")

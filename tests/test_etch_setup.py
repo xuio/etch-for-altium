@@ -221,18 +221,27 @@ def test_setup_is_idempotent_when_up_to_date(fake_altium, monkeypatch, tmp_path)
     assert not etch_setup.receipt_targets({"registry_path": str(Path(installs[0].extension_root) / "x.xml")}, other)
 
 
-def test_setup_refuses_running_altium_mismatch_and_missing_source(fake_altium, monkeypatch):
+def test_setup_refuses_running_altium_and_missing_source(fake_altium, monkeypatch):
     monkeypatch.setattr(etch_setup, "installed_receipt", lambda path=None: {})
     common = dict(log=lambda line: None, builds=fake_altium.builds, admin=True, script_runner=lambda *a: pytest.fail("ran"))
     with pytest.raises(SetupError) as error:
         etch_setup.setup(_args(altium="26", plugin_zip=str(_zip(fake_altium))), running=True, **common)
     assert error.value.code == "ALTIUM_RUNNING"
     with pytest.raises(SetupError) as error:
-        etch_setup.setup(_args(altium="25", plugin_zip=str(fake_altium.root / "etch-plugin.zip")), running=False, **common)
-    assert error.value.code == "PACKAGE_ALTIUM_MISMATCH" and "--from-source" in error.value.hint
-    with pytest.raises(SetupError) as error:
         etch_setup.setup(_args(altium="26"), running=False, **common)
     assert error.value.code == "PLUGIN_SOURCE_REQUIRED"
+
+
+def test_setup_installs_a_release_on_a_later_altium(fake_altium, monkeypatch):
+    """The release compiles against the oldest supported Altium; on another Altium the modules differ by design,
+    so setup installs it (the plugin probes each action at load) and says so instead of refusing."""
+    monkeypatch.setattr(etch_setup, "installed_receipt", lambda path=None: {})
+    lines, calls = [], []
+    etch_setup.setup(_args(altium="25", plugin_zip=str(_zip(fake_altium))), log=lines.append, builds=fake_altium.builds,
+                     running=False, admin=True, script_runner=lambda script, arguments: calls.append(script.name) or {"status": "installed"},
+                     doctor=lambda: [])
+    assert Path(product.INSTALL_SCRIPT).name in calls
+    assert any("differs from the build's Altium" in line and "etch upgrade check" in line for line in lines)
 
 
 def test_setup_from_source_builds_against_the_detected_system(fake_altium, monkeypatch):

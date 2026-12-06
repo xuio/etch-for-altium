@@ -26,6 +26,7 @@ internal static class ObjectRecords
     /// <summary>Every board object once, including the children of components (pads, bodies, text).</summary>
     internal static List<PCB.IPCB_Primitive> PcbObjects(PCB.IPCB_Board board)
     {
+        using var profWalk = Prof.Span("pcb.board_walk");
         var result = new List<PCB.IPCB_Primitive>();
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "board");
@@ -34,7 +35,7 @@ internal static class ObjectRecords
             if (!seen.Add(primitive))
                 return;
             result.Add(primitive);
-            if (primitive.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eComponentObject)
+            if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
                 return;
             var group = (PCB.IPCB_Group)primitive;
             var children = PCB.IPCB_GroupHelper.GroupIterator_Create(group);
@@ -61,42 +62,42 @@ internal static class ObjectRecords
     /// <summary>Objects a user can select on a PCB (the S1 census), including rooms.</summary>
     internal static bool IsPcbSelectable(PCB.IPCB_Primitive value) =>
         value.Internal_GetState_ObjectID() is >= 1 and <= 14 and not 8 ||
-        value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRuleObject && PCB.IPCB_RuleHelper.GetState_RuleKind((PCB.IPCB_Rule)value) == PCB.TRuleKind.eRule_ConfinementConstraint;
+        value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRuleObject") && PCB.IPCB_RuleHelper.GetState_RuleKind((PCB.IPCB_Rule)value) == AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint");
 
     internal static Record Pcb(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, string documentPath, string documentSha256)
     {
         var unavailable = new List<string>();
         var id = primitive.Internal_GetState_ObjectID();
-        var room = id == (int)PCB.TObjectId.eRuleObject && PCB.IPCB_RuleHelper.GetState_RuleKind((PCB.IPCB_Rule)primitive) == PCB.TRuleKind.eRule_ConfinementConstraint;
-        var kind = room ? "room" : id switch
+        var room = id == (int)AltiumEnum.Value<PCB.TObjectId>("eRuleObject") && PCB.IPCB_RuleHelper.GetState_RuleKind((PCB.IPCB_Rule)primitive) == AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint");
+        var kind = room ? "room" : AltiumEnum.NameOf((PCB.TObjectId)id) switch
         {
-            (int)PCB.TObjectId.eComponentObject => "component",
-            (int)PCB.TObjectId.ePadObject => "pad",
-            (int)PCB.TObjectId.eComponentBodyObject => "component-body",
-            (int)PCB.TObjectId.eNetObject => "net",
-            (int)PCB.TObjectId.eFromToObject => "from-to",
-            (int)PCB.TObjectId.eConnectionObject => "connection",
-            (int)PCB.TObjectId.eBoardOutlineObject => "board-outline",
-            (int)PCB.TObjectId.eRuleObject => "rule",
-            (int)PCB.TObjectId.eViolationObject => "violation",
+            "eComponentObject" => "component",
+            "ePadObject" => "pad",
+            "eComponentBodyObject" => "component-body",
+            "eNetObject" => "net",
+            "eFromToObject" => "from-to",
+            "eConnectionObject" => "connection",
+            "eBoardOutlineObject" => "board-outline",
+            "eRuleObject" => "rule",
+            "eViolationObject" => "violation",
             _ => RoomActions.Family(primitive) is var family && family.StartsWith('e') && family.EndsWith("Object")
                 ? family[1..^"Object".Length].ToLowerInvariant() : RoomActions.Family(primitive)
         };
-        if (id == (int)PCB.TObjectId.eRegionObject && PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)primitive) == PCB.TRegionKind.eRegionKind_BoardCutout)
+        if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)primitive) == AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout"))
             // The board's own planning region also has board-cutout kind; label it board-region so query/delete flows aimed at
             // cutouts never target the board shape (same predicate as pcb.copper.inspect / pcb.mcad.inspect).
             kind = PcbCopperActions.PhantomReason(board, (PCB.IPCB_Region)primitive, PcbCopperActions.BoardRegionIdentities(board, new System.Text.Json.Nodes.JsonArray()),
                 PcbCopperActions.OutlineRaw(board)) is null ? "board-cutout" : "board-region";
         var rectangle = PCB.IPCB_PrimitiveHelper.BoundingRectangle(primitive);
         var bounds = new[] { rectangle.X1, rectangle.Y1, rectangle.X2, rectangle.Y2 };
-        var component = id == (int)PCB.TObjectId.eComponentObject ? (PCB.IPCB_Component)primitive : null;
+        var component = id == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject") ? (PCB.IPCB_Component)primitive : null;
         var designator = component?.GetState_SourceDesignator();
         // Physical (annotated, per-channel) designator: the component's Name text; differs from the source designator in
         // multi-channel designs (R1 -> R1_CH1). Not part of the fingerprint, so 1.0.0 fingerprints stay valid.
         var physicalDesignator = component is null ? null : Empty(PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text());
         var ownerComponent = component is null ? PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) : null;
         var owner = ownerComponent is null ? null : new Owner("component", ownerComponent.GetState_SourceDesignator(), Empty(ownerComponent.GetState_UniqueId()));
-        var pad = id == (int)PCB.TObjectId.ePadObject ? ((PCB.IPCB_Pad)primitive).GetState_Name() : null;
+        var pad = id == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") ? ((PCB.IPCB_Pad)primitive).GetState_Name() : null;
         var net = RoomActions.NetName(primitive);
         var layer = RoomActions.LayerName(board, primitive);
         object geometry = Geometry(board, primitive, id, room, ref bounds);
@@ -105,7 +106,7 @@ internal static class ObjectRecords
         string? guid = null, dimensionGuid = null;
         try { guid = UsableGuid(((PCB.IPCB_Primitive2)primitive).GetGUID()); }
         catch (Exception error) when (error is COMException or InvalidCastException) { unavailable.Add("guid"); }
-        var dimensionChild = id is (int)PCB.TObjectId.eTrackObject or (int)PCB.TObjectId.eTextObject && primitive.GetState_InDimension();
+        var dimensionChild = AltiumEnum.NameOf((PCB.TObjectId)id) is "eTrackObject" or "eTextObject" && primitive.GetState_InDimension();
         if (dimensionChild)
         {
             var dimension = PCB.IPCB_PrimitiveHelper.GetState_Dimension(primitive);
@@ -124,20 +125,20 @@ internal static class ObjectRecords
 
     private static object Geometry(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, int id, bool room, ref int[] bounds)
     {
-        if (id == (int)PCB.TObjectId.ePadObject)
+        if (id == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
         {
             var pad = (PCB.IPCB_Pad)primitive;
             return new { at = new[] { pad.GetState_XLocation(), pad.GetState_YLocation() }, rotation = pad.GetState_Rotation(), top_size = new[] { pad.GetState_TopXSize(), pad.GetState_TopYSize() },
                 mid_size = new[] { pad.GetState_MidXSize(), pad.GetState_MidYSize() }, bottom_size = new[] { pad.GetState_BotXSize(), pad.GetState_BotYSize() }, hole_size = pad.GetState_HoleSize() };
         }
-        if (id == (int)PCB.TObjectId.eComponentObject)
+        if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
         {
             var component = (PCB.IPCB_Component)primitive;
             var group = (PCB.IPCB_Group)primitive;
             return new { at = new[] { group.GetState_XLocation(), group.GetState_YLocation() }, rotation = component.GetState_Rotation(), source_unique_id = component.GetState_SourceUniqueId(),
                 source_hierarchical_path = component.GetState_SourceHierarchicalPath(), pattern = component.GetState_Pattern() };
         }
-        if (id == (int)PCB.TObjectId.eComponentBodyObject)
+        if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
         {
             var body = (PCB.IPCB_ComponentBody)primitive;
             return new { standoff = body.GetStandoffHeight(), overall_height = body.GetOverallHeight() };
@@ -170,7 +171,7 @@ internal static class ObjectRecords
             try
             {
                 iterator.SetState_FilterAll();
-                iterator.SetState_IterationDepth((int)SCH.TIterationDepth.eIterateFirstLevel);
+                iterator.SetState_IterationDepth((int)AltiumEnum.Value<SCH.TIterationDepth>("eIterateFirstLevel"));
                 for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
                 {
                     if (!seen.Add(child))
@@ -180,7 +181,7 @@ internal static class ObjectRecords
                         owners[child] = parent;
                     // Runtime wrappers can claim container interfaces for leaves; only known
                     // native container kinds own child iterators.
-                    if (child.Internal_GetState_ObjectId() is (int)SCH.TObjectId.eSchComponent or (int)SCH.TObjectId.eSheetSymbol or (int)SCH.TObjectId.eParameterSet or (int)SCH.TObjectId.eHarnessConnector)
+                    if (AltiumEnum.NameOf((SCH.TObjectId)child.Internal_GetState_ObjectId()) is "eSchComponent" or "eSheetSymbol" or "eParameterSet" or "eHarnessConnector")
                         Walk(child, depth + 1);
                 }
             }
@@ -192,8 +193,8 @@ internal static class ObjectRecords
     }
 
     /// <summary>Implementation and map records expose container interfaces but are not selectable objects.</summary>
-    internal static bool IsSchSelectable(SCH.ISch_BasicContainer value) => value.Internal_GetState_ObjectId() is not
-        ((int)SCH.TObjectId.eImplementation or (int)SCH.TObjectId.eImplementationMap or (int)SCH.TObjectId.eImplementationsList or (int)SCH.TObjectId.eMapDefiner);
+    internal static bool IsSchSelectable(SCH.ISch_BasicContainer value) => AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId()) is not
+        ("eImplementation" or "eImplementationMap" or "eImplementationsList" or "eMapDefiner");
 
     internal static Record Sch(SCH.ISch_GraphicalObject value, SCH.ISch_BasicContainer? ownerContainer, string documentPath, string documentSha256, object? mapping = null, string? net = null)
     {
@@ -209,18 +210,18 @@ internal static class ObjectRecords
             "sheetsymbol" => "sheet-symbol",
             var other => other
         };
-        var designator = id == (int)SCH.TObjectId.eSchComponent ? SCH.ISch_ComponentHelper.GetState_SchDesignator((SCH.ISch_Component)value)?.GetState_Text() : null;
+        var designator = id == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent") ? SCH.ISch_ComponentHelper.GetState_SchDesignator((SCH.ISch_Component)value)?.GetState_Text() : null;
         var location = SCH.ISch_GraphicalObjectHelper.GetState_Location(value);
         object? detail = null;
         Owner? owner = null;
         string? pin = null;
-        if (id is (int)SCH.TObjectId.eWire or (int)SCH.TObjectId.eBus)
+        if (AltiumEnum.NameOf((SCH.TObjectId)id) is "eWire" or "eBus")
         {
             var line = (SCH.ISch_Polygon)value;
             // Schematic polyline vertices are 1-based.
             detail = Enumerable.Range(1, line.GetState_VerticesCount()).Select(index => { var point = SCH.ISch_PolygonHelper.GetState_Vertex(line, index); return new[] { point.X, point.Y }; }).ToArray();
         }
-        if (id == (int)SCH.TObjectId.ePin)
+        if (id == (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
         {
             var pinValue = (SCH.ISch_Pin)value;
             var component = SCH.ISch_PinHelper.OwnerSchComponent(pinValue);
@@ -228,21 +229,21 @@ internal static class ObjectRecords
             pin = pinValue.GetState_Designator();
             detail = new { name = pinValue.GetState_Name(), number = pin, length = pinValue.GetState_PinLength() };
         }
-        if (id == (int)SCH.TObjectId.eSchComponent)
+        if (id == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
         {
             var component = (SCH.ISch_Component)value;
             detail = new { part_count = component.GetState_PartCountNoPart0(), current_part = component.GetState_CurrentPartID(), library_reference = component.GetState_LibReference() };
         }
         // Designators are parameters too; their owner lets `etch render --part` add the label to a SchDoc crop.
-        if (id is (int)SCH.TObjectId.eParameter or (int)SCH.TObjectId.eDesignator)
+        if (AltiumEnum.NameOf((SCH.TObjectId)id) is "eParameter" or "eDesignator")
         {
-            if (ownerContainer?.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eSchComponent)
+            if (ownerContainer?.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                 owner = new Owner("component", SCH.ISch_ComponentHelper.GetState_SchDesignator((SCH.ISch_Component)ownerContainer)?.GetState_Text(), Empty(ownerContainer.GetState_UniqueId()));
             detail = new { name = ((SCH.ISch_Parameter)value).GetState_Name() };
         }
-        if (id == (int)SCH.TObjectId.ePort)
+        if (id == (int)AltiumEnum.Value<SCH.TObjectId>("ePort"))
             detail = new { name = ((SCH.ISch_Port)value).GetState_Name() };
-        if (id == (int)SCH.TObjectId.eSheetEntry)
+        if (id == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetEntry"))
         {
             var entry = (SCH.ISch_SheetEntry)value;
             var symbol = SCH.ISch_SheetEntryHelper.GetState_OwnerSchSheetSymbol(entry);

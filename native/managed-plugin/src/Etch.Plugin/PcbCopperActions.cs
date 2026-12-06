@@ -57,27 +57,27 @@ internal static class PcbCopperActions
             foreach (var value in PcbRuleActions.Objects(board))
             {
                 var id = value.Internal_GetState_ObjectID();
-                if (id == (int)PCB.TObjectId.ePadObject && filter.Include.Contains("pads"))
+                if (id == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") && filter.Include.Contains("pads"))
                     pads.Add(Pad(board, (PCB.IPCB_Pad)value, stack));
-                else if (id == (int)PCB.TObjectId.eViaObject && filter.Include.Contains("vias"))
+                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject") && filter.Include.Contains("vias"))
                     vias.Add(Via(board, (PCB.IPCB_Via)value, stack));
-                else if (id == (int)PCB.TObjectId.eRegionObject)
+                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject"))
                 {
-                    var boardCutout = PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)value) == PCB.TRegionKind.eRegionKind_BoardCutout;
+                    var boardCutout = PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)value) == AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout");
                     if (boardCutout && filter.Include.Contains("outline"))
                         cutouts.Add(Cutout(board, (PCB.IPCB_Region)value, boardRegions));
                     if (filter.Include.Contains("regions"))
                         regions.Add(Region(board, (PCB.IPCB_Region)value, copperLayers, boardCutout));
                 }
-                else if (id == (int)PCB.TObjectId.ePolyObject && filter.Include.Contains("polygons"))
+                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && filter.Include.Contains("polygons"))
                     polygons.Add(Polygon(board, (PCB.IPCB_Polygon)value));
-                else if (id == (int)PCB.TObjectId.eFillObject && filter.Include.Contains("fills"))
+                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eFillObject") && filter.Include.Contains("fills"))
                     fills.Add(Fill(board, (PCB.IPCB_Fill)value, copperLayers));
-                else if (id == (int)PCB.TObjectId.eTrackObject && filter.Include.Contains("tracks"))
+                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject") && filter.Include.Contains("tracks"))
                     tracks.Add(Track(board, (PCB.IPCB_Track)value, copperLayers));
-                else if (id == (int)PCB.TObjectId.eArcObject && filter.Include.Contains("arcs"))
+                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject") && filter.Include.Contains("arcs"))
                     arcs.Add(Arc(board, (PCB.IPCB_Arc)value, copperLayers));
-                else if (id == (int)PCB.TObjectId.eComponentObject && filter.Include.Contains("components"))
+                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject") && filter.Include.Contains("components"))
                     components.Add(Component(board, (PCB.IPCB_Component)value));
             }
             var raw = new JsonObject
@@ -129,8 +129,8 @@ internal static class PcbCopperActions
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
         {
             var id = PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
-            var kind = id >= PCB.TV6_Layer.eV6_TopLayer && id <= PCB.TV6_Layer.eV6_BottomLayer ? "signal"
-                : id >= PCB.TV6_Layer.eV6_InternalPlane1 && id <= PCB.TV6_Layer.eV6_InternalPlane16 ? "plane" : null;
+            var kind = id >= AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer") && id <= AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer") ? "signal"
+                : id >= AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16") ? "plane" : null;
             if (kind is null || layer is not PCB.IPCB_LayerObject legacy)
                 continue;
             var v7 = PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy);
@@ -143,13 +143,15 @@ internal static class PcbCopperActions
     {
         var unavailable = new JsonArray();
         var layerName = ReadRef(() => RoomActions.LayerName(board, pad), "layer", unavailable);
-        var side = Read(() => (int)pad.Internal_GetState_Layer(), "side", unavailable) switch
-        {
-            (int)PCB.TV6_Layer.eV6_TopLayer => "top",
-            (int)PCB.TV6_Layer.eV6_BottomLayer => "bottom",
-            (int)PCB.TV6_Layer.eV6_MultiLayer => "multilayer",
-            _ => null
-        };
+        var side = Read(() => (int)pad.Internal_GetState_Layer(), "side", unavailable) is int sideLayer
+            ? AltiumEnum.NameOf((PCB.TV6_Layer)sideLayer) switch
+            {
+                "eV6_TopLayer" => "top",
+                "eV6_BottomLayer" => "bottom",
+                "eV6_MultiLayer" => "multilayer",
+                _ => null
+            }
+            : null;
         if (side is null)
             Unavailable(unavailable, "side", "pad layer is not top, bottom or multi-layer: " + (layerName ?? "unknown"));
         var copper = new JsonArray();
@@ -351,7 +353,7 @@ internal static class PcbCopperActions
         for (var index = 0; index < outline.GetState_PointCount(); index++)
         {
             var segment = PCB.IPCB_PolygonHelper.GetState_Segments(outline, index);
-            var line = segment.Kind == PCB.TPolySegmentType.ePolySegmentLine;
+            var line = segment.Kind == AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine");
             segments.Add(new JsonObject
             {
                 ["kind"] = line ? "line" : "arc",
@@ -389,14 +391,14 @@ internal static class PcbCopperActions
             {
                 iterator.SetState_FilterAll();
                 for (var child = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); child is not null; child = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                    switch (child.Internal_GetState_ObjectID())
+                    switch (AltiumEnum.NameOf((PCB.TObjectId)child.Internal_GetState_ObjectID()))
                     {
-                        case (int)PCB.TObjectId.eRegionObject:
+                        case "eRegionObject":
                             regionsSeen++;
                             pieces.Add(new JsonObject { ["unique_id"] = Empty(child.GetState_UniqueId()), ["contours"] = RegionContours((PCB.IPCB_Region)child, unavailable) });
                             break;
-                        case (int)PCB.TObjectId.eTrackObject: tracks++; break;
-                        case (int)PCB.TObjectId.eArcObject: arcs++; break;
+                        case "eTrackObject": tracks++; break;
+                        case "eArcObject": arcs++; break;
                         default: other++; break;
                     }
             }
@@ -643,6 +645,7 @@ internal static class PcbCopperActions
             ["layer"] = RoomActions.LayerName(board, region),
             ["owner"] = McadActions.IsMcad(region) ? "mcad" : "ecad",
             ["object_id"] = region.Internal_GetState_ObjectID(),
+            ["object_kind"] = AltiumKinds.PcbObject(region.Internal_GetState_ObjectID()),
             ["point_count"] = points,
             ["contours"] = contours,
             ["unavailable"] = unavailable

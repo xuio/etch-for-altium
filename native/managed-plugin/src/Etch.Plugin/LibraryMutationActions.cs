@@ -13,11 +13,12 @@ internal static class LibraryMutationActions
     {
         JsonFields.Only(parameters, "library.pad_mask.probe params", "source_path");
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
-        PCB.IPCB_Pad Factory(PCB.TObjectCreationMode mode = PCB.TObjectCreationMode.eCreate_Default)
+        PCB.IPCB_Pad Factory(PCB.TObjectCreationMode? mode = null)
         {
-            var pad = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, PCB.TObjectId.ePadObject, PCB.TDimensionKind.eNoDimension, mode) as PCB.IPCB_Pad
-                ?? throw new ApiException(422, "PAD_PROBE_CREATE_FAILED", mode.ToString());
-            pad.SetState_Layer((int)PCB.TV6_Layer.eV6_MultiLayer);
+            var createMode = mode ?? AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default");
+            var pad = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("ePadObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), createMode) as PCB.IPCB_Pad
+                ?? throw new ApiException(422, "PAD_PROBE_CREATE_FAILED", createMode.ToString());
+            pad.SetState_Layer((int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer"));
             pad.SetState_Name("1");
             pad.SetState_XLocation(0);
             pad.SetState_YLocation(0);
@@ -55,16 +56,16 @@ internal static class LibraryMutationActions
         void SetNoMask(PCB.IPCB_Pad pad)
         {
             var primitive2 = (PCB.IPCB_Primitive2)pad;
-            primitive2.SetState_PasteMaskExpansionMode((int)PCB.TMaskExpansionMode.eMaskExpansionMode_NoMask);
-            primitive2.SetState_SolderMaskExpansionMode((int)PCB.TMaskExpansionMode.eMaskExpansionMode_NoMask);
+            primitive2.SetState_PasteMaskExpansionMode((int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask"));
+            primitive2.SetState_SolderMaskExpansionMode((int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask"));
         }
         void SetRawManualMask(PCB.IPCB_Pad pad)
         {
             var raw = (RT_PCB.IPCB_Primitive2)pad;
             raw.SetState_PasteMaskExpansion(12345);
             raw.SetState_SolderMaskExpansion(-23456);
-            raw.SetState_PasteMaskExpansionMode(RT_PCB.TMaskExpansionMode.eMaskExpansionMode_Manual);
-            raw.SetState_SolderMaskExpansionMode(RT_PCB.TMaskExpansionMode.eMaskExpansionMode_Manual);
+            raw.SetState_PasteMaskExpansionMode(AltiumEnum.Value<RT_PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"));
+            raw.SetState_SolderMaskExpansionMode(AltiumEnum.Value<RT_PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"));
         }
         void SetCachedManualMask(PCB.IPCB_Pad pad, bool cacheFirst)
         {
@@ -74,15 +75,15 @@ internal static class LibraryMutationActions
                 var value = PCB.IPCB_PadHelper.GetState_Cache(pad);
                 value.PasteMaskExpansion = 12345;
                 value.SolderMaskExpansion = -23456;
-                value.PasteMaskExpansionValid = (PCB.TCacheState)2;
-                value.SolderMaskExpansionValid = (PCB.TCacheState)2;
+                value.PasteMaskExpansionValid = AltiumEnum.Value<PCB.TCacheState>("eCacheManual");
+                value.SolderMaskExpansionValid = AltiumEnum.Value<PCB.TCacheState>("eCacheManual");
                 PCB.IPCB_PadHelper.SetState_Cache(pad, value);
             }
             void Modes()
             {
                 primitive2.SetState_PasteMaskEnabled(true);
-                primitive2.SetState_PasteMaskExpansionMode((int)PCB.TMaskExpansionMode.eMaskExpansionMode_Manual);
-                primitive2.SetState_SolderMaskExpansionMode((int)PCB.TMaskExpansionMode.eMaskExpansionMode_Manual);
+                primitive2.SetState_PasteMaskExpansionMode((int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"));
+                primitive2.SetState_SolderMaskExpansionMode((int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"));
             }
             if (cacheFirst)
             {
@@ -119,7 +120,7 @@ internal static class LibraryMutationActions
             }
             finally { after.Invoke(primitive2, null); }
         }
-        object Trial(string name, Action<PCB.IPCB_Pad> action, PCB.TObjectCreationMode mode = PCB.TObjectCreationMode.eCreate_Default)
+        object Trial(string name, Action<PCB.IPCB_Pad> action, PCB.TObjectCreationMode? mode = null)
         {
             var pad = Factory(mode);
             var before = State("before", pad);
@@ -140,7 +141,7 @@ internal static class LibraryMutationActions
         var trials = new List<object>
         {
             Trial("direct",SetNoMask),
-            Trial("global-copy-direct",SetNoMask,PCB.TObjectCreationMode.eCreate_GlobalCopy),
+            Trial("global-copy-direct",SetNoMask,AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_GlobalCopy")),
             Trial("begin-modify",pad=>{pad.BeginModify();try{SetNoMask(pad);}finally{pad.EndModify();}}),
             Trial("import-user",pad=>ImportLifecycle(pad,()=>SetNoMask(pad))),
             Trial("update-cache-before",pad=>{pad.UpdateCache();SetNoMask(pad);}),
@@ -184,16 +185,16 @@ internal static class LibraryMutationActions
         object RoundedTrial(string name, Action<RT_PCB.IPCB_Pad2, Basic.TV7_Layer> configure, bool owned)
         {
             var pad = Factory();
-            pad.SetState_Layer((int)PCB.TV6_Layer.eV6_TopLayer);
+            pad.SetState_Layer((int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"));
             pad.SetState_TopXSize(354331);
             pad.SetState_TopYSize(118110);
             pad.SetState_MidXSize(354331);
             pad.SetState_MidYSize(118110);
             pad.SetState_BotXSize(354331);
             pad.SetState_BotYSize(118110);
-            pad.SetState_TopShape((int)PCB.TShape.eRoundedRectangular);
-            pad.SetState_MidShape((int)PCB.TShape.eRoundedRectangular);
-            pad.SetState_BotShape((int)PCB.TShape.eRoundedRectangular);
+            pad.SetState_TopShape((int)AltiumEnum.Value<PCB.TShape>("eRoundedRectangular"));
+            pad.SetState_MidShape((int)AltiumEnum.Value<PCB.TShape>("eRoundedRectangular"));
+            pad.SetState_BotShape((int)AltiumEnum.Value<PCB.TShape>("eRoundedRectangular"));
             if (owned)
             {
                 var component = PCB.IPCB_ServerInterfaceHelper.CreatePCBLibComp(server) ?? throw new InvalidOperationException("component factory failed");
@@ -254,7 +255,7 @@ internal static class LibraryMutationActions
                     iterator.SetState_FilterAll();
                     for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
                     {
-                        if (value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.ePadObject)
+                        if (value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
                             continue;
                         var candidate = (PCB.IPCB_Pad)value;
                         var primitive2 = (PCB.IPCB_Primitive2)candidate;
@@ -278,8 +279,8 @@ internal static class LibraryMutationActions
                 var replica = PCB.IPCB_PrimitiveHelper.Replicate((PCB.IPCB_Primitive)source) as PCB.IPCB_Pad ?? throw new ApiException(422, "PAD_REPLICATE_FAILED", componentName ?? "");
                 var initial = State("replicated", replica);
                 var primitive2 = (PCB.IPCB_Primitive2)replica;
-                primitive2.SetState_PasteMaskExpansionMode((int)PCB.TMaskExpansionMode.eMaskExpansionMode_Rule);
-                primitive2.SetState_SolderMaskExpansionMode((int)PCB.TMaskExpansionMode.eMaskExpansionMode_Rule);
+                primitive2.SetState_PasteMaskExpansionMode((int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule"));
+                primitive2.SetState_SolderMaskExpansionMode((int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule"));
                 var ruled = State("rule", replica);
                 SetNoMask(replica);
                 object EnableTrial(string name, Action<PCB.IPCB_Pad> action)
@@ -527,7 +528,7 @@ internal static class LibraryMutationActions
         try
         {
             for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
-                if (value.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eSchComponent)
+                if (value.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     components.Add((SCH.ISch_Component)value);
         }
         finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(library, ref owned); }
@@ -581,6 +582,7 @@ internal static class LibraryMutationActions
     {
         if (IsSchLib(parameters))
             return SchLibMutationActions.Apply(client, parameters);
+        using var profMutation = Prof.Span("library.mutation");
         JobPhases.Restart();
         var request = Parse(parameters);
         var actual = HashFile(request.Path);
@@ -622,8 +624,10 @@ internal static class LibraryMutationActions
             object[] MutateBatch(PCB.IPCB_Library target, Operation[] batch, int batchIndex)
             {
                 phase = $"capture-pad-seeds:{batchIndex + 1}/{mutationBatches.Length}";
+                var profSeeds = Prof.Span("library.mutation.capture_seeds");
                 var padSeeds = CapturePadSeeds(server, target);
                 var viaSeeds = CaptureViaSeeds(server, target);
+                profSeeds.Dispose();
                 JobPhases.Mark("mutation.capture_seeds");
                 var result = new List<object>();
                 phase = $"mutate-native-library:{batchIndex + 1}/{mutationBatches.Length}";
@@ -632,7 +636,8 @@ internal static class LibraryMutationActions
                 foreach (var operation in batch)
                 {
                     phase = $"mutate-native-library:{batchIndex + 1}/{mutationBatches.Length}:{operation.Action}:{operation.Name}";
-                    result.Add(ApplyOperation(server, target, operation, padSeeds, viaSeeds));
+                    using (Prof.Span("library.mutation.operation"))
+                        result.Add(ApplyOperation(server, target, operation, padSeeds, viaSeeds));
                 }
                 server.PostProcess();
                 preprocessed = false;
@@ -644,7 +649,8 @@ internal static class LibraryMutationActions
                 var batch = mutationBatches[batchIndex];
                 applied.AddRange(MutateBatch(library, batch, batchIndex));
                 phase = $"save-native-library-batch:{batchIndex + 1}/{mutationBatches.Length}";
-                SaveLibrary(library, request.Path);
+                using (Prof.Span("library.mutation.save"))
+                    SaveLibrary(library, request.Path);
                 JobPhases.Mark("mutation.save");
                 AutomationModule.ReportActivity("library.apply.native-batch", "Saved bounded native PcbLib mutation batch", applied.Count, request.Operations.Length,
                     new
@@ -890,7 +896,7 @@ internal static class LibraryMutationActions
                     iterator.SetState_FilterAll();
                     for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
                     {
-                        if (value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.ePadObject)
+                        if (value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
                             continue;
                         var primitive2 = (PCB.IPCB_Primitive2)value;
                         var key = PadSeedKey.From(primitive2);
@@ -903,7 +909,7 @@ internal static class LibraryMutationActions
             }
         }
         Capture(library);
-        var standardDisabled = new PadSeedKey(false, PCB.TMaskExpansionMode.eMaskExpansionMode_Manual, 0, PCB.TMaskExpansionMode.eMaskExpansionMode_Rule, 0);
+        var standardDisabled = new PadSeedKey(false, AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"), 0, AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule"), 0);
         if (!result.ContainsKey(standardDisabled))
         {
             var assembly = typeof(LibraryMutationActions).Assembly;
@@ -958,7 +964,7 @@ internal static class LibraryMutationActions
                     iterator.SetState_FilterAll();
                     for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
                     {
-                        if (value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eViaObject)
+                        if (value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject"))
                             continue;
                         var via = (PCB.IPCB_Via)value;
                         var key = ViaSeedKey.From(via);
@@ -971,7 +977,7 @@ internal static class LibraryMutationActions
             }
         }
         Capture(library);
-        var required = new ViaSeedKey(false, PCB.TMaskExpansionMode.eMaskExpansionMode_NoMask, 0, PCB.TMaskExpansionMode.eMaskExpansionMode_Manual, 25000, true, true, false);
+        var required = new ViaSeedKey(false, AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask"), 0, AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"), 25000, true, true, false);
         if (!result.ContainsKey(required))
         {
             var assembly = typeof(LibraryMutationActions).Assembly;
@@ -1117,14 +1123,14 @@ internal static class LibraryMutationActions
         ValidatePrimitiveSpec(kind, item);
         var objectId = kind switch
         {
-            "pad" => PCB.TObjectId.ePadObject,
-            "via" => PCB.TObjectId.eViaObject,
-            "track" => PCB.TObjectId.eTrackObject,
-            "arc" => PCB.TObjectId.eArcObject,
-            "fill" => PCB.TObjectId.eFillObject,
-            "text" => PCB.TObjectId.eTextObject,
-            "region" => PCB.TObjectId.eRegionObject,
-            "component-body" => PCB.TObjectId.eComponentBodyObject,
+            "pad" => AltiumEnum.Value<PCB.TObjectId>("ePadObject"),
+            "via" => AltiumEnum.Value<PCB.TObjectId>("eViaObject"),
+            "track" => AltiumEnum.Value<PCB.TObjectId>("eTrackObject"),
+            "arc" => AltiumEnum.Value<PCB.TObjectId>("eArcObject"),
+            "fill" => AltiumEnum.Value<PCB.TObjectId>("eFillObject"),
+            "text" => AltiumEnum.Value<PCB.TObjectId>("eTextObject"),
+            "region" => AltiumEnum.Value<PCB.TObjectId>("eRegionObject"),
+            "component-body" => AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"),
             _ => throw new ApiException(400, "UNSUPPORTED_LIBRARY_PRIMITIVE", kind)
         };
         PCB.IPCB_Primitive? primitive = null;
@@ -1185,7 +1191,7 @@ internal static class LibraryMutationActions
                 primitive = PCB.IPCB_PrimitiveHelper.Replicate((PCB.IPCB_Primitive)seed);
             }
         }
-        primitive ??= PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, objectId, PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default);
+        primitive ??= PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, objectId, AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default"));
         if (primitive is null)
             throw new ApiException(422, "PRIMITIVE_CREATE_FAILED", kind);
         primitive.SetState_Layer(Layer(JsonFields.String(item, "layer")));
@@ -1525,8 +1531,8 @@ internal static class LibraryMutationActions
                 var cache = PCB.IPCB_PadHelper.GetState_Cache(pad);
                 cache.PasteMaskExpansion = pasteExpansion;
                 cache.SolderMaskExpansion = solderExpansion;
-                cache.PasteMaskExpansionValid = pasteMode == PCB.TMaskExpansionMode.eMaskExpansionMode_Manual ? (PCB.TCacheState)2 : (PCB.TCacheState)0;
-                cache.SolderMaskExpansionValid = solderMode == PCB.TMaskExpansionMode.eMaskExpansionMode_Manual ? (PCB.TCacheState)2 : (PCB.TCacheState)0;
+                cache.PasteMaskExpansionValid = pasteMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual") ? AltiumEnum.Value<PCB.TCacheState>("eCacheManual") : AltiumEnum.Value<PCB.TCacheState>("eCacheInvalid");
+                cache.SolderMaskExpansionValid = solderMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual") ? AltiumEnum.Value<PCB.TCacheState>("eCacheManual") : AltiumEnum.Value<PCB.TCacheState>("eCacheInvalid");
                 PCB.IPCB_PadHelper.SetState_Cache(pad, cache);
             }
             catch (System.Runtime.InteropServices.COMException)
@@ -1559,8 +1565,8 @@ internal static class LibraryMutationActions
             var cache = PCB.IPCB_ViaHelper.GetState_Cache(via);
             cache.PasteMaskExpansion = pasteExpansion;
             cache.SolderMaskExpansion = solderExpansion;
-            cache.PasteMaskExpansionValid = pasteMode == PCB.TMaskExpansionMode.eMaskExpansionMode_Manual ? (PCB.TCacheState)2 : (PCB.TCacheState)0;
-            cache.SolderMaskExpansionValid = solderMode == PCB.TMaskExpansionMode.eMaskExpansionMode_Manual ? (PCB.TCacheState)2 : (PCB.TCacheState)0;
+            cache.PasteMaskExpansionValid = pasteMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual") ? AltiumEnum.Value<PCB.TCacheState>("eCacheManual") : AltiumEnum.Value<PCB.TCacheState>("eCacheInvalid");
+            cache.SolderMaskExpansionValid = solderMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual") ? AltiumEnum.Value<PCB.TCacheState>("eCacheManual") : AltiumEnum.Value<PCB.TCacheState>("eCacheInvalid");
             PCB.IPCB_ViaHelper.SetState_Cache(via, cache);
             primitive2.SetState_PasteMaskExpansionMode((int)pasteMode);
             primitive2.SetState_SolderMaskExpansionMode((int)solderMode);
@@ -1590,7 +1596,7 @@ internal static class LibraryMutationActions
             // AD26 only serializes a non-default corner radius when the pad
             // owns per-layer stack data.  Simple-mode setters can read back
             // correctly in memory and are then discarded by registration.
-            rawPad2.SetState_Mode(RT_PCB.TPadMode.ePadMode_LocalStack);
+            rawPad2.SetState_Mode(AltiumEnum.Value<RT_PCB.TPadMode>("ePadMode_LocalStack"));
             void Stack(int id, int x, int y, string? shape)
             {
                 var stackLayer = new Basic.TV7_Layer { ID = unchecked((uint)id) };
@@ -1600,10 +1606,10 @@ internal static class LibraryMutationActions
                 rawPad2.SetState_StackCRUsePercentOnLayer(stackLayer, false);
                 rawPad2.SetState_StackCRSizeOnLayer(stackLayer, corner);
             }
-            Stack((int)PCB.TV6_Layer.eV6_TopLayer, Int(item, "x_size_internal"), Int(item, "y_size_internal"), JsonFields.String(item, "top_shape", JsonFields.String(item, "shape")));
-            for (var id = (int)PCB.TV6_Layer.eV6_MidLayer1; id <= (int)PCB.TV6_Layer.eV6_MidLayer30; id++)
+            Stack((int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"), Int(item, "x_size_internal"), Int(item, "y_size_internal"), JsonFields.String(item, "top_shape", JsonFields.String(item, "shape")));
+            for (var id = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer1"); id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer30"); id++)
                 Stack(id, Int(item, "mid_x_size_internal", Int(item, "x_size_internal")), Int(item, "mid_y_size_internal", Int(item, "y_size_internal")), JsonFields.String(item, "mid_shape", JsonFields.String(item, "shape")));
-            Stack((int)PCB.TV6_Layer.eV6_BottomLayer, Int(item, "bottom_x_size_internal", Int(item, "x_size_internal")), Int(item, "bottom_y_size_internal", Int(item, "y_size_internal")), JsonFields.String(item, "bottom_shape", JsonFields.String(item, "shape")));
+            Stack((int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"), Int(item, "bottom_x_size_internal", Int(item, "x_size_internal")), Int(item, "bottom_y_size_internal", Int(item, "y_size_internal")), JsonFields.String(item, "bottom_shape", JsonFields.String(item, "shape")));
             // Also address the primitive's current V7 layer in case a future
             // AD build uses a non-legacy layer identity for a free SMD pad.
             rawPad2.SetState_StackCRUsePercentOnLayer(rawLayer, false);
@@ -1913,7 +1919,7 @@ internal static class LibraryMutationActions
         var kind = RequiredString(expected, "kind").ToLowerInvariant();
         var common = actual.GetProperty("common");
         var specific = actual.GetProperty("specific");
-        if (!string.Equals(specific.GetProperty("kind").GetString(), kind, StringComparison.OrdinalIgnoreCase) || common.GetProperty("layer_id").GetInt32() != Layer(JsonFields.String(expected, "layer")))
+        if (!string.Equals(specific.GetProperty("kind").GetString(), kind, StringComparison.OrdinalIgnoreCase) || (int)AltiumKinds.Read<PCB.TV6_Layer>(common, "layer_kind", "layer_id") != Layer(JsonFields.String(expected, "layer")))
             return false;
         bool IntEqual(string expectedName, string actualName, int? fallback = null) => expected.TryGetProperty(expectedName, out _) ? JsonFields.Int(expected, expectedName) == specific.GetProperty(actualName).GetInt32() : !fallback.HasValue || fallback.Value == specific.GetProperty(actualName).GetInt32();
         bool RelativeEqual(string expectedName, string actualName, int origin, int? fallback = null) => expected.TryGetProperty(expectedName, out _) ? JsonFields.Int(expected, expectedName) == specific.GetProperty(actualName).GetInt32() - origin : !fallback.HasValue || fallback.Value == specific.GetProperty(actualName).GetInt32() - origin;
@@ -2156,39 +2162,39 @@ internal static class LibraryMutationActions
     }
     private static int Layer(string? value) => (value ?? "TopLayer").Replace(" ", "").Replace("-", "").ToLowerInvariant() switch
     {
-        "toplayer" => (int)PCB.TV6_Layer.eV6_TopLayer,
-        "bottomlayer" => (int)PCB.TV6_Layer.eV6_BottomLayer,
-        "multilayer" => (int)PCB.TV6_Layer.eV6_MultiLayer,
-        "topoverlay" => (int)PCB.TV6_Layer.eV6_TopOverlay,
-        "bottomoverlay" => (int)PCB.TV6_Layer.eV6_BottomOverlay,
-        "toppaste" => (int)PCB.TV6_Layer.eV6_TopPaste,
-        "bottompaste" => (int)PCB.TV6_Layer.eV6_BottomPaste,
-        "topsolder" => (int)PCB.TV6_Layer.eV6_TopSolder,
-        "bottomsolder" => (int)PCB.TV6_Layer.eV6_BottomSolder,
-        "mechanical1" => (int)PCB.TV6_Layer.eV6_Mechanical1,
-        "mechanical2" => (int)PCB.TV6_Layer.eV6_Mechanical2,
-        "mechanical3" => (int)PCB.TV6_Layer.eV6_Mechanical3,
-        "mechanical4" => (int)PCB.TV6_Layer.eV6_Mechanical4,
-        "mechanical5" => (int)PCB.TV6_Layer.eV6_Mechanical5,
-        "mechanical6" => (int)PCB.TV6_Layer.eV6_Mechanical6,
-        "mechanical7" => (int)PCB.TV6_Layer.eV6_Mechanical7,
-        "mechanical8" => (int)PCB.TV6_Layer.eV6_Mechanical8,
-        "mechanical9" => (int)PCB.TV6_Layer.eV6_Mechanical9,
-        "mechanical11" => (int)PCB.TV6_Layer.eV6_Mechanical11,
-        "mechanical10" => (int)PCB.TV6_Layer.eV6_Mechanical10,
-        "mechanical12" => (int)PCB.TV6_Layer.eV6_Mechanical12,
-        "mechanical13" => (int)PCB.TV6_Layer.eV6_Mechanical13,
-        "mechanical15" => (int)PCB.TV6_Layer.eV6_Mechanical15,
-        "mechanical14" => (int)PCB.TV6_Layer.eV6_Mechanical14,
-        "mechanical16" => (int)PCB.TV6_Layer.eV6_Mechanical16,
+        "toplayer" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"),
+        "bottomlayer" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"),
+        "multilayer" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer"),
+        "topoverlay" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopOverlay"),
+        "bottomoverlay" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomOverlay"),
+        "toppaste" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopPaste"),
+        "bottompaste" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomPaste"),
+        "topsolder" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopSolder"),
+        "bottomsolder" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomSolder"),
+        "mechanical1" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical1"),
+        "mechanical2" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical2"),
+        "mechanical3" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical3"),
+        "mechanical4" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical4"),
+        "mechanical5" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical5"),
+        "mechanical6" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical6"),
+        "mechanical7" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical7"),
+        "mechanical8" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical8"),
+        "mechanical9" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical9"),
+        "mechanical11" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical11"),
+        "mechanical10" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical10"),
+        "mechanical12" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical12"),
+        "mechanical13" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical13"),
+        "mechanical15" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical15"),
+        "mechanical14" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical14"),
+        "mechanical16" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical16"),
         _ => throw new ApiException(400, "UNKNOWN_LAYER", value ?? "")
     };
-    private static PCB.TShape Shape(string? value) => (value ?? "rectangular").Replace("_", "").Replace("-", "").ToLowerInvariant() switch { "rect" or "rectangular" or "erectangular" => PCB.TShape.eRectangular, "round" or "rounded" or "erounded" => PCB.TShape.eRounded, "octagon" or "octagonal" or "eoctagonal" => PCB.TShape.eOctagonal, "roundrect" or "roundedrectangular" or "eroundedrectangular" => PCB.TShape.eRoundedRectangular, _ => throw new ApiException(400, "UNKNOWN_PAD_SHAPE", value ?? "") };
+    private static PCB.TShape Shape(string? value) => (value ?? "rectangular").Replace("_", "").Replace("-", "").ToLowerInvariant() switch { "rect" or "rectangular" or "erectangular" => AltiumEnum.Value<PCB.TShape>("eRectangular"), "round" or "rounded" or "erounded" => AltiumEnum.Value<PCB.TShape>("eRounded"), "octagon" or "octagonal" or "eoctagonal" => AltiumEnum.Value<PCB.TShape>("eOctagonal"), "roundrect" or "roundedrectangular" or "eroundedrectangular" => AltiumEnum.Value<PCB.TShape>("eRoundedRectangular"), _ => throw new ApiException(400, "UNKNOWN_PAD_SHAPE", value ?? "") };
     private static PCB.TMaskExpansionMode MaskExpansionMode(string? value) => (value ?? "rule").ToLowerInvariant() switch
     {
-        "rule" => PCB.TMaskExpansionMode.eMaskExpansionMode_Rule,
-        "manual" => PCB.TMaskExpansionMode.eMaskExpansionMode_Manual,
-        "none" or "no-mask" => PCB.TMaskExpansionMode.eMaskExpansionMode_NoMask,
+        "rule" => AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule"),
+        "manual" => AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"),
+        "none" or "no-mask" => AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask"),
         _ => throw new ApiException(400, "UNKNOWN_MASK_EXPANSION_MODE", value ?? "")
     };
     private static Basic.TV7_Layer RawLayer(PCB.V7_LayerBase value) => new()
@@ -2230,11 +2236,11 @@ internal static class LibraryMutationActions
         // enabled exactly, so touching that cache is both unnecessary and, on
         // some pad kinds, rejected by AD. Only non-default serialized cache
         // state needs a seed/write path.
-        internal bool RequiresCacheWrite => !PasteEnabled || PasteMode != PCB.TMaskExpansionMode.eMaskExpansionMode_Rule || PasteExpansion != 0 || SolderMode != PCB.TMaskExpansionMode.eMaskExpansionMode_Rule || SolderExpansion != 0;
-        internal bool RequiresSeed => !PasteEnabled || PasteMode == PCB.TMaskExpansionMode.eMaskExpansionMode_NoMask || SolderMode == PCB.TMaskExpansionMode.eMaskExpansionMode_NoMask;
+        internal bool RequiresCacheWrite => !PasteEnabled || PasteMode != AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule") || PasteExpansion != 0 || SolderMode != AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule") || SolderExpansion != 0;
+        internal bool RequiresSeed => !PasteEnabled || PasteMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask") || SolderMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask");
         internal bool HasCompatibleOpaqueState(PadSeedKey desired) => PasteEnabled == desired.PasteEnabled &&
-            (PasteMode == PCB.TMaskExpansionMode.eMaskExpansionMode_NoMask) == (desired.PasteMode == PCB.TMaskExpansionMode.eMaskExpansionMode_NoMask) &&
-            (SolderMode == PCB.TMaskExpansionMode.eMaskExpansionMode_NoMask) == (desired.SolderMode == PCB.TMaskExpansionMode.eMaskExpansionMode_NoMask);
+            (PasteMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask")) == (desired.PasteMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask")) &&
+            (SolderMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask")) == (desired.SolderMode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask"));
         internal long DistanceFrom(PadSeedKey desired) => (PasteMode == desired.PasteMode ? 0 : 1) + (SolderMode == desired.SolderMode ? 0 : 1) +
             Math.Abs((long)PasteExpansion - desired.PasteExpansion) + Math.Abs((long)SolderExpansion - desired.SolderExpansion);
         internal static PadSeedKey From(PCB.IPCB_Primitive2 value) => new(value.GetState_PasteMaskEnabled(), PCB.IPCB_Primitive2Helper.GetState_PasteMaskExpansionMode(value),
@@ -2244,7 +2250,7 @@ internal static class LibraryMutationActions
     }
     private sealed record ViaSeedKey(bool PasteEnabled, PCB.TMaskExpansionMode PasteMode, int PasteExpansion, PCB.TMaskExpansionMode SolderMode, int SolderExpansion, bool TentingTop, bool TentingBottom, bool SolderFromHoleEdge)
     {
-        internal bool RequiresSeed => !PasteEnabled || PasteMode != PCB.TMaskExpansionMode.eMaskExpansionMode_Rule || PasteExpansion != 0 || SolderMode != PCB.TMaskExpansionMode.eMaskExpansionMode_Rule || SolderExpansion != 0 || TentingTop || TentingBottom || SolderFromHoleEdge;
+        internal bool RequiresSeed => !PasteEnabled || PasteMode != AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule") || PasteExpansion != 0 || SolderMode != AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule") || SolderExpansion != 0 || TentingTop || TentingBottom || SolderFromHoleEdge;
         internal static ViaSeedKey From(PCB.IPCB_Via value)
         {
             var primitive2 = (PCB.IPCB_Primitive2)value;

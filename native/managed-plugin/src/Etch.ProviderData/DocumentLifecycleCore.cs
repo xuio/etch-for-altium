@@ -66,7 +66,7 @@ public static class DocumentLifecycleCore
         {
             _ = Required(lease, "resource_hash");
             var ownership = Required(lease, "ownership");
-            if (ownership is not ("operator-inherited" or "operator-released-closed" or "job-owned-closed" or "operator-retained" or "job-retained-native-dependency" or "unexpected-closed" or "unexpected-blocked" or "stale" or OpenedModifiedDiscarded))
+            if (ownership is not ("operator-inherited" or "operator-released-closed" or "job-owned-closed" or "operator-retained" or "job-retained-native-dependency" or "unexpected-closed" or "unexpected-blocked" or "stale" or OpenedModifiedDiscarded or "job-kept-open-for-next-queued-job"))
                 throw new InvalidDataException("unknown document ownership: " + ownership);
         }
         if (status == "passed")

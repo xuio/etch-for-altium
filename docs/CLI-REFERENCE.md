@@ -19,7 +19,7 @@ file staging). From a terminal opened with **Run as administrator**:
    `--skip-plugin` only configures an already installed plugin. `etch uninstall` removes it again.
    Setup skips the plugin step only when the same build is installed AND Altium's `ExtensionsRegistry.xml`
    points at that release; after `etch dev install` it registers the release again (as `--force` would).
-   On the host, `etch doctor` shows a `plugin` row when Altium loads another build than the one setup installed.
+   On the host, `etch doctor` shows a `registration` row when Altium loads another build than the one setup installed.
    The release wheel carries the sha256 of the release zip of the same version; setup checks the zip against
    it before unpacking anything and refuses another zip or another version. A `.sha256` file next to the zip
    is not trusted (it comes from the same place as the zip). For another zip pass `--sha256 <hex>` from a
@@ -28,8 +28,9 @@ file staging). From a terminal opened with **Run as administrator**:
    you run setup in (also when the terminal is elevated with another admin account), else the invoking user
    if no other user is logged on; anything else is refused until you pass `--runtime-user <DOMAIN\user>`.
    The plan prints the chosen account.
-   The zip records the Altium build it was made for; setup refuses it on a different build (use
-   `--from-source` there).
+   The zip records the Altium it was compiled against (the oldest supported one) and installs on every
+   supported Altium; on another build setup notes that the plugin checks each action against the running
+   Altium when it loads and that writes wait for `etch upgrade check` or the maintainer list.
 4. `etch mcp install --client claude-code` (or `claude-desktop`; `etch mcp config` prints a generic
    stdio entry). The entry runs this Python by absolute path and carries no secret.
 
@@ -92,6 +93,7 @@ tunnels, `host_ssh`) are described in docs/STANDALONE.md under "Developer: ssh".
 
 ```sh
 etch status                                            # live host library sync status
+etch log [--limit 30] [--since TIME]                   # the plugin access log: who ran what in Altium
 mkdir -p libs/work && cp libs/mylib.PcbLib libs/work/   # daily working copy (gitignored)
 etch apply libs/work/mylib.PcbLib libs/desired/mylib.pcblib.json
 etch apply libs/work/mylib.PcbLib libs/desired/mylib.pcblib.json --dry-run   # diff + electrical-risk table only
@@ -100,7 +102,13 @@ etch render path/to/Board.PcbDoc [out_dir] [--size 1920x1080]   # SchDoc/PcbDoc 
 etch render path/to/Board.PcbDoc --part U500,C505 [--margin 3] [--net VDD_3V3]   # frame parts (pcb.query bounds + margin), net-color highlight
 etch render path/to/Board.PcbDoc --region 10,20,40,45 | --layers "Top Layer,Top Overlay"   # region: mm from the board origin (frame of etch view/export); add --region-absolute for etch find's absolute bounds_mm
 etch render path/to/project.PrjPcb --all-sheets --pdf   # every SchDoc (+ PcbDocs) as PNGs and one <stem>.pdf; read-only, no OutJob
+etch render path/to/Board.PcbDoc --drc   # run Altium's DRC, capture Altium's own violation display (DRC error + detail markers), then clear the violations
+etch render path/to/Board.PcbDoc --violation 3 [--margin 3]   # frame DRC violation 3 (etch check --drc row order) with Altium's violation display (implies --drc)
+etch render libs/work/mylib.PcbLib --only SOD-323 --options '{"views":["isometric"]}' --projection perspective   # 3D: Altium's own perspective projection (default orthographic)
+# All render colours are Altium's own (the current view configuration: layer colours, 2D/3D background, 3D copper/mask/silk);
+# 3D captures report them as camera.altium_colors. Changed Altium colours? re-render with --force.
 etch pull libs/work/mylib.PcbLib         # host-observed bundle + models -> mylib.observed.json(+.assets), edit and apply it
+                                         # a SchLib of the same name in that folder needs --bundle mylib.SchLib.observed.json
 etch fetch libs/work/mylib.PcbLib        # host working copy -> local (after --detach / Ctrl-C)
 etch new libs/work/mylib.SchLib          # empty SchLib made by Altium (native API), downloaded; --overwrite replaces
                                          # (Altium 26 keeps one default symbol, Component_1; the first etch apply that adds a symbol removes it)
@@ -143,13 +151,18 @@ etch open 'C:\...\P.PrjPcb' [--no-compile] [--close]   # live editor: open a pro
                                                        # Altium marks an older project modified right after loading it (it also adds an in-memory ActiveBOM.VirtualBOM);
                                                        # etch clears only that flag, only for a project it loaded itself with the file unchanged on disk.
 etch find 'C:\...\B.PcbDoc' "InNet('GND') and IsPad"    # Altium's own query language (PcbDoc or SchDoc) -> object records
-etch show 'C:\...\B.PcbDoc' --net GND | --designator C1 [--pad 1] | --pin U1.5 | --uid U | --drc-result r.json --index 3 | --record rec.json
+etch show 'C:\...\B.PcbDoc' --net GND | --designator C1 [--pad 1] | --pin U1-5 | --uid U | --drc-result r.json --index 3 | --record rec.json
                                                        # select + frame one object in Altium for you (view/selection only)
 etch selection [--json] [--selection-id ID] [--validate ID|file.json]   # what you selected in Altium, as records (schematic -> footprint when the project is open)
 etch ipc footprints/out/QFN-batch.csv [--per-footprint] # Altium IPC batch generator -> new PcbLib(s) in ./etch-ipc/
 etch job <id> --wait | --cancel                        # after --detach or --wait-timeout
 etch selftest                                          # host smoke test (~8 s): ready, dialogs, catalog, refresh/converge/render
-etch upgrade check                                     # after an Altium update (after etch dev install): behavioral canary, ~8 min; clears the unconfirmed-Altium warning; source checkout only; remote: needs ETCH_HOST_SSH (INSTALL.md)
+etch upgrade check [--family F ...] [--json]           # after an Altium update: self test, one case per family with writes, on throwaway copies of bundled fixtures (no site files, never your documents); per family passed | failed(reason) | skipped(reason) | not-self-testable; passed families get a selftest qualification record (altium-qualification.json, INSTALL.md) and may write; target <= 10 min; builds nothing; stops before staging (UPGRADE_CHECK_ALTIUM_INCOMPATIBLE) when the plugin reports this Altium build as incompatible
+                                                       # with the four ETCH_CANARY_* site inputs set, a full run also runs the extended canary (pin frame, pose matrix; remote: needs ETCH_HOST_SSH) and records the behavioral-canary receipt on the host
+etch upgrade status                                    # per-family write qualification of the running Altium build (maintainer list, selftest, manual, or unqualified); applies the cached/bundled maintainer list first
+etch upgrade qualify --manual --family F [--family G] --reason "..."   # your own override: qualify writes in these families on the running Altium build (--all: every family)
+etch upgrade qualify --manual --revoke [--yes]         # remove your own manual qualifications for the running Altium build (asks first)
+etch update check | install [--yes] | auto on|off|status | skip X.Y.Z   # Windows installer installs: daily check, asks, installs only a digest- and signature-verified installer (INSTALL.md "Automatic updates"); pip installs: check only; also fetches the signed list of known-good Altium builds (`etch upgrade status` applies it)
 etch dialog status | dismiss | clear                 # guard health; close a blocking Altium dialog (screenshots); clear the latch
 etch call <action> --params '{...}'                    # any managed action, signed and idempotent
 etch dev reload | install                              # plugin dev loop: worker hot reload (~25 s) / host install + restart (~50 s)
@@ -186,8 +199,13 @@ risks block (and `--release` also disables restamping and fails `render` on QA f
 
 The hash-bound schematic and design checks (`--report`, `--index`, `--contract`, `--verify`,
 `--previous`, `--design`) are `etch evidence check`; `etch check` is the daily compile/ERC/DRC.
+Its JSON names files, not host paths (`project`, `drc[].pcb`, `drc[].report`), gives each message a
+`severity`, and lists each DRC violation under `drc[].rows` (rule, Altium's message, the objects with kind,
+designator, net and `bounds_mm`). `etch eco` and `etch sync` JSON name the project and PCB by file name too.
 The native sync artifacts are checked with `etch evidence sync-verify ARTIFACT` and
-`etch evidence sync-replay ARTIFACT`. The offline project drift report is
+`etch evidence sync-replay ARTIFACT`; the replay adds a readable `differences` list (Altium's kind without
+the `eDifference_` prefix, its descriptor, the update directions that are valid) and shows the advisory with
+file names and without native object pointers. The hashed `canonical` part is unchanged. The offline project drift report is
 `etch drift --input FILE [--output REPORT] [--cached-only]`; `etch status` is the live host
 library sync status.
 
@@ -271,6 +289,10 @@ Project snapshot v1.1 remains compatible for existing callers.
   hint: ...
   ```
 
+  While a command waits for a job, stderr shows the job's progress: on a terminal one line, redrawn in place,
+  with a bar, "123 / 456", the current step and "about 2 min left" (cleared when the job ends); when stderr is
+  piped, a plain `etch: progress ...` line when the step changes and at most every 10 s otherwise; with `--json`
+  nothing. `etch upgrade check` adds `[n/N, about ... left]` to each family's PASS/FAIL line.
   When stderr is not a terminal (agents, scripts, the MCP server) etch prints the JSON envelope
   `{"error": {"code": ..., "message": ...}}` as before, followed by `etch: <hint>`. `--json` (or a command's own
   `--json`, or `--verbose`) prints the envelope on a terminal too; `ETCH_ERRORS=json` forces the envelope; `ETCH_ERRORS=human` applies on a terminal only and never overrides `--json`, a pipe or MCP.
@@ -328,6 +350,14 @@ in the screenshot.
   them (ECO plan ~4.9 s cold, ~1.3 s warm). Only one project stays warm. A warm document is closed
   at the start of the next job when its file changed on disk (e.g. a newer staged copy), after 30
   minutes unused, or when another project warms up; one with unsaved changes is never closed.
+- **Documents kept for the next queued job.** When a render, DRC, design check, library render,
+  library inspect or model preview finishes while another such job for the same document is
+  already queued, the document stays open for it (receipt lease
+  `job-kept-open-for-next-queued-job`). Otherwise it closes as before. A board that still shows
+  DRC violations is only kept for a job that clears them first (`pcb.drc`, a design check,
+  `render --drc`). A kept document is closed when the queue for it is empty, when its file content
+  (SHA-256) changed, when it is modified, after an error, after 30 minutes, or when the next job
+  for it is a write (which keeps its normal lease and lifecycle rules).
 - **Nightly Altium restart (off by default).** A long-running Altium gets slower. Setting these
   keys in the host's `server.json` lets the host ask the watchdog for a restart once all hold:
   inside the window, Altium up long enough, no etch job and no keyboard/mouse input for the idle
@@ -340,6 +370,20 @@ in the screenshot.
   "idleRecycleMinimumUptimeHours": 12,
   "idleRecycleIdleMinutes": 30
   ```
+
+- **Profiling (off by default).** Adding `--profile` to any command (`etch render Parts.PcbLib --profile`) profiles it and prints where the time
+  went (top spans by self time, per-action breakdown, client vs server time) on stderr. Add
+  `--profile-trace FILE` to also write a Chrome trace. `etch profile start [--scope ACTION]... [--max-events N]
+  [--details]`, `stop`, `status`, `report [--top N] [--job ID]...`, `trace [--out FILE] [--job ID]...` and
+  `clear` control a longer session, also from another machine. See [PROFILING.md](PROFILING.md).
+- **Engine warm-up (on by default).** Once Altium has finished starting (at least 2 minutes after the start) and is
+  idle, the plugin starts the PCB, schematic and 3D engines without opening a document, so the first job does not wait for them. `etch doctor`
+  shows a `warm-up` row; `"warmUpAtStart": false` in `server.json` turns it off.
+- **Quiet batch writes (on by default).** Bulk, change-set and apply jobs run without Altium repainting after
+  every change (never jobs that render or capture); `"quietBatchWrites": false` turns it off.
+- **Push and connection reuse.** The CLI and MCP wait for a job on the plugin's push stream and fall back to
+  polling on an older plugin; requests reuse one connection to the plugin. `ETCH_KEEPALIVE=0` turns connection
+  reuse off (e.g. behind a network device that drops idle connections).
 
 ## Safety and support boundary
 
@@ -555,9 +599,15 @@ native creation covers schematic harness connectivity and graphics.
 
 - **`etch export`** normalizes one `design.state.inspect` read into `org.etch.design-export`:
   components keyed by designator (comment, footprint, library ref, user parameters, PCB-side parameters, fitted,
-  placement x/y/rotation/side/lock and height), nets as sorted `designator.pin` lists, grouped
+  placement x/y/rotation/side/lock and height), nets as sorted pin lists in Altium's spelling (`R1-1`), grouped
   BOM lines, board outline, stackup, rules, classes, diff pairs and drill pairs. Host slot paths
-  are dropped so two checkouts of the same design export identically. Cached by file content.
+  are dropped so two checkouts of the same design export identically. Cached by file content. Export 1.4.0
+  uses the names of the editable formats (`copper_thickness_mm`, dielectric `thickness_mm` and
+  `dielectric_constant`, drill pairs `start_layer`/`stop_layer`, rule kinds such as `Clearance`) and plain
+  numbers with one unit per side: `_mm` on the board, `_mil` for schematic sheet positions. Saved, cached and
+  snapshot exports of earlier versions (pins `R1.1`) are read in the current form, so `etch diff` across
+  versions shows no spurious change. Pin filters (`--net R1-1`, `--part R1-1`, `--pin`, `--pad`) accept
+  `R1.1` too.
 - **`etch snapshot`** reads a project once with the catalogue's read-only actions (export scopes, schematic
   connectivity, per PcbDoc bulk copper and PCB connectivity) and stores the results on the client under a handle
   keyed on exactly the files staging uploads, the planned scopes, the host build and the Altium build (same
@@ -575,7 +625,7 @@ native creation covers schematic harness connectivity and graphics.
 - **`etch view`** prints one compact view of that export so a first read of a design fits an
   agent's context (a 4-layer test board, 242 parts / 154 nets: netlist 7 kB + parts 30 kB, placement 12 kB, versus 576 kB
   connectivity, 590 kB BOM and 5.3 MB placement for the raw reads). Kinds: `netlist` (one line per net: name, pin count,
-  `U500.19` pins), `parts` (designator, value with `=Param` comments resolved, manufacturer part
+  `U500-19` pins, as Altium writes them), `parts` (designator, value with `=Param` comments resolved, manufacturer part
   number, fitted, sheet, footprint), `placement` (x, y, rotation, side), `stackup`, `part DES`,
   `net NAME` (for each two-pin part on the net, the net on its other side) and `near DES --within MM`
   (centre distance, not edge clearance). Filters: `--sheet`, `--net`, `--part` (case-insensitive
@@ -589,13 +639,29 @@ native creation covers schematic harness connectivity and graphics.
   modulo 360 (Altium saves 360 as 0, which is not a move). Component parameter changes are listed per
   parameter: added, removed and changed, both for the schematic/BOM parameters (`parameters`) and for the
   parameters the PCB component holds itself (`pcb_parameters`, for example those an ECO "parameters synced"
-  change writes). The diff schema is `org.etch.design-diff` 1.4.0; PCB parameters are compared only when
+  change writes). The diff schema is `org.etch.design-diff` 1.5.0; PCB parameters are compared only when
   both exports carry them (export 1.3.0, `board.pcb_parameters_reported`; `pcb_parameters_compared` says
   whether they were), so a diff against an older cached export does not report every part losing them.
 - **`etch board pull|apply`** round-trips a PcbDoc's board setup through
-  `<PcbDoc>.board-setup.json` in the exact input shapes of the typed writers
-  (`pcb.stackup.apply`, `pcb.rules.apply`, `pcb.connectivity.apply`, `pcb.impedance.apply`,
-  `pcb.drill_pairs.apply`). Apply compares section by section (allowing the native 2.54 nm grid)
+  `<PcbDoc>.board-setup.json`, the inputs of the typed writers (`pcb.stackup.apply`, `pcb.rules.apply`,
+  `pcb.connectivity.apply`, `pcb.impedance.apply`, `pcb.drill_pairs.apply`) in a short form: stackup
+  rows name a layer by `name` (the board fills in `layer_id` and the Altium member name `layer_kind`; a
+  long-form `layer_id` without `layer_kind` is deprecated), lengths
+  with a unit (`"copper_thickness": "0.03556mm"`, `"gap": "0.1778mm"`; `mil`/`in` accepted), the
+  dielectric `thickness` and `dielectric_constant` as in Altium's Layer Stack Manager, rule kinds with
+  Altium's names (`Clearance`, `MaxMinHoleSize`), class kinds `net`/`component`, and no defaults
+  (`scope1`/`scope2` `All`, `enabled` true, empty `comment`, `inverted` false, the one substack of a
+  single-stack board) or nulls. The 1.8.0 form (`*_nm` integers, `height_nm`, kebab-case kinds such as
+  `max-min-hole-size`, `upsert-net-class`) stays valid input; etch expands either form to the writers'
+  shape before it compares or sends anything. For example:
+
+  ```json
+  {"name": "Top Layer", "copper_thickness": "0.03556mm",
+   "dielectric": {"material": "FR-4", "thickness": "0.32004mm", "dielectric_constant": 4.8}}
+  {"name": "Clearance", "kind": "Clearance", "properties": {"gap": "0.1778mm"}}
+  ```
+
+  Apply compares section by section (allowing the native 2.54 nm grid)
   and calls only the writers whose section changed. Edited rules are updated in place and keep
   their priority; a new rule lands at the top priority of its kind (Altium exposes no rule priority
   setter), so check overlapping scopes after adding one. Rules missing from the file are removed,
@@ -610,8 +676,8 @@ native creation covers schematic harness connectivity and graphics.
   writes outline, cutouts, free-pad mounting holes, keepout regions and height zones (room +
   max-height rule) as mcad-owned objects;
   each section in the file replaces only mcad-owned objects, and re-importing is a no-op.
-- **Multi-board writes: off by default.** Mutating `multiboard.*` actions are refused unless `server.json`
-  sets `multiboardWritesEnabled`, and `etch project complete` stops on a multi-board `board.json`.
+- **Multi-board writes: off by default.** Mutating `multiboard.*` actions are refused unless
+  `server.json` sets `multiboardWritesEnabled`, and `etch project complete` stops on a multi-board `board.json`.
   Notes: a child connector needs the component parameter `System` = `Connector`; modules match
   child projects by their `SourceId` parameter.
 
@@ -769,12 +835,13 @@ release gates. See [docs/ECAD-IR.md](ECAD-IR.md).
 The v0.4 library IR extends this to schematic symbols, complete component/BOM
 identity and declarative library-release manifests. It encodes the project’s
 symbol styling and pin-layout rules, explicit pin-to-pad maps, JLC sourcing and
-hashed symbol/footprint relationships. See
+hashed symbol/footprint relationships. See the "Generator IR" section of
 [docs/LIBRARY-IR.md](LIBRARY-IR.md).
 
 The whole-library state provider makes canonical
 `org.etch.library-bundle` documents the desired state for any PcbLib or
-SchLib. `library.import`, `library.refresh`, `library.state.plan`, `library.state.apply` and
+SchLib ([field reference](LIBRARY-IR.md); `etch pull` writes the short form, the host plans with the full
+form, and both carry one content hash). `library.import`, `library.refresh`, `library.state.plan`, `library.state.apply` and
 `library.converge` run autonomously inside Altium with fail-closed loss reports,
 hash-bound plans, staged PcbLib publication, backup-first SchLib transactions,
 rollback, save/reopen re-export and an

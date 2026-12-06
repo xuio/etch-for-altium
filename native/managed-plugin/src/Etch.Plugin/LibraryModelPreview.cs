@@ -21,6 +21,7 @@ internal static partial class LibraryModelActions
 
     internal static object Preview(IClient client, JsonElement parameters)
     {
+        using var profSpan = Prof.Span("model.preview");
         JsonFields.Only(parameters, "library.model_transform.preview params", "path", "expected_sha256", "component", "body_unique_id", "transforms", "output_directory", "views", "width", "height", "seat", "freeze_screen", "zooms");
         var config = ServerConfig.Load();
         var path = PathValue(parameters);
@@ -43,10 +44,12 @@ internal static partial class LibraryModelActions
         var height = JsonFields.Int(parameters, "height", 1000);
         Directory.CreateDirectory(output);
         var copy = Path.Combine(output, "preview.PcbLib");
-        File.Copy(path, copy, false);
+        using (Prof.Span("model.copy_library"))
+            File.Copy(path, copy, false);
         AutomationModule.LeaseDocumentPaths([path, copy]);
 
-        var source = InspectComponent(client, copy, component);
+        // The copy is byte-identical to the source the client usually inspected just before: reuse that result.
+        var source = InspectComponent(client, copy, component, Hash(copy));
         var body = SelectBody(source, JsonFields.String(parameters, "body_unique_id"));
         var bodyId = body["body_unique_id"]!.GetValue<string>();
         var sourceTransform = body["transform"]!.DeepClone();
@@ -106,7 +109,8 @@ internal static partial class LibraryModelActions
             live.Document.SetModified(false);
         }
         var boardOrigin = new JsonArray(live.Dx, live.Dy);
-        Close(client, copy);
+        using (Prof.Span("model.close"))
+            Close(client, copy);
         if (Hash(path) != expected)
             throw new ApiException(422, "PREVIEW_SOURCE_CHURN", "Preview changed the source library.", path);
         var receipt = new JsonObject
@@ -242,6 +246,7 @@ internal static partial class LibraryModelActions
 
     private static LiveBodyState OpenLive(IClient client, string path, string component, string bodyId)
     {
+        using var profSpan = Prof.Span("model.open_live");
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCBLIB", path) ?? throw new ApiException(422, "PCBLIB_OPEN_FAILED", path);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
         var library = PCB.IPCB_ServerInterfaceHelper.GetPCBLibraryByPath(server, path) ?? throw new ApiException(422, "PCBLIB_NOT_AVAILABLE_BY_PATH", path);
@@ -256,6 +261,7 @@ internal static partial class LibraryModelActions
     // Write one transform (board-origin frame) in memory and return the native readback.
     private static JsonObject LiveSet(LiveBodyState live, JsonObject desired)
     {
+        using var profSpan = Prof.Span("model.live_set");
         live.Server.PreProcess();
         try
         {
@@ -269,6 +275,7 @@ internal static partial class LibraryModelActions
     // Body bounds (board-origin frame) and top height of the in-memory body, shaped like inspect's rows.
     private static JsonObject LiveProbe(LiveBodyState live, JsonObject written)
     {
+        using var profSpan = Prof.Span("model.live_probe");
         var paint = PCB.IPCB_PrimitiveHelper.BoundingRectangleForPainting((PCB.IPCB_Primitive)(object)live.Body);
         double Mm(int value, int offset) => NativeUnits.CoordToMillimeters(value - offset);
         return new JsonObject
@@ -333,8 +340,16 @@ internal static partial class LibraryModelActions
         PadBounds(footprint) is { } bounds ? [(bounds[0]!.GetValue<double>() + bounds[2]!.GetValue<double>()) / 2, (bounds[1]!.GetValue<double>() + bounds[3]!.GetValue<double>()) / 2] : null;
 
 
-    private static JsonObject InspectComponent(IClient client, string path, string component)
+    // sha256: the verified hash of the file at path. A component row inspected from a file with these exact bytes
+    // (loaded off-screen, not open in the editor) is reused instead of loading the library again.
+    private static JsonObject InspectComponent(IClient client, string path, string component, string? sha256 = null)
     {
+        using var profSpan = Prof.Span("model.inspect_component");
+        if (sha256 is not null && InspectedRows.TryGet(sha256, component, out var cached))
+        {
+            JobPhases.Count("inspect.reused");
+            return cached;
+        }
         var request = new JsonObject { ["path"] = path, ["components"] = new JsonArray(component), ["include_pads"] = true };
         var result = JsonSerializer.SerializeToNode(Inspect(client, JsonSerializer.SerializeToElement(request, JsonOptions.Default)), JsonOptions.Default)!.AsObject();
         return result["components"]?.AsArray().OfType<JsonObject>().SingleOrDefault()

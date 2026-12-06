@@ -115,27 +115,27 @@ internal static class SchematicDocumentActions
 
     internal static SCH.TSheetStyle ParseSheetStyle(string name) => name.Trim().ToUpperInvariant() switch
     {
-        "A4" => SCH.TSheetStyle.eSheetA4,
-        "A3" => SCH.TSheetStyle.eSheetA3,
-        "A2" => SCH.TSheetStyle.eSheetA2,
-        "A1" => SCH.TSheetStyle.eSheetA1,
-        "A0" => SCH.TSheetStyle.eSheetA0,
-        "A" => SCH.TSheetStyle.eSheetA,
-        "B" => SCH.TSheetStyle.eSheetB,
-        "C" => SCH.TSheetStyle.eSheetC,
-        "D" => SCH.TSheetStyle.eSheetD,
-        "E" => SCH.TSheetStyle.eSheetE,
-        "LETTER" => SCH.TSheetStyle.eSheetLetter,
-        "LEGAL" => SCH.TSheetStyle.eSheetLegal,
-        "TABLOID" => SCH.TSheetStyle.eSheetTabloid,
-        "CUSTOM" => SCH.TSheetStyle.eSheetA4,
+        "A4" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetA4"),
+        "A3" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetA3"),
+        "A2" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetA2"),
+        "A1" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetA1"),
+        "A0" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetA0"),
+        "A" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetA"),
+        "B" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetB"),
+        "C" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetC"),
+        "D" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetD"),
+        "E" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetE"),
+        "LETTER" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetLetter"),
+        "LEGAL" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetLegal"),
+        "TABLOID" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetTabloid"),
+        "CUSTOM" => AltiumEnum.Value<SCH.TSheetStyle>("eSheetA4"),
         _ => throw new ApiException(400, "UNSUPPORTED_SHEET_STYLE", name)
     };
 
     internal static SCH.TSheetOrientation ParseOrientation(string name) => name.Trim().ToLowerInvariant() switch
     {
-        "landscape" => SCH.TSheetOrientation.eLandscape,
-        "portrait" => SCH.TSheetOrientation.ePortrait,
+        "landscape" => AltiumEnum.Value<SCH.TSheetOrientation>("eLandscape"),
+        "portrait" => AltiumEnum.Value<SCH.TSheetOrientation>("ePortrait"),
         _ => throw new ApiException(400, "UNSUPPORTED_SHEET_ORIENTATION", name)
     };
 

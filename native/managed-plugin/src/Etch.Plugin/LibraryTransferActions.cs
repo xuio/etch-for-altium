@@ -61,6 +61,7 @@ internal static class LibraryTransferActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
+        JobProgress.Phase("Transferring library items");
         var request = Parse(parameters);
         RequireHashes(request);
         var planned = Plan(client, parameters);
@@ -244,7 +245,7 @@ internal static class LibraryTransferActions
             // registered component without carrying the PCB editor's display
             // origin, unlike ReplicateWithChildren + RegisterComponent.
             var clone = PCB.IPCB_ServerInterfaceHelper.CreatePCBLibComp(server) ?? throw new ApiException(422, "PCB_COMPONENT_CLONE_FAILED", item.SourceName);
-            PCB.IPCB_LibComponentHelper.CopyTo(original, clone, PCB.TCopyMode.eFullCopy);
+            PCB.IPCB_LibComponentHelper.CopyTo(original, clone, AltiumEnum.Value<PCB.TCopyMode>("eFullCopy"));
             clone.SetState_Pattern(item.TargetName);
             if (!PCB.IPCB_LibraryHelper.RegisterComponent(destination, clone))
                 throw new ApiException(422, "PCB_COMPONENT_REGISTER_FAILED", item.TargetName);

@@ -118,7 +118,7 @@ def test_check_counts_only_what_altium_reports_and_lists_every_counted_violation
     mixed = {**ok, "violation_count": 23, "violations": active + suppressed}
     summary = etch_ops.check(RecordingBridge({"project.compile_diagnostics": mixed}), NoStage(), "C:\\w\\p\\x.PrjPcb", drc=False)
     assert (summary["errors"], summary["warnings"], summary["passed"]) == (1, 1, False)
-    assert [(m["level"], m["text"]) for m in summary["messages"][1:]] == [
+    assert [(m["severity"], m["text"]) for m in summary["messages"][1:]] == [
         ("error", "Duplicate designator: R1 at 1,1"), ("warning", "Unconnected pin: U1-3")]
 
 
@@ -409,6 +409,8 @@ def test_eco_resolves_id_prefixes_applies_that_plan_and_pulls_the_pcb_back(tmp_p
     assert summary["applied"] and pulled == [project_dir / "Board.PrjPcb"]
     assert [op["object"] for op in summary["operations"]] == ["U1", "U1"]
     assert "applied 1 change(s)" in etch_ops.format_eco(summary)[-1]
+    assert (summary["project"], summary["pcb"]) == ("Board.PrjPcb", "Board.PcbDoc")
+    assert "C:\\" not in json.dumps({key: value for key, value in summary.items() if key != "pulled"})
 
 
 def test_output_package_adds_missing_template_and_binds_an_unbound_medium_once(tmp_path, monkeypatch):
@@ -568,3 +570,90 @@ def test_dev_deploy_refuses_without_a_private_staging_folder(monkeypatch):
     monkeypatch.setattr(etch_ops, "_run", lambda command: "Access denied")
     with pytest.raises(RuntimeError, match="private staging folder"):
         etch_ops.dev_deploy("reload", target="host", health={})
+
+
+def test_pull_writes_the_short_readable_form(tmp_path, monkeypatch):
+    from etch_for_altium import library_form, library_state
+
+    library = tmp_path / "lib" / "conn.PcbLib"
+    library.parent.mkdir()
+    library.write_bytes(b"lib")
+    etch_daily, stager, bridge = _project_stager(tmp_path, monkeypatch, {"conn.PcbLib": None, "conn.observed.json": "b" * 64})
+    full = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "library-form" / "relay.observed.json").read_text())
+    stager.bridge.refresh_library_state = lambda path, bundle_path, **options: {}
+    monkeypatch.setattr(stager, "_upload", lambda local, native, remote: None)
+    real_download = bridge.download_artifact
+
+    def download(native_path, sha, destination):
+        if native_path.endswith(".observed.json"):
+            destination.write_text(json.dumps(full, indent=4).replace("\n", "\r\n"))   # the host's layout
+            return {}
+        return real_download(native_path, sha, destination)
+
+    bridge.download_artifact = download
+    target = tmp_path / "lib" / "conn.observed.json"
+    etch_daily.pull_library(stager, library, target)
+    text = target.read_text(encoding="utf-8")
+    assert text == library_state.dump_text(library_form.compact(full))
+    assert '"shape": "rectangular"' in text and "top_shape" not in text and "_internal" not in text
+    assert library_state.load(target)["content_hash"] == full["content_hash"]
+
+
+def test_board_json_outline_takes_lengths_with_units_or_mm_numbers():
+    expected = [[0, 0], [10_000_000, 0], [10_000_000, 5_080_000], [0, 0]]
+    assert etch_ops._outline_nm({"outline": [["0mm", "0mm"], ["10mm", 0], ["393.7007874mil", "200mil"]]}) == expected
+    assert etch_ops._outline_nm({"outline_mm": [[0, 0], [10, 0], [10, 5.08]]}) == expected
+    with pytest.raises(ValueError, match="three"):
+        etch_ops._outline_nm({"outline": [["0mm", "0mm"]]})
+
+
+def test_check_json_has_no_host_paths_uses_severity_and_lists_drc_rows():
+    bridge = RecordingBridge({
+        "project.compile_diagnostics": {"success": True, "violations": [],
+                                        "messages": [{"message_class": "[Warning]", "document": "C:\\Etch\\work\\s\\a.SchDoc", "text": "w"}]},
+        "pcb.drc": {"drc_passed": False, "native_violation_count": 1, "report_path": "C:\\Etch\\work\\s\\x.drc.html",
+                    "violations": [{"short_descriptor": "Clearance Constraint (0.1mm < 0.2mm) Between Pad R1-1 And Track",
+                                    "rule": {"family": "eRuleObject", "name": "Clearance"},
+                                    "primitive1": {"family": "ePadObject", "designator": "", "net": "GND",
+                                                   "owner_component": {"designator": "R1"}, "bounds_mm": [1, 2, 3, 4]},
+                                    "primitive2": {"family": "eTrackObject", "net": "VCC",
+                                                   "bounds_mm": [72.37751843999999, 55.465764099999994, 5, 0.1]}}]},
+    })
+    summary = etch_ops.check(bridge, NoStage(), "C:\\Etch\\work\\s\\x.PrjPcb", drc=True, pcbs=["C:\\Etch\\work\\s\\x.PcbDoc"])
+    assert "C:\\" not in json.dumps(summary) and summary["project"] == "x.PrjPcb"
+    assert summary["messages"] == [{"severity": "warning", "document": "a.SchDoc", "text": "w"}]
+    drc = summary["drc"][0]
+    assert drc["pcb"] == "x.PcbDoc" and drc["report"] == "x.drc.html" and "report_path" not in drc
+    assert drc["rows"] == [{"rule": "Clearance", "message": "Clearance Constraint (0.1mm < 0.2mm) Between Pad R1-1 And Track",
+                            "objects": [{"kind": "Pad", "designator": "R1", "net": "GND", "bounds_mm": [1, 2, 3, 4]},
+                                        {"kind": "Track", "net": "VCC", "bounds_mm": [72.377518, 55.465764, 5, 0.1]}]}]
+    assert any("drc x.PcbDoc" in line for line in etch_ops.format_check(summary))
+
+
+def test_eco_and_sync_output_carries_file_names_not_host_paths():
+    blockers = [{"code": "X", "path": "C:\\Etch\\work\\s\\x.PcbDoc"}]
+    assert etch_ops._without_host_paths(blockers) == [{"code": "X", "path": "x.PcbDoc"}]
+    assert etch_ops._without_host_paths({"r": "\\\\host\\share\\r.json", "n": "R1-1", "k": 3}) == {"r": "r.json", "n": "R1-1", "k": 3}
+
+
+def test_pull_refuses_to_overwrite_the_bundle_of_the_other_library_kind(tmp_path, monkeypatch):
+    """X.PcbLib and X.SchLib share the default X.observed.json; the second pull must not replace the first."""
+    library = tmp_path / "lib" / "x.SchLib"
+    library.parent.mkdir()
+    library.write_bytes(b"lib")
+    bundle = tmp_path / "lib" / "x.observed.json"
+    bundle.write_text(json.dumps({"library_kind": "PcbLib", "content_hash": "sha256:" + "a" * 64}))
+    etch_daily, stager, _bridge = _project_stager(tmp_path, monkeypatch, {"x.SchLib": None})
+    monkeypatch.setattr(stager, "push_library", lambda *args: pytest.fail("pull must stop before staging"))
+    with pytest.raises(etch_daily.InputError) as error:
+        etch_daily.pull_library(stager, library, bundle)
+    assert error.value.code == "BUNDLE_KIND_MISMATCH" and "x.SchLib.observed.json" in str(error.value)
+    assert json.loads(bundle.read_text())["library_kind"] == "PcbLib"
+
+
+def test_stale_hash_line_says_the_local_file_is_unchanged(tmp_path):
+    from etch_for_altium import etch_ops
+
+    line = etch_ops._stale_hash_line(tmp_path / "conn.desired.json", "sha256:" + "a1" * 32, "sha256:" + "34" * 32)
+    assert line == ("restamped conn.desired.json: content_hash a1a1a1a1a1a1… is stale after an edit; "
+                    "sent a copy with 343434343434… (your file is unchanged)")

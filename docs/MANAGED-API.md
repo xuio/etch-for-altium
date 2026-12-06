@@ -35,6 +35,25 @@ watch files, render design content or enter the Altium object model.
 Approval/rejection requests spawn the same
 typed CLI verbs as headless clients; the host never writes decision sidecars or
 applies a plan.
+- Profiling (off by default, [PROFILING.md](PROFILING.md)): `POST /v1/profile/start`
+  (`{"scope": "all" | [actions], "max_events", "include_details"}`), `POST /v1/profile/stop`, `GET /v1/profile`
+  (`?top=1..500&job=id,id`: status, top spans by self time, per-action breakdown, overhead estimate),
+  `GET /v1/profile/trace` (Chrome trace-event JSON) and `DELETE /v1/profile` (stop and clear). These routes are
+  authenticated. Start, stop and DELETE are route-signed (`DELETE` uses the route form like every changing POST).
+  The etch pause never refuses them, they never touch documents, and they are served even on an incompatible
+  Altium.
+- `GET /v1/access-log?limit=1..1000&since=<ISO time>` is authenticated and read-only: the plugin's access log,
+  newest first (`rows[]` with `time_utc`, `client`, `client_label`, `mcp_access`, `action`, `kind`
+  (`read`/`change`), `targets` (file paths only), `result` (`ok` or the error code), `http_status`,
+  `duration_ms`, `job_id`, `remote`: the client's IP address), plus `paused`. No route writes or clears it. Clients name themselves with the
+  optional `X-Etch-Client` header (`cli`, `mcp; mode=<full|restricted|read-only>`, `; label=<text>`).
+  See [ETCH-PANEL.md](ETCH-PANEL.md).
+- 409 `ETCH_PAUSED`: the user turned on **Pause changes by agents** in Altium's etch panel. Mutating jobs,
+  self-test jobs and changing routes (`POST /v1/artifacts/content`, `/v1/altium-compat/records`,
+  `/v1/upgrade-check/cleanup`, `/v1/dialog-policy/dismiss`, `/v1/etch/sync`, `/v1/etch/user-save`) are
+  refused; reads, job cancel and the dialog-latch clear still work, and a running job finishes. The message
+  is the hint "etch changes are paused by the user in Altium's etch panel; reads still work". Only the panel
+  can turn it off (no route); `GET /v1/health` reports it as `etch_pause`.
 - `GET /v1/openapi.json` describes routes and typed action maturity.
 - `GET /v1/capabilities` reports `available`, `canary-required`, or `blocked`.
   `docs/CAPABILITY-MATRIX.md` is generated from the same worker registry and
@@ -48,8 +67,52 @@ applies a plan.
 - `POST /v1/jobs` submits a typed job. The response includes the precomputed
   resource budget before a large job can start: expected document count,
   memory ceiling, render count and estimated native passes.
+  Body: `{"action", "params"}` plus, only for the writes of `etch upgrade check`,
+  `"self_test": {"work_dir": "C:\\Etch\\canaries\\...\\upgrade-check-<stamp>", "run": "<stamp>"}`.
+  The flag lets a write through while its family is still unqualified for the
+  running Altium build, and only when every target path of the job is inside
+  `work_dir`; everything else stays blocked. `work_dir` must be
+  `C:\Etch\canaries\upgrade-check-<stamp>` (named instance:
+  `C:\Etch\canaries\instances\<id>\upgrade-check-<stamp>`); every absolute path among the
+  params (at any depth, at least one) must lie inside it; `..`, UNC and device paths never
+  qualify. The job signature (`RequestSignatureCore.JobCanonical`) covers action, idempotency
+  key and params, not this field: it can only narrow a write to the throwaway work dir.
+- `GET /v1/altium-compat` returns the Altium surface probe of the running build
+  (schema `org.etch.altium-probe`, version 1): `altium_version`, `modules_sha256`
+  (the Altium modules etch compiles against, hashed on this machine), `surface_sha256`
+  (SHA-256 of the active worker's surface manifest JSON), `probed_utc`, `duration_ms`,
+  `host {state, reasons}`, `actions {<action>: {state, reasons[{k, type, name, why}], unverified}}`,
+  `families {<family>: {qualification: maintainer|selftest|manual|unqualified, record_at}}`,
+  `counts {compatible, incompatible, unverified}`, `records_path`, `records_error`.
+- `POST /v1/altium-compat/records` (route-signed) appends a qualification record for the
+  running build: `{"op": "append", "record": {"kind", "families", "by", "reason", "evidence"}}`.
+  The plugin fills in `altium_version`, `modules_sha256`, `at` and writes the file atomically;
+  `manual` needs a `reason`. `maintainer` needs `"list": {"data_base64", "signature_base64"}`
+  (`etch-altium-compat.json` and its `.sig`): the plugin verifies the Ed25519 signature with the
+  update key it ships, refuses a serial lower than the last one it accepted
+  (`ALTIUM_COMPAT_SERIAL_ROLLBACK`) and takes the families from the entries for its own etch
+  version, surface and exactly this Altium build (`ALTIUM_COMPAT_NO_ENTRY` when none).
+  `{"op": "revoke-manual", "record": {"by"}}` removes that user's manual records for the build.
+- `POST /v1/upgrade-check/cleanup` (route-signed) `{"work_dir"}` deletes one finished
+  self-test work dir (only the `upgrade-check-<stamp>` folder of this instance; never a link).
 - `GET /v1/jobs/{id}` reads immutable outcome, diagnostics, lifecycle
-  preflight and the terminal portable lifecycle report.
+  preflight and the terminal portable lifecycle report. While the job is queued or running it also carries
+  `progress` (also with `?compact=true`; `null` once it has finished), updated at most ~4 times a second:
+
+  | field | meaning |
+  | --- | --- |
+  | `label` | what the job is doing now (phase or item); `queued (n ahead)` while queued |
+  | `done` | items done; `null` for a step without a count (opening, compiling, capturing) |
+  | `total` | items in the step; `null` when unknown |
+  | `rate` | smoothed items per second (exponential, 8 s time constant) |
+  | `eta_s` | seconds left; `null` until there are 3 samples over 2 s, with an unknown total, or while stalled |
+  | `elapsed_s` | seconds since the job started |
+  | `stalled` | `true` when the count has not moved for 5 predicted item times (at least 10 s) |
+  | `queue_ahead` | queued jobs that run before this one (queued jobs only) |
+
+  Actions report through `JobProgress.Report(done, total, label)` / `JobProgress.Phase(label)` (and every worker
+  activity report); a report never throws into the action. `bulk.execute` and `change_set.apply` count their own
+  steps and show the nested action's progress as the label's detail.
 - Every accepted job is atomically journaled before execution, again at native
   start, and at its terminal outcome. On extension startup, leftover queued or
   running journals become `interrupted`—never silently successful—and stale
@@ -72,6 +135,41 @@ applies a plan.
   metadata. `ProviderDataCli verify-document-lifecycle --input REPORT` verifies them
   without Altium.
 - `POST /v1/jobs/{id}/cancel` cancels only work that has not entered Altium.
+- `GET /v1/jobs/{id}/stream` pushes one job's state as server-sent events (`text/event-stream`) instead of the
+  client polling: `progress` (the compact job, as `?compact=true`) on every status or progress change, a comment
+  heartbeat every 2 s, and `done` with the finished job (full, or compact with `?compact=true`), after which the
+  stream ends. A stream lasts at most 10 minutes (`timeout` event; reconnect). A finished or archived job answers
+  `done` at once. A job reply offers it as `stream` while the job is not finished; the CLI and MCP use it and fall
+  back to polling when it is missing (older plugin) or breaks.
+  The long poll stays: `GET /v1/jobs/{id}?wait_ms=N` (at most 25 s) answers when the job finishes, and with
+  `&progress_after=V` also as soon as its change version passes `V` (the `X-Etch-Change-Version` response header).
+- **Coalescing and batching.** Identical read jobs that are queued at the same time run once: same action, same
+  parameters (member order does not matter), same caller kind and MCP access mode, and no write queued and no Altium
+  document change (modified, saved, opened, closed) in between.
+  Each caller still gets its own job id, idempotency key, progress, result and access-log row; the reply names the
+  shared run as `coalesced_with`. Writes, self-test jobs and UI or plugin actions (`system.`, `show.`,
+  `selection.`, `ui.`, `workspace.`, `document.`, …) always run on their own. One visit to Altium's UI thread runs
+  several small queued reads in a row while it stays within about 50 ms (at most 16 jobs); a write always runs
+  alone, `outjob.run`, `release.run` and `library.package.compile` (judged by their Messages errors) never share a
+  visit, a long job ends the visit, and the UI state is checked again before every job, so Altium stays responsive. Every job keeps its own pause check, Altium
+  compatibility preflight, document lease, dialog check and lifecycle report.
+- **Pipelining.** Altium's UI thread does only Altium work: a finished job's result serialization (and the result
+  file for a result over 16 MiB), its terminal journal record, event and access-log row are written on a background
+  lane while the next job already runs. Render actions write their PNG and sidecar files the same way while Altium
+  renders the next item; any later read of such a file waits for that file, and a job answers only after all its
+  files are on disk. The bytes written are the same as before.
+- **Quiet Altium during batch writes.** `bulk.execute`, `change_set.apply` and `*.apply` / `*.converge` jobs that
+  contain no render, capture, preview or show step run inside Altium's own batch brackets
+  (`IProcessControl.PreProcess`/`PostProcess` and the Messages panel's `BeginUpdate`/`EndUpdate`), so Altium does not
+  repaint after every change. They are always restored when the job ends, also when it fails, and earlier the
+  moment the job captures the screen or reaches a step that may show a dialog (a capture never sees a frozen
+  canvas). `server.json`
+  `"quietBatchWrites": false` turns this off.
+- **Engine warm-up.** At least 2 minutes after Altium started (its own start-up must be over first) and once it has
+  been idle for 3 s, the plugin starts the PCB, schematic and 3D engines (no document is opened), one engine per 3 s
+  idle window so a job that arrives in between runs first, and the first job of the day does not pay for them.
+  `/v1/health` reports it as `warm_up` (`status`, and per engine `started`, `already-running`, `not-installed` or
+  `failed`); `server.json` `"warmUpAtStart": false` turns it off.
 - `GET /v1/events?after=N` reads ordered lifecycle events.
 - `GET /v1/ipc-sessions/{id}` reads IPC queue progress without blocking the
   UI-thread dispatcher.
@@ -929,9 +1027,15 @@ stop.
   body XY/Z bounds and never zoom closer than that 2D frame. Cache keys include
   the executing module identity, so a rebuilt renderer cannot reuse stale
   evidence.
-  PcbLib/PcbDoc capture uses a scoped deterministic display profile: 2D is
-  black with every native placement grid and mutable annotation disabled, and
-  3D is orthographic on a uniform white background. The scope snapshots global
+  PcbLib/PcbDoc capture uses a scoped display profile: every native placement
+  grid and mutable annotation is disabled, and nothing is recoloured. Colours
+  (2D layer and workspace colours; 3D background, board, copper, solder mask
+  and silkscreen) are Altium's current view configuration, so a capture looks
+  like the Altium view; 3D camera results carry `altium_colors`, the values read
+  back from `IPCBGraphicalViewConfiguration1` (e.g. `copper_3d`). 3D views are
+  orthographic unless the request sets `projection: "perspective"` (Altium's own
+  `IsPerspective`, read back and reported as `camera.projection`; also part of
+  the cache key). A changed Altium colour scheme needs `force`. The scope snapshots global
   system options, grid enablement/sizes/colors, layer visibility, and both view
   configurations. It restores the operator's original 2D/3D configuration last
   and turns any failed restoration into a job error rather than silently
@@ -979,7 +1083,8 @@ stop.
   `RenderToDC` backend. Layer changes call Altium's native forced graphical
   rebuild before capture; state is read back and restored afterward.
   PcbDoc 3D views enter 3D through the typed graphical interface, set
-  `IPCBGraphicalViewConfiguration1.IsPerspective=false`, execute Altium's
+  `IPCBGraphicalViewConfiguration1.IsPerspective` (false unless
+  `projection: "perspective"`), execute Altium's
   installed `PCB:ResetCamera To=...` commands, and return camera quaternion,
   up-vector and projection read-back with every capture. The renderer hides
   Messages panels during capture and restores them afterward. The repeatable
@@ -1448,10 +1553,19 @@ stop.
   also contains bounded native before/after samples, a multiset delta,
   current/new error and warning counts, panel-reset detection and
   `requires_attention`; an action author cannot accidentally omit
-  Messages-panel diagnostics. When the captured rows exceed the inline limits,
-  the complete captured rows are written atomically to a SHA-256-addressed job
-  artifact under the managed service data directory. This prevents a large
-  compiler report from being duplicated into every polling response.
+  Messages-panel diagnostics. When messages changed during the job (added,
+  removed, a panel reset or new errors) and the captured rows exceed the inline
+  limits, the complete captured rows are written atomically to a SHA-256-addressed
+  job artifact under the managed service data directory. This prevents a large
+  compiler report from being duplicated into every polling response. Each
+  before/after snapshot carries `capture`: `full`, `reused` (count, maximum error
+  level and probe rows unchanged: the previous read is returned), `appended` (only
+  the new rows were read) or `skipped`. The incremental reads return exactly what a
+  full read returns and fall back to a full read on any doubt; `outjob.run`,
+  `release.run` and `library.package.compile` (judged by their Messages errors)
+  always read the whole panel. The host-only actions `system.worker.status`,
+  `system.worker.reload` and `sync.mutation_guard.probe` never call Altium, so their
+  snapshots are `skipped` (the last snapshot read) with an empty delta.
 - `workspace.messages.clear`: clears obsolete Messages-panel rows through the
   typed native manager and immediately verifies that the native count is zero.
   Clear is explicit and mutating; it is used at canary boundaries, never to hide
@@ -1494,21 +1608,62 @@ stop.
   `compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable`.
   Unknown dialogs hard-stop; component-set and net-class scopes fail before
   invocation rather than being inferred from selection state.
-- Daily write gate (version-agnostic): every build embeds the
-  SHA-256 of each Altium module it compiles against (`NativeBuildStamp.targets`).
-  A mutating action runs when the loaded host and the active worker were both
-  built against the installed modules and a behavioral canary receipt keyed on
-  that module set (`native_modules_sha256`, not the etch build) is recorded.
-  C# bakes enum values and member bindings in at compile time (a minor Altium update renumbered
-  48 `TWorkspaceObjectId` values), so a build is trusted only against the Altium
-  it was compiled for. After an Altium update: `etch dev install` (fixes
-  `UPGRADE_GATE_BUILD_STALE`), then `etch upgrade check` (fixes
-  `UPGRADE_GATE_CANARY_NOT_RUN|STALE`); hot reloads keep the receipt valid.
-  `system.upgrade_gate.accept_canary` records the receipt; `status` reports the
-  daily and release state; `etch doctor` shows it as the `writes` check.
+- Daily write gate (per feature, version-agnostic): one build compiled against
+  26.10.1.5 runs on 26.10, 26.12 and later. Enum members are looked up by name at
+  run time, and the Altium surface probe (see "Altium surface probe" below) hides
+  only the actions whose Altium API really changed: those answer 409
+  `ALTIUM_SURFACE_INCOMPATIBLE` (reads and writes) before any lease. A write also
+  needs a qualification record for its family on this exact Altium build (self test
+  `etch upgrade check`, the signed maintainer list, or `etch upgrade qualify
+  --manual`; INSTALL.md "After an Altium update"); without one it answers 409
+  `ALTIUM_FAMILY_UNQUALIFIED`. The Altium build etch was compiled against is not
+  qualified implicitly. Both replies carry `details.hint` (one line the CLI and MCP
+  print verbatim), `details.altium_version` and `details.family`; every job in an
+  unqualified family carries the same line as a warning. A build stamp that differs
+  from the installed Altium no longer blocks writes (`UPGRADE_GATE_BUILD_STALE` is
+  gone); a build without a stamp still does. `system.upgrade_gate.accept_canary`
+  records the behavioral canary receipt; `status` reports the daily and release
+  state; the release-level `upgrade-gate-run` and its fingerprint are unchanged.
+- Client side of the per-family compatibility: `etch doctor` reads
+  `GET /v1/altium-compat` (schema `org.etch.altium-probe`) for its `altium` row
+  ("plugin too old for the compatibility check" when the route is missing).
+  Qualification records (`org.etch.altium-qualification`, kinds `maintainer`,
+  `selftest`, `manual`) live in `altium-qualification.json` beside the canary
+  receipt (`<plugin config root>\upgrade-gate\`); one applies only when its
+  `altium_version` and every `modules_sha256` entry match the running Altium.
+  The CLI and MCP print the plugin's one-line hint for 409
+  `ALTIUM_SURFACE_INCOMPATIBLE` and `ALTIUM_FAMILY_UNQUALIFIED`.
   Name-based reflection (~90 sites: native painters/SVG, ECO differences,
   Draftsman, multi-board, pad ownership, variant mirror) is invisible to the
   compiler and covered only by the canary and `etch selftest`.
+- Altium enum values by name: etch never compiles an Altium enum number into the
+  plugin or the worker. Every member is looked up by name in the running Altium
+  (`AltiumEnum.Value<T>("member")`, `AltiumEnum.Is`, `AltiumEnum.NameOf`; each enum
+  type is reflected once per process), so a renumbered enum keeps working. A member
+  the running Altium lacks fails the job with 409 `ALTIUM_SURFACE_INCOMPATIBLE`,
+  details `{reasons:[{k:"enum-name", type, name, why:"enum-member-missing"}]}`.
+  Layer ranges (`eV6_TopLayer`..`eV6_BottomLayer`, mid layers, planes, mechanical
+  layers) use the running values of their end members. The build rules ETCH001
+  (direct Altium enum member) and ETCH002 (constant cast to an Altium enum) keep it
+  that way (BUILDING.md).
+- Altium enum values in files and responses carry the member name. Where etch writes
+  an Altium enum number, the member name sits next to it: `layer_kind` beside
+  `layer_id` (`PCB.TV6_Layer`, e.g. `"eV6_TopLayer"`) and `object_kind` beside
+  `object_id` (`PCB.TObjectId` or `SCH.TObjectId`, e.g. `"eTrackObject"`); `null` when
+  the number names no member. Affected outputs: the PcbDoc mirror snapshot (stackup
+  rows, polygons, keepouts, via template stacks, unmapped-family blockers),
+  `pcb.stackup.inspect` and `pcb.board_setup.inspect` stackup rows, PCB and schematic
+  library primitive records, schematic state resources and blockers, copper regions,
+  DRC violation rows. Readers prefer the name: a file written under one Altium
+  numbering reads correctly under a renumbered Altium. The number is used only when
+  an input has no name (files written before 1.8.0); a name the running Altium does
+  not know fails with 422 `ALTIUM_KIND_UNKNOWN` (never a silent fallback to the
+  number). Inputs: `pcb.stackup.apply` rows accept `layer_kind`; their `layer_id` is
+  optional and deprecated (a row with neither is matched by `name` and position).
+  Keepout specs name the layer by `layer_name` (the Altium UI name); their `layer_id`
+  is optional, deprecated and ignored. Stored DRC rows given to `show` match by
+  `object_kind`, else by `family`, else by `object_id`. The PcbDoc mirror IR keeps
+  its shape: it names layers by `name`/`layer_name` and does not copy `layer_kind`.
 - `system.upgrade_gate.fingerprint|status|run`: the fail-closed native-provider
   compatibility gate. The fingerprint covers exact bytes for the loaded host,
   hot-reloaded worker, every directly linked native SDK module, and the complete
@@ -1778,7 +1933,7 @@ Untested: the handling of pad copper offsets (`offset_mm`) and pad rotation
 has no test on a real board yet; check verdicts for offset or rotated pads
 against a render before relying on them.
 
-`etch pcb copper-at RESULT.json --pad U500.21 --layer L2 --net GND` reads a saved
+`etch pcb copper-at RESULT.json --pad U500-21 --layer L2 --net GND` reads a saved
 `pcb.copper.inspect` result (include `pads` + `polygons`, `regions`, `fills`), no
 host. Verdicts: `solid`, `partial`, `none`, or `indeterminate` with
 `indeterminate_reasons`. Principle: never a confident wrong verdict, so it is
@@ -2370,6 +2525,23 @@ is fail-safe, and any other dialog fails the action closed. Both actions hash th
 source first, restore a clean document's modified flag and fail with
 `500 QUERY_MUTATED_FILE` if the bytes changed; nothing is saved.
 
+### DRC display (`render.document` `drc`)
+
+`drc: true` (PcbDoc only) runs Altium's batch DRC (`IPCB_Board.RunBatchDesignRuleCheck`, the
+board's own rules, no collision pass; report `<stem>-render-drc.html` in `output_directory`) and
+then captures the board with Altium's own violation display: the transient violation objects
+Altium leaves after a DRC, drawn on the **DRC Error Markers** and **DRC Detail Markers** system
+layers (shown for the capture, restored afterwards), e.g. the Net Antennae marker on a stub via.
+Colours are Altium's DRC colours; whether Altium draws the detail glyph or the overlay pattern
+follows Altium's own *DRC Violations Display* preferences. Combines with `pcb_region_nm`,
+`highlight` and `layers`; the capture is never taken from the cache. After the capture the
+transient violations and error markers are cleared (`PCB:ResetAllErrorMarkers`), so the render
+leaves the board as it found it. The result carries `drc: {display, layers, drc_passed,
+violation_count, violations, report, cleared_after_capture}`. A SchDoc fails
+`RENDER_DRC_PCBDOC_ONLY`; a layer Altium cannot resolve fails `RENDER_DRC_LAYER_UNAVAILABLE`.
+`etch render --violation N` frames violation N (bounds of the objects Altium names, plus
+`--margin`) and sets `drc`.
+
 ### Highlighted renders and camera tokens (`render.document`)
 
 `render.document` takes three optional, read-only extensions. They render
@@ -2381,7 +2553,9 @@ hash of the request. `highlight:{expression, mode, net_name?, color_bgr?}` empha
 matches. PcbDoc modes are `filter` (default), `dim`, `dim-thicken`, `graph-thicken`
 (`HighlightByExpression` with `eHighlight_Filter` / `Dim` / `Dim+Thicken` /
 `Graph+Thicken`) and `net-color`, which sets the net's colour override (`color_bgr`, Altium
-BGR order, default yellow) plus the three highlight system options. Its `expression`
+BGR order, default white) plus the three highlight system options. Its net-composite capture
+fills the net's copper in that same colour (the colour Altium draws the net in), never an
+etch-chosen one. Its `expression`
 defaults to `InNet('<net_name>')`. On PcbDoc, matches are enumerated as in `pcb.query`.
 Existing native highlights are then cleared, and the baseline is captured at the
 requested framing. The mode is applied, and the exact pre-highlight camera is reapplied,
@@ -2579,6 +2753,24 @@ gap, mode, boundary and missing-body flags, `warnings`, `violations` with
 `first`/`second` object records, rule and descriptor, `truncated`, `report_*`).
 `drc_passed` is false if either pass fails. Top-level `violations`/`violation_count`
 stay main-pass only.
+
+When the main pass already checks the authored kind-24 rules (`collision_rule_policy`
+`as-authored`, kind 24 in the board's batch rule set, violation objects on, at least
+one enabled kind-24 rule), no separate pass runs: `collision` is built from the main
+pass's kind-24 violations (same object records, count and `passed`), with
+`source: "main-pass"`, `report_path`/`report_sha256` of the main report,
+`report_violation_count` from its Component Clearance rows and
+`report_warning_count: null`; no `<report>-collision.txt` is written (an old one is
+removed). This needs a main pass that is not truncated, kind-24 violations under
+`collision_max_violations` and a main-report kind-24 count equal to the typed count;
+otherwise the separate pass runs as before (`source: "dedicated-pass"`) and the main
+pass runs again after it.
+
+`violations` and `collision.violations` come in a stable order: by rule name and id,
+then the unique ids of the two objects, then the short descriptor and description.
+The violation's own `name` (which starts with a row number Altium assigns per run) and
+its `unique_id` are not part of the order, so the same violations come in the same
+order in every run and in both collision sources.
 
 By default (`collision_rule_policy: "as-authored"`) rules are never changed. With no
 enabled kind-24 rule, the pass reports `kind_checked: false` with
@@ -2858,6 +3050,122 @@ Apply with STEP parts:
 
 Removing or replacing a STEP part is not offered. To re-apply, restore from the
 backup and add the part again. Writes stay behind `MultiboardWritesEnabled`.
+
+## Altium surface manifest
+
+Every build of `Etch.Plugin.dll` and `Etch.Worker.dll` records which Altium API items each action uses. Later
+Altium versions are checked against this record per action, so a change in Altium hides only the actions that
+really use the changed item.
+
+**Where it lives.** The record is embedded in each assembly as the resource `Etch.AltiumSurface.json.gz`.
+An uncompressed copy, `Etch.AltiumSurface.json`, is written next to the build output. Both are deterministic:
+sorted, no timestamps, and the gzip header has no name and mtime 0.
+
+**How it is made.** `src/AltiumSurface.targets` runs `tools/AltiumSurface` before `CoreCompile`. The tool reads
+the same sources, references, defines and language options that csc compiles, so a build with the private
+overlay includes the overlay's actions. It uses the Roslyn assemblies of the .NET SDK that runs the build (no
+NuGet package). After `CoreCompile`, a parity check fails the build if csc compiled other source files than the
+tool read. `-p:EtchAltiumSurface=false` skips the manifest (no resource is embedded then).
+
+**Entry points.** The constant arms of `ManagedActions.Dispatch` and of the host's `job.Action` switch
+(`system.worker.*`, only in `Etch.Plugin.dll`). The tool follows calls, property and field accesses,
+constructors, method groups, operators, conversions, `foreach` enumerators, and interface and virtual dispatch
+to every source implementation. Overlay handlers are followed per action through the overlay's action table.
+`ManagedActions.Execute` with an action that is not a constant is not followed; it is recorded as
+`composite` `*`, and each sub-action is checked when it runs.
+
+**Format** (`schema` `org.etch.altium-surface`, `version` 1):
+
+```json
+{"actions": {"pcb.inspect": [0, 5, 17]},
+ "compiled_against": {"altium_version": "26.10.1.5", "modules_sha256": {"Altium.SDK.dll": "…"}},
+ "host": [3, 4],
+ "items": [{"asm": "Altium.SDK.Interfaces", "k": "method", "name": "GetState_Text",
+            "params": [], "ret": "System.String", "type": "PCB.IPCB_Text"}],
+ "overlay_only": [],
+ "schema": "org.etch.altium-surface", "version": 1}
+```
+
+- `actions`: for each action, the indexes into `items` that its code reaches.
+- `host`: items that the plugin needs in order to load at all: Altium base classes (`ServerModule`), the
+  members those classes override, and the Altium interfaces that the plugin implements, with all their members.
+- `items[].k`: `method`, `ctor`, `property`, `field`, `const` (with `value`), `enum-name` (type and member name,
+  no value; enum values are looked up by name at run time: literal `AltiumEnum.Value`/`TryValue`/`Is`/`IsAny`
+  names and the string cases compared with `AltiumEnum.NameOf(x)`), `type`, `qi` (interface cast, with `iid`), `reflect`,
+  `binding`, `process`, `pinvoke` or `composite`. If a field does not apply to a kind, it is left out. `arity` is
+  written only for generic methods. `via` names the reflection call.
+- Type names use the CLR format: namespace, `+` for nested types, `` `N `` for generic arity, `[]`, `&` for
+  by-ref parameters.
+- `name` `"*"` means that the name is only known at run time. Such items, like `reflect`, `binding` and
+  `process`, cannot be checked statically: the action is then compatible but unverified.
+- `overlay_only`: in a build without the private overlay, the actions that only the overlay implements.
+
+**Reflection names.** If code reflects on Altium with a name that is not a compile-time constant, the member
+that contains the call must name its targets with `[AltiumSurface("Type", "Member")]` (`"*"` for an untyped COM
+object or for a name taken from a reviewed list). Otherwise the build fails. A stale annotation also fails the
+build. Constant names, including names passed through etch helper methods, are recorded without an annotation.
+
+**Gates at build time.** The build fails in these cases:
+- a catalogue action has no dispatch arm, or a dispatch arm is missing from the catalogue;
+- an overlay build has an overlay-only action without a handler;
+- the tool could not bind the compilation exactly as csc does.
+
+**Reading it.**
+- `jq '.actions["pcb.inspect"] | length' Etch.AltiumSurface.json` counts an action's items.
+- `dotnet run --project native/managed-plugin/tools/AltiumSurface -c Release -- check --manifest
+  Etch.AltiumSurface.json --altium-system "<other Altium>\System"` lists the actions that another Altium would
+  hide, with the reasons, without loading Altium (`member-missing`, `signature-changed`, `enum-member-missing`,
+  `const-changed`, `iid-changed`, `type-missing`).
+- `… -- selftest` runs the fixture table (`tests/test_altium_surface_manifest.py`).
+
+## Altium surface probe
+
+The plugin checks the embedded manifests against the running Altium at host load and once per worker generation
+(after a hot reload), cached by worker hash, Altium version and module hashes. Worker actions use the worker's
+manifest; the host-handled `system.worker.*` actions and the `host` items use the plugin's. It takes well under
+0.3 s (about 0.1 s for both manifests against the static AD26 copies).
+
+- Rules (as `tools/AltiumSurface check`): interface members bind on the exact referenced interface, class members
+  on the base chain, constructors on the exact type; property and field types, parameter lists and generic arity
+  must match; `enum-name` needs the member; `const` its value; `qi` the `GuidAttribute` IID. Only the accessible
+  API counts (public and protected members; nothing is invoked). `pinvoke` exports are not checked in the plugin
+  (the public tree carries no native export lookups); such items count as compatible, as in the offline `check`.
+  `reflect`, `binding`, `process` and `composite *` items make an action `compatible-unverified`, never hidden. A
+  reflection error while checking one item also counts as unverified.
+- Interfaces etch implements and the Altium base class of the plugin are also checked for abstract members the
+  manifest does not list (`why` `interface-member-added`): Altium added a member etch does not implement, so the
+  CLR would refuse etch's type. Any incompatible `host` item means "this etch does not support this Altium
+  version; update etch": the plugin serves only `/v1/health`, `/v1/ready`, `/v1/altium-compat` and
+  `/v1/openapi.json` and answers everything else with 409 `ALTIUM_HOST_INCOMPATIBLE`.
+- `GET /v1/capabilities` marks an incompatible action `maturity` `unavailable-altium-incompatible` with `reasons`.
+  The MCP tool list stays static; such actions answer with the 409 and its hint.
+- A probe that cannot run (a build without manifests, an unreadable resource) hides nothing and reports
+  `probe_error` in `/v1/altium-compat`.
+- New-version notice: on the first dispatcher-timer tick at least 5 s after load, with no job running or queued
+  and no dialog hard stop latched, the plugin decides once per process (`AltiumCompatNotice.Decide`: probe
+  summary + qualification records + shown-state). A running build (version and every module hash known) that no
+  record applies to and that was not announced before gets one `[Warning]` line in Altium's Messages panel
+  (source `etch`) and the same line in the etch status panel:
+
+  ```text
+  etch: Altium <ver> is new — <compatible>/<total> actions compatible, <n> hidden; writes in <families> families wait for a check: run `etch upgrade check` (self test), `etch upgrade qualify --manual`, or wait for the maintainer list (`etch update check`)[. Hidden: <up to 5 actions>[ and <m> more]; see `etch doctor`]
+  etch: Altium <ver>: this etch does not support this Altium version; update etch (`etch update check`)
+  ```
+
+  Counts are those of `/v1/altium-compat` (unverified counts as compatible). The second, shorter line replaces
+  the first when the host floor fails, records or not. Nothing is shown without a main window or Messages manager, for a qualified build, or
+  for an unknown build. The plugin never runs the check and never opens a dialog; it registers no notification
+  handler of its own (the existing timer tick drives it). Shown builds are kept in
+  `upgrade-gate\altium-notice-shown.json` (schema `org.etch.altium-notice-shown` v1, `shown[{key, kind
+  (new-build|host-floor), altium_version, modules_sha256, at}]`, newest 64, temp file + rename); an unreadable
+  file counts as nothing shown. The status-panel line disappears once a record qualifies the build.
+- Native bindings (`config/native-bindings.json` and the overlay's table) are not in the manifest; they keep their
+  own exact-build checks (`system.native_bindings.status`).
+- Tests: `tests/test_altium_compat_probe.py` runs `tools/AltiumSurfaceProbeTests`, which compiles the plugin's own
+  `AltiumSurfaceProbe.cs`, `AltiumCompatCore.cs` and `AltiumCompatNotice.cs`, probes the built Plugin and Worker manifests against
+  local folders with the Altium reference assemblies of 26.10.1.5 and 26.12.2.9 (reference sets, see
+  [BUILDING.md](../BUILDING.md); metadata only, 0 incompatible) and checks that mutated manifests
+  hide exactly the affected actions.
 
 ## Mutation promotion gate
 

@@ -1,6 +1,104 @@
 {
   "components": {
     "schemas": {
+      "Job": {
+        "additionalProperties": true,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/JobProgress"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "canceled",
+              "interrupted"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "status"
+        ],
+        "type": "object"
+      },
+      "JobProgress": {
+        "additionalProperties": false,
+        "description": "Present while the job is queued or running; null once it has finished. Updated at most ~4 times per second.",
+        "properties": {
+          "done": {
+            "description": "Items done; null for a step without a count",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "elapsed_s": {
+            "description": "Seconds since the job started",
+            "type": "number"
+          },
+          "eta_s": {
+            "description": "Seconds left; null until >= 3 samples over >= 2 s, with an unknown total, or while stalled",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "What the job is doing now; 'queued (n ahead)' while queued",
+            "type": "string"
+          },
+          "queue_ahead": {
+            "description": "Queued jobs that run before this one",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rate": {
+            "description": "Smoothed items per second",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "stalled": {
+            "description": "The count has not moved for much longer than the rate predicts",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "Items in the step; null when unknown",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "done",
+          "total",
+          "rate",
+          "eta_s",
+          "elapsed_s",
+          "stalled",
+          "queue_ahead"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
+      },
       "JobRequest": {
         "additionalProperties": false,
         "properties": {
@@ -378,6 +476,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
             "description": "Job state"
           }
         }

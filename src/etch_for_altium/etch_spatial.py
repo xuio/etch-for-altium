@@ -968,10 +968,11 @@ def net_summary(result: dict[str, Any], net: str) -> dict[str, Any]:
 # ----------------------------------------------------------------------------------------------- 5. distance
 
 def _find_pad(result: dict[str, Any], ref: str) -> dict[str, Any]:
-    designator, _, pin = ref.rpartition(".")
+    from .etch_design import split_pin
+    designator, pin = split_pin(ref)
     pads = [p for p in result.get("pads") or [] if p.get("designator") == designator and p.get("pin") == pin]
     if not pads:
-        raise SpatialError(f"pad {ref} not in the geometry (DESIGNATOR.PIN)")
+        raise SpatialError(f"pad {ref} not in the geometry (DESIGNATOR-PIN, e.g. U1-5)")
     return pads[0]
 
 

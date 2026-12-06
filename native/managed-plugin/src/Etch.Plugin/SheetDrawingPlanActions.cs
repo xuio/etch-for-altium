@@ -1112,6 +1112,7 @@ internal static class SheetDrawingPlanActions
     private static void AtomicWriteText(string path, string text) => AtomicWriteBytes(path, new UTF8Encoding(false).GetBytes(text));
     private static void AtomicWriteBytes(string path, byte[] bytes)
     {
+        using var profSpan = Prof.Span("file.write");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllBytes(temporary, bytes);

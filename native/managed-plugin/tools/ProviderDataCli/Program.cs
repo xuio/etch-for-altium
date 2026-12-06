@@ -124,6 +124,20 @@ static int Run(string[] args)
                     results.Add((JsonNode?)OutputFolderCore.IsPathProcessParameter(item!.GetValue<string>()));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "ir-numbers":
+            {
+                // DesignMerkle.IrNumbers projection of a native result (floats -> exact literal strings) and its IR v2 hash.
+                var projected = DesignMerkle.IrNumbers(JsonNode.Parse(File.ReadAllText(Required(options, "spec"))));
+                Console.WriteLine(new JsonObject { ["value"] = projected, ["content_hash"] = DesignMerkle.QualifiedHash(projected!) }.ToJsonString()); return 0;
+            }
+            case "maintenance-selection":
+            {
+                // MaintenanceSelection policy for {"operation","requested":[ids],"found":[ids]}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var found = spec["found"]!.AsArray().Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+                var missing = MaintenanceSelection.Missing(spec["requested"]!.AsArray().Select(item => item!.GetValue<string>()), found);
+                Console.WriteLine(new JsonObject { ["needed"] = MaintenanceSelection.Needed(spec["operation"]!.GetValue<string>()), ["missing"] = new JsonArray(missing.Select(value => (JsonNode?)value).ToArray()) }.ToJsonString()); return 0;
+            }
             case "config-fingerprint":
             {
                 // Secret-free server.json fingerprint (ConfigFileCache.Fingerprint) for a JSON array of texts.
@@ -443,6 +457,7 @@ static int Run(string[] args)
                     "stable-id"=>new JsonObject{{"id",RecheckMathCore.StableId(raw["parts"]!.AsArray().Select(v=>v!.GetValue<string>()))},{"num",RecheckMathCore.Num(D("number"))}},
                     "viewport"=>RecheckMathCore.ViewportSuggestion(I("width"),I("height"),I("actual_width"),I("actual_height")) is { } s?new JsonObject{{"width",s.Width},{"height",s.Height}}:new JsonObject{{"suggested",null}},
                     "pixel-arc"=>RecheckMathCore.PixelArc(A(),D("cx"),D("cy"),D("radius"),D("start_deg"),D("end_deg")) is var (x,y,r,a,w)?new JsonObject{{"cx",x},{"cy",y},{"r",r},{"start_deg",a},{"sweep_deg",w}}:new JsonObject(),
+                    "main-window-ready"=>new JsonObject{{"ready",AltiumStartupCore.MainWindowReady(raw["windows"]!.AsArray().Select(v=>(v![0]!.GetValue<string>(),v[1]!.GetValue<int>(),v[2]!.GetValue<int>())))}},
                     var op=>throw new ArgumentException("unknown op "+op)
                 };
                 Console.WriteLine(output.ToJsonString());return 0;

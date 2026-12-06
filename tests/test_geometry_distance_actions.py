@@ -48,7 +48,7 @@ def test_both_orders_and_cross_layer_value_never_returned():
 
 def test_shape_gate_is_the_f3_domain_only():
     shape = section("private static string Shape(Target target)", "private static void RequireSignalLayer(")
-    assert "(int)PCB.TShape.eRounded" in shape and "x != y" in shape and "GetState_HoleSize() != 0" in shape
+    assert '(int)AltiumEnum.Value<PCB.TShape>("eRounded")' in shape and "x != y" in shape and "GetState_HoleSize() != 0" in shape
     assert "eCircleShape" not in shape
     assert '"multilayer_pad"' in shape and "eV6_MultiLayer" in shape
     for reason in ['"dimension_child"', '"keepout"', '"polygon_child"', '"pad_not_round"', '"pad_has_hole"', '"pad_offset"']:
@@ -66,7 +66,7 @@ def test_actual_check_is_gated_by_enabled_and_scope():
     assert gate.index("raw.CheckBinaryScope(") < gate.index("if (applicable)") < gate.index("raw.ActualCheck(")
     assert "ViolationCount(board) != before" in gate and "throw new ApiException(500, mutatedCode" in gate
     rule = section("private static object RuleCheck(", "private static int ViolationCount(")
-    assert "GatedActualCheck(board, a.Primitive, b.Primitive, PCB.TRuleKind.eRule_Clearance, \"DISTANCE_RULE_CHECK_MUTATED\")" in rule
+    assert "GatedActualCheck(board, a.Primitive, b.Primitive, AltiumEnum.Value<PCB.TRuleKind>(\"eRule_Clearance\"), \"DISTANCE_RULE_CHECK_MUTATED\")" in rule
     assert "raw." not in rule and "same_net" in rule
 
 

@@ -28,6 +28,7 @@ internal sealed class ManagedHttpHost : IDisposable
     internal static ManagedHttpHost Start(MainThreadDispatcher dispatcher)
     {
         var host = new ManagedHttpHost(dispatcher, ServerConfig.StartupConfig());
+        Profiler.Install();
         host._listener.Start();
         _ = Task.Run(host.AcceptLoop);
         AutomationModule.WriteDiagnostic("http-listening", JsonSerializer.Serialize(new
@@ -61,6 +62,19 @@ internal sealed class ManagedHttpHost : IDisposable
 
     private async Task Handle(HttpListenerContext context)
     {
+        // Access log (AccessLog): one row per changing route call and per refused request; an accepted job gets its row
+        // when it finishes (MainThreadDispatcher). The token and parameter values other than file paths are never logged.
+        var requestStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+        var clientHeader = context.Request.Headers["X-Etch-Client"];
+        string? remoteAddress = null;
+        try { remoteAddress = context.Request.RemoteEndPoint?.Address?.ToString(); } catch (Exception) { }
+        var routeForLog = context.Request.Url?.AbsolutePath ?? "?";
+        string? logAction = null;
+        var logChange = false;
+        string[] logTargets = [];
+        var logOnSuccess = false;
+        string? refusedCode = null;
+        var refusedStatus = 0;
         try
         {
             AddSecurityHeaders(context.Response);
@@ -76,6 +90,16 @@ internal sealed class ManagedHttpHost : IDisposable
             var routeBase = _startup.RouteBasePath;
             var path = RequestSignatureCore.RoutePath(absolutePath, routeBase)
                 ?? throw new ApiException(404, "INSTANCE_ROUTE_NOT_FOUND", "Request is outside the instance prefix.");
+            routeForLog = path;
+            using var profRequest = Prof.Span("http.request", Prof.On ? RouteTemplate(context.Request.HttpMethod, path) : null);
+            if (context.Request.HttpMethod == "POST" && path != "/v1/jobs" && !(path.StartsWith("/v1/jobs/", StringComparison.Ordinal) && path.EndsWith("/replay", StringComparison.Ordinal)))
+            {
+                logAction = "POST " + path;
+                logChange = Array.IndexOf(EtchPauseCore.ChangingRoutes, path) >= 0;
+                logOnSuccess = true;
+                if (context.Request.QueryString["path"] is { Length: > 0 } routeTarget)
+                    logTargets = [routeTarget.Length > AccessLogCore.MaxTargetLength ? routeTarget[..AccessLogCore.MaxTargetLength] : routeTarget];
+            }
             if (path == "/v1/health" && context.Request.HttpMethod == "GET")
             {
                 await Write(context, 200, new
@@ -90,7 +114,9 @@ internal sealed class ManagedHttpHost : IDisposable
                     lifecycle = DocumentLifecycle.HealthSummary(),
                     notifications = AltiumNotifications.Health(),
                     idle_recycle = IdleRecycle.Health(),
+                    warm_up = EngineWarmUp.Health(),
                     config = ServerConfig.HealthSummary(),
+                    etch_pause = EtchPause.Health(),
                     server_proof = ServerProof(context.Request.QueryString["proof_nonce"]),
                     timestamp_utc = DateTimeOffset.UtcNow
                 });
@@ -115,8 +141,60 @@ internal sealed class ManagedHttpHost : IDisposable
                 return;
             }
             Authenticate(context.Request);
+            // Paused in the etch panel: changing routes are refused (jobs are checked by action in the dispatcher).
+            EtchPause.RequireRouteAllowed(context.Request.HttpMethod, path);
+            if (path == "/v1/access-log" && context.Request.HttpMethod == "GET")
+            {
+                DateTimeOffset? since = null;
+                if (context.Request.QueryString["since"] is { Length: > 0 } sinceText)
+                    since = DateTimeOffset.TryParse(sinceText, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
+                        ? parsed : throw new ApiException(400, "INVALID_SINCE", "since must be an ISO 8601 time.");
+                await Write(context, 200, AccessLog.Payload(BoundedQueryInt(context.Request, "limit", 100, 1, AccessLogCore.MaxReadLimit), since));
+                return;
+            }
+            // JSON-bodied route POSTs: the body is read once (bounded) so the route signature and the handler see the same bytes.
+            byte[]? routeBody = null;
+            if (context.Request.HttpMethod == "POST" && path is "/v1/altium-compat/records" or "/v1/upgrade-check/cleanup" or "/v1/profile/start")
+                routeBody = await ReadBoundedBody(context.Request).ConfigureAwait(false);
             if (RequestSignatureCore.Needed(Config.RequireSignedRequests, context.Request.HttpMethod, path) == RequestSignatureCore.Kind.Route)
-                await ValidateRouteSignature(context.Request, path).ConfigureAwait(false);
+                await ValidateRouteSignature(context.Request, path, routeBody).ConfigureAwait(false);
+            if (path == "/v1/altium-compat" && context.Request.HttpMethod == "GET")
+            {
+                await Write(context, 200, AltiumCompat.Summary(ReloadableWorkerHost.Capabilities()));
+                return;
+            }
+            if (path == "/v1/altium-compat/records" && context.Request.HttpMethod == "POST")
+            {
+                await Write(context, 200, AltiumCompat.AcceptRecord(ParseBody(routeBody!), ReloadableWorkerHost.Capabilities()));
+                return;
+            }
+            if (path == "/v1/upgrade-check/cleanup" && context.Request.HttpMethod == "POST")
+            {
+                await Write(context, 200, AltiumCompat.RemoveSelfTestWorkDir(ParseBody(routeBody!)));
+                return;
+            }
+            // Profiling (docs/PROFILING.md): never a design write, never paused; served even on an incompatible host.
+            if (Profiler.IsRoute(path))
+            {
+                if (context.Request.HttpMethod == "DELETE")
+                {
+                    logAction = "DELETE " + path;
+                    logOnSuccess = true;
+                }
+                var (profileStatus, profileJson, profileTrace) = Profiler.Handle(context.Request.HttpMethod, path, context.Request.QueryString, routeBody);
+                if (profileTrace is not null)
+                    await WriteBytes(context, profileStatus, "application/json; charset=utf-8", profileTrace);
+                else
+                    await Write(context, profileStatus, profileJson!);
+                return;
+            }
+            // Host floor: an etch whose plugin class or implemented Altium interfaces do not fit this Altium serves nothing else.
+            if (AltiumCompat.HostIncompatible && path != "/v1/openapi.json")
+                throw new ApiException(409, "ALTIUM_HOST_INCOMPATIBLE", AltiumCompatCore.HostIncompatibleMessage, new
+                {
+                    hint = AltiumCompatCore.HostIncompatibleMessage + " (`etch update check`)",
+                    altium_version = AltiumCompat.Current().AltiumVersion
+                });
             if (path == "/v1/dialog-policy" && context.Request.HttpMethod == "GET")
             {
                 await Write(context, 200, DialogPolicyMonitor.HealthSummary(true));
@@ -285,6 +363,9 @@ internal sealed class ManagedHttpHost : IDisposable
             if (path == "/v1/jobs" && context.Request.HttpMethod == "POST")
             {
                 var request = await ReadRequest(context.Request);
+                logAction = request.Action;
+                logTargets = AccessLog.TargetsOf(request.Params);
+                logChange = request.SelfTest is not null || ReloadableWorkerHost.FindCapability(request.Action)?.Mutating == true;
                 var headerKey = context.Request.Headers["Idempotency-Key"];
                 if (headerKey?.Length > 256)
                     throw new ApiException(400, "IDEMPOTENCY_KEY_TOO_LONG", "Idempotency-Key must not exceed 256 characters.");
@@ -297,7 +378,7 @@ internal sealed class ManagedHttpHost : IDisposable
                 var capability = ReloadableWorkerHost.FindCapability(request.Action) ?? throw new ApiException(404, "UNKNOWN_ACTION", request.Action);
                 if (Config.RequireIdempotencyForMutations && capability.Mutating && string.IsNullOrWhiteSpace(request.IdempotencyKey))
                     throw new ApiException(400, "IDEMPOTENCY_KEY_REQUIRED", "Mutating actions require Idempotency-Key under the active server policy.");
-                var job = _dispatcher.Enqueue(request);
+                var job = _dispatcher.Enqueue(request, clientHeader, remoteAddress);
                 context.Response.Headers["Location"] = $"/v1/jobs/{job.Id}";
                 await Write(context, job.Status == "queued" ? 202 : 200, PublicJob(job));
                 return;
@@ -329,19 +410,38 @@ internal sealed class ManagedHttpHost : IDisposable
                 await WriteArtifact(context, artifact.Path, artifact.Sha256).ConfigureAwait(false);
                 return;
             }
+            if (path.StartsWith("/v1/jobs/", StringComparison.Ordinal) && path.EndsWith("/stream", StringComparison.Ordinal) && context.Request.HttpMethod == "GET")
+            {
+                var id = path["/v1/jobs/".Length..^"/stream".Length];
+                ValidateOpaqueId(id, "JOB_ID_INVALID");
+                var compact = string.Equals(context.Request.QueryString["compact"], "true", StringComparison.OrdinalIgnoreCase);
+                await StreamJob(context, id, _dispatcher.Get(id), compact).ConfigureAwait(false);
+                return;
+            }
             if (path.StartsWith("/v1/jobs/", StringComparison.Ordinal) && context.Request.HttpMethod == "GET")
             {
                 var id = path["/v1/jobs/".Length..];
                 ValidateOpaqueId(id, "JOB_ID_INVALID");
                 var job = _dispatcher.Get(id);
-                // Long poll: ?wait_ms=N (<= 25 s) answers as soon as the job is terminal instead of
-                // the client sleeping between polls; the listener thread just waits asynchronously.
+                // Long poll: ?wait_ms=N (<= 25 s) answers as soon as the job is terminal (or, with
+                // ?progress_after=V, as soon as its change version passes V) instead of the client sleeping
+                // between polls; the listener thread waits on the job's change signal, no timer polling.
                 if (job is not null && int.TryParse(context.Request.QueryString["wait_ms"], out var waitMs) && waitMs > 0)
                 {
                     var until = Environment.TickCount64 + Math.Min(waitMs, 25_000);
-                    while (job.Status is not ("succeeded" or "failed" or "canceled" or "interrupted") && Environment.TickCount64 < until)
-                        await Task.Delay(20).ConfigureAwait(false);
+                    long? progressAfter = long.TryParse(context.Request.QueryString["progress_after"], out var after) ? after : null;
+                    while (!IsTerminal(job.Status) && Environment.TickCount64 < until)
+                    {
+                        var seen = job.Changes.Version;
+                        if (progressAfter is { } floor && seen > floor)
+                            break;
+                        if (IsTerminal(job.Status))
+                            break;
+                        await job.Changes.WaitAsync(seen, TimeSpan.FromMilliseconds(Math.Max(1, until - Environment.TickCount64)), _stopping.Token).ConfigureAwait(false);
+                    }
                 }
+                if (job is not null)
+                    context.Response.Headers["X-Etch-Change-Version"] = job.Changes.Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 var compact = string.Equals(context.Request.QueryString["compact"], "true", StringComparison.OrdinalIgnoreCase);
                 await Write(context, 200, job is null ? JobJournal.PublicJob(id) : compact ? CompactJob(job) : PublicJob(job));
                 return;
@@ -356,8 +456,11 @@ internal sealed class ManagedHttpHost : IDisposable
                 if (key.Length > 256)
                     throw new ApiException(400, "IDEMPOTENCY_KEY_TOO_LONG", "Idempotency-Key must not exceed 256 characters.");
                 var request = JobJournal.ReplayRequest(id, key);
+                logAction = request.Action;
+                logTargets = AccessLog.TargetsOf(request.Params);
+                logChange = request.SelfTest is not null || ReloadableWorkerHost.FindCapability(request.Action)?.Mutating == true;
                 ValidateSignedRequest(context.Request, request);
-                var job = _dispatcher.Replay(id, request);
+                var job = _dispatcher.Replay(id, request, clientHeader, remoteAddress);
                 context.Response.Headers["Location"] = $"/v1/jobs/{job.Id}";
                 await Write(context, 202, PublicJob(job));
                 return;
@@ -394,6 +497,8 @@ internal sealed class ManagedHttpHost : IDisposable
         }
         catch (ApiException ex)
         {
+            refusedCode = ex.Code;
+            refusedStatus = ex.HttpStatus;
             await Write(context, ex.HttpStatus, new
             {
                 error = new ApiError(ex.Code, ex.Message, ex.Details)
@@ -401,13 +506,24 @@ internal sealed class ManagedHttpHost : IDisposable
         }
         catch (Exception ex)
         {
+            refusedCode = "INTERNAL_ERROR";
+            refusedStatus = 500;
             AutomationModule.WriteDiagnostic("http-request-error", ex.ToString());
             await Write(context, 500, new
             {
                 error = new ApiError("INTERNAL_ERROR", "The request failed inside the extension.")
             });
         }
-        finally { try { context.Response.Close(); } catch { } }
+        finally
+        {
+            try { context.Response.Close(); } catch { }
+            // The panel's "Connected clients" table: every request counts; a 401/403 is a separate "refused" row.
+            EtchClients.Seen(remoteAddress, clientHeader, refusedStatus is 401 or 403, refusedCode);
+            if ((refusedCode is not null && !AccessLogCore.IsExpectedProbe(context.Request.HttpMethod, refusedCode)) || logOnSuccess)
+                AccessLog.RecordRequest(clientHeader, logAction ?? context.Request.HttpMethod + " " + routeForLog, logChange, logTargets,
+                    refusedCode ?? "ok", refusedCode is null ? 200 : refusedStatus, System.Diagnostics.Stopwatch.GetElapsedTime(requestStarted).TotalMilliseconds,
+                    remote: remoteAddress);
+        }
     }
 
     /// <summary>
@@ -468,13 +584,15 @@ internal sealed class ManagedHttpHost : IDisposable
     /// <summary>Route signature (etch-route-v1) for every authenticated POST outside the job form and for the raw
     /// artifact/snapshot reads. An upload's body is bound by its signed sha256 query value, which ReceiveArtifact
     /// verifies against the received bytes; any other body is read (bounded) and hashed here.</summary>
-    private async Task ValidateRouteSignature(HttpListenerRequest request, string path)
+    private async Task ValidateRouteSignature(HttpListenerRequest request, string path, byte[]? body = null)
     {
         var config = Config;
         if (!config.RequireSignedRequests)
             return;
         string bodySha256;
-        if (request.HttpMethod == "POST" && path == "/v1/artifacts/content")
+        if (body is not null)
+            bodySha256 = Convert.ToHexString(SHA256.HashData(body)).ToLowerInvariant();
+        else if (request.HttpMethod == "POST" && path == "/v1/artifacts/content")
             bodySha256 = (request.QueryString["sha256"] ?? "").ToLowerInvariant();
         else
         {
@@ -532,6 +650,28 @@ internal sealed class ManagedHttpHost : IDisposable
         return value;
     }
 
+    private async Task<byte[]> ReadBoundedBody(HttpListenerRequest request)
+    {
+        if (request.ContentLength64 > Config.MaxRequestBytes)
+            throw new ApiException(413, "REQUEST_TOO_LARGE", "Request body exceeds the configured limit.");
+        using var limited = new LimitedReadStream(request.InputStream, Config.MaxRequestBytes);
+        using var copy = new MemoryStream();
+        await limited.CopyToAsync(copy, _stopping.Token).ConfigureAwait(false);
+        return copy.ToArray();
+    }
+
+    private static JsonElement ParseBody(byte[] body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body.Length == 0 ? "{}"u8.ToArray() : body);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new ApiException(400, "INVALID_REQUEST", "The request body must be a JSON object.");
+            return document.RootElement.Clone();
+        }
+        catch (JsonException ex) { throw new ApiException(400, "INVALID_JSON", "Request body is not valid JSON.", new { ex.LineNumber, ex.BytePositionInLine }); }
+    }
+
     private async Task<JobRequest> ReadRequest(HttpListenerRequest request)
     {
         if (request.ContentLength64 > Config.MaxRequestBytes)
@@ -546,7 +686,9 @@ internal sealed class ManagedHttpHost : IDisposable
         using (document)
         {
             var root = document.RootElement;
-            JsonFields.Only(root, "job request", "action", "params");
+            // "self_test" ({"work_dir", "run"}): `etch upgrade check` marks its throwaway writes; the dispatcher lets such a
+            // job past an unqualified family only when every target path is inside that work dir under the canary root.
+            JsonFields.Only(root, "job request", "action", "params", "self_test");
             if (!root.TryGetProperty("action", out var actionValue) || actionValue.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(actionValue.GetString()))
                 throw new ApiException(400, "INVALID_REQUEST", "Action is required.");
             var action = actionValue.GetString()!;
@@ -561,7 +703,11 @@ internal sealed class ManagedHttpHost : IDisposable
             }
             else
                 parameters = JsonDocument.Parse("{}").RootElement.Clone();
-            return new JobRequest(action, parameters, null);
+            SelfTestMarker? selfTest = null;
+            if (root.TryGetProperty("self_test", out var selfTestValue))
+                selfTest = selfTestValue.ValueKind == JsonValueKind.Object ? SelfTestMarker.From(selfTestValue, parameters)
+                    : throw new ApiException(400, "INVALID_REQUEST", "self_test must be an object.");
+            return new JobRequest(action, parameters, null, selfTest);
         }
     }
 
@@ -588,7 +734,10 @@ internal sealed class ManagedHttpHost : IDisposable
         job.LifecyclePreflight,
         job.LifecycleReport,
         job.CancellationRequested,
-        job.TimingsMs
+        job.TimingsMs,
+        progress = ProgressView(job),
+        coalesced_with = job.CoalescedWith,
+        stream = StreamPath(job)
     };
 
     private static object CompactJob(ManagedJob job) => new
@@ -605,8 +754,83 @@ internal sealed class ManagedHttpHost : IDisposable
         job.Error,
         job.Warnings,
         job.CancellationRequested,
-        job.TimingsMs
+        job.TimingsMs,
+        progress = ProgressView(job),
+        coalesced_with = job.CoalescedWith,
+        stream = StreamPath(job)
     };
+
+    private static bool IsTerminal(string status) => status is "succeeded" or "failed" or "canceled" or "interrupted";
+
+    /// <summary>Push offer: while a job is not finished its reply names the server-sent-events route.</summary>
+    private static string? StreamPath(ManagedJob job) => IsTerminal(job.Status) ? null : $"/v1/jobs/{job.Id}/stream";
+
+    /// <summary>
+    /// GET /v1/jobs/{id}/stream: server-sent events for one job. "progress" (compact job) on every status or progress
+    /// change, a comment heartbeat every 2 s, "done" (full job, or compact with ?compact=true) when it finishes and the
+    /// stream ends. A stream lasts at most 10 minutes ("timeout" event; the client reconnects). A finished or archived
+    /// job answers "done" at once. No timer polling: the handler waits on the job's change signal.
+    /// </summary>
+    private async Task StreamJob(HttpListenerContext context, string id, ManagedJob? job, bool compact)
+    {
+        var archived = job is null ? JobJournal.PublicJob(id) : null;   // 404 before any event is written
+        var response = context.Response;
+        response.StatusCode = 200;
+        response.ContentType = "text/event-stream; charset=utf-8";
+        response.SendChunked = true;
+        var output = response.OutputStream;
+        async Task Send(byte[] bytes)
+        {
+            await output.WriteAsync(bytes, _stopping.Token).ConfigureAwait(false);
+            await output.FlushAsync(_stopping.Token).ConfigureAwait(false);
+        }
+        string Json(object value) => JsonSerializer.Serialize(value, JsonOptions.Default);
+        try
+        {
+            await Send(SseFormat.Retry(1000)).ConfigureAwait(false);
+            if (job is null)
+            {
+                await Send(SseFormat.Event("done", 0, Json(archived!))).ConfigureAwait(false);
+                return;
+            }
+            var deadline = Environment.TickCount64 + 10 * 60_000;
+            long sent = -1;
+            while (true)
+            {
+                var version = job.Changes.Version;
+                if (IsTerminal(job.Status))
+                {
+                    await Send(SseFormat.Event("done", job.Changes.Version, Json(compact ? CompactJob(job) : PublicJob(job)))).ConfigureAwait(false);
+                    return;
+                }
+                if (version != sent)
+                {
+                    sent = version;
+                    await Send(SseFormat.Event("progress", version, Json(CompactJob(job)))).ConfigureAwait(false);
+                }
+                if (Environment.TickCount64 >= deadline)
+                {
+                    await Send(SseFormat.Event("timeout", version, "{}")).ConfigureAwait(false);
+                    return;
+                }
+                if (!await job.Changes.WaitAsync(sent, TimeSpan.FromSeconds(2), _stopping.Token).ConfigureAwait(false))
+                    await Send(SseFormat.Heartbeat()).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is HttpListenerException or IOException or ObjectDisposedException or OperationCanceledException) { }
+    }
+
+    /// <summary>The job's progress object while it is queued or running; null once it has finished.</summary>
+    private static System.Text.Json.Nodes.JsonObject? ProgressView(ManagedJob job)
+    {
+        try
+        {
+            var status = job.Status;
+            return JobProgressApi.View(status, job.Progress?.Snapshot(),
+                status == "queued" ? AutomationModule.JobDispatcher?.QueueAhead(job) : null);
+        }
+        catch (Exception) { return null; }   // progress must never break the job status route
+    }
 
     private static void AddSecurityHeaders(HttpListenerResponse response)
     {
@@ -625,6 +849,16 @@ internal sealed class ManagedHttpHost : IDisposable
         await context.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
     }
 
+    /// <summary>Route template for the profiler's http.request span (ids replaced, no query).</summary>
+    private static string RouteTemplate(string method, string path)
+    {
+        var parts = path.Split('/');
+        for (var i = 0; i < parts.Length; i++)
+            if (i > 0 && parts[i - 1] is "jobs" or "ipc-sessions" or "artifacts" && parts[i] is not ("content" or ""))
+                parts[i] = "{id}";
+        return method + " " + string.Join('/', parts);
+    }
+
     private static async Task WriteBytes(HttpListenerContext context, int status, string mediaType, byte[] bytes)
     {
         context.Response.StatusCode = status;
@@ -637,6 +871,7 @@ internal sealed class ManagedHttpHost : IDisposable
     {
         // Streamed from disk (never buffered); job result files under <work root>\_results\ get a higher bound, for
         // every work root the path guard accepts (a client's own host_work_root inside an allowed root included).
+        using var profSpan = Prof.Span("artifact.download");
         var maximum = ArtifactDownloadLimitCore.MaximumFor(Path.GetFullPath(path), ServerConfig.Load().ResultFileRoots);
         var info = new FileInfo(path);
         if (info.Length > maximum)
@@ -664,6 +899,7 @@ internal sealed class ManagedHttpHost : IDisposable
 
     private static async Task ReceiveArtifact(HttpListenerContext context, string path, string expectedSha256, string? expectedCurrentSha256, bool overwrite)
     {
+        using var profSpan = Prof.Span("artifact.upload");
         const long maximum = 256L * 1024 * 1024;
         if (context.Request.ContentLength64 < 0)
             throw new ApiException(411, "CONTENT_LENGTH_REQUIRED", "Artifact upload requires Content-Length.");
@@ -757,21 +993,49 @@ internal static class OpenApiDocument
             ["/v1/artifacts/content"] = new { get = new { summary = "Download one allowlisted hash-bound artifact" }, post = new { summary = "Atomically upload one allowlisted hash-bound artifact" } },
             ["/v1/ui/snapshot.png"] = new { get = new { summary = "Capture the live Altium window or active dialog without UI-thread dispatch" } },
             ["/v1/capabilities"] = new { get = new { summary = "Typed action maturity" } },
+            ["/v1/access-log"] = new { get = new { summary = "Read the access log (newest first; ?limit=1..1000&since=ISO time); read-only, nothing writes or clears it over HTTP" } },
+            ["/v1/altium-compat"] = new { get = new { summary = "Per-action Altium API compatibility (surface probe) and per-family write qualification of the running Altium build" } },
+            ["/v1/altium-compat/records"] = new { post = new { summary = "Append (or revoke own manual) qualification records for the running Altium build; maintainer records need the signed list (route-signed)" } },
+            ["/v1/upgrade-check/cleanup"] = new { post = new { summary = "Delete one finished self-test work dir under C:\\Etch\\canaries (route-signed)" } },
             ["/v1/jobs"] = new { post = new { summary = "Submit a typed Altium job" } },
-            ["/v1/jobs/{id}"] = new { get = new { summary = "Read job state" } },
+            ["/v1/jobs/{id}"] = new { get = new { summary = "Read job state; while queued or running it carries progress {label, done, total, rate, eta_s, elapsed_s, stalled, queue_ahead} (also with ?compact=true)" } },
             ["/v1/jobs/{id}/artifacts"] = new { get = new { summary = "List hash-bound artifacts attached to one job" } },
             ["/v1/jobs/{id}/artifacts/{artifactId}"] = new { get = new { summary = "Download one opaque job-bound artifact" } },
             ["/v1/jobs/{id}/cancel"] = new { post = new { summary = "Cancel a queued job" } },
+            ["/v1/jobs/{id}/stream"] = new { get = new { summary = "Server-sent events for one job: progress on every change, heartbeat every 2 s, done with the finished job (?compact=true)" } },
             ["/v1/jobs/{id}/replay"] = new { post = new { summary = "Replay an immutable journaled request with a fresh idempotency key" } },
             ["/v1/recovery"] = new { get = new { summary = "Inspect startup job and stale document-lease recovery" } },
             ["/v1/events"] = new { get = new { summary = "Read ordered lifecycle events" } }
             ,
             ["/v1/ipc-sessions/{id}"] = new { get = new { summary = "Read IPC generation state without Altium main-thread dispatch" } }
             ,
-            ["/v1/ipc-sessions/{id}/cancel"] = new { post = new { summary = "Request cancellation of an active IPC generation session" } }
+            ["/v1/ipc-sessions/{id}/cancel"] = new { post = new { summary = "Request cancellation of an active IPC generation session" } },
+            ["/v1/profile"] = new { get = new { summary = "Profiler status and aggregate table (?top=1..500&job=id,id); read-only" }, delete = new { summary = "Stop profiling and clear every event and aggregate (route-signed)" } },
+            ["/v1/profile/start"] = new { post = new { summary = "Start profiling (off by default): {scope: \"all\" | [actions], max_events, include_details} (route-signed; never paused, never a design write)" } },
+            ["/v1/profile/stop"] = new { post = new { summary = "Stop profiling; events and aggregates stay readable (route-signed)" } },
+            ["/v1/profile/trace"] = new { get = new { summary = "Chrome trace-event JSON of the retained events (?job=id,id); opens in Perfetto or speedscope" } }
         },
         components = new
         {
+            schemas = new Dictionary<string, object>
+            {
+                ["JobProgress"] = new
+                {
+                    type = new[] { "object", "null" },
+                    description = "Present while the job is queued or running; null once it has finished. Updated at most ~4 times per second.",
+                    properties = new Dictionary<string, object>
+                    {
+                        ["label"] = new { type = "string", description = "What the job is doing now (phase or item); \"queued (n ahead)\" while queued" },
+                        ["done"] = new { type = new[] { "number", "null" }, description = "Items done; null for a step without a count" },
+                        ["total"] = new { type = new[] { "number", "null" }, description = "Items in the step; null when unknown (indeterminate)" },
+                        ["rate"] = new { type = new[] { "number", "null" }, description = "Smoothed items per second" },
+                        ["eta_s"] = new { type = new[] { "number", "null" }, description = "Seconds left; null until >= 3 samples over >= 2 s, with an unknown total, or while stalled" },
+                        ["elapsed_s"] = new { type = "number", description = "Seconds since the job started" },
+                        ["stalled"] = new { type = "boolean", description = "The count has not moved for much longer than the rate predicts" },
+                        ["queue_ahead"] = new { type = new[] { "integer", "null" }, description = "Queued jobs that run before this one (queued jobs only)" }
+                    }
+                }
+            },
             securitySchemes = new Dictionary<string, object>
             {
                 ["bearerAuth"] = new { type = "http", scheme = "bearer" }

@@ -340,6 +340,15 @@ def symbols(stream: Any) -> dict[str, str]:
 _STATUS_STYLE = {"ok": "green", "pass": "green", "passed": "green", "warn": "yellow", "fail": "red", "failed": "red"}
 
 
+def doctor_summary(checks: list[dict]) -> str:
+    """The last doctor line: "all good" only when no row fails or warns."""
+    failed = sum(check.get("status") == "fail" for check in checks)
+    warned = sum(check.get("status") == "warn" for check in checks)
+    if failed:
+        return f"{failed} problem(s)" + (f", {warned} warning(s)" if warned else "")
+    return f"no problems, {warned} warning(s)" if warned else "all good"
+
+
 def doctor_lines(checks: list[dict], stream: TextIO | None = None) -> list[str]:
     """`etch doctor` rows with coloured ✓/✗ marks (only used when colour is on; else the plain table)."""
     stream = stream or sys.stderr
@@ -352,7 +361,9 @@ def doctor_lines(checks: list[dict], stream: TextIO | None = None) -> list[str]:
         if check.get("hint"):
             lines.append(paint(f"   -> {check['hint']}", "dim", stream))
     failed = sum(check.get("status") == "fail" for check in checks)
-    lines.append("doctor: " + (paint("all good", "green", stream) if not failed else paint(f"{failed} problem(s)", "red", stream)))
+    warned = sum(check.get("status") == "warn" for check in checks)
+    summary = doctor_summary(checks)
+    lines.append("doctor: " + paint(summary, "red" if failed else "yellow" if warned else "green", stream))
     return lines
 
 

@@ -350,9 +350,9 @@ internal static class VariantStateActions
             }
             var kind = Text(native, "kind") switch
             {
-                "fitted" => TVariationKind.eVariation_None,
-                "not-fitted" => TVariationKind.eVariation_NotFitted,
-                "alternate" => TVariationKind.eVariation_Alternate,
+                "fitted" => AltiumEnum.Value<TVariationKind>("eVariation_None"),
+                "not-fitted" => AltiumEnum.Value<TVariationKind>("eVariation_NotFitted"),
+                "alternate" => AltiumEnum.Value<TVariationKind>("eVariation_Alternate"),
                 _ => throw new ApiException(422, "VARIATION_KIND_INVALID", address)
             };
             if (create || paths.Contains("/spec/fitted") || paths.Contains("/spec/alternate_part") || paths.Contains("/altium/properties/kind"))
@@ -371,7 +371,7 @@ internal static class VariantStateActions
                 }
                 catch (InvalidCastException) { if (!string.IsNullOrEmpty(native["reference_group_option"]?.GetValue<string>())) throw; }
             }
-            if (kind == TVariationKind.eVariation_Alternate && (create || paths.Contains("/altium/properties/alternate_link")))
+            if (kind == AltiumEnum.Value<TVariationKind>("eVariation_Alternate") && (create || paths.Contains("/altium/properties/alternate_link")))
                 ApplyAlternateLink(variation, native["alternate_link"] as JsonObject ?? throw new ApiException(422, "ALTERNATE_LINK_REQUIRED", address), setter);
             if (create || paths.Any(path => path.StartsWith("/spec/parameters/", StringComparison.Ordinal)))
             {

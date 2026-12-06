@@ -232,7 +232,7 @@
       "files": [
         "src/Etch.Plugin/MainThreadDispatcher.cs"
       ],
-      "scope": "DrainOne",
+      "scope": "Complete",
       "patterns": [
         "JobJournal\\.Persist\\(job,outcome\\);",
         "job\\.Status=outcome;"
@@ -371,7 +371,7 @@
       "files": [
         "src/Etch.Plugin/MainThreadDispatcher.cs"
       ],
-      "scope": "DrainOne",
+      "scope": "RunJob",
       "patterns": [
         "DocumentLifecycleSession\\.Begin\\(",
         "EtchSelfWriteGuard\\.BeginSelfSave\\(\\)",
@@ -1073,9 +1073,9 @@
       ],
       "scope": "ReadBoardBounds3D",
       "patterns": [
-        "TObjectId\\.eComponentObject",
+        "TObjectId>\\(\"eComponentObject\"\\)",
         "GroupIterator_Create\\(",
-        "TObjectId\\.eComponentBodyObject"
+        "TObjectId>\\(\"eComponentBodyObject\"\\)"
       ],
       "reason": "In a PcbDoc AD26 board iterators do not yield component-owned 3D bodies; 3D framing must walk each component group for bodies, otherwise side views treat a populated board as zero-height and crop components.",
       "source": "f42262288 altium: add real-project review benchmark"
@@ -1381,7 +1381,7 @@
       "files": [
         "src/Etch.Plugin/MainThreadDispatcher.cs"
       ],
-      "scope": "DrainOne",
+      "scope": "RunJob",
       "patterns": [
         "if\\(capability\\.Mutating\\)UpgradeGateState\\.RequireCurrent\\(",
         "DocumentLease\\.Acquire\\(",

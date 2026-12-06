@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .etch_policy import load_policy, sheet_format
+from .library_form import FormError, length_to_nm
 from .library_state import content_hash
 from .schematic_state import load, snap_wire_grid
 
@@ -24,6 +25,7 @@ def plan_scaffold(
 ) -> dict[str, Any]:
     if desired.get("schema") != SCHEMA or desired.get("version") != VERSION:
         raise ValueError("desired must be org.etch.project-scaffold 1.0.0")
+    desired = expand(desired)
     policy = policy or load_policy()
     filled = _fill(desired, policy)
     _validate_hierarchy(filled)
@@ -96,6 +98,43 @@ def plan_scaffold(
     }
     document["content_hash"] = content_hash(document)
     return document
+
+
+#: Length fields written without the ``_nm`` suffix (``"200mil"``, ``"1.6mm"``); the ``*_nm`` integers stay valid.
+_LENGTHS = ("at", "size", "vertices", "offset", "custom_width", "custom_height", "snap_grid", "visible_grid",
+            "copper_thickness", "dielectric_thickness")
+
+
+def _nm_fields(row: Any, where: str) -> None:
+    if isinstance(row, list):
+        for index, item in enumerate(row):
+            _nm_fields(item, f"{where}[{index}]")
+        return
+    if not isinstance(row, dict):
+        return
+    for key in list(row):
+        if key in _LENGTHS:
+            if key + "_nm" in row:
+                raise FormError("FIELD_DUPLICATE", f"{where}: both {key} and {key}_nm are set; keep one")
+            row[key + "_nm"] = length_to_nm(row.pop(key), f"{where}.{key}")
+        elif key == "dielectric_constant":
+            if "dielectric_constant_ppm" in row:
+                raise FormError("FIELD_DUPLICATE", f"{where}: both dielectric_constant and dielectric_constant_ppm are set")
+            value = row.pop(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise FormError("DIELECTRIC_CONSTANT_INVALID", f"{where}.dielectric_constant: a number such as 4.2, not {value!r}")
+            row["dielectric_constant_ppm"] = round(value * 1_000_000)
+        elif isinstance(row[key], (dict, list)):
+            _nm_fields(row[key], f"{where}.{key}")
+
+
+def expand(desired: dict[str, Any]) -> dict[str, Any]:
+    """Readable lengths (``"at": ["200mil", "100mil"]``) and ``dielectric_constant`` -> the ``*_nm`` /
+    ``dielectric_constant_ppm`` form the planner hashes and the host reads. The ``_nm`` form passes unchanged."""
+    from copy import deepcopy
+    result = deepcopy(desired)
+    _nm_fields(result.get("documents") or [], "documents")
+    return result
 
 
 def load_desired(path: str | Path) -> dict[str, Any]:

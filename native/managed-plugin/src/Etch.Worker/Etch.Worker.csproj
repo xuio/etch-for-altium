@@ -35,13 +35,22 @@
     <Compile Include="WorkerEntry.cs" />
     <Compile Include="WorkerAutomationModule.cs" />
     <Compile Include="WorkerApiModels.cs" />
+    <Compile Include="..\Etch.Plugin\AltiumEnum.cs" Link="AltiumEnum.cs" />
+    <Compile Include="..\Etch.Plugin\AltiumKinds.cs" Link="AltiumKinds.cs" />
     <Compile Include="..\Etch.Plugin\AltiumMessageCapture.cs" Link="AltiumMessageCapture.cs" />
+    <Compile Include="..\Etch.Plugin\MessageCaptureCore.cs" Link="MessageCaptureCore.cs" />
     <Compile Include="..\Etch.Plugin\AnnotationSwapActions.cs" Link="AnnotationSwapActions.cs" />
     <Compile Include="..\Etch.Plugin\NativeSavePrompt.cs" Link="NativeSavePrompt.cs" />
     <Compile Include="..\Etch.Plugin\PadOwnershipProbeActions.cs" Link="PadOwnershipProbeActions.cs" />
     <Compile Include="..\Etch.Plugin\CapabilityCatalog.cs" Link="CapabilityCatalog.cs" />
+    <Compile Include="..\Etch.Plugin\AltiumSurfaceProbe.cs" Link="AltiumSurfaceProbe.cs" />
     <Compile Include="..\Etch.Plugin\CanonicalJson.cs" Link="CanonicalJson.cs" />
     <Compile Include="..\Etch.Plugin\JobPhases.cs" Link="JobPhases.cs" />
+    <Compile Include="..\Etch.Plugin\Prof.cs" Link="Prof.cs" />
+    <Compile Include="..\Etch.Plugin\JobProgress.cs" Link="JobProgress.cs" />
+    <Compile Include="..\Etch.Plugin\JobProgressCore.cs" Link="JobProgressCore.cs" />
+    <Compile Include="..\Etch.Plugin\SpeedCore.cs" Link="SpeedCore.cs" />
+    <Compile Include="..\Etch.Plugin\QuietAltium.cs" Link="QuietAltium.cs" />
     <Compile Include="..\Etch.Plugin\WorkActions.cs" Link="WorkActions.cs" />
     <Compile Include="..\Etch.Plugin\WarmProject.cs" Link="WarmProject.cs" />
     <Compile Include="..\Etch.Plugin\BomActions.cs" Link="BomActions.cs" />
@@ -80,6 +89,7 @@
     <Compile Include="..\Etch.Plugin\ProviderStateLock.cs" Link="ProviderStateLock.cs" />
     <Compile Include="..\Etch.Plugin\LibraryTransferActions.cs" Link="LibraryTransferActions.cs" />
     <Compile Include="..\Etch.Plugin\ManagedActions.cs" Link="ManagedActions.cs" />
+    <Compile Include="..\Etch.Plugin\AltiumSurfaceAttribute.cs" Link="AltiumSurfaceAttribute.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardActions.cs" Link="MultiBoardActions.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardAssemblyActions.cs" Link="MultiBoardAssemblyActions.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardBrepCheck.cs" Link="MultiBoardBrepCheck.cs" />
@@ -105,6 +115,7 @@
     <Compile Include="..\Etch.Plugin\TestHostApprovalPublic.cs" Link="TestHostApprovalPublic.cs" Condition="'$(EtchTestHostApprovals)' != 'true'" />
     <Compile Include="..\Etch.Plugin\ReleaseActions.cs" Link="ReleaseActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbActions.cs" Link="PcbActions.cs" />
+    <Compile Include="..\Etch.Plugin\DrcCollisionCore.cs" Link="DrcCollisionCore.cs" />
     <Compile Include="..\Etch.Plugin\PcbCensusActions.cs" Link="PcbCensusActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbMirrorActions.cs" Link="PcbMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbPolygonNative.cs" Link="PcbPolygonNative.cs" />
@@ -136,12 +147,14 @@
     <Compile Include="..\Etch.Plugin\PcbStackupActions.cs" Link="PcbStackupActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbTopologyActions.cs" Link="PcbTopologyActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderActions.cs" Link="RenderActions.cs" />
+    <Compile Include="..\Etch.Plugin\RenderSpeedCore.cs" Link="RenderSpeedCore.cs" />
     <Compile Include="..\Etch.Plugin\RenderHighlight.cs" Link="RenderHighlight.cs" />
     <Compile Include="..\Etch.Plugin\RenderSchRegion.cs" Link="RenderSchRegion.cs" />
     <Compile Include="..\Etch.Plugin\RenderSchRegionMath.cs" Link="RenderSchRegionMath.cs" />
     <Compile Include="..\Etch.Plugin\SchSvgText.cs" Link="SchSvgText.cs" />
     <Compile Include="..\Etch.Plugin\RenderSchSheet.cs" Link="RenderSchSheet.cs" />
     <Compile Include="..\Etch.Plugin\RenderNetComposite.cs" Link="RenderNetComposite.cs" />
+    <Compile Include="..\Etch.Plugin\RenderStyle.cs" Link="RenderStyle.cs" />
     <Compile Include="..\Etch.Plugin\RenderLayerMapping.cs" Link="RenderLayerMapping.cs" />
     <Compile Include="..\Etch.Plugin\RenderLayerResolver.cs" Link="RenderLayerResolver.cs" />
     <Compile Include="..\Etch.Plugin\ProjectParameterActions.cs" Link="ProjectParameterActions.cs" />
@@ -193,7 +206,10 @@
     <!-- Global native-source rules as build errors (RS0030); see native-source-rules.json. -->
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="3.3.4" PrivateAssets="all" />
     <AdditionalFiles Include="..\BannedSymbols.txt" />
+    <!-- ETCH001/ETCH002: no Altium enum value baked at compile time (AltiumEnum.cs, Etch.Analyzers). -->
+    <ProjectReference Include="..\Etch.Analyzers\Etch.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
   <Import Project="..\EtchReOverlay.targets" />
   <Import Project="..\NativeBuildStamp.targets" />
+  <Import Project="..\AltiumSurface.targets" />
 </Project>

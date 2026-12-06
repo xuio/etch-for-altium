@@ -160,6 +160,7 @@ internal static partial class CamVerificationActions
 
     private static void Pump()
     {
+        using var profSpan = Prof.Span("ui.pump");
         for (var index = 0; index < 4; index++)
         {
             System.Windows.Forms.Application.DoEvents();

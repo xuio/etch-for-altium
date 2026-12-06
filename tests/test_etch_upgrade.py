@@ -1,9 +1,23 @@
-from etch_for_altium import etch_upgrade
+"""`etch upgrade check`: zero-config per-family self test on throwaway copies, per-family results, receipt,
+selftest qualification records, the self-test flag on writes, and the optional extended canary."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from etch_for_altium import etch_cli, etch_site, etch_upgrade, etch_upgrade_families as fam
+from etch_for_altium.managed_bridge import ManagedBridge, ManagedBridgeError
+
+BUILD = {"altium_version": "26.12.2.9", "modules_sha256": {"X2.EXE": "a" * 64, "PCB.DLL": "b" * 64}}
 
 
 class FakeBridge:
-    def __init__(self):
-        self.calls = []
+    """Records every call; ``capabilities`` and ``/v1/altium-compat`` answer from the constructor."""
+
+    def __init__(self, *, hidden=(), build=BUILD):
+        self.calls: list[str] = []
+        self.hidden, self.build = set(hidden), build
 
     def call(self, action, params):
         self.calls.append(action)
@@ -13,36 +27,346 @@ class FakeBridge:
                     "settings": [{"section": "advanced", "key": "PCB.Rules.RuleSets", "value": True}]}
         return {"status": "accepted"}
 
+    def capabilities(self):
+        return {"actions": [{"action": name, "maturity": "unavailable-altium-incompatible",
+                             "altium_compat": {"state": "incompatible", "reasons": [{"why": "member-missing"}]}}
+                            for name in self.hidden]}
+
+    def altium_compat(self):
+        if self.build is None:
+            raise ManagedBridgeError(404, {"error": {"code": "NOT_FOUND"}})
+        return dict(self.build, schema="org.etch.altium-probe")
+
     def upload_artifact(self, source, native, overwrite=False):
         return {}
 
 
-def _stub_steps(monkeypatch, fail=None):
-    def case(name):
-        def run(*_):
-            if name == fail:
+def _stub_cases(monkeypatch, fail=None):
+    """Every family case passes (or ``fail`` raises) without a host."""
+    cases = []
+    for case in fam.CASES:
+        def run(_run, family=case.family):
+            if family == fail:
                 raise RuntimeError("boom")
-            return {name: {"status": "passed", "evidence_sha256": "sha256:" + "0" * 64}}
-        return run
-    monkeypatch.setattr(etch_upgrade, "_policy_cases", case("policy"))
-    monkeypatch.setattr(etch_upgrade, "_schematic_cases", case("schematic"))
-    monkeypatch.setattr(etch_upgrade, "_sync_case", case("sync"))
-    monkeypatch.setattr(etch_upgrade, "_render_cases", case("render"))
-    monkeypatch.setattr(etch_upgrade, "_c6_cases", case("c6"))
+            return {f"{family}_case": {"status": "passed", "evidence_sha256": "sha256:" + "0" * 64}}
+        cases.append(fam.FamilyCase(case.family, case.label, case.actions, run))
+    monkeypatch.setattr(fam, "CASES", tuple(cases))
 
 
-def test_receipt_is_recorded_only_when_every_case_passes(tmp_path, monkeypatch):
-    _stub_steps(monkeypatch)
+@pytest.fixture(autouse=True)
+def record_file(tmp_path, monkeypatch):
+    """Qualification records go to a temp file (the shared helper honours ETCH_QUALIFICATION_FILE)."""
+    path = tmp_path / "records" / "altium-qualification.json"
+    monkeypatch.setenv("ETCH_QUALIFICATION_FILE", str(path))
+    return path
+
+
+@pytest.fixture
+def no_site_inputs(monkeypatch):
+    monkeypatch.setattr(etch_site, "config_data", lambda env=None: {})
+    monkeypatch.setattr(etch_site, "site_defaults", lambda env=None: {})
+    for variable in etch_upgrade.CANARY_INPUTS.values():
+        monkeypatch.delenv(variable, raising=False)
+
+
+def test_every_family_with_writes_has_a_case_or_a_not_self_testable_reason():
+    catalogue = fam.families()
+    with_writes = {family for family, entry in catalogue.items() if entry["writes"]}
+    covered = {case.family for case in fam.CASES} | set(fam.NOT_SELF_TESTABLE)
+    assert with_writes <= covered, sorted(with_writes - covered)
+    assert not {case.family for case in fam.CASES} & set(fam.NOT_SELF_TESTABLE)
+    assert {case.family for case in fam.CASES} <= set(catalogue)       # no invented taxonomy
+    # far more than the 7 families the canary covered before
+    assert len(with_writes & {case.family for case in fam.CASES}) >= 16
+
+
+def test_every_case_action_is_a_catalogue_action_and_each_write_case_writes():
+    catalogue = fam.families()
+    actions = {action for entry in catalogue.values() for action in entry["actions"]}
+    for case in fam.CASES:
+        assert set(case.actions) <= actions, (case.family, sorted(set(case.actions) - actions))
+        if catalogue[case.family]["writes"]:
+            assert set(case.actions) & set(catalogue[case.family]["writes"]), case.family
+
+
+def test_zero_config_run_reports_every_family_and_writes_a_selftest_record(tmp_path, monkeypatch, no_site_inputs, record_file):
+    _stub_cases(monkeypatch)
     bridge = FakeBridge()
-    summary = etch_upgrade.check(bridge, tmp_path, lambda line: None, pose=lambda run: {"pose": {"status": "passed"}})
-    assert summary["status"] == "accepted" and bridge.calls == ["altium.settings.get", "system.upgrade_gate.accept_canary"]
-    assert summary["settings"] == {"engine_fingerprint": "sha256:" + "e" * 64, "values": {"advanced/PCB.Rules.RuleSets": True}}
-    assert sorted(summary["cases"]) == ["c6", "policy", "pose", "render", "schematic", "sync"]
+    summary = etch_upgrade.check(bridge, tmp_path, lambda line: None)
+    assert summary["status"] == "passed" and set(summary["families"]) == set(fam.families())
+    statuses = {family: result["status"] for family, result in summary["families"].items()}
+    assert statuses["draftsman"] == "not-self-testable" and statuses["connectivity"] == "skipped"
+    assert statuses["pcb"] == statuses["vcs"] == "passed"
+    assert summary["extended"]["status"] == "skipped" and "accepted" not in summary
+    assert "system.upgrade_gate.accept_canary" not in bridge.calls
+    document = json.loads(record_file.read_text())
+    assert document["schema"] == "org.etch.altium-qualification" and document["version"] == 1
+    [record] = document["records"]
+    assert record["kind"] == "selftest" and record["families"] == summary["passed"]
+    assert record["altium_version"] == "26.12.2.9" and record["modules_sha256"] == BUILD["modules_sha256"]
+    assert "draftsman" not in record["families"] and "connectivity" not in record["families"]
+    receipt = json.loads((tmp_path / "upgrade" / summary["run"] / "selftest-receipt.json").read_text())
+    assert receipt["schema"] == "org.etch.upgrade-selftest-receipt" and receipt["families"] == summary["families"]
+    assert record["evidence"]["sha256"] == summary["receipt"]["sha256"]
 
 
-def test_a_failed_case_blocks_the_receipt_but_later_cases_still_run(tmp_path, monkeypatch):
-    _stub_steps(monkeypatch, fail="sync")
+def test_a_failed_family_is_not_qualified_and_later_families_still_run(tmp_path, monkeypatch, no_site_inputs):
+    _stub_cases(monkeypatch, fail="routing")
+    summary = etch_upgrade.check(FakeBridge(), tmp_path, lambda line: None)
+    assert summary["status"] == "failed" and summary["failed"] == ["routing"]
+    assert summary["families"]["routing"]["reason"] == "RuntimeError: boom"
+    assert summary["families"]["vcs"]["status"] == "passed"
+    assert "routing" not in summary["record"]["families"]
+
+
+def test_records_are_appended_never_dropped(tmp_path, monkeypatch, no_site_inputs, record_file):
+    _stub_cases(monkeypatch)
+    etch_upgrade.check(FakeBridge(), tmp_path, lambda line: None, families=["pcb"])
+    etch_upgrade.check(FakeBridge(), tmp_path, lambda line: None, families=["vcs"])
+    records = json.loads(record_file.read_text())["records"]
+    assert [record["families"] for record in records] == [["pcb"], ["vcs"]]
+
+
+def test_an_incompatible_action_skips_its_family_before_anything_runs(tmp_path, monkeypatch, no_site_inputs):
+    ran = []
+    monkeypatch.setattr(fam, "CASES", tuple(fam.FamilyCase(case.family, case.label, case.actions,
+                                                           lambda run, f=case.family: ran.append(f) or {f: {}})
+                                            for case in fam.CASES))
+    summary = etch_upgrade.check(FakeBridge(hidden={"pcb.grids.apply"}), tmp_path, lambda line: None)
+    assert summary["families"]["pcb"]["status"] == "skipped"
+    assert summary["families"]["pcb"]["reason"] == "api-incompatible: pcb.grids.apply"
+    assert "pcb" not in ran and "vcs" in ran and "pcb" not in summary["record"]["families"]
+
+
+def test_no_record_without_the_altium_build(tmp_path, monkeypatch, no_site_inputs, record_file):
+    _stub_cases(monkeypatch)
+    summary = etch_upgrade.check(FakeBridge(build=None), tmp_path, lambda line: None)
+    assert summary["record"]["written"] is False and "too old for the compatibility check" in summary["record"]["reason"]
+    assert not record_file.exists()
+
+
+def test_family_filter_runs_only_that_family_and_rejects_unknown_names(tmp_path, monkeypatch, no_site_inputs):
+    _stub_cases(monkeypatch)
+    summary = etch_upgrade.check(FakeBridge(), tmp_path, lambda line: None, families=["routing"])
+    assert list(summary["families"]) == ["routing"] and summary["extended"]["reason"] == "--family run"
+    with pytest.raises(etch_upgrade.UnknownFamily) as caught:
+        etch_upgrade.validate_families(["routing", "nope"])
+    assert etch_cli._error_code(caught.value) == "UPGRADE_CHECK_UNKNOWN_FAMILY" and "nope" in str(caught.value)
+
+
+def test_extended_canary_records_the_host_receipt_only_when_every_canary_case_passed(tmp_path, monkeypatch):
+    env = {}
+    for key, variable in etch_upgrade.CANARY_INPUTS.items():
+        path = tmp_path / f"{key}.bin"
+        path.write_bytes(b"x")
+        env[variable] = str(path)
+    monkeypatch.setattr(etch_site, "config_data", lambda env=None: {})
+    monkeypatch.setattr(etch_site, "site_defaults", lambda env=None: {})
+    legacy = list(etch_upgrade.CANARY_RECEIPT_CASES)
+    monkeypatch.setattr(fam, "CASES", (fam.FamilyCase("system", "all", (), lambda run: {
+        name: {"status": "passed"} for name in legacy if name not in ("pin_frame", "pose_matrix_18")}),))
+    monkeypatch.setattr(etch_upgrade, "_pin_frame_case", lambda run: {"pin_frame": {"status": "passed"}})
     bridge = FakeBridge()
-    summary = etch_upgrade.check(bridge, tmp_path, lambda line: None, pose=lambda run: {"pose": {"status": "passed"}})
-    assert summary["status"] == "failed" and "sync cold compare" in summary["failures"]
-    assert "pose" in summary["cases"] and bridge.calls == ["altium.settings.get"]
+    summary = etch_upgrade.check(bridge, tmp_path / "state", lambda line: None, env=env,
+                                 pose=lambda run: {"pose_matrix_18": {"status": "passed"}})
+    assert summary["extended"]["status"] == "passed" and "system.upgrade_gate.accept_canary" in bridge.calls
+    receipt = json.loads((tmp_path / "state" / "upgrade" / summary["run"] / "receipt-cases.json").read_text())
+    assert receipt["schema"] == "org.etch.behavioral-canary-receipt" and sorted(receipt["cases"]) == sorted(legacy)
+
+
+def test_writes_carry_the_self_test_flag_and_reads_do_not(tmp_path):
+    submitted = []
+
+    class Bridge(FakeBridge):
+        def submit(self, action, params, **extra):
+            submitted.append((action, extra))
+            return {"id": action}
+
+        def wait_job(self, job_id):
+            return {"id": job_id, "status": "succeeded", "result": {}}
+
+    run = etch_upgrade.Run(Bridge(), tmp_path, lambda line: None)
+    run.job("read", "pcb.grids.inspect", {"path": "x"})
+    run.job("write", "pcb.grids.apply", {"path": "x"}, write=True)
+    assert submitted[0] == ("pcb.grids.inspect", {})
+    assert submitted[1] == ("pcb.grids.apply", {"self_test": {"work_dir": run.root, "run": run.stamp}})
+    assert run.root.startswith(etch_upgrade.CANARY_ROOT + "\\upgrade-check-")
+
+
+def test_the_self_test_flag_is_part_of_the_job_request_body(monkeypatch):
+    """The body (not a header) carries it, so the route signature over the body hash covers it."""
+    bridge = ManagedBridge("http://127.0.0.1:1", "token")
+    sent = []
+    monkeypatch.setattr(ManagedBridge, "_request",
+                        lambda self, method, path, payload=None, **kw: sent.append(payload) or {"id": "j"})
+    bridge.submit("pcb.grids.apply", {"path": "p"}, self_test={"work_dir": "C:\\Etch\\canaries\\x", "run": "r"})
+    bridge.submit("pcb.grids.inspect", {"path": "p"})
+    assert sent[0] == {"action": "pcb.grids.apply", "params": {"path": "p"},
+                       "self_test": {"work_dir": "C:\\Etch\\canaries\\x", "run": "r"}}
+    assert sent[1] == {"action": "pcb.grids.inspect", "params": {"path": "p"}}
+
+
+def test_contains_finds_values_anywhere():
+    assert fam.contains({"a": [{"b": "x ETCH 1"}]}, "ETCH") and fam.contains({"grid": 127000}, 127000)
+    assert not fam.contains({"grid": 127000.5}, 127000) and not fam.contains([True], 1)
+
+
+def test_format_summary_lists_each_family():
+    summary = {"families": {"pcb": {"status": "passed", "cases": ["grids_apply"]},
+                            "draftsman": {"status": "not-self-testable", "reason": "overlay-only"}},
+               "record": {"written": True, "families": ["pcb"]}, "receipt": {"receipt": "r.json"}}
+    text = etch_upgrade.format_summary(summary)
+    assert "passed" in text and "not-self-testable" in text and "qualified for writes: pcb" in text
+
+
+def test_a_plugin_without_the_flag_gets_the_write_without_it_once(tmp_path):
+    submitted = []
+
+    class Bridge(FakeBridge):
+        def submit(self, action, params, **extra):
+            submitted.append(extra)
+            if extra:
+                raise ManagedBridgeError(400, {"error": {"code": "UNKNOWN_FIELD", "message": "job request: unknown field self_test"}})
+            return {"id": action}
+
+        def wait_job(self, job_id):
+            return {"id": job_id, "status": "succeeded", "result": {}}
+
+    run = etch_upgrade.Run(Bridge(), tmp_path, lambda line: None)
+    run.job("one", "pcb.grids.apply", {}, write=True)
+    run.job("two", "pcb.grids.apply", {}, write=True)
+    assert [bool(extra) for extra in submitted] == [True, False, False]
+
+
+def test_other_submit_errors_are_not_retried_without_the_flag(tmp_path):
+    class Bridge(FakeBridge):
+        def submit(self, action, params, **extra):
+            raise ManagedBridgeError(409, {"error": {"code": "ALTIUM_FAMILY_UNQUALIFIED", "message": "self_test"}})
+
+    run = etch_upgrade.Run(Bridge(), tmp_path, lambda line: None)
+    with pytest.raises(ManagedBridgeError):
+        run.job("one", "pcb.grids.apply", {}, write=True)
+
+
+def test_the_run_closes_only_its_own_altium_documents(tmp_path):
+    bridge = FakeBridge()
+    run = etch_upgrade.Run(bridge, tmp_path, lambda line: None)
+    run.hashes = {rf"{run.root}\pcb\NODEMCU_ESP12.PcbDoc": "1", rf"{run.root}\import-export\a.dxf": "2",
+                  r"C:\Users\me\Board.PcbDoc": "3"}
+    closed = []
+    bridge.call = lambda action, params: closed.append((action, params))
+    etch_upgrade._close_work_dir(run)
+    assert closed == [("workspace.close_documents", {"paths": [rf"{run.root}\pcb\NODEMCU_ESP12.PcbDoc"]})]
+
+
+def test_an_incompatible_altium_build_stops_before_anything_is_staged(tmp_path, monkeypatch, no_site_inputs):
+    _stub_cases(monkeypatch)
+
+    class Bridge(FakeBridge):
+        def altium_compat(self):
+            return dict(BUILD, schema="org.etch.altium-probe",
+                        host={"state": "incompatible", "reasons": [{"why": "type-missing", "name": "IPCB_ServerInterface"}]})
+
+        def upload_artifact(self, source, native, overwrite=False):
+            raise AssertionError("staged before the compatibility check")
+    with pytest.raises(etch_upgrade.UpgradeAltiumIncompatible) as caught:
+        etch_upgrade.check(Bridge(), tmp_path, lambda line: None)
+    assert etch_cli._error_code(caught.value) == "UPGRADE_CHECK_ALTIUM_INCOMPATIBLE"
+    assert "26.12.2.9" in str(caught.value) and "type-missing" in str(caught.value) and "nothing was staged" in str(caught.value)
+    assert not (tmp_path / "upgrade").exists() or not any((tmp_path / "upgrade").iterdir())
+
+
+def test_actions_the_probe_marks_incompatible_skip_their_family(tmp_path, monkeypatch, no_site_inputs, record_file):
+    _stub_cases(monkeypatch)
+
+    class Bridge(FakeBridge):
+        def altium_compat(self):
+            return dict(BUILD, schema="org.etch.altium-probe", host={"state": "compatible", "reasons": []},
+                        actions={"pcb.routing.constraints.apply": {"state": "incompatible", "reasons": [{"why": "member-missing"}]},
+                                 "pcb.grids.apply": {"state": "compatible", "reasons": []}})
+    summary = etch_upgrade.check(Bridge(), tmp_path, lambda line: None)
+    assert summary["families"]["routing"] == {"status": "skipped", "reason": "api-incompatible: pcb.routing.constraints.apply",
+                                              "incompatible": {"pcb.routing.constraints.apply": [{"why": "member-missing"}]}}
+    assert summary["families"]["pcb"]["status"] == "passed" and "routing" not in summary["record"]["families"]
+
+
+class ScriptedRun:
+    """A Run that answers each job from ``answers`` (action -> job dict) and records the parameters it sent."""
+
+    def __init__(self, answers, monkeypatch=None):
+        self.answers, self.sent, self.hashes, self.stamp = answers, [], {}, "20261205-000000"
+        self.disk = {}
+
+    def project(self, family):
+        paths = {key: rf"C:\Etch\canaries\upgrade-check-x\{family}\board.{key}" for key in ("pcb", "sch", "project")}
+        for path in paths.values():
+            self.hashes.setdefault(path, "h0")
+            self.disk.setdefault(path, "h0")
+        return paths
+
+    def folder(self, family):
+        return rf"C:\Etch\canaries\upgrade-check-x\{family}"
+
+    def stage(self, source, relative):
+        return rf"C:\Etch\canaries\upgrade-check-x\{relative}"
+
+    def remote_sha256(self, path):
+        return self.disk.get(path, "h1")
+
+    def job(self, name, action, params, *, expect_error=None, write=False):
+        self.sent.append((action, params))
+        job = self.answers[action](params) if callable(self.answers[action]) else self.answers[action]
+        if write and job.get("status") == "succeeded" and "expected_sha256" in params:
+            self.disk[params.get("path", "")] = "h-written"
+        code = (job.get("error") or {}).get("code")
+        if expect_error is not None and (job.get("status") == "succeeded" or code != expect_error):
+            raise RuntimeError(f"{action}: expected {expect_error}, got {code}")
+        if expect_error is None and job.get("status") != "succeeded":
+            raise RuntimeError(f"{action}: {code}")
+        return job, "sha256:" + "0" * 64
+
+
+def _ok(result):
+    return {"status": "succeeded", "result": result}
+
+
+def test_live_case_parameters_match_the_plugin():
+    """Case parameters proven against Altium 26.12.2.9: drill-pair inspect rows are camelCase, a duplicate rule rolls
+    back with the RULE_EXISTS cause nested, set-sheet reads the style back itself, DXF units are Altium's names, and
+    placement validation needs at least one designator."""
+    rows = [{"startLayer": "Top Layer", "stopLayer": "Bottom Layer", "kind": "regular", "index": 0, "inverted": False,
+             "substackIds": ["{S1}"]}]
+    run = ScriptedRun({"pcb.drill_pairs.inspect": _ok({"pairs": rows}), "pcb.drill_pairs.apply": _ok({})})
+    assert fam._pcb_construction(run)["drill_pairs_round_trip"]["pair_count"] == 1
+    assert run.sent[1][1]["pairs"] == [{"start_layer": "Top Layer", "stop_layer": "Bottom Layer", "kind": "regular",
+                                        "inverted": False, "substack_ids": ["{S1}"]}]
+
+    rolled = {"status": "failed", "error": {"code": "PCB_RULES_APPLY_ROLLED_BACK", "details": {"code": "RULE_EXISTS"}}}
+    first = iter([_ok({}), rolled])
+    run = ScriptedRun({"pcb.routing.constraints.apply": lambda params: next(first)})
+    assert "routing_constraint_apply" in fam._routing(run)
+    other = iter([_ok({}), {"status": "failed", "error": {"code": "PCB_RULES_APPLY_ROLLED_BACK", "details": {"code": "X"}}}])
+    with pytest.raises(RuntimeError, match="another reason"):
+        fam._routing(ScriptedRun({"pcb.routing.constraints.apply": lambda params: next(other)}))
+
+    run = ScriptedRun({"schematic.document.set-sheet": _ok({"sheet": {"sheet_style": "eSheetA3"}})})
+    assert "sheet_style_apply" in fam._schematic(run)
+    with pytest.raises(RuntimeError, match="'eSheetA4'"):
+        fam._schematic(ScriptedRun({"schematic.document.set-sheet": _ok({"sheet": {"sheet_style": "eSheetA4"}})}))
+
+    run = ScriptedRun({"pcb.import": _ok({})})
+    fam._import_export(run)
+    assert run.sent[0][1]["units"] == "Millimeter" and set(run.sent[0][1]["layer_map"]) == {"OUTLINE", "MARKING"}
+    run = ScriptedRun({"pcb.components.validate_placement": _ok({})})
+    fam._pcb_state(run)
+    assert run.sent[0][1]["designators"] == ["U1"]
+
+
+def test_activebom_create_leases_the_bomdoc_it_opens():
+    """outjob.activebom.create opens its new BomDoc; without a lease, lifecycle reconciliation counted it as an
+    unexpected document and failed the job (DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED, UNEXPECTED_DOCUMENT_OPENED)."""
+    from pathlib import Path
+    source = (Path(__file__).parents[1] / "native/managed-plugin/src/Etch.Plugin/OutJobActions.cs").read_text()
+    body = source[source.index("internal static object CreateActiveBom("):]
+    body = body[:body.index("\n    internal static object ", 10)]
+    assert body.index("AutomationModule.LeaseDocumentPaths([target]);") < body.index("IClientHelper.OpenNewDocument(")

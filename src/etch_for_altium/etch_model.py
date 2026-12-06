@@ -58,8 +58,9 @@ def _stage(bridge: ManagedBridge, library: Path) -> tuple[etch_daily.Stager, Any
     return stager, stager.push_library(library, etch_daily.slot_path(settings, library))
 
 
-def inspect(bridge: ManagedBridge, library: Path, footprint: str) -> dict:
-    _, staged = _stage(bridge, library)
+def inspect(bridge: ManagedBridge, library: Path, footprint: str, staged: Any = None) -> dict:
+    if staged is None:
+        _, staged = _stage(bridge, library)
     result = bridge.call("library.model_transform.inspect", {"path": staged.native, "components": [footprint], "include_pads": True})
     component = (result.get("components") or [{}])[0]
     pads = component.get("pads") or []
@@ -80,7 +81,8 @@ def preview(bridge: ManagedBridge, library: Path, footprint: str, state_dir: Pat
             zooms: list[dict] | None = None, grid_mm: float | None = None) -> dict:
     """Render candidates on a host copy; download captures (and a contact sheet) to the state dir."""
     stager, staged = _stage(bridge, library)
-    footprint_info = inspect(bridge, library, footprint)
+    # Same staged bytes: the host reuses this inspect for the preview's own copy of the library.
+    footprint_info = inspect(bridge, library, footprint, staged)
     current = next(row for row in footprint_info["bodies"] if body is None or row["body_unique_id"] == body)["transform"]
     grids = {"*": grid_mm} if grid_mm else {}
     grids.update({zoom["name"]: zoom["grid_mm"] for zoom in zooms or [] if zoom.get("grid_mm")})
@@ -104,11 +106,13 @@ def preview(bridge: ManagedBridge, library: Path, footprint: str, state_dir: Pat
     receipt = bridge.call("library.model_transform.preview", params)
     local = state_dir / "model" / footprint / stamp
     local.mkdir(parents=True, exist_ok=True)
+    downloads = []
     for row in receipt["previews"]:
         for capture in row["captures"]:
             destination = local / f"{row['id']}-{capture['view']}{'-' + capture['zoom'] if capture.get('zoom') else ''}.png"
-            bridge.download_artifact(capture["path"], capture["sha256"], destination)
+            downloads.append((capture["path"], capture["sha256"], destination))
             capture["local_path"] = str(destination)
+    etch_daily.download_all(bridge, downloads)   # concurrent, each hash-verified
     (local / "preview-receipt.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
     overlays = {row["id"]: annotate(receipt, row, local, grids) for row in receipt["previews"] if row["captures"]}
     sheets = contact_sheets(receipt, local) if sum(1 for row in receipt["previews"] if row["captures"]) > 1 else []

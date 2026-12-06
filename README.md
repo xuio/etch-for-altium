@@ -20,7 +20,7 @@ the result back.
 
 | etch is | etch is not |
 |---|---|
-| A remote control for your licensed Altium Designer on Windows | A replacement for Altium, or a file-format parser that works without it |
+| A remote control for your Altium Designer on Windows | A replacement for Altium, or a file-format parser that works without it |
 | A CLI, an MCP server and agent skills that share one command set | A cloud service: everything runs on your machines |
 | Hash-bound plans that Altium applies, saves and reads back | A tool that writes Altium binary files itself |
 | Altium's own renders, ERC, DRC, ECOs and output jobs | Its own re-implementation of ERC, DRC or netlists |
@@ -46,8 +46,10 @@ that the agent calls through MCP or the CLI; the skills teach it which one to us
 
 ## Requirements
 
-- **Altium Designer on Windows**, installed and licensed. etch automates your existing Altium; it does
+- **Altium Designer on Windows**, installed. etch automates your existing Altium; it does
   not replace it.
+- **Altium versions:** 26.10 and newer, on Windows 10/11 x64. Tested versions:
+  [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 - Python 3.11 or newer on the Altium PC and on any other client machine (the Windows installer brings its
   own Python).
 - An administrator account on the Altium PC for the one-time setup.
@@ -61,8 +63,8 @@ unattended installs: [docs/INSTALL.md](docs/INSTALL.md).
 
 Download `etch-for-altium-setup-<version>.exe` from the
 [latest release](https://github.com/xuio/etch-for-altium/releases/latest), close Altium and run it. It
-bundles its own Python, etch and the plugin zip, needs no network access, installs for all users into
-`C:\Program Files\etch` and adds `etch` to `PATH`. It asks three things:
+bundles its own Python, etch and the plugin zip, needs no network access to install, installs for all users into
+`C:\Program Files\etch` and adds `etch` to `PATH`. It asks four things:
 
 - **Set up etch's MCP server for Claude Desktop / Claude Code** (on): runs `etch mcp install` for each of the
   two clients it finds, with `C:\Etch` as the root.
@@ -70,6 +72,10 @@ bundles its own Python, etch and the plugin zip, needs no network access, instal
 - **What AI agents may do** (see [Agent access](#agent-access) below): **Full** (preselected,
   `etch mcp access full`), **Restricted** (`etch mcp access restricted`) or **Read-only**
   (`etch mcp access read-only`).
+- **Check for etch updates automatically** (on): once a day etch asks GitHub for a newer release and, if there
+  is one, shows its notes and asks before installing; the installer must match GitHub's digest and etch's
+  signature key. Turn it off with `etch update auto off`
+  ([details](docs/INSTALL.md#automatic-updates)).
 
 The installer is unsigned for now; signing follows. Windows SmartScreen therefore warns the first time.
 Check the file first with `gh attestation verify etch-for-altium-setup-<version>.exe --repo xuio/etch-for-altium`,
@@ -158,9 +164,12 @@ The full threat model, what each protection does and does not cover, and how to 
 - A **client** (`etch` and `etch-mcp`, Python) runs on the Altium PC (the *host*) or on another machine.
 - Every picture is Altium's own rendering; etch never invents CAD state.
 - Keep Altium open and edit as usual: each save exports the document in the background, and **Sync to
-  etch** (the **etch status** panel, or the command once added through Altium's Customize dialog) exports
+  etch** (the **etch** panel, or the command once added through Altium's Customize dialog) exports
   it right away. Export on save is on by default and can be switched off in the panel
   ([docs/IN-ALTIUM-SYNC.md](docs/IN-ALTIUM-SYNC.md)).
+- The docked **etch** panel in Altium (View ▸ Panels ▸ etch) shows the etch status, a live access log of
+  what clients and agents did, and a **Pause changes by agents** switch that only you can turn off
+  ([docs/ETCH-PANEL.md](docs/ETCH-PANEL.md)).
 
 **Release plugin and source builds.** The plugin zip on the release page applies ECOs headlessly. A
 plugin built from this source shows and plans ECOs (`etch eco`), and you apply them with Altium's
@@ -173,7 +182,7 @@ Other ways to connect an agent to Altium designs exist; they make different trad
 
 | | etch | Live-session script bridges | File parsers without Altium | Vendor cloud integrations |
 |---|---|---|---|---|
-| Needs a licensed Altium on Windows | yes | yes | no | a cloud workspace |
+| Needs Altium Designer on Windows | yes | yes | no | a cloud workspace |
 | Who compiles, checks and renders | Altium, in-process | Altium, through scripts run in the open session | the tool's own re-implementation of the file format | the vendor's service |
 | Writes | hash-bound plan, applied by Altium, saved and read back | as the script does them | written to files directly, or read-only | depends on the service |
 | Pictures of documents | Altium's own renders | varies | the tool's own drawing | varies |
@@ -181,7 +190,7 @@ Other ways to connect an agent to Altium designs exist; they make different trad
 | Drive it from macOS/Linux | yes, remote mode over pinned HTTPS | usually same machine | yes | yes |
 | Setup | one admin install of a plugin | low, often a script file | none | a workspace account |
 
-etch's cost is that one-time plugin install and a licensed Altium Designer on Windows.
+etch's cost is that one-time plugin install and Altium Designer on Windows.
 
 ## Remote mode
 
@@ -198,6 +207,7 @@ Start with the [documentation index](docs/README.md). The most used pages:
 | Topic | Doc |
 |---|---|
 | Install, upgrade, remove | [docs/INSTALL.md](docs/INSTALL.md) |
+| Altium versions tested with etch | [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) |
 | All commands and flags | [docs/CLI-REFERENCE.md](docs/CLI-REFERENCE.md) |
 | MCP server, clients and skills | [docs/CLIENTS-AND-MCP.md](docs/CLIENTS-AND-MCP.md) |
 | Library parts, end to end | [docs/LIBRARY-GUIDE.md](docs/LIBRARY-GUIDE.md) |

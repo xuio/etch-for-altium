@@ -13,14 +13,23 @@ whose section changed:
 
 Rules of kinds the writer does not support are listed under ``unmanaged_rules`` for reference
 and never touched.
+
+``pull`` writes the short form (:func:`compact`): lengths with a unit (``"0.3mm"``), the dielectric
+``thickness``, rule kinds with Altium's names (``Clearance``, ``MaxMinHoleSize``), and no defaults or
+nulls. :func:`expand` turns it, the 1.8.0 form (``*_nm`` integers, kebab-case kinds) or any mix back
+into the writers' input shape before anything is compared or sent.
 """
 from __future__ import annotations
 
+from copy import deepcopy
+from decimal import Decimal, ROUND_HALF_UP
 import json
+import re
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from . import etch_daily
+from .library_form import FormError, coords_to_mm, length_to_coords
 from .managed_bridge import ManagedBridge
 
 SCHEMA = "org.etch.board-setup"
@@ -29,6 +38,183 @@ SECTIONS = ("stackup", "rules", "classes", "impedance_profiles", "drill_pairs")
 
 def _result(value: dict) -> dict:
     return value.get("result", value)
+
+
+# --------------------------------------------------------------------------- short form
+
+#: The writers' rule kinds -> Altium's rule kind (``TRuleKind`` without ``eRule_``), which the file uses.
+RULE_KINDS = {
+    "clearance": "Clearance", "parallel-segment": "ParallelSegment", "width": "MaxMinWidth",
+    "differential-pairs-routing": "DifferentialPairsRouting", "max-min-length": "MaxMinLength",
+    "matched-lengths": "MatchedLengths", "daisy-chain-stub-length": "DaisyChainStubLength",
+    "polygon-connect": "PolygonConnectStyle", "short-circuit": "ShortCircuit", "vias-under-smd": "ViasUnderSMD",
+    "un-routed-net": "BrokenNets", "component-clearance": "ComponentClearance",
+    "max-min-impedance": "MaxMinImpedance", "max-min-hole-size": "MaxMinHoleSize",
+    "testpoint-style": "TestPointStyle", "assembly-testpoint-style": "AssyTestPointStyle",
+    "testpoint-usage": "TestPointUsage", "assembly-testpoint-usage": "AssyTestPointUsage",
+    "smd-to-corner": "SMDToCorner", "smd-to-plane": "SMDToPlane", "max-min-height": "MaxMinHeight",
+}
+_KIND_KEYS = {re.sub(r"[^a-z0-9]", "", spelling.lower()): writer
+              for writer, altium in RULE_KINDS.items() for spelling in (writer, altium, "eRule_" + altium)}
+CLASS_KINDS = {"upsert-net-class": "net", "upsert-component-class": "component"}
+RULE_DEFAULTS = {"scope1": "All", "scope2": "All", "enabled": True, "comment": ""}
+#: Lengths (nanometres in the writers' shape, ``*_nm``) by section; the file names them without ``_nm``.
+_RULE_LENGTHS = frozenset({
+    "air_gap", "amplitude", "board_edge_clearance", "component_clearance", "distance", "gap", "grid",
+    "grid_tolerance", "horizontal_gap", "limit", "max_gap", "max_hole", "max", "max_size", "max_uncoupled",
+    "max_width", "min_gap", "min_hole", "min", "min_size", "min_spacing", "min_width", "preferred_gap",
+    "preferred_hole", "preferred", "preferred_size", "preferred_width", "relief_width", "tolerance", "vertical_gap"})
+_PROFILE_LENGTHS = frozenset({"trace_width", "trace_gap"})
+
+
+def nm_to_coords(nm: int) -> int:
+    return int((Decimal(nm) / Decimal("2.54")).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def coords_to_nm(coords: int) -> int:
+    """Nanometres as the host writes them (``NativeUnits.CoordToNanometers``: rounded away from zero)."""
+    return int((Decimal(coords) * Decimal("2.54")).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _length_out(nm: Any) -> str | None:
+    """``"0.3mm"`` for a host nanometre value (the exact Altium coordinate it came from); None if not exact."""
+    if not isinstance(nm, int) or isinstance(nm, bool):
+        return None
+    coords = nm_to_coords(nm)
+    return coords_to_mm(coords) if coords_to_nm(coords) == nm else None
+
+
+def _length_in(value: Any, field: str) -> int:
+    return coords_to_nm(length_to_coords(value, field))
+
+
+def _lengths_out(row: dict, names: frozenset[str], *, drop_null: bool = False) -> dict:
+    out: dict = {}
+    for key, value in row.items():
+        name = key[:-3] if key.endswith("_nm") and key[:-3] in names else None
+        if name is not None and value is None and drop_null:
+            continue
+        if name is not None and (short := _length_out(value)) is not None:
+            out[name] = short
+        else:
+            out[key] = value
+    return out
+
+
+def _lengths_in(row: dict, names: frozenset[str], where: str) -> dict:
+    out: dict = {}
+    for key, value in row.items():
+        if key in names:
+            if key + "_nm" in row:
+                raise FormError("FIELD_DUPLICATE", f"{where}: both {key} and {key}_nm are set; keep one")
+            out[key + "_nm"] = None if value is None else _length_in(value, f"{where}.{key}")
+        else:
+            out[key] = value
+    return out
+
+
+def rule_kind(value: Any) -> Any:
+    """The writer's kind for any accepted spelling (``Clearance``, ``eRule_Clearance``, ``clearance``)."""
+    if not isinstance(value, str):
+        return value
+    return _KIND_KEYS.get(re.sub(r"[^a-z0-9]", "", value.lower()), value)
+
+
+def compact(document: dict) -> dict:
+    """The writers' shape (``pcb.board_setup.inspect``) -> the short file form ``etch board pull`` writes."""
+    result = deepcopy(document)
+    stackup = result.get("stackup") or []
+    for index, layer in enumerate(stackup):
+        layer.pop("layer_id", None)
+        layer.pop("layer_kind", None)
+        if layer.get("copper_thickness_nm") is None:
+            layer.pop("copper_thickness_nm", None)
+        if (short := _length_out(layer.get("copper_thickness_nm"))) is not None:
+            del layer["copper_thickness_nm"]
+            layer["copper_thickness"] = short
+        dielectric = layer.get("dielectric")
+        if dielectric is None:
+            layer.pop("dielectric", None)
+        elif isinstance(dielectric, dict) and (short := _length_out(dielectric.get("height_nm"))) is not None:
+            del dielectric["height_nm"]
+            dielectric["thickness"] = short
+        stackup[index] = layer
+    for rule in result.get("rules") or []:
+        rule["kind"] = RULE_KINDS.get(rule.get("kind"), rule.get("kind"))
+        for key, value in RULE_DEFAULTS.items():
+            if rule.get(key) == value:
+                rule.pop(key)
+        if isinstance(rule.get("properties"), dict):
+            rule["properties"] = _lengths_out(rule["properties"], _RULE_LENGTHS)
+    for row in result.get("classes") or []:
+        row["kind"] = CLASS_KINDS.get(row.get("kind"), row.get("kind"))
+    result["impedance_profiles"] = [_lengths_out(row, _PROFILE_LENGTHS, drop_null=True) for row in result.get("impedance_profiles") or []]
+    pairs = result.get("drill_pairs") or []
+    one_stack = len({json.dumps(pair.get("substack_ids")) for pair in pairs}) == 1 and \
+        all(isinstance(pair.get("substack_ids"), list) and len(pair["substack_ids"]) == 1 for pair in pairs)
+    for pair in pairs:
+        if pair.get("inverted") is False:
+            pair.pop("inverted")
+        if one_stack:
+            pair.pop("substack_ids", None)
+    return result
+
+
+def expand(document: dict, current: dict | None = None) -> dict:
+    """Any accepted file form -> the writers' shape. ``current`` (the board, writers' shape) supplies what the
+    short form leaves out because the board defines it: stackup ``layer_id``/``layer_kind`` and a single-stack
+    ``substack_ids``."""
+    result = deepcopy(document)
+    current = current or {}
+    ids = {layer.get("name"): layer.get("layer_id") for layer in current.get("stackup") or [] if isinstance(layer, dict)}
+    kinds = {layer.get("name"): layer.get("layer_kind") for layer in current.get("stackup") or []
+             if isinstance(layer, dict) and isinstance(layer.get("layer_kind"), str)}
+    for index, layer in enumerate(result.get("stackup") or []):
+        if not isinstance(layer, dict):
+            continue
+        where = f"stackup[{index}]"
+        layer = _lengths_in(layer, frozenset({"copper_thickness"}), where)
+        if "layer_id" not in layer and layer.get("name") in ids:
+            layer["layer_id"] = ids[layer["name"]]
+        if "layer_kind" not in layer and layer.get("name") in kinds:
+            layer["layer_kind"] = kinds[layer["name"]]
+        layer.setdefault("copper_thickness_nm", None)
+        dielectric = layer.get("dielectric")
+        if isinstance(dielectric, dict) and "thickness" in dielectric:
+            if "height_nm" in dielectric:
+                raise FormError("FIELD_DUPLICATE", f"{where}.dielectric: both thickness and height_nm are set; keep one")
+            dielectric["height_nm"] = _length_in(dielectric.pop("thickness"), f"{where}.dielectric.thickness")
+        layer.setdefault("dielectric", None)
+        result["stackup"][index] = layer
+    for index, rule in enumerate(result.get("rules") or []):
+        if not isinstance(rule, dict):
+            continue
+        rule["kind"] = rule_kind(rule.get("kind"))
+        for key, value in RULE_DEFAULTS.items():
+            rule.setdefault(key, value)
+        if isinstance(rule.get("properties"), dict):
+            rule["properties"] = _lengths_in(rule["properties"], _RULE_LENGTHS, f"rules[{index}] {rule.get('name')}")
+    kinds = {short: writer for writer, short in CLASS_KINDS.items()}
+    for row in result.get("classes") or []:
+        if isinstance(row, dict) and isinstance(row.get("kind"), str):
+            row["kind"] = kinds.get(row["kind"].lower(), row["kind"])
+    profiles = []
+    for index, row in enumerate(result.get("impedance_profiles") or []):
+        if isinstance(row, dict):
+            row = _lengths_in(row, _PROFILE_LENGTHS, f"impedance_profiles[{index}]")
+            for key in ("trace_width_nm", "trace_gap_nm"):
+                row.setdefault(key, None)
+        profiles.append(row)
+    if "impedance_profiles" in result:
+        result["impedance_profiles"] = profiles
+    stacks = {json.dumps(pair.get("substack_ids")) for pair in current.get("drill_pairs") or [] if isinstance(pair, dict)}
+    single = json.loads(stacks.pop()) if len(stacks) == 1 else None
+    for pair in result.get("drill_pairs") or []:
+        if isinstance(pair, dict):
+            pair.setdefault("inverted", False)
+            if "substack_ids" not in pair and isinstance(single, list) and len(single) == 1:
+                pair["substack_ids"] = list(single)
+    return result
 
 
 def default_file(pcb: Path) -> Path:
@@ -65,7 +251,9 @@ def _profile(row: dict) -> dict:
 
 
 def plan(current: dict, desired: dict) -> dict:
-    """Per-section writer calls that turn ``current`` into ``desired`` (both file-shaped)."""
+    """Per-section writer calls that turn ``current`` into ``desired`` (any accepted file form; compared and
+    sent in the writers' shape)."""
+    desired = expand(desired, current)
     changes: dict = {"warnings": []}
     if desired.get("stackup") and not same(desired["stackup"], current.get("stackup")):
         if [layer.get("name") for layer in desired["stackup"]] != [layer.get("name") for layer in current["stackup"]]:
@@ -137,7 +325,7 @@ def _resolve(stager: etch_daily.Stager, project: str, pcb: str | None, *,
 def pull(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: str | None = None,
          out: Path | None = None) -> dict:
     local_pcb, _native_project, native_pcb = _resolve(stager, project, pcb, allow_missing_libraries=True)
-    document = to_file(_result(bridge.call("pcb.board_setup.inspect", {"path": native_pcb})), local_pcb.name)
+    document = compact(to_file(_result(bridge.call("pcb.board_setup.inspect", {"path": native_pcb})), local_pcb.name))
     target = out or default_file(local_pcb)
     target.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     return {"file": str(target), **{section: len(document[section]) for section in SECTIONS},

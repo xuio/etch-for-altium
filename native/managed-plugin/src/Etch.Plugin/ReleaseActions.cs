@@ -43,7 +43,9 @@ internal static class ReleaseActions
             project_path = projectPath,
             path = outjobPath
         }, JsonOptions.Default);
-        var validation = OutJobActions.Validate(client, validationParameters);
+        object validation;
+        using (Prof.Span("release.validate"))
+            validation = OutJobActions.Validate(client, validationParameters);
         using var validationDocument = JsonDocument.Parse(JsonSerializer.Serialize(validation, JsonOptions.Default));
         if (!validationDocument.RootElement.GetProperty("release_ready").GetBoolean())
             throw new ApiException(422, "OUTJOB_RELEASE_PREFLIGHT_FAILED", "The native OutJob model contains unresolved project, source, page or container compatibility.", validation);
@@ -62,7 +64,10 @@ internal static class ReleaseActions
         };
         if (JsonFields.String(parameters, "variant_name") is { } variant)
             runParameters["variant_name"] = variant;
-        var nativeResult = OutJobActions.Run(client, JsonSerializer.SerializeToElement(runParameters, JsonOptions.Default));
+        object nativeResult;
+        using (Prof.Span("release.generate"))
+            nativeResult = OutJobActions.Run(client, JsonSerializer.SerializeToElement(runParameters, JsonOptions.Default));
+        using var profLedger = Prof.Span("release.ledger");
         using var resultDocument = JsonDocument.Parse(JsonSerializer.Serialize(nativeResult, JsonOptions.Default));
         var freshPaths = resultDocument.RootElement.GetProperty("files").EnumerateArray().Select(file => NormalizeRelative(Path.GetRelativePath(outputDirectory, file.GetProperty("path").GetString()!))).Order(StringComparer.Ordinal).ToArray();
         if (!freshPaths.SequenceEqual(expectedPaths.Order(StringComparer.Ordinal), StringComparer.Ordinal))

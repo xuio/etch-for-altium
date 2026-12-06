@@ -3,7 +3,12 @@ param(
     [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot),
     # .NET 8 SDK: -Dotnet, else $env:ETCH_DOTNET, else dotnet.exe on PATH.
     [string]$Dotnet = $env:ETCH_DOTNET,
-    # Altium's System folder (the SDK assemblies): default = the newest C:\Program Files\Altium\AD*\System.
+    # Pinned Altium reference set: a folder with X2.EXE and System\ copied from the OLDEST supported Altium
+    # ($CompileTarget below). Default: $env:ETCH_ALTIUM_REFS, else C:\Etch\altium-refs\<CompileTarget> if present.
+    # Altium's binaries are proprietary: the set lives outside the repository and is never committed.
+    [string]$AltiumRefs = '',
+    # Development only: compile against another System folder (for example the installed Altium's). A release
+    # build refuses it. Default (no reference set found) = the newest C:\Program Files\Altium\AD*\System.
     [string]$AltiumSystem = '',
     # Optional DOTNET_CLI_HOME for this build (for example a machine-wide folder when building elevated).
     [string]$DotnetCliHome = '',
@@ -19,6 +24,30 @@ if (-not $Dotnet -or -not (Test-Path -LiteralPath $Dotnet)) {
     $installed = Get-Command dotnet.exe -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -eq $installed) { throw "No .NET 8 SDK found: pass -Dotnet <path\dotnet.exe>, set ETCH_DOTNET, or put dotnet.exe on PATH." }
     $Dotnet = $installed.Source
+}
+# One build serves every supported Altium: it compiles against the oldest one. Keep equal to
+# etch_product.ALTIUM_COMPILE_TARGET (tests check it).
+$CompileTarget = '26.10.1.5'
+$refsHelp = "Copy X2.EXE and the System folder of Altium $CompileTarget to C:\Etch\altium-refs\$CompileTarget (or pass -AltiumRefs <folder> / set ETCH_ALTIUM_REFS); see docs/RELEASING.md."
+if ($AltiumRefs -and $AltiumSystem) { throw '-AltiumRefs and -AltiumSystem exclude each other.' }
+if (-not $AltiumRefs -and -not $AltiumSystem) {
+    if ($env:ETCH_ALTIUM_REFS) { $AltiumRefs = $env:ETCH_ALTIUM_REFS }
+    elseif (Test-Path -LiteralPath "C:\Etch\altium-refs\$CompileTarget\System") { $AltiumRefs = "C:\Etch\altium-refs\$CompileTarget" }
+}
+if ($AltiumRefs) {
+    $refsExe = Join-Path $AltiumRefs 'X2.EXE'
+    $AltiumSystem = Join-Path $AltiumRefs 'System'
+    if (-not (Test-Path -LiteralPath $refsExe) -or -not (Test-Path -LiteralPath (Join-Path $AltiumSystem 'Altium.SDK.dll'))) {
+        throw "The Altium reference set '$AltiumRefs' is missing or incomplete (needs X2.EXE and System\Altium.SDK.dll). $refsHelp"
+    }
+    $info = (Get-Item -LiteralPath $refsExe).VersionInfo
+    $refsVersion = '{0}.{1}.{2}.{3}' -f $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart
+    if ($Release -and $refsVersion -ne $CompileTarget) {
+        throw "A release build compiles against Altium $CompileTarget; the reference set '$AltiumRefs' is Altium $refsVersion. $refsHelp"
+    }
+    Write-Host "Compiling against the Altium $refsVersion reference set in $AltiumRefs"
+} elseif ($Release) {
+    throw "A release build compiles against the pinned Altium $CompileTarget reference set, not an installed Altium, and none was found. $refsHelp"
 }
 if (-not $AltiumSystem) {
     $AltiumSystem = Get-ChildItem -LiteralPath 'C:\Program Files\Altium' -Directory -Filter 'AD*' -ErrorAction SilentlyContinue |

@@ -6,6 +6,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from urllib.parse import urlencode
+import math
 import ntpath
 import os
 import re
@@ -16,7 +17,7 @@ import tarfile
 import tempfile
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from . import etch_daily, etch_design, etch_platform, etch_resources, etch_site, managed_bridge
 from .managed_bridge import ManagedBridge, ManagedBridgeError
@@ -27,6 +28,20 @@ DEV_SOURCES = ("native", "windows", "config", "vendor/nuget", "fixtures/ipc/ad26
                "pyproject.toml")   # the plugin build reads its version from it (Directory.Build.props)
 HOST_INCOMING = "C:/Etch/incoming"
 
+
+
+def warm_up_row(warm: dict) -> tuple[str, str, str, str]:
+    """`etch doctor` row for the plugin's engine warm-up at Altium start (/v1/health warm_up)."""
+    status = warm.get("status")
+    if not warm.get("enabled") or status == "off":
+        return ("ok", "warm-up", "engine warm-up at Altium start is off (server.json warmUpAtStart)", "")
+    servers = ", ".join(f"{item.get('server')} {item.get('outcome')}" for item in warm.get("servers") or [] if isinstance(item, dict))
+    if status == "done":
+        return ("ok", "warm-up", f"engines ready after Altium start ({servers})", "")
+    if status == "failed":
+        return ("warn", "warm-up", f"engine warm-up finished with errors ({servers})",
+                "the first job starts the engine itself; check the plugin's engine-warm-up.txt on the host")
+    return ("ok", "warm-up", "waits for Altium to be idle after start" if status == "pending" else "starting engines", "")
 
 def dialog(bridge: ManagedBridge, action: str) -> dict:
     """``status`` reads the dialog policy health; ``clear`` resets the hard-stop latch;
@@ -157,6 +172,17 @@ def export_on_save_check(bridge) -> tuple[str, str, str, str]:
                 f'set "{key}": true or false (a JSON boolean) in the host server.json')
     state = "on: a GUI save queues a background export" if setting.get("enabled") else "off: a GUI save only marks the document stale"
     return "ok", "export-on-save", f"{state} (server.json {key}, {setting.get('source')})", ""
+
+
+def pause_check(health: dict | None) -> tuple[str, str, str, str]:
+    """The `etch doctor` pause row from ``/v1/health`` ``etch_pause`` (absent = older plugin without the etch panel)."""
+    pause = health.get("etch_pause") if isinstance(health, dict) else None
+    if not isinstance(pause, dict):
+        return "ok", "pause", "not reported (older plugin without the etch panel pause switch)", ""
+    if pause.get("paused"):
+        return ("warn", "pause", "changes by agents are PAUSED in Altium's etch panel; reads still work",
+                "only the user can turn it off: in Altium open View > Panels > etch and untick 'Pause changes by agents'")
+    return "ok", "pause", "off: agents may change designs (within the MCP access mode)", ""
 
 
 def dev_reload_refusal(health: dict | None) -> str | None:
@@ -347,7 +373,7 @@ def check(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc
     """Compile (ERC messages) and optionally run native batch DRC; returns a summary dict."""
     native, directory, local_dir = _native_project(stager, project)
     compiled, violations = _compile_violations(bridge, native)
-    messages = [{"level": str(item.get("message_class", "")).strip("[]").lower(), "document": item.get("document"),
+    messages = [{"severity": str(item.get("message_class", "")).strip("[]").lower(), "document": _file_name(item.get("document")),
                  "text": item.get("text")} for item in compiled.get("messages") or []]
     # Altium's own verdict ("Compile successful, no errors found.") ignores violations that a No-ERC
     # directive or the project's error-reporting setup suppresses; count those apart, never as errors.
@@ -358,9 +384,9 @@ def check(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc
     for item, level in zip(active, levels):        # every counted violation is listed, once
         text = ": ".join(part for part in (item.get("descriptor"), item.get("detail")) if part)
         if level != "info" and text not in seen:
-            messages.append({"level": level, "document": item.get("document"), "text": text})
+            messages.append({"severity": level, "document": _file_name(item.get("document")), "text": text})
             seen.add(text)
-    summary = {"project": native, "compiled": compiled.get("success"),
+    summary = {"project": _file_name(native), "compiled": compiled.get("success"),
                "errors": sum(level in ("error", "fatal") for level in levels),
                "warnings": levels.count("warning"),
                "suppressed": {"errors": sum(level in ("error", "fatal") for level in suppressed),
@@ -379,12 +405,62 @@ def check(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc
             for violation in result.get("violations") or []:
                 rule = str(violation.get("short_descriptor") or violation.get("description") or "?").split(" (")[0].strip()
                 by_rule[rule] = by_rule.get(rule, 0) + 1
-            summary["drc"].append({"pcb": pcb, "passed": bool(result.get("drc_passed")),
+            summary["drc"].append({"pcb": _file_name(pcb), "passed": bool(result.get("drc_passed")),
                                    "violations": int(result.get("native_violation_count") or len(result.get("violations") or [])),
                                    "by_rule": dict(sorted(by_rule.items(), key=lambda pair: -pair[1])),
-                                   "report_path": result.get("report_path")})
+                                   "rows": [_drc_row(violation) for violation in result.get("violations") or []
+                                            if isinstance(violation, dict)],
+                                   "report": _file_name(result.get("report_path"))})
     summary["passed"] = bool(summary["compiled"]) and summary["errors"] == 0 and all(item["passed"] for item in summary["drc"])
     return summary
+
+
+def _file_name(path: Any) -> Any:
+    """The file name of a host or local path: etch output that agents read carries no host paths."""
+    return str(path).replace("\\", "/").rsplit("/", 1)[-1] if isinstance(path, str) and path else path
+
+
+_HOST_PATH = re.compile(r"^(?:[A-Za-z]:\\|\\\\)")
+
+
+def _without_host_paths(value: Any) -> Any:
+    """``value`` with every Windows host path (``C:\\…``, ``\\\\server\\…``) cut to its file name."""
+    if isinstance(value, dict):
+        return {key: _without_host_paths(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_host_paths(item) for item in value]
+    return _file_name(value) if isinstance(value, str) and _HOST_PATH.match(value) else value
+
+
+def _shortest_mm(value: Any) -> Any:
+    """A host mm float (``72.37751843999999``) as the shortest decimal naming the same Altium coordinate (72.377518)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return value
+    from decimal import Decimal
+    from . import library_form
+    coords = int((Decimal(repr(value)) / library_form._MM_PER_COORD).to_integral_value())
+    number = Decimal(library_form.coords_to_mm(coords)[:-2])
+    return int(number) if number == number.to_integral_value() else float(number)
+
+
+def _drc_object(primitive: Any) -> dict | None:
+    if not isinstance(primitive, dict):
+        return None
+    family = re.sub(r"^e(.+?)(Object)?$", r"\1", str(primitive.get("family") or ""))
+    owner = (primitive.get("owner_component") or {}).get("designator") if isinstance(primitive.get("owner_component"), dict) else None
+    row = {"kind": family or None, "designator": primitive.get("designator") or owner or None,
+           "net": primitive.get("net") or None, "bounds_mm": [_shortest_mm(value) for value in primitive["bounds_mm"]]
+           if isinstance(primitive.get("bounds_mm"), list) else primitive.get("bounds_mm")}
+    return {key: value for key, value in row.items() if value not in (None, "", [])}
+
+
+def _drc_row(violation: dict) -> dict:
+    """One DRC violation as Altium reports it: rule, message, the objects involved and where they are (mm, absolute)."""
+    rule = violation.get("rule") if isinstance(violation.get("rule"), dict) else {}
+    message = violation.get("short_descriptor") or violation.get("description")
+    row = {"rule": rule.get("name") or str(message or "?").split(" (")[0].strip(), "message": message,
+           "objects": [item for item in (_drc_object(violation.get("primitive1")), _drc_object(violation.get("primitive2"))) if item]}
+    return {key: value for key, value in row.items() if value not in (None, "", [])}
 
 
 def _compile_violations(bridge: ManagedBridge, native: str) -> tuple[dict, list[dict]]:
@@ -455,14 +531,14 @@ def eco(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: 
         return json.loads(raw)
 
     def summarize(plan: dict) -> dict:
-        return {"project": native, "pcb": native_pcb, "to": to, "plan_hash": plan.get("content_hash"),
+        return {"project": _file_name(native), "pcb": _file_name(native_pcb), "to": to, "plan_hash": plan.get("content_hash"),
                 "operations": [{"id": op.get("difference_id"), "kind": str(op.get("kind") or "").removeprefix("eDifference_"),
                                 "decision": op.get("decision"), "descriptor": op.get("descriptor"),
                                 "object": _eco_object(op.get("semantic_fields") or {})}
                                for op in plan.get("operations") or []],
-                "blockers": plan.get("blockers") or [],
+                "blockers": _without_host_paths(plan.get("blockers") or []),
                 "selected": sum(op.get("decision") in ("update-target", "update-source") for op in plan.get("operations") or []),
-                "applied": False, "receipts": receipts}
+                "applied": False, "receipts": f".etch-eco\\{slot}\\{stem} beside the host project folder"}
 
     apply_paths = {"journal_path": f"{receipts}\\journal.json", "receipt_path": f"{receipts}\\receipt.json",
                    "second_report_path": f"{receipts}\\second-compare.txt"}
@@ -481,7 +557,7 @@ def eco(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: 
         summary = summarize(read_plan(params["plan_path"]))
         if applied is not None and applied.get("status") == "converged":
             summary["applied"] = True
-            summary["result"] = applied
+            summary["result"] = _without_host_paths(applied)
             _pull_after_eco(stager, local_dir, native, summary, log)
         return summary
 
@@ -509,7 +585,7 @@ def eco(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: 
         "report_path": f"{receipts}\\apply-compare.txt", **apply_paths})
     applied = applied.get("result", applied)
     summary["applied"] = applied.get("status") == "converged"
-    summary["result"] = applied
+    summary["result"] = _without_host_paths(applied)
     if local_dir is not None:
         _pull_after_eco(stager, local_dir, native, summary, log)
     return summary
@@ -723,6 +799,8 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
     from .etch_mcp_config import access_check, roots_check
     add(*roots_check())
     add(*access_check())
+    from .etch_update import doctor_row as update_row
+    add(*update_row())
     from .etch_setup import path_check
     if row := path_check():
         add(*row)
@@ -782,6 +860,7 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
                 "check --instance and its configured URL; no jobs submitted")
             return checks
         add(*worker_check(health.get("worker") or {}))
+        add(*pause_check(health))
         plugin_config = health.get("config")
         if isinstance(plugin_config, dict) and plugin_config.get("status") == "invalid":
             add("fail", "plugin config", f"{plugin_config.get('error_code')}: {plugin_config.get('error')}; the plugin refuses "
@@ -793,6 +872,9 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
             else:
                 add("warn", "notifications", f"not subscribed ({notifications.get('last_error') or 'pending'}); saves fall back to polling",
                     "wait a few seconds after an Altium start, then run etch doctor again")
+        warm = health.get("warm_up")
+        if isinstance(warm, dict):
+            add(*warm_up_row(warm))
         recycle = health.get("idle_recycle")
         if isinstance(recycle, dict):
             add("ok", "restart", (f"nightly restart on ({recycle.get('window')}); last check: {recycle.get('last_decision')}"
@@ -835,18 +917,10 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
             add("fail", "auth", f"{exc.status} {code}",
                 "token or hmac-secret in ~/.config/etch does not match the host's server.json")
         return checks
-    try:
-        gate = bridge.call("system.upgrade_gate.status", {})
-        daily = gate.get("result", gate).get("daily") or {}
-        if daily.get("status") == "ready":
-            add("ok", "writes", "etch build matches the installed Altium; canary passed on it")
-        elif daily.get("status") == "unconfirmed":
-            add("warn", "writes", "Altium version not confirmed by the behavioral canary; every result carries a warning",
-                str(daily.get("recovery") or ""))
-        else:
-            add("fail", "writes", f"writes blocked: {daily.get('message') or daily.get('code')}", str(daily.get("recovery") or ""))
-    except ManagedBridgeError as exc:
-        add("warn", "writes", f"gate status unavailable ({exc.status})", "re-run `etch setup` on the host (installs the matching plugin)")
+    # The Altium build: which actions its API still serves, and which write families are qualified on it
+    # (self test, maintainer list or manual). Replaces the whole-build byte gate of earlier versions.
+    from . import etch_compat
+    add(*etch_compat.doctor_check(bridge))
     re_overlay_check(bridge, add)
     return checks
 
@@ -975,8 +1049,8 @@ def active_bar_advisory(checks: list[dict]) -> str | None:
 def format_doctor(checks: list[dict]) -> list[str]:
     lines = [f"{check['status']:<4}  {check['check']:<10} {check['detail']}" + (f"\n      -> {check['hint']}" if check["hint"] else "")
              for check in checks]
-    failed = sum(check["status"] == "fail" for check in checks)
-    lines.append("doctor: " + ("all good" if not failed else f"{failed} problem(s)"))
+    from .etch_cli_ux import doctor_summary
+    lines.append("doctor: " + doctor_summary(checks))
     return lines
 
 
@@ -993,7 +1067,7 @@ def sync(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc:
     local = Path(project).expanduser().resolve()
     if not local.is_file():
         raise ValueError("etch sync needs a local .PrjPcb")
-    summary: dict = {"project": str(local)}
+    summary: dict = {"project": local.name}
     if stager.remote_sha256(etch_daily.slot_path(stager.settings, local)) is not None:
         pulled = etch_daily.pull_project(stager, local)
         summary["pull"] = {"downloaded": pulled.get("downloaded"), "conflicts": pulled.get("conflicts")}
@@ -1057,7 +1131,7 @@ def format_check(summary: dict, *, limit: int = 40) -> list[str]:
     if hidden.get("errors") or hidden.get("warnings"):
         lines[0] += f"  (suppressed: {hidden.get('errors', 0)} error(s), {hidden.get('warnings', 0)} warning(s))"
     for message in summary["messages"][:limit]:
-        lines.append(f"  {message['level']:<8} {str(message['document'] or '-'):<28} {message['text']}")
+        lines.append(f"  {message['severity']:<8} {str(message['document'] or '-'):<28} {message['text']}")
     if len(summary["messages"]) > limit:
         lines.append(f"  ... {len(summary['messages']) - limit} more (--json for all)")
     for item in summary["drc"]:
@@ -1377,18 +1451,32 @@ class PreparedLibrary:
 def _upgrade_desired(document: dict, asset_root: Path | None, prepared: "PreparedLibrary", log) -> bool:
     """Migrate older symbol IR and fill missing model hashes in ``document`` (in place); True if it changed."""
     from . import library_state
+    planned = library_state.content_hash(document)
     migrated = library_state.migrate_symbol_ir(document)
     for code, message in library_state.symbol_ir_refusals(document):
         raise etch_daily.InputError(code, message)
     filled = etch_daily.fill_asset_hashes(document, asset_root) if asset_root is not None else []
-    for line in migrated:
-        log(f"upgraded older symbol IR: {line}")
-    if migrated:
+    # A migration the content hash does not see (e.g. a pin map in another order) changes nothing the host plans.
+    if migrated and library_state.content_hash(document) != planned:
+        for line in migrated:
+            log(f"upgraded older symbol IR: {line}")
         prepared.notes["migrated"] = migrated
     if filled:
         prepared.notes["asset_hashes_filled"] = filled
         log(f"filled {len(filled)} model hash(es) from the local asset files")
     return bool(filled) or bool(migrated)
+
+
+def _stale_hash_line(local_desired: Path, supplied, actual: str) -> str:
+    """One clear line for a desired file whose content_hash no longer matches its content.
+
+    The usual cause is a hand edit. The host gets a scratch copy with the recomputed hash; the
+    local file is left as it is, so the line repeats until the file's content_hash is updated.
+    """
+    def short(value) -> str:
+        return str(value).removeprefix("sha256:")[:12] if value else "none"
+    return (f"restamped {local_desired.name}: content_hash {short(supplied)}… is stale after an edit; "
+            f"sent a copy with {short(actual)}… (your file is unchanged)")
 
 
 def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: dict, *, restamp: bool,
@@ -1416,7 +1504,10 @@ def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: 
         if local_desired is not None:
             from . import library_state
             source = local_desired
+            # load() returns a short-form bundle in the full form; the host only ever sees that form.
             document = library_state.load(local_desired)
+            reformed = etch_daily._is_library_bundle(document) and \
+                json.loads(local_desired.read_text(encoding="utf-8-sig")) != document
             root = etch_daily.find_asset_root(document, local_desired, local_library, assets)
             upgraded = restamp and etch_daily._is_library_bundle(document) and _upgrade_desired(document, root, prepared, log)
             if root is not None:
@@ -1436,20 +1527,27 @@ def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: 
                         for row in normalized:
                             log(f"normalized model {row['asset']} -> Altium's copy {row['path']} "
                                 f"(identity {row['before'][:12]} -> {row['after'][:12]}; your file is unchanged)")
+                if etch_daily._is_library_bundle(document) and etch_daily.fill_transport_hints(document, directory):
+                    reformed = True     # the short form leaves model_path out; the host needs it
             if upgraded:
                 # Filled hashes and migrated fields go into a scratch copy, restamped so its content_hash covers them.
                 source = prepared.scratch() / local_desired.name
                 supplied = document.get("content_hash")
                 document = library_state.dump_transport(source, document)
-                prepared.notes["restamped"] = True
-                log(f"restamped {local_desired}: content_hash {supplied} -> {document['content_hash']}")
-            elif restamp:
-                info = etch_daily.restamp_bundle(local_desired, prepared.scratch() / local_desired.name)
-                if info["restamped"]:
-                    source = prepared.scratch() / local_desired.name
+                if supplied != document["content_hash"]:
                     prepared.notes["restamped"] = True
-                    log(f"restamped {local_desired}: content_hash {info['supplied']} -> {info['content_hash']}")
-                document = info["document"]
+                    log(_stale_hash_line(local_desired, supplied, document["content_hash"]))
+            elif restamp and etch_daily._is_library_bundle(document) and \
+                    document.get("content_hash") != library_state.content_hash(document):
+                source = prepared.scratch() / local_desired.name
+                supplied = document.get("content_hash")
+                document = library_state.dump_transport(source, document)
+                prepared.notes["restamped"] = True
+                log(_stale_hash_line(local_desired, supplied, document["content_hash"]))
+            elif reformed:
+                # Short form in, full form out; the content_hash already covers the full form.
+                source = prepared.scratch() / local_desired.name
+                library_state.write_text(source, document)
             native = etch_daily.slot_path(settings, local_desired)
             staged = prepared.stager.push_input(source, native)
             prepared.desired = native
@@ -1457,14 +1555,25 @@ def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: 
             log(f"staged {local_desired} -> {native} ({'uploaded' if staged.uploaded else 'unchanged'})")
         else:
             prepared.desired = desired
-            if restamp and etch_daily.is_local_mode() and Path(desired).is_file():
+            if etch_daily.is_local_mode() and Path(desired).is_file():
+                from . import library_state
                 target = Path(desired)
                 sibling = target.with_name(target.stem + ".restamped" + target.suffix)
-                info = etch_daily.restamp_bundle(target, sibling)
-                if info["restamped"]:
-                    prepared.desired = str(sibling)
-                    prepared.notes["restamped"] = True
-                    log(f"restamped {target} -> {sibling}: content_hash {info['supplied']} -> {info['content_hash']}")
+                document = library_state.load(target)
+                if etch_daily._is_library_bundle(document):
+                    # Same host: the short form is expanded and its model paths point at the local asset folder.
+                    root = etch_daily.find_asset_root(document, target, None, assets)
+                    if root is not None:
+                        etch_daily.fill_transport_hints(document, str(root))
+                    supplied = document.get("content_hash")
+                    if restamp and supplied != library_state.content_hash(document):
+                        written = library_state.dump_transport(sibling, document)
+                        prepared.desired = str(sibling)
+                        prepared.notes["restamped"] = True
+                        log(f"restamped {target} -> {sibling}: content_hash {supplied} -> {written['content_hash']}")
+                    elif json.loads(target.read_text(encoding="utf-8-sig")) != document:
+                        library_state.write_text(sibling, document)
+                        prepared.desired = str(sibling)
     except BaseException:
         prepared.cleanup()
         raise
@@ -1626,16 +1735,27 @@ def _applied(result: dict, library: str, desired: str, prepared: "PreparedLibrar
     return value, lines, 0
 
 
+#: Altium's own 3D view projections (IPCBGraphicalViewConfiguration1.IsPerspective); orthographic is the default.
+PROJECTIONS = ("orthographic", "perspective")
+
+
 def render(bridge: ManagedBridge, library: str, output_directory: str | None, *, only: list[str] | None = None,
            options: dict | None = None, strict: bool = False, overwrite_host: bool = False, detach: bool = False,
-           log: Callable[[str], None]) -> tuple[dict, int]:
+           projection: str | None = None, log: Callable[[str], None]) -> tuple[dict, int]:
     """Daily ``etch render``: a local library is staged and its captures downloaded, then render QA.
 
+    ``projection`` ("orthographic" default, or "perspective") is Altium's own 3D view projection (PcbLib 3D views).
     Returns ``(value, exit code)``; exit 3 when ``strict`` and QA has findings.
     """
     from .rendering import inspect_pngs, write_render_manifest
     options = dict(options or {})
     lower = library.lower()
+    if projection is not None:
+        if projection not in PROJECTIONS:
+            raise ValueError(f"projection must be one of {', '.join(PROJECTIONS)}, got {projection!r}")
+        if not lower.endswith(".pcblib"):
+            raise ValueError("--projection applies to PcbLib/PcbDoc 3D views; a SchLib has no 3D view")
+        options["projection"] = projection
     if only:
         if lower.endswith(".schlib"):
             options["symbols"] = [{"name": name} for name in only]
@@ -1716,10 +1836,13 @@ def render(bridge: ManagedBridge, library: str, output_directory: str | None, *,
 
 # --------------------------------------------------------------------------- board project completion
 
-def _outline_nm(outline_mm: list) -> list[list[int]]:
-    if not isinstance(outline_mm, list) or len(outline_mm) < 3:
-        raise ValueError("board.json pcb.outline_mm needs at least three [x, y] vertices")
-    points = [[round(float(x) * 1_000_000), round(float(y) * 1_000_000)] for x, y in outline_mm]
+def _outline_nm(pcb: dict) -> list[list[int]]:
+    """board.json ``pcb.outline`` (lengths with a unit, ``[["0mm", "0mm"], …]``) or ``pcb.outline_mm`` (mm numbers)."""
+    from .library_form import length_to_nm
+    outline = pcb.get("outline") if pcb.get("outline") is not None else pcb.get("outline_mm")
+    if not isinstance(outline, list) or len(outline) < 3 or not all(isinstance(p, list) and len(p) == 2 for p in outline):
+        raise ValueError("board.json pcb.outline needs at least three [x, y] vertices")
+    points = [[length_to_nm(x, "pcb.outline"), length_to_nm(y, "pcb.outline")] for x, y in outline]
     return points if points[0] == points[-1] else points + [points[0]]
 
 
@@ -1772,8 +1895,8 @@ def project_complete(bridge: ManagedBridge, stager: etch_daily.Stager, board_fil
                 raise ValueError("no PcbDoc template: pass --pcb-template or set pcb.template in board.json")
             native_template = _stage_input(stager, template)
             bridge.call("pcb.initialize", {"output_path": pcb_native, "template_path": native_template,
-                                           "vertices_nm": _outline_nm(pcb.get("outline_mm"))})
-            steps.append(f"initialized {pcb['file']} ({len(pcb['outline_mm'])}-vertex outline)")
+                                           "vertices_nm": _outline_nm(pcb)})
+            steps.append(f"initialized {pcb['file']} ({len(pcb.get('outline') or pcb.get('outline_mm'))}-vertex outline)")
         to_add.append(pcb_native)
     outjob = board.get("outjob") or {}
     if outjob.get("file"):
@@ -2034,7 +2157,7 @@ def export(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, us
         if key:
             cache = stager.settings.state_dir / "exports" / f"{key}.json"
         if use_cache and cache is not None and cache.is_file():
-            return json.loads(cache.read_text(encoding="utf-8"))
+            return etch_design.upgrade(json.loads(cache.read_text(encoding="utf-8")))
     # Read-only: a library missing locally does not change the design state; it is warned about, not fatal.
     native, _directory, _local = _native_project(stager, project, allow_missing_libraries=True)
     result = inspect_design_state(bridge, stager.settings, native)

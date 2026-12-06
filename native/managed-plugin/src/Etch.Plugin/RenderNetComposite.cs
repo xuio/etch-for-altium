@@ -20,7 +20,6 @@ internal static partial class RenderActions
 {
     private const int CompositeDarkenAlpha = 120;   // extra black over the dimmed frame (0-255)
     private const float CompositeOutlinePx = 2f;
-    private const uint CompositeDefaultFillRgb = 0xFFD400; // amber-yellow
 
     private enum NetShapeKind { Line, Arc, Disc, Poly }
 
@@ -40,53 +39,53 @@ internal static partial class RenderActions
         void Add(PCB.IPCB_Primitive value, string? layerOverride)
         {
             var layer = layerOverride ?? RoomActions.LayerName(board, value);
-            switch (value.Internal_GetState_ObjectID())
+            switch (AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()))
             {
-                case (int)PCB.TObjectId.eTrackObject:
+                case "eTrackObject":
                 {
                     var track = (PCB.IPCB_Track)value;
                     if (track.GetState_IsKeepout()) return;
                     shapes.Add(new(NetShapeKind.Line, "track", layer, [Mm(track.GetState_X1()), Mm(track.GetState_Y1()), Mm(track.GetState_X2()), Mm(track.GetState_Y2()), Mm(track.GetState_Width())]));
                     break;
                 }
-                case (int)PCB.TObjectId.eArcObject:
+                case "eArcObject":
                 {
                     var arc = (PCB.IPCB_Arc)value;
                     if (arc.GetState_IsKeepout()) return;
                     shapes.Add(new(NetShapeKind.Arc, "arc", layer, [Mm(arc.GetState_CenterX()), Mm(arc.GetState_CenterY()), Mm(arc.GetState_Radius()), arc.GetState_StartAngle(), arc.GetState_EndAngle(), Mm(arc.GetState_LineWidth())]));
                     break;
                 }
-                case (int)PCB.TObjectId.eViaObject:
+                case "eViaObject":
                 {
                     var via = (PCB.IPCB_Via)value;
                     shapes.Add(new(NetShapeKind.Disc, "via", null, [Mm(via.GetState_XLocation()), Mm(via.GetState_YLocation()), Mm(via.GetState_Size())], Layers: PcbCopperActions.ViaLayerNames(board, via)));
                     break;
                 }
-                case (int)PCB.TObjectId.ePadObject:
+                case "ePadObject":
                 {
                     var pad = (PCB.IPCB_Pad)value;
-                    var multi = (int)value.Internal_GetState_Layer() == (int)PCB.TV6_Layer.eV6_MultiLayer;
+                    var multi = (int)value.Internal_GetState_Layer() == (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer");
                     var variant = multi && (pad.GetState_MidXSize() != pad.GetState_TopXSize() || pad.GetState_MidYSize() != pad.GetState_TopYSize()
                         || pad.GetState_BotXSize() != pad.GetState_TopXSize() || pad.GetState_BotYSize() != pad.GetState_TopYSize()
                         || pad.Internal_GetState_MidShape() != pad.Internal_GetState_TopShape() || pad.Internal_GetState_BotShape() != pad.Internal_GetState_TopShape());
                     shapes.Add(PadShape(pad, topLayer, multi ? null : layer) with { LayerVariant = variant });
                     break;
                 }
-                case (int)PCB.TObjectId.eRegionObject:
+                case "eRegionObject":
                 {
                     var region = (PCB.IPCB_Region)value;
                     if (region.GetState_IsKeepout()) return;
                     shapes.Add(new(NetShapeKind.Poly, layerOverride is null ? "region" : "polygon_piece", layer, [], RegionContoursMm(region)));
                     break;
                 }
-                case (int)PCB.TObjectId.eFillObject:
+                case "eFillObject":
                 {
                     var bounds = PCB.IPCB_PrimitiveHelper.BoundingRectangle(value);
                     double x1 = Mm(bounds.X1), y1 = Mm(bounds.Y1), x2 = Mm(bounds.X2), y2 = Mm(bounds.Y2);
                     shapes.Add(new(NetShapeKind.Poly, "fill", layer, [], [[[x1, y1], [x2, y1], [x2, y2], [x1, y2]]], Approx: "fill_as_bounding_rectangle"));
                     break;
                 }
-                case (int)PCB.TObjectId.ePolyObject:
+                case "ePolyObject":
                 {
                     var group = (PCB.IPCB_Group)value;
                     var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create(group);
@@ -95,7 +94,7 @@ internal static partial class RenderActions
                     {
                         iterator.SetState_FilterAll();
                         for (var child = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); child is not null; child = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                            if (child.Internal_GetState_ObjectID() is (int)PCB.TObjectId.eRegionObject or (int)PCB.TObjectId.eTrackObject or (int)PCB.TObjectId.eArcObject)
+                            if (AltiumEnum.NameOf((PCB.TObjectId)child.Internal_GetState_ObjectID()) is "eRegionObject" or "eTrackObject" or "eArcObject")
                                 Add(child, layer ?? "");
                     }
                     finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
@@ -225,8 +224,13 @@ internal static partial class RenderActions
         return new(r0[0]!.GetValue<double>(), r0[1]!.GetValue<double>(), r0[2]!.GetValue<double>(), r1[0]!.GetValue<double>(), r1[1]!.GetValue<double>(), r1[2]!.GetValue<double>());
     }
 
-    internal static uint CompositeFillRgb(uint? colorBgr) => colorBgr is { } bgr && bgr != DefaultHighlightColorBgr
-        ? ((bgr & 0xFF) << 16) | (bgr & 0xFF00) | ((bgr >> 16) & 0xFF) : CompositeDefaultFillRgb;
+    /// <summary>The fill is the colour Altium draws the highlighted net in (the net colour set for the highlight,
+    /// default DefaultHighlightColorBgr), never a colour etch picks.</summary>
+    internal static uint CompositeFillRgb(uint? colorBgr)
+    {
+        var bgr = colorBgr ?? DefaultHighlightColorBgr;
+        return ((bgr & 0xFF) << 16) | (bgr & 0xFF00) | ((bgr >> 16) & 0xFF);
+    }
 
     /// <summary>Darken the source frame and draw the shapes (layer filter: null = every shape) as fill + outline.</summary>
     private static NetComposite ComposeNet(string sourcePath, string suffix, RenderLayerResolver.Affine affine, IReadOnlyList<NetShape> shapes, string? layer, uint fillRgb, Dictionary<string, int> collectionIssues, string? topLayerName)
@@ -247,6 +251,7 @@ internal static partial class RenderActions
         PointF P(double xmm, double ymm) { var (px, py) = affine.Apply(xmm, ymm); return new((float)px, (float)py); }
         float W(double mm) => (float)Math.Max(1.0, mm * scale);
 
+        RenderOutputWrites.WaitFor(sourcePath);
         using var source = new Bitmap(sourcePath);
         using var bitmap = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bitmap))

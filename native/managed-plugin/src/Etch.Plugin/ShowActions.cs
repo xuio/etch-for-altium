@@ -164,13 +164,13 @@ internal static class ShowActions
         var uid = JsonFields.String(target, "unique_id");
         if (string.IsNullOrWhiteSpace(name) == string.IsNullOrWhiteSpace(uid))
             throw new ApiException(400, "SHOW_TARGET_SELECTOR_INVALID", "A net target needs exactly one of name or unique_id.");
-        var nets = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eNetObject).Cast<PCB.IPCB_Net>()
+        var nets = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>()
             .Where(value => name is { Length: > 0 } ? string.Equals(value.GetState_Name(), name, StringComparison.OrdinalIgnoreCase) : value.GetState_UniqueId() == uid).ToList();
         var net = Exactly(nets, name is { Length: > 0 } ? "name" : "unique_id")[0];
         var members = new List<PCB.IPCB_Primitive>();
         foreach (var value in objects)
         {
-            if (value.Internal_GetState_ObjectID() is (int)PCB.TObjectId.eNetObject or (int)PCB.TObjectId.eRuleObject or (int)PCB.TObjectId.eViolationObject)
+            if (AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "eNetObject" or "eRuleObject" or "eViolationObject")
                 continue;
             PCB.IPCB_Net? candidate;
             // GetState_Net throws on non-electrical objects (spec §3.5); those are not members.
@@ -188,7 +188,7 @@ internal static class ShowActions
 
     private static List<PCB.IPCB_Primitive> PadTargets(List<PCB.IPCB_Primitive> objects, JsonElement target)
     {
-        var pads = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePadObject).ToList();
+        var pads = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")).ToList();
         if (JsonFields.String(target, "unique_id") is { Length: > 0 } uid)
             return Exactly(pads.Where(value => Uid(value) == uid).ToList(), "unique_id");
         var designator = RequiredString(target, "designator");
@@ -202,12 +202,12 @@ internal static class ShowActions
     private static List<PCB.IPCB_Primitive> ComponentTargets(List<PCB.IPCB_Primitive> objects, JsonElement target)
     {
         if (JsonFields.String(target, "unique_id") is { Length: > 0 } uid)
-            return Exactly(objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject && Uid(value) == uid).ToList(), "unique_id");
+            return Exactly(objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject") && Uid(value) == uid).ToList(), "unique_id");
         return Exactly(ComponentsByDesignator(objects, RequiredString(target, "designator")), "designator");
     }
 
     private static List<PCB.IPCB_Primitive> ComponentsByDesignator(List<PCB.IPCB_Primitive> objects, string designator) => objects
-        .Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject && string.Equals(Designator((PCB.IPCB_Component)value), designator, StringComparison.OrdinalIgnoreCase)).ToList();
+        .Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject") && string.Equals(Designator((PCB.IPCB_Component)value), designator, StringComparison.OrdinalIgnoreCase)).ToList();
 
     private static Plan Direct(PCB.IPCB_Board board, string path, string sha, List<PCB.IPCB_Primitive> targets) =>
         new("direct", true, Records(board, path, sha, targets), targets, targets, null, null, new { matched_count = targets.Count });
@@ -235,7 +235,7 @@ internal static class ShowActions
             var (match, status) = ResolveViolationPrimitive(objects, primitive);
             if (match is not null && storedBounds is not null && !SameBounds(match, storedBounds))
                 (match, status) = (null, "moved");
-            if (match is not null && primitive.TryGetProperty("object_id", out var objectId) && objectId.ValueKind == JsonValueKind.Number && objectId.GetInt32() != match.Internal_GetState_ObjectID())
+            if (match is not null && StoredObjectId(primitive) is int storedId && storedId != match.Internal_GetState_ObjectID())
                 (match, status) = (null, "changed");
             if (match is null)
                 stale ??= status;
@@ -256,18 +256,33 @@ internal static class ShowActions
         return new Plan("bounds-only", false, null, [], [], frame, stale, detail);
     }
 
+    /// <summary>The object kind of a stored violation primitive, by name: <c>object_kind</c>, else the older
+    /// <c>family</c> name when the running Altium knows it, else (files from before names) the <c>object_id</c> number.
+    /// A renumbered Altium therefore still matches stored rows.</summary>
+    internal static int? StoredObjectId(JsonElement primitive)
+    {
+        if (primitive.TryGetProperty("object_kind", out var kind) && kind.ValueKind == JsonValueKind.String)
+            return (int)AltiumKinds.Read<PCB.TObjectId>(primitive, "object_kind", "object_id");
+        if (JsonFields.String(primitive, "family") is { Length: > 0 } family)
+        {
+            try { return (int)AltiumEnum.ReadKind<PCB.TObjectId>(new AltiumKindInput(family, null, "family")); }
+            catch (AltiumKindException) { } // not a member name (older rows): use the number below
+        }
+        return primitive.TryGetProperty("object_id", out var id) && id.ValueKind == JsonValueKind.Number ? id.GetInt32() : null;
+    }
+
     private static (PCB.IPCB_Primitive? Match, string Status) ResolveViolationPrimitive(List<PCB.IPCB_Primitive> objects, JsonElement primitive)
     {
-        var candidates = objects.Where(value => value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eViolationObject);
+        var candidates = objects.Where(value => value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eViolationObject"));
         List<PCB.IPCB_Primitive> matches;
         if (JsonFields.String(primitive, "unique_id") is { Length: > 0 } uid)
             matches = candidates.Where(value => Uid(value) == uid).ToList();
-        else if (primitive.TryGetProperty("object_id", out var id) && id.ValueKind == JsonValueKind.Number && id.GetInt32() == (int)PCB.TObjectId.ePadObject
+        else if (StoredObjectId(primitive) == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")
             && JsonFields.String(primitive, "name") is { Length: > 0 } pad && primitive.TryGetProperty("owner_component", out var owner) && owner.ValueKind == JsonValueKind.Object
             && JsonFields.String(owner, "designator") is { Length: > 0 } designator)
         {
             var components = ComponentsByDesignator(objects, designator);
-            matches = candidates.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePadObject && ((PCB.IPCB_Pad)value).GetState_Name() == pad
+            matches = candidates.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") && ((PCB.IPCB_Pad)value).GetState_Name() == pad
                 && Owner(value) is { } component && components.Any(candidate => SameObject(candidate, component))).ToList();
         }
         else
@@ -296,7 +311,7 @@ internal static class ShowActions
             case "dimension_parent":
                 // Generated dimension tracks/text regenerate their GUIDs; select the owning dimension.
                 var parent = RequiredString(locator, "dimension_guid");
-                matches = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eDimensionObject && string.Equals(Guid(value), parent, StringComparison.OrdinalIgnoreCase)).ToList();
+                matches = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eDimensionObject") && string.Equals(Guid(value), parent, StringComparison.OrdinalIgnoreCase)).ToList();
                 strategy = "owner";
                 break;
             case "fingerprint_only":
@@ -426,7 +441,7 @@ internal static class ShowActions
         var objects = ObjectRecords.SchObjects(document, owners).Where(ObjectRecords.IsSchSelectable).OfType<SCH.ISch_GraphicalObject>().ToList();
         SCH.ISch_GraphicalObject? Parent(SCH.ISch_GraphicalObject value) => owners.TryGetValue(value, out var parent) && !ReferenceEquals(parent, document) ? parent as SCH.ISch_GraphicalObject : null;
         ObjectRecords.Record Record(SCH.ISch_GraphicalObject value) => ObjectRecords.Sch(value, owners.TryGetValue(value, out var parent) ? parent : null, path, sha);
-        var components = objects.Where(value => value.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eSchComponent).Cast<SCH.ISch_Component>().ToList();
+        var components = objects.Where(value => value.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent")).Cast<SCH.ISch_Component>().ToList();
 
         SCH.ISch_GraphicalObject? pin = null;
         List<SCH.ISch_GraphicalObject> selected;
@@ -436,7 +451,7 @@ internal static class ShowActions
         {
             case "schematic-pin":
             {
-                var pins = objects.Where(value => value.Internal_GetState_ObjectId() == (int)SCH.TObjectId.ePin).Cast<SCH.ISch_Pin>().ToList();
+                var pins = objects.Where(value => value.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("ePin")).Cast<SCH.ISch_Pin>().ToList();
                 List<SCH.ISch_Pin> matches;
                 if (JsonFields.String(target, "unique_id") is { Length: > 0 } uid)
                     matches = pins.Where(value => SchUid(value) == uid).ToList();
@@ -481,7 +496,7 @@ internal static class ShowActions
                 var uid = RequiredString(locator, "unique_id");
                 var match = Exactly(objects.Where(value => SchUid(value) == uid).ToList(), "locator.unique_id")[0];
                 var parent = Parent(match);
-                if (match.Internal_GetState_ObjectId() == (int)SCH.TObjectId.ePin)
+                if (match.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
                     pin = match;
                 selected = [parent ?? match];
                 strategy = parent is null ? "direct" : "owner";

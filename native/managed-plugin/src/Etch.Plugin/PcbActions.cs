@@ -14,7 +14,7 @@ internal static class PcbActions
     {
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
-        var violations = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eViolationObject).ToArray();
+        var violations = PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eViolationObject"));
         if (violations.Length == 0)
             return 0;
         server.PreProcess();
@@ -38,6 +38,8 @@ internal static class PcbActions
 
     internal static object RunDrc(IClient client, JsonElement parameters)
     {
+        using var profSpan = Prof.Span("pcb.drc");
+        JobProgress.Phase("Running design rule check");
         JsonFields.Only(parameters, "pcb.drc params", "path", "report_path", "collision_check", "collision_max_violations", "collision_rule_policy");
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("path", out var pathValue) || pathValue.ValueKind != JsonValueKind.String)
             throw new ApiException(400, "PATH_REQUIRED", "pcb.drc requires string params.path.");
@@ -60,14 +62,22 @@ internal static class PcbActions
         // Always text: the collision pass requires report count == typed violation count.
         var collisionReport = config.RequireAllowedPath(Path.Combine(Path.GetDirectoryName(report)!, Path.GetFileNameWithoutExtension(report) + "-collision.txt"));
         Directory.CreateDirectory(Path.GetDirectoryName(report)!);
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+        IServerDocument document;
+        using (Prof.SpanPath("drc.open", path))
+            document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var initiallyModified = document.GetModified();
-        var nativeHashBefore = HashFile(path);
+        string nativeHashBefore;
+        using (Prof.Span("drc.hash"))
+            nativeHashBefore = HashFile(path);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
-        var polygons = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePolyObject).Cast<PCB.IPCB_Polygon>().ToArray();
-        var shelved = polygons.Where(PcbPolygonNative.IsShelved).Select(PolygonIdentity).Order(StringComparer.Ordinal).ToArray();
-        var unpoured = polygons.Where(value => !PcbPolygonNative.IsShelved(value) && !value.GetState_Poured()).Select(PolygonIdentity).Order(StringComparer.Ordinal).ToArray();
+        string[] shelved, unpoured;
+        using (Prof.Span("drc.polygon_preflight"))
+        {
+            var polygons = PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).Cast<PCB.IPCB_Polygon>().ToArray();
+            shelved = polygons.Where(PcbPolygonNative.IsShelved).Select(PolygonIdentity).Order(StringComparer.Ordinal).ToArray();
+            unpoured = polygons.Where(value => !PcbPolygonNative.IsShelved(value) && !value.GetState_Poured()).Select(PolygonIdentity).Order(StringComparer.Ordinal).ToArray();
+        }
         if (shelved.Length != 0 || unpoured.Length != 0)
             throw new ApiException(409, "DRC_POLYGON_STATE_REQUIRES_OPERATOR_DECISION",
                 "Native batch DRC would open a modal because the board contains shelved or modified-but-unpoured polygons.",
@@ -80,40 +90,56 @@ internal static class PcbActions
         // RunBatchDesignRuleCheck appends to the board's transient violation
         // collection. Remove prior derived markers first or a clean rerun can
         // continue reporting objects that no longer have an opposing primitive.
-        var clearedPriorViolationCount = ClearTransientViolations(path);
+        int clearedPriorViolationCount;
+        using (Prof.Span("drc.clear_violations"))
+            clearedPriorViolationCount = ClearTransientViolations(path);
         // Census first (typed IPCB_Board2 options); the collision pass restores exactly this state
         // and clears its own markers, so the main pass below runs on the board's own options and
         // its transient violations are the ones left for design.show.
         var census = PcbCollisionActions.Census(PcbCollisionActions.Options(board));
+        var format = Path.GetExtension(report).Equals(".txt", StringComparison.OrdinalIgnoreCase) ? AltiumEnum.Value<PCB.TDRCReportFileFormat>("eDRC_Text") : AltiumEnum.Value<PCB.TDRCReportFileFormat>("eDRC_HTML");
+        // The main pass already checks the authored kind-24 rules when they are in its rule set: then the collision
+        // block comes from it (DrcCollisionCore) and no separate pass runs. On any doubt afterwards the separate pass
+        // runs as before (prior markers cleared, collision pass, main pass again).
+        var mainPassMayCover = DrcCollisionCore.MainPassMayCover(collisionCheck, collisionRulePolicy, census.batch_rule_kinds, census.create_violation_objects,
+            collisionCheck && collisionRulePolicy == "as-authored" && PcbCollisionActions.AnyEnabledRule(board));
         object? collision = null;
         bool? collisionPassed = null;
-        if (collisionCheck)
+        if (collisionCheck && !mainPassMayCover)
+            RunCollisionPass();
+        var (passed, violationObjects) = RunMainPass();
+        if (mainPassMayCover)
         {
-            try { (collision, collisionPassed) = PcbCollisionActions.CollisionPass(server, board, path, nativeHashBefore, collisionReport, collisionMaxViolations, collisionRulePolicy, census); }
-            catch
+            if (PcbCollisionActions.FromMainPass(board, path, nativeHashBefore, report, format != AltiumEnum.Value<PCB.TDRCReportFileFormat>("eDRC_Text"), violationObjects, census, collisionMaxViolations) is { } fromMain)
             {
-                if (!initiallyModified)
-                    document.SetModified(false);
-                throw;
+                (collision, collisionPassed) = fromMain;
+                // No separate pass ran: a collision report left by an earlier run must not pass for this one.
+                if (File.Exists(collisionReport))
+                    File.Delete(collisionReport);
+            }
+            else
+            {
+                Prof.Count("drc.collision_fallback");
+                using (Prof.Span("drc.clear_violations"))
+                    ClearTransientViolations(path);
+                RunCollisionPass();
+                (passed, violationObjects) = RunMainPass();
             }
         }
-        var format = Path.GetExtension(report).Equals(".txt", StringComparison.OrdinalIgnoreCase) ? PCB.TDRCReportFileFormat.eDRC_Text : PCB.TDRCReportFileFormat.eDRC_HTML;
-        var passed = PCB.IPCB_BoardHelper.RunBatchDesignRuleCheck(board, report, format, false, false);
-        if (!File.Exists(report))
-            throw new ApiException(422, "DRC_EXECUTION_FAILED", "Native batch DRC did not produce its report.", new
-            {
-                path,
-                report,
-                native_pass_result = passed
-            });
+        object[] violations;
+        using (Prof.Span("drc.readback"))
+            violations = violationObjects.Select(ViolationDetails).ToArray();
+        var summary = format == AltiumEnum.Value<PCB.TDRCReportFileFormat>("eDRC_Text") ? ParseTextDrcSummary(report) : null;
         var info = new FileInfo(report);
-        using var stream = File.OpenRead(report);
-        var hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-        var summary = format == PCB.TDRCReportFileFormat.eDRC_Text ? ParseTextDrcSummary(report) : null;
-        var violations = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eViolationObject).Select(ViolationDetails).ToArray();
-        if (!initiallyModified)
-            document.SetModified(false);
-        var nativeHashAfter = HashFile(path);
+        string hash, nativeHashAfter;
+        using (Prof.Span("drc.hash"))
+        {
+            using (var stream = File.OpenRead(report))
+                hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            if (!initiallyModified)
+                document.SetModified(false);
+            nativeHashAfter = HashFile(path);
+        }
         if (nativeHashAfter != nativeHashBefore)
             throw new ApiException(500, "DRC_MUTATED_NATIVE_FILE", "Native DRC changed the PcbDoc bytes.", new
             {
@@ -131,7 +157,7 @@ internal static class PcbActions
             main_pass = new
             {
                 checked_kinds = census.batch_rule_kinds,
-                component_clearance_in_batch = census.batch_rule_kinds.Contains((int)PCB.TRuleKind.eRule_ComponentClearance),
+                component_clearance_in_batch = census.batch_rule_kinds.Contains((int)AltiumEnum.Value<PCB.TRuleKind>("eRule_ComponentClearance")),
                 max_violations = census.max_violations,
                 // At the native limit: further violations may exist (a lower bound, not a total).
                 truncated = violations.Length >= census.max_violations,
@@ -153,6 +179,34 @@ internal static class PcbActions
             native_sha256_after = nativeHashAfter,
             authority = "transient native violation collection clear plus IPCB_Board.RunBatchDesignRuleCheck and typed IPCB_Violation readback; native Boolean is board pass/fail while report existence proves execution"
         };
+
+        void RunCollisionPass()
+        {
+            using var span = Prof.Span("drc.collision");
+            try { (collision, collisionPassed) = PcbCollisionActions.CollisionPass(server, board, path, nativeHashBefore, collisionReport, collisionMaxViolations, collisionRulePolicy, census); }
+            catch
+            {
+                if (!initiallyModified)
+                    document.SetModified(false);
+                throw;
+            }
+        }
+
+        (bool Passed, PCB.IPCB_Primitive[] Violations) RunMainPass()
+        {
+            bool mainPassed;
+            using (Prof.Span("drc.main"))
+                mainPassed = PCB.IPCB_BoardHelper.RunBatchDesignRuleCheck(board, report, format, false, false);
+            if (!File.Exists(report))
+                throw new ApiException(422, "DRC_EXECUTION_FAILED", "Native batch DRC did not produce its report.", new
+                {
+                    path,
+                    report,
+                    native_pass_result = mainPassed
+                });
+            using (Prof.Span("drc.readback"))
+                return (mainPassed, DrcCollisionCore.Ordered(PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eViolationObject")), ViolationOrderKey));
+        }
     }
 
     private static object ViolationDetails(PCB.IPCB_Primitive violation)
@@ -175,6 +229,7 @@ internal static class PcbActions
         return new
         {
             object_id = violation.Internal_GetState_ObjectID(),
+            object_kind = AltiumKinds.PcbObject(violation.Internal_GetState_ObjectID()),
             unique_id = violation.GetState_UniqueId(),
             name = typed.GetState_Name(),
             description = typed.GetState_Description(),
@@ -185,6 +240,18 @@ internal static class PcbActions
             native_type = violation.GetType().FullName,
             getters = values
         };
+    }
+
+    /// <summary>The stable order key of a violation object (DrcCollisionCore.ViolationKey): never its per-run name or
+    /// unique id, so rows sort the same in every run and in both collision paths.</summary>
+    internal static string?[] ViolationOrderKey(PCB.IPCB_Primitive value)
+    {
+        var violation = (PCB.IPCB_Violation)value;
+        var rule = PCB.IPCB_ViolationHelper.GetState_Rule(violation) as PCB.IPCB_Rule;
+        var first = PCB.IPCB_ViolationHelper.GetState_Primitive1(violation);
+        var second = PCB.IPCB_ViolationHelper.GetState_Primitive2(violation);
+        return DrcCollisionCore.ViolationKey(rule?.GetState_Name(), rule?.GetState_UniqueId(), first?.GetState_UniqueId(), second?.GetState_UniqueId(),
+            violation.GetState_ShortDescriptorString(), violation.GetState_Description());
     }
 
     private static (bool Include, object? Value) ViolationValue(object? value)
@@ -205,8 +272,8 @@ internal static class PcbActions
     {
         var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(primitive);
         var objectId = primitive.Internal_GetState_ObjectID();
-        var component = objectId == (int)PCB.TObjectId.eComponentObject ? (PCB.IPCB_Component)primitive : null;
-        var rule = objectId == (int)PCB.TObjectId.eRuleObject ? (PCB.IPCB_Rule)primitive : null;
+        var component = objectId == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject") ? (PCB.IPCB_Component)primitive : null;
+        var rule = objectId == (int)AltiumEnum.Value<PCB.TObjectId>("eRuleObject") ? (PCB.IPCB_Rule)primitive : null;
         // Stored bounds let design.show frame a violation whose objects later changed (stale row);
         // rules have no geometry. Same convention as the shared object records (mm, AD26 units).
         double[]? bounds = null;
@@ -219,6 +286,7 @@ internal static class PcbActions
         {
             bounds_mm = bounds,
             object_id = objectId,
+            object_kind = AltiumKinds.PcbObject(objectId),
             family = ((PCB.TObjectId)objectId).ToString(),
             unique_id = primitive.GetState_UniqueId(),
             name = rule?.GetState_Name() ?? TryString(primitive, "GetState_Name"),
@@ -405,13 +473,13 @@ internal static class PcbActions
         // iterator with no UniqueID and default editor extents (1..7 inch).
         // Persisted copper/keepout regions have native UniqueIDs and remain
         // physical content for bounds and initialization.
-        if (id == (int)PCB.TObjectId.eRegionObject && string.IsNullOrEmpty(primitive.GetState_UniqueId()))
+        if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && string.IsNullOrEmpty(primitive.GetState_UniqueId()))
             return false;
-        if (id == (int)PCB.TObjectId.ePolyObject && !string.IsNullOrEmpty(outlineUniqueId) && primitive.GetState_UniqueId().Equals(outlineUniqueId, StringComparison.Ordinal))
+        if (id == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && !string.IsNullOrEmpty(outlineUniqueId) && primitive.GetState_UniqueId().Equals(outlineUniqueId, StringComparison.Ordinal))
             return false;
-        return id != (int)PCB.TObjectId.eRuleObject && id != (int)PCB.TObjectId.eNetObject && id != (int)PCB.TObjectId.eClassObject &&
-            id != (int)PCB.TObjectId.eDifferentialPairObject && id != (int)PCB.TObjectId.eFromToObject &&
-            id != (int)PCB.TObjectId.eBoardObject && id != (int)PCB.TObjectId.eBoardOutlineObject;
+        return id != (int)AltiumEnum.Value<PCB.TObjectId>("eRuleObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject") &&
+            id != (int)AltiumEnum.Value<PCB.TObjectId>("eDifferentialPairObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eFromToObject") &&
+            id != (int)AltiumEnum.Value<PCB.TObjectId>("eBoardObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eBoardOutlineObject");
     }
 
     internal static object Inspect(IClient client, JsonElement parameters)
@@ -630,11 +698,11 @@ internal static class PcbActions
         try
         {
             var outline = PCB.IPCB_BoardHelper.GetState_BoardOutline(board) ?? throw new ApiException(422, "BOARD_OUTLINE_UNAVAILABLE", path);
-            var orphanedPolygonRegions = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRegionObject && string.IsNullOrWhiteSpace(value.GetState_UniqueId()))
+            var orphanedPolygonRegions = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && string.IsNullOrWhiteSpace(value.GetState_UniqueId()))
                 .Cast<PCB.IPCB_Region>().Where(value => value.Internal_GetState_Kind() == 1 && value.Internal_GetState_Polygon() is null && string.IsNullOrWhiteSpace(value.GetState_Name())).ToArray();
             var rigidFlexAdvanced = (board as PCB.IPCB_BoardEx2)?.GetState_RigidFlexAdvanced() ?? false;
             var redundantStackRegions = !rigidFlexAdvanced && outline.GetState_BendingLinesCount() == 0
-                ? PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRegionObject && string.IsNullOrWhiteSpace(value.GetState_UniqueId()))
+                ? PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && string.IsNullOrWhiteSpace(value.GetState_UniqueId()))
                     .Cast<PCB.IPCB_Region>().Where(value => value.Internal_GetState_Kind() == 3).ToArray()
                 : [];
             server.PreProcess();
@@ -649,7 +717,7 @@ internal static class PcbActions
                 {
                     var segment = new PCB.PolySegment
                     {
-                        Kind = PCB.TPolySegmentType.ePolySegmentLine,
+                        Kind = AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"),
                         Vx = vertices[index].x,
                         Vy = vertices[index].y
                     };
@@ -718,11 +786,22 @@ internal static class PcbActions
 
     private static Snapshot BuildSnapshot(string path, PCB.IPCB_Board board)
     {
+        using var profWalk = Prof.Span("pcb.snapshot");
+        var profPart = Prof.Span("pcb.snapshot.layers");
         var layers = InspectLayers(board);
+        profPart.Dispose();
+        profPart = Prof.Span("pcb.snapshot.rules");
         var rules = InspectRules(board);
+        profPart.Dispose();
+        profPart = Prof.Span("pcb.snapshot.stack_profiles");
         var stackProfiles = InspectStackImpedanceProfiles(board);
+        profPart.Dispose();
+        profPart = Prof.Span("pcb.snapshot.bounds");
         var bounds = InspectBoardContentBounds(board);
+        profPart.Dispose();
+        profPart = Prof.Span("pcb.snapshot.outline");
         var outline = InspectBoardOutline(board);
+        profPart.Dispose();
         var outlineExtents = OutlineExtents(outline);
         var outlineDimensions = new OutlineDimensionsReadback(outlineExtents.Width, outlineExtents.Height, NativeUnits.CoordToMillimeters(outlineExtents.Width), NativeUnits.CoordToMillimeters(outlineExtents.Height));
         var plausibilityWarnings = new List<string>();
@@ -787,7 +866,7 @@ internal static class PcbActions
         {
             var segment = PCB.IPCB_PolygonHelper.GetState_Segments(outline, index);
             var next = PCB.IPCB_PolygonHelper.GetState_Segments(outline, (index + 1) % count);
-            if (segment.Kind == PCB.TPolySegmentType.ePolySegmentLine)
+            if (segment.Kind == AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"))
                 tracks.Add(new
                 {
                     x1_internal = segment.Vx,

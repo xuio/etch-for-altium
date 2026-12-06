@@ -23,14 +23,34 @@ public sealed class WorkerEntry
         Etch.Plugin.AutomationModule.BeginInvocation(typedClient, typedDispatcher, typedLeaseRegistrar, typedRetentionRegistrar);
         try
         {
-            return Envelope(() => Etch.Plugin.ManagedActions.Execute(typedClient, action, Parse(parametersJson)));
+            return Envelope(() =>
+            {
+                var parameters = Parse(parametersJson);
+                // Quiet Altium for mutating batch jobs; restored before the job answers, or earlier by QuietGate
+                // before a capture or an expected dialog.
+                Etch.Plugin.QuietAltium.Begin(typedClient, action, Etch.Plugin.CapabilityCatalog.Find(action)?.Mutating == true, parameters,
+                    (step, error) => Etch.Plugin.AutomationModule.WriteDiagnostic("quiet-" + step, error.ToString()));
+                try
+                {
+                    var result = Etch.Plugin.ManagedActions.Execute(typedClient, action, parameters);
+                    using (Etch.Plugin.Prof.SpanN("render.write_flush", Etch.Plugin.RenderOutputWrites.Pending))
+                        Etch.Plugin.RenderOutputWrites.Flush();   // a job answers only after its output files are on disk
+                    return result;
+                }
+                finally { Etch.Plugin.QuietGate.Exit(); }
+            });
         }
         finally
         {
+            try { Etch.Plugin.RenderOutputWrites.Flush(); }   // a failed job still leaves no write behind
+            catch (Exception) { }
             Etch.Plugin.ForegroundLease.Release();
             Etch.Plugin.AutomationModule.EndInvocation();
         }
     }
+    /// <summary>Attach (null: detach) the running job's progress sink before <see cref="Execute"/>; an older host never
+    /// calls it, and an older worker without it simply reports no progress.</summary>
+    public void AttachProgress(object? sink) => Etch.Plugin.JobProgress.Attach(sink as Action<int, string?, double, double>);
     public string SessionSummary(string id) => Envelope(() => Etch.Plugin.IpcFootprintActions.SessionSummary(id));
     public string CancelSession(string id) => Envelope(() => Etch.Plugin.IpcFootprintActions.CancelSession(id));
 
@@ -52,6 +72,7 @@ public sealed class WorkerEntry
         catch (Exception ex)
         {
             var api = ex as Etch.Plugin.ApiException;
+            var missing = api is null ? Etch.Plugin.AltiumEnum.FindMissing(ex) : null;
             try
             {
                 return JsonSerializer.Serialize(new
@@ -59,10 +80,10 @@ public sealed class WorkerEntry
                     ok = false,
                     error = new
                     {
-                        http_status = api?.HttpStatus ?? 500,
-                        code = api?.Code ?? "ALTIUM_OPERATION_FAILED",
-                        message = ex.Message,
-                        details = api?.Details,
+                        http_status = api?.HttpStatus ?? (missing is null ? 500 : Etch.Plugin.AltiumEnumMemberMissingException.HttpStatus),
+                        code = api?.Code ?? (missing is null ? "ALTIUM_OPERATION_FAILED" : Etch.Plugin.AltiumEnumMemberMissingException.Code),
+                        message = missing?.Message ?? ex.Message,
+                        details = api?.Details ?? missing?.Details,
                         exception_type = ex.GetType().FullName
                     }
                 }, Etch.Plugin.JsonOptions.Default);

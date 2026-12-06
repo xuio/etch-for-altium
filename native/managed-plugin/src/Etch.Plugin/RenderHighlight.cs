@@ -357,7 +357,7 @@ internal static partial class RenderActions
         var snapshot = objects.Select(value => value.GetState_Selected()).ToArray();
         PCB.IPCB_Net? net = null;
         if (request.Mode == "net-color")
-            net = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eNetObject).Cast<PCB.IPCB_Net>()
+            net = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>()
                 .FirstOrDefault(value => string.Equals(value.GetState_Name(), request.NetName, StringComparison.OrdinalIgnoreCase))
                 ?? throw new ApiException(404, "HIGHLIGHT_NET_NOT_FOUND", request.NetName ?? "", new { net_name = request.NetName });
 
@@ -367,7 +367,7 @@ internal static partial class RenderActions
         {
             foreach (var value in objects)
                 value.SetState_Selected(false);
-            if (!manager.HighlightByExpression(request.Expression, raw, new RT_Workspace.THighlightMethodSet(new[] { RT_Workspace.THighlightMethod.eHighlight_Select })))
+            if (!manager.HighlightByExpression(request.Expression, raw, new RT_Workspace.THighlightMethodSet(new[] { AltiumEnum.Value<RT_Workspace.THighlightMethod>("eHighlight_Select") })))
                 throw new ApiException(422, "HIGHLIGHT_QUERY_FAILED", "AD26 HighlightByExpression returned false for match enumeration.", new { expression = request.Expression });
             matches = objects.Where(value => value.GetState_Selected()).ToArray();
         }
@@ -405,23 +405,23 @@ internal static partial class RenderActions
                 net.SetState_Color(request.ColorBgr!.Value);
                 net.SetState_OverrideColorForDraw(true);
                 net.SetState_IsHighlighted(true);
-                net.SetState_LiveHighlightMode((int)PCB.TLiveHighlightMode.eLiveHighlightMode_High);
+                net.SetState_LiveHighlightMode((int)AltiumEnum.Value<PCB.TLiveHighlightMode>("eLiveHighlightMode_High"));
                 options.SetState_UseNetColorForHighlight(true);
                 options.SetState_HighlightFull(true);
                 options.SetState_ShowAllPrimitivesInHighlightedNets(true);
                 applied = ["IPCB_Net.Color", "IPCB_Net.OverrideColorForDraw", "IPCB_Net.IsHighlighted", "eLiveHighlightMode_High"];
                 // N10: dim every non-matching object as well (cleared by the clear_highlights restore step).
-                if (manager.HighlightByExpression(request.Expression, raw, new RT_Workspace.THighlightMethodSet(new[] { RT_Workspace.THighlightMethod.eHighlight_Dim })))
+                if (manager.HighlightByExpression(request.Expression, raw, new RT_Workspace.THighlightMethodSet(new[] { AltiumEnum.Value<RT_Workspace.THighlightMethod>("eHighlight_Dim") })))
                     applied = [.. applied, "eHighlight_Dim"];
             }
             else
             {
                 var methods = request.Mode switch
                 {
-                    "filter" => new[] { RT_Workspace.THighlightMethod.eHighlight_Filter },
-                    "dim" => new[] { RT_Workspace.THighlightMethod.eHighlight_Dim },
-                    "dim-thicken" => new[] { RT_Workspace.THighlightMethod.eHighlight_Dim, RT_Workspace.THighlightMethod.eHighlight_Thicken },
-                    _ => new[] { RT_Workspace.THighlightMethod.eHighlight_Graph, RT_Workspace.THighlightMethod.eHighlight_Thicken }
+                    "filter" => new[] { AltiumEnum.Value<RT_Workspace.THighlightMethod>("eHighlight_Filter") },
+                    "dim" => new[] { AltiumEnum.Value<RT_Workspace.THighlightMethod>("eHighlight_Dim") },
+                    "dim-thicken" => new[] { AltiumEnum.Value<RT_Workspace.THighlightMethod>("eHighlight_Dim"), AltiumEnum.Value<RT_Workspace.THighlightMethod>("eHighlight_Thicken") },
+                    _ => new[] { AltiumEnum.Value<RT_Workspace.THighlightMethod>("eHighlight_Graph"), AltiumEnum.Value<RT_Workspace.THighlightMethod>("eHighlight_Thicken") }
                 };
                 applied = methods.Select(value => value.ToString()).ToArray();
                 if (!manager.HighlightByExpression(request.Expression, raw, new RT_Workspace.THighlightMethodSet(methods)))
@@ -653,6 +653,8 @@ internal static partial class RenderActions
     /// are inclusive pixel coordinates <c>[left, top, right, bottom]</c> or null when equal.</summary>
     private static object PixelDiff(string firstPath, string secondPath)
     {
+        RenderOutputWrites.WaitFor(firstPath);
+        RenderOutputWrites.WaitFor(secondPath);
         using var first = new Bitmap(firstPath);
         using var second = new Bitmap(secondPath);
         int width = first.Width, height = first.Height;

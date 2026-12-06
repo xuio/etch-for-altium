@@ -1,4 +1,5 @@
 from __future__ import annotations
+import contextlib as _contextlib
 from .etch_product import env_get, env_has
 
 """Authenticated client for the HTTP server hosted inside the Altium extension."""
@@ -7,7 +8,9 @@ from dataclasses import dataclass, field
 from collections import Counter
 from typing import Any, Callable
 import hmac
+import http.client
 import ssl
+import threading
 import uuid
 import json
 import math
@@ -23,7 +26,7 @@ import xml.etree.ElementTree as ET
 from functools import lru_cache
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPHandler, HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 from pathlib import Path
 import hashlib
 from .model_alignment import build_alignment_html, build_alignment_plan
@@ -76,6 +79,22 @@ def _normalize_schematic_cosmetic_strokes(root: ET.Element) -> int:
     return normalized
 
 
+
+def client_header() -> str:
+    """X-Etch-Client for the plugin's access log: "cli", or "mcp; mode=<full|restricted|read-only>" inside the MCP
+    server (ETCH_CLIENT_KIND=mcp), plus "; label=<ETCH_CLIENT_LABEL>" when set. Carries no secret; the plugin keeps
+    only [A-Za-z0-9 ._:/@+-] of the label."""
+    kind = "mcp" if os.environ.get("ETCH_CLIENT_KIND") == "mcp" else "cli"
+    value = kind
+    if kind == "mcp":
+        try:
+            from .etch_mcp_catalog import access_mode
+            value += "; mode=" + access_mode()
+        except Exception:             # the header is informational; never fail a request over it
+            pass
+    label = re.sub(r"[^A-Za-z0-9 ._:/@+-]", "", os.environ.get("ETCH_CLIENT_LABEL", ""))[:64].strip()
+    return value + ("; label=" + label if label else "")
+
 class ManagedBridgeError(RuntimeError):
     def __init__(self, status: int, payload: dict):
         self.status = status
@@ -87,8 +106,18 @@ class ManagedBridgeError(RuntimeError):
 TERMINAL_JOB_STATES = frozenset({"succeeded", "failed", "canceled", "interrupted"})
 #: Longest single long-poll request (the host caps wait_ms at 25 s).
 LONG_POLL_S = 20.0
+#: Long-poll cap while a progress display (``on_poll``) is installed, so it sees ``progress`` about once a second.
+PROGRESS_POLL_S = 1.0
 #: ``wait_timeout_s`` sentinel: reuse ``timeout_s`` as the job deadline (pre-2026-09-26 behaviour).
 LEGACY_WAIT = -1.0
+#: Push: the host sends a heartbeat every 2 s on GET /v1/jobs/{id}/stream; no byte for this long = fall back to polling.
+STREAM_READ_TIMEOUT_S = 15.0
+#: Hosts (base URLs) whose job stream route is missing; this process polls them instead.
+_STREAM_UNSUPPORTED: set[str] = set()
+
+
+class _StreamFallback(Exception):
+    """The job stream is unavailable or ended early; the caller continues by polling."""
 
 
 class JobWaitTimeout(TimeoutError):
@@ -145,7 +174,15 @@ def signature_kind(method: str, path: str) -> str:
         if route in ("/v1/jobs", "/v1/dialog-policy/dismiss") or (route.startswith("/v1/jobs/") and route.endswith("/replay")):
             return "job"
         return "route"
+    if method == "DELETE":
+        return "route"
     return "route" if method == "GET" and route in _RAW_READ_ROUTES else "none"
+
+
+def _profiled(name: str, detail: str | None = None):
+    """A client profiler span (etch_profile.CLIENT) while ``--profile`` runs; a no-op context otherwise."""
+    from .etch_profile import CLIENT
+    return CLIENT.span(name, detail) if CLIENT.enabled else _contextlib.nullcontext({})
 
 
 @lru_cache(maxsize=8)
@@ -184,11 +221,144 @@ class _NoRedirect(HTTPRedirectHandler):
         raise HTTPError(req.full_url, code, f"redirect to another URL refused ({code})", headers, fp)
 
 
+#: Keep-alive: a direct (no proxy) connection to the plugin is reused for the next request on the same thread while
+#: it has been idle at most this long (GET/HEAD and requests with an Idempotency-Key) ...
+KEEPALIVE_IDLE_S = 30.0
+#: ... and at most this long for any other request (a POST is never retried on a connection the host closed).
+KEEPALIVE_IDLE_UNSAFE_S = 5.0
+_KEEPALIVE_PER_HOST = 4
+_KEEPALIVE = threading.local()
+
+
+class _TrackedResponse(http.client.HTTPResponse):
+    """Remembers whether the body was read to its end before close(): only then may the connection be reused."""
+
+    def close(self):  # noqa: D401
+        if self.fp is not None:
+            self._etch_dirty = True
+        super().close()
+
+
+def _keepalive_reusable(response: http.client.HTTPResponse) -> bool:
+    return response.fp is None and not response.will_close and not getattr(response, "_etch_dirty", False)
+
+
+def _keepalive_pool() -> dict:
+    pool = getattr(_KEEPALIVE, "pool", None)
+    if pool is None:
+        pool = _KEEPALIVE.pool = {}
+    return pool
+
+
+def keepalive_enabled() -> bool:
+    return (env_get("ETCH_KEEPALIVE", "1") or "1").strip() not in ("0", "false", "off", "no")
+
+
+def _keepalive_open(connection_class, request: Request, context: ssl.SSLContext | None):
+    """``AbstractHTTPHandler.do_open`` with per-thread connection reuse (HTTP/1.1 keep-alive)."""
+    host = request.host
+    if not host:
+        raise URLError("no host given")
+    method = request.get_method()
+    headers = dict(request.unredirected_hdrs)
+    headers.update({key: value for key, value in request.headers.items() if key not in headers})
+    headers = {name.title(): value for name, value in headers.items()}
+    headers["Connection"] = "keep-alive"
+    retry_safe = method in ("GET", "HEAD") or "Idempotency-Key" in headers
+    idle_limit = KEEPALIVE_IDLE_S if retry_safe else KEEPALIVE_IDLE_UNSAFE_S
+    key = (connection_class.__name__, host, id(context))
+    pool = _keepalive_pool()
+    entries = pool.setdefault(key, [])
+    now = time.monotonic()
+    connection = None
+    for index, (candidate, response, idle_since) in enumerate(entries):
+        if response is not None and not _keepalive_reusable(response):
+            if response.fp is None or getattr(response, "_etch_dirty", False):   # finished or abandoned: drop it
+                candidate.close()
+                entries[index] = (None, None, 0.0)
+            continue                                                            # still being read (a stream)
+        if now - idle_since <= idle_limit:
+            connection = candidate
+            entries[index] = (None, None, 0.0)
+            break
+    entries[:] = [entry for entry in entries if entry[0] is not None]
+    for attempt in (0, 1):
+        reused = connection is not None
+        if connection is None:
+            connection = (connection_class(host, timeout=request.timeout, context=context) if context is not None
+                          else connection_class(host, timeout=request.timeout))
+            connection.response_class = _TrackedResponse
+        else:
+            connection.timeout = request.timeout
+            try:
+                if connection.sock is not None:
+                    connection.sock.settimeout(request.timeout)
+            except OSError:                     # a dead socket: start over on a fresh connection
+                connection.close()
+                connection = connection_class(host, timeout=request.timeout, context=context) if context is not None \
+                    else connection_class(host, timeout=request.timeout)
+                connection.response_class = _TrackedResponse
+                reused = False
+        try:
+            connection.request(method, request.selector, request.data, headers)
+            response = connection.getresponse()
+            break
+        except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError, http.client.CannotSendRequest) as error:
+            connection.close()
+            connection = None
+            if attempt == 0 and reused and retry_safe:
+                continue                    # the host closed an idle keep-alive connection: once, on a fresh one
+            raise URLError(error) from error
+        except OSError as error:
+            connection.close()
+            raise URLError(error) from error
+    if not response.will_close:
+        entries.append((connection, response, time.monotonic()))
+        while len(entries) > _KEEPALIVE_PER_HOST:
+            stale = entries.pop(0)
+            if stale[1] is None or _keepalive_reusable(stale[1]):
+                stale[0].close()
+            else:
+                entries.append(stale)
+                break
+    response.url = request.get_full_url()
+    response.msg = response.reason
+    return response
+
+
+class _KeepAliveHTTPHandler(HTTPHandler):
+    def http_open(self, req):  # noqa: ANN001  (urllib signature)
+        return _keepalive_open(http.client.HTTPConnection, req, None)
+
+
+class _KeepAliveHTTPSHandler(HTTPSHandler):
+    def __init__(self, context: ssl.SSLContext | None = None):
+        super().__init__(context=context)
+        self._etch_context = context
+
+    def https_open(self, req):  # noqa: ANN001  (urllib signature)
+        return _keepalive_open(http.client.HTTPSConnection, req, self._etch_context)
+
+
+def _keepalive_idle_reset() -> None:
+    """Close this thread's idle keep-alive connections (tests; after a listener restart)."""
+    pool = _keepalive_pool()
+    for entries in pool.values():
+        for connection, response, _ in entries:
+            if response is None or _keepalive_reusable(response):
+                connection.close()
+    pool.clear()
+
+
 def urlopen(request: Request | str, *, timeout: float, context: ssl.SSLContext | None = None):
-    """``urllib.request.urlopen`` with etch's proxy and redirect policy (see above)."""
+    """``urllib.request.urlopen`` with etch's proxy and redirect policy (see above), plus keep-alive on a direct
+    connection (no proxy): the next request on this thread reuses the connection (ETCH_KEEPALIVE=0 turns it off)."""
     url = request.full_url if isinstance(request, Request) else str(request)
-    handlers: list[Any] = [ProxyHandler(proxies_for(url)), _NoRedirect()]
-    if context is not None:
+    proxies = proxies_for(url)
+    handlers: list[Any] = [ProxyHandler(proxies), _NoRedirect()]
+    if not proxies and keepalive_enabled():
+        handlers += [_KeepAliveHTTPHandler(), _KeepAliveHTTPSHandler(context)]
+    elif context is not None:
         handlers.append(HTTPSHandler(context=context))
     return build_opener(*handlers).open(request, timeout=timeout)
 
@@ -301,6 +471,8 @@ class ManagedBridge:
     on_warning: Callable[[str], Any] | None = field(default=None, compare=False, repr=False)
     #: Endpoint identity guard; named POSTs preflight and carry an enforced instance selector.
     instance_id: str | None = None
+    #: Wait for jobs on the host's push stream (server-sent events) when the job reply offers one; polling otherwise.
+    push: bool = True
 
     def __post_init__(self) -> None:
         if self.instance_id is not None:
@@ -355,7 +527,8 @@ class ManagedBridge:
         if method != "GET" and self.instance_id not in (None, "default"):
             self.health()  # An older/wrong endpoint must fail before a mutation is submitted.
         data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
-        headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"}
+        headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
+                   "X-Etch-Client": client_header()}
         if self.instance_id is not None:
             headers["X-Etch-Instance"] = self.instance_id
         if idempotency_key: headers["Idempotency-Key"] = idempotency_key
@@ -367,8 +540,11 @@ class ManagedBridge:
         headers.update(self._route_signed_headers(method, path, hashlib.sha256(data or b"").hexdigest()))
         request = Request(self.base_url.rstrip("/") + path, data=data, method=method, headers=headers)
         try:
-            with self._urlopen(request, timeout=self.timeout_s if timeout is None else timeout) as response:
-                value = json.loads(response.read())
+            with _profiled("client.http", _route_template(method, path)) as span, \
+                    self._urlopen(request, timeout=self.timeout_s if timeout is None else timeout) as response:
+                raw = response.read()
+                span["bytes_out"], span["bytes_in"] = len(data or b""), len(raw)
+                value = json.loads(raw)
                 if path == "/v1/health":
                     self._validate_instance(value)
                 return value
@@ -381,15 +557,17 @@ class ManagedBridge:
                                      "message": str(exc.reason)}}) from exc
 
     def _request_bytes(self, path: str) -> tuple[bytes, dict[str, str]]:
-        headers = {"Authorization": "Bearer " + self.token}
+        headers = {"Authorization": "Bearer " + self.token, "X-Etch-Client": client_header()}
         if self.instance_id is not None:
             headers["X-Etch-Instance"] = self.instance_id
         headers.update(self._route_signed_headers("GET", path, EMPTY_SHA256))
         request = Request(self.base_url.rstrip("/") + path,
                           headers=headers)
         try:
-            with self._urlopen(request, timeout=self.timeout_s) as response:
-                return response.read(), {key.lower(): value for key, value in response.headers.items()}
+            with _profiled("client.download", _route_template("GET", path)) as span, self._urlopen(request, timeout=self.timeout_s) as response:
+                raw = response.read()
+                span["bytes_in"] = len(raw)
+                return raw, {key.lower(): value for key, value in response.headers.items()}
         except HTTPError as exc:
             try: body = json.loads(exc.read())
             except Exception: body = {"error": {"code": "HTTP_ERROR", "message": str(exc)}}
@@ -406,7 +584,7 @@ class ManagedBridge:
         ``announced_header`` is given, that response header's value; otherwise the temporary file is removed and
         ValueError is raised.
         """
-        headers = {"Authorization": "Bearer " + self.token}
+        headers = {"Authorization": "Bearer " + self.token, "X-Etch-Client": client_header()}
         if self.instance_id is not None:
             headers["X-Etch-Instance"] = self.instance_id
         headers.update(self._route_signed_headers("GET", path, EMPTY_SHA256))
@@ -415,12 +593,14 @@ class ManagedBridge:
         temporary = destination.with_name("." + destination.name + ".tmp")
         digest, size = hashlib.sha256(), 0
         try:
-            with self._urlopen(request, timeout=self.timeout_s) as response, open(temporary, "wb") as sink:
+            with _profiled("client.download", _route_template("GET", path)) as span, \
+                    self._urlopen(request, timeout=self.timeout_s) as response, open(temporary, "wb") as sink:
                 received = {key.lower(): value for key, value in response.headers.items()}
                 while chunk := response.read(DOWNLOAD_CHUNK_BYTES):
                     digest.update(chunk)
                     sink.write(chunk)
                     size += len(chunk)
+                span["bytes_in"] = size
             actual = digest.hexdigest()
             if expected_sha256 is not None and actual != expected_sha256.lower():
                 raise ValueError(f"artifact hash mismatch: expected {expected_sha256}, got {actual}")
@@ -450,7 +630,9 @@ class ManagedBridge:
             raise ManagedBridgeError(409, {"error": {"code": "INSTANCE_MISMATCH", "message": "Selected etch instance does not match the endpoint; no mutation submitted."}})
 
     def health(self) -> dict:
-        headers = {} if self.instance_id is None else {"X-Etch-Instance": self.instance_id}
+        headers = {"X-Etch-Client": client_header()}
+        if self.instance_id is not None:
+            headers["X-Etch-Instance"] = self.instance_id
         request = Request(self.base_url.rstrip("/") + "/v1/health", headers=headers)
         try:
             with self._urlopen(request, timeout=5) as response:
@@ -462,7 +644,7 @@ class ManagedBridge:
                                      "message": str(exc.reason)}}) from exc
 
     def ready(self) -> dict:
-        request = Request(self.base_url.rstrip("/") + "/v1/ready")
+        request = Request(self.base_url.rstrip("/") + "/v1/ready", headers={"X-Etch-Client": client_header()})
         try:
             with self._urlopen(request, timeout=5) as response:
                 return json.loads(response.read())
@@ -479,8 +661,55 @@ class ManagedBridge:
     def capabilities(self) -> dict:
         return self._request("GET", "/v1/capabilities")
 
+    def altium_compat(self) -> dict:
+        """The plugin's per-action Altium compatibility and per-family qualification summary."""
+        return self._request("GET", "/v1/altium-compat")
+
+    def altium_compat_record(self, body: dict) -> dict:
+        """Hand a qualification record (or a revoke of own manual records) to the plugin (route-signed)."""
+        return self._request("POST", "/v1/altium-compat/records", body)
+
+    def cleanup_self_test(self, work_dir: str) -> dict:
+        """Delete one finished `etch upgrade check` work dir under C:\\Etch\\canaries on the host (route-signed)."""
+        return self._request("POST", "/v1/upgrade-check/cleanup", {"work_dir": work_dir})
+
     def recovery(self) -> dict:
         return self._request("GET", "/v1/recovery")
+
+    # ------------------------------------------------------------------ profiler (docs/PROFILING.md)
+    def profile_status(self, *, top: int = 30, jobs: list[str] | None = None) -> dict:
+        """Profiler status and aggregate table (read-only)."""
+        query = {"top": str(top)}
+        if jobs:
+            query["job"] = ",".join(jobs)
+        return self._request("GET", "/v1/profile?" + urlencode(query))
+
+    def profile_start(self, *, scope: list[str] | None = None, max_events: int | None = None,
+                      include_details: bool = False) -> dict:
+        """Start profiling (clears the previous session). ``scope``: action names, or None for everything."""
+        body: dict = {"scope": list(scope) if scope else "all", "include_details": bool(include_details)}
+        if max_events is not None:
+            body["max_events"] = int(max_events)
+        return self._request("POST", "/v1/profile/start", body)
+
+    def profile_stop(self) -> dict:
+        return self._request("POST", "/v1/profile/stop", {})
+
+    def profile_clear(self) -> dict:
+        return self._request("DELETE", "/v1/profile")
+
+    def profile_trace(self, *, jobs: list[str] | None = None) -> dict:
+        """The plugin's Chrome trace-event JSON (retained events; ``jobs`` filters by job id)."""
+        path = "/v1/profile/trace" + ("?" + urlencode({"job": ",".join(jobs)}) if jobs else "")
+        raw, _ = self._request_bytes(path)
+        return json.loads(raw)
+
+    def access_log(self, limit: int = 50, since: str | None = None) -> dict:
+        """Read the plugin's access log (newest first; read-only: no route writes or clears it)."""
+        query = {"limit": str(limit)}
+        if since:
+            query["since"] = since
+        return self._request("GET", "/v1/access-log?" + urlencode(query))
 
     def sync_status(self) -> dict:
         """Read the save-edge mirror freshness registry without dispatching Altium work."""
@@ -527,7 +756,7 @@ class ManagedBridge:
         if expected_current_sha256:query["expected_current_sha256"]=expected_current_sha256
         if self.instance_id not in (None, "default"):
             self.health()
-        headers={"Authorization":"Bearer "+self.token,
+        headers={"Authorization":"Bearer "+self.token,"X-Etch-Client":client_header(),
                  "Content-Type":"application/octet-stream","Content-Length":str(len(payload))}
         if self.instance_id is not None:
             headers["X-Etch-Instance"] = self.instance_id
@@ -535,7 +764,8 @@ class ManagedBridge:
         headers.update(self._route_signed_headers("POST", route, digest))
         request=Request(self.base_url.rstrip("/")+route,data=payload,method="POST",headers=headers)
         try:
-            with self._urlopen(request,timeout=self.timeout_s) as response:return json.loads(response.read())
+            with _profiled("client.upload", "POST /v1/artifacts/content") as span, self._urlopen(request,timeout=self.timeout_s) as response:
+                span["bytes_out"]=len(payload);return json.loads(response.read())
         except HTTPError as exc:
             try:body=json.loads(exc.read())
             except Exception:body={"error":{"code":"HTTP_ERROR","message":str(exc)}}
@@ -619,23 +849,27 @@ class ManagedBridge:
                          if headers.get("x-etch-capture-title") else None}
 
     def submit(self, action: str, params: dict | None = None,
-               *, idempotency_key: str | None = None) -> dict:
+               *, idempotency_key: str | None = None, self_test: dict | None = None) -> dict:
+        """Submit one job. ``self_test`` ({"work_dir", "run"}) marks a write of `etch upgrade check`: the plugin
+        lets it through in a not-yet-qualified family only when every target path is inside that work dir.
+        The field is part of the signed request body."""
         if idempotency_key is None and self.auto_idempotency:
             # One fresh key per submission: satisfies requireIdempotencyForMutations
             # and dedupes transport retries, while a re-run of the command is a new job.
             idempotency_key = "etch-" + uuid.uuid4().hex
+        request: dict = {"action": action, "params": params or {}}
+        if self_test is not None:
+            request["self_test"] = dict(self_test)
         try:
-            return self._request("POST", "/v1/jobs", {
-                "action": action, "params": params or {}},
-                idempotency_key=idempotency_key)
+            job = self._request("POST", "/v1/jobs", request, idempotency_key=idempotency_key)
         except ManagedBridgeError as exc:
             error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
             if self.dialog_handler is None or not isinstance(error, dict) or error.get("code") != "DIALOG_OPERATOR_ATTENTION":
                 raise
             self.dialog_handler(True)
-            return self._request("POST", "/v1/jobs", {
-                "action": action, "params": params or {}},
-                idempotency_key=idempotency_key)
+            job = self._request("POST", "/v1/jobs", request, idempotency_key=idempotency_key)
+        _note_profiled_job(job)
+        return job
 
     def get_job(self, job_id: str, *, compact: bool = False, wait_ms: int = 0) -> dict:
         query = "&".join(part for part in ("compact=true" if compact else "", f"wait_ms={wait_ms}" if wait_ms else "") if part)
@@ -680,7 +914,97 @@ class ManagedBridge:
         limit = self._wait_deadline_s()
         delay = max(0.0, self.poll_initial_s)
         try:
+            with _profiled("client.wait_job"):
+                return self._wait_job(job_id, started, limit, delay)
+        finally:
+            finish = getattr(self.on_poll, "finish", None)
+            if callable(finish):
+                try: finish()
+                except Exception: pass  # progress display must never fail a job wait
+
+    def _stream_job(self, job_id: str, started: float, limit: float | None, last: dict) -> dict:
+        """Wait on GET /v1/jobs/{id}/stream (server-sent events): ``progress`` events feed ``on_poll``, ``done``
+        carries the finished job. Raises :class:`_StreamFallback` when the stream is unavailable or ends early."""
+        query = "?compact=true" if self.compact_poll else ""
+        headers = {"Authorization": "Bearer " + self.token, "Accept": "text/event-stream", "X-Etch-Client": client_header()}
+        if self.instance_id is not None:
+            headers["X-Etch-Instance"] = self.instance_id
+        request = Request(self.base_url.rstrip("/") + f"/v1/jobs/{job_id}/stream{query}", headers=headers)
+        try:
+            response = self._urlopen(request, timeout=STREAM_READ_TIMEOUT_S)
+        except HTTPError as exc:
+            try: body = json.loads(exc.read())
+            except Exception: body = {}
+            code = (body.get("error") or {}).get("code") if isinstance(body, dict) else None
+            if exc.code in (404, 405, 501) and code != "JOB_NOT_FOUND" or code in ("JOB_ID_INVALID", "ROUTE_NOT_FOUND"):
+                _STREAM_UNSUPPORTED.add(self.base_url)
+            raise _StreamFallback(str(exc)) from exc
+        except (URLError, OSError) as exc:
+            raise _StreamFallback(str(exc)) from exc
+        with response:
+            if "text/event-stream" not in (response.headers.get("Content-Type") or ""):
+                _STREAM_UNSUPPORTED.add(self.base_url)
+                raise _StreamFallback("not an event stream")
+            event, data = "message", []
+            while True:
+                elapsed = time.monotonic() - started
+                if limit is not None and elapsed >= limit:
+                    raise JobWaitTimeout(job_id, elapsed, last)
+                try:
+                    raw = response.readline()
+                except (OSError, http.client.HTTPException) as exc:
+                    raise _StreamFallback(str(exc)) from exc
+                if not raw:
+                    raise _StreamFallback("stream ended")
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if line.startswith(":"):                     # heartbeat
+                    if self.dialog_handler is not None:
+                        try: self.dialog_handler(False)
+                        except Exception: pass  # dialog handling must never fail a job wait
+                    continue
+                if line.startswith("event:"):
+                    event = line[6:].strip()
+                    continue
+                if line.startswith("data:"):
+                    data.append(line[5:].lstrip())
+                    continue
+                if line or not data:
+                    continue
+                payload = "\n".join(data)
+                current, data = event, []
+                event = "message"
+                if current == "timeout":
+                    raise _StreamFallback("stream window ended")
+                try:
+                    value = json.loads(payload)
+                except ValueError as exc:
+                    raise _StreamFallback("bad event payload") from exc
+                if not isinstance(value, dict):
+                    continue
+                last = value
+                if current == "done" or value.get("status") in TERMINAL_JOB_STATES:
+                    return value
+                if self.on_poll is not None:
+                    try: self.on_poll(value, time.monotonic() - started)
+                    except Exception: pass  # progress display must never fail a job wait
+                if self.dialog_handler is not None:
+                    try: self.dialog_handler(False)
+                    except Exception: pass  # dialog handling must never fail a job wait
+
+    def _wait_job(self, job_id: str, started: float, limit: float | None, delay: float) -> dict:
+        try:
             job = self.get_job(job_id, compact=self.compact_poll)
+            # Push first: a host that offers the job stream answers each progress change and the end at once.
+            # A stream that ends with its window (long jobs) is reopened; after two failures the wait polls.
+            failures = 0
+            while (self.push and job.get("stream") and self.base_url not in _STREAM_UNSUPPORTED
+                   and job.get("status") not in TERMINAL_JOB_STATES and failures < 2):
+                try:
+                    job = self._stream_job(job_id, started, limit, job)
+                except _StreamFallback as exc:
+                    if str(exc) != "stream window ended":
+                        failures += 1
+                    job = self.get_job(job_id, compact=self.compact_poll)
             while job.get("status") not in TERMINAL_JOB_STATES:
                 elapsed = time.monotonic() - started
                 if limit is not None and elapsed >= limit:
@@ -693,7 +1017,8 @@ class ManagedBridge:
                     except Exception: pass  # dialog handling must never fail a job wait
                 # Long poll: the host answers the moment the job is terminal (older hosts ignore
                 # wait_ms and answer at once; then fall back to sleeping between polls).
-                wait_ms = int(min(LONG_POLL_S, max(0.5, limit - elapsed) if limit is not None else LONG_POLL_S) * 1000)
+                cap = PROGRESS_POLL_S if self.on_poll is not None else LONG_POLL_S
+                wait_ms = int(min(cap, max(0.5, limit - elapsed) if limit is not None else cap) * 1000)
                 asked = time.monotonic()
                 job = self.get_job(job_id, compact=self.compact_poll, wait_ms=wait_ms)
                 if job.get("status") not in TERMINAL_JOB_STATES and time.monotonic() - asked < wait_ms / 2000:
@@ -1772,3 +2097,14 @@ class ManagedBridge:
                                             operation=operation, allow_delete=allow_delete)
         self.call("schematic.plan", request)
         return self.call("schematic.apply", request)
+
+
+def _route_template(method: str, path: str) -> str:
+    from .etch_profile import route_template
+    return route_template(method, path)
+
+
+def _note_profiled_job(job: object) -> None:
+    from .etch_profile import CLIENT
+    if CLIENT.enabled and isinstance(job, dict):
+        CLIENT.note_job(job.get("id"))

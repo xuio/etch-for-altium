@@ -87,6 +87,9 @@ global options:
                         Stop waiting for a job after this many seconds (default: wait until it
                         finishes)
   --detach              Submit the (final) job, print its id and return without waiting
+  --profile             Profile this command in the plugin and print where the time went on stderr
+                        (also after the command; docs/PROFILING.md)
+  --profile-trace FILE  With --profile: also write a Chrome trace (plugin + client) to FILE
   --snapshot HANDLE     Offline mode: read from this `etch snapshot` handle (also ETCH_SNAPSHOT);
                         commands that need live Altium fail with SNAPSHOT_UNSUPPORTED instead of
                         contacting the host

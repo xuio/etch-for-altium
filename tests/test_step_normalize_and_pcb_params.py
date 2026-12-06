@@ -83,11 +83,11 @@ def _state(pcb: dict[str, dict] | None) -> dict:
 def test_export_carries_pcb_parameters_and_diff_reports_them_per_parameter():
     before = etch_design.normalize(_state({"R1": {"Value": "10k", "Tol": "1%"}, "U1": {"Empty": ""}}))
     after = etch_design.normalize(_state({"R1": {"Value": "12k", "Power": "0.1W"}, "U1": {}}))
-    assert before["version"] == "1.3.0" and before["board"]["pcb_parameters_reported"] is True
+    assert before["version"] == "1.4.0" and before["board"]["pcb_parameters_reported"] is True
     assert before["components"]["R1"]["pcb_parameters"] == {"Tol": "1%", "Value": "10k"}
     assert before["components"]["U1"]["pcb_parameters"] == {}                   # empty values are dropped
     changes = etch_design.diff(before, after)
-    assert changes["version"] == etch_design.DIFF_VERSION == "1.4.0" and changes["pcb_parameters_compared"] is True
+    assert changes["version"] == etch_design.DIFF_VERSION == "1.5.0" and changes["pcb_parameters_compared"] is True
     assert changes["components_changed"] == [{"designator": "R1", "changes": {"pcb_parameters": {
         "added": {"Power": "0.1W"}, "removed": {"Tol": "1%"}, "changed": {"Value": {"before": "10k", "after": "12k"}}}}}]
     assert changes["board_changed"] == []

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="EnableWindowsTargeting">
+  <!-- Build-time rules for etch's plugin sources (ETCH001/ETCH002: no baked Altium enum values; see AltiumEnum.cs).
+       The analyzer compiles against the Roslyn that ships inside the .NET SDK doing the build and targets that SDK's
+       runtime, so it needs no NuGet package and always matches the compiler that loads it (the host builds offline). -->
+  <PropertyGroup>
+    <!-- MSBuild runs on the SDK's own runtime, so this is the runtime the compiler (and this analyzer) runs on. -->
+    <TargetFramework>net$([System.Environment]::Version.Major).0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>Etch.Analyzers</AssemblyName>
+    <RootNamespace>Etch.Analyzers</RootNamespace>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>false</EnforceExtendedAnalyzerRules>
+    <NuGetAudit>false</NuGetAudit>
+    <!-- The plugin builds on macOS/Linux with -p:EnableWindowsTargeting=true, which would make this plain analyzer restore
+         the Windows Desktop targeting pack too (not in the offline feed). -->
+    <EnableWindowsTargeting>false</EnableWindowsTargeting>
+    <EtchRoslynDir>$([System.IO.Path]::Combine('$(RoslynTargetsPath)', 'bincore'))</EtchRoslynDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(EtchRoslynDir)/Microsoft.CodeAnalysis.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(EtchRoslynDir)/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

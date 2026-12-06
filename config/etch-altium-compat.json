@@ -1,0 +1,90 @@
+{
+  "entries": [
+    {
+      "altium_modules_sha256": {
+        "Altium.Dxf.dll": "12a89c335dd0f4d34de0936efa3f82849bbd290d686d2e267db82739ab6f2d95",
+        "Altium.Dxp.Classes.dll": "bf9f4e39fd0ed1f6ffca189a28558526cf141a46dc41a15abed40656e674ea92",
+        "Altium.Dxp.Interfaces.dll": "937e6d4fe79ae9e1fe8627cd7f63c69a50e67b8352e757bebf0f8ba21b46486a",
+        "Altium.Edp.Interfaces.dll": "bb43729f4ad6acec53a033d1a0e255288db095a4a3cafd9a8f5189af6708f69f",
+        "Altium.SDK.Interfaces.dll": "9e0c4cffd052c1bd483ef7e80cc4483e5317d1d4926339bf40a38f40fd66a4e0",
+        "Altium.SDK.dll": "cf916563b3340de43340cb128125ad4448033b4c2b3dc190809c59f1edf72bf3",
+        "Altium.Sch.Core.dll": "9378d1eb6bcc147a44c99f9daa9f5e47c5722868e4651880003ee7318bf19e40",
+        "Altium.Sch.Data.Project.dll": "3bcd9bd510ee7307494adc238946f8b609116fafea1ef3ad9bae8da3ce6d1cc5",
+        "Altium.Sch.DataModel.dll": "940cc91ea27f13191141eac4b15baddea83c8663326ce8e09d09693555a4e0e5",
+        "Altium.Sch.Interfaces.dll": "771a8c197c3c55e733870ae66f9fe1a8886a0b4cafe97c5e47e597fa44a8bb63",
+        "Altium.WorkspaceManager.Changes.dll": "6c901d00477b4a44378c97d9121d194cb5a201914cf8950645804cb4f99bfc8f",
+        "Altium.WorkspaceManager.Core.dll": "5c7d47dd9e75a7f4e5269371108834670ac052ff83a719779c9d77e410d7459d",
+        "Altium.WorkspaceManager.DataModel.dll": "bd7de65a0d7df4a46f93984e23207032895a84777abca2212545d14aee52aff3",
+        "Altium.WorkspaceManager.Differences.dll": "539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
+      },
+      "altium_version": "26.12.2.9",
+      "etch_surface_sha256": "0eac31ef4f9ad91d9c522673e728e6e1fe91514b5942cf43f00904318442adb6",
+      "etch_version": "1.8.0",
+      "families": [
+        "design-state",
+        "import-export",
+        "library",
+        "library-state",
+        "output",
+        "pcb",
+        "pcb-construction",
+        "pcb-state",
+        "project",
+        "render",
+        "routing",
+        "schematic",
+        "sync",
+        "system",
+        "validation",
+        "vcs",
+        "workspace"
+      ],
+      "selftest_receipt_sha256": "df878b6f4c6db80fbbf87953c7e9bc4b221656e7087a7a9305b623152f92f4fb"
+    },
+    {
+      "altium_modules_sha256": {
+        "Altium.Dxf.dll": "6fede8a32c3ef449ff82388f16a847ab1969cb1917465a689b0c01fa40b56bcb",
+        "Altium.Dxp.Classes.dll": "a904a1de51ead7161e3b62b96e258852890cc5fcb103319272053724af41a661",
+        "Altium.Dxp.Interfaces.dll": "1ca62ac6e5ed8dc3201bc9072f3c425e8e353cb0bcd71e5291cf5434b540a500",
+        "Altium.Edp.Interfaces.dll": "fdac9dd7c5e82bef00051467151e7736a94cd330ed0bc7ad8ecd8be994382b6f",
+        "Altium.SDK.Interfaces.dll": "8363ec409a2422e9aaa77a1b5d2ebf3a7c31db7f71b350f0e132e5002d8275f3",
+        "Altium.SDK.dll": "ca30a0c1215bd1a7589028a8e2addf8b845379f898159105be840fde9761e3c9",
+        "Altium.Sch.Core.dll": "966256caf3f3a00f290bd7f89139c06a09fcc9e2dfe4a800d5880fb502863673",
+        "Altium.Sch.Data.Project.dll": "fc9cdf15db1414a6898db723c220dc54dddd608833bc9f139b7175beab5665cb",
+        "Altium.Sch.DataModel.dll": "c8bbdc617c180cacfadb5b489de07f6f01b421e755718bfb97d0a77dea2d4a5e",
+        "Altium.Sch.Interfaces.dll": "bf9e8e50b49384344c5b1dd622ef46050f21e43e374186e17716c41bce22af8a",
+        "Altium.WorkspaceManager.Changes.dll": "cca4149e33e9c5f3dcf090eaa4cd9740d450e5397af5617e991a55a51a6de90b",
+        "Altium.WorkspaceManager.Core.dll": "b3d447c521e59e47a5b415a902c883d0f096ec2facc9ed6e91658b191c092d61",
+        "Altium.WorkspaceManager.DataModel.dll": "ae26cac48e8c24d448d61c9a93d44e7502114622f63a3c06c2e0d0e435534241",
+        "Altium.WorkspaceManager.Differences.dll": "7f02625c0efb3b42ea64765b6884d811af4d24fa5ad343f3ca69cfaf2c78ec79"
+      },
+      "altium_version": "26.10.1.5",
+      "etch_surface_sha256": "0eac31ef4f9ad91d9c522673e728e6e1fe91514b5942cf43f00904318442adb6",
+      "etch_version": "1.8.0",
+      "families": [
+        "design-state",
+        "import-export",
+        "library",
+        "library-state",
+        "output",
+        "pcb",
+        "pcb-construction",
+        "pcb-state",
+        "project",
+        "render",
+        "routing",
+        "schematic",
+        "sync",
+        "system",
+        "validation",
+        "vcs",
+        "workspace"
+      ],
+      "selftest_receipt_sha256": null
+    }
+  ],
+  "issued_utc": "2026-12-06T00:00:00Z",
+  "schema": "org.etch.altium-compat",
+  "serial": 2,
+  "version": 1
+}

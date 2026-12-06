@@ -63,9 +63,10 @@ def show_target(document: str, *, net: str | None = None, designator: str | None
     if pad is not None and designator is None:
         raise ValueError("pad needs designator")
     if pin is not None:
-        designator, _, pad = pin.rpartition(".")
+        from .etch_design import split_pin
+        designator, pad = split_pin(pin)
         if not designator or not pad:
-            raise ValueError(f"pin must be DESIGNATOR.PIN, got {pin}")
+            raise ValueError(f"pin must be DESIGNATOR-PIN (or DESIGNATOR.PIN), got {pin}")
     if net is not None:
         if not pcb:
             raise ValueError("net targets are PCB only")

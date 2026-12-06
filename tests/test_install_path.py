@@ -113,15 +113,17 @@ def test_uninstall_deletes_logs_and_app_folder():
 
 def test_uninstall_removes_only_own_entries_and_skills():
     code = _iss().split("[Code]", 1)[1]
-    assert "if CurUninstallStep = usUninstall then RemoveClientEntries();" in code
+    assert "if CurUninstallStep = usUninstall then begin\n    RemoveClientEntries();" in code
     body = code.split("procedure RemoveClientEntries();", 1)[1].split("end;", 1)[0]
-    assert body.count("{#EtchCli}") == 3 and "OnlyCommand" in body
+    assert body.count("{#EtchCli}") == 4 and "OnlyCommand" in body and "{#AutoUpdateForgetArgs}" in body
     python = "C:/Program Files/etch/python/python.exe"
     for name in ("McpRemoveDesktopArgs", "McpRemoveCodeArgs"):
         args = etch_cli.build_parser().parse_args(shlex.split(_define(name)) + ["--path", "C:/u/x.json", "--only-command", python])
         assert args.mcp_command == "uninstall" and args.yes and args.no_skills and args.only_command == python
     args = etch_cli.build_parser().parse_args(shlex.split(_define("SkillsRemoveArgs")) + ["--dir", "C:/u/.claude/skills"])
     assert args.skills_command == "uninstall"
+    args = etch_cli.build_parser().parse_args(shlex.split(_define("AutoUpdateForgetArgs")))
+    assert (args.command, args.update_action, args.version, args.forget) == ("update", "auto", "off", True)
 
 
 def test_mcp_uninstall_removes_only_the_entry_that_runs_this_python(tmp_path, monkeypatch):
@@ -188,24 +190,15 @@ def test_skills_uninstall_never_follows_a_link(tmp_path):
     assert (elsewhere / "SKILL.md").is_file()
 
 
-# --------------------------------------------------------------------------- Flag 3: upgrade check, installed etch
+# --------------------------------------------------------------------------- Flag 3: upgrade check inputs
+# (an installed etch runs the check too: tests/test_upgrade_check_installed.py)
 
-def test_upgrade_check_from_an_installed_etch_has_a_product_code(monkeypatch, capsys):
-    monkeypatch.setattr(etch_resources, "source_checkout", lambda: None)
-    with pytest.raises(etch_upgrade.UpgradeCheckNeedsSource) as caught:
-        etch_upgrade.preflight({})
-    assert etch_cli._error_code(caught.value) == "UPGRADE_CHECK_NEEDS_SOURCE"
-    message = str(caught.value)
-    assert "ETCH_CANARY_SCHLIB" in message and "keeps working" in message and "docs/INSTALL.md" in message
-
-
-def test_upgrade_check_names_every_missing_canary_input_before_staging(monkeypatch):
+def test_upgrade_check_needs_no_canary_input_and_names_what_the_extended_canary_lacks(monkeypatch):
     monkeypatch.setattr(etch_site, "config_data", lambda env=None: {})
     monkeypatch.setattr(etch_site, "site_defaults", lambda env=None: {})
-    with pytest.raises(etch_upgrade.UpgradeCanaryInputsMissing) as caught:
-        etch_upgrade.preflight({})
-    assert caught.value.code == "UPGRADE_CANARY_INPUTS_MISSING"
-    assert all(variable in str(caught.value) for variable in etch_upgrade.CANARY_INPUTS.values())
+    etch_upgrade.preflight({})                                       # zero-config self test
+    missing = " ".join(etch_upgrade.extended_inputs_missing({}))
+    assert all(variable in missing for variable in etch_upgrade.CANARY_INPUTS.values())
 
 
 def test_upgrade_cli_runs_the_preflight_not_the_old_valueerror():

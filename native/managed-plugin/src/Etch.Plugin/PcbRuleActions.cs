@@ -9,27 +9,27 @@ internal static class PcbRuleActions
 {
     internal static readonly Dictionary<string, PCB.TRuleKind> Kinds = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["clearance"] = PCB.TRuleKind.eRule_Clearance,
-        ["parallel-segment"] = PCB.TRuleKind.eRule_ParallelSegment,
-        ["width"] = PCB.TRuleKind.eRule_MaxMinWidth,
-        ["differential-pairs-routing"] = PCB.TRuleKind.eRule_DifferentialPairsRouting,
-        ["max-min-length"] = PCB.TRuleKind.eRule_MaxMinLength,
-        ["matched-lengths"] = PCB.TRuleKind.eRule_MatchedLengths,
-        ["daisy-chain-stub-length"] = PCB.TRuleKind.eRule_DaisyChainStubLength,
-        ["polygon-connect"] = PCB.TRuleKind.eRule_PolygonConnectStyle,
-        ["short-circuit"] = PCB.TRuleKind.eRule_ShortCircuit,
-        ["vias-under-smd"] = PCB.TRuleKind.eRule_ViasUnderSMD,
-        ["un-routed-net"] = PCB.TRuleKind.eRule_BrokenNets,
-        ["component-clearance"] = PCB.TRuleKind.eRule_ComponentClearance,
-        ["max-min-impedance"] = PCB.TRuleKind.eRule_MaxMinImpedance,
-        ["max-min-hole-size"] = PCB.TRuleKind.eRule_MaxMinHoleSize,
-        ["testpoint-style"] = PCB.TRuleKind.eRule_TestPointStyle,
-        ["assembly-testpoint-style"] = PCB.TRuleKind.eRule_AssyTestPointStyle,
-        ["testpoint-usage"] = PCB.TRuleKind.eRule_TestPointUsage,
-        ["assembly-testpoint-usage"] = PCB.TRuleKind.eRule_AssyTestPointUsage,
-        ["smd-to-corner"] = PCB.TRuleKind.eRule_SMDToCorner,
-        ["smd-to-plane"] = PCB.TRuleKind.eRule_SMDToPlane,
-        ["max-min-height"] = PCB.TRuleKind.eRule_MaxMinHeight,
+        ["clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance"),
+        ["parallel-segment"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_ParallelSegment"),
+        ["width"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinWidth"),
+        ["differential-pairs-routing"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_DifferentialPairsRouting"),
+        ["max-min-length"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinLength"),
+        ["matched-lengths"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MatchedLengths"),
+        ["daisy-chain-stub-length"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_DaisyChainStubLength"),
+        ["polygon-connect"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_PolygonConnectStyle"),
+        ["short-circuit"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_ShortCircuit"),
+        ["vias-under-smd"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_ViasUnderSMD"),
+        ["un-routed-net"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_BrokenNets"),
+        ["component-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_ComponentClearance"),
+        ["max-min-impedance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinImpedance"),
+        ["max-min-hole-size"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinHoleSize"),
+        ["testpoint-style"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_TestPointStyle"),
+        ["assembly-testpoint-style"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_AssyTestPointStyle"),
+        ["testpoint-usage"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_TestPointUsage"),
+        ["assembly-testpoint-usage"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_AssyTestPointUsage"),
+        ["smd-to-corner"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SMDToCorner"),
+        ["smd-to-plane"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SMDToPlane"),
+        ["max-min-height"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinHeight"),
     };
 
     internal static string? KindName(PCB.TRuleKind kind) => Kinds.FirstOrDefault(pair => pair.Value == kind).Key;
@@ -286,7 +286,7 @@ internal static class PcbRuleActions
                 component.SetState_VerticalGap(Coord(p, "vertical_gap_nm"));
                 if (p.TryGetProperty("horizontal_gap_nm", out _))
                     collision.SetState_HorizontalGap(Coord(p, "horizontal_gap_nm"));
-                collision.SetState_CollisionCheckMode(RT_PCB.TComponentCollisionCheckMode.eComponentBodyCheck);
+                collision.SetState_CollisionCheckMode(AltiumEnum.Value<RT_PCB.TComponentCollisionCheckMode>("eComponentBodyCheck"));
                 collision.SetState_CheckComponentBoundary(Bool(p, "check_component_boundary", false));
                 collision.SetState_DoNotCheckWithout3DBody(Bool(p, "do_not_check_without_3d_body", false));
                 component.SetState_ShowDistances(Bool(p, "show_distances", false));
@@ -341,26 +341,26 @@ internal static class PcbRuleActions
         }
     }
     private static RuleDetail Detail(PCB.IPCB_Rule value, PCB.IPCB_Board board) => new(value.GetState_Name(), (int)PCB.IPCB_RuleHelper.GetState_RuleKind(value), value.GetState_Scope1Expression(), value.GetState_Scope2Expression(), value.GetState_DRCEnabled(), value.GetState_Comment(), Properties(value, board), value.GetState_DataSummaryString());
-    internal static object Properties(PCB.IPCB_Rule value, PCB.IPCB_Board board) => PCB.IPCB_RuleHelper.GetState_RuleKind(value) switch
+    internal static object Properties(PCB.IPCB_Rule value, PCB.IPCB_Board board) => AltiumEnum.NameOf(PCB.IPCB_RuleHelper.GetState_RuleKind(value)) switch
     {
-        PCB.TRuleKind.eRule_MaxMinWidth => (object)WidthProperties((PCB.IPCB_MaxMinWidthConstraint)value, SignalLayers(board)[0]),
-        PCB.TRuleKind.eRule_DifferentialPairsRouting => (object)DifferentialProperties((PCB.IPCB_DifferentialPairsRoutingRule)value, SignalLayers(board)[0]),
-        PCB.TRuleKind.eRule_Clearance => (object)new { gap_nm = Nm(((PCB.IPCB_ClearanceConstraint)value).GetState_Gap()) },
-        PCB.TRuleKind.eRule_ParallelSegment => (object)new { gap_nm = Nm(((PCB.IPCB_ParallelSegmentConstraint)value).GetState_Gap()), limit_nm = Nm(((PCB.IPCB_ParallelSegmentConstraint)value).GetState_Limit()) },
-        PCB.TRuleKind.eRule_MaxMinLength => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinLengthConstraint)value).GetState_MinLimit()), max_nm = Nm(((PCB.IPCB_MaxMinLengthConstraint)value).GetState_MaxLimit()) },
-        PCB.TRuleKind.eRule_MatchedLengths => (object)new { tolerance_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Tolerance()), amplitude_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Amplitude()), gap_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Gap()), style = (int)PCB.IPCB_MatchedNetLengthsConstraintHelper.GetState_Style((PCB.IPCB_MatchedNetLengthsConstraint)value) },
-        PCB.TRuleKind.eRule_DaisyChainStubLength => (object)new { limit_nm = Nm(((PCB.IPCB_DaisyChainStubLengthConstraint)value).GetState_Limit()) },
-        PCB.TRuleKind.eRule_ShortCircuit => (object)new { allowed = ((PCB.IPCB_ShortCircuitConstraint)value).GetState_Allowed() },
-        PCB.TRuleKind.eRule_ViasUnderSMD => (object)new { allowed = ((PCB.IPCB_ViasUnderSMDConstraint)value).GetState_Allowed() },
-        PCB.TRuleKind.eRule_PolygonConnectStyle => (object)new { connect_style = (int)PCB.IPCB_PolygonConnectStyleRuleHelper.GetState_ConnectStyle((PCB.IPCB_PolygonConnectStyleRule)value), relief_width_nm = Nm(((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefConductorWidth()), relief_entries = ((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefEntries(), relief_angle = (int)PCB.IPCB_PolygonConnectStyleRuleHelper.GetState_PolygonReliefAngle((PCB.IPCB_PolygonConnectStyleRule)value), air_gap_nm = Nm(((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefAirGap()) },
-        PCB.TRuleKind.eRule_ComponentClearance => ComponentClearanceProperties(value),
-        PCB.TRuleKind.eRule_MaxMinImpedance => (object)new { minimum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Minimum(), maximum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Maximum() },
-        PCB.TRuleKind.eRule_MaxMinHoleSize => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MinLimit()), max_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MaxLimit()) },
-        PCB.TRuleKind.eRule_SMDToCorner => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToCornerConstraint)value).GetState_Distance()) },
-        PCB.TRuleKind.eRule_SMDToPlane => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToPlaneConstraint)value).GetState_Distance()) },
-        PCB.TRuleKind.eRule_MaxMinHeight => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MinHeight()), max_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MaxHeight()), preferred_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_PreferedHeight()) },
-        PCB.TRuleKind.eRule_TestPointStyle or PCB.TRuleKind.eRule_AssyTestPointStyle => TestPointProperties((PCB.IPCB_TestPointStyleRule)value),
-        PCB.TRuleKind.eRule_TestPointUsage or PCB.TRuleKind.eRule_AssyTestPointUsage => TestPointUsageProperties((PCB.IPCB_TestPointUsage)value),
+        "eRule_MaxMinWidth" => (object)WidthProperties((PCB.IPCB_MaxMinWidthConstraint)value, SignalLayers(board)[0]),
+        "eRule_DifferentialPairsRouting" => (object)DifferentialProperties((PCB.IPCB_DifferentialPairsRoutingRule)value, SignalLayers(board)[0]),
+        "eRule_Clearance" => (object)new { gap_nm = Nm(((PCB.IPCB_ClearanceConstraint)value).GetState_Gap()) },
+        "eRule_ParallelSegment" => (object)new { gap_nm = Nm(((PCB.IPCB_ParallelSegmentConstraint)value).GetState_Gap()), limit_nm = Nm(((PCB.IPCB_ParallelSegmentConstraint)value).GetState_Limit()) },
+        "eRule_MaxMinLength" => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinLengthConstraint)value).GetState_MinLimit()), max_nm = Nm(((PCB.IPCB_MaxMinLengthConstraint)value).GetState_MaxLimit()) },
+        "eRule_MatchedLengths" => (object)new { tolerance_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Tolerance()), amplitude_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Amplitude()), gap_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Gap()), style = (int)PCB.IPCB_MatchedNetLengthsConstraintHelper.GetState_Style((PCB.IPCB_MatchedNetLengthsConstraint)value) },
+        "eRule_DaisyChainStubLength" => (object)new { limit_nm = Nm(((PCB.IPCB_DaisyChainStubLengthConstraint)value).GetState_Limit()) },
+        "eRule_ShortCircuit" => (object)new { allowed = ((PCB.IPCB_ShortCircuitConstraint)value).GetState_Allowed() },
+        "eRule_ViasUnderSMD" => (object)new { allowed = ((PCB.IPCB_ViasUnderSMDConstraint)value).GetState_Allowed() },
+        "eRule_PolygonConnectStyle" => (object)new { connect_style = (int)PCB.IPCB_PolygonConnectStyleRuleHelper.GetState_ConnectStyle((PCB.IPCB_PolygonConnectStyleRule)value), relief_width_nm = Nm(((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefConductorWidth()), relief_entries = ((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefEntries(), relief_angle = (int)PCB.IPCB_PolygonConnectStyleRuleHelper.GetState_PolygonReliefAngle((PCB.IPCB_PolygonConnectStyleRule)value), air_gap_nm = Nm(((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefAirGap()) },
+        "eRule_ComponentClearance" => ComponentClearanceProperties(value),
+        "eRule_MaxMinImpedance" => (object)new { minimum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Minimum(), maximum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Maximum() },
+        "eRule_MaxMinHoleSize" => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MinLimit()), max_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MaxLimit()) },
+        "eRule_SMDToCorner" => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToCornerConstraint)value).GetState_Distance()) },
+        "eRule_SMDToPlane" => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToPlaneConstraint)value).GetState_Distance()) },
+        "eRule_MaxMinHeight" => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MinHeight()), max_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MaxHeight()), preferred_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_PreferedHeight()) },
+        "eRule_TestPointStyle" or "eRule_AssyTestPointStyle" => TestPointProperties((PCB.IPCB_TestPointStyleRule)value),
+        "eRule_TestPointUsage" or "eRule_AssyTestPointUsage" => TestPointUsageProperties((PCB.IPCB_TestPointUsage)value),
         _ => (object)new { }
     };
     private static object WidthProperties(PCB.IPCB_MaxMinWidthConstraint value, PCB.IV7_Layer layer) => new { min_nm = Nm(value.GetState_MinWidth(layer)), preferred_nm = Nm(value.GetState_FavoredWidth(layer)), max_nm = Nm(value.GetState_MaxWidth(layer)), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance(), check_connected_copper = value.GetState_CheckConnectedCopper() };
@@ -450,9 +450,34 @@ internal static class PcbRuleActions
             throw new ApiException(422, "SIGNAL_LAYERS_UNAVAILABLE", "");
         return [.. result];
     }
-    internal static PCB.IPCB_Rule[] Rules(PCB.IPCB_Board board) => Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eRuleObject).Cast<PCB.IPCB_Rule>().ToArray();
+    internal static PCB.IPCB_Rule[] Rules(PCB.IPCB_Board board) => Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRuleObject")).Cast<PCB.IPCB_Rule>().ToArray();
+    /// <summary>Filtered board iterators (one object kind) on by default; ETCH_FILTERED_ITERATORS=0 walks the whole
+    /// board and filters afterwards (the comparison run for equal results).</summary>
+    internal static readonly bool FilteredIterators = Environment.GetEnvironmentVariable("ETCH_FILTERED_ITERATORS") != "0";
+
+    /// <summary>The board objects of one kind, in board iterator order: a board iterator
+    /// filtered to that object set instead of a whole-board walk. The result is still checked by object id.</summary>
+    internal static PCB.IPCB_Primitive[] ObjectsOfKind(PCB.IPCB_Board board, PCB.TObjectId id)
+    {
+        if (!FilteredIterators)
+            return Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)id).ToArray();
+        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board)!;
+        var result = new List<PCB.IPCB_Primitive>();
+        try
+        {
+            iterator.SetState_FilterAll();
+            PCB.IPCB_AbstractIteratorHelper.AddFilter_ObjectSet(iterator, new PCB.TObjectSet(new[] { id }));
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                if (value.Internal_GetState_ObjectID() == (int)id)
+                    result.Add(value);
+        }
+        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        return [.. result];
+    }
+
     internal static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
     {
+        using var profWalk = Prof.Span("pcb.board_walk");
         var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board)!;
         var result = new List<PCB.IPCB_Primitive>();
         try

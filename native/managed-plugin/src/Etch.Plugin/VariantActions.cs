@@ -99,9 +99,9 @@ internal static class VariantActions
         value.DM_SetUniqueId(JsonFields.String(spec, "unique_id") ?? designator);
         var kind = RequiredString(spec, "kind").ToLowerInvariant() switch
         {
-            "fitted" => TVariationKind.eVariation_None,
-            "not-fitted" => TVariationKind.eVariation_NotFitted,
-            "alternate" => TVariationKind.eVariation_Alternate,
+            "fitted" => AltiumEnum.Value<TVariationKind>("eVariation_None"),
+            "not-fitted" => AltiumEnum.Value<TVariationKind>("eVariation_NotFitted"),
+            "alternate" => AltiumEnum.Value<TVariationKind>("eVariation_Alternate"),
             _ => throw new ApiException(400, "VARIATION_KIND_INVALID", designator)
         };
         IComponentVariationHelper.DM_SetVariationKind(value, kind);
@@ -223,7 +223,7 @@ internal static class VariantActions
         }
         return null;
     }
-    private static string Kind(TVariationKind value) => value switch { TVariationKind.eVariation_None => "fitted", TVariationKind.eVariation_NotFitted => "not-fitted", TVariationKind.eVariation_Alternate => "alternate", _ => throw new ApiException(422, "VARIATION_KIND_UNKNOWN", ((int)value).ToString()) };
+    private static string Kind(TVariationKind value) => AltiumEnum.NameOf(value) switch { "eVariation_None" => "fitted", "eVariation_NotFitted" => "not-fitted", "eVariation_Alternate" => "alternate", _ => throw new ApiException(422, "VARIATION_KIND_UNKNOWN", ((int)value).ToString()) };
     private static void Save(IProject project)
     {
         var document = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());

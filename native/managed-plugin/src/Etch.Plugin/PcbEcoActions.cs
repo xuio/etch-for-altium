@@ -84,7 +84,7 @@ internal static partial class PcbEcoActions
         var reportRoot = Path.Combine(ServerConfig.Root, "eco-reports");
         Directory.CreateDirectory(reportRoot);
         var reportPath = Path.Combine(reportRoot, $"{Path.GetFileNameWithoutExtension(pcbPath)}-declared-{Guid.NewGuid():N}.txt");
-        _ = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, TCompareMode.eCompareOnly, reportPath, string.Empty, differences);
+        _ = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, AltiumEnum.Value<TCompareMode>("eCompareOnly"), reportPath, string.Empty, differences);
         differences.SetProject1((RT_Workspace.IProject)project);
         differences.SetProject2((RT_Workspace.IProject)project);
         differences.SetConnective1((RT_Workspace.IDMObject)sourceEco);
@@ -92,14 +92,14 @@ internal static partial class PcbEcoActions
         _ = ((IDifferenceManager2)differences).CheckSupportForActions();
         var described = Describe(differences, differenceService);
         var count = differences.GetDifferenceCount();
-        var unsupported = Enumerable.Range(0, count).Where(index => differences.GetDifference(index) is not IDifference2 typed || !typed.IsActionValid(TSynchronizeDecision.eUpdateDocument2)).ToArray();
+        var unsupported = Enumerable.Range(0, count).Where(index => differences.GetDifference(index) is not IDifference2 typed || !typed.IsActionValid(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument2"))).ToArray();
         if (unsupported.Length > 0)
             throw new ApiException(422, "NATIVE_SYNC_MAPPING_UNSUPPORTED", "Altium did not advertise a target-side action for every post-declaration difference.", new
             {
                 unsupported,
                 differences = described
             });
-        differences.SetActionTo(TSynchronizeDecision.eUpdateDocument2);
+        differences.SetActionTo(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument2"));
         var actionCount = differences.GetActionCount();
         if (actionCount != count)
             throw new ApiException(422, "NATIVE_SYNC_ACTION_SET_INCOMPLETE", "Altium's complete target-side action set differs from the native difference set.", new
@@ -111,7 +111,7 @@ internal static partial class PcbEcoActions
         if (actionCount == 0)
             return new(0, 0, described, reportPath);
         AutomationModule.ReportActivity("native-declared-sync", "Creating and executing Altium's complete post-declaration target-side ECO set", 0, actionCount);
-        _ = ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(project, differences, actionCount, TSynchronizeDecision.eUpdateDocument2);
+        _ = ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(project, differences, actionCount, AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument2"));
         Application.DoEvents();
         var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN_AFTER_ECO", pcbPath);
         document.SetModified(true);
@@ -149,7 +149,7 @@ internal static partial class PcbEcoActions
         var reportRoot = Path.Combine(ServerConfig.Root, "eco-reports");
         Directory.CreateDirectory(reportRoot);
         var reportPath = Path.Combine(reportRoot, $"{Path.GetFileNameWithoutExtension(pcbPath)}-update-schematic-{Guid.NewGuid():N}.txt");
-        _ = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, TCompareMode.eCompareOnly, reportPath, string.Empty, differences);
+        _ = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, AltiumEnum.Value<TCompareMode>("eCompareOnly"), reportPath, string.Empty, differences);
         differences.SetProject1((RT_Workspace.IProject)project);
         differences.SetProject2((RT_Workspace.IProject)project);
         differences.SetConnective1((RT_Workspace.IDMObject)sourceEco);
@@ -158,7 +158,7 @@ internal static partial class PcbEcoActions
         var described = Describe(differences, differenceService);
         var count = differences.GetDifferenceCount();
         var describedJson = described.Select(value => JsonSerializer.SerializeToElement(value, JsonOptions.Default)).ToArray();
-        var unsupported = Enumerable.Range(0, count).Where(index => differences.GetDifference(index) is not IDifference2 typed || !typed.IsActionValid(TSynchronizeDecision.eUpdateDocument1)).ToArray();
+        var unsupported = Enumerable.Range(0, count).Where(index => differences.GetDifference(index) is not IDifference2 typed || !typed.IsActionValid(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"))).ToArray();
         var blockingUnsupported = unsupported.Where(index => describedJson[index].TryGetProperty("impact", out var impact) && impact.TryGetProperty("domains", out var domains) && domains.EnumerateArray().Any(value => value.GetString()?.Equals("connectivity", StringComparison.OrdinalIgnoreCase) == true)).ToArray();
         if (blockingUnsupported.Length > 0)
             throw new ApiException(422, "NATIVE_REVERSE_SYNC_MAPPING_UNSUPPORTED", "Altium did not advertise a schematic-side action for a connectivity-affecting post-PCB difference.", new
@@ -167,9 +167,9 @@ internal static partial class PcbEcoActions
                 ignored_non_schematic = unsupported.Except(blockingUnsupported).ToArray(),
                 differences = described
             });
-        differences.SetActionTo(TSynchronizeDecision.eUpdateDocument1);
+        differences.SetActionTo(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"));
         foreach (var index in unsupported)
-            differences.GetDifference(index).SetSynchronizeDecision(TSynchronizeDecision.eUpdateNone);
+            differences.GetDifference(index).SetSynchronizeDecision(AltiumEnum.Value<TSynchronizeDecision>("eUpdateNone"));
         var expectedActionCount = count - unsupported.Length;
         var actionCount = differences.GetActionCount();
         if (actionCount != expectedActionCount)
@@ -184,7 +184,7 @@ internal static partial class PcbEcoActions
         if (actionCount == 0)
             return new(count, 0, described, reportPath);
         AutomationModule.ReportActivity("native-update-schematics", "Creating and executing Altium's complete source-side ECO set", 0, actionCount);
-        _ = ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(project, differences, actionCount, TSynchronizeDecision.eUpdateDocument1);
+        _ = ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(project, differences, actionCount, AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"));
         Application.DoEvents();
         foreach (var sourceDocument in SchematicDocumentSources(project))
         {
@@ -477,7 +477,7 @@ internal static partial class PcbEcoActions
         // describe stay read actions (they were write-host while the default was the old ServerConfig.Root).
         var reportPath = report is null ? DefaultPreviewReportPath(pcbPath) : ServerConfig.Load().RequireAllowedPath(report);
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
-        var comparisonReturned = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, TCompareMode.eCompareOnly, reportPath, string.Empty, differences);
+        var comparisonReturned = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, AltiumEnum.Value<TCompareMode>("eCompareOnly"), reportPath, string.Empty, differences);
         differences.SetProject1((RT_Workspace.IProject)project);
         differences.SetProject2((RT_Workspace.IProject)project);
         differences.SetConnective1((RT_Workspace.IDMObject)sourceEco);
@@ -562,7 +562,7 @@ internal static partial class PcbEcoActions
             var reportRoot = Path.Combine(ServerConfig.Root, "eco-reports");
             Directory.CreateDirectory(reportRoot);
             var reportPath = Path.Combine(reportRoot, $"{Path.GetFileNameWithoutExtension(pcbPath)}-{Guid.NewGuid():N}.txt");
-            var comparisonReturned = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, TCompareMode.eCompareOnly, reportPath, string.Empty, differences);
+            var comparisonReturned = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, AltiumEnum.Value<TCompareMode>("eCompareOnly"), reportPath, string.Empty, differences);
             var differenceCount = differences.GetDifferenceCount();
 
             // ProjectHelper populates the native difference objects, but AD26 leaves the caller-owned
@@ -598,9 +598,9 @@ internal static partial class PcbEcoActions
                     expected = expectedPreview,
                     actual = previewHash
                 });
-            var validSourceActions = Enumerable.Range(0, differenceCount).Count(index => differences.GetDifference(index) is IDifference2 item && item.IsActionValid(TSynchronizeDecision.eUpdateDocument1));
-            var validTargetActions = Enumerable.Range(0, differenceCount).Count(index => differences.GetDifference(index) is IDifference2 item && item.IsActionValid(TSynchronizeDecision.eUpdateDocument2));
-            differences.SetActionTo(TSynchronizeDecision.eUpdateDocument2);
+            var validSourceActions = Enumerable.Range(0, differenceCount).Count(index => differences.GetDifference(index) is IDifference2 item && item.IsActionValid(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1")));
+            var validTargetActions = Enumerable.Range(0, differenceCount).Count(index => differences.GetDifference(index) is IDifference2 item && item.IsActionValid(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument2")));
+            differences.SetActionTo(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument2"));
             var selectedIndices = OptionalIndices(parameters, "selected_difference_indices", differenceCount);
             var selectedIds = parameters.TryGetProperty("selected_difference_ids", out _) ? JsonFields.Strings(parameters, "selected_difference_ids") : null;
             var deniedKinds = parameters.TryGetProperty("denied_difference_kinds", out var denied) ? JsonFields.Strings(parameters, "denied_difference_kinds") : [];
@@ -626,7 +626,7 @@ internal static partial class PcbEcoActions
                 var allowed = policy.AllowKinds.Length == 0 || policy.AllowKinds.Contains(kind, StringComparer.OrdinalIgnoreCase);
                 var deniedKind = deniedKinds.Contains(kind, StringComparer.OrdinalIgnoreCase) || policy.DenyKinds.Contains(kind, StringComparer.OrdinalIgnoreCase);
                 if (!selected || !allowed || deniedKind || policy.DefaultAction == "none" && selectedIndices is null && selectedIds is null)
-                    item.SetSynchronizeDecision(TSynchronizeDecision.eUpdateNone);
+                    item.SetSynchronizeDecision(AltiumEnum.Value<TSynchronizeDecision>("eUpdateNone"));
             }
             var actionCount = differences.GetActionCount();
             if (actionCount > policy.MaxActions)
@@ -780,8 +780,8 @@ internal static partial class PcbEcoActions
                 object_address = address,
                 runtime_type = runtimeType.FullName,
                 semantic_occurrence = occurrence,
-                valid_update_source = typed?.IsActionValid(TSynchronizeDecision.eUpdateDocument1) ?? false,
-                valid_update_target = typed?.IsActionValid(TSynchronizeDecision.eUpdateDocument2) ?? false
+                valid_update_source = typed?.IsActionValid(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1")) ?? false,
+                valid_update_target = typed?.IsActionValid(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument2")) ?? false
             });
         }
         return [.. result];
@@ -798,6 +798,7 @@ internal static partial class PcbEcoActions
         }
         return result;
     }
+    [AltiumSurface("*", "DM_UniqueId"), AltiumSurface("*", "DM_FullUniqueId"), AltiumSurface("*", "DM_SourceUniqueId"), AltiumSurface("*", "DM_FullPhysicalPartDesignator"), AltiumSurface("*", "DM_PhysicalDesignator"), AltiumSurface("*", "DM_SourceDesignator"), AltiumSurface("*", "DM_PinNumber"), AltiumSurface("*", "DM_NetName"), AltiumSurface("*", "DM_FullNetName")]
     private static void AddNativeIdentity(SortedDictionary<string, string> fields, string prefix, RT_Workspace.IDMObject? value)
     {
         if (value is null)

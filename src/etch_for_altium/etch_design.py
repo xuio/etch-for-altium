@@ -18,20 +18,103 @@ from pathlib import Path
 from typing import Any, Callable
 
 SCHEMA = "org.etch.design-export"
-VERSION = "1.3.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BOM scope reports it
+VERSION = "1.4.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BOM scope reports it
 # 1.2.0: components carry "pin_names" and "sheet_position"; placement and board outline are relative to the board
 # origin (board "origin_mm", "coordinate_frame": "board-origin"; "absolute" when the scope reports no origin)
 # 1.3.0: components carry "pcb_parameters" (the parameters the PCB component holds itself) and the board carries
 # "pcb_parameters_reported": true when the placement scope reported them (design-state 2.4.0)
+# 1.4.0: Altium's names: pins "R1-1" (was "R1.1"); sheet_position "x_mil"/"y_mil"; stackup "copper_thickness_mm",
+# dielectric "thickness_mm"/"dielectric_constant"; drill pairs "start_layer"/"stop_layer"; rule kinds by Altium name
+# ("Clearance", not 0). :func:`upgrade` reads every older export in this form.
 DIFF_SCHEMA = "org.etch.design-diff"
 #: 1.3.0: component parameter changes are per parameter ({"added", "removed", "changed"}), rotations compare mod 360
 #: 1.4.0: PCB-side component parameter changes as "pcb_parameters" (same groups), when both exports report them
-DIFF_VERSION = "1.4.0"
+#: 1.5.0: pins as Altium writes them ("R1-1"); older exports are upgraded before they are compared
+DIFF_VERSION = "1.5.0"
 ROTATION_TOLERANCE_DEG = 0.001
 #: BOM parameters that are fields of the component itself, not user parameters.
 _STANDARD_PARAMETERS = {"Comment", "Description", "Footprint", "Library Name", "Library Reference", "Component Kind",
                         "Ibis Model", "PCB3D", "Pin Info", "Signal Integrity", "Simulation"}
 _NM_PER_MM = 1_000_000
+#: Altium's ``TRuleKind`` numbers seen on real boards -> the rule kind name without ``eRule_``. Others stay numbers.
+RULE_KIND_NAMES = {
+    0: "Clearance", 2: "MaxMinWidth", 6: "PowerPlaneConnectStyle", 7: "RoutingTopology", 8: "RoutingPriority",
+    9: "RoutingLayers", 10: "RoutingCornerStyle", 11: "RoutingViaStyle", 12: "PowerPlaneClearance",
+    13: "SolderMaskExpansion", 14: "PasteMaskExpansion", 15: "ShortCircuit", 16: "BrokenNets",
+    20: "PolygonConnectStyle", 24: "ComponentClearance", 42: "MaxMinHoleSize", 43: "TestPointStyle",
+    44: "TestPointUsage", 48: "LayerPair", 49: "FanoutControl", 50: "MaxMinHeight", 51: "DifferentialPairsRouting",
+    52: "HoleToHoleClearance", 53: "MinimumSolderMaskSliver", 54: "SilkToSolderMaskClearance",
+    55: "SilkToSilkClearance", 56: "NetAntennae", 57: "AssyTestPointStyle", 58: "AssyTestPointUsage",
+    59: "SilkToBoardRegion", 62: "ModifiedPolygon"}
+
+
+def pin_ref(designator: Any, pin: Any) -> str:
+    """A pin as Altium writes it in netlists and DRC messages: ``R1-1``."""
+    return f"{designator}-{pin}"
+
+
+def split_pin(ref: Any) -> tuple[str, str]:
+    """(designator, pin) of ``R1-1``; etch's older ``R1.1`` is read too."""
+    text = str(ref)
+    for separator in ("-", "."):
+        at = len(text)
+        while (at := text.rfind(separator, 0, at)) > 0:
+            if at < len(text) - 1:              # a pin named "-" (R1--) splits at the earlier separator
+                return text[:at], text[at + 1:]
+    return text, ""
+
+
+def rule_kind_name(kind: Any) -> Any:
+    if isinstance(kind, str):
+        return kind.removeprefix("eRule_")
+    return RULE_KIND_NAMES.get(kind, kind) if isinstance(kind, int) and not isinstance(kind, bool) else kind
+
+
+def _content_sha256(document: dict) -> str:
+    body = {key: value for key, value in document.items() if key not in ("content_sha256", "partial", "failed_scopes")}
+    return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+
+
+def _version(document: dict) -> tuple[int, ...]:
+    try:
+        return tuple(int(part) for part in str(document.get("version") or "0").split("."))
+    except ValueError:
+        return (0,)
+
+
+def upgrade(document: dict) -> dict:
+    """An export of any earlier version (a cached or saved one) in the current form; current ones pass unchanged."""
+    if not isinstance(document, dict) or document.get("schema") != SCHEMA or _version(document) >= (1, 4, 0):
+        return document
+    result = json.loads(json.dumps(document))
+    result["nets"] = {name: [pin_ref(*str(pin).rsplit(".", 1)) if "." in str(pin) else pin for pin in pins]
+                      for name, pins in (result.get("nets") or {}).items()}
+    for entry in (result.get("components") or {}).values():
+        position = entry.get("sheet_position") if isinstance(entry, dict) else None
+        if isinstance(position, dict):
+            entry["sheet_position"] = {{"x_mils": "x_mil", "y_mils": "y_mil"}.get(key, key): value for key, value in position.items()}
+    board = result.get("board") or {}
+    board["stackup"] = [_stackup_layer(layer) for layer in board.get("stackup") or []]
+    for rule in board.get("rules") or []:
+        rule["kind"] = rule_kind_name(rule.get("kind"))
+    board["drill_pairs"] = [{{"start": "start_layer", "stop": "stop_layer"}.get(key, key): value for key, value in row.items()}
+                            for row in board.get("drill_pairs") or []]
+    if "rules" in board:
+        board["rules"] = sorted(board["rules"], key=lambda rule: (str(rule.get("kind")), str(rule.get("name"))))
+    result["version"] = VERSION
+    if "content_sha256" in result:
+        result["content_sha256"] = _content_sha256(result)
+    return result
+
+
+def _stackup_layer(layer: dict) -> dict:
+    if "copper_mm" not in layer and not isinstance((layer.get("dielectric") or {}).get("height_mm"), (int, float)):
+        return layer
+    row = {{"copper_mm": "copper_thickness_mm"}.get(key, key): value for key, value in layer.items()}
+    if isinstance(row.get("dielectric"), dict):
+        row["dielectric"] = {{"height_mm": "thickness_mm", "er": "dielectric_constant"}.get(key, key): value
+                             for key, value in row["dielectric"].items()}
+    return row
 
 
 def _scope(values: dict, prefix: str) -> dict:
@@ -89,7 +172,7 @@ def normalize(state: dict) -> dict:
         if location := part.get("sheet_location"):
             entry["sheet_position"] = {
                 "sheet": _basename(location.get("sheet")),
-                **{key: None if location.get(key) is None else round(float(location[key]), 1) for key in ("x_mils", "y_mils")},
+                **{key[:-1]: None if location.get(key) is None else round(float(location[key]), 1) for key in ("x_mils", "y_mils")},
                 "zone": location.get("zone"), "zone_reason": location.get("zone_reason")}
     heights = {row["designator"]: row for row in advanced.get("components") or [] if row.get("designator")}
     for row in (placement.get("rooms") or {}).get("components") or []:
@@ -108,7 +191,7 @@ def normalize(state: dict) -> dict:
 
     nets = {}
     for net in schematic.get("nets") or []:
-        pins = sorted({f"{pin['designator']}.{pin['pin']}" for pin in net.get("pins") or []}, key=_natural)
+        pins = sorted({pin_ref(pin["designator"], pin["pin"]) for pin in net.get("pins") or []}, key=_natural)
         nets[net.get("name") or net.get("full_name")] = pins
         for pin in net.get("pins") or []:
             if pin.get("pin_name") and pin.get("designator") in components:
@@ -123,12 +206,12 @@ def normalize(state: dict) -> dict:
     segments += [{"arc": {"center": [rel(a.get("center_x_mm"), ox), rel(a.get("center_y_mm"), oy)], "radius": _mm(a.get("radius_mm")),
                           "start_deg": _mm(a.get("start_angle_deg")), "end_deg": _mm(a.get("end_angle_deg"))}}
                  for a in outline.get("arcs") or []]
-    layers = [{"name": layer.get("name"), "copper_mm": _mm(layer.get("copper_thickness_mm")),
-               **({"dielectric": {"material": d.get("material"), "height_mm": _mm(d.get("height_mm")),
-                                  "er": d.get("dielectric_constant"), "loss_tangent": d.get("loss_tangent")}}
+    layers = [{"name": layer.get("name"), "copper_thickness_mm": _mm(layer.get("copper_thickness_mm")),
+               **({"dielectric": {"material": d.get("material"), "thickness_mm": _mm(d.get("height_mm")),
+                                  "dielectric_constant": d.get("dielectric_constant"), "loss_tangent": d.get("loss_tangent")}}
                   if (d := layer.get("dielectric")) else {})}
               for layer in board.get("layers") or []]
-    rules = sorted(({"name": rule.get("name"), "kind": rule.get("rule_kind"), "scope1": rule.get("scope1"),
+    rules = sorted(({"name": rule.get("name"), "kind": rule_kind_name(rule.get("rule_kind")), "scope1": rule.get("scope1"),
                      "scope2": rule.get("scope2"), "enabled": rule.get("enabled"), "priority": rule.get("priority")}
                     for rule in board.get("rules") or []), key=lambda rule: (str(rule["kind"]), str(rule["name"])))
     pcb_classes = (rules_scope.get("connectivity") or placement.get("connectivity") or {}).get("classes") or []
@@ -153,11 +236,11 @@ def normalize(state: dict) -> dict:
                   "impedance_profiles": board.get("impedance_profiles") or [],
                   "differential_pairs": advanced.get("differential_pairs") or [],
                   "xsignal_classes": advanced.get("xsignal_classes") or [],
-                  "drill_pairs": [{"start": row.get("startLayer"), "stop": row.get("stopLayer"), "kind": row.get("kind"),
+                  "drill_pairs": [{"start_layer": row.get("startLayer"), "stop_layer": row.get("stopLayer"), "kind": row.get("kind"),
                                    "backdrill": bool(row.get("isBackdrill"))} for row in (stackup.get("drill_pairs") or {}).get("pairs") or []]},
         "bom": _bom_lines(components),
     }
-    document["content_sha256"] = hashlib.sha256(json.dumps(document, sort_keys=True).encode()).hexdigest()
+    document["content_sha256"] = _content_sha256(document)
     return document
 
 
@@ -206,6 +289,7 @@ def _absolute_frame(document: dict, label: str) -> tuple[Callable[[dict], tuple[
 
 def diff(before: dict, after: dict, *, move_tolerance_mm: float = 0.001) -> dict:
     """What changed between two ``normalize`` documents."""
+    before, after = upgrade(before), upgrade(after)
     changes: dict[str, Any] = {"schema": DIFF_SCHEMA, "version": DIFF_VERSION,
                                "before": before.get("content_sha256"), "after": after.get("content_sha256")}
     old, new = before.get("components") or {}, after.get("components") or {}
@@ -260,7 +344,14 @@ def diff(before: dict, after: dict, *, move_tolerance_mm: float = 0.001) -> dict
     changes["classes_changed"] = (before.get("classes") or {}) != (after.get("classes") or {})
     changes["project_parameters_changed"] = ((before.get("project") or {}).get("parameters")
                                               != (after.get("project") or {}).get("parameters"))
-    changes["identical"] = before.get("content_sha256") == after.get("content_sha256")
+    same_export = before.get("content_sha256") == after.get("content_sha256")
+    sections = ("board_origin_changed", "components_added", "components_removed", "components_changed", "components_moved",
+                "nets_added", "nets_removed", "nets_changed", "board_changed", "bom_changed", "classes_changed",
+                "project_parameters_changed")
+    changes["identical"] = same_export or not any(changes.get(key) for key in sections)
+    if changes["identical"] and not same_export:
+        # e.g. a sheet zone, which Altium reports only while the sheet is open: not a design change.
+        changes["note"] = "the exports differ only in fields etch diff does not compare"
     return changes
 
 

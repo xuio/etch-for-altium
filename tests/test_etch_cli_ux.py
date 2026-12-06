@@ -356,3 +356,14 @@ def test_bare_old_names_suggest_the_grouped_command(capsys, old, new):
         _snapshot("moved-command.txt", err)
     _code, _out, err = _run(["rendr"], capsys)                  # a typo of a visible command keeps its suggestion
     assert err.splitlines()[0].endswith("Did you mean 'render'?")
+
+
+def test_doctor_summary_never_says_all_good_while_a_row_warns():
+    from etch_for_altium import etch_cli_ux, etch_ops
+    ok = {"status": "ok", "check": "config", "detail": "x", "hint": ""}
+    warn = {"status": "warn", "check": "registration", "detail": "dev build", "hint": ""}
+    fail = {"status": "fail", "check": "network", "detail": "refused", "hint": ""}
+    assert etch_cli_ux.doctor_summary([ok]) == "all good"
+    assert etch_cli_ux.doctor_summary([ok, warn]) == "no problems, 1 warning(s)"
+    assert etch_cli_ux.doctor_summary([fail, warn]) == "1 problem(s), 1 warning(s)"
+    assert etch_ops.format_doctor([ok, warn])[-1] == "doctor: no problems, 1 warning(s)"

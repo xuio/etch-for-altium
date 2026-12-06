@@ -305,6 +305,8 @@ internal static class SettingsActions
         return result;
     }
 
+    // Reflection names chosen at run time: the reviewed getter lists PcbGetters and SchGetters.
+    [AltiumSurface("PCB.IPCB_SystemOptions", "*"), AltiumSurface("SCH.ISch_Preferences", "*")]
     private static IEnumerable<Setting> Editor(string section, Type contract, object receiver, string[] getters, Func<string, string, bool> wanted)
     {
         foreach (var getter in getters)

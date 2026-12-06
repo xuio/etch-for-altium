@@ -44,14 +44,13 @@ def test_preflight_passes_with_an_ssh_target_or_in_local_mode(inputs):
     etch_upgrade.preflight(inputs, local=True)
 
 
-def test_missing_canary_inputs_and_ssh_are_named_together(monkeypatch):
+def test_without_site_inputs_a_remote_run_needs_no_ssh_target(monkeypatch):
+    """The ssh target only serves the extended canary's pose matrix, which needs all four site inputs."""
     monkeypatch.setattr(etch_site, "config_data", lambda env=None: {})
     monkeypatch.setattr(etch_site, "site_defaults", lambda env=None: {})
-    monkeypatch.setattr(etch_platform, "find_tool", lambda name: "/usr/bin/" + name)
-    with pytest.raises(etch_upgrade.UpgradeCanaryInputsMissing) as caught:
-        etch_upgrade.preflight({}, local=False)
-    assert "ETCH_CANARY_STEP" in str(caught.value) and "ETCH_HOST_SSH" in str(caught.value)
-    assert "ETCH_HOST_SSH" in etch_daily.error_hint(caught.value)
+    monkeypatch.setattr(etch_platform, "find_tool", lambda name: None)
+    etch_upgrade.preflight({}, local=False)
+    assert any("ETCH_CANARY_STEP" in line for line in etch_upgrade.extended_inputs_missing({}))
 
 
 def test_pose_runtime_binding_raises_the_product_code_not_a_raw_valueerror(monkeypatch, tmp_path):

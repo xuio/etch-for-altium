@@ -24,7 +24,8 @@ ruff check          # lint (config in pyproject.toml); no install needed with `u
 ```
 
 and, for plugin changes, a plugin build with zero warnings plus `etch selftest` on your Altium host. Say in
-the pull request which Altium version you tested against and what you ran.
+the pull request which Altium version you tested against and what you ran (supported versions:
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
 ## How etch is built (the rules that matter in review)
 
@@ -37,6 +38,8 @@ the pull request which Altium version you tested against and what you ran.
 - **Use the public Altium SDK.** No reflection into non-public Altium types. `native-source-rules.json`
   and the banned-API analyzer (`BannedSymbols.txt`) encode lessons learned; a rule failing is a review
   conversation, not something to suppress.
+- **Altium enums by name.** Write `AltiumEnum.Value<PCB.TObjectId>("eTrackObject")` (a string literal), never
+  `PCB.TObjectId.eTrackObject`: the build fails on a baked Altium enum value (ETCH001/ETCH002, see BUILDING.md).
 - **Keep the daily surface small.** New verbs should fit the existing CLI/MCP shape (`etch <verb>`,
   compact JSON with an `exit_code`).
 - **New actions, verbs and MCP tools need a capability declaration** (effect and a role per parameter);

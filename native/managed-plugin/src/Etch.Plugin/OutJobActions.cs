@@ -359,6 +359,8 @@ internal static class OutJobActions
                 catch (Exception value) { serverStarts.Add(new { name, started = false, error = value.GetBaseException().Message }); }
             }
             phase = "open-new-bom-document";
+            // The new BomDoc is this job's own document: lease it so lifecycle reconciliation closes it as job-owned.
+            AutomationModule.LeaseDocumentPaths([target]);
             created = IClientHelper.OpenNewDocument(client, "BOM", Path.GetFileName(target), target, false) ?? throw new ApiException(422, "BOMDOC_CREATE_FAILED", target, new
             {
                 server_starts = serverStarts
@@ -713,7 +715,7 @@ internal static class OutJobActions
                         updated.PaperKind = valid.ToString();
                     }
                     if (requestedPage.TryGetProperty("fit_to_page", out _) && JsonFields.Bool(requestedPage, "fit_to_page", false))
-                        updated.PrintScaleMode = RT_Outputs.TPrintScaleMode.ePrintExtents;
+                        updated.PrintScaleMode = AltiumEnum.Value<RT_Outputs.TPrintScaleMode>("ePrintExtents");
                     options.SetOptions(updated);
                     outputer.DM_SetPrintMode(true);
                     outputer.SetPageDefaultsIfNecessary();
@@ -812,7 +814,7 @@ internal static class OutJobActions
                 for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
                 {
                     var id = PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
-                    if (id >= PCB.TV6_Layer.eV6_InternalPlane1 && id <= PCB.TV6_Layer.eV6_InternalPlane16)
+                    if (id >= AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16"))
                         throw new ApiException(422, "IPC2581_NEGATIVE_PLANES_UNSUPPORTED", "Altium IPC-2581 exports negative plane clearances with positive copper polarity. Use Gerber X2 or ODB++ for this board.", new { path, layer_id = (int)id, generator = "IPC2581", evidence = "AD26 minimal solid/divided plane proof" });
                 }
             }
@@ -882,6 +884,7 @@ internal static class OutJobActions
 
     internal static object Run(IClient client, JsonElement parameters)
     {
+        using var profSpan = Prof.Span("outjob.run");
         JsonFields.Only(parameters, "outjob.run params", "project_path", "path", "output_directory", "output_kind", "output_medium", "overwrite_existing", "open_output", "pdf_page", "variant_name");
         var project = WorkspaceActions.ResolveProject(parameters);
         // Generators open the project's PCB/schematic documents; those are expected, not
@@ -952,13 +955,18 @@ internal static class OutJobActions
                 declared = declaredKind,
                 output_medium = medium
             });
+        var profBefore = Prof.Span("outjob.fingerprint_before");
         var before = Directory.EnumerateFiles(outputDirectory, "*", SearchOption.AllDirectories)
             .ToDictionary(path => path, path => FileFingerprint(path), StringComparer.OrdinalIgnoreCase);
-        if (project.DM_NeedsCompile() && !project.DM_Compile())
-            throw new ApiException(422, "PROJECT_COMPILE_FAILED", project.DM_ProjectFullPath());
+        profBefore.Dispose();
+        using (Prof.Span("outjob.compile"))
+            if (project.DM_NeedsCompile() && !project.DM_Compile())
+                throw new ApiException(422, "PROJECT_COMPILE_FAILED", project.DM_ProjectFullPath());
         var projectDirectory = Path.GetDirectoryName(project.DM_ProjectFullPath())!;
+        profBefore = Prof.Span("outjob.fingerprint_project");
         var nativeBefore = Directory.EnumerateFiles(projectDirectory, "*", SearchOption.AllDirectories)
             .ToDictionary(candidate => candidate, candidate => FileFingerprint(candidate), StringComparer.OrdinalIgnoreCase);
+        profBefore.Dispose();
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(422, "OUTJOB_OPEN_FAILED", path);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "OutJob generation requires saved native state.", new
@@ -1155,7 +1163,7 @@ internal static class OutJobActions
                                 updated.PaperKind = canonical ?? "A4";
                             }
                             if (autoRepair || (hasPdfPage && pdfPage.TryGetProperty("fit_to_page", out _) && JsonFields.Bool(pdfPage, "fit_to_page", false)))
-                                updated.PrintScaleMode = RT_Outputs.TPrintScaleMode.ePrintExtents;
+                                updated.PrintScaleMode = AltiumEnum.Value<RT_Outputs.TPrintScaleMode>("ePrintExtents");
                             phase = "set-pdf-page-options";
                             options.SetOptions(updated);
                             phase = "enable-pdf-print-mode";
@@ -1253,7 +1261,9 @@ internal static class OutJobActions
                             output = activeOutput,
                             native_api = process
                         });
-                        var accepted = configured.Native.DM_Generate_OutputFilesTo(outputDirectory, new StringBuilder());
+                        bool accepted;
+                        using (Prof.Span("outjob.generate_output"))
+                            accepted = configured.Native.DM_Generate_OutputFilesTo(outputDirectory, new StringBuilder());
                         AutomationModule.ReportActivity("outjob.native-after", activeOutput, 1, 1, new
                         {
                             generator = configured.Native.DM_GeneratorName(),
@@ -1281,7 +1291,9 @@ internal static class OutJobActions
                 }
                 else
                 {
-                    var accepted = target.Generate(configurations, processParameters, path, new OutputProgress("outjob.native-before", configurationCount), new OutputProgress("outjob.native-after", configurationCount));
+                    bool accepted;
+                    using (Prof.Span("outjob.generate_medium"))
+                        accepted = target.Generate(configurations, processParameters, path, new OutputProgress("outjob.native-before", configurationCount), new OutputProgress("outjob.native-after", configurationCount));
                     nativeResults.Add(new
                     {
                         output = "__container__",
@@ -1406,6 +1418,7 @@ internal static class OutJobActions
                 });
             _ = IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(500, "OUTJOB_NATIVE_STATE_REOPEN_FAILED", path);
         }
+        using var profCollect = Prof.Span("outjob.collect");
         var nativeSources = kind == "hard-copy" ? Array.Empty<string>() : Directory.EnumerateFiles(projectDirectory, "*", SearchOption.AllDirectories)
             .Where(candidate => (!nativeBefore.TryGetValue(candidate, out var prior) || FileFingerprint(candidate) != prior) && IsGeneratedArtifact(kind, candidate))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();

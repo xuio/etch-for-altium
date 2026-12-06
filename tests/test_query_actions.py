@@ -63,7 +63,7 @@ def test_pcb_query_validates_non_modally_and_restores_selection_exactly():
     validate = pcb.index("IsExpressionValid(expression, raw, out var line, out var character, out var message)")
     assert pcb.index('"PCB_QUERY_INVALID"') > validate and "new { expression, line, @char = character, message }" in pcb
     assert validate < pcb.index("HighlightByExpression")
-    assert "RT_Workspace.THighlightMethod.eHighlight_Select" in pcb and "eHighlight_Filter" not in SOURCE
+    assert 'AltiumEnum.Value<RT_Workspace.THighlightMethod>("eHighlight_Select")' in pcb and "eHighlight_Filter" not in SOURCE
     assert "var snapshot = objects.Select(value => value.GetState_Selected()).ToArray();" in pcb
     assert "finally { RestoreSelection(objects, snapshot); }" in pcb
     restore = _section("private static void RestoreSelection(", "private static Dictionary<string, double> PinPackageLengths(")

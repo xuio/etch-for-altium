@@ -28,12 +28,11 @@ internal static class UpgradeGateState
     private const string BuildStampResource = "Etch.NativeBuildStamp.txt";
     private static string CanaryPath => Path.Combine(ServerConfig.Root, "upgrade-gate", "canary.json");
 
-    // Daily policy (2026-09-27): writes run when (1) the loaded host and the active worker were
-    // both built against the installed Altium modules (build stamp; C# bakes enum values and
-    // member bindings in at compile time) and (2) the behavioral canary passed on these Altium
-    // modules, whatever the etch build. An Altium update therefore costs `etch dev install` plus
-    // `etch upgrade check`; hot reloads cost nothing. The exact-fingerprint `upgrade-gate-run`
-    // stays the release-level gate and also authorizes writes.
+    // Daily policy (2026-12-05): an Altium update no longer needs a rebuild. Enum members are looked
+    // up by name at run time and the Altium surface probe hides only the actions whose API really
+    // changed (AltiumCompat.Preflight); writes per family need a qualification record (self test,
+    // maintainer list or manual). This gate only refuses a host or worker without a build stamp.
+    // The exact-fingerprint `upgrade-gate-run` stays the release-level gate.
     internal static void RequireCurrent(string action)
     {
         var problem = DailyProblem();
@@ -73,13 +72,11 @@ internal static class UpgradeGateState
     private static (string Code, string Message, object? Detail, string Recovery)? DailyProblem()
     {
         var installed = InstalledModules.Value;
+        // A build stamp that differs from the installed Altium is NOT a problem any more (the surface probe decides per action).
         foreach (var (who, stamp) in new[] { ("host", ReadStamp(ResourceBytes(typeof(UpgradeGateState).Assembly))), ("worker", ReadStamp(ActiveWorkerStamp())) })
         {
             if (stamp is null)
                 return ("UPGRADE_GATE_BUILD_UNSTAMPED", $"The loaded etch {who} carries no Altium build stamp.", null, "etch dev install");
-            var changed = stamp.Where(pair => !installed.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).ToArray();
-            if (changed.Length > 0)
-                return ("UPGRADE_GATE_BUILD_STALE", $"Altium changed since the loaded etch {who} was built; rebuild against the installed Altium.", new { changed }, "etch dev install");
         }
         var modules = NativeModulesSha256(installed);
         if (!File.Exists(CanaryPath))
@@ -214,7 +211,7 @@ internal static class UpgradeGateState
             warning = Warning(),
             daily,
             release,
-            authority = "daily: host+worker build stamps equal the installed Altium modules and a behavioral canary passed on them; release: exact provider fingerprint bound to upgrade-gate-run"
+            authority = "daily: per-action Altium surface probe and per-family qualification records (GET /v1/altium-compat); release: exact provider fingerprint bound to upgrade-gate-run"
         };
     }
 

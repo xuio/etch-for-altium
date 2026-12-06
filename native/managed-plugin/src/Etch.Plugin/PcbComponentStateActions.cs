@@ -32,7 +32,7 @@ internal static class PcbComponentStateActions
             var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
             var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
             var rows = new List<object>();
-            foreach (var component in PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject).Cast<PCB.IPCB_Component>())
+            foreach (var component in PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).Cast<PCB.IPCB_Component>())
             {
                 var placement = PcbMirrorActions.Component(component);
                 var designator = placement["designator"]?.GetValue<string>() ?? "";
@@ -56,7 +56,7 @@ internal static class PcbComponentStateActions
                         for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null;
                              primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
                         {
-                            if (primitive.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eComponentBodyObject)
+                            if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                                 continue;
                             var body = (PCB.IPCB_ComponentBody)primitive;
                             var model = PCB.IPCB_ComponentBodyHelper.GetModel(body) ?? throw new ApiException(422, "COMPONENT_BODY_MODEL_UNAVAILABLE", designator);
@@ -123,13 +123,13 @@ internal static class PcbComponentStateActions
             var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
             var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
             var objects = PcbRuleActions.Objects(board);
-            var classes = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eClassObject)
+            var classes = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject"))
                 .Cast<PCB.IPCB_ObjectClass>()
-                .Where(value => PCB.IPCB_ObjectClassHelper.GetState_MemberKind(value) == PCB.TClassMemberKind.eClassMemberKind_Component)
+                .Where(value => PCB.IPCB_ObjectClassHelper.GetState_MemberKind(value) == AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component"))
                 .GroupBy(value => value.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
             var componentRooms = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var room in PcbRuleActions.Rules(board).Where(value => PCB.IPCB_RuleHelper.GetState_RuleKind(value) == PCB.TRuleKind.eRule_ConfinementConstraint))
+            foreach (var room in PcbRuleActions.Rules(board).Where(value => PCB.IPCB_RuleHelper.GetState_RuleKind(value) == AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint")))
             {
                 var name = room.GetState_Name() ?? "";
                 var className = ComponentClassName(room.GetState_Scope1Expression());
@@ -145,7 +145,7 @@ internal static class PcbComponentStateActions
                     rooms.Add(Mint("pcb/room/", name));
                 }
             }
-            var components = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject)
+            var components = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
                 .Cast<PCB.IPCB_Component>().Select(PcbMirrorActions.Component).Where(value =>
                     selected is null || selected.Contains(value["designator"]?.GetValue<string>() ?? ""))
                 .OrderBy(value => value["correlation_key"]?.GetValue<string>(), StringComparer.Ordinal).Select(value =>

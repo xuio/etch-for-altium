@@ -177,7 +177,7 @@ definitions instead of about 13k):
   `approve`/`plan.approve`/`etch_approve`, `reject`, `convergence apply`,
   `release apply` (`library.release.publish`, `etch_apply_release`),
   `model apply` (`library.model_transform.apply`), the raw library converge
-  (`library.converge`, `etch_converge`), `work.remove`, `etch clean --force`
+  (`library.converge`, `etch_converge`), `work.remove`, `etch clean --force`,
   `etch_upload_artifact` / `etch_stage_library_bundle` with `overwrite`, any
   call with `overwrite_host` (it drops host-side edits that were never pulled),
   `system.upgrade_gate.accept_canary` and `schematic.sheet_book.accept`.
@@ -188,6 +188,13 @@ definitions instead of about 13k):
   `etch apply <library> <desired>` line for the user). Nothing is converged or
   written back. `options` with `approvals`, `approvals_path` or
   `approve_electrical_risks` are refused with `USER_STEP`. A dry run still plans.
+- In restricted mode `etch clean` without `--force` is not a user step: an agent
+  may run it, and nobody confirms it. It removes only work slots unused for
+  `--older-than` days (default 14), with no document open in Altium and every
+  design document pulled back to this client (plus job result folders of that
+  age), so nothing that exists only on the host is lost. `etch clean --force`,
+  which also removes slots with edits that were never pulled, stays yours. In
+  read-only mode `etch clean` is refused entirely.
 - In every mode: native actions outside the generated catalogue, unpromoted
   actions (`canary-required`, `seed-only`, e.g. `variant.apply`: `NOT_PROMOTED`),
   `test.host.*` actions and test-only parameters are refused, and each

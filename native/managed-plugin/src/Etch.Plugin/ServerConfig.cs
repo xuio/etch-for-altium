@@ -27,7 +27,13 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
     // TEST-ONLY (server.json "testOnlyHostApprovals"): host-set by the integration session/owner on a scratch
     // test-machine instance only. Never honoured on the primary; no request can set it. Honoured only
     // by monorepo builds (ETCH_TEST_HOST_APPROVALS); a public build ignores it with one diagnostic.
-    bool TestOnlyHostApprovals = false)
+    bool TestOnlyHostApprovals = false,
+    // server.json "warmUpAtStart": start the PCB, schematic and 3D engines once Altium is idle after start (no document
+    // is opened), so the first job of the day does not pay for it.
+    bool WarmUpAtStart = true,
+    // server.json "quietBatchWrites": mutating batch jobs (bulk, change sets, applies) run with Altium's screen updates
+    // suspended (never jobs that render or capture); always restored when the job ends.
+    bool QuietBatchWrites = true)
 {
     /// <summary>"HH:mm-HH:mm" local time; may wrap past midnight.</summary>
     internal static (TimeSpan Start, TimeSpan End) ParseWindow(string? window)

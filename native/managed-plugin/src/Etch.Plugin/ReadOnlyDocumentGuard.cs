@@ -62,6 +62,7 @@ internal sealed class ReadOnlyDocumentGuard
     internal JsonObject Seal(object result)
     {
         var unchanged = Verify();
+        using var profSerialize = Prof.Span("readonly_guard.to_node");
         var node = result as JsonObject ?? JsonSerializer.SerializeToNode(result, JsonOptions.Default)?.AsObject()
             ?? throw new InvalidOperationException("Read-only result must serialise to a JSON object.");
         node["read_only_unchanged"] = unchanged;
@@ -72,6 +73,7 @@ internal sealed class ReadOnlyDocumentGuard
     /// holds open exclusively (or denies read access to) is 409 DOCUMENT_LOCKED. The flag is not touched.</summary>
     private static string Hash(string path)
     {
+        using var profHash = Prof.Span("readonly_guard.hash");
         try
         {
             using var stream = File.OpenRead(path);

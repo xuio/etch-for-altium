@@ -1,0 +1,545 @@
+"""Per-family Altium qualification records and the maintainer known-good list.
+
+Writes in an etch action family are allowed on the running Altium build only when a qualification record covers
+that family. A record comes from one of three places:
+
+- ``selftest``: ``etch upgrade check`` passed on this exact Altium build;
+- ``maintainer``: the signed known-good list (``etch-altium-compat.json`` + ``.sig``, Ed25519 with the update key)
+  names this etch version and this Altium build; it ships inside etch and the daily ``etch update check`` fetches
+  the newest copy from the release;
+- ``manual``: the user qualified the family themselves (``etch upgrade qualify --manual --reason ...``).
+
+The records live in ``altium-qualification.json`` beside the plugin's canary receipt
+(``%ProgramData%\\Etch\\Plugin\\upgrade-gate\\`` on the Altium machine, ``...\\instances\\<id>\\upgrade-gate\\`` for
+a named instance), so the plugin reads the same file. A client that is not on the Altium machine (remote mode)
+keeps its copy under ``<state_dir>/upgrade/``. ``ETCH_QUALIFICATION_FILE`` overrides the path.
+
+A record applies only when its ``altium_version`` and every entry of its ``modules_sha256`` equal the running
+Altium. Writes are atomic (temp file + rename), JSON with sorted keys. Records are appended and never dropped
+silently; only ``revoke_manual`` removes records, and only the user's own manual ones for the running build.
+"""
+from __future__ import annotations
+
+import base64
+import getpass
+import hashlib
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+from . import __version__, ed25519_verify
+
+SCHEMA = "org.etch.altium-qualification"
+FILE_NAME = "altium-qualification.json"
+LIST_SCHEMA = "org.etch.altium-compat"
+LIST_ASSET = "etch-altium-compat.json"
+LIST_SIGNATURE = LIST_ASSET + ".sig"
+#: The bundled copy: package data next to the update key (absent in a build that ships none).
+BUNDLED_LIST = "config/" + LIST_ASSET
+KINDS = ("maintainer", "selftest", "manual")
+#: Which record wins when several cover a family (shown by status and doctor).
+_RANK = {kind: rank for rank, kind in enumerate(KINDS)}
+PATH_ENV = "ETCH_QUALIFICATION_FILE"
+MAX_LIST_BYTES = 4 << 20
+
+
+class CompatError(ValueError):
+    """A refusal with a stable code and a one-line hint (printed by the CLI like any other etch error)."""
+
+    def __init__(self, code: str, message: str, hint: str | None = None):
+        super().__init__(message)
+        self.code, self.hint = code, hint
+
+
+# --------------------------------------------------------------------------- where the records live
+
+def qualification_path(settings: Any = None, env: Mapping[str, str] | None = None) -> Path:
+    """``altium-qualification.json``: beside the plugin's canary receipt in local mode, else in the client state."""
+    env = os.environ if env is None else env
+    if env.get(PATH_ENV):
+        return Path(env[PATH_ENV]).expanduser()
+    if settings is None:
+        from . import etch_daily
+        settings = etch_daily._settings_or_none()
+    if getattr(settings, "mode", "remote") == "local":
+        from . import etch_platform
+        server = getattr(settings, "server_config", None)
+        root = (Path(server).parent if server else
+                etch_platform.server_config_path(getattr(settings, "instance_id", "default") or "default", env).parent)
+        return root / "upgrade-gate" / FILE_NAME
+    state = getattr(settings, "state_dir", None)
+    if state is None:
+        from . import etch_platform
+        state = etch_platform.cache_dir(env)
+    return Path(state) / "upgrade" / FILE_NAME
+
+
+def _resolve(path: Path | None) -> Path:
+    return Path(path) if path is not None else qualification_path()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def user_name() -> str:
+    try:
+        return getpass.getuser()
+    except (OSError, KeyError, ImportError):
+        return os.environ.get("USERNAME") or os.environ.get("USER") or "unknown"
+
+
+def atomic_write_json(path: Path, data: Any) -> None:
+    """Write ``data`` as sorted JSON through a temp file in the same folder and an atomic rename."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            json.dump(data, out, indent=2, sort_keys=True)
+            out.write("\n")
+        os.replace(temp, path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
+
+
+# --------------------------------------------------------------------------- qualification records
+
+def load_records(path: Path | None = None) -> list[dict]:
+    """Every record in the file ([] when it does not exist). A broken file is an error, never an empty list."""
+    path = _resolve(path)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise CompatError("ALTIUM_QUALIFICATION_UNREADABLE", f"{path} is not valid JSON: {exc}",
+                          f"fix or move the file aside; etch never rewrites a file it cannot read") from None
+    if not isinstance(data, dict) or data.get("schema") != SCHEMA or not isinstance(data.get("records"), list):
+        raise CompatError("ALTIUM_QUALIFICATION_UNREADABLE", f"{path} is not an {SCHEMA} document",
+                          "fix or move the file aside; etch never rewrites a file it cannot read")
+    return [record for record in data["records"] if isinstance(record, dict)]
+
+
+def _save(records: list[dict], path: Path) -> None:
+    atomic_write_json(path, {"schema": SCHEMA, "version": 1, "records": records})
+
+
+def _build(build: Mapping[str, Any]) -> tuple[str, dict[str, str]]:
+    version = str(build.get("altium_version") or "")
+    modules = build.get("modules_sha256")
+    if not version or not isinstance(modules, dict) or not modules:
+        raise CompatError("ALTIUM_BUILD_UNKNOWN", "the running Altium build (version + module hashes) is unknown",
+                          "the plugin reports it at /v1/altium-compat; update the etch plugin (`etch setup`)")
+    return version, {str(k): str(v).lower() for k, v in modules.items()}
+
+
+def normal_families(families: Iterable[str]) -> list[str]:
+    """Sorted unique family names; ``["*"]`` when the wildcard is among them."""
+    names = sorted({str(family).strip() for family in families if str(family).strip()})
+    if not names:
+        raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "name at least one family (or --all)")
+    return ["*"] if "*" in names else names
+
+
+def append_record(kind: str, families: Iterable[str], by: str, reason: str | None, evidence: Any, *,
+                  build: Mapping[str, Any], etch_version: str | None = None, path: Path | None = None,
+                  at: str | None = None) -> dict:
+    """Append one record for ``build`` (``{altium_version, modules_sha256}``) and return it."""
+    if kind not in KINDS:
+        raise CompatError("ALTIUM_QUALIFICATION_KIND", f"unknown qualification kind {kind!r} (one of {', '.join(KINDS)})")
+    families = normal_families(families)
+    if kind == "manual" and not (reason or "").strip():
+        raise CompatError("ALTIUM_QUALIFICATION_REASON", "a manual qualification needs --reason \"...\"")
+    version, modules = _build(build)
+    path = _resolve(path)
+    records = load_records(path)
+    record = {"kind": kind, "altium_version": version, "modules_sha256": modules,
+              "etch_version": etch_version or __version__, "families": families, "at": at or _now(),
+              "by": by, "reason": reason or "", "evidence": evidence}
+    records.append(record)
+    _save(records, path)
+    return record
+
+
+def applies(record: Mapping[str, Any], altium_version: str, modules_sha256: Mapping[str, str]) -> bool:
+    """True when ``record`` names this Altium version and every module hash it lists matches the running one."""
+    modules = record.get("modules_sha256")
+    if record.get("altium_version") != altium_version or not isinstance(modules, dict) or not modules:
+        return False
+    running = {str(k): str(v).lower() for k, v in modules_sha256.items()}
+    return all(running.get(str(name)) == str(sha).lower() for name, sha in modules.items())
+
+
+def records_for(altium_version: str, modules_sha256: Mapping[str, str], *, records: list[dict] | None = None,
+                path: Path | None = None) -> list[dict]:
+    """The records that apply to the running Altium build."""
+    records = load_records(path) if records is None else records
+    return [record for record in records if applies(record, altium_version, modules_sha256)]
+
+
+def family_qualification(records: Iterable[Mapping[str, Any]], families: Iterable[str]) -> dict[str, dict | None]:
+    """``{family: best record or None}`` (maintainer before selftest before manual)."""
+    ordered = sorted(records, key=lambda record: _RANK.get(str(record.get("kind")), 99))
+    result: dict[str, dict | None] = {}
+    for family in families:
+        result[family] = next((dict(record) for record in ordered
+                               if "*" in (record.get("families") or []) or family in (record.get("families") or [])),
+                              None)
+    return result
+
+
+def revoke_manual(build: Mapping[str, Any], *, by: str | None = None, path: Path | None = None) -> list[dict]:
+    """Remove the manual records of ``by`` (this OS user) for the running build; returns the removed records."""
+    version, modules = _build(build)
+    by = by or user_name()
+    path = _resolve(path)
+    records = load_records(path)
+    removed = [r for r in records if r.get("kind") == "manual" and r.get("by") == by and applies(r, version, modules)]
+    if removed:
+        _save([r for r in records if not any(r is gone for gone in removed)], path)
+    return removed
+
+
+# --------------------------------------------------------------------------- the running Altium (plugin probe summary)
+
+def probe(bridge: Any) -> dict:
+    """The plugin's compatibility summary (``GET /v1/altium-compat``); CompatError when the plugin predates it."""
+    from .managed_bridge import ManagedBridgeError
+    try:
+        data = bridge.altium_compat()
+    except ManagedBridgeError as exc:
+        error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
+        code = (error or {}).get("code") if isinstance(error, dict) else None
+        if exc.status in (404, 405) or code in ("NOT_FOUND", "UNKNOWN_ROUTE", "ROUTE_NOT_FOUND", "UNKNOWN_ACTION"):
+            raise CompatError("ALTIUM_COMPAT_UNAVAILABLE", "the etch plugin is too old for the compatibility check",
+                              "install the matching etch plugin on the Altium machine (`etch setup`)") from None
+        raise
+    data = data.get("result", data) if isinstance(data, dict) else {}
+    if not isinstance(data, dict) or data.get("schema") != "org.etch.altium-probe":
+        raise CompatError("ALTIUM_COMPAT_UNAVAILABLE", "the etch plugin answered /v1/altium-compat without a probe result",
+                          "install the matching etch plugin on the Altium machine (`etch setup`)")
+    return data
+
+
+def hint(altium_version: str, family: str | None = None) -> str:
+    """The one-line hint for an unqualified family (doctor, CLI, MCP and job warnings)."""
+    return (f"Altium {altium_version} is new for etch: run `etch upgrade check` (self test) or "
+            f"`etch upgrade qualify --manual --family {family or '<family>'} --reason \"...\"`, "
+            "or wait for the maintainer list (`etch update check`)")
+
+
+def summary_line(summary: Mapping[str, Any], records: list[dict] | None = None) -> tuple[str, str, str]:
+    """``(status, detail, hint)`` for doctor and status: API compatibility + write qualification of the build."""
+    version = str(summary.get("altium_version") or "?")
+    counts = summary.get("counts") or {}
+    actions = summary.get("actions") or {}
+    total = len(actions) if actions else sum(int(counts.get(k) or 0) for k in ("compatible", "incompatible", "unverified"))
+    usable = total - int(counts.get("incompatible") or 0)
+    families = summary.get("families") or {}
+    if records is not None and summary.get("modules_sha256"):
+        local = family_qualification(records_for(version, summary["modules_sha256"], records=records), families)
+        families = {name: {"qualification": (local[name] or {}).get("kind")
+                           or (families[name] or {}).get("qualification") or "unqualified"} for name in families}
+    states = {name: str((value or {}).get("qualification") or "unqualified") for name, value in families.items()}
+    qualified = [name for name, state in states.items() if state != "unqualified"]
+    kinds = sorted({states[name] for name in qualified}, key=lambda kind: _RANK.get(kind, 99))
+    detail = f"Altium {version}: {usable}/{total} actions compatible"
+    if states:
+        detail += f"; writes qualified for {len(qualified)}/{len(states)} families"
+        if kinds:
+            detail += f" ({', '.join('maintainer list' if kind == 'maintainer' else kind for kind in kinds)})"
+    host = summary.get("host") or {}
+    if host.get("state") == "incompatible":
+        return "fail", detail + "; the etch host itself is incompatible with this Altium", "install an etch release that supports this Altium"
+    if len(qualified) < len(states):
+        missing = sorted(set(states) - set(qualified))
+        return "warn", detail, hint(version, missing[0] if len(missing) == 1 else None)
+    return "ok", detail, ""
+
+
+def doctor_check(bridge: Any, *, path: Path | None = None) -> tuple[str, str, str, str]:
+    """The doctor ``altium`` row: API compatibility and write qualification of the running Altium."""
+    from .managed_bridge import ManagedBridgeError
+    try:
+        summary = probe(bridge)
+    except CompatError as exc:
+        return "warn", "altium", "plugin too old for the compatibility check", exc.hint or ""
+    except ManagedBridgeError as exc:
+        return "warn", "altium", f"compatibility summary unavailable ({exc.status})", "re-run `etch setup` on the host"
+    try:
+        sync_maintainer(summary, path=path, bridge=bridge)
+    except (CompatError, OSError):
+        pass                                        # doctor reports; it never fails on the cached list
+    try:
+        records = load_records(path)
+    except CompatError as exc:
+        return "fail", "altium", str(exc), exc.hint or ""
+    status, detail, line = summary_line(summary, records)
+    return status, "altium", detail, line
+
+
+# --------------------------------------------------------------------------- maintainer known-good list
+
+def _signature_bytes(raw: bytes) -> bytes:
+    """A list signature as released and bundled (one line, base64 of the 64 raw bytes) or as cached (the raw bytes)."""
+    if len(raw) == 64:
+        return raw
+    try:
+        return base64.b64decode(raw.strip(), validate=True)
+    except ValueError:
+        return raw
+
+
+def verify_list(data: bytes, signature: bytes, key: bytes) -> dict:
+    """Parse ``etch-altium-compat.json`` after its Ed25519 signature verified with ``key``."""
+    if not ed25519_verify.verify(key, data, signature):
+        raise CompatError("ALTIUM_COMPAT_SIGNATURE_INVALID", "the maintainer list's Ed25519 signature does not "
+                          "verify with the update key shipped in this etch; it was ignored")
+    return parse_list(data)
+
+
+def parse_list(data: bytes) -> dict:
+    """Parse ``etch-altium-compat.json`` without a signature check (``verify_list`` checks it first)."""
+    try:
+        doc = json.loads(data)
+    except ValueError as exc:
+        raise CompatError("ALTIUM_COMPAT_LIST_INVALID", f"the maintainer list is not JSON: {exc}") from None
+    if (not isinstance(doc, dict) or doc.get("schema") != LIST_SCHEMA or doc.get("version") != 1
+            or not isinstance(doc.get("serial"), int) or not isinstance(doc.get("entries"), list)):
+        raise CompatError("ALTIUM_COMPAT_LIST_INVALID", f"the maintainer list is not an {LIST_SCHEMA} version 1 document")
+    return doc
+
+
+def list_dir(env: Mapping[str, str] | None = None) -> Path:
+    """Where the newest verified maintainer list is cached (the updater's per-user folder)."""
+    from . import etch_update
+    return etch_update.update_dir(env) / "altium-compat"
+
+
+def _stored_serial(folder: Path) -> int:
+    try:
+        return int(json.loads((folder / "serial.json").read_text(encoding="utf-8"))["serial"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return -1
+
+
+def accept_list(data: bytes, signature: bytes, key: bytes, *, env: Mapping[str, str] | None = None) -> dict:
+    """Verify a fetched list and cache it when its serial is not lower than the stored one."""
+    doc = verify_list(data, signature, key)
+    folder = list_dir(env)
+    stored = _stored_serial(folder)
+    if doc["serial"] < stored:
+        raise CompatError("ALTIUM_COMPAT_SERIAL_ROLLBACK", f"the maintainer list has serial {doc['serial']}, lower than "
+                          f"the stored {stored}; it was ignored")
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, body in ((LIST_ASSET, data), (LIST_SIGNATURE, signature)):
+        temp = folder / (name + ".tmp")
+        temp.write_bytes(body)
+        os.replace(temp, folder / name)
+    atomic_write_json(folder / "serial.json", {"serial": doc["serial"], "sha256": hashlib.sha256(data).hexdigest()})
+    return {"serial": doc["serial"], "entries": len(doc["entries"]), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def _candidate_lists(env: Mapping[str, str] | None) -> list[tuple[bytes, bytes]]:
+    """The cached (fetched) list and the bundled one, when present."""
+    from . import etch_resources
+    found: list[tuple[bytes, bytes]] = []
+    folder = list_dir(env)
+    places = [folder / LIST_ASSET]
+    try:
+        bundled = etch_resources.optional_path(BUNDLED_LIST)
+    except (AttributeError, OSError):
+        bundled = None
+    if bundled is not None:
+        places.append(Path(bundled))
+    for place in places:
+        try:
+            data = place.read_bytes()
+            signature = _signature_bytes(Path(str(place) + ".sig").read_bytes())
+        except OSError:
+            continue
+        if len(data) <= MAX_LIST_BYTES:
+            found.append((data, signature))
+    return found
+
+
+def maintainer_records(doc: Mapping[str, Any], summary: Mapping[str, Any], sha256: str, *,
+                       etch_version: str | None = None) -> list[dict]:
+    """``maintainer`` records for the list entries that name this etch version and the running Altium build."""
+    version, modules = _build(summary)
+    etch_version = etch_version or __version__
+    surface = summary.get("surface_sha256")
+    records = []
+    for entry in doc.get("entries") or []:
+        if not isinstance(entry, dict) or entry.get("etch_version") != etch_version:
+            continue
+        if not applies({"altium_version": entry.get("altium_version"),
+                        "modules_sha256": entry.get("altium_modules_sha256")}, version, modules):
+            continue
+        listed = {str(k): str(v).lower() for k, v in (entry.get("altium_modules_sha256") or {}).items()}
+        if listed != modules:                       # a list entry covers exactly one build, not a superset
+            continue
+        if surface and entry.get("etch_surface_sha256") and entry["etch_surface_sha256"] != surface:
+            continue
+        families = entry.get("families") if isinstance(entry.get("families"), list) else []
+        if families:
+            records.append({"families": families, "evidence": {"list_sha256": sha256, "serial": doc["serial"],
+                                                               "selftest_receipt_sha256": entry.get("selftest_receipt_sha256")},
+                            "by": f"maintainer list serial {doc['serial']}"})
+    return records
+
+
+def sync_maintainer(summary: Mapping[str, Any], *, key: bytes | None = None, env: Mapping[str, str] | None = None,
+                    path: Path | None = None, bridge: Any = None) -> list[dict]:
+    """Write ``maintainer`` records for the running build from the cached and the bundled list (once each)."""
+    if key is None:
+        from . import etch_update
+        try:
+            key = etch_update.load_public_key()
+        except etch_update.UpdateError:
+            return []                               # a build without the update key trusts no list
+    path = _resolve(path)
+    existing = load_records(path)
+    written: list[dict] = []
+    for data, signature in _candidate_lists(env):
+        try:
+            doc = verify_list(data, signature, key)
+        except CompatError:
+            continue
+        sha = hashlib.sha256(data).hexdigest()
+        items = maintainer_records(doc, summary, sha)
+        if items and bridge is not None and plugin_holds_records(path, env):
+            push_record(bridge, {"kind": "maintainer", "by": items[0]["by"]}, signed_list=(data, signature))
+        for item in items:
+            duplicate = any(r.get("kind") == "maintainer" and r.get("evidence") == item["evidence"]
+                            and r.get("families") == normal_families(item["families"]) and applies(
+                                r, summary["altium_version"], summary["modules_sha256"]) for r in existing + written)
+            if duplicate:
+                continue
+            written.append(append_record("maintainer", item["families"], item["by"], "", item["evidence"],
+                                         build=summary, path=path))
+    return written
+
+
+# --------------------------------------------------------------------------- CLI + refusals
+
+def refusal_hint(error: Mapping[str, Any]) -> str:
+    """The one-line hint for a 409 ``ALTIUM_SURFACE_INCOMPATIBLE`` / ``ALTIUM_FAMILY_UNQUALIFIED`` refusal."""
+    for source in (error, error.get("details") if isinstance(error.get("details"), dict) else {}):
+        if isinstance(source.get("hint"), str) and source["hint"]:
+            return source["hint"]
+    details = error.get("details") if isinstance(error.get("details"), dict) else {}
+    pick = lambda key: error.get(key) or details.get(key)  # noqa: E731
+    if error.get("code") == "ALTIUM_SURFACE_INCOMPATIBLE":
+        version = pick("altium_version")
+        return (f"this action needs Altium API members that {'Altium ' + str(version) if version else 'the installed Altium'} "
+                "no longer has; install an etch release that supports this Altium (`etch update check`); "
+                "`etch doctor` lists what is hidden")
+    return hint(str(pick("altium_version") or "<version>"), pick("family"))
+
+
+def unqualified_warning(summary: Mapping[str, Any], records: list[dict] | None = None) -> str | None:
+    """The one line a job warning carries while the running Altium build has unqualified write families."""
+    status, _, line = summary_line(summary, records)
+    return line if status == "warn" and line else None
+
+
+def status(bridge: Any, *, path: Path | None = None) -> dict:
+    """Per-family qualification of the running Altium build (applies the cached/bundled maintainer list first)."""
+    summary = probe(bridge)
+    sync_maintainer(summary, path=path, bridge=bridge)
+    records = records_for(summary["altium_version"], summary["modules_sha256"], path=path)
+    families = sorted((summary.get("families") or {}))
+    best = family_qualification(records, families)
+    state, detail, line = summary_line(summary, load_records(path))
+    return {"altium_version": summary["altium_version"], "status": state, "summary": detail, "hint": line or None,
+            "records_file": str(_resolve(path)),
+            "families": {name: ({"qualification": best[name]["kind"], "at": best[name].get("at"),
+                                 "by": best[name].get("by")} if best[name] else {"qualification": "unqualified"})
+                         for name in families}}
+
+
+def plugin_holds_records(path: Path | None = None, env: Mapping[str, str] | None = None) -> bool:
+    """True in remote mode with the default record file: the plugin cannot read the client's copy, so every record
+    is also handed to the plugin (``POST /v1/altium-compat/records``)."""
+    env = os.environ if env is None else env
+    if path is not None or env.get(PATH_ENV):
+        return False
+    from . import etch_daily
+    return getattr(etch_daily._settings_or_none(), "mode", "remote") != "local"
+
+
+def push_record(bridge: Any, record: Mapping[str, Any], *, op: str = "append",
+                signed_list: tuple[bytes, bytes] | None = None) -> dict | None:
+    """Hand one record (or a revoke of the user's manual records) to the plugin, which fills in the running build and
+    writes it beside its canary receipt. Maintainer records travel with the signed list; the plugin verifies it.
+    None when the bridge has no such route (stub) or the plugin predates it."""
+    send = getattr(bridge, "altium_compat_record", None)
+    if send is None:
+        return None
+    body: dict[str, Any] = {"op": op, "record": {key: record[key] for key in ("kind", "families", "by", "reason", "evidence")
+                                                   if record.get(key) is not None}}
+    if signed_list is not None:
+        body["list"] = {"data_base64": base64.b64encode(signed_list[0]).decode("ascii"),
+                        "signature_base64": base64.b64encode(signed_list[1]).decode("ascii")}
+    from .managed_bridge import ManagedBridgeError
+    try:
+        return send(body)
+    except ManagedBridgeError as exc:
+        if exc.status in (404, 405):
+            return None
+        raise
+
+
+def qualify(bridge: Any, *, families: list[str], all_families: bool, reason: str | None, revoke: bool,
+            confirm: Any = None, path: Path | None = None) -> dict:
+    """``etch upgrade qualify --manual``: record (or with ``revoke`` remove) the user's manual qualification."""
+    summary = probe(bridge)
+    build = {"altium_version": summary.get("altium_version"), "modules_sha256": summary.get("modules_sha256")}
+    if revoke:
+        version, modules = _build(build)
+        mine = [r for r in records_for(version, modules, path=path) if r.get("kind") == "manual" and r.get("by") == user_name()]
+        if not mine:
+            return {"revoked": 0, "altium_version": version}
+        if confirm is not None and not confirm(f"Remove your {len(mine)} manual qualification record(s) for Altium "
+                                               f"{version}? Writes in those families wait for a check again. [y/N] "):
+            raise CompatError("ALTIUM_QUALIFICATION_KEPT", "nothing was removed")
+        removed = revoke_manual(build, path=path)
+        if plugin_holds_records(path):
+            push_record(bridge, {"by": user_name()}, op="revoke-manual")
+        return {"revoked": len(removed), "altium_version": version}
+    known = sorted(summary.get("families") or {})
+    if all_families:
+        if families:
+            raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "use --family or --all, not both")
+        families = ["*"]
+    unknown = sorted(set(families) - set(known) - {"*"}) if known else []
+    if unknown:
+        raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", f"unknown family {', '.join(unknown)}",
+                          f"families of this Altium build: {', '.join(known)}")
+    record = append_record("manual", families, user_name(), reason, None, build=build, path=path)
+    reply = push_record(bridge, record) if plugin_holds_records(path) else None
+    return {"recorded": record, "records_file": str(_resolve(path)), **({"plugin": reply} if reply else {})}
+
+
+def run_cli(args: Any, bridge: Any, *, emit: Any, ask: Any) -> int:
+    """``etch upgrade status`` and ``etch upgrade qualify --manual [--family F ...|--all] --reason ... [--revoke]``."""
+    if args.upgrade_action == "status":
+        emit(status(bridge))
+        return 0
+    if not args.manual:
+        raise CompatError("ALTIUM_QUALIFICATION_KIND", "etch upgrade qualify records your own override: add --manual",
+                          "the self test is `etch upgrade check`; the maintainer list arrives with `etch update check`")
+    if not args.revoke and not (args.family or args.all):
+        raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "name the families: --family <family> (repeatable) or --all",
+                          "`etch upgrade status` lists them")
+    confirm = None if getattr(args, "yes", False) else (lambda text: ask(text).strip().lower() in ("y", "yes"))
+    emit(qualify(bridge, families=list(args.family), all_families=args.all, reason=args.reason, revoke=args.revoke,
+                 confirm=confirm))
+    return 0

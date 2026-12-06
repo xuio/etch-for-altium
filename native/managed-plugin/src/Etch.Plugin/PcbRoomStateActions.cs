@@ -28,13 +28,13 @@ internal static class PcbRoomStateActions
             var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path)
                 ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
             var primitives = PcbRuleActions.Objects(board);
-            var classes = primitives.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eClassObject)
+            var classes = primitives.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject"))
                 .Cast<PCB.IPCB_ObjectClass>().Where(value =>
-                    PCB.IPCB_ObjectClassHelper.GetState_MemberKind(value) == PCB.TClassMemberKind.eClassMemberKind_Component)
+                    PCB.IPCB_ObjectClassHelper.GetState_MemberKind(value) == AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component"))
                 .GroupBy(value => value.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
             var rules = PcbRuleActions.Rules(board);
-            var rooms = rules.Where(value => PCB.IPCB_RuleHelper.GetState_RuleKind(value) == PCB.TRuleKind.eRule_ConfinementConstraint)
+            var rooms = rules.Where(value => PCB.IPCB_RuleHelper.GetState_RuleKind(value) == AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint"))
                 .Cast<PCB.IPCB_ConfinementConstraint>().OrderBy(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase)
                 .Select(value => Detail(board, value, classes, rules)).ToArray();
             var result = new
@@ -118,7 +118,7 @@ internal static class PcbRoomStateActions
                 component_class = className,
                 native_count = matches?.Length ?? 0
             });
-        if (nativeSegments.OfType<JsonObject>().Any(segment => segment["kind"]!.GetValue<int>() != (int)PCB.TPolySegmentType.ePolySegmentLine))
+        if (nativeSegments.OfType<JsonObject>().Any(segment => segment["kind"]!.GetValue<int>() != (int)AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine")))
             oddities.Add(new
             {
                 code = "ROOM_NONLINEAR_SEGMENT_RETAINED",

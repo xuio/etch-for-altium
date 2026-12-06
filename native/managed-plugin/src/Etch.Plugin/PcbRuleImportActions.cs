@@ -91,8 +91,8 @@ internal static class PcbRuleImportActions
             if (!string.Equals(board.GetState_FileName(), path, StringComparison.OrdinalIgnoreCase)) throw new ApiException(409, "PCB_BOARD_MISMATCH", board.GetState_FileName());
             displayUnit = board.Internal_GetState_DisplayUnit();
             // The editor title carries the document unit; the audited profile admits exactly mil|mm.
-            editorTitle = displayUnit == (int)PCB.TUnit.eMetric ? "PCB Rules and Constraints Editor [mm]"
-                : displayUnit == (int)PCB.TUnit.eImperial ? "PCB Rules and Constraints Editor [mil]"
+            editorTitle = displayUnit == (int)AltiumEnum.Value<PCB.TUnit>("eMetric") ? "PCB Rules and Constraints Editor [mm]"
+                : displayUnit == (int)AltiumEnum.Value<PCB.TUnit>("eImperial") ? "PCB Rules and Constraints Editor [mil]"
                 : throw new ApiException(409, "PCB_DISPLAY_UNIT_UNSUPPORTED", displayUnit.Value.ToString());
             var graphical = PCB.IPCB_BoardHelper.GetState_MainGraphicalView(board) ?? throw new ApiException(409, "PCB_VIEW_REQUIRED", path);
             if (graphical.Is3D())
@@ -397,7 +397,7 @@ internal static class PcbRuleImportActions
                 rule.GetState_DRCEnabled(), rule.GetState_Comment() ?? "", ((PCBInterfaces.IPCB_Rule2)(object)rule).GetState_CustomRuleSetId() ?? "",
                 text.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(token => token.Split('=', 2)).OrderBy(pair => pair[0], StringComparer.Ordinal).ToArray());
         }).OrderBy(rule => rule.Uid, StringComparer.Ordinal).ThenBy(rule => rule.Name, StringComparer.Ordinal).ToArray();
-        var matrices = values.Where(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == PCB.TRuleKind.eRule_Clearance)
+        var matrices = values.Where(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance"))
             .OrderBy(rule => rule.GetState_UniqueId(), StringComparer.Ordinal).ThenBy(rule => rule.GetState_Name(), StringComparer.Ordinal)
             .Select(rule => new MatrixRoot(rule.GetState_UniqueId(), rule.GetState_Name(), ClearanceMatrixCensus.Snapshot(rule))).ToArray();
         var manager = ((PCBInterfaces.IPCB_Board4)(object)board).GetState_RuleSetManager();
@@ -487,12 +487,12 @@ internal static class ClearanceMatrixCensus
                 try
                 {
                     var name = enumerator.ItemName(); var type = enumerator.ItemType();
-                    if (!string.IsNullOrEmpty(name) && type != RT_PCB.TMatrixItemType.mtNone) items.Add((name, type));
+                    if (!string.IsNullOrEmpty(name) && type != AltiumEnum.Value<RT_PCB.TMatrixItemType>("mtNone")) items.Add((name, type));
                     while (enumerator.Next())
                     {
                         if (items.Count >= 32) throw new ApiException(422, "CLEARANCE_MATRIX_ITEM_BOUND", scope);
                         name = enumerator.ItemName(); type = enumerator.ItemType();
-                        if (string.IsNullOrEmpty(name) || type == RT_PCB.TMatrixItemType.mtNone) throw new ApiException(422, "CLEARANCE_MATRIX_ITEM_INVALID", scope);
+                        if (string.IsNullOrEmpty(name) || type == AltiumEnum.Value<RT_PCB.TMatrixItemType>("mtNone")) throw new ApiException(422, "CLEARANCE_MATRIX_ITEM_INVALID", scope);
                         items.Add((name, type));
                     }
                 }

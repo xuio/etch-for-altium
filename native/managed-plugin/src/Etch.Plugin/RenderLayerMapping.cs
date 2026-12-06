@@ -10,8 +10,8 @@ internal static partial class RenderActions
     /// <summary>The fixed display-layer names (CanonicalLayer) without throwing; null otherwise.</summary>
     private static string? FixedLayerName(string layer) => RenderLayerResolver.FixedName(layer);
 
-    private static bool IsCopperV6(int id) => id is >= (int)PCB.TV6_Layer.eV6_TopLayer and <= (int)PCB.TV6_Layer.eV6_BottomLayer
-        || id is >= (int)PCB.TV6_Layer.eV6_InternalPlane1 and <= (int)PCB.TV6_Layer.eV6_InternalPlane16;
+    private static bool IsCopperV6(int id) => (id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"))
+        || (id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16"));
 
     /// <summary>Copper (signal + plane) layers of the board's stack, top to bottom, with their names.</summary>
     private static (string Name, PCB.TV6_Layer V6)[] StackCopperLayers(PCB.IPCB_Board board)
@@ -31,9 +31,9 @@ internal static partial class RenderActions
     private static RenderLayerResolver.StackRow[] StackCopperRows(PCB.IPCB_Board board) => StackCopperLayers(board).Select((row, at) =>
     {
         var id = (int)row.V6;
-        var plane = id is >= (int)PCB.TV6_Layer.eV6_InternalPlane1 and <= (int)PCB.TV6_Layer.eV6_InternalPlane16;
-        int? generic = plane ? id - (int)PCB.TV6_Layer.eV6_InternalPlane1 + 1
-            : id is >= (int)PCB.TV6_Layer.eV6_MidLayer1 and <= (int)PCB.TV6_Layer.eV6_MidLayer30 ? id - (int)PCB.TV6_Layer.eV6_MidLayer1 + 1 : null;
+        var plane = (id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16"));
+        int? generic = plane ? id - (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") + 1
+            : (id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer1") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer30")) ? id - (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer1") + 1 : null;
         return new RenderLayerResolver.StackRow(id, row.Name, at + 1, plane ? "plane" : "signal", generic);
     }).ToArray();
 

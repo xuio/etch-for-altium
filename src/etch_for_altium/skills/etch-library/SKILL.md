@@ -23,8 +23,12 @@ Altium's renders. Work on a working copy (for example `libs/work/`); never on pu
 5. **Symbol.** `etch pull L.SchLib` -> `L.observed.json`. Copy a similar symbol, rename it, set pins
    (number, name, electrical type), body and parameters, save as `desired.json`, then
    `etch apply L.SchLib desired.json --dry-run`; show the diff; apply; `etch render L.SchLib --only NAME`.
-6. **3D model.** Prefer the manufacturer STEP: add it to the bundle's assets and apply with
-   `etch apply ... --assets DIR`; then align it with the etch-model-alignment skill.
+   The bundle is short: defaults are left out, lengths carry units (`"0.8mm"` in footprints, `"200mil"` in
+   symbols), layers use Altium's names (`"Top Layer"`), a pad has one `shape`
+   when its layers match. Change one field per idea; docs/LIBRARY-IR.md lists every field.
+6. **3D model.** Prefer the manufacturer STEP: add it to the bundle's assets and apply (models `etch pull`
+   downloaded are found by themselves; `--assets DIR` for another folder); then align it with the
+   etch-model-alignment skill.
 7. **Report** what was created, the checks with numbers, and anything unverified.
 
 ## Rules

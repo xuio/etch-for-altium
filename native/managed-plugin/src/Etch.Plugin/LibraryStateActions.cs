@@ -171,6 +171,9 @@ internal static class LibraryStateActions
 
     internal static object Import(IClient client, JsonElement parameters)
     {
+        // The observed bundle is never changed after the read, so its whole-bundle hash (used by the state and the
+        // adoption report) is computed once; desired, state and report change after their first hash and are never frozen.
+        using var frozenHashes = FrozenHashScope.Begin();
         JsonFields.Only(parameters, "library.import params", "path", "desired_bundle_path", "state_path", "adoption_report_path", "asset_directory", "layer_profile", "require_layer_profile", "ownership", "ownership_overrides", "artifact_path");
         var path = LibraryPath(parameters);
         using var stateLock = ProviderStateLock.Acquire(path, "library.import");
@@ -204,6 +207,7 @@ internal static class LibraryStateActions
         });
         using var dialogExpectation = CandidateLibraryDialogExpectation.Arm("library.import", path);
         var observed = BuildBundle(client, path, assetDirectory, parameters.TryGetProperty("layer_profile", out var profile) ? profile : null, JsonFields.Bool(parameters, "require_layer_profile", false));
+        Freeze(observed);
         var after = HashFile(path);
         if (before != after)
             throw new ApiException(422, "LIBRARY_IMPORT_MUTATED_NATIVE", "Read-only import changed the native library hash.", new
@@ -328,6 +332,25 @@ internal static class LibraryStateActions
 
     private static object ConvergeCore(IClient client, JsonElement parameters, bool requirePlan)
         => WithFrozenHashes(() => ConvergeCoreFrozen(client, parameters, requirePlan));
+
+    /// <summary>A frozen-hash scope for a method body (see <see cref="WithFrozenHashes"/>); a nested scope reuses the outer one.</summary>
+    private readonly struct FrozenHashScope : IDisposable
+    {
+        private readonly bool _owner;
+        private FrozenHashScope(bool owner) => _owner = owner;
+        internal static FrozenHashScope Begin()
+        {
+            if (_frozenHashes is not null)
+                return new FrozenHashScope(false);
+            _frozenHashes = new Dictionary<JsonNode, string?>(ReferenceEqualityComparer.Instance);
+            return new FrozenHashScope(true);
+        }
+        public void Dispose()
+        {
+            if (_owner)
+                _frozenHashes = null;
+        }
+    }
 
     private static object WithFrozenHashes(Func<object> action)
     {
@@ -524,21 +547,27 @@ internal static class LibraryStateActions
         var suppliedPlan = requirePlan ? ApprovalInputGuard.Plan(() => SavedPlanInputs.Library(RequiredPath(parameters, "plan_path"))) : null;
         OutputFolders.Prepare(parameters, ServerConfig.Load(), "summary_path", "approval_output_path", "state_path", "receipt_path", "attribution_ledger_path", "artifact_path");
         using var stateLock = ProviderStateLock.Acquire(path, requirePlan ? "library.state.apply" : "library.converge");
+        using var profApply = Prof.Span("library.apply");
         var timings = new JsonObject();
         JobPhases.Begin();
         var phase = Stopwatch.StartNew();
         _hashTicks = 0;
         _hashCalls = 0;
+        // One profiler span per Mark-delimited stage; the job span closes a stage left open by an early return or error.
+        var profStage = Prof.Span("library.apply.read_desired");
         void Mark(string name)
         {
             timings[name] = phase.ElapsedMilliseconds;
             phase.Restart();
+            profStage.Dispose();
+            profStage = default;
         }
         var desiredPath = RequiredPath(parameters, "desired_bundle_path");
         var desired = ReadCanonical(desiredPath, BundleSchema);
         RequireComplete(desired, "desired");
         Freeze(desired);
         Mark("read_desired");
+        profStage = Prof.Span("library.apply.observe");
         var allowDelete = JsonFields.Bool(parameters, "allow_delete", false);
         var requireLayerProfile = JsonFields.Bool(parameters, "require_layer_profile", false);
         var receiptPath = OptionalPath(parameters, "receipt_path");
@@ -584,6 +613,7 @@ internal static class LibraryStateActions
         RequireComplete(observed, "observed");
         Freeze(observed);
         Mark("observe");
+        profStage = Prof.Span("library.apply.plan");
         JsonObject? prior = null;
         if (priorPath is not null && File.Exists(priorPath))
         {
@@ -631,6 +661,7 @@ internal static class LibraryStateActions
         if (plan["blockers"]!.AsArray().Count > 0)
             throw new ApiException(409, "LIBRARY_PLAN_BLOCKED", "Plan contains conflicts or protected deletions.", plan["blockers"]);
         Mark("plan");
+        profStage = Prof.Span("library.apply.journal_prepare");
         var changes = plan["operations"]!.AsArray().Where(value => value!["action"]!.GetValue<string>() is "create" or "update" or "move" or "delete").ToArray();
         if (changes.Length == 0)
         {
@@ -673,6 +704,7 @@ internal static class LibraryStateActions
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + transactionId + ".library-state.bak");
         Mark("journal_prepare");
+        profStage = Prof.Span("library.apply.close_backup_stage");
         var journal = new JsonObject { { "schema", "org.etch.library-transaction" }, { "version", Version }, { "transaction_id", transactionId }, { "path", path }, { "staging_path", inPlaceSchLib ? null : staging }, { "mutation_mode", inPlaceSchLib ? "hash-bound-in-place-schlib" : "staged-copy" }, { "backup_path", backup }, { "desired_hash", "sha256:" + CanonicalHash(desired) }, { "plan_hash", "sha256:" + CanonicalHash(plan) }, { "status", "starting" }, { "published", false }, { "created_utc", DateTimeOffset.UtcNow } };
         WriteJson(journalPath, journal);
         try
@@ -688,6 +720,7 @@ internal static class LibraryStateActions
             if (!inPlaceSchLib)
                 File.Copy(path, staging, false);
             Mark("close_backup_stage");
+            profStage = Prof.Span("library.apply.prepare_operations");
             journal["status"] = "applying";
             WriteJson(journalPath, journal);
             var desiredResources = desired["resources"]!.AsArray().ToDictionary(value => value!["address"]!.GetValue<string>(), value => value!.AsObject(), StringComparer.Ordinal);
@@ -723,8 +756,10 @@ internal static class LibraryStateActions
             var placeholderOnly = deletes.Length > 0 && deletes.All(value => value!["reason"]?.GetValue<string>() == SchLibPlaceholderCore.PlanReason);
             var nativeRequest = new JsonObject { { "path", staging }, { "expected_sha256", HashFile(staging) }, { "operations", nativeOperations }, { "allow_delete", allowDelete || placeholderOnly } };
             Mark("prepare_operations");
+            profStage = Prof.Span("library.apply.native_mutation");
             var nativeResult = LibraryMutationActions.Apply(client, JsonSerializer.SerializeToElement(nativeRequest, JsonOptions.Default));
             Mark("native_mutation");
+            profStage = Prof.Span("library.apply.readback");
             journal["status"] = "verifying-staging";
             WriteJson(journalPath, journal);
             var requiredAbsent = changes.Where(value => value!["action"]!.GetValue<string>() == "delete").Select(value => value!["address"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
@@ -738,6 +773,7 @@ internal static class LibraryStateActions
             RequireComplete(verified, "post-apply");
             Freeze(verified);
             Mark("readback");
+            profStage = Prof.Span("library.apply.verify_close_publish");
             var drift = ResourceDiff(desired, verified, requiredAbsent);
             if (drift.Count > 0)
             {
@@ -760,11 +796,13 @@ internal static class LibraryStateActions
             }
             EtchSelfWriteGuard.Note(path);
             Mark("verify_close_publish");
+            profStage = Prof.Span("library.apply.publish_observed_cache");
             journal["published"] = true;
             journal["status"] = "verifying-published";
             WriteJson(journalPath, journal);
             PublishObservedCache(path, verifiedObservation.CachePath, executionAssetDirectory, parameters.TryGetProperty("layer_profile", out profile) ? profile : null, requireLayerProfile);
             Mark("publish_observed_cache");
+            profStage = Prof.Span("library.apply.second_plan");
             var final = verified;
             var finalDrift = ResourceDiff(desired, final, requiredAbsent);
             if (finalDrift.Count > 0)
@@ -776,6 +814,7 @@ internal static class LibraryStateActions
             if (second["operations"]!.AsArray().Any(value => value!["action"]!.GetValue<string>() is not ("no-op" or "preserve")))
                 throw new ApiException(422, "LIBRARY_SECOND_PLAN_NOT_EMPTY", "Post-publish plan contains a mutation or blocker.", second);
             Mark("second_plan");
+            profStage = Prof.Span("library.apply.receipt_state");
             var nextState = State(desired, final, prior, true);
             var receipt = Receipt(path, desired, observed, final, initial.NativeSha256, plan, nextState, nativeResult, "converged", journalPath);
             if (attribution is not null)
@@ -789,6 +828,7 @@ internal static class LibraryStateActions
             journal["completed_utc"] = DateTimeOffset.UtcNow;
             WriteJson(journalPath, journal);
             Mark("receipt_state");
+            profStage = Prof.Span("library.apply.final_hash");
             if (attribution is not null)
                 ApprovalAttributionActions.Commit(attribution, receiptPath!, receipt["content_hash"]!.GetValue<string>());
             AutomationModule.ReportActivity("library.apply.complete", "Library converged and published", changes.Length, changes.Length, new
@@ -830,6 +870,9 @@ internal static class LibraryStateActions
         }
         catch (Exception error)
         {
+            profStage.Dispose();
+            profStage = default;
+            using var profRollback = Prof.Span("library.apply.rollback");
             Exception? rollback = null;
             try
             {
@@ -912,13 +955,16 @@ internal static class LibraryStateActions
 
     private static Observation ObserveBundle(IClient client, string path, string assetDirectory, JsonElement? layerProfile, bool requireLayerProfile, bool allowCache, bool disableRawStepCache = false, bool disableIncrementalPull = false)
     {
+        using var profObserve = Prof.Span("library.observe");
         var timer = Stopwatch.StartNew();
         var hashWatch = Stopwatch.StartNew();
         Directory.CreateDirectory(assetDirectory);
         var pcb = path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase);
         var kindFromPath = pcb ? "PcbLib" : "SchLib";
         var profile = ResolveLayerProfile(layerProfile, kindFromPath, requireLayerProfile);
-        var nativeSha = HashFile(path);
+        string nativeSha;
+        using (Prof.Span("library.observe.hash"))
+            nativeSha = HashFile(path);
         ObserveProfile.HashMs = hashWatch.ElapsedMilliseconds;
         var cachePath = ObservedCachePath(path, nativeSha, profile, assetDirectory);
         if (allowCache && !disableIncrementalPull && File.Exists(cachePath))
@@ -929,6 +975,7 @@ internal static class LibraryStateActions
                 if (cached["library_kind"]?.GetValue<string>() == kindFromPath && CanonicalHash(cached["layer_profile"]!) == CanonicalHash(profile))
                 {
                     timer.Stop();
+                    Prof.Count("library.observe_cache_hit");
                     AutomationModule.ReportActivity("library.refresh.cache-hit", $"Using unchanged observed state for {Path.GetFileName(path)}", 1, 1, new
                     {
                         path,
@@ -941,6 +988,7 @@ internal static class LibraryStateActions
             }
             catch (Exception) {/* Corrupt or stale cache entries are misses, never authority. */}
         }
+        var profSetup = Prof.Span("library.observe.setup");
         var preexisting = OpenDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
@@ -978,6 +1026,8 @@ internal static class LibraryStateActions
             Directory.CreateDirectory(shardRoot);
             var shards = new List<(string Address, string Path)>();
             ObserveProfile.SetupMs = setupWatch.ElapsedMilliseconds;
+            profSetup.Dispose();
+            profSetup = default;
             if (kind == "PcbLib")
             {
                 if (!disableRawStepCache && ModelInspectCache.TryGet(assetDirectory, nativeSha, ObservationCodecFingerprint, out var cachedCount, out var cachedBytes) is { } cached)
@@ -990,6 +1040,7 @@ internal static class LibraryStateActions
                 else
                 {
                     var modelWatch = Stopwatch.StartNew();
+                    using var profModels = Prof.Span("library.observe.models");
                     var models = ObjectNode(LibraryModelActions.Inspect(client, JsonElementOf(new
                     {
                         path,
@@ -1022,7 +1073,9 @@ internal static class LibraryStateActions
             if (kind == "PcbLib")
             {
                 var inspectWatch = Stopwatch.StartNew();
-                var pages = LibraryActions.InspectPcbLibraryCodec(client, path);
+                List<LibraryActions.CodecComponentPage> pages;
+                using (Prof.Span("library.observe.inspect_codec"))
+                    pages = LibraryActions.InspectPcbLibraryCodec(client, path);
                 ObserveProfile.InspectMs = inspectWatch.ElapsedMilliseconds;
                 for (var index = 0; index < pages.Count; index++)
                 {
@@ -1043,7 +1096,9 @@ internal static class LibraryStateActions
                     ObserveProfile.Primitives += page.Primitives.Count;
                     var specWatch = Stopwatch.StartNew();
                     var address = "pcblib.footprint." + Slug(name);
-                    var spec = PcbSpec(name, component, modelIndex?[name] as JsonObject, assets, local);
+                    JsonObject spec;
+                    using (Prof.Span("library.observe.spec"))
+                        spec = PcbSpec(name, component, modelIndex?[name] as JsonObject, assets, local);
                     ObserveProfile.SpecMs += specWatch.ElapsedMilliseconds;
                     foreach (var blocker in local)
                     {
@@ -1056,7 +1111,8 @@ internal static class LibraryStateActions
                     var resource = new JsonObject { { "address", address }, { "kind", "footprint" }, { "name", name }, { "ownership", "managed" }, { "spec", spec } };
                     var shardPath = Path.Combine(shardRoot, index.ToString("D4", CultureInfo.InvariantCulture) + ".json");
                     var shardWatch = Stopwatch.StartNew();
-                    ProviderDocuments.Write(shardPath, resource);
+                    using (Prof.Span("library.observe.shard_write"))
+                        ProviderDocuments.Write(shardPath, resource);
                     ObserveProfile.ShardMs += shardWatch.ElapsedMilliseconds;
                     shards.Add((address, shardPath));
                 }
@@ -1064,7 +1120,9 @@ internal static class LibraryStateActions
             else
             {
                 var inspectWatch = Stopwatch.StartNew();
-                var pages = LibraryActions.InspectSchLibraryCodec(client, path);
+                List<LibraryActions.CodecComponentPage> pages;
+                using (Prof.Span("library.observe.inspect_codec"))
+                    pages = LibraryActions.InspectSchLibraryCodec(client, path);
                 ObserveProfile.InspectMs = inspectWatch.ElapsedMilliseconds;
                 for (var index = 0; index < pages.Count; index++)
                 {
@@ -1085,7 +1143,9 @@ internal static class LibraryStateActions
                     ObserveProfile.Primitives += page.Primitives.Count;
                     var specWatch = Stopwatch.StartNew();
                     var address = "schlib.symbol." + Slug(name);
-                    var spec = SchSpec(name, component, local);
+                    JsonObject spec;
+                    using (Prof.Span("library.observe.spec"))
+                        spec = SchSpec(name, component, local);
                     ObserveProfile.SpecMs += specWatch.ElapsedMilliseconds;
                     foreach (var blocker in local)
                     {
@@ -1096,7 +1156,8 @@ internal static class LibraryStateActions
                     var resource = new JsonObject { { "address", address }, { "kind", "symbol" }, { "name", name }, { "ownership", "managed" }, { "spec", spec } };
                     var shardPath = Path.Combine(shardRoot, index.ToString("D4", CultureInfo.InvariantCulture) + ".json");
                     var shardWatch = Stopwatch.StartNew();
-                    ProviderDocuments.Write(shardPath, resource);
+                    using (Prof.Span("library.observe.shard_write"))
+                        ProviderDocuments.Write(shardPath, resource);
                     ObserveProfile.ShardMs += shardWatch.ElapsedMilliseconds;
                     shards.Add((address, shardPath));
                 }
@@ -1105,7 +1166,9 @@ internal static class LibraryStateActions
             var fields = new JsonObject { { "schema", BundleSchema }, { "version", Version }, { "library_kind", kind }, { "library_name", Path.GetFileNameWithoutExtension(path) }, { "coordinate_system", new JsonObject { { "linear_unit", "pm" }, { "angle_encoding", "round-trip-decimal-string" }, { "native_tcoord_pm", 2540 }, { "native_envelope_unit", "tcoord" } } }, { "layer_profile", profile }, { "assets", assets }, { "generator_sources", new JsonArray() }, { "loss_report", loss } };
             Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
             var writeWatch = Stopwatch.StartNew();
-            var contentHash = "sha256:" + ProviderDocuments.HashAndWriteBundleFromParts(cachePath, fields, shards);
+            string contentHash;
+            using (Prof.SpanN("library.observe.bundle_write", shards.Count))
+                contentHash = "sha256:" + ProviderDocuments.HashAndWriteBundleFromParts(cachePath, fields, shards);
             ObserveProfile.WriteMs = writeWatch.ElapsedMilliseconds;
             timer.Stop();
             ObserveProfile.TotalMs = timer.ElapsedMilliseconds;
@@ -1113,6 +1176,8 @@ internal static class LibraryStateActions
         }
         finally
         {
+            profSetup.Dispose();
+            using var profRelease = Prof.Span("library.observe.release");
             if (pcb && preexisting is null)
                 LibraryActions.ReleasePcbLibraryAfterObserve(client, path);
             else if (pcb)
@@ -1153,6 +1218,7 @@ internal static class LibraryStateActions
 
     private static Observation ObserveApplyReadback(IClient client, string path, string assetDirectory, JsonElement? layerProfile, bool requireLayerProfile, JsonObject priorObserved, IReadOnlyList<JsonNode?> changes)
     {
+        using var profReadback = Prof.SpanN("library.readback", changes.Count);
         try
         {
             if (priorObserved["loss_report"]?["complete"]?.GetValue<bool>() != true)
@@ -1212,6 +1278,7 @@ internal static class LibraryStateActions
                     throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
                 if (pcb)
                 {
+                    var profModels = Prof.Span("library.readback.models");
                     var models = ObjectNode(LibraryModelActions.Inspect(client, JsonElementOf(new
                     {
                         path,
@@ -1237,6 +1304,7 @@ internal static class LibraryStateActions
                     }
                     models.Clear();
                     JobPhases.Mark("readback.model_pass");
+                    profModels.Dispose();
                     // Model inspection and geometry inspection use independent
                     // native passes.  Do not retain AD's full PcbLib cache from
                     // the model pass while rebuilding every resource spec; a small
@@ -1260,7 +1328,9 @@ internal static class LibraryStateActions
                         restart_safe = true
                     });
                     var local = new List<JsonObject>();
-                    var component = InspectComponent(client, path, name, local);
+                    JsonObject component;
+                    using (Prof.Span("library.readback.component"))
+                        component = InspectComponent(client, path, name, local);
                     JobPhases.Mark("readback.inspect_component");
                     var address = (pcb ? "pcblib.footprint." : "schlib.symbol.") + Slug(name);
                     var spec = pcb ? PcbSpec(name, component, modelIndex?[name] as JsonObject, assets, local) : SchSpec(name, component, local);
@@ -1276,7 +1346,11 @@ internal static class LibraryStateActions
                         resources[existing] = resource;
                     else
                         resources.Add(resource);
-                    if (export.Count > 8)
+                    // No forced collection per component: two aggressive full collections cost ~5 s each on a large
+                    // library (149 footprints: ~750 s of a 1,230 s apply). The batch boundary below still releases the
+                    // library, collects and checks the memory ceiling (fail closed) every 8 components, as the mutation
+                    // path does. SchLib readback keeps the per-component collection (no batch release there).
+                    if (!pcb && export.Count > 8)
                         ReleaseObservedComponent();
                     if (pcb && ((i + 1) % 8 == 0 || i + 1 == export.Count))
                     {
@@ -1315,7 +1389,9 @@ internal static class LibraryStateActions
                 shards.Add((resource["address"]!.GetValue<string>(), shardPath));
             }
             Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
-            var contentHash = "sha256:" + ProviderDocuments.HashAndWriteBundleFromParts(cachePath, fields, shards);
+            string contentHash;
+            using (Prof.SpanN("library.observe.bundle_write", shards.Count))
+                contentHash = "sha256:" + ProviderDocuments.HashAndWriteBundleFromParts(cachePath, fields, shards);
             timer.Stop();
             AutomationModule.ReportActivity("library.apply.receipt-patch", "Patched observed bundle from apply readback", export.Count, resources.Count, new
             {
@@ -1851,6 +1927,7 @@ internal static class LibraryStateActions
 
     private static JsonObject CreatePlan(JsonObject desired, JsonObject observed, JsonObject? prior, bool allowDelete, IReadOnlyList<Approval> approvals)
     {
+        using var profPlan = Prof.Span("library.plan.create");
         var wanted = Resources(desired);
         var actual = Resources(observed);
         var old = prior is null ? new Dictionary<string, JsonObject>(StringComparer.Ordinal) : Resources(prior);
@@ -2375,6 +2452,7 @@ internal static class LibraryStateActions
     {
         if (_frozenHashes is not null && _frozenHashes.TryGetValue(value, out var known) && known is not null)
             return known;
+        using var profHash = Prof.Span("library.canonical_hash");
         var start = Stopwatch.GetTimestamp();
         try
         {
@@ -2538,6 +2616,7 @@ internal static class LibraryStateActions
     /// census over every server module, so a library open in another project or as a free document is found).</summary>
     internal static IServerDocument? OpenDocumentByPath(IClient client, string path)
     {
+        using var profSpan = Prof.Span("document.open");
         var direct = IClientHelper.GetDocumentByPath(client, path);
         if (direct is not null)
             return direct;

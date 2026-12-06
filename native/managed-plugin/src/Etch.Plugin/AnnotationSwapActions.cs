@@ -1101,7 +1101,7 @@ internal static partial class AnnotationSwapActions
                     part.DM_SetOldPartId(part.DM_PartID());
                     helper.Part_SetNewDesignator(part, to);
                     part.DM_SetNewPartId(part.DM_PartID());
-                    manager.CreateECO_ChangeObject(document, RT.TModificationKind.eModification_AnnotateComponent, part, part);
+                    manager.CreateECO_ChangeObject(document, AltiumEnum.Value<RT.TModificationKind>("eModification_AnnotateComponent"), part, part);
                     matched++;
                 }
             if (matched == 0)
@@ -1142,7 +1142,7 @@ internal static partial class AnnotationSwapActions
         {
             var kind = manager.GetModification(i).GetModificationKind();
             // Same-group pin pairs normalize to eModification_SwapPin (native 52).
-            if (kind is not (RT.TModificationKind.eModification_SwapPin or RT.TModificationKind.eModification_ChangePinName or RT.TModificationKind.eModification_ChangeSubPartID))
+            if (AltiumEnum.NameOf(kind) is not ("eModification_SwapPin" or "eModification_ChangePinName" or "eModification_ChangeSubPartID"))
                 throw new ApiException(422, "NATIVE_SWAP_NORMALIZATION_FAILED", "Altium did not normalize every declared swap into native pin/part swap operations.", new
                 {
                     index = i,
@@ -1975,8 +1975,8 @@ internal static partial class AnnotationSwapActions
         if (contracts.Length == 0)
             return;
         var objects = PcbRuleActions.Objects(board);
-        var nets = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eNetObject).Cast<PCB.IPCB_Net>().ToDictionary(value => value.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase);
-        var existing = objects.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eDifferentialPairObject).Cast<PCB.IPCB_DifferentialPair>().ToList();
+        var nets = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToDictionary(value => value.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase);
+        var existing = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eDifferentialPairObject")).Cast<PCB.IPCB_DifferentialPair>().ToList();
         foreach (var wanted in contracts.SelectMany(value => new[] { value["source_pair"]!.AsObject(), value["target_pair"]!.AsObject() }).GroupBy(value => PairKey(value), StringComparer.OrdinalIgnoreCase).Select(value => value.First()))
         {
             var positiveName = wanted["positive_net"]!.GetValue<string>();
@@ -1991,7 +1991,7 @@ internal static partial class AnnotationSwapActions
                 });
             if (matches.Length == 1)
                 continue;
-            var pair = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, PCB.TObjectId.eDifferentialPairObject, PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default) as PCB.IPCB_DifferentialPair ?? throw new ApiException(422, "PCB_DIFFERENTIAL_PAIR_CREATE_FAILED", $"{positiveName}/{negativeName}");
+            var pair = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("eDifferentialPairObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_DifferentialPair ?? throw new ApiException(422, "PCB_DIFFERENTIAL_PAIR_CREATE_FAILED", $"{positiveName}/{negativeName}");
             var name = DifferentialPairName(positiveName, negativeName);
             pair.SetState_Name(name);
             pair.SetState_UniqueID("etch:" + ProviderDocuments.QualifiedHash(new JsonObject { { "positive_net", positiveName }, { "negative_net", negativeName } })[7..15]);
@@ -2051,10 +2051,10 @@ internal static partial class AnnotationSwapActions
     private static void ValidateExactNativePinPairTopology(PCB.IPCB_PinPair pair, HashSet<string> expectedPads, HashSet<string> expectedNets, string sourceUid, string side)
     {
         var primitives = Enumerable.Range(0, pair.GetState_PrimitivesCount()).Select(index => PCB.IPCB_PinPairHelper.GetPrimitives(pair, index)).Where(value => value is not null).Cast<PCB.IPCB_Primitive>().ToArray();
-        var pads = primitives.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePadObject).Select(value => value.GetState_UniqueId() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var connections = primitives.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eConnectionObject).ToArray();
-        var components = primitives.Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject).ToArray();
-        var other = primitives.Where(value => value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.ePadObject && value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eConnectionObject && value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eComponentObject).ToArray();
+        var pads = primitives.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")).Select(value => value.GetState_UniqueId() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var connections = primitives.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eConnectionObject")).ToArray();
+        var components = primitives.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).ToArray();
+        var other = primitives.Where(value => value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") && value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eConnectionObject") && value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).ToArray();
         var connectionNets = connections.Select(RoomActions.NetName).Where(value => !string.IsNullOrWhiteSpace(value)).Cast<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (primitives.Length != expectedPads.Count + expectedNets.Count + 1 || !pads.SetEquals(expectedPads) || connections.Length != expectedNets.Count || !connectionNets.SetEquals(expectedNets) || components.Length != 1 || other.Length != 0)
             throw new ApiException(422, "NATIVE_PIN_PAIR_TOPOLOGY_MISMATCH", "Altium's native board pin-pair topology does not exactly match the hash-bound authorized pad/net subgraph.", new
@@ -2181,7 +2181,7 @@ internal static partial class AnnotationSwapActions
             iterator.SetState_FilterAll();
             for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
-                if (value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eComponentObject)
+                if (value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
                     continue;
                 var c = (PCB.IPCB_Component)value;
                 rows.Add(new(StableUid(c.GetState_SourceUniqueId()), c.GetState_SourceDesignator() ?? "", PCB.IPCB_ComponentHelper.GetState_Name(c)?.GetState_Text() ?? "", c.GetState_EnablePinSwapping(), c.GetState_EnablePartSwapping()));
@@ -2223,7 +2223,7 @@ internal static partial class AnnotationSwapActions
             iterator.SetState_FilterAll();
             for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
-                if (value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.ePadObject)
+                if (value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
                     continue;
                 var pad = (PCB.IPCB_Pad)value;
                 var net = pad.GetState_Net()?.GetState_Name() ?? "";
@@ -2268,7 +2268,7 @@ internal static partial class AnnotationSwapActions
             boardIterator.SetState_FilterAll();
             for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(boardIterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(boardIterator))
             {
-                if (value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.ePadObject)
+                if (value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
                     continue;
                 var pad = (PCB.IPCB_Pad)value;
                 var padId = pad.GetState_UniqueId() ?? "";
@@ -2290,7 +2290,7 @@ internal static partial class AnnotationSwapActions
         {
             iterator.SetState_FilterAll();
             for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                if (value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject)
+                if (value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
                     result.Add((PCB.IPCB_Component)value);
         }
         finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
@@ -2305,7 +2305,7 @@ internal static partial class AnnotationSwapActions
         {
             iterator.SetState_FilterAll();
             for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                if (value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePadObject)
+                if (value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
                     boardPads.Add((PCB.IPCB_Pad)value);
         }
         finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
@@ -2315,7 +2315,7 @@ internal static partial class AnnotationSwapActions
     private static HashSet<string> RoutedNetNames(PCB.IPCB_Board board)
     {
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var routedKinds = new HashSet<int> { (int)PCB.TObjectId.eTrackObject, (int)PCB.TObjectId.eArcObject, (int)PCB.TObjectId.eViaObject, (int)PCB.TObjectId.eFillObject, (int)PCB.TObjectId.eRegionObject, (int)PCB.TObjectId.ePolyObject };
+        var routedKinds = new HashSet<int> { (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eFillObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject"), (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") };
         var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "");
         try
         {
@@ -2449,7 +2449,7 @@ internal static partial class AnnotationSwapActions
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, pcbPath) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", pcbPath);
         var wanted = plan["differential_pair_contracts"]?.AsArray().OfType<JsonObject>().SelectMany(value => new[] { value["source_pair"]!.AsObject(), value["target_pair"]!.AsObject() }).Select(PairKey).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rows = new JsonArray();
-        foreach (var pair in PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eDifferentialPairObject).Cast<PCB.IPCB_DifferentialPair>())
+        foreach (var pair in PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eDifferentialPairObject")).Cast<PCB.IPCB_DifferentialPair>())
         {
             var raw = (RTP.IPCB_DifferentialPair)(object)pair;
             var positive = raw.GetState_PositiveNet()?.GetState_Name() ?? "";

@@ -331,3 +331,10 @@ def test_close_only_two_pin_jumpers_and_value_unit_checks():
         assert net_role(net) == ("supply", "supply-like name"), net
     for net in ("+VOUT", "+IN", "VSENSE"):
         assert net_role(net) is None, net
+
+
+def test_trace_takes_a_pin_in_either_spelling():
+    for spelling in ("R1-1", "R1.1"):
+        by_net = etch_circuit.trace(LOOPS, nets=[spelling], depth=0)
+        by_part = etch_circuit.trace(LOOPS, parts=[spelling], depth=0)
+        assert by_net["start"]["nets"] == ["A"] and by_part["start"]["parts"] == ["R1"]

@@ -122,7 +122,9 @@ def test_python_and_host_classify_routes_identically():
              ("POST", "/v1/dialog-policy/clear", "route"), ("POST", "/v1/etch/sync", "route"), ("POST", "/v1/etch/user-save", "route"),
              ("POST", f"/v1/ipc-sessions/{JOB}/cancel", "route"), ("POST", "/v1/some-future-route", "route"),
              ("GET", "/v1/artifacts/content", "route"), ("GET", "/v1/ui/snapshot.png", "route"),
-             ("GET", f"/v1/jobs/{JOB}", "none"), ("GET", f"/v1/jobs/{JOB}/artifacts/{JOB}", "none"), ("GET", "/v1/activity", "none")]
+             ("GET", f"/v1/jobs/{JOB}", "none"), ("GET", f"/v1/jobs/{JOB}/artifacts/{JOB}", "none"), ("GET", "/v1/activity", "none"),
+             ("POST", "/v1/profile/start", "route"), ("POST", "/v1/profile/stop", "route"), ("DELETE", "/v1/profile", "route"),
+             ("GET", "/v1/profile", "none"), ("GET", "/v1/profile/trace", "none")]
     assert [signature_kind(method, path) for method, path, _ in table] == [kind for _, _, kind in table]
     results = _check([{"method": method, "path": path, "headers": {}} for method, path, _ in table])
     assert [r["kind"] for r in results] == [kind for _, _, kind in table]
@@ -134,7 +136,7 @@ def test_unsigned_client_sends_no_signature_headers_and_health_stays_unauthentic
     host = (ROOT / "native/managed-plugin/src/Etch.Plugin/ManagedHttpHost.cs").read_text()
     assert host.index('path == "/v1/health"') < host.index("Authenticate(context.Request);")
     assert host.index('path == "/v1/ready"') < host.index("Authenticate(context.Request);")
-    assert "ValidateRouteSignature(context.Request, path)" in host
+    assert "ValidateRouteSignature(context.Request, path, routeBody)" in host
 
 
 def test_host_routes_and_signs_the_path_below_the_instance_base_and_reads_an_absolute_raw_url():

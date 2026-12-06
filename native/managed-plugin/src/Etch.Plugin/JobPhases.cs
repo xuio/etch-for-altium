@@ -25,6 +25,7 @@ internal static class JobPhases
         if (_phases is null || _watch is null)
             return;
         _phases[name] = (_phases[name]?.GetValue<long>() ?? 0) + _watch.ElapsedMilliseconds;
+        Prof.Phase(name, _watch.ElapsedTicks);
         _watch.Restart();
     }
 

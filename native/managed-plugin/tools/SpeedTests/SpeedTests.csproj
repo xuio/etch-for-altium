@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the plugin's exact speed core (SpeedCore.cs: work pipeline, coalescing keys, drain budget, job change signal,
+       SSE framing, quiet scope and policy, warm-up state) on any OS: the file uses no Altium or Windows types.
+       Prints "PASS <case>" / "FAIL <case>: <detail>" and "<n> passed, <m> failed". -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net$([System.Environment]::Version.Major).0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+    <RootNamespace>Etch.Plugin</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Etch.Plugin\SpeedCore.cs" Link="SpeedCore.cs" />
+  </ItemGroup>
+</Project>

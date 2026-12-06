@@ -18,19 +18,19 @@ def document() -> dict:
 
 def test_netlist_text_one_line_per_net(document):
     assert render(document, "netlist").splitlines() == [
-        "GND (3): C1.2 J1.2 U1.2",
-        "I2C_SDA (4): J1.3 R1.1 R2.1 U1.3",
-        "VCC (4): C1.1 J1.1 R1.2 U1.1",
+        "GND (3): C1-2 J1-2 U1-2",
+        "I2C_SDA (4): J1-3 R1-1 R2-1 U1-3",
+        "VCC (4): C1-1 J1-1 R1-2 U1-1",
     ]
 
 
 def test_netlist_filters(document):
-    assert render(document, "netlist", filters=Filters(net="i2c*")).splitlines() == ["I2C_SDA (4): J1.3 R1.1 R2.1 U1.3"]
-    assert render(document, "netlist", filters=Filters(fitted_only=True, net="I2C_SDA")) == "I2C_SDA (3): J1.3 R1.1 U1.3"
+    assert render(document, "netlist", filters=Filters(net="i2c*")).splitlines() == ["I2C_SDA (4): J1-3 R1-1 R2-1 U1-3"]
+    assert render(document, "netlist", filters=Filters(fitted_only=True, net="I2C_SDA")) == "I2C_SDA (3): J1-3 R1-1 U1-3"
     assert [line.split(" ")[0] for line in render(document, "netlist", filters=Filters(part="C*")).splitlines()] == ["GND", "VCC"]
     assert [line.split(" ")[0] for line in render(document, "netlist", filters=Filters(sheet="mcu*")).splitlines()] == ["GND", "I2C_SDA", "VCC"]
     rows = json.loads(render(document, "netlist", fmt="json"))
-    assert rows[0] == {"net": "GND", "pin_count": 3, "pins": ["C1.2", "J1.2", "U1.2"]}
+    assert rows[0] == {"net": "GND", "pin_count": 3, "pins": ["C1-2", "J1-2", "U1-2"]}
 
 
 def test_parts_table_resolves_value_and_part_number(document):
@@ -63,7 +63,7 @@ def test_placement_and_stackup(document):
         "designator\tx_mm\ty_mm\trotation_deg\tside",
         "C1\t10\t13\t0\tbottom", "J1\t40\t10\t180\ttop", "R1\t12\t10\t90\ttop", "U1\t10\t10\t0\ttop"]   # R2 is not placed
     assert render(document, "stackup", fmt="tsv").splitlines() == [
-        "layer\tcopper_mm\tdielectric\tdielectric_mm\ter", "Top Layer\t0.035\tFR-4\t1.5\t4.2", "Bottom Layer\t0.035\t-\t-\t-"]
+        "layer\tcopper_thickness_mm\tdielectric\tthickness_mm\tdielectric_constant", "Top Layer\t0.035\tFR-4\t1.5\t4.2", "Bottom Layer\t0.035\t-\t-\t-"]
 
 
 def test_part_card(document):
@@ -89,11 +89,11 @@ def test_net_card_follows_two_pin_parts(document):
     card = json.loads(render(document, "net", target="i2c_sda", fmt="json"))
     rows = {row["pin"]: row for row in card["pins"]}
     assert card["net"] == "I2C_SDA" and card["pin_count"] == 4
-    assert rows["R1.1"]["other_pin"] == "R1.2" and rows["R1.1"]["other_net"] == "VCC"
-    assert rows["R2.1"]["other_net"] is None                                        # other pin unconnected
-    assert "other_net" not in rows["U1.3"] and "other_net" not in rows["J1.3"]
+    assert rows["R1-1"]["other_pin"] == "R1-2" and rows["R1-1"]["other_net"] == "VCC"
+    assert rows["R2-1"]["other_net"] is None                                        # other pin unconnected
+    assert "other_net" not in rows["U1-3"] and "other_net" not in rows["J1-3"]
     text = render(document, "net", target="I2C_SDA")
-    assert "  R1.1  10k  -> R1.2 on VCC" in text and "  R2.1  0R  -> other pin unconnected" in text
+    assert "  R1-1  10k  -> R1-2 on VCC" in text and "  R2-1  0R  -> other pin unconnected" in text
     with pytest.raises(ViewError, match="similar: I2C_SDA"):
         render(document, "net", target="SDA")
 
@@ -158,7 +158,7 @@ def test_cli_view_from_saved_export(capsys):
     assert etch_cli.main(["view", "part", str(EXPORT), "R1"]) == 0
     assert capsys.readouterr().out.splitlines()[0] == "R1  10k"
     assert etch_cli.main(["view", "netlist", str(EXPORT), "--net", "GND", "--format", "tsv"]) == 0
-    assert capsys.readouterr().out.splitlines() == ["net\tpin_count\tpins", "GND\t3\tC1.2 J1.2 U1.2"]
+    assert capsys.readouterr().out.splitlines() == ["net\tpin_count\tpins", "GND\t3\tC1-2 J1-2 U1-2"]
     assert etch_cli.main(["view", "net", str(EXPORT), "NOPE"]) == 2
     assert "VIEW_VIEWERROR" in capsys.readouterr().err
 

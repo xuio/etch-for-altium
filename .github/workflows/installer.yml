@@ -4,7 +4,13 @@
 # on the DRAFT release. This job downloads exactly those two files plus their attestations, and
 # scripts/build-installer.ps1 refuses unless the wheel pins the zip's sha256 and `gh attestation verify` passes for
 # both. The installer bundles Python (this runner's pinned setup-python CPython) with etch and its dependencies, so
-# nothing is downloaded at install time. The .exe is attested and uploaded to the draft.
+# nothing is downloaded at install time. The .exe is signed for etch's update check (Ed25519, below), and the .exe
+# and its .sig are attested and uploaded to the draft.
+#
+# Update signature: the private key is the ETCH_UPDATE_SIGNING_KEY secret (Ed25519, PEM PKCS#8 from
+# `openssl genpkey -algorithm ed25519`); see docs/RELEASING.md "Update signing key". The job fails when the secret is
+# missing, is not the key whose public half is shipped in config/update-signing-key.pub, or the signature does not
+# verify with etch's own verifier. etch-for-altium-setup-X.Y.Z.exe.sig holds the base64 of the raw 64-byte signature.
 #
 # Authenticode signing comes later (SignPath Foundation); until then Windows SmartScreen warns on first run.
 name: installer
@@ -41,9 +47,12 @@ jobs:
         with:
           python-version: "3.12"
           architecture: x64
-      - name: Check the tag, the version, the draft release and Inno Setup
+      - name: Check the tag, the version, the draft release, Inno Setup and the update signing secret
+        env:
+          ETCH_UPDATE_SIGNING_KEY: ${{ secrets.ETCH_UPDATE_SIGNING_KEY }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if (-not $env:ETCH_UPDATE_SIGNING_KEY) { throw 'the ETCH_UPDATE_SIGNING_KEY secret is missing (docs/RELEASING.md, "Update signing key")' }
           if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'tag must be vX.Y.Z' }
           $version = [regex]::Match((Get-Content -Raw pyproject.toml), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
           if ("v$version" -ne $env:TAG) { throw "pyproject version $version does not match $env:TAG" }
@@ -75,15 +84,43 @@ jobs:
           $ErrorActionPreference = 'Stop'
           ./scripts/build-installer.ps1 -Version $env:VERSION -Repo $env:GITHUB_REPOSITORY -OutputDir dist `
             -Wheel "inputs/etch_for_altium-$env:VERSION-py3-none-any.whl" -PluginZip "inputs/etch-plugin-$env:VERSION.zip"
-      - name: Attest the installer
+      - name: Sign the installer for etch's update check (Ed25519)
+        env:
+          ETCH_UPDATE_SIGNING_KEY: ${{ secrets.ETCH_UPDATE_SIGNING_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:ETCH_UPDATE_SIGNING_KEY) { throw 'the ETCH_UPDATE_SIGNING_KEY secret is missing (docs/RELEASING.md, "Update signing key")' }
+          # OpenSSL 3 or newer (Ed25519 with -rawin); the runner's own OpenSSL, else Git for Windows' copy.
+          $openssl = @("$env:ProgramFiles\OpenSSL\bin\openssl.exe", "$env:ProgramFiles\Git\usr\bin\openssl.exe") |
+            Where-Object { (Test-Path -LiteralPath $_) -and ((& $_ version) -match '^OpenSSL ([3-9]|\d\d)\.') } | Select-Object -First 1
+          if (-not $openssl) { throw 'no OpenSSL 3 on this runner' }
+          $exe = "dist/etch-for-altium-setup-$env:VERSION.exe"
+          $key = Join-Path $env:RUNNER_TEMP 'etch-update.key'
+          $pub = Join-Path $env:RUNNER_TEMP 'etch-update.pub'
+          $raw = Join-Path $env:RUNNER_TEMP 'etch-update.sig.raw'
+          try {
+            [IO.File]::WriteAllText($key, $env:ETCH_UPDATE_SIGNING_KEY.Replace("`r`n", "`n").Trim() + "`n")
+            & $openssl pkey -in $key -pubout -out $pub
+            if ($LASTEXITCODE -ne 0) { throw 'ETCH_UPDATE_SIGNING_KEY is not a PEM private key' }
+            & $openssl pkeyutl -sign -rawin -inkey $key -in $exe -out $raw
+            if ($LASTEXITCODE -ne 0) { throw 'signing the installer failed (is the secret an Ed25519 key?)' }
+          } finally { Remove-Item -LiteralPath $key -Force -ErrorAction SilentlyContinue }
+          [IO.File]::WriteAllText("$exe.sig", [Convert]::ToBase64String([IO.File]::ReadAllBytes($raw)) + "`n")
+          # Fails unless the shipped public key is the secret's and the signature verifies with etch's own verifier.
+          python -I scripts/check_update_signature.py --installer $exe --signature "$exe.sig" --public-pem $pub
+          if ($LASTEXITCODE -ne 0) { throw 'the update signature check failed' }
+      - name: Attest the installer and its update signature
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
-          subject-path: dist/etch-for-altium-setup-*.exe
-      - name: Upload the installer and list its digest
+          subject-path: |
+            dist/etch-for-altium-setup-*.exe
+            dist/etch-for-altium-setup-*.exe.sig
+      - name: Upload the installer, its signature and list the digest
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = "dist/etch-for-altium-setup-$env:VERSION.exe"
-          gh release upload $env:TAG $exe --repo $env:GITHUB_REPOSITORY --clobber
+          if (-not (Test-Path -LiteralPath "$exe.sig")) { throw 'the update signature is missing' }
+          gh release upload $env:TAG $exe "$exe.sig" --repo $env:GITHUB_REPOSITORY --clobber
           if ($LASTEXITCODE -ne 0) { throw 'upload failed' }
           $digest = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
           "### $env:TAG installer (unsigned)", '```', "$digest  etch-for-altium-setup-$env:VERSION.exe", '```',

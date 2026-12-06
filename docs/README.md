@@ -8,11 +8,13 @@ New to etch? Read the [README](../README.md) first, then [INSTALL.md](INSTALL.md
   removal.
 - [STANDALONE.md](STANDALONE.md): configuration and remote setup (etch on another machine than Altium).
 - [CLIENTS-AND-MCP.md](CLIENTS-AND-MCP.md): the MCP server, agent clients, access modes and the agent skills.
+- [COMPATIBILITY.md](COMPATIBILITY.md): the Altium versions etch is tested with, and what happens on a newer one.
 
 ## Daily use
 
 - [CLI-REFERENCE.md](CLI-REFERENCE.md): every command and flag, staging rules and examples.
-- [IN-ALTIUM-SYNC.md](IN-ALTIUM-SYNC.md): export on save, the etch status panel and Sync to etch.
+- [ETCH-PANEL.md](ETCH-PANEL.md): the etch panel in Altium: status, access log and the pause switch.
+- [IN-ALTIUM-SYNC.md](IN-ALTIUM-SYNC.md): export on save and Sync to etch.
 - [MCAD-EXCHANGE.md](MCAD-EXCHANGE.md): the enclosure round trip (board STEP out, outline and holes in).
 - [REUSABLE-BLOCKS.md](REUSABLE-BLOCKS.md): reusable schematic blocks and PCB rooms.
 
@@ -37,10 +39,13 @@ New to etch? Read the [README](../README.md) first, then [INSTALL.md](INSTALL.md
   marks the release-only actions.
 - [PRODUCTION-WORKFLOWS.md](PRODUCTION-WORKFLOWS.md): which capabilities are production-supported and their
   limits.
-- [ECAD-IR.md](ECAD-IR.md) and [LIBRARY-IR.md](LIBRARY-IR.md): the footprint, schematic, component and release
-  data formats.
+- [FORMATS.md](FORMATS.md): which file formats are public, and the units and names they share.
+- [LIBRARY-IR.md](LIBRARY-IR.md): every field of the library bundle `etch pull` writes and `etch apply` reads,
+  plus the generator IR. [ECAD-IR.md](ECAD-IR.md): the footprint IR.
 - [RELIABILITY.md](RELIABILITY.md): how etch treats Altium as a fallible system (retries, timeouts, transactions, deployment).
 - [VALIDATION.md](VALIDATION.md): what has been validated and how.
+- [PROFILING.md](PROFILING.md): recording where a job's time goes (`--profile`, `etch profile`), the spans and how
+  to read a trace.
 
 ## Security and privacy
 
@@ -52,4 +57,6 @@ New to etch? Read the [README](../README.md) first, then [INSTALL.md](INSTALL.md
 - [CONTRIBUTING.md](../CONTRIBUTING.md): how to report bugs, propose changes and send pull requests.
 - [BUILDING.md](../BUILDING.md): building the client, the .NET tools and the plugin.
 - [RELEASING.md](RELEASING.md): how a release is built and attested (maintainers).
+- [ALTIUM-UPDATES.md](ALTIUM-UPDATES.md): what to check and change when a new Altium version comes out
+  (maintainers).
 - [CHANGELOG.md](../CHANGELOG.md): what changed in each version.

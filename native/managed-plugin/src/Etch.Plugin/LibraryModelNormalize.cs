@@ -50,7 +50,7 @@ internal static partial class LibraryModelActions
             var identities = new List<string> { sourceSemantic };
             for (var round = 1; round <= NormalizeMaxRounds; round++)
             {
-                var body = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, PCB.TObjectId.eComponentBodyObject, PCB.TDimensionKind.eNoDimension, PCB.TObjectCreationMode.eCreate_Default) as PCB.IPCB_ComponentBody
+                var body = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_ComponentBody
                     ?? throw new ApiException(422, "MODEL_NORMALIZE_BODY_FACTORY_FAILED", source);
                 var model = PCB.IPCB_ComponentBodyHelper.ModelFactory_FromFilename(body, current, false) ?? throw new ApiException(422, "STEP_MODEL_LOAD_FAILED", current);
                 PCB.IPCB_ComponentBodyHelper.SetModel(body, model);

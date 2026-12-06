@@ -61,6 +61,7 @@ internal static class PcbEcoStateActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
+        using var profEco = Prof.Span("eco.apply");
         JsonFields.Only(parameters, "pcb.eco_from_schematic params", "project_path", "pcb_path", "plan_path", "expected_plan_hash", "approval_path", "attribution_ledger_path", "journal_path", "receipt_path", "report_path", "second_report_path", "fault_after", "artifact_path", "plan_now", "expected_project_sha256", "expected_pcb_sha256", "selected_difference_ids", "denied_difference_kinds", "policy");
         var config = ServerConfig.Load();
         var projectPath = config.RequireAllowedPath(Required(parameters, "project_path"));
@@ -120,7 +121,7 @@ internal static class PcbEcoStateActions
         var toSource = selected.Any(value => value["decision"]!.GetValue<string>() == "update-source");
         if (toSource && selected.Any(value => value["decision"]!.GetValue<string>() != "update-source"))
             throw new ApiException(409, "ECO_PLAN_MIXED_DIRECTION", "An ECO plan updates either the PCB or the schematics, not both.");
-        var nativeDecision = toSource ? TSynchronizeDecision.eUpdateDocument1 : TSynchronizeDecision.eUpdateDocument2;
+        var nativeDecision = toSource ? AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1") : AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument2");
         // Single-use holds for a zero-change plan too: a supplied approval is checked and consumed.
         if (selected.Length == 0)
             return NoOp(receiptPath, journalPath, saved, projectPath, pcbPath,
@@ -148,13 +149,16 @@ internal static class PcbEcoStateActions
             Fault(fault, "selected");
             phase = "native-perform";
             AutomationModule.ReportActivity(phase, "Altium is creating and executing the reviewed native ECO without a dialog", 0, selected.Length);
+            var profExecute = Prof.SpanN("eco.execute", selected.Length);
             var execution = ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(freshComparison.Project, freshComparison.Differences, selected.Length, nativeDecision);
+            profExecute.Dispose();
             var performed = execution.NativeReturn;
             Application.DoEvents();
             JobPhases.Mark("eco.perform");
             Fault(fault, "performed");
             phase = "save";
             var schematicPaths = freshComparison.Schematics.Select(value => value.Path).ToArray();
+            var profSave = Prof.Span("eco.save");
             if (toSource)
             {
                 var savedSheets = 0;
@@ -170,6 +174,7 @@ internal static class PcbEcoStateActions
                 if (savedSheets == 0)
                     throw new ApiException(422, "SCHDOC_NOT_MODIFIED_AFTER_BACK_ANNOTATION", "Altium executed the back-annotation but no schematic document changed.");
                 Fault(fault, "saved");
+                profSave.Dispose();
             }
             else
             {
@@ -178,6 +183,7 @@ internal static class PcbEcoStateActions
                 if (!target.DoSafeFileSave(""))
                     throw new ApiException(422, "PCBDOC_SAVE_REJECTED", pcbPath);
                 Fault(fault, "saved");
+                profSave.Dispose();
                 phase = "reopen";
                 PcbEcoActions.Close(client, pcbPath);
                 if (IClientHelper.OpenDocument(client, "PCB", pcbPath) is null)
@@ -191,7 +197,10 @@ internal static class PcbEcoStateActions
             }, JsonOptions.Default));
             AutomationModule.LeaseDocumentPaths(PcbEcoActions.SchematicDocumentSources(postProject).Select(value => value.Path).ToArray());
             postProject.DM_ClearViolations();
-            if (!postProject.DM_Compile())
+            bool postCompiled;
+            using (Prof.Span("eco.post_compile"))
+                postCompiled = postProject.DM_Compile();
+            if (!postCompiled)
                 throw new ApiException(422, "POST_ECO_COMPILE_FAILED", "Project did not compile after native ECO apply.", new
                 {
                     violation_count = postProject.DM_ViolationCount()
@@ -277,6 +286,7 @@ internal static class PcbEcoStateActions
 
     private static NativeComparison Compare(IClient client, string projectPath, string pcbPath, string reportPath, bool compile)
     {
+        using var profCompare = compile ? Prof.Span("eco.compare", "compile") : Prof.Span("eco.compare", "compiled");
         var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
         {
             project_path = projectPath
@@ -309,7 +319,7 @@ internal static class PcbEcoStateActions
         if (File.Exists(reportPath))
             File.Delete(reportPath);
         JobPhases.Mark("compare.setup");
-        var returned = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, TCompareMode.eCompareOnly, reportPath, string.Empty, differences);
+        var returned = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, AltiumEnum.Value<TCompareMode>("eCompareOnly"), reportPath, string.Empty, differences);
         differences.SetProject1((RT_Workspace.IProject)project);
         differences.SetProject2((RT_Workspace.IProject)project);
         differences.SetConnective1((RT_Workspace.IDMObject)sourceEco);
@@ -324,6 +334,7 @@ internal static class PcbEcoStateActions
 
     private static JsonObject BuildPlan(string projectPath, string pcbPath, NativeComparison comparison, Selection selection)
     {
+        using var profBuild = Prof.Span("eco.build_plan");
         var available = new HashSet<string>(comparison.Described.Select(value => JsonSerializer.SerializeToElement(value, JsonOptions.Default).GetProperty("difference_id").GetString()!), StringComparer.OrdinalIgnoreCase);
         var missing = selection.SelectedIds.Where(value => !available.Contains(value)).Order(StringComparer.Ordinal).ToArray();
         var blockers = new JsonArray(missing.Select(value => (JsonNode?)new JsonObject { { "id", "selected-difference-missing/" + value }, { "code", "ECO_DIFFERENCE_ID_STALE" }, { "difference_id", value } }).ToArray());
@@ -373,7 +384,7 @@ internal static class PcbEcoStateActions
             if (!decisions.TryGetValue(id, out var decision))
                 throw new ApiException(409, "ECO_DIFFERENCE_ID_STALE", id);
             if (decision == "none")
-                comparison.Differences.GetDifference(index).SetSynchronizeDecision(TSynchronizeDecision.eUpdateNone);
+                comparison.Differences.GetDifference(index).SetSynchronizeDecision(AltiumEnum.Value<TSynchronizeDecision>("eUpdateNone"));
         }
         if (comparison.Differences.GetActionCount() != expected)
             throw new ApiException(409, "ECO_NATIVE_ACTION_SET_MISMATCH", "Altium's executable ECO set differs from the approved plan.", new
@@ -413,6 +424,7 @@ internal static class PcbEcoStateActions
     }
     private static BackupEntry[] PrepareBackups(IEnumerable<string> resources, string journalPath)
     {
+        using var profBackup = Prof.Span("eco.backup");
         var root = journalPath + ".files";
         Directory.CreateDirectory(root);
         return resources.Select((path, index) => { var backup = Path.Combine(root, index.ToString("D4") + "-" + Path.GetFileName(path) + ".bak"); File.Copy(path, backup, true); return new BackupEntry(path, backup, PcbEcoActions.Hash(path)); }).ToArray();

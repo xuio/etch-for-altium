@@ -302,6 +302,7 @@ internal static partial class PinTerminalActions
         return rows;
     }
 
+    [AltiumSurface("*", "Internal_DM_Pins"), AltiumSurface("*", "DM_Pins")]
     private static INetItem? PartPin(IPart part, int index)
     {
         foreach (var name in new[] { "Internal_DM_Pins", "DM_Pins" })

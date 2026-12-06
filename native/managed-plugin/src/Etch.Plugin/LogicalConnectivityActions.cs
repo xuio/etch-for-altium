@@ -595,7 +595,7 @@ internal static class LogicalConnectivityActions
         {
             for (var item = SCH.ISch_IteratorHelper.FirstSchObject(iterator); item is not null; item = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (item.Internal_GetState_ObjectId() != (int)SCH.TObjectId.ePort)
+                if (item.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("ePort"))
                     continue;
                 var name = ((SCH.ISch_Port)item).GetState_Name();
                 if (name.Equals(net, StringComparison.OrdinalIgnoreCase))
@@ -634,7 +634,7 @@ internal static class LogicalConnectivityActions
             for (var item = SCH.ISch_IteratorHelper.FirstSchObject(iterator); item is not null; item = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
                 var id = item.Internal_GetState_ObjectId();
-                if (id == (int)SCH.TObjectId.ePort)
+                if (id == (int)AltiumEnum.Value<SCH.TObjectId>("ePort"))
                 {
                     var port = (SCH.ISch_Port)item;
                     if (!aliases.Contains(port.GetState_Name(), StringComparer.OrdinalIgnoreCase))
@@ -643,7 +643,7 @@ internal static class LogicalConnectivityActions
                     handles.Add((at.X, at.Y));
                     handles.Add((at.X + port.GetState_Width(), at.Y));
                 }
-                else if (id == (int)SCH.TObjectId.eWire)
+                else if (id == (int)AltiumEnum.Value<SCH.TObjectId>("eWire"))
                 {
                     var polygon = (SCH.ISch_Polygon)item;
                     var count = polygon.GetState_VerticesCount();
@@ -655,7 +655,7 @@ internal static class LogicalConnectivityActions
                     }
                     wires.Add(vertices);
                 }
-                else if (id == (int)SCH.TObjectId.eNetLabel)
+                else if (id == (int)AltiumEnum.Value<SCH.TObjectId>("eNetLabel"))
                 {
                     var text = item.GetState_Text();
                     if (!aliases.Contains(text, StringComparer.OrdinalIgnoreCase))
@@ -696,7 +696,7 @@ internal static class LogicalConnectivityActions
         foreach (var root in SheetChildren(schematic))
         {
             var id = root.Internal_GetState_ObjectId();
-            if (id is not ((int)SCH.TObjectId.eSheetSymbol) and not ((int)SCH.TObjectId.eReuseSheetSymbol))
+            if (AltiumEnum.NameOf((SCH.TObjectId)id) is not "eSheetSymbol" and not "eReuseSheetSymbol")
                 continue;
             var symbol = (SCH.ISch_SheetSymbol)root;
             var location = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)symbol);
@@ -704,7 +704,7 @@ internal static class LogicalConnectivityActions
             var width = group.GetState_XSize();
             foreach (var child in SheetChildren(symbol))
             {
-                if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSheetEntry)
+                if (child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSheetEntry"))
                     continue;
                 var entry = (SCH.ISch_SheetEntry)child;
                 if (!aliases.Contains(entry.GetState_Name(), StringComparer.OrdinalIgnoreCase))
@@ -780,7 +780,7 @@ internal static class LogicalConnectivityActions
             for (var item = SCH.ISch_IteratorHelper.FirstSchObject(iterator); item is not null; item = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
                 var objectId = item.Internal_GetState_ObjectId();
-                if (objectId == (int)SCH.TObjectId.ePort)
+                if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePort"))
                 {
                     var port = (SCH.ISch_Port)item;
                     if (!port.GetState_Name().Equals(net, StringComparison.OrdinalIgnoreCase))
@@ -794,14 +794,14 @@ internal static class LogicalConnectivityActions
                     values.Add(new HierarchyBoundary(port.GetState_UniqueId(), "right", right, at.Y, right + labelClearance, at.Y));
                     continue;
                 }
-                if (objectId is not ((int)SCH.TObjectId.eSheetSymbol) and not ((int)SCH.TObjectId.eReuseSheetSymbol))
+                if (AltiumEnum.NameOf((SCH.TObjectId)objectId) is not "eSheetSymbol" and not "eReuseSheetSymbol")
                     continue;
                 var symbol = (SCH.ISch_SheetSymbol)item;
                 var location = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)symbol);
                 var width = ((SCH.ISch_RectangularGroup)symbol).GetState_XSize();
                 foreach (var child in SheetChildren(symbol))
                 {
-                    if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSheetEntry)
+                    if (child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSheetEntry"))
                         continue;
                     var entry = (SCH.ISch_SheetEntry)child;
                     if (!entry.GetState_Name().Equals(net, StringComparison.OrdinalIgnoreCase))
@@ -1036,7 +1036,7 @@ internal static class LogicalConnectivityActions
         var blocked = new HashSet<RoutePoint>();
         foreach (var item in SheetChildren(schematic))
         {
-            if (item.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eWire)
+            if (item.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eWire"))
             {
                 var polygon = (SCH.ISch_Polygon)item;
                 for (var index = 1; index < polygon.GetState_VerticesCount(); index++)
@@ -1046,12 +1046,12 @@ internal static class LogicalConnectivityActions
                     AddSegment(blocked, new RoutePoint(segmentStart.X, segmentStart.Y), new RoutePoint(segmentEnd.X, segmentEnd.Y), grid);
                 }
             }
-            if (item.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSchComponent)
+            if (item.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                 continue;
             var component = (SCH.ISch_Component)item;
             foreach (var child in SheetChildren(component))
             {
-                if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.ePin)
+                if (child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
                     continue;
                 var pin = (SCH.ISch_Pin)child;
                 var location = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)pin);

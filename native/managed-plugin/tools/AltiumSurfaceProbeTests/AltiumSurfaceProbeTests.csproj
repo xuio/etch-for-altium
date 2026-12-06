@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the plugin's exact AltiumSurfaceProbe.cs against Altium assemblies loaded as metadata only
+       (MetadataLoadContext from the .NET SDK doing the build; no NuGet package, the host builds offline). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net$([System.Environment]::Version.Major).0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+    <RootNamespace>Etch.Plugin</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Etch.Plugin\AltiumSurfaceProbe.cs" Link="AltiumSurfaceProbe.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\AltiumCompatCore.cs" Link="AltiumCompatCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\AltiumCompatNotice.cs" Link="AltiumCompatNotice.cs" />
+    <None Include="..\..\..\..\config\update-signing-key.pub" Link="update-signing-key.pub" CopyToOutputDirectory="PreserveNewest" />
+    <Reference Include="System.Reflection.MetadataLoadContext"><HintPath>$(MSBuildBinPath)/System.Reflection.MetadataLoadContext.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

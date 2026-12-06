@@ -257,7 +257,7 @@ internal static class OccProbeActions
     }
     private static object MeshIterator(IPCB_ServerInterface server, string step)
     {
-        var body = IPCB_ServerInterfaceHelper.PCBObjectFactory(server, TObjectId.eComponentBodyObject, TDimensionKind.eNoDimension, TObjectCreationMode.eCreate_Default) as IPCB_ComponentBody ?? throw new ApiException(422, "OCC_MESH_BODY_FACTORY_FAILED", "");
+        var body = IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<TObjectId>("eComponentBodyObject"), AltiumEnum.Value<TDimensionKind>("eNoDimension"), AltiumEnum.Value<TObjectCreationMode>("eCreate_Default")) as IPCB_ComponentBody ?? throw new ApiException(422, "OCC_MESH_BODY_FACTORY_FAILED", "");
         var model = IPCB_ComponentBodyHelper.ModelFactory_FromFilename(body, step, false) ?? throw new ApiException(422, "OCC_MESH_MODEL_LOAD_FAILED", step);
         var generic = model as IPCB_ModelProperties_Generic ?? throw new ApiException(422, "OCC_MESH_GENERIC_INTERFACE_MISSING", step);
         var iterator = IPCB_ModelProperties_GenericHelper.MeshPartIterator(generic) ?? throw new ApiException(422, "OCC_MESH_ITERATOR_MISSING", step);

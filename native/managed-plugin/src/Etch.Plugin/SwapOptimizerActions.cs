@@ -704,7 +704,7 @@ internal static partial class SwapOptimizerActions
         {
             iterator.SetState_FilterAll();
             for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                if (value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject)
+                if (value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
                     result.Add((PCB.IPCB_Component)value);
         }
         finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
@@ -720,7 +720,7 @@ internal static partial class SwapOptimizerActions
             iterator.SetState_FilterAll();
             for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
-                if (value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.ePadObject)
+                if (value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
                     continue;
                 var pad = (PCB.IPCB_Pad)value;
                 var candidate = component.Internal_Getstate_PadByName(pad.GetState_Name() ?? "") as PCB.IPCB_Pad;

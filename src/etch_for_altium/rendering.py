@@ -25,8 +25,10 @@ def inspect_png(path: Path) -> dict:
     try:
         with Image.open(path) as source:
             image = source.convert("RGB")
-            corner = image.getpixel((0, 0))
-            background = Image.new("RGB", image.size, corner)
+            # Background per row (mean of the left and right edge pixel): Altium's own workspace may be a
+            # vertical gradient (its 3D view configuration), so one corner colour is not the background.
+            edges = ImageChops.add(image.crop((0, 0, 1, image.height)), image.crop((image.width - 1, 0, image.width, image.height)), scale=2.0)
+            background = edges.resize(image.size, Image.NEAREST)
             difference = ImageChops.difference(image, background)
             # Ignore low-contrast editor grid/antialiasing noise. Treating any
             # changed pixel as content makes every gridded Altium canvas appear

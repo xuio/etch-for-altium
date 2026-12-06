@@ -13,14 +13,17 @@
 ;      has on the command line: the zip must match the digest built into this etch, the folders are protected
 ;      before anything is written, the zip is unpacked in a private folder, the runtime user is chosen as
 ;      etch setup chooses it (or /RUNTIMEUSER=), and no certificate is imported from a file;
-;   4. as the user who started setup: etch mcp install (Claude Desktop / Claude Code) and the agent skills.
+;   4. as the user who started setup: etch mcp install (Claude Desktop / Claude Code), the agent skills and
+;      `etch update auto on|off`: the per-user scheduled task that checks GitHub once a day for a newer etch and asks
+;      before installing it (the installer itself makes no network request).
 ; If step 2 or 3 fails, setup rolls back and shows the reason. An upgrade copies the new Python and plugin next to
 ; the old ones and swaps them in only for step 2/3; a failure puts the old ones back, so the previous etch keeps working.
 ;
-; Unattended: /ACCESS=full|restricted|read-only  /MCP=0|1  /SKILLS=0|1  /RUNTIMEUSER=DOMAIN\user
+; Unattended: /ACCESS=full|restricted|read-only  /MCP=0|1  /SKILLS=0|1  /AUTOUPDATE=0|1  /RUNTIMEUSER=DOMAIN\user
 ; Uninstall:  /REMOVESETTINGS=1 also removes the settings (default: kept); /FORCEUNINSTALL=1 removes etch even
 ;             when `etch uninstall` fails (the plugin registration may stay in Altium). It always removes the MCP
-;             entries that run {app}\python\python.exe and the unchanged agent skills of the account running it.
+;             entries that run {app}\python\python.exe and the unchanged agent skills of the account running it,
+;             the update state of that account and the etch update tasks of every account.
 
 #ifndef AppVersion
   #error Pass /DAppVersion=X.Y.Z (use scripts/build-installer.ps1)
@@ -49,6 +52,11 @@
 #define McpRemoveDesktopArgs "mcp uninstall --client claude-desktop --yes --no-skills"
 #define McpRemoveCodeArgs "mcp uninstall --client claude-code --yes --no-skills"
 #define SkillsRemoveArgs "skills uninstall"
+; Automatic updates (etch_update.py): the per-user task is created / deleted by etch itself, as the user.
+#define AutoUpdateOnArgs "update auto on"
+#define AutoUpdateOffArgs "update auto off"
+#define AutoUpdateForgetArgs "update auto off --forget"
+#define UpdateTaskPrefix "etch update check"
 
 [Setup]
 AppId={{6F0C9B52-3E1A-4C7D-9A8E-2B5D7E41C9A3}
@@ -125,11 +133,14 @@ Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environmen
 Filename: "{cmd}"; Parameters: "/d /c if exist ""%APPDATA%\Claude"" ""{app}\python\python.exe"" {#EtchCli} {#McpDesktopArgs}"; StatusMsg: "Setting up the etch MCP server for Claude Desktop..."; Flags: runasoriginaluser runhidden waituntilterminated; Check: WantMcp
 Filename: "{cmd}"; Parameters: "/d /c if exist ""%USERPROFILE%\.claude.json"" ""{app}\python\python.exe"" {#EtchCli} {#McpCodeArgs}"; StatusMsg: "Setting up the etch MCP server for Claude Code..."; Flags: runasoriginaluser runhidden waituntilterminated; Check: WantMcp
 Filename: "{cmd}"; Parameters: "/d /c """"{app}\python\python.exe"" {#EtchCli} {#SkillsArgs}"""; StatusMsg: "Installing the etch agent skills..."; Flags: runasoriginaluser runhidden waituntilterminated; Check: WantSkills
+; `update auto on` runs from [Code] (TurnOnAutoUpdate), so a failure is logged and shown on the finish page.
+Filename: "{cmd}"; Parameters: "/d /c """"{app}\python\python.exe"" {#EtchCli} {#AutoUpdateOffArgs}"""; StatusMsg: "Turning off the daily etch update check..."; Flags: runasoriginaluser runhidden waituntilterminated; Check: NoAutoUpdate
 
 [Code]
 var
   OptionsPage: TWizardPage;
-  McpBox, SkillsBox: TNewCheckBox;
+  McpBox, SkillsBox, AutoUpdateBox: TNewCheckBox;
+  AutoUpdateWarning: String;
   FullRadio, RestrictedRadio, ReadOnlyRadio: TNewRadioButton;
 
 function IsValidAccess(const Mode: String): Boolean;
@@ -244,6 +255,9 @@ begin
   SkillsBox := AddCheck('Install the etch agent skills', Top);
   SkillsBox.Checked := FlagDefault('SKILLS', 'Skills');
   Top := AddHelp('Copies the four etch skills (core, library, 3D model alignment, review) into your Claude Code skills folder.', SkillsBox.Top + SkillsBox.Height + ScaleY(2));
+  AutoUpdateBox := AddCheck('Check for etch updates automatically', Top);
+  AutoUpdateBox.Checked := FlagDefault('AUTOUPDATE', 'AutoUpdate');
+  Top := AddHelp('Once a day etch asks GitHub whether a newer release exists and asks you before installing it; the installer is checked against its signature first. (etch update auto on|off)', AutoUpdateBox.Top + AutoUpdateBox.Height + ScaleY(2));
 
   Heading := TNewStaticText.Create(OptionsPage);
   Heading.Parent := OptionsPage.Surface;
@@ -284,6 +298,16 @@ begin
   Result := SkillsBox.Checked;
 end;
 
+function WantAutoUpdate(): Boolean;
+begin
+  Result := AutoUpdateBox.Checked;
+end;
+
+function NoAutoUpdate(): Boolean;
+begin
+  Result := not AutoUpdateBox.Checked;
+end;
+
 // A silent upgrade without /ACCESS= keeps the mode the user has now (it may have been changed with the CLI).
 function ShouldWriteAccess(): Boolean;
 begin
@@ -295,6 +319,7 @@ begin
   SetPreviousData(PreviousDataKey, 'AgentAccess', AccessMode());
   if McpBox.Checked then SetPreviousData(PreviousDataKey, 'Mcp', '1') else SetPreviousData(PreviousDataKey, 'Mcp', '0');
   if SkillsBox.Checked then SetPreviousData(PreviousDataKey, 'Skills', '1') else SetPreviousData(PreviousDataKey, 'Skills', '0');
+  if AutoUpdateBox.Checked then SetPreviousData(PreviousDataKey, 'AutoUpdate', '1') else SetPreviousData(PreviousDataKey, 'AutoUpdate', '0');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -406,6 +431,32 @@ begin
     Log('Could not remove the previous plugin (plugin.old); the next upgrade removes it.');
 end;
 
+// `etch update auto on` as the user who started setup. A failure does not roll the install back (etch works without
+// the task), but it must not pass silently: setup logs it, the finish page shows it, and `etch doctor` warns.
+procedure TurnOnAutoUpdate();
+var ResultCode: Integer; Params: String;
+begin
+  WizardForm.StatusLabel.Caption := 'Turning on the daily etch update check...';
+  Params := '{#EtchCli} {#AutoUpdateOnArgs}';
+  Log('As the original user: python ' + Params);
+  if ExecAsOriginalUser(PythonExe(), Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+    Exit;
+  AutoUpdateWarning := 'Warning: the daily etch update check could not be turned on (exit code ' + IntToStr(ResultCode) +
+    '). Run "etch update auto on" in a terminal; "etch doctor" shows the state.';
+  Log(AutoUpdateWarning);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and WantAutoUpdate() then TurnOnAutoUpdate();
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and (AutoUpdateWarning <> '') then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 + AutoUpdateWarning;
+end;
+
 function NeedsAddPath(const Dir: String): Boolean;
 var Path: String;
 begin
@@ -470,10 +521,43 @@ begin
   RunUninstallStep('{#EtchCli} {#McpRemoveDesktopArgs} --path "' + ExpandConstant('{userappdata}\Claude\claude_desktop_config.json') + '"' + OnlyCommand);
   RunUninstallStep('{#EtchCli} {#McpRemoveCodeArgs} --path "' + ExpandConstant('{%USERPROFILE}\.claude.json') + '"' + OnlyCommand);
   RunUninstallStep('{#EtchCli} {#SkillsRemoveArgs} --dir "' + ExpandConstant('{%USERPROFILE}\.claude\skills') + '"');
+  // This account's update task, state and downloads (etch update auto off --forget).
+  RunUninstallStep('{#EtchCli} {#AutoUpdateForgetArgs}');
+end;
+
+// The daily update tasks of EVERY account (each user's `etch update auto on` created one in the root folder, named
+// "etch update check (<user>)"). Through the Task Scheduler COM API, elevated; a failure never stops the uninstall.
+procedure RemoveUpdateTasks();
+var Service, Folder, Tasks: Variant; Names: TArrayOfString; I, Count: Integer; Name: String;
+begin
+  try
+    Service := CreateOleObject('Schedule.Service');
+    Service.Connect();
+    Folder := Service.GetFolder('\');
+    Tasks := Folder.GetTasks(1);
+    Count := 0;
+    SetArrayLength(Names, Tasks.Count);
+    for I := 1 to Tasks.Count do begin
+      Name := Tasks.Item(I).Name;
+      if Pos('{#UpdateTaskPrefix}', Name) = 1 then begin
+        Names[Count] := Name;
+        Count := Count + 1;
+      end;
+    end;
+    for I := 0 to Count - 1 do begin
+      Folder.DeleteTask(Names[I], 0);
+      Log('Removed the scheduled task ' + Names[I]);
+    end;
+  except
+    Log('Could not remove the etch update tasks: ' + GetExceptionMessage);
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if CurUninstallStep = usUninstall then RemoveClientEntries();
+  if CurUninstallStep = usUninstall then begin
+    RemoveClientEntries();
+    RemoveUpdateTasks();
+  end;
   if CurUninstallStep = usPostUninstall then RemoveFromPath(ExpandConstant('{app}\bin'));
 end;

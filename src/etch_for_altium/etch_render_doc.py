@@ -341,13 +341,25 @@ def _check_selectors(target: str, *, layers, parts, net, region) -> None:
 
 
 def _document_params(bridge: Any, document: str, host_output: str, *, size, layers, parts, margin, net, region,
-                     force: bool, sch_crop: bool = False, region_absolute: bool = False) -> tuple[dict, dict]:
+                     force: bool, sch_crop: bool = False, region_absolute: bool = False, drc: bool = False,
+                     violation: int | None = None, projection: str | None = None) -> tuple[dict, dict]:
     params: dict[str, Any] = {"path": document, "output_directory": host_output}
     if size:
         params["width"], params["height"] = size
     if force:
         params["force"] = True
     selection: dict[str, Any] = {}
+    if _suffix(document) == ".pcbdoc":
+        if projection:
+            params["projection"] = projection
+        if drc or violation is not None:
+            # Altium's own DRC display: the host runs the batch DRC and shows its violation markers in the capture
+            params["drc"] = True
+            selection["drc"] = True
+        if violation is not None:
+            params["pcb_region_nm"], selection["violation"] = violation_region(bridge, document, violation, margin, host_output)
+            selection["region_frame"] = "absolute"
+            region = parts = None
     if sch_crop and _suffix(document) == ".schdoc" and (parts or region):
         crop, selection = sch_region_params(bridge, document, parts, margin, region)
         params.update(crop)
@@ -376,6 +388,53 @@ def _document_params(bridge: Any, document: str, host_output: str, *, size, laye
         params["highlight"] = {"mode": "net-color", "net_name": net}
         selection["net"] = net
     return params, selection
+
+
+PROJECTIONS = ("orthographic", "perspective")
+
+
+def _check_style(target: str, *, drc: bool, violation: int | None, projection: str | None, parts, region) -> None:
+    """--drc / --violation / --projection checks, before anything is staged or rendered."""
+    if projection is not None and projection not in PROJECTIONS:
+        raise ValueError(f"--projection must be one of {', '.join(PROJECTIONS)}, got {projection!r}")
+    if violation is not None:
+        if isinstance(violation, bool) or not isinstance(violation, int) or violation < 1:
+            raise ValueError(f"--violation is the 1-based row number of etch check --drc, got {violation!r}")
+        if parts or region:
+            raise ValueError("--violation frames the violation itself; leave out --part/--region")
+    used = [flag for flag, value in {"--drc": drc, "--violation": violation is not None,
+                                     "--projection": projection}.items() if value]
+    if used and _suffix(target) == ".schdoc":
+        raise ValueError(f"{', '.join(used)} apply to a PcbDoc only; {_stem(target)} is a SchDoc")
+
+
+def violation_region(bridge: Any, document: str, number: int, margin: float,
+                     host_output: str) -> tuple[list[int], dict]:
+    """Absolute nm frame around DRC violation ``number`` (1-based, as etch check --drc lists them): the bounds of the
+    objects Altium names in it, plus ``margin`` mm. The row comes from a native ``pcb.drc`` run."""
+    from .etch_ops import _drc_row
+    report = ntpath.join(host_output, f"{_stem(document)}-violations.drc.html")    # never beside the design
+    result = bridge.call("pcb.drc", {"path": document, "report_path": report, "collision_check": False})
+    result = result.get("result", result)
+    rows = [_drc_row(item) for item in result.get("violations") or [] if isinstance(item, dict)]
+    if not 1 <= number <= len(rows):
+        raise ValueError(f"--violation {number}: {_stem(document)} has {len(rows)} DRC violation(s)")
+    row = rows[number - 1]
+    boxes = [item["bounds_mm"] for item in row.get("objects") or []
+             if isinstance(item.get("bounds_mm"), list) and len(item["bounds_mm"]) == 4]
+    if not boxes:
+        raise ValueError(f"--violation {number} ({row.get('rule')}): Altium names no object with bounds to frame")
+    box = [min(b[0] for b in boxes) - margin, min(b[1] for b in boxes) - margin,
+           max(b[2] for b in boxes) + margin, max(b[3] for b in boxes) + margin]
+    return [round(value * 1_000_000) for value in box], {"number": number, **row}
+
+
+def _drc_summary(value: Any) -> dict | None:
+    """The host's DRC block, without host paths: what Altium found and that its markers were shown and cleared."""
+    if not isinstance(value, dict):
+        return None
+    keep = ("display", "layers", "drc_passed", "violation_count", "report", "cleared_after_capture")
+    return {key: value[key] for key in keep if key in value}
 
 
 def _download(bridge: Any, captures: list[dict], destination: Path, prefix: str, used: set[str],
@@ -469,8 +528,15 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
                      net: str | None = None, region: list[int] | None = None, region_absolute: bool = False,
                      all_sheets: bool = False, pdf: bool = False, force: bool = False, overwrite_host: bool = False,
                      log: Callable[[str], None] = lambda _line: None, stager: etch_daily.Stager | None = None,
-                     settings: Any = None) -> dict:
-    """Render a SchDoc/PcbDoc/PrjPcb natively and leave the images + manifest.json in a local directory."""
+                     settings: Any = None, drc: bool = False, violation: int | None = None,
+                     projection: str | None = None) -> dict:
+    """Render a SchDoc/PcbDoc/PrjPcb natively and leave the images + manifest.json in a local directory.
+
+    ``drc``: the PcbDoc capture shows Altium's own DRC display (the host runs Altium's batch DRC first; its violation
+    markers, e.g. the Net Antennae marker, are drawn by Altium). ``violation`` (1-based, the order of ``etch check
+    --drc`` rows) frames that violation's objects + ``margin`` and implies ``drc``. ``projection`` is Altium's own 3D
+    projection for 3D views ("orthographic" default, or "perspective")."""
+    _check_style(target, drc=drc, violation=violation, projection=projection, parts=parts, region=region)
     if all_sheets and _suffix(target) != ".prjpcb":
         raise ValueError("--all-sheets applies to a .PrjPcb")
     if region_absolute and not region:
@@ -503,7 +569,8 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
             params, selection = _document_params(bridge, document, host_output, size=size, layers=layers, parts=parts,
                                                  margin=margin, net=net, region=region, force=force,
                                                  region_absolute=region_absolute,
-                                                 sch_crop=_suffix(target) == ".schdoc")
+                                                 sch_crop=_suffix(target) == ".schdoc", drc=drc,
+                                                 violation=violation, projection=projection)
             try:
                 job = bridge.call_job("render.document", params)
             except ManagedBridgeError as exc:
@@ -543,6 +610,7 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
                          # as the native action reports it: matches and whether the highlight was proven cleared
                          "highlight": {"match_count": highlight.get("match_count"),
                                        "cleanup_proven": bool(highlight.get("cleanup_proven"))} if highlight else None,
+                         "drc": _drc_summary(result.get("drc")),
                          "render_backends": sorted({entry["render_backend"] for entry in files if entry.get("render_backend")}),
                          "files": files})
     manifest = {"schema": "etch.render.document.manifest", "version": 1, "target": target,

@@ -126,6 +126,11 @@ STEPS: dict[str, str] = {
                        "ask the user to run the command with --overwrite-host themselves"),
     "accept-canary": ("accepting an upgrade canary approves a new Altium build for etch's mutating actions; that is "
                       "a decision only the user makes: show the user the canary result and let them accept it"),
+    "qualify-manual": ("a manual qualification approves etch's writes on a new Altium build on someone's word; that "
+                       "is a decision only the user makes: show the user `etch upgrade status` and ask them to run "
+                       "`etch upgrade qualify --manual --family <family> --reason \"...\"` themselves"),
+    "profile control": ("starting, stopping or clearing the plugin profiler is the user's step in restricted MCP access: "
+                        "read it with etch_profile, or ask the user to run `etch profile start|stop|clear`"),
     "sheet-book-accept": ("accepting a sheet book approves its drawing plan; that is a decision only the user makes: "
                           "show the user the plan and let them accept it"),
 }
@@ -700,7 +705,7 @@ DENIED_PARAMS = frozenset(key for table in (caps.VERBS, caps.TOOLS, caps.ACTIONS
                           for key, spec in decl["params"].items() if _role(spec) == "test-only")
 
 #: Raw host tools (MCP-only, no CLI verb) reachable through etch_exec by their tool name.
-RAW_TOOLS = ("etch_health", "etch_capabilities", "etch_activity", "etch_wait_idle", "etch_recovery", "etch_submit",
+RAW_TOOLS = ("etch_health", "etch_profile", "etch_profile_control", "etch_capabilities", "etch_activity", "etch_wait_idle", "etch_recovery", "etch_submit",
              "etch_cancel", "etch_replay", "etch_artifacts", "etch_download_artifact", "etch_upload_artifact",
              "etch_stage_library_bundle", "etch_capture_ui", "etch_converge", "etch_recover", "etch_capture_generator")
 

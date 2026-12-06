@@ -129,6 +129,7 @@ def _load_export(args: argparse.Namespace, project: str | None) -> dict:
         bridge = _bridge(args)
         document = etch_ops.export(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), project,
                                    use_cache=not args.no_cache)
+    document = etch_design.upgrade(document)       # a saved or stored export of an earlier version reads as current
     for line in etch_ops.partial_warnings(document):
         print(line, file=sys.stderr)
     return document
@@ -228,6 +229,7 @@ def _view(args: argparse.Namespace) -> int:
             bridge = _bridge(args)
             document = etch_ops.export(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), project,
                                        use_cache=not args.no_cache)
+        document = etch_design.upgrade(document)
         # A partial export (live or saved) still renders, but never silently as if it were complete.
         for line in etch_ops.partial_warnings(document):
             print(line, file=sys.stderr)
@@ -294,9 +296,12 @@ def _bridge(args: argparse.Namespace):
                                           cancel_on_interrupt=True, detach=bool(getattr(args, "detach", False)),
                                           on_submit=announce,
                                           on_warning=lambda text: print(f"etch: WARNING: {text}", file=sys.stderr))
-    if sys.stderr.isatty():
+    if not getattr(args, "json", False) and dataclasses.is_dataclass(bridge):
+        # Job progress while waiting: a redrawn bar with the ETA on a TTY, plain lines when piped, nothing with --json.
+        from . import etch_progress
         quiet = dataclasses.replace(bridge, on_submit=None, on_poll=None, detach=False)
-        bridge = dataclasses.replace(bridge, on_poll=etch_daily.ActivityProgress(lambda: quiet))
+        fallback = etch_daily.ActivityProgress(lambda: quiet) if sys.stderr.isatty() else None
+        bridge = dataclasses.replace(bridge, on_poll=etch_progress.JobProgressDisplay(fallback=fallback))
     _warn_version_mismatch(bridge, args)
     return bridge
 
@@ -322,6 +327,104 @@ def _with(bridge, **changes):
     return dataclasses.replace(bridge, **changes) if dataclasses.is_dataclass(bridge) else bridge
 
 
+def _access_log_lines(value: dict) -> list[str]:
+    """`etch log` as a short table: time, client, action, read/change, targets (file names), result, ms."""
+    lines = ["etch changes are PAUSED in Altium's etch panel (reads still work)"] if value.get("paused") else []
+    rows = value.get("rows") or []
+    if not rows:
+        return lines + ["access log is empty"]
+    for row in rows:
+        client = row.get("client") or "other"
+        if row.get("client_label"):
+            client += f" ({row['client_label']})"
+        remote = str(row.get("remote") or "")
+        if remote and not (remote.startswith("127.") or remote in ("::1", "::ffff:127.0.0.1")):
+            client += f" @{remote}"   # a remote client: show where the request came from
+        targets = ", ".join(str(t).replace("\\", "/").rsplit("/", 1)[-1] for t in row.get("targets") or [])
+        lines.append(f"{str(row.get('time_utc', ''))[:19]}  {client:<10} {row.get('action', ''):<32} {row.get('kind', ''):<6} "
+                     f"{row.get('result', ''):<24} {row.get('duration_ms', 0):>8.0f} ms  {targets}".rstrip())
+    return lines
+
+
+def _profile_command(args: argparse.Namespace) -> int:
+    """`etch profile start|stop|status|report|trace|clear` (docs/PROFILING.md)."""
+    from .etch_profile import report_lines, write_trace
+    bridge = _bridge(args)
+    top = max(1, min(args.top, 500))
+    action = args.profile_action
+    if action == "start":
+        value = bridge.profile_start(scope=args.scope, max_events=args.max_events, include_details=args.details)
+        _emit(value, report_lines(value, top=0)[:2] + ["profiling started; `etch profile report` reads it, `etch profile stop` ends it"], args)
+    elif action == "stop":
+        value = bridge.profile_stop()
+        _emit(value, report_lines(value, top=top), args)
+    elif action in ("status", "report"):
+        value = bridge.profile_status(top=top, jobs=args.job)
+        _emit(value, report_lines(value, top=top) if action == "report" else report_lines(value, top=top)[:2], args)
+    elif action == "trace":
+        out = write_trace(args.out or Path("etch-profile-trace.json"), bridge.profile_trace(jobs=args.job))
+        value = {"trace": str(out), "events": len(json.loads(out.read_text(encoding="utf-8")).get("traceEvents") or [])}
+        _emit(value, [f"wrote {out} ({value['events']} trace events; open in https://ui.perfetto.dev or speedscope)"], args)
+    else:
+        value = bridge.profile_clear()
+        _emit(value, ["profiler stopped and cleared"], args)
+    return 0
+
+
+def _profile_flags(argv: list[str]) -> tuple[bool, Path | None, list[str]]:
+    """`etch <command> ... --profile [--profile-trace FILE]`: the flags are taken out anywhere before ``--``."""
+    rest: list[str] = []
+    profile, trace = False, None
+    items = iter(enumerate(argv))
+    for index, value in items:
+        if value == "--":
+            rest += argv[index:]
+            break
+        if value == "--profile":
+            profile = True
+        elif value == "--profile-trace" or value.startswith("--profile-trace="):
+            profile = True
+            if "=" in value:
+                trace = Path(value.split("=", 1)[1])
+            else:
+                nxt = next(items, None)
+                trace = Path(nxt[1]) if nxt else None
+        else:
+            rest.append(value)
+    return profile, trace, rest
+
+
+def _profiled_main(argv: list[str], trace_path: Path | None) -> int:
+    """Start profiling (unless a session already runs), run the command, stop, print the report for its jobs on stderr."""
+    from .etch_profile import CLIENT, merge_trace, report_lines, write_trace
+    try:
+        args, _ = _main(argv, parser_only=True).parse_known_args(argv)
+        args.url_explicit = url_given(argv) or env_has("ETCH_URL")
+        bridge = etch_daily.configured_bridge(args)
+        already = bool(bridge.profile_status(top=1).get("enabled"))
+        if not already:
+            bridge.profile_start()
+    except (SystemExit, Exception) as exc:   # noqa: BLE001 - profiling must never stop the command itself
+        _note(f"--profile: profiling unavailable ({getattr(exc, 'code', None) or exc}); running without it")
+        return _main(argv)
+    CLIENT.start()
+    try:
+        return _main(argv)
+    finally:
+        CLIENT.stop()
+        try:
+            if not already:
+                bridge.profile_stop()
+            jobs = list(CLIENT.job_ids) or None
+            report = bridge.profile_status(top=15, jobs=jobs)
+            print("\n".join(["", "etch profile:"] + report_lines(report, client=CLIENT.summary(), top=15)), file=sys.stderr)
+            if trace_path is not None:
+                write_trace(trace_path, merge_trace(bridge.profile_trace(jobs=jobs), CLIENT.trace_events()))
+                print(f"etch profile: trace written to {trace_path}", file=sys.stderr)
+        except Exception as exc:   # noqa: BLE001
+            _note(f"--profile: could not read the profile ({exc})")
+
+
 def _emit(value: dict, lines: list[str], args: argparse.Namespace) -> None:
     if getattr(args, "json", False) or not sys.stdout.isatty():
         _print(value)
@@ -343,7 +446,8 @@ def _prepare_library(args: argparse.Namespace, bridge, options: dict, *, restamp
 
 def _daily_apply(args: argparse.Namespace, bridge) -> int:
     def show_plan(summary: dict, strict: bool) -> None:
-        etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=strict))
+        etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=strict,
+                                                     specs=etch_daily.desired_specs(args.desired)))
 
     value, lines, code = etch_ops.apply_library(
         bridge, args.path, args.desired, options=_options(args.options, args.options_file), dry_run=args.dry_run,
@@ -362,7 +466,8 @@ def _staged_plan(args: argparse.Namespace, bridge, options: dict) -> dict:
     try:
         value = waiter.plan_library_state(prepared.library, prepared.desired, **{**options, **prepared.extra})
         summary = etch_daily.summarize_plan(value)
-        etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=args.release))
+        etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=args.release,
+                                                     specs=etch_daily.desired_specs(args.desired)))
         if prepared.notes["staged"] or prepared.notes["restamped"]:
             value = {**value, "staged": prepared.notes["staged"], "restamped": prepared.notes["restamped"]}
         return value
@@ -370,7 +475,8 @@ def _staged_plan(args: argparse.Namespace, bridge, options: dict) -> dict:
         prepared.cleanup()
 
 
-_DOCUMENT_RENDER_FLAGS = ("part", "net", "region", "region_absolute", "layers", "size", "all_sheets", "pdf", "force")
+_DOCUMENT_RENDER_FLAGS = ("part", "net", "region", "region_absolute", "layers", "size", "all_sheets", "pdf", "force", "drc",
+                          "violation")
 
 
 def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
@@ -383,14 +489,15 @@ def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
             layers=etch_render_doc.parse_layers(args.layers), parts=parts, margin=args.margin, net=args.net,
             region=etch_render_doc.parse_region(args.region), region_absolute=args.region_absolute,
             all_sheets=args.all_sheets, pdf=args.pdf,
-            force=args.force, overwrite_host=args.overwrite_host, log=_note)
+            force=args.force, overwrite_host=args.overwrite_host, log=_note, drc=getattr(args, "drc", False),
+            violation=getattr(args, "violation", None), projection=getattr(args, "projection", None))
         return value, 0
     used = [flag for flag in _DOCUMENT_RENDER_FLAGS if getattr(args, flag, None)]
     if used:
         raise etch_daily.InputError("ARGUMENT_INVALID", "--" + ", --".join(flag.replace("_", "-") for flag in used) + " apply to SchDoc/PcbDoc/PrjPcb renders")
     return etch_ops.render(bridge, args.path, args.output_directory, only=args.only,
                            options=_options(args.options, args.options_file), strict=args.strict or args.release,
-                           overwrite_host=args.overwrite_host, detach=args.detach, log=_note)
+                           overwrite_host=args.overwrite_host, detach=args.detach, projection=getattr(args, "projection", None), log=_note)
 
 
 def _status_lines(value: dict) -> list[str]:
@@ -515,6 +622,19 @@ def _install_commands(args: argparse.Namespace) -> int:
         return 2
 
 
+def _update_command(args: argparse.Namespace) -> int:
+    """``etch update ...`` (no host connection). The background run (scheduled task, pythonw) never prints."""
+    from . import etch_update
+    try:
+        return etch_update.run_cli(args, emit=_print, ask=_ask)
+    except etch_update.UpdateError as exc:
+        ux.emit_error({"error": {"code": exc.code, "message": str(exc), "hint": exc.hint}})
+        return 2
+    except (OSError, ValueError) as exc:
+        ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+        return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     from .etch_instances import instance_context
     from .etch_platform import configure_stdio
@@ -530,9 +650,10 @@ def main(argv: list[str] | None = None) -> int:
     ux.ErrorFormat.configure(selected)
     if selected.local or selected.remote:       # same as ETCH_MODE; wins over the config file
         os.environ["ETCH_MODE"] = "local" if selected.local else "remote"
+    profile, profile_trace, argv = _profile_flags(list(argv) if argv is not None else sys.argv[1:])
     try:
         with instance_context(selected.instance):
-            return _main(argv)
+            return _profiled_main(argv, profile_trace) if profile else _main(argv)
     except ValueError as exc:
         code = getattr(exc, "code", None) or "INSTANCE_CONFIG_INVALID"
         ux.emit_error({"error": {"code": code, "message": str(exc)}}, hint=etch_daily.error_hint(exc), indent=None)
@@ -610,6 +731,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         help="Stop waiting for a job after this many seconds (default: wait until it finishes)")
     parser.add_argument("--detach", action="store_true",
                         help="Submit the (final) job, print its id and return without waiting")
+    parser.add_argument("--profile", action="store_true",
+                        help="Profile this command in the plugin and print where the time went on stderr (also after the "
+                             "command; docs/PROFILING.md)")
+    parser.add_argument("--profile-trace", type=Path, metavar="FILE",
+                        help="With --profile: also write a Chrome trace (plugin + client) to FILE")
     parser.add_argument("--snapshot", dest="snapshot_handle", default=os.environ.get("ETCH_SNAPSHOT"),
                         help="Offline mode: read from this `etch snapshot` handle (also ETCH_SNAPSHOT); commands that "
                              "need live Altium fail with SNAPSHOT_UNSUPPORTED instead of contacting the host")
@@ -683,7 +809,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     show_target = show_p.add_mutually_exclusive_group(required=True)
     show_target.add_argument("--net")
     show_target.add_argument("--designator", help="a component; with --pad a pad (PCB) or pin (SCH)")
-    show_target.add_argument("--pin", help="DESIGNATOR.PIN, e.g. U1.5")
+    show_target.add_argument("--pin", help="DESIGNATOR-PIN, e.g. U1-5 (U1.5 works too)")
     show_target.add_argument("--uid", help="unique id (with --kind for a PCB component/pad/net)")
     show_target.add_argument("--drc-result", type=Path, help="saved DRC result (JSON); with --index")
     show_target.add_argument("--record", type=Path, help="saved object record or locator (from find/selection)")
@@ -808,7 +934,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     pcb_sub = pcb_p.add_subparsers(dest="pcb_command", required=True)
     copper_at_p = pcb_sub.add_parser("copper-at", help="Is a pad covered by copper of one net on one layer? From a saved pcb.copper.inspect result; no host")
     copper_at_p.add_argument("input", help="pcb.copper.inspect job result JSON with include pads + polygons/regions/fills")
-    copper_at_p.add_argument("--pad", required=True, help="DESIGNATOR.PIN, e.g. U500.21")
+    copper_at_p.add_argument("--pad", required=True, help="DESIGNATOR-PIN, e.g. U500-21 (U500.21 works too)")
     copper_at_p.add_argument("--layer", required=True, help="Board layer name as in layer_stack, e.g. L2")
     copper_at_p.add_argument("--net", required=True, help="Net whose copper counts, e.g. GND")
     copper_at_p.add_argument("--project", action="store_true",
@@ -849,8 +975,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     spatial["clearance"].add_argument("--rules", help="island: selectors: the `etch islands --rules` file (JSON/YAML)")
     spatial["clearance"].add_argument("--r-bridge", help="island: selectors: the `etch islands --r-bridge` threshold (default 1M)")
     spatial["clearance"].add_argument("--layer", help="Comma list of layers (default: all)")
-    spatial["distance"].add_argument("--from", dest="from_pad", required=True, help="DESIGNATOR.PIN")
-    spatial["distance"].add_argument("--to", dest="to_pad", required=True, help="DESIGNATOR.PIN")
+    spatial["distance"].add_argument("--from", dest="from_pad", required=True, help="DESIGNATOR-PIN, e.g. U1-5 (U1.5 works too)")
+    spatial["distance"].add_argument("--to", dest="to_pad", required=True, help="DESIGNATOR-PIN, e.g. U1-5 (U1.5 works too)")
     spatial["pair"].add_argument("--nets", required=True, help="A,B")
     spatial["pair"].add_argument("--coupled-within", type=float, help="mm edge gap that counts as coupled (default 3 x widest track)")
     spatial["pair"].add_argument("--layer", help="Comma list of layers (default: all)")
@@ -972,12 +1098,45 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     model_p.add_argument("--receipt", help="apply: preview receipt (local copy or host path)")
     model_p.add_argument("--id", dest="preview_id", help="apply: preview id to apply")
     model_p.add_argument("--plan", type=Path, help='apply: JSON list [{"receipt": ..., "id": ...}] applied in one guarded write')
-    upgrade_p = sub.add_parser("upgrade", help="check: run the behavioral canary on the installed Altium and confirm it (clears the unconfirmed-Altium warning)")
-    upgrade_p.add_argument("upgrade_action", choices=("check",))
+    upgrade_p = sub.add_parser("upgrade", help="After an Altium update: check (self test: qualifies writes on this "
+                               "Altium build), status (per-family qualification), qualify --manual (your own override)")
+    upgrade_p.add_argument("upgrade_action", choices=("check", "status", "qualify"))
+    upgrade_p.add_argument("--manual", action="store_true", help="qualify: record a manual qualification (required)")
+    upgrade_p.add_argument("--family", action="append", default=[], help="check: run only this family; qualify: family to qualify (repeatable)")
+    upgrade_p.add_argument("--all", action="store_true", help="qualify: every family of this Altium build")
+    upgrade_p.add_argument("--reason", help="qualify --manual: why you trust this Altium build (required)")
+    upgrade_p.add_argument("--revoke", action="store_true", help="qualify: remove your own manual records for this Altium build")
+    upgrade_p.add_argument("--yes", action="store_true", help="qualify --revoke: do not ask for confirmation")
+    upgrade_p.add_argument("--json", action="store_true", help="check: print the full summary as JSON")
+    update_p = sub.add_parser("update", help="Updates of the Windows installer install: check, install (verified), "
+                              "auto on|off|status (daily check), skip X.Y.Z")
+    update_p.add_argument("update_action", choices=("check", "install", "auto", "skip"))
+    update_p.add_argument("version", nargs="?", help="skip: the version to skip; auto: on, off or status")
+    update_p.add_argument("--json", action="store_true")
+    update_p.add_argument("--yes", action="store_true", help="install: do not ask before downloading and installing")
+    update_p.add_argument("--forget", action="store_true",
+                          help="auto off: also delete the updater's state and downloads of this account (uninstall)")
+    update_p.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
     selftest_p = sub.add_parser("selftest", help="Live host smoke test: readiness, dialog latch, catalog parity, fixture refresh/converge/render")
     selftest_p.add_argument("--json", action="store_true")
     status = sub.add_parser("status", help="Live host library sync status")
     status.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
+    log_p = sub.add_parser("log", help="Show the plugin's access log (who ran what in Altium, newest first)")
+    log_p.add_argument("--limit", type=int, default=30, help="Rows to show (1-1000, default 30)")
+    log_p.add_argument("--since", help="Only rows at or after this ISO 8601 time")
+    log_p.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
+    profile_p = sub.add_parser("profile", help="Optional plugin profiling: start, stop, status, report, Chrome trace, clear "
+                                               "(docs/PROFILING.md; any command also takes --profile)")
+    profile_p.add_argument("profile_action", choices=("start", "stop", "status", "report", "trace", "clear"))
+    profile_p.add_argument("--scope", action="append", metavar="ACTION",
+                           help="start: profile only jobs of this action (repeatable; default: everything)")
+    profile_p.add_argument("--max-events", type=int, help="start: ring size (1000-2000000, default 200000)")
+    profile_p.add_argument("--details", action="store_true",
+                           help="start: keep span details (enumerated words, numbers, hashed path tags; never design data)")
+    profile_p.add_argument("--top", type=int, default=15, help="status/report: rows to show (1-500, default 15)")
+    profile_p.add_argument("--job", action="append", metavar="ID", help="report/trace: only these jobs (repeatable)")
+    profile_p.add_argument("--out", type=Path, help="trace: write the Chrome trace JSON here (default etch-profile-trace.json)")
+    profile_p.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
     drift = sub.add_parser("drift", help="Hash-bound project drift report from a status input file; no Altium")
     drift.add_argument("--input", type=Path, required=True, help="Compose the offline project drift report from this input")
     drift.add_argument("--output", type=Path)
@@ -1244,6 +1403,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         help="PrjPcb: also render every SchDoc (one PNG per sheet); a PrjPcb otherwise renders its PcbDocs")
     render.add_argument("--pdf", action="store_true", help="Documents: also assemble all PNGs into <stem>.pdf (Pillow, on this machine)")
     render.add_argument("--force", action="store_true", help="Documents: bypass the host capture cache")
+    render.add_argument("--drc", action="store_true",
+                        help="PcbDoc: run Altium's DRC first and show Altium's own violation display (DRC error and detail "
+                             "markers, e.g. the Net Antennae marker) in the capture; the violations are cleared afterwards")
+    render.add_argument("--violation", type=int, metavar="N",
+                        help="PcbDoc: frame DRC violation N (1-based, the order of etch check --drc rows) + --margin, "
+                             "with Altium's violation display (implies --drc)")
+    render.add_argument("--projection", choices=("orthographic", "perspective"),
+                        help="3D views (PcbLib and PcbDoc): Altium's own 3D projection; default orthographic")
     render.add_argument("--only", action="append", default=[], metavar="NAME",
                         help="Render only this footprint/symbol (repeatable; required for SchLib; a symbol renders all its parts)")
     render.add_argument("--strict", action="store_true", help="Fail (exit 3) on render quality findings")
@@ -1324,6 +1491,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         subparser.add_argument("--detach", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         # Global output flags after the verb too (`etch render X --color never`); a verb's own --json wins.
         subparser.add_argument("--color", choices=("auto", "always", "never"), default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        # --profile / --profile-trace are taken out of argv by main() before parsing; declared so help and docs know them.
+        subparser.add_argument("--profile", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        subparser.add_argument("--profile-trace", type=Path, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         if "--json" not in subparser._option_string_actions:
             subparser.add_argument("--json", dest="json_errors", action="store_true", default=argparse.SUPPRESS,
                                    help=argparse.SUPPRESS)
@@ -1350,6 +1520,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         return 0
     if args.command in {"setup", "uninstall", "plugin", "mcp", "skills"}:
         return _install_commands(args)
+    if args.command == "update":
+        return _update_command(args)
     try:
         _require_input_paths(args)
     except ValueError as exc:
@@ -1666,6 +1838,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return 0
         if args.command in {"dialog", "call", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
                             "export", "diff", "board", "mcad", "settings"}:
+            if args.command == "upgrade" and args.upgrade_action == "check":   # names every missing input, stages nothing
+                from . import etch_upgrade
+                etch_upgrade.preflight()
+                etch_upgrade.validate_families(args.family or None)
             bridge = _bridge(args)
             if args.command == "settings":
                 from . import etch_settings
@@ -1862,12 +2038,17 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         raise etch_daily.InputError("ARGUMENT_REQUIRED", "apply needs --plan, or --receipt and --id")
                     _print(etch_model.apply(bridge, args.library, picks))
                 return 0
+            if args.command == "upgrade" and args.upgrade_action in ("status", "qualify"):
+                from . import etch_compat
+                return etch_compat.run_cli(args, bridge, emit=_print, ask=_ask)
             if args.command == "upgrade":
-                from . import etch_upgrade
-                etch_upgrade.preflight()
-                result = etch_upgrade.check(bridge, etch_daily.load_settings().state_dir, lambda line: print(line, file=sys.stderr))
-                _print(result)
-                return 0 if result["status"] == "accepted" else 1
+                result = etch_upgrade.check(bridge, etch_daily.load_settings().state_dir,
+                                            lambda line: print(line, file=sys.stderr), families=args.family or None)
+                if args.json or not sys.stdout.isatty():
+                    _print(result)
+                else:
+                    print(etch_upgrade.format_summary(result))
+                return 0 if result["status"] == "passed" else 1
             if args.command == "call":
                 job = etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action,
                                                     _options(args.params, args.params_file), inline=args.inline)
@@ -1919,6 +2100,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             value = _bridge(args).sync_status()
             _emit(value, _status_lines(value), args)
             return 0
+        if args.command == "log":
+            value = _bridge(args).access_log(max(1, min(args.limit, 1000)), args.since)
+            _emit(value, _access_log_lines(value), args)
+            return 0
+        if args.command == "profile":
+            return _profile_command(args)
         if args.command == "drift":
             from .dotnet_core import project_status
             value = project_status(args.input, args.output, cached_only=args.cached_only)

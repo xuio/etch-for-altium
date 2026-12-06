@@ -266,7 +266,7 @@ internal static class PcbDrillActions
     private static bool PlatformRequired(PCB.IPCB_DrillLayerPair pair)
     {
         var raw = (RT_PCB.IPCB_DrillLayerPair)(object)pair;
-        return raw.GetState_DrillLayerPairType() == RT_PCB.TDrillLayerPairType.Regular && LayerName(raw.GetState_StartLayer()).Equals("Top Layer", StringComparison.OrdinalIgnoreCase) && LayerName(raw.GetState_StopLayer()).Equals("Bottom Layer", StringComparison.OrdinalIgnoreCase);
+        return raw.GetState_DrillLayerPairType() == AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Regular") && LayerName(raw.GetState_StartLayer()).Equals("Top Layer", StringComparison.OrdinalIgnoreCase) && LayerName(raw.GetState_StopLayer()).Equals("Bottom Layer", StringComparison.OrdinalIgnoreCase);
     }
     private static void ValidateSpec(JsonElement spec)
     {
@@ -277,8 +277,8 @@ internal static class PcbDrillActions
         if (Strings(spec, "substack_ids").Length == 0)
             throw new ApiException(400, "DRILL_PAIR_SUBSTACK_REQUIRED", "Every durable AD26 drill pair must belong to at least one native layer-stack substack.");
     }
-    private static RT_PCB.TDrillLayerPairType Type(string value) => value.ToLowerInvariant() switch { "regular" => RT_PCB.TDrillLayerPairType.Regular, "microvia" => RT_PCB.TDrillLayerPairType.MicroViaDrill, "backdrill" => RT_PCB.TDrillLayerPairType.Backdrill, "counterhole" => RT_PCB.TDrillLayerPairType.CounterHole, _ => throw new ApiException(400, "DRILL_PAIR_KIND_INVALID", value) };
-    private static string Kind(RT_PCB.TDrillLayerPairType value) => value switch { RT_PCB.TDrillLayerPairType.Regular => "regular", RT_PCB.TDrillLayerPairType.MicroViaDrill => "microvia", RT_PCB.TDrillLayerPairType.Backdrill => "backdrill", RT_PCB.TDrillLayerPairType.CounterHole => "counterhole", _ => $"unknown-{(int)value}" };
+    private static RT_PCB.TDrillLayerPairType Type(string value) => value.ToLowerInvariant() switch { "regular" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Regular"), "microvia" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("MicroViaDrill"), "backdrill" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Backdrill"), "counterhole" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("CounterHole"), _ => throw new ApiException(400, "DRILL_PAIR_KIND_INVALID", value) };
+    private static string Kind(RT_PCB.TDrillLayerPairType value) => AltiumEnum.NameOf(value) switch { "Regular" => "regular", "MicroViaDrill" => "microvia", "Backdrill" => "backdrill", "CounterHole" => "counterhole", _ => $"unknown-{(int)value}" };
     private static PCB.V7_LayerBase Layer(PCB.IPCB_Board board, string requested)
     {
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", requested);

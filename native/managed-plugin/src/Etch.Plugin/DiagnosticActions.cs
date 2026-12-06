@@ -137,13 +137,13 @@ internal static class DiagnosticActions
                     var unique = value.GetState_UniqueId();
                     var childParent = parentDesignator;
                     Candidate candidate;
-                    if (objectId == (int)SCH.TObjectId.eSchComponent)
+                    if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     {
                         var designator = SCH.ISch_ComponentHelper.GetState_SchDesignator((SCH.ISch_Component)value)?.GetState_Text();
                         childParent = designator;
                         candidate = new(unique, ((SCH.TObjectId)objectId).ToString(), designator, null);
                     }
-                    else if (objectId == (int)SCH.TObjectId.ePin)
+                    else if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
                     {
                         var pin = (SCH.ISch_Pin)value;
                         candidate = new(unique, ((SCH.TObjectId)objectId).ToString(), parentDesignator, pin.GetState_Designator());
@@ -207,7 +207,7 @@ internal static class DiagnosticActions
         }
         if (ids.Count > 0)
             return;
-        if (objectId == (int)SCH.TObjectId.eSchComponent)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
         {
             var component = (SCH.ISch_Component)value;
             var designator = SCH.ISch_ComponentHelper.GetState_SchDesignator(component)?.GetState_Text() ?? "";
@@ -223,7 +223,7 @@ internal static class DiagnosticActions
                 {
                     for (var child = SCH.ISch_IteratorHelper.FirstSchObject(children); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(children))
                     {
-                        if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.ePin)
+                        if (child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
                             continue;
                         var pin = (SCH.ISch_Pin)child;
                         if (pin.GetState_Designator() == secondary)
@@ -242,15 +242,15 @@ internal static class DiagnosticActions
     {
         if (string.IsNullOrWhiteSpace(primary))
             return false;
-        if (objectId == (int)SCH.TObjectId.ePort && KindIs(callbackKind, "Port"))
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePort") && KindIs(callbackKind, "Port"))
             return ((SCH.ISch_Port)value).GetState_Name().Equals(primary, StringComparison.OrdinalIgnoreCase);
-        if (objectId == (int)SCH.TObjectId.eSheetEntry && KindIs(callbackKind, "Sheet Entry"))
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetEntry") && KindIs(callbackKind, "Sheet Entry"))
             return NameOrSuffix(((SCH.ISch_SheetEntry)value).GetState_Name(), primary);
-        if (objectId == (int)SCH.TObjectId.eHarnessEntry && KindIs(callbackKind, "Harness"))
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eHarnessEntry") && KindIs(callbackKind, "Harness"))
             return ((SCH.ISch_HarnessEntry)value).GetState_Name().Equals(primary, StringComparison.OrdinalIgnoreCase);
-        if (objectId == (int)SCH.TObjectId.eNetLabel && KindIs(callbackKind, "Net"))
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eNetLabel") && KindIs(callbackKind, "Net"))
             return value.GetState_Text().Equals(primary, StringComparison.OrdinalIgnoreCase);
-        if ((objectId == (int)SCH.TObjectId.eSheetSymbol || objectId == (int)SCH.TObjectId.eReuseSheetSymbol) && KindIs(callbackKind, "Sheet Symbol"))
+        if ((objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetSymbol") || objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eReuseSheetSymbol")) && KindIs(callbackKind, "Sheet Symbol"))
             return SheetSymbolName((SCH.ISch_SheetSymbol)value).Equals(primary, StringComparison.OrdinalIgnoreCase);
         return false;
     }
@@ -271,15 +271,15 @@ internal static class DiagnosticActions
     {
         var kind = ((SCH.TObjectId)objectId).ToString();
         string? designator = null;
-        if (objectId == (int)SCH.TObjectId.eSchComponent)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
             designator = SCH.ISch_ComponentHelper.GetState_SchDesignator((SCH.ISch_Component)value)?.GetState_Text();
-        else if (objectId == (int)SCH.TObjectId.ePort)
+        else if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePort"))
             designator = ((SCH.ISch_Port)value).GetState_Name();
-        else if (objectId == (int)SCH.TObjectId.eSheetEntry)
+        else if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetEntry"))
             designator = ((SCH.ISch_SheetEntry)value).GetState_Name();
-        else if (objectId == (int)SCH.TObjectId.eHarnessEntry)
+        else if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eHarnessEntry"))
             designator = ((SCH.ISch_HarnessEntry)value).GetState_Name();
-        else if (objectId == (int)SCH.TObjectId.eNetLabel)
+        else if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eNetLabel"))
             designator = value.GetState_Text();
         return new(value.GetState_UniqueId(), kind, designator ?? primary, secondary);
     }
@@ -320,7 +320,7 @@ internal static class DiagnosticActions
 
     private static bool KindIs(string callbackKind, string expected) => string.IsNullOrWhiteSpace(callbackKind) || callbackKind.Contains(expected, StringComparison.OrdinalIgnoreCase);
     private static bool NameOrSuffix(string name, string primary) => name.Equals(primary, StringComparison.OrdinalIgnoreCase) || primary.EndsWith("-" + name, StringComparison.OrdinalIgnoreCase);
-    private static bool IsContainer(int objectId) => objectId is (int)SCH.TObjectId.eSchComponent or (int)SCH.TObjectId.eSheetSymbol or (int)SCH.TObjectId.eReuseSheetSymbol or (int)SCH.TObjectId.eHarnessConnector or (int)SCH.TObjectId.eParameterSet;
+    private static bool IsContainer(int objectId) => AltiumEnum.NameOf((SCH.TObjectId)objectId) is "eSchComponent" or "eSheetSymbol" or "eReuseSheetSymbol" or "eHarnessConnector" or "eParameterSet";
 
     private static string SheetSymbolName(SCH.ISch_SheetSymbol symbol)
     {
@@ -330,7 +330,7 @@ internal static class DiagnosticActions
         try
         {
             for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
-                if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eSheetName)
+                if (child.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetName"))
                     return child.GetState_Text();
         }
         finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(symbol, ref owned); }

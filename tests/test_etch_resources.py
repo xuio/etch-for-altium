@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from etch_for_altium import etch_actions, etch_dialogs, etch_ops, etch_remote, etch_resources, etch_setup
+from etch_for_altium import etch_actions, etch_dialogs, etch_ops, etch_remote, etch_resources, etch_setup, etch_upgrade
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "etch_for_altium"
@@ -26,7 +26,8 @@ SRC = ROOT / "src" / "etch_for_altium"
 def _code_resources() -> set[str]:
     """Resource names the package code passes to etch_resources (literals and the named constants)."""
     names = {etch_ops.SELFTEST_LIBRARY, etch_actions._RE_OVERLAY_SOURCE, etch_remote.CERT_SCRIPT,
-             etch_remote.LISTENER_SCRIPT, etch_setup.UNINSTALL_SCRIPT, *(f"windows/{n}" for n in etch_dialogs.SCRIPTS)}
+             etch_remote.LISTENER_SCRIPT, etch_setup.UNINSTALL_SCRIPT, *(f"windows/{n}" for n in etch_dialogs.SCRIPTS),
+             *etch_upgrade.FIXTURES}
     for source in SRC.glob("*.py"):
         text = source.read_text(encoding="utf-8")
         names |= set(re.findall(r"etch_resources\.(?:path|read_json|root_of)\(f?[\"']([^\"'{}]+)[\"']\)", text))

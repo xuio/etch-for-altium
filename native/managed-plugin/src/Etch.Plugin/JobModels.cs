@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Etch.Plugin;
 
-internal sealed record JobRequest(string Action, JsonElement Params, string? IdempotencyKey);
+internal sealed record JobRequest(string Action, JsonElement Params, string? IdempotencyKey, SelfTestMarker? SelfTest = null);
 
 internal sealed class ManagedJob
 {
@@ -16,7 +16,20 @@ internal sealed class ManagedJob
         SourceJobId = sourceJobId;
         RequestSha256 = JobJournal.RequestHash(request.Action, request.Params);
         ResourceBudget = DocumentLifecycle.Estimate(request);
+        SelfTest = request.SelfTest;
     }
+
+    /// <summary>`etch upgrade check` marker of this job (never journaled or replayed).</summary>
+    internal SelfTestMarker? SelfTest { get; }
+
+    /// <summary>The submitting request's X-Etch-Client header (access log only; never journaled).</summary>
+    internal string? ClientHeader { get; set; }
+
+    /// <summary>The submitting request's remote IP address (access log and the panel's client table only).</summary>
+    internal string? RemoteAddress { get; set; }
+
+    /// <summary>Progress of this job while it runs (created when it starts; the last state stays after it ends).</summary>
+    internal JobProgressTracker? Progress { get; set; }
 
     public string Id
     {
@@ -42,7 +55,28 @@ internal sealed class ManagedJob
     {
         get;
     }
-    public string Status { get; internal set; } = "queued";
+    private string _status = "queued";
+    public string Status
+    {
+        get => _status;
+        internal set
+        {
+            _status = value;
+            Changes.Bump();
+        }
+    }
+
+    /// <summary>Bumped on every status and progress change; the job stream and long poll wait on it.</summary>
+    internal JobChangeSignal Changes { get; } = new();
+
+    /// <summary>Coalescing key while this job is a queued leader other identical reads may join (null otherwise).</summary>
+    internal string? CoalesceKey { get; set; }
+
+    /// <summary>The leader whose single run answers this job (a coalesced follower is never queued itself).</summary>
+    internal string? CoalescedWith { get; set; }
+
+    /// <summary>Followers that share this job's run (guarded by locking the list).</summary>
+    internal List<ManagedJob> Followers { get; } = [];
     public DateTimeOffset CreatedUtc
     {
         get;

@@ -24,6 +24,14 @@ internal sealed class MainThreadDispatcher
     private DateTimeOffset _lastUiHeartbeatUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastNativeSampleUtc = DateTimeOffset.MinValue;
     private readonly int _maxQueueDepth;
+    // Pipelining: a finished job's result serialization (and spill file), terminal journal, events and access-log row
+    // run on this ordered lane while the UI thread already starts the next job. Bounded: the UI thread waits when 4
+    // completions are pending (back-pressure).
+    private readonly OrderedWorkPipeline _completions = new(maxItems: 4);
+    // Coalescing: queued read leaders by key; a write enqueue bumps the epoch so no read joins across it.
+    private readonly Dictionary<string, ManagedJob> _coalesceLeaders = new(StringComparer.Ordinal);
+    private long _documentEpoch;
+    private const int MaxFollowersPerLeader = 64;
     private const int MaxRetainedJobs = 512;
     private const long MaxRetainedResultBytes = 64L * 1024 * 1024;
     private const long MaxSingleResultBytes = 16L * 1024 * 1024;
@@ -32,7 +40,7 @@ internal sealed class MainThreadDispatcher
     {
         get
         {
-            return Volatile.Read(ref _currentActivity) is null && _queue.IsEmpty && NativeDispatchReady && !DialogPolicyMonitor.HardStop;
+            return Volatile.Read(ref _currentActivity) is null && _queue.IsEmpty && _completions.Pending == 0 && NativeDispatchReady && !DialogPolicyMonitor.HardStop;
         }
     }
     private bool NativeDispatchReady
@@ -41,8 +49,25 @@ internal sealed class MainThreadDispatcher
         {
             var age = _lastUiHeartbeatUtc == DateTimeOffset.MinValue ? double.PositiveInfinity : (DateTimeOffset.UtcNow - _lastUiHeartbeatUtc).TotalMilliseconds;
             var sample = Volatile.Read(ref _uiSample);
-            return age <= 1000 && sample.ProcessDepth == 0 && !sample.PopupVisible && !DialogPolicyMonitor.HardStop;
+            return age <= 1000 && sample.ProcessDepth == 0 && !sample.PopupVisible && !DialogPolicyMonitor.HardStop && AltiumStarted;
         }
+    }
+
+    // AltiumStartupCore: the listener opens while Altium still shows its start-up window. A job that ran then blocked
+    // Altium's start on the UI thread (its document never got a visible editor: EDITOR_CANVAS_NOT_FOUND). Queued jobs wait
+    // here, without holding the UI thread, until the main window is up (at most MainWindowTimeoutMs after the plugin loads).
+    private readonly long _createdTicks = Environment.TickCount64;
+    private volatile bool _altiumStarted;
+    private bool AltiumStarted => _altiumStarted;
+    private void SampleAltiumStarted()
+    {
+        if (_altiumStarted)
+            return;
+        bool ready;
+        try { ready = AltiumStartupCore.MainWindowReady(NativeWindowProbe.VisibleTopWindows()); }
+        catch (Exception) { ready = true; }                       // never let the probe itself block dispatch
+        if (ready || Environment.TickCount64 - _createdTicks >= AltiumStartupCore.MainWindowTimeoutMs)
+            _altiumStarted = true;
     }
 
     internal MainThreadDispatcher(IClient client)
@@ -51,6 +76,7 @@ internal sealed class MainThreadDispatcher
         _maxQueueDepth = ServerConfig.Load().MaxQueueDepth;
         JobJournal.Initialize();
         DocumentLifecycle.Attach(this);
+        DocumentHandoff.Queue = QueuedDocumentJobs;
         Publish("extension.loaded", null, new
         {
             process_id = Environment.ProcessId
@@ -58,13 +84,15 @@ internal sealed class MainThreadDispatcher
         Publish("recovery.completed", null, JobJournal.StartupRecovery);
     }
 
-    internal ManagedJob Enqueue(JobRequest request)
+    internal ManagedJob Enqueue(JobRequest request, string? clientHeader = null, string? remoteAddress = null)
     {
         if (DialogPolicyMonitor.HardStop)
             throw new ApiException(503, "DIALOG_OPERATOR_ATTENTION", "A blocking dialog requires operator attention before native jobs may be accepted.", DialogPolicyMonitor.HealthSummary());
         NativeProcessPolicy.RequireActionAllowed(request.Action);
         var capability = ReloadableWorkerHost.FindCapability(request.Action)
             ?? throw new ApiException(404, "UNKNOWN_ACTION", $"Unknown action: {request.Action}");
+        // The user paused changes in the etch panel: refuse writes and self-test jobs (reads still run).
+        EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);
         // Multi-board writes go through the SystemDesigner serializer, so they are off by default
         // and stay off unless server.json turns them on.
         if (capability.Mutating && request.Action.StartsWith("multiboard.", StringComparison.Ordinal) && !ServerConfig.Load().MultiboardWritesEnabled)
@@ -87,22 +115,50 @@ internal sealed class MainThreadDispatcher
                     throw new ApiException(409, "IDEMPOTENCY_KEY_REUSED", "The idempotency key is already bound to a different action or parameter payload.");
                 return existing;
             }
-            var job = new ManagedJob(request);
+            var job = new ManagedJob(request) { ClientHeader = clientHeader, RemoteAddress = remoteAddress };
+            if (capability.Mutating || request.SelfTest is not null)
+                Interlocked.Increment(ref _documentEpoch);   // no read queued before this write may answer one after it
+            var coalesceKey = JobCoalesceCore.Key(request.Action, request.Params, capability.Mutating, request.SelfTest is not null, clientHeader, Interlocked.Read(ref _documentEpoch));
+            ManagedJob? leader = null;
+            if (coalesceKey is not null && _coalesceLeaders.TryGetValue(coalesceKey, out var candidate) && candidate.Status == "queued" && !candidate.CancellationRequested)
+                lock (candidate.Followers)
+                    if (candidate.Followers.Count < MaxFollowersPerLeader)
+                    {
+                        var action = request.Action;   // a catalogue action name (no design data)
+                        using var joinSpan = Prof.Span("dispatch.coalesce_join", action);
+                        Prof.Count("dispatch.coalesced");
+                        leader = candidate;
+                        job.CoalescedWith = leader.Id;
+                        leader.Followers.Add(job);
+                    }
             _jobs[job.Id] = job;
             _jobOrder.Enqueue(job.Id);
             if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
                 _idempotency[request.IdempotencyKey] = job.Id;
-            _queue.Enqueue(job);
+            if (leader is null)
+            {
+                if (coalesceKey is not null)
+                {
+                    job.CoalesceKey = coalesceKey;
+                    _coalesceLeaders[coalesceKey] = job;
+                }
+                _queue.Enqueue(job);
+            }
             JobJournal.Persist(job);
             TrimCompletedJobs();
             Publish("job.queued", job.Id, new
             {
                 job.Action,
-                resource_budget = job.ResourceBudget
+                resource_budget = job.ResourceBudget,
+                coalesced_with = job.CoalescedWith
             });
             return job;
         }
     }
+
+    /// <summary>State generation for coalescing: an Altium document notification (modified, saved, opened, closed)
+    /// ends every open coalescing window, so no read joins across a document change.</summary>
+    internal void NoteDocumentChange() => Interlocked.Increment(ref _documentEpoch);
 
     internal ManagedJob? Get(string id) => _jobs.TryGetValue(id, out var job) ? job : null;
     internal ManagedJob Cancel(string id)
@@ -110,9 +166,13 @@ internal sealed class MainThreadDispatcher
         var job = Get(id) ?? throw new ApiException(404, "JOB_NOT_FOUND", $"Job not found: {id}");
         if (job.Status == "queued")
         {
-            job.CancellationRequested = true;
-            job.Status = "canceled";
-            job.CompletedUtc = DateTimeOffset.UtcNow;
+            lock (_enqueueGate)
+            {
+                job.CancellationRequested = true;
+                job.Status = "canceled";
+                job.CompletedUtc = DateTimeOffset.UtcNow;
+                ReleaseLeadership(job, promote: true);
+            }
             JobJournal.Persist(job);
             Publish("job.canceled", job.Id, new
             {
@@ -124,9 +184,42 @@ internal sealed class MainThreadDispatcher
             throw new ApiException(409, "JOB_NOT_CANCELLABLE", "An Altium main-thread operation cannot be interrupted safely after it starts.");
         return job;
     }
-    internal ManagedJob Replay(string sourceJobId, JobRequest request)
+    /// <summary>A leader leaves the coalescing map when it starts or is canceled. On cancel its first live follower
+    /// takes its place in the queue (at the end) with the other followers attached. Call under _enqueueGate.</summary>
+    private void ReleaseLeadership(ManagedJob job, bool promote)
+    {
+        if (job.CoalesceKey is { } key && _coalesceLeaders.TryGetValue(key, out var mapped) && ReferenceEquals(mapped, job))
+            _coalesceLeaders.Remove(key);
+        if (!promote)
+            return;
+        ManagedJob[] live;
+        lock (job.Followers)
+        {
+            live = job.Followers.Where(item => item.Status == "queued" && !item.CancellationRequested).ToArray();
+            job.Followers.Clear();
+        }
+        if (live.Length == 0)
+            return;
+        var heir = live[0];
+        heir.CoalescedWith = null;
+        lock (heir.Followers)
+            foreach (var follower in live.Skip(1))
+            {
+                follower.CoalescedWith = heir.Id;
+                heir.Followers.Add(follower);
+            }
+        if (job.CoalesceKey is { } heirKey)
+        {
+            heir.CoalesceKey = heirKey;
+            _coalesceLeaders[heirKey] = heir;
+        }
+        _queue.Enqueue(heir);
+    }
+
+    internal ManagedJob Replay(string sourceJobId, JobRequest request, string? clientHeader = null, string? remoteAddress = null)
     {
         var capability = ReloadableWorkerHost.FindCapability(request.Action) ?? throw new ApiException(404, "UNKNOWN_ACTION", request.Action);
+        EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);
         if (capability.Mutating && string.IsNullOrWhiteSpace(request.IdempotencyKey))
             throw new ApiException(400, "IDEMPOTENCY_KEY_REQUIRED", "Mutating job replay requires a fresh Idempotency-Key.");
         lock (_enqueueGate)
@@ -139,7 +232,7 @@ internal sealed class MainThreadDispatcher
                     return existing;
                 throw new ApiException(409, "IDEMPOTENCY_KEY_REUSED", "The replay idempotency key is already bound to another request.");
             }
-            var job = new ManagedJob(request, sourceJobId);
+            var job = new ManagedJob(request, sourceJobId) { ClientHeader = clientHeader, RemoteAddress = remoteAddress };
             _jobs[job.Id] = job;
             _jobOrder.Enqueue(job.Id);
             if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
@@ -201,12 +294,13 @@ internal sealed class MainThreadDispatcher
         }
     }
 
-    internal void SampleUiState()
+    internal void SampleUiState(bool force = false)
     {
         var now = _lastUiHeartbeatUtc = DateTimeOffset.UtcNow;
-        if ((now - _lastNativeSampleUtc).TotalMilliseconds < 100)
+        if (!force && (now - _lastNativeSampleUtc).TotalMilliseconds < 100)
             return;
         _lastNativeSampleUtc = now;
+        SampleAltiumStarted();
         try
         {
             var processControl = IClientHelper.GetProcessControl(_client);
@@ -286,6 +380,9 @@ internal sealed class MainThreadDispatcher
         };
     }
 
+    /// <summary>One UI-thread visit: runs the next queued job, then more queued reads while the visit is inside its
+    /// time budget (DrainBudget: about 50 ms, at most 16 jobs). A write always runs alone; a long job ends the visit.
+    /// Before every further job the native UI state is sampled again (no popup, depth zero, no hard stop).</summary>
     internal void DrainOne()
     {
         // A queued job may be accepted while Altium is loading or showing a
@@ -297,15 +394,95 @@ internal sealed class MainThreadDispatcher
             return;
         try
         {
-            if (!_queue.TryDequeue(out var job))
-                return;
-            if (job.CancellationRequested || job.Status != "queued")
-                return;
+            var visit = Stopwatch.StartNew();
+            var ran = 0;
+            var lastWasRead = false;
+            Prof.Scope visitSpan = default;   // "dispatch.visit": one UI-thread visit (its jobs nest inside)
+            try
+            {
+            while (true)
+            {
+                if (ran > 0)
+                {
+                    if (!_queue.TryPeek(out var next))
+                        break;
+                    if (!DrainBudget.Continue(ran, visit.Elapsed, lastWasRead, IsRead(next), DrainBudget.Default))
+                        break;
+                    SampleUiState(force: true);
+                    if (AutomationModule.HasExclusiveOperation || ReloadableWorkerHost.HasExclusiveOperation || !NativeDispatchReady)
+                        break;
+                }
+                if (!_queue.TryDequeue(out var job))
+                    break;
+                if (job.CancellationRequested || job.Status != "queued")
+                    continue;
+                lastWasRead = IsRead(job);
+                if (ran == 0)
+                    visitSpan = Prof.Span("dispatch.visit");
+                RunJob(job, ran);
+                ran++;
+            }
+            }
+            finally
+            {
+                if (ran > 0)
+                    Prof.Count("dispatch.visit_jobs", ran);
+                visitSpan.Dispose();
+            }
+            // A document kept open for a queued job is closed once no queued job names it (cancelled, refused or done).
+            try { DocumentHandoff.Sweep(_client); }
+            catch (Exception error) { JobErrorLog.Write("handoff-sweep", "lifecycle-error", error.ToString()); }
+        }
+        finally { Volatile.Write(ref _running, 0); }
+    }
+
+    /// <summary>The queued jobs in queue order, as the document hand-off rule sees them (DocumentHandoffCore).</summary>
+    private IReadOnlyList<QueuedDocumentJob> QueuedDocumentJobs() => _queue.ToArray()
+        .Where(job => job.Status == "queued" && !job.CancellationRequested)
+        .Select(job => new QueuedDocumentJob(job.Action, job.SelfTest is not null || ReloadableWorkerHost.FindCapability(job.Action)?.Mutating != false,
+            DocumentHandoff.Drc(job.Params), DocumentHandoff.Paths(job.Params)))
+        .ToArray();
+
+    /// <summary>Batchable: a read that is not judged by its native Messages errors (those keep a visit of their own).</summary>
+    private static bool IsRead(ManagedJob job) => job.SelfTest is null && !FailsOnNativeMessageErrors(job.Action) && ReloadableWorkerHost.FindCapability(job.Action)?.Mutating == false;
+
+    private void RunJob(ManagedJob job, int batchIndex)
+    {
+        {
+            lock (_enqueueGate)
+                ReleaseLeadership(job, promote: false);   // followers that arrive from now on start a new run
             job.Status = "running";
             job.StartedUtc = DateTimeOffset.UtcNow;
             JobJournal.Persist(job);
+            ManagedJob[] followers;
+            lock (job.Followers)
+                followers = job.Followers.ToArray();
             Volatile.Write(ref _currentActivity, new RunningActivity(job.Id, job.Action, job.StartedUtc.Value));
+            // Progress: the action reports through JobProgress (host and worker copies); the panel repaints on publish.
+            job.Progress = new JobProgressTracker
+            {
+                Published = () =>
+                {
+                    job.Changes.Bump();
+                    foreach (var follower in followers)
+                        follower.Changes.Bump();
+                    JobProgressPublished?.Invoke();
+                }
+            };
+            JobProgress.Attach(job.Progress.Sink);
             job.TimingsMs["queue_wait"] = Math.Round((job.StartedUtc.Value - job.CreatedUtc).TotalMilliseconds, 3);
+            if (batchIndex > 0)
+                job.TimingsMs["batch_index"] = batchIndex;
+            foreach (var follower in followers.Where(item => item.Status == "queued" && !item.CancellationRequested))
+            {
+                follower.StartedUtc = job.StartedUtc;
+                follower.Progress = job.Progress;
+                follower.Status = "running";
+                JobJournal.Persist(follower);
+            }
+            // Profiler (off by default): the job span with one child per dispatcher stage; action spans nest in "job.action".
+            using var profJob = Profiler.BeginJob(job.Id, job.Action, job.TimingsMs["queue_wait"]);
+            profJob?.Stage("messages_before");
             Publish("job.started", job.Id, new
             {
                 job.Action
@@ -314,9 +491,14 @@ internal sealed class MainThreadDispatcher
             var outcome = "succeeded";
             object? nativeResult = null;      // the action's own result (lifecycle reads its resource_actuals)
             var stage = Stopwatch.StartNew();
-            var messagesBefore = AltiumMessageCapture.Capture();
+            // Host-only actions never call into Altium: no Messages read. Messages-judged actions read the whole panel;
+            // every other job reads it incrementally (the same snapshot a full read gives, see MessageCaptureCore).
+            var hostOnlyMessages = MessageCaptureCore.IsHostOnly(job.Action);
+            var fullMessages = FailsOnNativeMessageErrors(job.Action);
+            var messagesBefore = hostOnlyMessages ? null : AltiumMessageCapture.CaptureForJob(fullMessages);
             job.TimingsMs["messages_before"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
             stage.Restart();
+            profJob?.Stage("preflight");
             Mutex? writerMutex = null;
             var writerAcquired = false;
             ActionCapability? capability = null;
@@ -325,14 +507,20 @@ internal sealed class MainThreadDispatcher
             try
             {
                 capability = ReloadableWorkerHost.FindCapability(job.Action)!;
-                if (UpgradeGateState.Warning() is { } gateWarning)
-                    job.Warnings = [gateWarning];
+                // Paused after this job was queued: refuse it before any lease (a job already running finishes).
+                EtchPause.RequireJobAllowed(job.Action, capability.Mutating, job.SelfTest is not null);
+                // Per-feature Altium compatibility before any lease: the action's API must exist on this Altium
+                // (reads and writes); a write needs a qualified family (record) or a self-test job inside its work dir.
+                AltiumCompat.Preflight(job.Action, capability, job.SelfTest);
+                if (AltiumCompat.Warning(capability) is { } compatWarning)
+                    job.Warnings = [compatWarning];
                 if (capability.Mutating)
                     UpgradeGateState.RequireCurrent(job.Action);
                 job.DocumentLease = DocumentLease.Acquire(job, capability.Mutating);
                 lifecycle = DocumentLifecycleSession.Begin(job, _client);
                 job.TimingsMs["dispatch_preflight"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                 stage.Restart();
+                profJob?.Stage("writer_lease");
                 if (capability.Mutating)
                 {
                     writerMutex = new Mutex(false, "Local\\Etch.NativeWriter." + ServerConfig.InstanceId);
@@ -345,6 +533,7 @@ internal sealed class MainThreadDispatcher
                         throw new ApiException(409, "NATIVE_WRITER_BUSY", "Another worker owns this instance's native mutation lease.");
                     selfWriteLease = EtchSelfWriteGuard.BeginSelfSave();
                 }
+                profJob?.Stage("action");
                 var result = job.Action switch
                 {
                     "system.worker.status" => ReloadableWorkerHost.Status(job.Params),
@@ -352,9 +541,101 @@ internal sealed class MainThreadDispatcher
                     "sync.mutation_guard.probe" => DocumentSyncActions.ProbeMutationGuard(job.Params),
                     _ => ReloadableWorkerHost.Execute(job.Action, job.Params)
                 };
+                RenderOutputWrites.Flush();   // host-side render writes (the worker flushes its own before it answers)
                 job.TimingsMs["native_action"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                 stage.Restart();
-                nativeResult = result;
+                nativeResult = result;   // serialized on the completion lane ("job.serialize" span there)
+            }
+            catch (Exception ex)
+            {
+                outcome = "failed";
+                // A renamed or removed Altium enum member (AltiumEnum lookup by name) means this action does not fit the
+                // running Altium: report it like the surface probe does, not as a generic operation failure.
+                job.Error = ex is ApiException api
+                    ? new ApiError(api.Code, api.Message, api.Details)
+                    : AltiumEnum.FindMissing(ex) is { } missing
+                        ? new ApiError(AltiumEnumMemberMissingException.Code, missing.Message, missing.Details)
+                        : new ApiError("ALTIUM_OPERATION_FAILED", ex.Message);
+                JobErrorLog.Write(job.Id, "error", ex.ToString());
+            }
+            finally
+            {
+                try
+                {
+                    try
+                    {
+                        profJob?.Stage("lifecycle_finish");
+                        lifecycle?.Finish(nativeResult, outcome);
+                    }
+                    catch (Exception lifecycleError)
+                    {
+                        JobErrorLog.Write(job.Id, "lifecycle-error", lifecycleError.ToString());
+                        if (outcome == "succeeded")
+                        {
+                            outcome = "failed";
+                            job.Error = lifecycleError is ApiException lifecycleApi ? new ApiError(lifecycleApi.Code, lifecycleApi.Message, lifecycleApi.Details) : new ApiError("DOCUMENT_LIFECYCLE_FAILED", lifecycleError.Message);
+                        }
+                    }
+                    job.TimingsMs["lifecycle_finish"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
+                    stage.Restart();
+                    profJob?.Stage("messages_after");
+                    job.Messages = messagesBefore is null ? AltiumMessageCapture.Skipped() : AltiumMessageCapture.Diff(messagesBefore, AltiumMessageCapture.CaptureForJob(fullMessages), job.Id);
+                    job.TimingsMs["messages_after_and_diff"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
+                    stage.Restart();
+                    profJob?.Stage("finalize");
+                    if (outcome == "succeeded" && FailsOnNativeMessageErrors(job.Action) && job.Messages.Delta.NewErrorCount > 0)
+                    {
+                        outcome = "failed";
+                        job.Error = new ApiError("NATIVE_MESSAGES_ERROR", "Altium reported one or more new native errors while the action was running.", new
+                        {
+                            action = job.Action,
+                            new_error_count = job.Messages.Delta.NewErrorCount,
+                            message_artifact = job.Messages.Artifact?.Path,
+                            result_preserved = true
+                        });
+                    }
+                    if (capability?.Mutating == true && outcome == "succeeded")
+                        EtchLibrarySync.NoteManagedWrites(job.Params);
+                }
+                finally { JobProgress.Attach(null); DocumentLifecycleSession.End(lifecycle); selfWriteLease?.Dispose(); ForegroundLease.Release(); }
+                job.DocumentLease?.Dispose();
+                job.DocumentLease = null;
+                if (writerAcquired)
+                    try
+                    {
+                        writerMutex!.ReleaseMutex();
+                    }
+                    catch { }
+                writerMutex?.Dispose();
+                elapsed.Stop();
+                job.TimingsMs["main_thread_total"] = Math.Round(elapsed.Elapsed.TotalMilliseconds, 3);
+                job.TimingsMs["action_total"] = job.TimingsMs["main_thread_total"];
+                // Pipelining: the rest needs no Altium; it runs in order on the completion lane while this thread
+                // returns to Altium (or starts the next job of the visit).
+                var mutating = capability?.Mutating == true;
+                var finalOutcome = outcome;
+                var result = finalOutcome == "succeeded" ? nativeResult : null;
+                var milliseconds = elapsed.Elapsed.TotalMilliseconds;
+                _completions.Enqueue(() => Complete(job, followers, finalOutcome, result, mutating, milliseconds));
+                Volatile.Write(ref _currentActivity, null);
+            }
+        }
+    }
+
+    /// <summary>Completion lane (one ordered background consumer): result bytes and spill file, terminal journal before
+    /// the terminal state, the event, the access-log row, then the coalesced followers. Output bytes are the ones the
+    /// UI thread produced before 1.8 (same serializer, same object).</summary>
+    private void Complete(ManagedJob job, ManagedJob[] followers, string outcome, object? result, bool mutating, double milliseconds)
+    {
+        // "job.complete" (completion lane): what used to be the end of the UI thread's "job.finalize";
+        // "job.serialize" keeps its meaning (the result's JSON bytes and spill file), now off the UI thread.
+        var action = job.Action;   // a catalogue action name (no design data)
+        using var completeSpan = Prof.Span("job.complete", action);
+        if (outcome == "succeeded" && result is not null)
+        {
+            using var serializeSpan = Prof.Span("job.serialize", action);
+            try
+            {
                 var serialized = JsonSerializer.SerializeToUtf8Bytes(result);
                 var resultBytes = serialized.LongLength;
                 if (resultBytes > MaxSingleResultBytes)
@@ -372,91 +653,107 @@ internal sealed class MainThreadDispatcher
             catch (Exception ex)
             {
                 outcome = "failed";
-                job.Error = ex is ApiException api
-                    ? new ApiError(api.Code, api.Message, api.Details)
-                    : new ApiError("ALTIUM_OPERATION_FAILED", ex.Message);
+                job.Error = new ApiError("RESULT_SERIALIZATION_FAILED", ex.Message, new
+                {
+                    action = job.Action,
+                    action_ran = true
+                });
                 JobErrorLog.Write(job.Id, "error", ex.ToString());
             }
-            finally
-            {
-                try
-                {
-                    try
-                    {
-                        lifecycle?.Finish(nativeResult, outcome);
-                    }
-                    catch (Exception lifecycleError)
-                    {
-                        JobErrorLog.Write(job.Id, "lifecycle-error", lifecycleError.ToString());
-                        if (outcome == "succeeded")
-                        {
-                            outcome = "failed";
-                            job.Error = lifecycleError is ApiException lifecycleApi ? new ApiError(lifecycleApi.Code, lifecycleApi.Message, lifecycleApi.Details) : new ApiError("DOCUMENT_LIFECYCLE_FAILED", lifecycleError.Message);
-                        }
-                    }
-                    job.TimingsMs["lifecycle_finish"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
-                    stage.Restart();
-                    job.Messages = AltiumMessageCapture.Diff(messagesBefore, AltiumMessageCapture.Capture(), job.Id);
-                    job.TimingsMs["messages_after_and_diff"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
-                    stage.Restart();
-                    if (outcome == "succeeded" && FailsOnNativeMessageErrors(job.Action) && job.Messages.Delta.NewErrorCount > 0)
-                    {
-                        outcome = "failed";
-                        job.Error = new ApiError("NATIVE_MESSAGES_ERROR", "Altium reported one or more new native errors while the action was running.", new
-                        {
-                            action = job.Action,
-                            new_error_count = job.Messages.Delta.NewErrorCount,
-                            message_artifact = job.Messages.Artifact?.Path,
-                            result_preserved = true
-                        });
-                    }
-                    if (capability?.Mutating == true && outcome == "succeeded")
-                        EtchLibrarySync.NoteManagedWrites(job.Params);
-                }
-                finally { DocumentLifecycleSession.End(lifecycle); selfWriteLease?.Dispose(); ForegroundLease.Release(); }
-                job.DocumentLease?.Dispose();
-                job.DocumentLease = null;
-                if (writerAcquired)
-                    try
-                    {
-                        writerMutex!.ReleaseMutex();
-                    }
-                    catch { }
-                writerMutex?.Dispose();
-                elapsed.Stop();
-                job.TimingsMs["main_thread_total"] = Math.Round(elapsed.Elapsed.TotalMilliseconds, 3);
-                job.TimingsMs["action_total"] = job.TimingsMs["main_thread_total"];
-                job.CompletedUtc = DateTimeOffset.UtcNow;
-                // Commit the terminal journal before publishing the terminal
-                // in-memory state. An immediate replay must never observe a
-                // succeeded job whose durable receipt still says running.
-                JobJournal.Persist(job, outcome);
-                job.Status = outcome;
-                if (outcome == "succeeded")
-                    Publish("job.succeeded", job.Id, new
-                    {
-                        job.Action,
-                        messages_require_attention = job.Messages.Delta.RequiresAttention,
-                        new_message_errors = job.Messages.Delta.NewErrorCount
-                    });
-                else
-                    Publish("job.failed", job.Id, new
-                    {
-                        job.Action,
-                        job.Error!.Code,
-                        job.Error.Message
-                    });
-                TrimCompletedJobs();
-                Volatile.Write(ref _currentActivity, null);
-            }
         }
-        finally { Volatile.Write(ref _running, 0); }
+        job.CompletedUtc = DateTimeOffset.UtcNow;
+        // Commit the terminal journal before publishing the terminal
+        // in-memory state. An immediate replay must never observe a
+        // succeeded job whose durable receipt still says running.
+        JobJournal.Persist(job, outcome);
+        job.Status = outcome;
+        PublishTerminal(job, outcome, null);
+        AccessLog.RecordJob(job, mutating, outcome, milliseconds);
+        foreach (var follower in followers)
+        {
+            if (follower.CancellationRequested || follower.Status is not ("running" or "queued"))
+                continue;
+            follower.Result = job.Result;
+            follower.ResultBytes = job.ResultBytes;
+            follower.Error = job.Error;
+            follower.Messages = job.Messages;
+            follower.Warnings = job.Warnings;
+            follower.LifecyclePreflight = job.LifecyclePreflight;
+            follower.LifecycleReport = job.LifecycleReport;
+            foreach (var timing in job.TimingsMs)
+                follower.TimingsMs[timing.Key] = timing.Value;
+            follower.TimingsMs["queue_wait"] = Math.Round(((follower.StartedUtc ?? job.StartedUtc ?? follower.CreatedUtc) - follower.CreatedUtc).TotalMilliseconds, 3);
+            follower.CompletedUtc = job.CompletedUtc;
+            Interlocked.Add(ref _retainedResultBytes, follower.ResultBytes);
+            JobJournal.Persist(follower, outcome);
+            follower.Status = outcome;
+            PublishTerminal(follower, outcome, job.Id);
+            AccessLog.RecordJob(follower, false, outcome, milliseconds);
+        }
+        TrimCompletedJobs();
+    }
+
+    private void PublishTerminal(ManagedJob job, string outcome, string? coalescedWith)
+    {
+        if (outcome == "succeeded")
+            Publish("job.succeeded", job.Id, new
+            {
+                job.Action,
+                messages_require_attention = job.Messages?.Delta.RequiresAttention ?? false,
+                new_message_errors = job.Messages?.Delta.NewErrorCount ?? 0,
+                coalesced_with = coalescedWith
+            });
+        else
+            Publish("job.failed", job.Id, new
+            {
+                job.Action,
+                job.Error!.Code,
+                job.Error.Message,
+                coalesced_with = coalescedWith
+            });
+    }
+
+    /// <summary>Completions still running on the background lane (0 = every finished job is terminal).</summary>
+    internal int PendingCompletions => _completions.Pending;
+
+    /// <summary>Called (on the reporting thread, at most ~4 per second) after a running job's progress changed. The etch
+    /// panel sets it to repaint its Running rows while the action holds Altium's UI thread.</summary>
+    internal static Action? JobProgressPublished { get; set; }
+
+    /// <summary>The running job and the queued jobs in queue order, for the panel's Running section.</summary>
+    internal (ManagedJob? Running, ManagedJob[] Queued) ProgressJobs()
+    {
+        var running = Volatile.Read(ref _currentActivity) is { } activity && _jobs.TryGetValue(activity.JobId, out var job) ? job : null;
+        var queued = _queue.Where(item => item.Status == "queued" && !item.CancellationRequested).ToArray();
+        return (running, queued);
+    }
+
+    /// <summary>How many queued jobs run before this one (0 = next); null when the job is not queued.</summary>
+    internal int? QueueAhead(ManagedJob job)
+    {
+        if (job.Status != "queued")
+            return null;
+        if (job.CoalescedWith is { } leaderId && _jobs.TryGetValue(leaderId, out var leader))
+            job = leader;   // a coalesced follower waits exactly as long as its leader
+        var ahead = 0;
+        foreach (var item in _queue)
+        {
+            if (ReferenceEquals(item, job))
+                return ahead;
+            if (item.Status == "queued" && !item.CancellationRequested)
+                ahead++;
+        }
+        return null;
     }
 
     private static bool FailsOnNativeMessageErrors(string action) => action is "outjob.run" or "release.run" or "library.package.compile";
 
+    private readonly object _trimGate = new();
+
     private void TrimCompletedJobs()
     {
+        // HTTP threads (enqueue, cancel) and the completion lane trim concurrently: one at a time.
+        lock (_trimGate)
         while ((_jobs.Count > MaxRetainedJobs || Interlocked.Read(ref _retainedResultBytes) > MaxRetainedResultBytes) && _jobOrder.TryPeek(out var id))
         {
             if (!_jobs.TryGetValue(id, out var job))

@@ -30,6 +30,7 @@ _FAMILIES = (
     (re.compile(r"modelled approximately or skipped"), "GEOM-APPROX"),
     (re.compile(r"contours were simplified"), "GEOM-SIMPL"),
     (re.compile(r"partial export"), "EXPORT-PARTIAL"),
+    (re.compile(r"is new for etch: run `etch upgrade check`"), "ALTIUM-NEW"),
 )
 _CODE = re.compile(r"^[A-Z][A-Z-]*-[0-9a-f]{6}$")
 

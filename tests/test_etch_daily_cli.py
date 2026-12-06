@@ -580,3 +580,89 @@ def test_help_lists_the_daily_verbs_and_help_all_the_rest(capsys):
     with pytest.raises(SystemExit):
         main(["--help-all"])
     assert "upgrade-gate-run" in capsys.readouterr().out
+
+
+def test_a_short_form_desired_is_sent_in_the_full_form_with_its_model_path(host, env, capsys):
+    from etch_for_altium import library_form
+
+    root, library, _ = _repo(env)
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "library-form" / "relay.observed.json"
+    full = json.loads(fixture.read_text(encoding="utf-8"))
+    short = library_form.compact(full)
+    pulled_assets = library.parent / "lib.observed.assets"           # where etch pull puts the models
+    pulled_assets.mkdir()
+    (pulled_assets / short["assets"][0]["path"]).write_bytes(b"ISO-10303-21;")
+    desired = root / "edits" / "lib.desired.json"
+    desired.parent.mkdir()
+    library_state.write_text(desired, short)
+    host.plan_result = risky_plan()
+    # --no-restamp: the short file's content_hash must already be the full form's.
+    assert run(host, env, "apply", str(library), str(desired), "--no-restamp") == 0, capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "restamped" not in err
+    host_desired = WORK + "\\edits\\lib.desired.json"
+    staged = json.loads(host.files[host_desired.lower()])
+    assert staged["content_hash"] == full["content_hash"] == library_state.content_hash(staged)
+    body = next(p for p in staged["resources"][0]["spec"]["primitives"] if p["kind"] == "component-body")
+    assert body["model_path"] == WORK + "\\hardware\\altium\\work\\lib.assets\\" + short["assets"][0]["path"]
+    pad = next(p for p in staged["resources"][0]["spec"]["primitives"] if p["kind"] == "pad")
+    assert pad["top_shape"] == pad["mid_shape"] == pad["bottom_shape"] == pad["shape"] and "x_size_internal" in pad
+    assert json.loads(desired.read_text(encoding="utf-8")) == short                # the user's file is untouched
+
+
+def test_plan_display_shows_changes_in_the_readable_spelling():
+    operation = {"action": "update", "address": "pcblib.footprint.r0603",
+                 "property_changes": [{"path": "$/primitives/0/x_size_internal", "before": 314961, "after": 393701},
+                                      {"path": "$/at_nm/0", "before": 64260999, "after": 64261000},
+                                      {"path": "$/rotation_udeg", "before": 90000000, "after": 0}]}
+    assert etch_daily.readable_changes(operation) == [
+        'at/0: "64.260999mm" -> "64.261mm"', 'rotation: "90deg" -> "0deg"',
+        'primitives/0/x_size: "0.8mm" -> "1mm"']
+    symbol = {"action": "update", "address": "schlib.symbol.r",
+              "property_changes": [{"path": "$/primitives/2/length_internal", "before": 2000000, "after": 3000000}]}
+    assert etch_daily.readable_changes(symbol) == ['primitives/2/length: "200mil" -> "300mil"']
+
+
+PLAN_DISPLAY = Path(__file__).parent / "fixtures" / "plan-display" / "pad-shape-edit.json"
+
+
+def test_plan_display_pairs_primitives_so_a_one_pad_edit_is_one_line(tmp_path):
+    """A real host plan: one pad edit re-sorts the canonical primitive list into 20 positional rows."""
+    fixture = json.loads(PLAN_DISPLAY.read_text(encoding="utf-8"))
+    operation, desired = fixture["operation"], fixture["desired"]
+    assert len(operation["property_changes"]) == 20
+    spec = desired["resources"][0]["spec"]
+    assert etch_daily.readable_changes(operation, spec) == ['pad 1: shape: "rectangular" -> "rounded"']
+    # Without the desired file the re-sorted rows are counted, and the edit is still listed.
+    assert etch_daily.readable_changes(operation) == [
+        'pad 1: shape: "rectangular" -> "rounded"', "7 primitive(s) reordered (sorted position only)"]
+    # The CLI reads the desired file it planned (any accepted form) for the display.
+    path = tmp_path / "conn.desired.json"
+    path.write_text(json.dumps(desired), encoding="utf-8")
+    summary = etch_daily.summarize_plan({"operations": [operation]})
+    lines = etch_daily.format_plan(summary, specs=etch_daily.desired_specs(str(path)))
+    assert lines[1:] == ["  ~ update       pcblib.footprint.relay_hfd4_smt",
+                         '      pad 1: shape: "rectangular" -> "rounded"']
+    assert etch_daily.desired_specs(str(tmp_path / "missing.json")) == {}
+
+
+def test_plan_display_pairs_added_removed_and_symbol_pins():
+    from etch_for_altium import library_form
+
+    def pin(designator, length="200mil", y="0mil"):
+        return {"kind": "pin", "designator": designator, "name": designator, "at": ["0mil", y], "length": length}
+
+    def full(spec):
+        return {"primitives": [library_form.expand_primitive(dict(p), "SchLib") for p in spec["primitives"]]}
+
+    def rows(before, after):
+        operation = {"action": "update", "address": "schlib.symbol.r",
+                     "property_changes": library_state.property_changes(full(before), full(after))}
+        return etch_daily.readable_changes(operation, after)
+
+    three = {"primitives": [pin("1"), pin("2", y="-100mil"), pin("3", y="-200mil")]}
+    assert rows(three, {"primitives": [pin("1", length="300mil"), pin("2", y="-100mil")]}) == [
+        'pin 1: length: "200mil" -> "300mil"', "pin 3: removed"]
+    assert rows(three, {"primitives": three["primitives"] + [pin("4", y="-300mil")]}) == ["pin 4: added"]
+    assert rows(three, {"primitives": [pin("1"), pin("2", y="-100mil"), pin("3", y="-300mil")]}) == [
+        'pin 3: at: ["0mil", "-200mil"] -> ["0mil", "-300mil"]']

@@ -889,7 +889,7 @@ internal static class SheetDrawingBookActions
             {
                 for (var primitive = SCH.ISch_IteratorHelper.FirstSchObject(iterator); primitive is not null; primitive = SCH.ISch_IteratorHelper.NextSchObject(iterator))
                 {
-                    if (primitive.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eHarnessConnector)
+                    if (primitive.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eHarnessConnector"))
                         continue;
                     var connector = (SCH.ISch_HarnessConnector)primitive;
                     var type = SCH.ISch_HarnessConnectorHelper.GetState_SchHarnessConnectorType(connector).GetState_Text();
@@ -901,7 +901,7 @@ internal static class SheetDrawingBookActions
                     try
                     {
                         for (var child = SCH.ISch_IteratorHelper.FirstSchObject(entries); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(entries))
-                            if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eHarnessEntry)
+                            if (child.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eHarnessEntry"))
                                 definition.AddEntry(((SCH.ISch_HarnessEntry)child).GetState_Name());
                     }
                     finally { var owned = entries; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(connector, ref owned); }

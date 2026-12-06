@@ -16,7 +16,7 @@ internal static class ReusableBlockActions
         {
             var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
             var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
-            var symbols = RootObjects(schematic).Where(value => value.Internal_GetState_ObjectId() is (int)SCH.TObjectId.eSheetSymbol or (int)SCH.TObjectId.eReuseSheetSymbol)
+            var symbols = RootObjects(schematic).Where(value => AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId()) is "eSheetSymbol" or "eReuseSheetSymbol")
                 .Select(value => SheetSymbolDetail((SCH.ISch_SheetSymbol)value)).OrderBy(value => value.stable_id, StringComparer.Ordinal).ToArray();
             var result = new
             {
@@ -72,7 +72,7 @@ internal static class ReusableBlockActions
             foreach (var stableId in deleted)
             {
                 var existing = roots.FirstOrDefault(value => (value.GetState_UniqueId() ?? "").Equals(stableId, StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(404, "BLOCK_DELETE_TARGET_MISSING", stableId);
-                if (existing.Internal_GetState_ObjectId() is not ((int)SCH.TObjectId.eSheetSymbol) and not ((int)SCH.TObjectId.eReuseSheetSymbol))
+                if (AltiumEnum.NameOf((SCH.TObjectId)existing.Internal_GetState_ObjectId()) is not "eSheetSymbol" and not "eReuseSheetSymbol")
                     throw new ApiException(409, "BLOCK_DELETE_KIND_MISMATCH", stableId);
                 schematic.UnRegisterSchObjectFromContainer(existing);
                 applied.Add(new
@@ -88,7 +88,7 @@ internal static class ReusableBlockActions
                     throw new ApiException(409, "BLOCK_INSTANCE_EXISTS", spec.StableId);
                 if (existing is not null)
                 {
-                    if (existing.Internal_GetState_ObjectId() is not ((int)SCH.TObjectId.eSheetSymbol) and not ((int)SCH.TObjectId.eReuseSheetSymbol))
+                    if (AltiumEnum.NameOf((SCH.TObjectId)existing.Internal_GetState_ObjectId()) is not "eSheetSymbol" and not "eReuseSheetSymbol")
                         throw new ApiException(409, "BLOCK_INSTANCE_KIND_MISMATCH", spec.StableId);
                     schematic.UnRegisterSchObjectFromContainer(existing);
                 }
@@ -151,8 +151,8 @@ internal static class ReusableBlockActions
 
     private static SCH.ISch_SheetSymbol CreateSheetSymbol(SCH.ISch_ServerInterface server, InstanceSpec spec)
     {
-        var objectId = spec.Mode == "reusable-sheet" ? SCH.TObjectId.eReuseSheetSymbol : SCH.TObjectId.eSheetSymbol;
-        var symbol = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, objectId, SCH.TObjectCreationMode.eCreate_Default) as SCH.ISch_SheetSymbol
+        var objectId = spec.Mode == "reusable-sheet" ? AltiumEnum.Value<SCH.TObjectId>("eReuseSheetSymbol") : AltiumEnum.Value<SCH.TObjectId>("eSheetSymbol");
+        var symbol = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, objectId, AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) as SCH.ISch_SheetSymbol
             ?? throw new ApiException(422, "SHEET_SYMBOL_CREATE_FAILED", spec.StableId);
         symbol.SetState_UniqueId(spec.StableId);
         ((SCH.ISch_GraphicalObject)symbol).SetState_Location(new DXP.Point { X = NativeUnits.NanometersToCoord(spec.AtNm[0]), Y = NativeUnits.NanometersToCoord(spec.AtNm[1]) });
@@ -171,7 +171,7 @@ internal static class ReusableBlockActions
         fileName.SetState_OverrideDisplayString(spec.FileName);
         foreach (var pair in spec.Parameters.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            var parameter = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, SCH.TObjectId.eParameter, SCH.TObjectCreationMode.eCreate_Default) as SCH.ISch_Parameter
+            var parameter = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("eParameter"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) as SCH.ISch_Parameter
                 ?? throw new ApiException(422, "SHEET_PARAMETER_CREATE_FAILED", pair.Key);
             parameter.SetState_UniqueId(spec.StableId + ":parameter:" + pair.Key);
             parameter.SetState_Name(pair.Key);
@@ -181,7 +181,7 @@ internal static class ReusableBlockActions
         }
         foreach (var entrySpec in spec.Entries)
         {
-            var entry = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, SCH.TObjectId.eSheetEntry, SCH.TObjectCreationMode.eCreate_Default) as SCH.ISch_SheetEntry
+            var entry = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("eSheetEntry"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) as SCH.ISch_SheetEntry
                 ?? throw new ApiException(422, "SHEET_ENTRY_CREATE_FAILED", entrySpec.StableId);
             entry.SetState_UniqueId(entrySpec.StableId);
             entry.SetState_Name(entrySpec.Name);
@@ -215,27 +215,27 @@ internal static class ReusableBlockActions
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var child in ChildObjects(symbol))
         {
-            switch ((SCH.TObjectId)child.Internal_GetState_ObjectId())
+            switch (AltiumEnum.NameOf((SCH.TObjectId)child.Internal_GetState_ObjectId()))
             {
-                case SCH.TObjectId.eSheetName:
+                case "eSheetName":
                     name = child.GetState_Text();
                     break;
-                case SCH.TObjectId.eSheetFileName:
+                case "eSheetFileName":
                     fileName = child.GetState_Text();
                     break;
-                case SCH.TObjectId.eSheetEntry:
+                case "eSheetEntry":
                     var entry = (SCH.ISch_SheetEntry)child;
                     var entryLocation = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)entry);
                     entries.Add(new(entry.GetState_UniqueId(), entry.GetState_Name(), (int)SCH.ISch_SheetEntryHelper.GetState_Side(entry), (int)SCH.ISch_SheetEntryHelper.GetState_IOType(entry), NativeUnits.CoordToNanometers(entryLocation.X), NativeUnits.CoordToNanometers(entryLocation.Y), (entry as SCH.IHarnessTypeHolder)?.GetState_HarnessType()));
                     break;
-                case SCH.TObjectId.eParameter:
+                case "eParameter":
                     var parameter = (SCH.ISch_Parameter)child;
                     parameters[parameter.GetState_Name()] = parameter.GetState_Text();
                     break;
             }
         }
         var kind = (SCH.TObjectId)symbol.Internal_GetState_ObjectId();
-        return new(symbol.GetState_UniqueId(), kind == SCH.TObjectId.eReuseSheetSymbol ? "reusable-sheet" : "hierarchical-sheet", name, fileName,
+        return new(symbol.GetState_UniqueId(), kind == AltiumEnum.Value<SCH.TObjectId>("eReuseSheetSymbol") ? "reusable-sheet" : "hierarchical-sheet", name, fileName,
             NativeUnits.CoordToNanometers(location.X), NativeUnits.CoordToNanometers(location.Y), NativeUnits.CoordToNanometers(group.GetState_XSize()), NativeUnits.CoordToNanometers(group.GetState_YSize()),
             [.. entries.OrderBy(value => value.stable_id, StringComparer.Ordinal)], parameters);
     }

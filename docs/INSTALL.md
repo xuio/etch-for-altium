@@ -24,6 +24,7 @@ release plugin zip (`plugin\`). Nothing is downloaded at install time. Close Alt
 - *Install the etch agent skills* (on).
 - *What AI agents may do*: Full (preselected), Restricted or Read-only; see "Agent access" in the
   [README](../README.md#agent-access).
+- *Check for etch updates automatically* (on); see [Automatic updates](#automatic-updates) below.
 
 **Steps, in order.**
 1. As the user who started the installer (also when another administrator account approves the UAC prompt):
@@ -51,6 +52,7 @@ user, run the installer again with `/RUNTIMEUSER=DOMAIN\user`. Then start Altium
 | `/MCP=0` | skip `etch mcp install` | on |
 | `/SKILLS=0` | skip the agent skills | on |
 | `/RUNTIMEUSER=DOMAIN\user` | the account that runs Altium (passed to `etch setup --runtime-user`) | etch setup's choice |
+| `/AUTOUPDATE=0` | no daily update check (`etch update auto off`); `/AUTOUPDATE=1` turns it on | on; on an upgrade, the previous choice |
 
 A silent upgrade without `/ACCESS=` leaves the current mode as it is, including one set later with the CLI.
 
@@ -72,11 +74,53 @@ remove etch anyway (`/FORCEUNINSTALL=1` when unattended). The uninstaller also d
   folder (`etch skills uninstall`). An edited skill and any other file stay.
 Another account's entries stay: run `etch mcp uninstall --client claude-desktop` (or `claude-code`) there.
 
+The uninstaller also deletes the daily update task of every account and, for the account that runs it, the
+update state (`etch update auto off --forget`).
+
 **An older etch on PATH.** The installer adds `C:\Program Files\etch\bin` to the end of PATH and never
 reorders PATH. If an older etch was installed with `pip` into a Python that comes earlier on PATH (for example
 `Python312\Scripts`), a new terminal runs that one. The setup log and `etch doctor` then warn
 (doctor row "etch on PATH"). Remove the old one with `pip uninstall etch-for-altium`, or move
 `C:\Program Files\etch\bin` earlier in PATH yourself.
+
+### Automatic updates
+
+An etch installed with this installer checks GitHub once a day (at a random time, and a few minutes after you
+log on) for a newer published release; drafts and prereleases are ignored. When there is one, a window shows
+its release notes and asks:
+
+- **Install Update**: etch downloads `etch-for-altium-setup-X.Y.Z.exe` and its `.sig`, and installs only when
+  the file's sha256 equals the digest GitHub reports for it AND its Ed25519 signature verifies with the key
+  built into your etch ([SECURITY.md](../SECURITY.md#automatic-updates-windows-installer)). Then Windows asks for
+  administrator rights and the installer runs silently with your previous choices (MCP, skills, agent access
+  mode, automatic updates). Altium Designer must be closed: if it runs, etch asks you to save your work and
+  close it and waits; it never closes Altium. Close Claude Desktop / Claude Code too when etch asks (their
+  etch MCP server runs from the etch folder; the box lists them by name and process id). A window reports the
+  result; on failure the previous etch keeps working. If you decline the administrator prompt, the window says
+  "The update was not installed: administrator permission was declined. etch will ask again later." The
+  downloaded installer is deleted after every run; a folder left by an earlier run is removed at the next
+  check. If the update window cannot be started, `etch update install` stops with
+  `UPDATE_INSTALL_NOT_STARTED` and nothing is installed.
+- **Remind Me Later**: asks again in a day.
+- **Skip This Version**: never asks about this version again (a newer one is offered).
+
+The same from a terminal:
+
+```powershell
+etch update check            # is there a newer release? (--json for scripts)
+etch update install          # download, verify and install it (asks first; --yes to skip the question)
+etch update skip 1.9.0       # do not offer this version
+etch update auto status      # on/off, last check, newest version seen
+etch update auto off         # turn the daily check off (removes your scheduled task); `on` turns it back on
+```
+
+The check is a per-user scheduled task named `etch update check (<user name>)`, created by the installer for
+the user who ran it; other users of the PC turn it on for themselves with `etch update auto on`. If the
+installer cannot create the task, setup still finishes, but its log and finish page say so. `etch doctor`
+shows an `update` row; it warns "auto on, but the scheduled task is missing" until you run
+`etch update auto on`.
+What the check sends and stores: [PRIVACY-AND-LOGS.md](PRIVACY-AND-LOGS.md#update-check-windows-installer-only).
+A pip install never updates itself: `etch update check` only tells you about a newer release.
 
 ## Python package and plugin zip
 
@@ -92,7 +136,8 @@ etch mcp install --client claude-code                     # or --client claude-d
 ```
 
 `etch setup` accepts only the plugin zip whose sha256 is built into the etch package of the same version.
-Nothing is unpacked or run before that check, and a zip built for a different Altium build is refused. A
+Nothing is unpacked or run before that check. The zip installs on every supported Altium
+([COMPATIBILITY.md](COMPATIBILITY.md)). A
 `.sha256` file next to the zip is ignored unless you pass `--allow-unverified` or `--sha256` (see
 [SECURITY.md](../SECURITY.md#verify-a-release)).
 
@@ -122,20 +167,67 @@ problem a fix hint. Where etch keeps its files and logs: [PRIVACY-AND-LOGS.md](P
 
 ## After an Altium update
 
-etch keeps working after an Altium update, but native jobs carry an "unconfirmed Altium" warning until the
-behavioural canary has passed on the new Altium build. `etch upgrade check` runs it (about 8 minutes, Altium
-open). The canary uses test boards and libraries from the etch source tree, so it runs only from a source
-checkout: an installed etch (installer or wheel) stops with `UPGRADE_CHECK_NEEDS_SOURCE`. To confirm the new
-Altium:
+You do not need to rebuild or reinstall etch after an Altium update, and you do not need a source checkout.
+The Altium versions etch is tested with are in [COMPATIBILITY.md](COMPATIBILITY.md).
 
-1. On any machine that reaches the Altium host (the host itself, or a laptop connected with
-   `etch setup --connect`), check out the etch repository at the tag of the installed version
-   (`git checkout v<version>`).
-2. Set the four canary inputs (`ETCH_CANARY_SCHLIB`, `ETCH_CANARY_PCBLIB`, `ETCH_CANARY_OUTJOB`,
-   `ETCH_CANARY_STEP`, or `upgrade_canary` in the etch config; see [STANDALONE.md](STANDALONE.md)). Without
-   them the check stops at once with `UPGRADE_CANARY_INPUTS_MISSING` and stages nothing.
-3. On a remote client (not the Altium machine itself), also set `ETCH_HOST_SSH=user@host` (or `host_ssh` in
-   the etch config) to a key-based ssh login on the Altium machine, and have `ssh` on PATH: the pose matrix
-   hashes Altium's executable and its STEP/IPC modules over ssh. Without it the check stops at once with
+**Reading keeps working.** When Altium loads the etch plugin, the plugin checks every etch action against the
+Altium API it finds (classes, members, enum names). Only an action whose API is really gone is hidden; it
+answers `ALTIUM_SURFACE_INCOMPATIBLE` and `etch doctor` counts it. Everything else keeps working, reads included.
+
+**Altium tells you once.** The first time Altium starts on a build that no qualification covers, etch writes
+one line to Altium's Messages panel and to the etch panel (View ▸ Panels ▸ etch, see
+[ETCH-PANEL.md](ETCH-PANEL.md)), for example:
+
+```text
+etch: Altium 26.12.2.9 is new — 285/285 actions compatible, 0 hidden; writes in 26 families wait for a check: run `etch upgrade check` (self test), `etch upgrade qualify --manual`, or wait for the maintainer list (`etch update check`)
+```
+
+Hidden actions are named (up to five) with "see `etch doctor`". It is a message, never a
+dialog, and etch never starts the check by itself: you or your agent run one of the three commands. The line is
+shown once per Altium build (remembered in `altium-notice-shown.json` beside the qualification records); a
+qualified build shows nothing. If this etch cannot run on the new Altium at all, the line says "this etch does
+not support this Altium version; update etch" instead.
+
+**Writes wait for a qualification** of the new Altium build, per action family (library, pcb, outjob, ...). A
+write in a family that is not qualified yet answers `ALTIUM_FAMILY_UNQUALIFIED` with a one-line hint, and job
+warnings carry the same line. A family is qualified by any one of:
+
+1. **The self test:** `etch upgrade check` (a few minutes, Altium open). It writes only inside its own
+   throwaway folder and qualifies every family it covers on this exact Altium build.
+2. **The maintainer list:** a list of known-good Altium builds, signed with the etch update key. It ships with
+   etch and the daily `etch update check` fetches the newest one from the release. `etch upgrade status` and
+   `etch doctor` apply it to your Altium.
+3. **Your own override:** `etch upgrade qualify --manual --family <family> --reason "..."` (or `--all`), for
+   example after you tried the family by hand. `etch upgrade qualify --manual --revoke` takes your own
+   overrides back.
+
+`etch doctor` sums it up in one row, for example `altium  Altium 26.12.2.9: 285/285 actions compatible; writes
+qualified for 17/26 families (maintainer list)`, and `etch upgrade status` lists every family. A
+qualification counts only for the exact Altium build (version and module hashes) it was made on. The records
+are kept in `altium-qualification.json` beside the plugin's canary receipt:
+`%ProgramData%\Etch\Plugin\upgrade-gate\` on the Altium machine (`...\Plugin\instances\<id>\upgrade-gate\`
+for a named instance). The Windows account that runs Altium can write that folder (the installer grants it
+Modify on `%ProgramData%\Etch\Plugin`; other users cannot read it, because `server.json` there holds the
+credentials). A client in remote mode keeps its copy in `<state dir>\upgrade\` and also hands every record to
+the plugin (`POST /v1/altium-compat/records`), which writes it on the Altium machine; maintainer records travel
+with the signed list, which the plugin verifies itself. `ETCH_QUALIFICATION_FILE` overrides the client path
+(records are then not handed over). If the plugin is older than this check, `etch doctor` says
+"plugin too old for the compatibility check": run `etch setup` on the Altium machine.
+
+To run the self test:
+
+1. Use the Altium machine itself (local mode) or a client connected with `etch setup --connect` (remote mode).
+2. Nothing else is needed: the self test copies bundled fixtures to a throwaway folder on the host and
+   checks every family with writes there, never your documents. Each family ends `passed`, `failed`,
+   `skipped` or `not-self-testable`; the passed ones are qualified for writes on this Altium build
+   (records in `altium-qualification.json`). `--family F` reruns one family.
+3. Optional, extended canary: with the four site inputs set (`ETCH_CANARY_SCHLIB`, `ETCH_CANARY_PCBLIB`,
+   `ETCH_CANARY_OUTJOB`, `ETCH_CANARY_STEP`, or `upgrade_canary` in the etch config; see
+   [STANDALONE.md](STANDALONE.md)) a full run also checks the pin frame and the pose matrix. On a remote
+   client that also needs `ETCH_HOST_SSH=user@host` (or `host_ssh`) and `ssh` on PATH: the pose matrix hashes
+   Altium's executable and its STEP/IPC modules over ssh. Without it the check stops at once with
    `UPGRADE_HOST_SSH_MISSING` and stages nothing. On the Altium machine in local mode no ssh is needed.
-4. Run `etch upgrade check` from the checkout. When it is accepted, the warning goes away for this Altium build.
+4. Run `etch upgrade check`. It builds and deploys nothing; it checks the etch plugin Altium has loaded. Its
+   first output line names the mode (installed or source) and where the fixtures came from. If an installed
+   etch lacks one of its own canary fixtures (a damaged install), the check stops with
+   `UPGRADE_CANARY_FIXTURES_MISSING` before staging anything: reinstall etch.

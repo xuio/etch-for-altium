@@ -22,8 +22,10 @@ internal static class LibraryReleaseActions
         OutputFolders.Prepare(parameters, ServerConfig.Load(), "journal_path", "artifact_path");
         using var stateLocks = ProviderStateLock.AcquireMany(entries.Select(value => value.Source), "library.release.prepare");
         var rows = new JsonArray();
+        var staged = 0;
         foreach (var entry in entries)
         {
+            JobProgress.Report(staged++, entries.Count(), "Staging " + Path.GetFileName(entry.Source));
             RequireLibraryPath(entry.Source);
             RequireLibraryPath(entry.Target);
             RequireClosedOrUnmodified(client, entry.Target);
@@ -68,8 +70,10 @@ internal static class LibraryReleaseActions
         using var stateLocks = ProviderStateLock.AcquireMany(entries.Select(value => value.Target), "library.release.publish");
         var backupRoot = Path.Combine(Path.GetDirectoryName(journal)!, ".release-backups", release);
         Directory.CreateDirectory(backupRoot);
+        var checkedEntries = 0;
         foreach (var entry in entries)
         {
+            JobProgress.Report(checkedEntries++, entries.Count(), "Checking " + Path.GetFileName(entry.Target));
             RequireLibraryPath(entry.Source);
             RequireLibraryPath(entry.Target);
             RequireClosedOrUnmodified(client, entry.Target);

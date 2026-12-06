@@ -69,7 +69,7 @@ internal static class SchematicActions
             var component = (SCH.ISch_Component)created;
             AssertPinsInsideOwnerBounds(component);
             var bounds = SCH.ISch_GraphicalObjectHelper.BoundingRectangle((SCH.ISch_GraphicalObject)component);
-            var pins = ComponentChildren(component).Count(value => value.Internal_GetState_ObjectId() == (int)SCH.TObjectId.ePin);
+            var pins = ComponentChildren(component).Count(value => value.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("ePin"));
             return new
             {
                 status = "passed",
@@ -439,7 +439,7 @@ internal static class SchematicActions
             catch (Exception error) { throw new ApiException(422, "SCHEMATIC_COMPONENT_COPY_FAILED", operation.StableId, new { step, error = error.Message, error_type = error.GetType().FullName, hresult = error.HResult }); }
         }
         else
-            primitive = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, objectId, SCH.TObjectCreationMode.eCreate_Default) ?? throw new ApiException(422, "SCHEMATIC_PRIMITIVE_CREATE_FAILED", operation.Kind);
+            primitive = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, objectId, AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) ?? throw new ApiException(422, "SCHEMATIC_PRIMITIVE_CREATE_FAILED", operation.Kind);
         var finalizeStep = "set-unique-id";
         SCH.ISch_BasicContainer? created;
         try
@@ -531,7 +531,7 @@ internal static class SchematicActions
         {
             for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eHarnessEntry)
+                if (child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eHarnessEntry"))
                     continue;
                 var entry = (SCH.ISch_HarnessEntry)child;
                 if (!specs.TryGetValue(entry.GetState_UniqueId(), out var item))
@@ -744,7 +744,7 @@ internal static class SchematicActions
                 foreach (var item in RequiredArray(properties, "entries"))
                 {
                     JsonFields.Only(item, "harness entry", "stable_id", "name", "side", "distance_from_top_internal", "text_color", "override_display");
-                    var entry = (SCH.ISch_HarnessEntry)(SCH.GlobalVars.SchServer is null ? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "") : SCH.ISch_ServerInterfaceHelper.SchObjectFactory(SCH.GlobalVars.SchServer, SCH.TObjectId.eHarnessEntry, SCH.TObjectCreationMode.eCreate_Default) ?? throw new ApiException(422, "HARNESS_ENTRY_CREATE_FAILED", ""));
+                    var entry = (SCH.ISch_HarnessEntry)(SCH.GlobalVars.SchServer is null ? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "") : SCH.ISch_ServerInterfaceHelper.SchObjectFactory(SCH.GlobalVars.SchServer, AltiumEnum.Value<SCH.TObjectId>("eHarnessEntry"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) ?? throw new ApiException(422, "HARNESS_ENTRY_CREATE_FAILED", ""));
                     entry.SetState_UniqueId(RequiredString(item, "stable_id"));
                     entry.SetState_Name(RequiredString(item, "name"));
                     ((SCH.ISch_BasicContainer)harness).AddSchObject(entry);
@@ -791,7 +791,7 @@ internal static class SchematicActions
                 parameterSet.SetState_Style(Int(properties, "style", 0));
                 foreach (var pair in StringMap(properties, "parameters"))
                 {
-                    var parameter = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(SCH.GlobalVars.SchServer!, SCH.TObjectId.eParameter, SCH.TObjectCreationMode.eCreate_Default) as SCH.ISch_Parameter
+                    var parameter = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(SCH.GlobalVars.SchServer!, AltiumEnum.Value<SCH.TObjectId>("eParameter"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) as SCH.ISch_Parameter
                         ?? throw new ApiException(422, "PARAMETER_CREATE_FAILED", pair.Key);
                     parameter.SetState_UniqueId(primitive.GetState_UniqueId() + ":parameter:" + pair.Key);
                     parameter.SetState_Name(pair.Key);
@@ -850,7 +850,7 @@ internal static class SchematicActions
         var maxX = Math.Max(bounds.X1, bounds.X2);
         var minY = Math.Min(bounds.Y1, bounds.Y2);
         var maxY = Math.Max(bounds.Y1, bounds.Y2);
-        var pins = ComponentChildren(component).Where(value => value.Internal_GetState_ObjectId() == (int)SCH.TObjectId.ePin).Cast<SCH.ISch_Pin>().ToArray();
+        var pins = ComponentChildren(component).Where(value => value.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("ePin")).Cast<SCH.ISch_Pin>().ToArray();
         var outside = pins.Select(pin => new { pin, location = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)pin) })
             .Where(value => value.location.X < minX || value.location.X > maxX || value.location.Y < minY || value.location.Y > maxY)
             .Select(value => new { designator = value.pin.GetState_Designator(), name = value.pin.GetState_Name(), value.location }).ToArray();
@@ -879,7 +879,7 @@ internal static class SchematicActions
         DXP.Point? location = null;
         int? color = null;
         int? areaColor = null;
-        if (id == (int)SCH.TObjectId.eSignalHarness)
+        if (id == (int)AltiumEnum.Value<SCH.TObjectId>("eSignalHarness"))
         {
             if (value is not SCHInterfaces.IGraphicalObject signalGraphical)
                 throw new ApiException(409, "SIGNAL_HARNESS_GRAPHICAL_INTERFACE_UNAVAILABLE", "Native signal harness lacks the typed SCHInterfaces graphical interface.");
@@ -900,27 +900,27 @@ internal static class SchematicActions
                 }
             }
             catch (Exception) { }
-        object specific = id switch
+        object specific = AltiumEnum.NameOf((SCH.TObjectId)id) switch
         {
-            (int)SCH.TObjectId.eWire or (int)SCH.TObjectId.eBus => Polyline((SCH.ISch_Polygon)value),
-            (int)SCH.TObjectId.eBusEntry => BusEntryDetail((SCH.ISch_Line)value),
-            (int)SCH.TObjectId.eLine => new { kind = "line", corner = SCH.ISch_LineHelper.GetState_Corner((SCH.ISch_Line)value), line_width = (int)SCH.ISch_LineHelper.GetState_LineWidth((SCH.ISch_Line)value) },
-            (int)SCH.TObjectId.eRectangle => RectangleDetail("rectangle", (SCH.ISch_Rectangle)value),
-            (int)SCH.TObjectId.eTextFrame => new { kind = "text", text = value.GetState_Text(), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent(), word_wrap = ((SCH.ISch_TextFrame)value).GetState_WordWrap(), show_border = ((SCH.ISch_TextFrame)value).GetState_ShowBorder() },
-            (int)SCH.TObjectId.eImage => new { kind = "image", file_name = ((SCH.ISch_Image)value).GetState_FileName(), embedded = ((SCH.ISch_Image)value).GetState_EmbedImage(), keep_aspect = ((SCH.ISch_Image)value).GetState_KeepAspect(), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent() },
-            (int)SCH.TObjectId.eJunction => new { kind = "junction", size = SCH.ISch_JunctionHelper.GetState_Size((SCH.ISch_Junction)value) },
-            (int)SCH.TObjectId.eNetLabel => new { kind = "net-label", text = value.GetState_Text() },
-            (int)SCH.TObjectId.ePowerObject => new { kind = "power-port", name = value.GetState_Text() },
-            (int)SCH.TObjectId.ePort => new { kind = "port", name = ((SCH.ISch_Port)value).GetState_Name(), width_internal = ((SCH.ISch_Port)value).GetState_Width(), height_internal = ((SCH.ISch_Port)value).GetState_Height(), auto_size = ((SCH.ISch_Port)value).GetState_AutoSize(), harness_type = ReadHarnessType(value) },
-            (int)SCH.TObjectId.eSignalHarness => SignalHarnessDetail(value),
-            (int)SCH.TObjectId.eBlanket => Polyline((SCH.ISch_Polygon)value, "blanket"),
-            (int)SCH.TObjectId.eParameterSet => ParameterSetDetail((SCH.ISch_ParameterSet)value),
-            (int)SCH.TObjectId.eHarnessConnector => HarnessDetail((SCH.ISch_HarnessConnector)value, includeNative),
-            (int)SCH.TObjectId.eNoERC => new { kind = "no_erc" },
-            (int)SCH.TObjectId.eSchComponent => ComponentDetail((SCH.ISch_Component)value),
+            "eWire" or "eBus" => Polyline((SCH.ISch_Polygon)value),
+            "eBusEntry" => BusEntryDetail((SCH.ISch_Line)value),
+            "eLine" => new { kind = "line", corner = SCH.ISch_LineHelper.GetState_Corner((SCH.ISch_Line)value), line_width = (int)SCH.ISch_LineHelper.GetState_LineWidth((SCH.ISch_Line)value) },
+            "eRectangle" => RectangleDetail("rectangle", (SCH.ISch_Rectangle)value),
+            "eTextFrame" => new { kind = "text", text = value.GetState_Text(), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent(), word_wrap = ((SCH.ISch_TextFrame)value).GetState_WordWrap(), show_border = ((SCH.ISch_TextFrame)value).GetState_ShowBorder() },
+            "eImage" => new { kind = "image", file_name = ((SCH.ISch_Image)value).GetState_FileName(), embedded = ((SCH.ISch_Image)value).GetState_EmbedImage(), keep_aspect = ((SCH.ISch_Image)value).GetState_KeepAspect(), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent() },
+            "eJunction" => new { kind = "junction", size = SCH.ISch_JunctionHelper.GetState_Size((SCH.ISch_Junction)value) },
+            "eNetLabel" => new { kind = "net-label", text = value.GetState_Text() },
+            "ePowerObject" => new { kind = "power-port", name = value.GetState_Text() },
+            "ePort" => new { kind = "port", name = ((SCH.ISch_Port)value).GetState_Name(), width_internal = ((SCH.ISch_Port)value).GetState_Width(), height_internal = ((SCH.ISch_Port)value).GetState_Height(), auto_size = ((SCH.ISch_Port)value).GetState_AutoSize(), harness_type = ReadHarnessType(value) },
+            "eSignalHarness" => SignalHarnessDetail(value),
+            "eBlanket" => Polyline((SCH.ISch_Polygon)value, "blanket"),
+            "eParameterSet" => ParameterSetDetail((SCH.ISch_ParameterSet)value),
+            "eHarnessConnector" => HarnessDetail((SCH.ISch_HarnessConnector)value, includeNative),
+            "eNoERC" => new { kind = "no_erc" },
+            "eSchComponent" => ComponentDetail((SCH.ISch_Component)value),
             _ => new { kind = "other" }
         };
-        var nativeParameters = includeNative && id is (int)SCH.TObjectId.eHarnessConnector or (int)SCH.TObjectId.eWire or (int)SCH.TObjectId.eSignalHarness
+        var nativeParameters = includeNative && AltiumEnum.NameOf((SCH.TObjectId)id) is "eHarnessConnector" or "eWire" or "eSignalHarness"
             ? value.ExportToParameters() : null;
         return new
         {
@@ -938,7 +938,7 @@ internal static class SchematicActions
 
     private static object Polyline(SCH.ISch_Polygon value, string? forcedKind = null) => new
     {
-        kind = forcedKind ?? (value.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eBus ? "bus" : "wire"),
+        kind = forcedKind ?? (value.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eBus") ? "bus" : "wire"),
         vertices = Enumerable.Range(1, value.GetState_VerticesCount()).Select(index => SCH.ISch_PolygonHelper.GetState_Vertex(value, index)).ToArray(),
         line_width = (int)SCH.ISch_PolygonHelper.GetState_LineWidth(value)
     };
@@ -962,7 +962,7 @@ internal static class SchematicActions
         try
         {
             for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
-                if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eHarnessEntry)
+                if (child.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eHarnessEntry"))
                 {
                     var entry = (SCH.ISch_HarnessEntry)child;
                     var location = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)entry);
@@ -1013,7 +1013,7 @@ internal static class SchematicActions
         try
         {
             for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
-                if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eParameter)
+                if (child.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eParameter"))
                 {
                     var parameter = (SCH.ISch_Parameter)child;
                     parameters[parameter.GetState_Name()] = parameter.GetState_Text();
@@ -1087,7 +1087,7 @@ internal static class SchematicActions
         finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(value, ref owned); }
         return [.. children];
     }
-    private static int ComponentChildCount(SCH.ISch_Component value, bool pinsOnly) => ComponentChildren(value).Count(child => !pinsOnly || child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.ePin);
+    private static int ComponentChildCount(SCH.ISch_Component value, bool pinsOnly) => ComponentChildren(value).Count(child => !pinsOnly || child.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("ePin"));
     private static SortedDictionary<int, int> ComponentSymbolChildCounts(SCH.ISch_Component value) => new(ComponentChildren(value).Where(IsReplicatedSymbolChild).GroupBy(child => child.Internal_GetState_ObjectId()).ToDictionary(group => group.Key, group => group.Count()));
     private static bool ComponentSymbolChildrenPresent(SCH.ISch_Component source, SCH.ISch_Component target)
     {
@@ -1107,9 +1107,9 @@ internal static class SchematicActions
     }
     private static bool IsReplicatedSymbolChild(SCH.ISch_BasicContainer child)
     {
-        if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eDesignator)
+        if (child.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eDesignator"))
             return false;
-        return child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eParameter || child is not SCH.ISch_Parameter parameter || !parameter.GetState_Name().Equals("Comment", StringComparison.OrdinalIgnoreCase);
+        return child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eParameter") || child is not SCH.ISch_Parameter parameter || !parameter.GetState_Name().Equals("Comment", StringComparison.OrdinalIgnoreCase);
     }
     private static object? AttachedTextDetail(SCH.ISch_BasicContainer? value)
     {
@@ -1181,22 +1181,22 @@ internal static class SchematicActions
     }
     private static SCH.TObjectId ObjectId(string kind) => kind switch
     {
-        "wire" => SCH.TObjectId.eWire,
-        "bus" => SCH.TObjectId.eBus,
-        "bus-entry" => SCH.TObjectId.eBusEntry,
-        "line" => SCH.TObjectId.eLine,
-        "rectangle" => SCH.TObjectId.eRectangle,
-        "text" => SCH.TObjectId.eTextFrame,
-        "image" => SCH.TObjectId.eImage,
-        "net-label" => SCH.TObjectId.eNetLabel,
-        "power-port" => SCH.TObjectId.ePowerObject,
-        "port" => SCH.TObjectId.ePort,
-        "no-connect" or "no_erc" => SCH.TObjectId.eNoERC,
-        "signal-harness" => SCH.TObjectId.eSignalHarness,
-        "harness-connector" => SCH.TObjectId.eHarnessConnector,
-        "blanket" => SCH.TObjectId.eBlanket,
-        "parameter-set" or "directive" => SCH.TObjectId.eParameterSet,
-        "component" => SCH.TObjectId.eSchComponent,
+        "wire" => AltiumEnum.Value<SCH.TObjectId>("eWire"),
+        "bus" => AltiumEnum.Value<SCH.TObjectId>("eBus"),
+        "bus-entry" => AltiumEnum.Value<SCH.TObjectId>("eBusEntry"),
+        "line" => AltiumEnum.Value<SCH.TObjectId>("eLine"),
+        "rectangle" => AltiumEnum.Value<SCH.TObjectId>("eRectangle"),
+        "text" => AltiumEnum.Value<SCH.TObjectId>("eTextFrame"),
+        "image" => AltiumEnum.Value<SCH.TObjectId>("eImage"),
+        "net-label" => AltiumEnum.Value<SCH.TObjectId>("eNetLabel"),
+        "power-port" => AltiumEnum.Value<SCH.TObjectId>("ePowerObject"),
+        "port" => AltiumEnum.Value<SCH.TObjectId>("ePort"),
+        "no-connect" or "no_erc" => AltiumEnum.Value<SCH.TObjectId>("eNoERC"),
+        "signal-harness" => AltiumEnum.Value<SCH.TObjectId>("eSignalHarness"),
+        "harness-connector" => AltiumEnum.Value<SCH.TObjectId>("eHarnessConnector"),
+        "blanket" => AltiumEnum.Value<SCH.TObjectId>("eBlanket"),
+        "parameter-set" or "directive" => AltiumEnum.Value<SCH.TObjectId>("eParameterSet"),
+        "component" => AltiumEnum.Value<SCH.TObjectId>("eSchComponent"),
         _ => throw new ApiException(400, "UNSUPPORTED_SCHEMATIC_PRIMITIVE", kind)
     };
     private static bool SchematicPrimitiveMatches(Operation operation, JsonElement actual)

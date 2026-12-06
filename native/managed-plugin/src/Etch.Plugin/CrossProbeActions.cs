@@ -150,17 +150,17 @@ internal static class CrossProbeActions
                     var net = "";
                     var childParent = parentDesignator;
                     var childCapture = parentUniqueId;
-                    if (objectId == (int)SCH.TObjectId.eSchComponent)
+                    if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     {
                         designator = SCH.ISch_ComponentHelper.GetState_SchDesignator((SCH.ISch_Component)value)?.GetState_Text() ?? "";
                         childParent = designator;
                         childCapture = uniqueId;
                     }
-                    else if (objectId == (int)SCH.TObjectId.ePin)
+                    else if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
                         terminal = ((SCH.ISch_Pin)value).GetState_Designator() ?? "";
-                    else if (objectId == (int)SCH.TObjectId.eNetLabel)
+                    else if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eNetLabel"))
                         net = value.GetState_Text() ?? "";
-                    else if (objectId == (int)SCH.TObjectId.ePort)
+                    else if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePort"))
                         net = ((SCH.ISch_Port)value).GetState_Name() ?? "";
                     long[]? location = null;
                     try
@@ -169,9 +169,9 @@ internal static class CrossProbeActions
                         location = [NativeUnits.CoordToNanometers(point.X), NativeUnits.CoordToNanometers(point.Y)];
                     }
                     catch { }
-                    var compiledUniqueId = objectId == (int)SCH.TObjectId.ePin && !string.IsNullOrWhiteSpace(parentUniqueId) && !string.IsNullOrWhiteSpace(terminal) ? "\\" + parentUniqueId + "-" + terminal : "";
-                    rows.Add(new JsonObject { ["stable_address"] = $"sch/{sheetHash[7..16]}/{uniqueId}", ["resource_hash"] = sheetHash, ["sheet_unique_id"] = sheetUniqueId, ["unique_id"] = uniqueId, ["compiled_unique_id"] = compiledUniqueId, ["capture_unique_id"] = objectId == (int)SCH.TObjectId.ePin ? childCapture ?? uniqueId : uniqueId, ["kind"] = ((SCH.TObjectId)objectId).ToString(), ["designator"] = designator, ["terminal"] = terminal, ["net_name"] = net, ["location_nm"] = location is null ? null : new JsonArray(location.Select(v => (JsonNode?)v).ToArray()), ["native_path"] = path });
-                    if (objectId is (int)SCH.TObjectId.eSchComponent or (int)SCH.TObjectId.eSheetSymbol or (int)SCH.TObjectId.eReuseSheetSymbol or (int)SCH.TObjectId.eHarnessConnector or (int)SCH.TObjectId.eParameterSet)
+                    var compiledUniqueId = objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePin") && !string.IsNullOrWhiteSpace(parentUniqueId) && !string.IsNullOrWhiteSpace(terminal) ? "\\" + parentUniqueId + "-" + terminal : "";
+                    rows.Add(new JsonObject { ["stable_address"] = $"sch/{sheetHash[7..16]}/{uniqueId}", ["resource_hash"] = sheetHash, ["sheet_unique_id"] = sheetUniqueId, ["unique_id"] = uniqueId, ["compiled_unique_id"] = compiledUniqueId, ["capture_unique_id"] = objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePin") ? childCapture ?? uniqueId : uniqueId, ["kind"] = ((SCH.TObjectId)objectId).ToString(), ["designator"] = designator, ["terminal"] = terminal, ["net_name"] = net, ["location_nm"] = location is null ? null : new JsonArray(location.Select(v => (JsonNode?)v).ToArray()), ["native_path"] = path });
+                    if (AltiumEnum.NameOf((SCH.TObjectId)objectId) is "eSchComponent" or "eSheetSymbol" or "eReuseSheetSymbol" or "eHarnessConnector" or "eParameterSet")
                         WalkSch(value, rows, path, sheetHash, sheetUniqueId, childParent, childCapture);
                 }
                 catch { /* unsupported optional native interface: omit rather than guess */ }
@@ -203,7 +203,7 @@ internal static class CrossProbeActions
                     var terminal = "";
                     var net = RoomActions.NetName(value) ?? "";
                     long[]? location = null;
-                    if (objectId == (int)PCB.TObjectId.eComponentObject)
+                    if (objectId == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
                     {
                         var component = (PCB.IPCB_Component)value;
                         designator = PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? component.GetState_SourceDesignator() ?? "";
@@ -211,18 +211,18 @@ internal static class CrossProbeActions
                         var group = (PCB.IPCB_Group)component;
                         location = [NativeUnits.CoordToNanometers(group.GetState_XLocation()), NativeUnits.CoordToNanometers(group.GetState_YLocation())];
                     }
-                    else if (objectId == (int)PCB.TObjectId.ePadObject)
+                    else if (objectId == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
                     {
                         var pad = (PCB.IPCB_Pad)value;
                         terminal = pad.GetState_Name() ?? "";
                         location = [NativeUnits.CoordToNanometers(pad.GetState_XLocation()), NativeUnits.CoordToNanometers(pad.GetState_YLocation())];
                     }
-                    else if (objectId == (int)PCB.TObjectId.eViaObject)
+                    else if (objectId == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject"))
                     {
                         var via = (PCB.IPCB_Via)value;
                         location = [NativeUnits.CoordToNanometers(via.GetState_XLocation()), NativeUnits.CoordToNanometers(via.GetState_YLocation())];
                     }
-                    else if (objectId == (int)PCB.TObjectId.eNetObject)
+                    else if (objectId == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject"))
                         net = ((PCB.IPCB_Net)value).GetState_Name() ?? "";
                     rows.Add(new JsonObject { ["stable_address"] = $"pcb/{kind}/{id}", ["resource_hash"] = hash, ["unique_id"] = id, ["capture_unique_id"] = id, ["kind"] = kind, ["designator"] = designator, ["source_unique_id"] = sourceUid, ["terminal"] = terminal, ["net_name"] = net, ["layer"] = PCB.IPCB_PrimitiveHelper.GetState_Layer(value).ToString(), ["location_nm"] = location is null ? null : new JsonArray(location.Select(v => (JsonNode?)v).ToArray()), ["native_path"] = path });
                 }

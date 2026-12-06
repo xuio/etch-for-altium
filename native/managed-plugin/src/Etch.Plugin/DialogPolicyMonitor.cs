@@ -949,6 +949,7 @@ internal static class DialogPolicyMonitor
     private static string IncidentRoot() => Path.Combine(ServerConfig.Root, "dialog-incidents");
     private static void AtomicWrite(string path, byte[] content)
     {
+        using var profSpan = Prof.Span("file.write");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllBytes(temporary, content);

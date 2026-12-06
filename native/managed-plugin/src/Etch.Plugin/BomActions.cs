@@ -324,7 +324,7 @@ internal static class BomActions
         try
         {
             for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
-                if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eParameter)
+                if (child.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eParameter"))
                 {
                     var p = (SCH.ISch_Parameter)child;
                     var name = p.GetState_Name();
@@ -349,7 +349,7 @@ internal static class BomActions
                 foreach (var duplicate in prior)
                     component.RemoveSchObject(duplicate);
             }
-            var p = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, SCH.TObjectId.eParameter, SCH.TObjectCreationMode.eCreate_Default) as SCH.ISch_Parameter ?? throw new ApiException(422, "PARAMETER_CREATE_FAILED", pair.Key);
+            var p = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("eParameter"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) as SCH.ISch_Parameter ?? throw new ApiException(422, "PARAMETER_CREATE_FAILED", pair.Key);
             p.SetState_UniqueId(uniqueId);
             p.SetState_Name(pair.Key);
             p.SetState_Text(pair.Value);
@@ -372,7 +372,7 @@ internal static class BomActions
         {
             for (var item = SCH.ISch_IteratorHelper.FirstSchObject(iterator); item is not null; item = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (item.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSchComponent)
+                if (item.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     continue;
                 var component = (SCH.ISch_Component)item;
                 var nativeDesignator = SCH.ISch_ComponentHelper.GetState_SchDesignator(component)?.GetState_Text() ?? "";
@@ -385,7 +385,7 @@ internal static class BomActions
                 try
                 {
                     for (var child = SCH.ISch_IteratorHelper.FirstSchObject(children); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(children))
-                        if (child.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eParameter)
+                        if (child.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eParameter"))
                         {
                             var p = (SCH.ISch_Parameter)child;
                             values[p.GetState_Name()] = p.GetState_Text();
@@ -405,7 +405,7 @@ internal static class BomActions
         {
             for (var item = SCH.ISch_IteratorHelper.FirstSchObject(iterator); item is not null; item = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (item.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSchComponent)
+                if (item.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     continue;
                 var c = (SCH.ISch_Component)item;
                 var designator = SCH.ISch_ComponentHelper.GetState_SchDesignator(c)?.GetState_Text() ?? "";
@@ -487,7 +487,7 @@ internal static class BomActions
             var v = IProjectVariantHelper.DM_Variations(variant, i);
             if (v is null)
                 continue;
-            result[v.DM_PhysicalDesignator()] = new(IComponentVariationHelper.DM_VariationKind(v) != TVariationKind.eVariation_NotFitted, v.DM_AlternatePart() ?? "");
+            result[v.DM_PhysicalDesignator()] = new(IComponentVariationHelper.DM_VariationKind(v) != AltiumEnum.Value<TVariationKind>("eVariation_NotFitted"), v.DM_AlternatePart() ?? "");
         }
         return result;
     }

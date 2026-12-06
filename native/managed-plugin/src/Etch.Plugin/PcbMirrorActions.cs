@@ -13,6 +13,7 @@ internal static class PcbMirrorActions
 {
     internal static object Pull(IClient client, JsonElement parameters)
     {
+        using var profPull = Prof.Span("design_pcb.pull");
         JsonFields.Only(parameters, "design.pcb.pull params", "path", "output_directory", "snapshot_path", "policy_hash", "force_refresh", "identity_seed_bundle_path");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "path"));
@@ -172,16 +173,16 @@ internal static class PcbMirrorActions
                     keepouts.Add(PcbKeepoutState.Snapshot(board, primitive));
                     continue;
                 }
-                switch (objectId)
+                switch (AltiumEnum.NameOf(objectId))
                 {
-                    case PCB.TObjectId.eComponentObject:
+                    case "eComponentObject":
                         components.Add(Component((PCB.IPCB_Component)primitive));
                         break;
-                    case PCB.TObjectId.eNetObject:
+                    case "eNetObject":
                         var net = (PCB.IPCB_Net)primitive;
                         nets.Add(new JsonObject { ["name"] = net.GetState_Name() ?? "", ["unique_id"] = net.GetState_UniqueId() ?? "" });
                         break;
-                    case PCB.TObjectId.ePadObject:
+                    case "ePadObject":
                         var pad = (PCB.IPCB_Pad)primitive;
                         var padNet = RoomActions.NetName(primitive);
                         var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(primitive);
@@ -193,9 +194,9 @@ internal static class PcbMirrorActions
                         }
                         observedOnly["pad"] = observedOnly.GetValueOrDefault("pad") + 1;
                         break;
-                    case PCB.TObjectId.eTrackObject:
-                    case PCB.TObjectId.eArcObject:
-                    case PCB.TObjectId.eViaObject:
+                    case "eTrackObject":
+                    case "eArcObject":
+                    case "eViaObject":
                         var routeNet = RoomActions.NetName(primitive);
                         if (routeNet is null)
                         {
@@ -206,48 +207,48 @@ internal static class PcbMirrorActions
                             routes[routeNet] = segments = [];
                         segments.Add(RouteSegment(board, primitive, routeNet));
                         break;
-                    case PCB.TObjectId.eClassObject:
+                    case "eClassObject":
                         classes.Add(Class((PCB.IPCB_ObjectClass)primitive));
                         break;
-                    case PCB.TObjectId.eRuleObject:
+                    case "eRuleObject":
                         var rule = (PCB.IPCB_Rule)primitive;
-                        if (PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == PCB.TRuleKind.eRule_ConfinementConstraint)
+                        if (PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint"))
                             rooms.Add(Room((PCB.IPCB_ConfinementConstraint)rule));
                         else
                             rules.Add(Rule(rule, board));
                         break;
-                    case PCB.TObjectId.ePolyObject:
+                    case "ePolyObject":
                         polygons.Add(Polygon(board, (PCB.IPCB_Polygon)primitive));
                         break;
-                    case PCB.TObjectId.eViolationObject:
+                    case "eViolationObject":
                         observedOnly["violation"] = observedOnly.GetValueOrDefault("violation") + 1;
                         break;
                     // Altium materializes ratsnest connection records from the compiled
                     // net topology.  They are derived display/navigation state: the
                     // managed authority is the net endpoint membership above, never an
                     // independently writable connection primitive.
-                    case PCB.TObjectId.eConnectionObject:
+                    case "eConnectionObject":
                         observedOnly["connection"] = observedOnly.GetValueOrDefault("connection") + 1;
                         break;
-                    case PCB.TObjectId.eComponentBodyObject:
+                    case "eComponentBodyObject":
                         observedOnly["component-body"] = observedOnly.GetValueOrDefault("component-body") + 1;
                         break;
-                    case PCB.TObjectId.eTextObject:
+                    case "eTextObject":
                         observedOnly["text"] = observedOnly.GetValueOrDefault("text") + 1;
                         break;
-                    case PCB.TObjectId.eFillObject:
+                    case "eFillObject":
                         observedOnly["fill"] = observedOnly.GetValueOrDefault("fill") + 1;
                         break;
-                    case PCB.TObjectId.eRegionObject:
+                    case "eRegionObject":
                         observedOnly["region"] = observedOnly.GetValueOrDefault("region") + 1;
                         break;
-                    case PCB.TObjectId.eDimensionObject:
+                    case "eDimensionObject":
                         observedOnly["dimension"] = observedOnly.GetValueOrDefault("dimension") + 1;
                         break;
-                    case PCB.TObjectId.eDifferentialPairObject:
+                    case "eDifferentialPairObject":
                         differentialPairs.Add(DifferentialPair((PCB.IPCB_DifferentialPair)primitive));
                         break;
-                    case PCB.TObjectId.eFromToObject:
+                    case "eFromToObject":
                         fromTos.Add(FromTo((PCB.IPCB_FromTo)primitive));
                         break;
                     // AD materializes an internal-plane layer as one or more split-plane
@@ -255,7 +256,7 @@ internal static class PcbMirrorActions
                     // authoritative M7 state is the layer-stack plane_net_address; the
                     // derived segmentation stays visible but observe-only until polygon
                     // intent is promoted in M12.
-                    case PCB.TObjectId.eSplitPlaneObject:
+                    case "eSplitPlaneObject":
                         observedOnly["split-plane"] = observedOnly.GetValueOrDefault("split-plane") + 1;
                         break;
                     default:
@@ -267,7 +268,7 @@ internal static class PcbMirrorActions
                             ["address"] = "pcb/native/" + ((int)objectId).ToString(),
                             ["message"] = "Native PcbDoc object family is not mapped by the mirror codec.",
                             ["capability"] = "observe",
-                            ["native"] = new JsonObject { ["object_id"] = (int)objectId, ["family"] = family }
+                            ["native"] = new JsonObject { ["object_id"] = (int)objectId, ["object_kind"] = AltiumKinds.PcbObject((int)objectId), ["family"] = family }
                         });
                         break;
                 }
@@ -353,6 +354,7 @@ internal static class PcbMirrorActions
                 stack.Add(new JsonObject
                 {
                     ["layer_id"] = layer.GetID(),
+                    ["layer_kind"] = AltiumKinds.Layer(Convert.ToInt64(layer.GetID())),
                     ["layer_name"] = board.LayerName(layer),
                     ["diameter_nm"] = NativeUnits.CoordToNanometers(data.GetState_Diameter())
                 });
@@ -442,7 +444,7 @@ internal static class PcbMirrorActions
         // normalizing FlippedOnLayer back to false. The native layer is the
         // authoritative side discriminator in that representation.
         var layer = PCB.IPCB_PrimitiveHelper.GetState_Layer(primitive);
-        var bottom = value.GetState_FlippedOnLayer() || layer == PCB.TV6_Layer.eV6_BottomLayer;
+        var bottom = value.GetState_FlippedOnLayer() || layer == AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
         string? Optional(Func<string?> read)
         {
             try
@@ -496,15 +498,15 @@ internal static class PcbMirrorActions
     {
         var layer = RoomActions.LayerName(board, primitive) ?? "Multi-Layer";
         var common = new JsonObject { ["kind"] = RoomActions.Family(primitive), ["layer"] = layer, ["net_name"] = netName, ["union_id"] = primitive.GetState_UnionIndex() == 0 ? null : primitive.GetState_UnionIndex().ToString() };
-        switch ((PCB.TObjectId)primitive.Internal_GetState_ObjectID())
+        switch (AltiumEnum.NameOf((PCB.TObjectId)primitive.Internal_GetState_ObjectID()))
         {
-            case PCB.TObjectId.eTrackObject:
+            case "eTrackObject":
                 var track = (PCB.IPCB_Track)primitive;
                 common["start_nm"] = new JsonArray(NativeUnits.CoordToNanometers(track.GetState_X1()), NativeUnits.CoordToNanometers(track.GetState_Y1()));
                 common["end_nm"] = new JsonArray(NativeUnits.CoordToNanometers(track.GetState_X2()), NativeUnits.CoordToNanometers(track.GetState_Y2()));
                 common["width_nm"] = NativeUnits.CoordToNanometers(track.GetState_Width());
                 break;
-            case PCB.TObjectId.eArcObject:
+            case "eArcObject":
                 var arc = (PCB.IPCB_Arc)primitive;
                 common["center_nm"] = new JsonArray(NativeUnits.CoordToNanometers(arc.GetState_CenterX()), NativeUnits.CoordToNanometers(arc.GetState_CenterY()));
                 common["radius_nm"] = NativeUnits.CoordToNanometers(arc.GetState_Radius());
@@ -512,7 +514,7 @@ internal static class PcbMirrorActions
                 common["end_angle_udeg"] = (long)Math.Round(arc.GetState_EndAngle() * 1_000_000);
                 common["width_nm"] = NativeUnits.CoordToNanometers(arc.GetState_LineWidth());
                 break;
-            case PCB.TObjectId.eViaObject:
+            case "eViaObject":
                 var via = (PCB.IPCB_Via)primitive;
                 common["at_nm"] = new JsonArray(NativeUnits.CoordToNanometers(via.GetState_XLocation()), NativeUnits.CoordToNanometers(via.GetState_YLocation()));
                 common["diameter_nm"] = NativeUnits.CoordToNanometers(via.GetState_Size());
@@ -533,7 +535,7 @@ internal static class PcbMirrorActions
         {
             ["name"] = name,
             ["native_unique_id"] = value.GetState_UniqueId() ?? "",
-            ["class_kind"] = kind == (int)PCB.TClassMemberKind.eClassMemberKind_Net ? "net" : kind == (int)PCB.TClassMemberKind.eClassMemberKind_Component ? "component" : kind == (int)PCB.TClassMemberKind.eClassMemberKind_DifferentialPair ? "differential-pair" : kind == (int)PCB.TClassMemberKind.eClassMemberKind_FromTo ? "xsignal" : "native-" + kind,
+            ["class_kind"] = kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net") ? "net" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component") ? "component" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair") ? "differential-pair" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo") ? "xsignal" : "native-" + kind,
             ["native_member_kind"] = kind,
             ["members"] = new JsonArray(Enumerable.Range(0, count).Select(index => (JsonNode?)value.GetState_MemberName(index)).ToArray()),
             ["generated"] = count == 0 && name.StartsWith("All ", StringComparison.OrdinalIgnoreCase)
@@ -635,7 +637,7 @@ internal static class PcbMirrorActions
             ["name"] = value.GetState_Name() ?? "",
             ["native_unique_id"] = value.GetState_UniqueId() ?? "",
             ["component_class_name"] = className,
-            ["native_kind"] = (int)PCB.TRuleKind.eRule_ConfinementConstraint,
+            ["native_kind"] = (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint"),
             ["scope1"] = scope,
             ["scope2"] = value.GetState_Scope2Expression() ?? "",
             ["enabled"] = value.GetState_DRCEnabled(),
@@ -662,7 +664,7 @@ internal static class PcbMirrorActions
         var boundary = new JsonArray(Enumerable.Range(0, value.GetState_PointCount()).Select(index =>
         {
             var segment = PCB.IPCB_PolygonHelper.GetState_Segments(value, index);
-            var line = segment.Kind == PCB.TPolySegmentType.ePolySegmentLine;
+            var line = segment.Kind == AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine");
             return (JsonNode?)new JsonObject
             {
                 ["kind"] = line ? "line" : "arc",
@@ -682,6 +684,7 @@ internal static class PcbMirrorActions
             ["unique_id"] = value.GetState_UniqueId() ?? "",
             ["layer_name"] = RoomActions.LayerName(board, value),
             ["layer_id"] = (int)PCB.IPCB_PrimitiveHelper.GetState_Layer(value),
+            ["layer_kind"] = AltiumKinds.Layer((int)PCB.IPCB_PrimitiveHelper.GetState_Layer(value)),
             ["net_name"] = netName,
             ["boundary"] = boundary,
             ["enabled"] = value.GetState_Enabled(),
@@ -736,7 +739,7 @@ internal static class PcbMirrorActions
             var electrical = layer as PCB.IPCB_ElectricalLayer;
             var dielectric = PCB.IPCB_LayerObject_V7Helper.Dielectric(layer);
             var layerId = PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
-            var isPlane = layerId >= PCB.TV6_Layer.eV6_InternalPlane1 && layerId <= PCB.TV6_Layer.eV6_InternalPlane16;
+            var isPlane = layerId >= AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && layerId <= AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
             var dielectricSpec = dielectric is null ? null : new JsonObject
             {
                 ["material"] = dielectric.GetState_DielectricMaterial() ?? "",
@@ -750,6 +753,7 @@ internal static class PcbMirrorActions
             {
                 ["index"] = index++,
                 ["layer_id"] = (int)layerId,
+                ["layer_kind"] = AltiumKinds.Layer((int)layerId),
                 ["name"] = legacy?.GetState_LayerName() ?? "",
                 ["role"] = isPlane ? "internal-plane" : electrical is not null ? "signal" : "other",
                 ["copper_thickness_nm"] = electrical is null ? null : NativeUnits.CoordToNanometers(electrical.GetState_CopperThickness()),
@@ -770,7 +774,7 @@ internal static class PcbMirrorActions
         for (var index = 0; index < count; index++)
         {
             var segment = PCB.IPCB_PolygonHelper.GetState_Segments(outline, index);
-            rows.Add(new JsonObject { ["kind"] = segment.Kind == PCB.TPolySegmentType.ePolySegmentLine ? "line" : "arc", ["vertex_nm"] = new JsonArray(NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy)), ["center_nm"] = segment.Kind == PCB.TPolySegmentType.ePolySegmentLine ? null : new JsonArray(NativeUnits.CoordToNanometers(segment.Cx), NativeUnits.CoordToNanometers(segment.Cy)), ["radius_nm"] = segment.Kind == PCB.TPolySegmentType.ePolySegmentLine ? null : NativeUnits.CoordToNanometers(segment.Radius), ["start_angle_udeg"] = segment.Kind == PCB.TPolySegmentType.ePolySegmentLine ? null : (long)Math.Round(segment.Angle1 * 1_000_000), ["end_angle_udeg"] = segment.Kind == PCB.TPolySegmentType.ePolySegmentLine ? null : (long)Math.Round(segment.Angle2 * 1_000_000) });
+            rows.Add(new JsonObject { ["kind"] = segment.Kind == AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine") ? "line" : "arc", ["vertex_nm"] = new JsonArray(NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy)), ["center_nm"] = segment.Kind == AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine") ? null : new JsonArray(NativeUnits.CoordToNanometers(segment.Cx), NativeUnits.CoordToNanometers(segment.Cy)), ["radius_nm"] = segment.Kind == AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine") ? null : NativeUnits.CoordToNanometers(segment.Radius), ["start_angle_udeg"] = segment.Kind == AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine") ? null : (long)Math.Round(segment.Angle1 * 1_000_000), ["end_angle_udeg"] = segment.Kind == AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine") ? null : (long)Math.Round(segment.Angle2 * 1_000_000) });
         }
         return rows;
     }

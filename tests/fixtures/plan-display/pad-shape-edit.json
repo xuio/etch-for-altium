@@ -1,0 +1,335 @@
+{
+  "_comment": "A real host plan for a one-pad edit (pad 1 shape rectangular -> rounded) and the desired file it was planned from. The host diffs the canonically sorted primitive list by position, so the edit shows as 20 property_changes.",
+  "operation": {
+    "address": "pcblib.footprint.relay_hfd4_smt",
+    "name": "RELAY_HFD4_SMT",
+    "action": "update",
+    "reason": "semantic state differs",
+    "before_hash": "sha256:9f540d799f10db7aabebb81653bcdc350f969e3efe8d941e40b5d86e169c863d",
+    "after_hash": "sha256:802030d8784a2e9456e3c1590d276630e32fad438212c180664fec0ab88d72d9",
+    "risks": [],
+    "required_approvals": [],
+    "property_changes": [
+      {
+        "path": "$/primitives/0/designator",
+        "before": "1",
+        "after": "2"
+      },
+      {
+        "path": "$/primitives/0/x_internal",
+        "before": -1496063,
+        "after": -236220
+      },
+      {
+        "path": "$/primitives/1/designator",
+        "before": "2",
+        "after": "3"
+      },
+      {
+        "path": "$/primitives/1/x_internal",
+        "before": -236220,
+        "after": 629921
+      },
+      {
+        "path": "$/primitives/2/designator",
+        "before": "3",
+        "after": "4"
+      },
+      {
+        "path": "$/primitives/2/x_internal",
+        "before": 629921,
+        "after": 1496063
+      },
+      {
+        "path": "$/primitives/3/designator",
+        "before": "4",
+        "after": "5"
+      },
+      {
+        "path": "$/primitives/3/y_internal",
+        "before": 1250000,
+        "after": -1250000
+      },
+      {
+        "path": "$/primitives/4/designator",
+        "before": "5",
+        "after": "6"
+      },
+      {
+        "path": "$/primitives/4/x_internal",
+        "before": 1496063,
+        "after": 629921
+      },
+      {
+        "path": "$/primitives/5/designator",
+        "before": "6",
+        "after": "7"
+      },
+      {
+        "path": "$/primitives/5/x_internal",
+        "before": 629921,
+        "after": -236220
+      },
+      {
+        "path": "$/primitives/6/designator",
+        "before": "7",
+        "after": "8"
+      },
+      {
+        "path": "$/primitives/6/x_internal",
+        "before": -236220,
+        "after": -1496063
+      },
+      {
+        "path": "$/primitives/7/bottom_shape",
+        "before": "rectangular",
+        "after": "rounded"
+      },
+      {
+        "path": "$/primitives/7/designator",
+        "before": "8",
+        "after": "1"
+      },
+      {
+        "path": "$/primitives/7/mid_shape",
+        "before": "rectangular",
+        "after": "rounded"
+      },
+      {
+        "path": "$/primitives/7/shape",
+        "before": "rectangular",
+        "after": "rounded"
+      },
+      {
+        "path": "$/primitives/7/top_shape",
+        "before": "rectangular",
+        "after": "rounded"
+      },
+      {
+        "path": "$/primitives/7/y_internal",
+        "before": -1250000,
+        "after": 1250000
+      }
+    ]
+  },
+  "desired": {
+    "assets": [
+      {
+        "kind": "step",
+        "path": "e1564af48171b02cc787f9df1d4167f5dd37aa0420fbfcae1ffb2421d1347f30.step",
+        "sha256": "e1564af48171b02cc787f9df1d4167f5dd37aa0420fbfcae1ffb2421d1347f30"
+      }
+    ],
+    "content_hash": "sha256:a145a2e8bd81652d7c01f39e1c2162939024f614fa268c3f9c77b442be5385a8",
+    "library_kind": "PcbLib",
+    "library_name": "conn",
+    "resources": [
+      {
+        "address": "pcblib.footprint.relay_hfd4_smt",
+        "kind": "footprint",
+        "name": "RELAY_HFD4_SMT",
+        "spec": {
+          "description": "Hongfa HFD4/5-SR polarized DPDT relay standard SMT",
+          "primitives": [
+            {
+              "kind": "track",
+              "layer": "Mechanical 15",
+              "unique_id": "pcb-02dd54e1c7a333a5-000",
+              "width": "0.05mm",
+              "x1": "-5.3mm",
+              "x2": "5.3mm",
+              "y1": "-4.5mm",
+              "y2": "-4.5mm"
+            },
+            {
+              "kind": "track",
+              "layer": "Mechanical 15",
+              "unique_id": "pcb-2c2925d3e3d3c792-000",
+              "width": "0.05mm",
+              "x1": "-5.3mm",
+              "x2": "5.3mm",
+              "y1": "4.5mm",
+              "y2": "4.5mm"
+            },
+            {
+              "designator": "4",
+              "kind": "pad",
+              "layer": "Top Layer",
+              "plated": false,
+              "shape": "rectangular",
+              "unique_id": "pcb-31734e45ba7ce035-000",
+              "x": "3.8mm",
+              "x_size": "0.8mm",
+              "y": "3.175mm",
+              "y_size": "2.15mm"
+            },
+            {
+              "kind": "track",
+              "layer": "Mechanical 15",
+              "unique_id": "pcb-31aadefbadbc3633-000",
+              "width": "0.05mm",
+              "x1": "5.3mm",
+              "x2": "5.3mm",
+              "y1": "-4.5mm",
+              "y2": "4.5mm"
+            },
+            {
+              "kind": "track",
+              "layer": "Mechanical 13",
+              "unique_id": "pcb-556fcd528ea4d963-000",
+              "width": "0.1mm",
+              "x1": "-5mm",
+              "x2": "5mm",
+              "y1": "3.25mm",
+              "y2": "3.25mm"
+            },
+            {
+              "kind": "track",
+              "layer": "Mechanical 15",
+              "unique_id": "pcb-55be6fe3945a9995-000",
+              "width": "0.05mm",
+              "x1": "-5.3mm",
+              "x2": "-5.3mm",
+              "y1": "-4.5mm",
+              "y2": "4.5mm"
+            },
+            {
+              "designator": "3",
+              "kind": "pad",
+              "layer": "Top Layer",
+              "plated": false,
+              "shape": "rectangular",
+              "unique_id": "pcb-6a7672c8081beb18-000",
+              "x": "1.6mm",
+              "x_size": "0.8mm",
+              "y": "3.175mm",
+              "y_size": "2.15mm"
+            },
+            {
+              "designator": "2",
+              "kind": "pad",
+              "layer": "Top Layer",
+              "plated": false,
+              "shape": "rectangular",
+              "unique_id": "pcb-9c18631beea2794b-000",
+              "x": "-0.6mm",
+              "x_size": "0.8mm",
+              "y": "3.175mm",
+              "y_size": "2.15mm"
+            },
+            {
+              "designator": "8",
+              "kind": "pad",
+              "layer": "Top Layer",
+              "plated": false,
+              "shape": "rectangular",
+              "unique_id": "pcb-9cb70efd8a7f6b84-000",
+              "x": "-3.8mm",
+              "x_size": "0.8mm",
+              "y": "-3.175mm",
+              "y_size": "2.15mm"
+            },
+            {
+              "kind": "track",
+              "layer": "Mechanical 13",
+              "unique_id": "pcb-a472e470e3c3c121-000",
+              "width": "0.1mm",
+              "x1": "5mm",
+              "x2": "5mm",
+              "y1": "-3.25mm",
+              "y2": "3.25mm"
+            },
+            {
+              "designator": "5",
+              "kind": "pad",
+              "layer": "Top Layer",
+              "plated": false,
+              "shape": "rectangular",
+              "unique_id": "pcb-bad306836118c517-000",
+              "x": "3.8mm",
+              "x_size": "0.8mm",
+              "y": "-3.175mm",
+              "y_size": "2.15mm"
+            },
+            {
+              "color_3d": "#808080",
+              "kind": "component-body",
+              "layer": "Mechanical 13",
+              "model_dz": "0.295mm",
+              "model_origin": [
+                "-4.65mm",
+                "2.9mm"
+              ],
+              "model_rotation": [
+                "0",
+                "0",
+                "270"
+              ],
+              "model_sha256": "e1564af48171b02cc787f9df1d4167f5dd37aa0420fbfcae1ffb2421d1347f30",
+              "overall_height": "5.650001mm",
+              "unique_id": "pcb-c0e665448a7f5bd5-000"
+            },
+            {
+              "designator": "1",
+              "kind": "pad",
+              "layer": "Top Layer",
+              "plated": false,
+              "shape": "rounded",
+              "unique_id": "pcb-c85e89808230cb56-000",
+              "x": "-3.8mm",
+              "x_size": "0.8mm",
+              "y": "3.175mm",
+              "y_size": "2.15mm"
+            },
+            {
+              "kind": "track",
+              "layer": "Mechanical 13",
+              "unique_id": "pcb-e718faeab426e374-000",
+              "width": "0.1mm",
+              "x1": "-5mm",
+              "x2": "-5mm",
+              "y1": "-3.25mm",
+              "y2": "3.25mm"
+            },
+            {
+              "designator": "7",
+              "kind": "pad",
+              "layer": "Top Layer",
+              "plated": false,
+              "shape": "rectangular",
+              "unique_id": "pcb-ea05d859b463fd8f-000",
+              "x": "-0.6mm",
+              "x_size": "0.8mm",
+              "y": "-3.175mm",
+              "y_size": "2.15mm"
+            },
+            {
+              "kind": "track",
+              "layer": "Mechanical 13",
+              "unique_id": "pcb-efdcc96b0ea9ac32-000",
+              "width": "0.1mm",
+              "x1": "-5mm",
+              "x2": "5mm",
+              "y1": "-3.25mm",
+              "y2": "-3.25mm"
+            },
+            {
+              "designator": "6",
+              "kind": "pad",
+              "layer": "Top Layer",
+              "plated": false,
+              "shape": "rectangular",
+              "unique_id": "pcb-f2c3da3c8c308034-000",
+              "x": "1.6mm",
+              "x_size": "0.8mm",
+              "y": "-3.175mm",
+              "y_size": "2.15mm"
+            }
+          ]
+        }
+      }
+    ],
+    "schema": "org.etch.library-bundle",
+    "version": "1.0.0"
+  }
+}

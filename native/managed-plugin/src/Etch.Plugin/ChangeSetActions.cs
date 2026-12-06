@@ -21,6 +21,7 @@ internal static class ChangeSetActions
 
     internal static object Plan(IClient client, JsonElement parameters)
     {
+        using var profSpan = Prof.Span("change_set.plan");
         JsonFields.Only(parameters, "change_set.plan params", "change_set");
         var changeSet = RequireChangeSet(parameters);
         // Capability pre-flight before any backup or step (public builds lack overlay-only actions).
@@ -52,6 +53,7 @@ internal static class ChangeSetActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
+        using var profSpan = Prof.Span("change_set.apply");
         JsonFields.Only(parameters, "change_set.apply params", "change_set", "expected_plan_hash");
         var expectedPlan = RequiredString(parameters, "expected_plan_hash");
         var planned = Plan(client, JsonSerializer.SerializeToElement(new
@@ -77,6 +79,7 @@ internal static class ChangeSetActions
         var backups = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var results = new List<object>();
         string phase = "backup";
+        JobProgress.Phase("Backing up the change set resources");
         string? current = null;
         try
         {
@@ -87,8 +90,11 @@ internal static class ChangeSetActions
                 backups[resource.path] = backup;
             }
             phase = "execute";
-            foreach (var operation in TopologicalOrder(ReadOperations(changeSet)))
+            var ordered = TopologicalOrder(ReadOperations(changeSet)).ToList();
+            using (var batch = JobProgress.Batch())
+            foreach (var operation in ordered)
             {
+                batch.Step(results.Count, ordered.Count, operation.action);
                 current = operation.id;
                 var capability = CapabilityCatalog.Find(operation.action) ?? throw new ApiException(404, "UNKNOWN_ACTION", operation.action);
                 if (!capability.Maturity.StartsWith("available", StringComparison.Ordinal))
@@ -106,6 +112,7 @@ internal static class ChangeSetActions
                 });
             }
             phase = "close-reopen-verify";
+            JobProgress.Phase("Closing, reopening and verifying");
             var committedHashes = resources.ToDictionary(value => value.path, value => HashFile(value.path), StringComparer.OrdinalIgnoreCase);
             foreach (var resource in resources)
             {

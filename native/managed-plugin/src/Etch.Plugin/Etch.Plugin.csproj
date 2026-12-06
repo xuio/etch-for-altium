@@ -64,6 +64,7 @@
     <EmbeddedResource Include="..\..\..\..\config\dialog-structural-identities.json" LogicalName="Etch.DialogStructures.json" />
     <EmbeddedResource Include="..\..\..\..\config\sch-query-dialect.json" LogicalName="Etch.SchQueryDialect.json" />
     <EmbeddedResource Include="..\..\..\..\config\native-bindings.json" LogicalName="Etch.NativeBindings.json" />
+    <EmbeddedResource Include="..\..\..\..\config\update-signing-key.pub" LogicalName="Etch.UpdateSigningKey.pub" />
     <EmbeddedResource Include="..\..\..\..\fixtures\ipc\ad26-template-schema.json" LogicalName="Etch.IpcTemplateSchema.json" />
     <EmbeddedResource Include="..\..\fixtures\provider-pad-mask-seeds.PcbLib" LogicalName="Etch.ProviderPadMaskSeeds.PcbLib" />
     <ProjectReference Include="..\Etch.Worker\Etch.Worker.csproj" ReferenceOutputAssembly="false" />
@@ -77,6 +78,8 @@
     <!-- Global native-source rules as build errors (RS0030); see native-source-rules.json. -->
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="3.3.4" PrivateAssets="all" />
     <AdditionalFiles Include="..\BannedSymbols.txt" />
+    <!-- ETCH001/ETCH002: no Altium enum value baked at compile time (AltiumEnum.cs, Etch.Analyzers). -->
+    <ProjectReference Include="..\Etch.Analyzers\Etch.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
   <ItemGroup>
     <!-- Test-only host approvals: monorepo builds only (EtchTestHostApprovals from etch-overlay.props; the channel lives in etch-re-overlay/plugin). -->
@@ -85,4 +88,5 @@
   </ItemGroup>
   <Import Project="..\EtchReOverlay.targets" />
   <Import Project="..\NativeBuildStamp.targets" />
+  <Import Project="..\AltiumSurface.targets" />
 </Project>

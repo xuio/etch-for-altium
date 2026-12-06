@@ -20,6 +20,7 @@ import re
 from typing import Any
 
 from . import __version__
+from .etch_design import pin_ref, split_pin
 from .netgraph import KINDS, Netlist, Part, _description_value, ground_class, net_role
 
 TRACE_SCHEMA = "org.etch.trace"
@@ -53,6 +54,8 @@ def _resolve_nets(netlist: Netlist, patterns: list[str]) -> list[str]:
     found: list[str] = []
     for pattern in patterns:
         hits = [n for n in netlist.nets if fnmatch.fnmatchcase(n.lower(), pattern.lower())]
+        if not hits and (net := netlist.pin_net.get(pin_ref(*split_pin(pattern)))):
+            hits = [net]                       # a pin (R1-1 or R1.1) names the net on it
         if not hits:
             raise CircuitError(f"no net matches {pattern!r}")
         found += [n for n in sorted(hits, key=_natural) if n not in found]
@@ -63,6 +66,8 @@ def _resolve_parts(netlist: Netlist, patterns: list[str]) -> list[str]:
     found: list[str] = []
     for pattern in patterns:
         hits = netlist.match(pattern)
+        if not hits and pin_ref(*split_pin(pattern)) in netlist.pin_net:
+            hits = [split_pin(pattern)[0]]     # a pin (R1-1 or R1.1) names its part
         if not hits:
             raise CircuitError(f"no part matches {pattern!r}")
         found += [d for d in sorted(hits, key=_natural) if d not in found]
@@ -109,7 +114,7 @@ def trace(document: dict, *, nets: list[str] | None = None, parts: list[str] | N
     through_set = set(_resolve_nets(netlist, _split(through))) if through else set()
     stop_set = set(_resolve_nets(netlist, _split(stop))) if stop else set()
     kinds = stop_kind_set(stop_kinds)
-    parts_of: dict[str, list[str]] = {n: sorted({p.rpartition(".")[0] for p in pins}, key=_natural)
+    parts_of: dict[str, list[str]] = {n: sorted({split_pin(p)[0] for p in pins}, key=_natural)
                                       for n, pins in netlist.nets.items()}
     net_depth: dict[str, int] = {}
     part_depth: dict[str, int] = {}
@@ -146,7 +151,7 @@ def trace(document: dict, *, nets: list[str] | None = None, parts: list[str] | N
     for designator in start_parts:
         part_depth[designator] = 0
         for pin, net in netlist.parts[designator].pins.items():
-            if reach_net(net, 0, f"{designator}.{pin}"):
+            if reach_net(net, 0, pin_ref(designator, pin)):
                 frontier.append(net)
     for level in range(1, depth + 1):
         new_parts = [d for net in frontier for d in parts_of.get(net, []) if d not in part_depth]
@@ -160,10 +165,10 @@ def trace(document: dict, *, nets: list[str] | None = None, parts: list[str] | N
                         reason = stop_reason(net) or f"behind {part.kind} part (--stop-kinds)"
                         entry = stopped.setdefault(net, {"net": net, "reason": reason,
                                                          "pins": len(netlist.nets[net]), "via": []})
-                        entry["via"].append(f"{designator}.{pin}")
+                        entry["via"].append(pin_ref(designator, pin))
                 continue
             for pin, net in part.pins.items():
-                if reach_net(net, level, f"{designator}.{pin}"):
+                if reach_net(net, level, pin_ref(designator, pin)):
                     frontier.append(net)
     for net in list(stopped):
         if net in net_depth:
@@ -390,7 +395,7 @@ def spice(document: dict, *, parts: list[str] | None = None, nets: list[str] | N
     if forced & ground_nets:
         raise CircuitError(f"--port net is the ground node: {', '.join(sorted(forced & ground_nets))}")
     ports = [n for n in used if n not in ground_nets
-             and (n in forced or any(p.rpartition(".")[0] not in selected for p in netlist.nets.get(n, [])))]
+             and (n in forced or any(split_pin(p)[0] not in selected for p in netlist.nets.get(n, [])))]
     node = _node_names(used, ground_nets)
     subckt = re.sub(r"[^A-Za-z0-9_]", "_", name) or "ETCH_SELECTION"
     parent: dict[str, str] = {}

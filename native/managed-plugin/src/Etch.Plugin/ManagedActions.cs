@@ -340,6 +340,7 @@ internal static class ManagedActions
         var results = new List<object>();
         var failures = 0;
         var total = System.Diagnostics.Stopwatch.StartNew();
+        using var batch = JobProgress.Batch();
         for (var index = 0; index < values.Length; index++)
         {
             var operation = values[index];
@@ -349,6 +350,7 @@ internal static class ManagedActions
             if (!operation.TryGetProperty("action", out var actionValue) || actionValue.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(actionValue.GetString()))
                 throw new ApiException(400, "INVALID_BULK_OPERATION", $"Operation {index} has no action.");
             var action = actionValue.GetString()!;
+            batch.Step(index, values.Length, action);
             if (action == "bulk.execute")
                 throw new ApiException(400, "NESTED_BULK_FORBIDDEN", "bulk.execute cannot contain itself.");
             if (action is "ipc_footprint.batch" or "ipc_footprint.single_probe")
@@ -361,6 +363,7 @@ internal static class ManagedActions
                 throw new ApiException(400, "INVALID_BULK_OPERATION", $"Operation {index} params must be an object.");
             if ((action is "library.inspect" or "schematic.inspect" or "pcb.inspect" or "schematic.block.inspect" or "pcb.room.inspect") && !itemParams.TryGetProperty("artifact_path", out _))
                 throw new ApiException(400, "BULK_INSPECTION_REQUIRES_ARTIFACT", $"{action} inside bulk.execute requires an allowlisted artifact_path so primitive data is not retained in the bulk result.");
+            using var profOperation = Prof.Span("bulk.operation", action);
             var timer = System.Diagnostics.Stopwatch.StartNew();
             try
             {

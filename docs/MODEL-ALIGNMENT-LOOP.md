@@ -11,6 +11,11 @@ applies all accepted poses in one guarded write (`etch model apply --plan`). Use
 - Save tokens: summarize JSON with python before reading it; open only the images a check needs
   (annotated `-grid` images, never raw captures); batch alternatives into one preview call.
 - Redirect output: `etch model ... > out.json 2> out.err`; allow long command timeouts (a coarse pass takes about 35 s).
+- Captures are in Altium's own colours (its 3D view configuration: background, board, copper/pad
+  finish, solder mask, body colours), so a preview looks like the Altium 3D view. The `-grid`
+  overlays are etch's: thin blue mm grid with labels, red board surface, green pad-field centre,
+  magenta body box, orange pad 1, legend strip at the bottom. They are drawn on top and never
+  recolour Altium objects; read Altium's colours from the raw capture if they matter.
 
 ## Tools
 `L=<library copy>`, `FP=<footprint>`.

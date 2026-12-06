@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the exact AltiumEnum.cs and the ETCH001/ETCH002 analyzer source the plugin builds with, against fake
+       "Altium.*" assemblies compiled in memory (one of them renumbered). Uses the Roslyn inside the .NET SDK (offline). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net$([System.Environment]::Version.Major).0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+    <EtchRoslynDir>$([System.IO.Path]::Combine('$(RoslynTargetsPath)', 'bincore'))</EtchRoslynDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Etch.Plugin\AltiumEnum.cs" Link="AltiumEnum.cs" />
+    <Compile Include="..\..\src\Etch.Analyzers\AltiumEnumConstantAnalyzer.cs" Link="AltiumEnumConstantAnalyzer.cs" />
+    <EmbeddedResource Include="..\..\src\Etch.Plugin\AltiumEnum.cs" LogicalName="AltiumEnum.cs" />
+    <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(EtchRoslynDir)/Microsoft.CodeAnalysis.dll</HintPath></Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(EtchRoslynDir)/Microsoft.CodeAnalysis.CSharp.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

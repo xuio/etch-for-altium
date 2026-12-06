@@ -20,7 +20,7 @@ namespace Etch.Plugin;
 internal static partial class RenderActions
 {
     private const int MaxCaptures = 512;
-    private const string RenderCacheVersion = "native-render-v17-side-zoom-backoff"; // bump whenever the renderer output can change
+    private const string RenderCacheVersion = "native-render-v19-one-frame-fit-underfill"; // bump whenever the renderer output can change
     private const int RenderToDcMaxAttempts = 8;
     private const int ColdVerificationInterval = 32;
     private static readonly Lazy<string> WorkerSha256 = new(() => HashFile(typeof(RenderActions).Assembly.Location));
@@ -82,6 +82,7 @@ internal static partial class RenderActions
 
     internal static object RenderLibrary(IClient client, JsonElement parameters)
     {
+        using var profSpan = Prof.Span("render.library");
         if (parameters.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "INVALID_PARAMS", "render.library requires an object.");
         var config = ServerConfig.Load();
@@ -90,7 +91,7 @@ internal static partial class RenderActions
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
         if (path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase))
-            JsonFields.Only(parameters, "render.library PcbLib params", "path", "output_directory", "width", "height", "force", "components", "views", "layers", "formats");
+            JsonFields.Only(parameters, "render.library PcbLib params", "path", "output_directory", "width", "height", "force", "components", "views", "layers", "formats", "projection");
         else if (path.EndsWith(".SchLib", StringComparison.OrdinalIgnoreCase))
             JsonFields.Only(parameters, "render.library SchLib params", "path", "output_directory", "width", "height", "force", "symbols", "formats");
         else
@@ -99,6 +100,7 @@ internal static partial class RenderActions
         var width = IntValue(parameters, "width", 1600, 640, 4096);
         var height = IntValue(parameters, "height", 1000, 480, 4096);
         var force = BoolValue(parameters, "force", false);
+        using var style = new RenderStyleScope(new RenderStyle(path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase) && ReadPerspective(parameters), false));
         try
         {
             return path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase)
@@ -113,9 +115,10 @@ internal static partial class RenderActions
         }
     }
 
-    internal static object RenderDocument(IClient client, JsonElement parameters)
+    // Fields are checked by RenderDocument (RenderStyle.cs), the only caller.
+    private static object RenderDocumentCore(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "render.document params", "path", "output_directory", "width", "height", "force", "views", "layers", "selected_unique_ids", "resource_type", "resource_id", "resource_sha256", "highlight", "pcb_region_nm", "pcb_region_frame", "camera", "sch_region_mils");
+        using var profSpan = Prof.Span("render.document");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(RequiredString(parameters, "path"));
         var output = config.RequireAllowedPath(RequiredString(parameters, "output_directory"));
@@ -883,6 +886,7 @@ internal static partial class RenderActions
 
     private static object CapturePcbLayer(IClient client, string path, string sourceHash, string output, string name, PCB.IPCB_Board board, ResolvedPcbLayer resolved, int width, int height, bool force, string editor, PCB.IPCB_Primitive? framingPrimitive = null, bool renderVector = false, List<object>? vectors = null, int[]? region = null, long[]? regionNm = null, bool mapPixels = false)
     {
+        using var profSpan = Prof.Span("render.capture_pcb_layer");
         SetPcbView(client, board, "2d", width, height);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
         var options = PCB.IPCB_ServerInterfaceHelper.GetState_SystemOptions(server) ?? throw new ApiException(422, "PCB_SYSTEM_OPTIONS_UNAVAILABLE", "PCB system options are unavailable.");
@@ -912,7 +916,7 @@ internal static partial class RenderActions
             foreach (var state in isolated)
             {
                 // Multi-Layer (through-hole pads, vias) stays visible on every copper target, inner ones included.
-                var visible = state.V6 == target || (state.V6 == PCB.TV6_Layer.eV6_MultiLayer && (inner || target is PCB.TV6_Layer.eV6_TopLayer or PCB.TV6_Layer.eV6_BottomLayer or PCB.TV6_Layer.eV6_MultiLayer));
+                var visible = state.V6 == target || (state.V6 == AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer") && (inner || AltiumEnum.NameOf(target) is "eV6_TopLayer" or "eV6_BottomLayer" or "eV6_MultiLayer"));
                 PCB.IPCB_LayerObject_V7Helper.SetState_IsDisplayed(state.Layer, board, visible);
                 if (PCB.IPCB_LayerObject_V7Helper.GetState_IsDisplayed(state.Layer, board) != visible)
                     throw new ApiException(422, "LAYER_VISIBILITY_FAILED", $"Could not set visibility for {state.V6}.");
@@ -1007,6 +1011,7 @@ internal static partial class RenderActions
 
     private static object RenderPcbLib(IClient client, string path, string output, JsonElement parameters, int width, int height, bool force)
     {
+        using var profSpan = Prof.Span("render.pcblib");
         var names = Strings(parameters, "components");
         var views = Strings(parameters, "views");
         var layers = Strings(parameters, "layers");
@@ -1031,13 +1036,17 @@ internal static partial class RenderActions
         RequireUnique(layers, "layers");
         if (wantsVector && !views.Contains("2d") && layers.Length == 0)
             throw new ApiException(400, "PCB_VECTOR_REQUIRES_2D", "PcbLib vector IR is available for the 2d view and native single-layer captures only.");
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCBLIB", path)
-            ?? throw new ApiException(422, "PCBLIB_OPEN_FAILED", path);
-        ForegroundLease.ShowDocument(client, document);
-        document.Focus();
-        EnsureMainWindow();
-        WaitForEditor(client, "pcblib", 60000);
-        RequireFocusedDocument(client, path);
+        using (Prof.Span("pcblib.open"))
+        {
+            var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCBLIB", path)
+                ?? throw new ApiException(422, "PCBLIB_OPEN_FAILED", path);
+            ForegroundLease.ShowDocument(client, document);
+            document.Focus();
+            EnsureMainWindow();
+            WaitForEditor(client, "pcblib", 60000);
+            RequireFocusedDocument(client, path);
+        }
+        var editorView = PcbEditorViewWindow(client);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable after opening PcbLib.");
         var library = PCB.IPCB_ServerInterfaceHelper.GetPCBLibraryByPath(server, path)
             ?? throw new ApiException(422, "PCBLIB_NOT_AVAILABLE_BY_PATH", "The requested PcbLib is not available by path.");
@@ -1063,8 +1072,16 @@ internal static partial class RenderActions
         // RenderToDC is isolated from docked/floating UI, so panel traversal is
         // unnecessary for PCB library captures.
         using var panels = new PanelScope(null);
-        var sourceHash = HashFile(path);
-        _componentHashes = LibraryStateActions.CachedComponentHashes(path, sourceHash);
+        // Every PcbLib capture is a RenderToDC frame into our own bitmap: the PCB editor's view need not repaint
+        // while footprints are switched. Only that view is frozen, so the etch panel's progress bar keeps moving.
+        // Thawed early before any screen copy or Altium process call (a dialog may appear).
+        using var frozen = new FrozenScreenScope(editorView);
+        string sourceHash;
+        using (Prof.Span("pcblib.hash"))
+        {
+            sourceHash = HashFile(path);
+            _componentHashes = LibraryStateActions.CachedComponentHashes(path, sourceHash);
+        }
         var captures = new List<object>();
         var vectors = new List<object>();
         var timer = Stopwatch.StartNew();
@@ -1079,20 +1096,22 @@ internal static partial class RenderActions
             path,
             restart_safe = false
         });
-        var twoDHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var twoDCaptures = new Dictionary<string, PendingCapture>(StringComparer.OrdinalIgnoreCase);
         var twoDFrames = new Dictionary<string, CameraPose>(StringComparer.OrdinalIgnoreCase);
+        Interlocked.Exchange(ref verifyNextDeferredEncode, 1);   // the batch's first deferred PNG is checked both ways
         var componentBounds = new Dictionary<string, ComponentBounds3D>(StringComparer.OrdinalIgnoreCase);
         if (views.Any(value => value != "2d"))
         {
             EnsurePcb2D(client, board);
             foreach (var name in names)
             {
-                var component = SelectFootprint(library, name);
+                var component = SelectFootprint(library, name, selection);
                 selection.ClearActive(component);
-                ApplyDirectFit2D(board, component, width, height);
+                var bounds = ReadComponentBounds3D(component);
+                ApplyLibraryFit2D(board, bounds, width, height);
                 PrepareVerifiedPixelFit2D(graphical, nativeGraphical, destinationRect, sourceRect, width, height);
                 twoDFrames[name] = ReadCameraPose(graphical, "2d");
-                componentBounds[name] = ReadComponentBounds3D(component);
+                componentBounds[name] = bounds;
             }
         }
         // Render view-major and apply typed camera states/extents directly. No
@@ -1108,13 +1127,13 @@ internal static partial class RenderActions
                     completedCaptures++;
                     if (view == "2d")
                     {
-                        twoDHashes[name] = cached.sha256;
+                        twoDCaptures[name] = new PendingCapture(cached, null);
                         if (wantsVector)
                         {
                             EnsurePcb2D(client, board);
-                            var component = SelectFootprint(library, name);
+                            var component = SelectFootprint(library, name, selection);
                             selection.ClearActive(component);
-                            ApplyDirectFit2D(board, component, width, height);
+                            ApplyLibraryFit2D(board, ReadComponentBounds3D(component), width, height);
                             PrepareVerifiedPixelFit2D(graphical, nativeGraphical, destinationRect, sourceRect, width, height);
                             vectors.Add(RenderPcbVector(graphical, destinationRect, sourceRect, path, sourceHash, output, name, null, width, height, component));
                         }
@@ -1145,19 +1164,19 @@ internal static partial class RenderActions
                         restart_safe = false
                     });
                     JobPhases.Restart();
-                    var component = SelectFootprint(library, name);
+                    var component = SelectFootprint(library, name, selection);
                     JobPhases.Mark("render2d.select");
                     selection.ClearActive(component);
-                    ApplyDirectFit2D(board, component, width, height);
+                    ApplyLibraryFit2D(board, componentBounds.TryGetValue(name, out var known) ? known : ReadComponentBounds3D(component), width, height);
                     JobPhases.Mark("render2d.fit");
-                    PrepareVerifiedPixelFit2D(graphical, nativeGraphical, destinationRect, sourceRect, width, height);
+                    var seed = PrepareVerifiedPixelFit2D(graphical, nativeGraphical, destinationRect, sourceRect, width, height);
                     JobPhases.Mark("render2d.pixel_fit");
                     twoDFrames[name] = ReadCameraPose(graphical, "2d");
                     var camera = CameraState(graphical, view, false, 0, "verified-native-2d-frame");
-                    var capture = CaptureStablePcb(graphical, destinationRect, sourceRect, path, sourceHash, output, name, view, null, width, height, camera);
+                    var capture = CaptureStablePcbPending(graphical, destinationRect, sourceRect, path, sourceHash, output, name, view, null, width, height, camera, null, seed, deferEncode: true);
                     JobPhases.Mark("render2d.capture");
-                    captures.Add(capture);
-                    twoDHashes[name] = capture.sha256;
+                    captures.Add(capture);   // joined before the job answers
+                    twoDCaptures[name] = capture;
                     if (wantsVector)
                         vectors.Add(RenderPcbVector(graphical, destinationRect, sourceRect, path, sourceHash, output, name, null, width, height, component));
                     completedCaptures++;
@@ -1182,14 +1201,14 @@ internal static partial class RenderActions
                     camera_mode = "native-direct",
                     restart_safe = false
                 });
-                var component = SelectFootprint(library, name);
+                var component = SelectFootprint(library, name, selection);
                 selection.ClearActive(component);
-                ApplyDirectCamera(board, orientation, view, twoDFrames[name], componentBounds[name], sourceWidth / (double)sourceHeight, destinationRect, sourceRect, width, height);
+                var seed = ApplyDirectCamera(board, orientation, view, twoDFrames[name], componentBounds[name], sourceWidth / (double)sourceHeight, destinationRect, sourceRect, width, height);
                 var camera = CameraState(graphical, view, false, view == "top" ? 0 : 0.10, view == "top" ? "exact-native-2d-frame" : "native-render-verified-3d-fit");
-                var capture = CaptureStablePcb(graphical, destinationRect, sourceRect, path, sourceHash, output, name, view, null, width, height, camera);
-                captures.Add(capture);
+                var capture = CaptureStablePcbPending(graphical, destinationRect, sourceRect, path, sourceHash, output, name, view, null, width, height, camera, null, seed, deferEncode: true);
+                captures.Add(capture);   // joined before the job answers
                 completedCaptures++;
-                if (twoDHashes.TryGetValue(name, out var twoDHash) && capture.sha256 == twoDHash)
+                if (twoDCaptures.TryGetValue(name, out var twoDCapture) && SameImage(twoDCapture, capture))
                     throw new ApiException(422, "RENDER_VIEW_UNCHANGED", $"{name} {view} is pixel-identical to 2D; direct camera transition was rejected.");
                 AutomationModule.ReportActivity("render.capture", $"Rendered {name} {view} ({completedCaptures}/{totalCaptures})", completedCaptures, totalCaptures, new
                 {
@@ -1216,7 +1235,7 @@ internal static partial class RenderActions
                     completedCaptures++;
                     continue;
                 }
-                var component = SelectFootprint(library, name);
+                var component = SelectFootprint(library, name, selection);
                 selection.ClearActive(component);
                 AutomationModule.ReportActivity("render.capture", $"Rendering {name} {layer} ({completedCaptures + 1}/{totalCaptures})", completedCaptures, totalCaptures, new
                 {
@@ -1236,6 +1255,20 @@ internal static partial class RenderActions
                     restart_safe = false
                 });
             }
+        // Every PNG encoded and hashed (their writes are flushed before the job answers); an encode error fails here.
+        try
+        {
+            for (var index = 0; index < captures.Count; index++)
+                if (captures[index] is PendingCapture pending)
+                    captures[index] = pending.Join();
+        }
+        catch
+        {
+            // Drain the lanes and clear their recorded failure (this job reports it), so no later job inherits it.
+            try { RenderOutputWrites.Flush(); }
+            catch (Exception) { }
+            throw;
+        }
         timer.Stop();
         AutomationModule.ReportActivity("render.complete", "Native PcbLib render batch complete", completedCaptures, totalCaptures, new
         {
@@ -1278,14 +1311,19 @@ internal static partial class RenderActions
     internal static List<(string Id, JsonArray Captures)> RenderPcbLibStates(IClient client, string path, string output, string name, string[] views,
         int width, int height, IReadOnlyList<(string Id, Action Apply)> states, bool freezeScreen = false, IReadOnlyList<ZoomWindow>? zooms = null)
     {
+        using var profSpan = Prof.Span("render.pcblib_states");
         zooms ??= [];
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCBLIB", path)
-            ?? throw new ApiException(422, "PCBLIB_OPEN_FAILED", path);
-        ForegroundLease.ShowDocument(client, document);
-        document.Focus();
-        EnsureMainWindow();
-        WaitForEditor(client, "pcblib", 60000);
-        RequireFocusedDocument(client, path);
+        using (Prof.Span("pcblib.open"))
+        {
+            var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCBLIB", path)
+                ?? throw new ApiException(422, "PCBLIB_OPEN_FAILED", path);
+            ForegroundLease.ShowDocument(client, document);
+            document.Focus();
+            EnsureMainWindow();
+            WaitForEditor(client, "pcblib", 60000);
+            RequireFocusedDocument(client, path);
+        }
+        var editorView = freezeScreen ? PcbEditorViewWindow(client) : IntPtr.Zero;
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable after opening PcbLib.");
         var library = PCB.IPCB_ServerInterfaceHelper.GetPCBLibraryByPath(server, path)
             ?? throw new ApiException(422, "PCBLIB_NOT_AVAILABLE_BY_PATH", "The requested PcbLib is not available by path.");
@@ -1296,51 +1334,63 @@ internal static partial class RenderActions
         using var selection = new PcbLibSelectionScope(library, board);
         using var viewport = new TemporaryPcbViewport(graphical, width, height);
         using var panels = new PanelScope(null);
-        using var frozen = freezeScreen ? new FrozenScreenScope(AutomationModule.MainWindowHandle) : null;
+        using var frozen = freezeScreen ? new FrozenScreenScope(editorView) : null;   // the PCB view only: the etch panel keeps painting
         DXP.IRect sourceRect = new DXP.Rect { Left = 0, Top = 0, Right = width, Bottom = height };
         DXP.IRect destinationRect = new DXP.Rect { Left = 0, Top = 0, Right = width, Bottom = height };
-        var sourceHash = HashFile(path);
+        string sourceHash;
+        using (Prof.Span("pcblib.hash"))
+            sourceHash = HashFile(path);
         var total = states.Count * (views.Length + zooms.Count);
         var done = 0;
         var captures = states.ToDictionary(state => state.Id, _ => new JsonArray(), StringComparer.Ordinal);
-        void Capture(string id, string view, object camera, string? zoom = null, object? zoomWindow = null)
+        void Capture(string id, string view, object camera, string? zoom = null, object? zoomWindow = null, string? seed = null)
         {
             var directory = Path.Combine(output, id);
             Directory.CreateDirectory(directory);
-            var capture = CaptureStablePcb(graphical, destinationRect, sourceRect, path, sourceHash, directory, zoom is null ? name : name + "-" + zoom, view, null, width, height, camera);
+            var capture = CaptureStablePcb(graphical, destinationRect, sourceRect, path, sourceHash, directory, zoom is null ? name : name + "-" + zoom, view, null, width, height, camera, seedFrameHash: seed);
             captures[id].Add(new JsonObject { ["view"] = view, ["zoom"] = zoom, ["path"] = capture.path, ["sha256"] = capture.sha256, ["width"] = width, ["height"] = height, ["camera"] = JsonSerializer.SerializeToNode(camera, JsonOptions.Default), ["zoom_window"] = zoomWindow is null ? null : JsonSerializer.SerializeToNode(zoomWindow, JsonOptions.Default) });
             AutomationModule.ReportActivity("render.capture", $"Rendered {id} {view} ({++done}/{total})", done, total, new { state = id, view, restart_safe = false });
         }
         // Pass A, 2D canvas: per state apply, fit, remember the frame/bounds the 3D cameras need,
-        // and capture the 2d view. Pass B: one switch to 3D, then view-major over all states.
+        // and capture the 2d view. Pass B: one switch to 3D, then state-major: each state is applied
+        // once and all its views captured (view-major applied every state once per view).
         var frames = new Dictionary<string, (CameraPose Frame, ComponentBounds3D Bounds)>(StringComparer.Ordinal);
+        // The 2D pixel fit runs for every state, 2d capture or not: the 3D cameras start from its frame, which keeps
+        // their framing (skipping it left top and front views clearly smaller).
         EnsurePcb2D(client, board);
         foreach (var (id, apply) in states)
         {
-            apply();
-            var component = SelectFootprint(library, name);
+            using (Prof.Span("model.live_apply"))
+                apply();
+            var component = SelectFootprint(library, name, selection);
             selection.ClearActive(component);
-            ApplyDirectFit2D(board, component, width, height);
-            PrepareVerifiedPixelFit2D(graphical, nativeGraphical, destinationRect, sourceRect, width, height);
-            frames[id] = (ReadCameraPose(graphical, "2d"), ReadComponentBounds3D(component));
+            var bounds = ReadComponentBounds3D(component);
+            ApplyLibraryFit2D(board, bounds, width, height);
+            var seed = PrepareVerifiedPixelFit2D(graphical, nativeGraphical, destinationRect, sourceRect, width, height);
+            frames[id] = (ReadCameraPose(graphical, "2d"), bounds);
             if (views.Contains("2d"))
-                Capture(id, "2d", CameraState(graphical, "2d", false, 0, "verified-native-2d-frame"));
+                Capture(id, "2d", CameraState(graphical, "2d", false, 0, "verified-native-2d-frame"), seed: seed);
         }
         var originX = board.GetState_XOrigin();
         var originY = board.GetState_YOrigin();
         const double internalPerMm = 10000 / 0.0254;
-        foreach (var view in views.Where(value => value != "2d").Concat(zooms.Select(zoom => zoom.View)).Distinct(StringComparer.Ordinal))
+        var threeDViews = views.Where(value => value != "2d").Concat(zooms.Select(zoom => zoom.View)).ToArray();
+        foreach (var (stateIndex, stateViews) in RenderSchedule.StateMajor(states.Count, threeDViews))
         {
-            var orientation = CanonicalOrientation(view);
-            var windows = zooms.Where(zoom => zoom.View == view).ToArray();
-            foreach (var (id, apply) in states)
-            {
+            var (id, apply) = states[stateIndex];
+            using (Prof.Span("model.live_apply"))
                 apply();
-                var component = SelectFootprint(library, name);
-                selection.ClearActive(component);
-                ApplyDirectCamera(board, orientation, view, frames[id].Frame, frames[id].Bounds, width / (double)height, destinationRect, sourceRect, width, height);
+            var component = SelectFootprint(library, name, selection);
+            selection.ClearActive(component);
+            foreach (var view in stateViews)
+            {
+                var orientation = CanonicalOrientation(view);
+                var windows = zooms.Where(zoom => zoom.View == view).ToArray();
+                var seed = ApplyDirectCamera(board, orientation, view, frames[id].Frame, frames[id].Bounds, width / (double)height, destinationRect, sourceRect, width, height);
                 if (views.Contains(view))
-                    Capture(id, view, CameraState(graphical, view, false, view == "top" ? 0 : 0.10, view == "top" ? "exact-native-2d-frame" : "native-render-verified-3d-fit"));
+                {
+                    Capture(id, view, CameraState(graphical, view, false, view == "top" ? 0 : 0.10, view == "top" ? "exact-native-2d-frame" : "native-render-verified-3d-fit"), seed: seed);
+                }
                 foreach (var window in windows)
                 {
                     // Same orientation, camera moved onto the window centre with zoom = pixels per internal unit.
@@ -1387,7 +1437,7 @@ internal static partial class RenderActions
                         for (var settle = 0; settle < 3 && foreground is null; settle++)
                         {
                             using var probe = RenderPcbFrame(graphical, destinationRect, sourceRect, width, height);
-                            try { foreground = FindRenderedObjectBounds(probe.Bitmap); }
+                            try { foreground = FindRenderedObjectBounds(probe); }
                             catch (ApiException error) when (error.Code == "PCB_RENDER_OBJECT_NOT_FOUND")
                             {
                                 if (settle < 2)
@@ -1425,35 +1475,61 @@ internal static partial class RenderActions
         return results;
     }
 
-    // Experimental (2026-09-27): stop the main window from repainting while a batch renders.
-    // RenderToDC draws the camera state into our own bitmap, so the screen need not follow.
+    // Stop the PCB editor's view window from repainting while a batch renders (model preview since 2026-09-27,
+    // library render since 1.8.0; until 1.8.0 the whole main window, which also froze the etch panel's progress).
+    // RenderToDC draws the camera state into our own bitmap, so the screen need not follow. Never held
+    // across a screen-copy capture or an Altium process call (a dialog may appear): those thaw it early via
+    // ThawActive, for the rest of the batch.
     private sealed class FrozenScreenScope : IDisposable
     {
         private const int SetRedraw = 0x000B;
-        private readonly IntPtr _window;
+        private static FrozenScreenScope? active;
+        private IntPtr _window;
         public FrozenScreenScope(IntPtr window)
         {
             _window = window;
-            if (_window != IntPtr.Zero)
-                SendMessage(_window, SetRedraw, IntPtr.Zero, IntPtr.Zero);
+            if (_window == IntPtr.Zero)
+                return;
+            SendMessage(_window, SetRedraw, IntPtr.Zero, IntPtr.Zero);
+            active = this;
+        }
+        /// <summary>Repaint again now (idempotent); true when a frozen scope was active.</summary>
+        public static bool ThawActive()
+        {
+            var scope = active;
+            scope?.Dispose();
+            return scope is not null;
         }
         public void Dispose()
         {
             if (_window == IntPtr.Zero)
                 return;
-            SendMessage(_window, SetRedraw, (IntPtr)1, IntPtr.Zero);
-            RedrawWindow(_window, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0400);   // invalidate | erase | allchildren | frame
+            var window = _window;
+            _window = IntPtr.Zero;
+            if (ReferenceEquals(active, this))
+                active = null;
+            using var profSpan = Prof.Span("render.screen_thaw");
+            SendMessage(window, SetRedraw, (IntPtr)1, IntPtr.Zero);
+            RedrawWindow(window, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0400);   // invalidate | erase | allchildren | frame
         }
         [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr window, IntPtr update, IntPtr region, uint flags);
     }
 
-    private static PCB.IPCB_LibComponent SelectFootprint(PCB.IPCB_Library library, string name)
+    // The selection scope, when given, records the footprint's selection state before Altium makes it current.
+    private static PCB.IPCB_LibComponent SelectFootprint(PCB.IPCB_Library library, string name, PcbLibSelectionScope? selection = null)
     {
-        var component = PCB.IPCB_LibraryHelper.GetComponentByName(library, name) ?? throw new ApiException(404, "FOOTPRINT_NOT_FOUND", name);
-        PCB.IPCB_LibraryHelper.SetState_CurrentComponent(library, component);
-        library.SetBoardToComponentByName(name);
-        library.RefreshView();
+        using var profSpan = Prof.Span("pcblib.select_footprint");
+        PCB.IPCB_LibComponent component;
+        using (Prof.Span("pcblib.select", "get_component"))
+            component = PCB.IPCB_LibraryHelper.GetComponentByName(library, name) ?? throw new ApiException(404, "FOOTPRINT_NOT_FOUND", name);
+        selection?.Remember(component);
+        using (Prof.Span("pcblib.select", "set_current"))
+            PCB.IPCB_LibraryHelper.SetState_CurrentComponent(library, component);
+        using (Prof.Span("pcblib.select", "set_board"))
+            library.SetBoardToComponentByName(name);
+        using (Prof.Span("pcblib.select", "refresh_view"))
+            library.RefreshView();
         var current = PCB.IPCB_LibraryHelper.GetState_CurrentComponent(library);
         if (current is null || !string.Equals(current.GetState_Pattern(), name, StringComparison.OrdinalIgnoreCase))
             throw new ApiException(422, "FOOTPRINT_SELECTION_FAILED", name, new
@@ -1465,27 +1541,34 @@ internal static partial class RenderActions
 
     // Selecting a PcbLib component can leave child primitives highlighted.
     // RenderToDC faithfully paints that editor-only state, which makes the
-    // native bitmap disagree with the primitive IR.  The component itself
-    // must be selected during capture: AD26 uses that state to retain the active PcbLib
-    // display list when ShowComponentRefPoint is disabled.  Snapshot and
-    // clear child selections only, then restore the operator's state.
+    // native bitmap disagree with the primitive IR. Snapshot and clear the
+    // selection of each footprint the render visits (before Altium makes it
+    // current), then restore the operator's state. Only footprints the render
+    // shows are touched, a primitive is written only when its state must
+    // change, and the view is refreshed only after a real change.
     private sealed class PcbLibSelectionScope : IDisposable
     {
         private readonly PCB.IPCB_Board board;
-        private readonly List<(PCB.IPCB_Primitive Primitive, bool Selected)> states = [];
+        private readonly SelectionLedger<PCB.IPCB_Primitive> ledger = new();
+        private readonly HashSet<string> visited = new(StringComparer.OrdinalIgnoreCase);
         private bool open = true;
+        private static readonly Func<PCB.IPCB_Primitive, bool> IsSelected = primitive => primitive.GetState_Selected();
+        private static readonly Action<PCB.IPCB_Primitive, bool> SetSelected = (primitive, value) => primitive.SetState_Selected(value);
         public PcbLibSelectionScope(PCB.IPCB_Library library, PCB.IPCB_Board board)
         {
+            _ = library;
             this.board = board;
-            for (var index = 0; index < library.ComponentCount(); index++)
-            {
-                var component = PCB.IPCB_LibraryHelper.GetComponent(library, index);
-                if (component is null)
-                    continue;
-                states.Add((component, component.GetState_Selected()));
-                VisitChildren(component, RememberAndClear);
-            }
-            Refresh();
+        }
+        // First visit of a footprint: remember the container's state (it is cleared later by ClearActive, after
+        // Altium made it current) and clear the selected children now, remembering them for the restore.
+        public void Remember(PCB.IPCB_LibComponent component)
+        {
+            if (!visited.Add(component.GetState_Pattern() ?? ""))
+                return;
+            using var profSpan = Prof.Span("pcblib.selection_remember");
+            var container = (PCB.IPCB_Primitive)(object)component;
+            ledger.Remember(container, IsSelected, SetSelected, false);
+            VisitChildren(component, primitive => ledger.Remember(primitive, IsSelected, SetSelected, true));
         }
         public void ClearActive(PCB.IPCB_LibComponent component)
         {
@@ -1495,27 +1578,22 @@ internal static partial class RenderActions
             // chrome corrupts native bounds and the typed-IR SVG fit for
             // asymmetric footprints.  Clear both the container and children
             // after SetBoardToComponentByName/RefreshView has made it current.
+            using var profSpan = Prof.Span("pcblib.clear_active");
+            // The container is always written (one call); the view is refreshed only when something changed.
+            var changed = component.GetState_Selected();
             component.SetState_Selected(false);
-            VisitChildren(component, value => value.SetState_Selected(false));
-            Refresh();
+            VisitChildren(component, primitive => changed |= ledger.ClearIfSelected(primitive, IsSelected, SetSelected));
+            if (changed)
+                Refresh();
         }
         public void Dispose()
         {
             if (!open)
                 return;
             open = false;
-            foreach (var state in states)
-                try
-                {
-                    state.Primitive.SetState_Selected(state.Selected);
-                }
-                catch { }
-            Refresh();
-        }
-        private void RememberAndClear(PCB.IPCB_Primitive primitive)
-        {
-            states.Add((primitive, primitive.GetState_Selected()));
-            primitive.SetState_Selected(false);
+            using var profSpan = Prof.Span("pcblib.selection_restore");
+            if (ledger.Restore(IsSelected, SetSelected) > 0)
+                Refresh();
         }
         private static void VisitChildren(PCB.IPCB_LibComponent component, Action<PCB.IPCB_Primitive> action)
         {
@@ -1533,6 +1611,7 @@ internal static partial class RenderActions
         }
         private void Refresh()
         {
+            using var profSpan = Prof.Span("pcblib.view_update");
             board.Update_PCBGraphicalView(true, true);
             System.Windows.Forms.Application.DoEvents();
         }
@@ -1611,8 +1690,31 @@ internal static partial class RenderActions
         ApplyBoundsFit2D(board, bounds.X1, bounds.Y1, bounds.X2, bounds.Y2, targetWidth, targetHeight);
     }
 
+    // PcbLib footprint fit: the component's paint bounds united with its 3D bodies' XY bounds, so an overhanging
+    // body does not push the one-frame pixel fit into its fallback.
+    // Then zoom about the bounds' centre so they fill the share of the image the pixel fit gives (FitMargins.OneFrameFill),
+    // so the one-frame fit frames like the refit did; the pixel margin check and the fallback still decide.
+    private static void ApplyLibraryFit2D(PCB.IPCB_Board board, ComponentBounds3D bounds, int targetWidth, int targetHeight)
+    {
+        int lx = (int)Math.Floor(bounds.MinX), ly = (int)Math.Floor(bounds.MinY), hx = (int)Math.Ceiling(bounds.MaxX), hy = (int)Math.Ceiling(bounds.MaxY);
+        ApplyBoundsFit2D(board, lx, ly, hx, hy, targetWidth, targetHeight);
+        var graphical = PCB.IPCB_BoardHelper.GetState_MainGraphicalView(board) ?? throw new ApiException(422, "PCB_GRAPHICAL_VIEW_UNAVAILABLE", "Altium did not expose the active PCB graphical view.");
+        var native = (GraphicalInterface.IPCBGraphicalViewInterface)(object)graphical;
+        native.PCBLocationToClient(lx, ly, out var x1, out var y1);
+        native.PCBLocationToClient(hx, hy, out var x2, out var y2);
+        var width = targetWidth > 0 ? targetWidth : native.GraphicalViewForm_ClientWidth();
+        var height = targetHeight > 0 ? targetHeight : native.GraphicalViewForm_ClientHeight();
+        var scale = FitMargins.OneFrameScale(Math.Abs(x2 - x1), Math.Abs(y2 - y1), width, height);
+        if (Math.Abs(scale - 1) < 0.005)
+            return;
+        var current = ReadCameraPose(graphical, "2d");
+        graphical.SetState_Camera((lx + hx) / 2f, (ly + hy) / 2f, current.LookZ, current.QuatX, current.QuatY, current.QuatZ, current.QuatW, current.Zoom * scale);
+        System.Windows.Forms.Application.DoEvents();
+    }
+
     private static void ApplyBoundsFit2D(PCB.IPCB_Board board, int x1Bounds, int y1Bounds, int x2Bounds, int y2Bounds, int targetWidth, int targetHeight)
     {
+        using var profSpan = Prof.Span("render.fit2d_bounds");
         var graphical = PCB.IPCB_BoardHelper.GetState_MainGraphicalView(board) ?? throw new ApiException(422, "PCB_GRAPHICAL_VIEW_UNAVAILABLE", "Altium did not expose the active PCB graphical view.");
         if (graphical.Is3D())
             throw new ApiException(422, "PCB_DIRECT_2D_FAILED", "The PCB graphical view is still in 3D.");
@@ -1691,7 +1793,8 @@ internal static partial class RenderActions
             });
     }
 
-    private static void ApplyDirectCamera(PCB.IPCB_Board board, CameraOrientation orientation, string view, CameraPose twoDFrame, ComponentBounds3D bounds, double aspectRatio, DXP.IRect destinationRect, DXP.IRect sourceRect, int width, int height, bool verifyPixelFit = true, double initialScale = 0.22)
+    // Returns the equality hash of the verified fit's last frame when the camera was left untouched after it.
+    private static string? ApplyDirectCamera(PCB.IPCB_Board board, CameraOrientation orientation, string view, CameraPose twoDFrame, ComponentBounds3D bounds, double aspectRatio, DXP.IRect destinationRect, DXP.IRect sourceRect, int width, int height, bool verifyPixelFit = true, double initialScale = 0.22)
     {
         var graphical = PCB.IPCB_BoardHelper.GetState_MainGraphicalView(board) ?? throw new ApiException(422, "PCB_GRAPHICAL_VIEW_UNAVAILABLE", "Altium did not expose the active PCB graphical view.");
         GraphicalInterface.IPCBGraphicalViewInterface nativeCamera;
@@ -1702,11 +1805,8 @@ internal static partial class RenderActions
         catch (Exception error) { throw new ApiException(422, "PCB_NATIVE_CAMERA_UNAVAILABLE", graphical.GetType().FullName ?? graphical.GetType().Name, new { error = error.Message }); }
         EnsurePcb3D(graphical, nativeCamera);
         ApplyPcbRenderProfile(board, nativeCamera, true);
-        var configuration = nativeCamera.GetState_ViewConfiguration() ?? throw new ApiException(422, "PCB_VIEW_CONFIGURATION_UNAVAILABLE", view);
-        configuration.SetState_IsPerspective(false);
-        nativeCamera.SetState_ViewConfiguration(configuration);
-        if ((nativeCamera.GetState_ViewConfiguration() ?? throw new ApiException(422, "PCB_VIEW_CONFIGURATION_UNAVAILABLE", view)).GetState_IsPerspective())
-            throw new ApiException(422, "PCB_ORTHOGRAPHIC_PROJECTION_FAILED", view);
+        ApplyProjection(nativeCamera, view);
+        string? seed = null;
         if (view == "top")
         {
             var current = ReadCameraPose(graphical, view);
@@ -1727,7 +1827,7 @@ internal static partial class RenderActions
         {
             ApplyBoundsFit3D(graphical, orientation, view, twoDFrame, bounds, aspectRatio, initialScale);
             if (verifyPixelFit)
-                ApplyVerifiedPixelFit(graphical, nativeCamera, orientation, view, destinationRect, sourceRect, width, height, bounds);
+                seed = ApplyVerifiedPixelFit(graphical, nativeCamera, orientation, view, destinationRect, sourceRect, width, height, bounds);
         }
         var actual = ReadCameraPose(graphical, view);
         var dot = Math.Abs(actual.QuatX * orientation.QuatX + actual.QuatY * orientation.QuatY + actual.QuatZ * orientation.QuatZ + actual.QuatW * orientation.QuatW);
@@ -1736,6 +1836,7 @@ internal static partial class RenderActions
             {
                 quaternion_dot = dot
             });
+        return seed;
     }
 
     private static ComponentBounds3D ReadComponentBounds3D(PCB.IPCB_LibComponent component)
@@ -1751,7 +1852,7 @@ internal static partial class RenderActions
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
-                if (primitive.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eComponentBodyObject)
+                if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                     continue;
                 var body = (PCB.IPCB_ComponentBody)primitive;
                 var bodyRect = PCB.IPCB_PrimitiveHelper.BoundingRectangle(body);
@@ -1782,7 +1883,7 @@ internal static partial class RenderActions
             minY = Math.Min(minY, Math.Min(rectangle.Y1, rectangle.Y2));
             maxX = Math.Max(maxX, Math.Max(rectangle.X1, rectangle.X2));
             maxY = Math.Max(maxY, Math.Max(rectangle.Y1, rectangle.Y2));
-            if (primitive.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eComponentBodyObject)
+            if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                 return;
             var body = (PCB.IPCB_ComponentBody)primitive;
             var z0 = body.GetStandoffHeight();
@@ -1799,7 +1900,7 @@ internal static partial class RenderActions
                 if (!selected.Contains(primitive.GetState_UniqueId()))
                     continue;
                 Include(primitive);
-                if (primitive.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eComponentObject)
+                if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
                     continue;
                 var groupIterator = PCB.IPCB_GroupHelper.GroupIterator_Create((PCB.IPCB_Group)primitive);
                 if (groupIterator is null)
@@ -1808,7 +1909,7 @@ internal static partial class RenderActions
                 {
                     groupIterator.SetState_FilterAll();
                     for (var child = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(groupIterator); child is not null; child = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(groupIterator))
-                        if (child.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentBodyObject)
+                        if (child.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                             Include(child);
                 }
                 finally { var ownedGroup = groupIterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy((PCB.IPCB_Group)primitive, ref ownedGroup); }
@@ -1842,7 +1943,7 @@ internal static partial class RenderActions
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
-                if (primitive.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentBodyObject)
+                if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                 {
                     IncludeBody((PCB.IPCB_ComponentBody)primitive);
                     continue;
@@ -1851,7 +1952,7 @@ internal static partial class RenderActions
                 // component group and are not yielded as top-level board
                 // primitives. Without walking that group, side-view fitting
                 // incorrectly treats a populated board as zero-height.
-                if (primitive.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eComponentObject)
+                if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
                     continue;
                 var component = (PCB.IPCB_Group)primitive;
                 var groupIterator = PCB.IPCB_GroupHelper.GroupIterator_Create(component);
@@ -1861,7 +1962,7 @@ internal static partial class RenderActions
                 {
                     groupIterator.SetState_FilterAll();
                     for (var child = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(groupIterator); child is not null; child = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(groupIterator))
-                        if (child.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentBodyObject)
+                        if (child.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject"))
                             IncludeBody((PCB.IPCB_ComponentBody)child);
                 }
                 finally { var ownedGroup = groupIterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(component, ref ownedGroup); }
@@ -1971,25 +2072,46 @@ internal static partial class RenderActions
         public int Width => Right - Left + 1; public int Height => Bottom - Top + 1;
     }
 
-    private static PixelBounds FindRenderedObjectBounds(Bitmap bitmap)
-    {
-        var rectangle = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
-        var data = bitmap.LockBits(rectangle, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-        try
+    // Scans the pixel copy the frame already holds (no second 6.4 MB copy out of the bitmap).
+    private static PixelBounds FindRenderedObjectBounds(PcbFrame frame) =>
+        TryFindRenderedObjectBounds(frame) ?? throw new ApiException(422, "PCB_RENDER_OBJECT_NOT_FOUND", "The native 3D frame did not contain enough foreground pixels to fit the component.", new
         {
-            var stride = Math.Abs(data.Stride);
-            var bytes = new byte[stride * bitmap.Height];
-            Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
-            var found = RenderedObjectBounds.Find(bytes, bitmap.Width, bitmap.Height, stride);
-            if (found is not { } bounds)
-                throw new ApiException(422, "PCB_RENDER_OBJECT_NOT_FOUND", "The native 3D frame did not contain enough foreground pixels to fit the component.", new
-                {
-                    bitmap.Width,
-                    bitmap.Height
-                });
-            return new(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom, bounds.Count);
+            frame.Bitmap.Width,
+            frame.Bitmap.Height
+        });
+
+    private static PixelBounds? TryFindRenderedObjectBounds(PcbFrame frame)
+    {
+        var found = RenderedObjectBounds.Find(frame.Pixels.AsSpan(0, frame.Stride * frame.Bitmap.Height), frame.Bitmap.Width, frame.Bitmap.Height, frame.Stride);
+        return found is { } bounds ? new(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom, bounds.Count) : null;
+    }
+
+    private static bool InsideFitMargins(PixelBounds? bounds, int width, int height) =>
+        FitMargins.AcceptOptimistic(bounds is null ? null : (bounds.Left, bounds.Top, bounds.Right, bounds.Bottom), width, height);
+
+    // One frame at the current camera, guarded against a stale frame (identical to the last frame rendered before
+    // the camera change: re-rendered for up to 120 ms, as the fit loop does), with its foreground bounds when the
+    // foreground stays inside the fit margins. Null hash: the frame is not good enough; the caller falls back.
+    private static string? RenderMarginVerifiedFrame(PCB.IPCB_GraphicalView graphical, DXP.IRect destinationRect, DXP.IRect sourceRect, int width, int height) =>
+        RenderMarginVerifiedFrame(graphical, destinationRect, sourceRect, width, height, out _);
+
+    private static string? RenderMarginVerifiedFrame(PCB.IPCB_GraphicalView graphical, DXP.IRect destinationRect, DXP.IRect sourceRect, int width, int height, out PixelBounds? foreground)
+    {
+        using var profSpan = Prof.Span("render.margin_check");
+        var before = lastPcbFrameHash;
+        JobPhases.Count("fit.frames");
+        var frame = RenderPcbFrame(graphical, destinationRect, sourceRect, width, height);
+        var staleUntil = Environment.TickCount64 + 120;
+        while (before is not null && frame.PixelHash == before && Environment.TickCount64 < staleUntil)
+        {
+            JobPhases.Count("fit.stale_frames");
+            frame.Dispose();
+            Pump(20);
+            frame = RenderPcbFrame(graphical, destinationRect, sourceRect, width, height);
         }
-        finally { bitmap.UnlockBits(data); }
+        using var owned = frame;
+        foreground = TryFindRenderedObjectBounds(frame);
+        return InsideFitMargins(foreground, width, height) ? frame.PixelHash : null;
     }
 
     private static (double X, double Y, double Z) RotateForward(double x, double y, double z, CameraOrientation q)
@@ -2000,16 +2122,36 @@ internal static partial class RenderActions
         return (x + q.QuatW * tx + (q.QuatY * tz - q.QuatZ * ty), y + q.QuatW * ty + (q.QuatZ * tx - q.QuatX * tz), z + q.QuatW * tz + (q.QuatX * ty - q.QuatY * tx));
     }
 
-    private static void PrepareVerifiedPixelFit2D(PCB.IPCB_GraphicalView graphical, GraphicalInterface.IPCBGraphicalViewInterface native, DXP.IRect destinationRect, DXP.IRect sourceRect, int width, int height)
+    // Returns the equality hash of the last fit frame when the camera was left untouched after it (the capture may
+    // count it as its first frame), otherwise null.
+    private static string? PrepareVerifiedPixelFit2D(PCB.IPCB_GraphicalView graphical, GraphicalInterface.IPCBGraphicalViewInterface native, DXP.IRect destinationRect, DXP.IRect sourceRect, int width, int height)
     {
+        using var profSpan = Prof.Span("render.fit2d");
+        // Optimistic one-frame fit: the direct fit (component plus 3D body bounds, 15 % padding) usually frames the
+        // footprint well already. Accept that frame when its foreground pixels stay inside the fit margins.
+        var accepted = RenderMarginVerifiedFrame(graphical, destinationRect, sourceRect, width, height, out var foreground);
+        if (accepted is not null && foreground is not null)
+        {
+            if (!FitMargins.Underfilled((foreground.Left, foreground.Top, foreground.Right, foreground.Bottom), width, height))
+            {
+                JobPhases.Count("fit.optimistic");
+                return accepted;
+            }
+            // Underfilled (bounds much larger than the visible pixels, typical for tiny footprints): the whole
+            // footprint is inside the margins already, so refit from these pixels without the back-off.
+            JobPhases.Count("fit.underfill");
+            return ApplyVerifiedPixelFit(graphical, native, CanonicalOrientation("top"), "2d", destinationRect, sourceRect, width, height);
+        }
+        // Fallback: back off and refit from the pixels, as before.
+        JobPhases.Count("fit.fallback");
         var pose = ReadCameraPose(graphical, "2d");
         graphical.SetState_Camera(pose.LookX, pose.LookY, pose.LookZ, pose.QuatX, pose.QuatY, pose.QuatZ, pose.QuatW, pose.Zoom * 0.50);
         graphical.SetState_CameraUpVector(pose.UpX, pose.UpY, pose.UpZ);
         System.Windows.Forms.Application.DoEvents();
-        ApplyVerifiedPixelFit(graphical, native, CanonicalOrientation("top"), "2d", destinationRect, sourceRect, width, height);
+        return ApplyVerifiedPixelFit(graphical, native, CanonicalOrientation("top"), "2d", destinationRect, sourceRect, width, height);
     }
 
-    private static void ApplyVerifiedPixelFit(PCB.IPCB_GraphicalView graphical, GraphicalInterface.IPCBGraphicalViewInterface native, CameraOrientation orientation, string view, DXP.IRect destinationRect, DXP.IRect sourceRect, int width, int height, ComponentBounds3D? geometryBounds = null)
+    private static string? ApplyVerifiedPixelFit(PCB.IPCB_GraphicalView graphical, GraphicalInterface.IPCBGraphicalViewInterface native, CameraOrientation orientation, string view, DXP.IRect destinationRect, DXP.IRect sourceRect, int width, int height, ComponentBounds3D? geometryBounds = null)
     {
         // Altium's component/body rectangles do not include every transformed
         // STEP vertex.  Fit against native RenderToDC pixels, while retaining
@@ -2027,7 +2169,7 @@ internal static partial class RenderActions
             var marginX = Math.Max(24, width / 20);
             var marginY = Math.Max(24, height / 20);
             if (bounds.Left >= marginX && bounds.Right < width - marginX && bounds.Top >= marginY && bounds.Bottom < height - marginY && attempt > 0)
-                return;
+                return frameHash;   // the camera is untouched since this frame
             var pose = ReadCameraPose(graphical, view);
             var delta = 1000000;
             native.PCBLocationToClient((int)Math.Round(pose.LookX), (int)Math.Round(pose.LookY), out var originX, out var originY);
@@ -2122,6 +2264,7 @@ internal static partial class RenderActions
                     height
                 }
             });
+        return null;
     }
 
     private static PixelBounds WaitForRenderedObjectBounds(PCB.IPCB_GraphicalView graphical, DXP.IRect destinationRect, DXP.IRect sourceRect, int width, int height, string view)
@@ -2155,7 +2298,9 @@ internal static partial class RenderActions
             JobPhases.Mark("fit.frame");
             try
             {
-                var found = FindRenderedObjectBounds(frame.Bitmap);
+                PixelBounds found;
+                using (Prof.Span("render.fit_scan"))
+                    found = FindRenderedObjectBounds(frame);
                 JobPhases.Mark("fit.scan");
                 return found;
             }
@@ -2303,6 +2448,7 @@ internal static partial class RenderActions
 
     private static object RenderSchLib(IClient client, string path, string output, JsonElement parameters, int width, int height, bool force)
     {
+        using var profSpan = Prof.Span("render.schlib");
         var formats = Strings(parameters, "formats");
         if (formats.Length == 0)
             formats = ["png"];
@@ -2421,6 +2567,7 @@ internal static partial class RenderActions
 
     private static object RenderSchComponentVector(SCH.ISch_ServerInterface server, SCH.ISch_Component component, string libraryPath, string output, string name, int part)
     {
+        using var profSpan = Prof.Span("render.sch_component_vector");
         var slug = Slug(name) + $"--part-{part}--2d";
         var emfPath = Path.Combine(output, slug + ".emf");
         var painter = SCH.ISch_ServerInterfaceHelper.CreateComponentMetafilePainter(server) ?? throw new ApiException(422, "SCH_METAFILE_PAINTER_UNAVAILABLE", name);
@@ -2437,7 +2584,7 @@ internal static partial class RenderActions
                 for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
                 {
                     var objectId = value.Internal_GetState_ObjectId();
-                    if (objectId == (int)SCH.TObjectId.eParameter)
+                    if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eParameter"))
                     {
                         var text = value.GetState_Text();
                         if (string.IsNullOrEmpty(text))
@@ -2447,7 +2594,7 @@ internal static partial class RenderActions
                         if (parameter.GetState_Name().Equals("Comment", StringComparison.OrdinalIgnoreCase) && !((SCH.ISch_ComplexText)value).GetState_IsHidden())
                             protectedText.Add(text);
                     }
-                    else if (objectId == (int)SCH.TObjectId.ePin)
+                    else if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
                     {
                         var pin = (SCH.ISch_Pin)value;
                         var graphical = (SCH.ISch_GraphicalObject)value;
@@ -2500,6 +2647,7 @@ internal static partial class RenderActions
 
     private static object? SetPcbView(IClient client, PCB.IPCB_Board board, string requested, int targetWidth = 0, int targetHeight = 0)
     {
+        using var profSpan = Prof.Span("render.set_view");
         var view = CanonicalView(requested);
         var graphical = PCB.IPCB_BoardHelper.GetState_MainGraphicalView(board) ?? throw new ApiException(422, "PCB_GRAPHICAL_VIEW_UNAVAILABLE", "Altium did not expose the active PCB graphical view.");
         if (targetWidth > 0 && targetHeight > 0)
@@ -2533,9 +2681,7 @@ internal static partial class RenderActions
         EnsurePcb3D(graphical, native);
         ApplyPcbRenderProfile(board, native, true);
         var orientation = CanonicalOrientation(view);
-        var configuration = native.GetState_ViewConfiguration() ?? throw new ApiException(422, "PCB_VIEW_CONFIGURATION_UNAVAILABLE", view);
-        configuration.SetState_IsPerspective(false);
-        native.SetState_ViewConfiguration(configuration);
+        ApplyProjection(native, view);
         ApplyNativeExtents(graphical, orientation, view);
         return CameraState(graphical, view, false);
     }
@@ -2545,12 +2691,16 @@ internal static partial class RenderActions
         if (!view.GetState_Camera(out var lookX, out var lookY, out var lookZ, out var quatX, out var quatY, out var quatZ, out var quatW, out var zoom))
             throw new ApiException(422, "PCB_CAMERA_READBACK_FAILED", requested);
         var hasUp = view.GetState_CameraUpVector(out var upX, out var upY, out var upZ);
+        // The projection Altium actually drew with (readback), not the requested one.
+        try { isPerspective = view.Is3D() && (((GraphicalInterface.IPCBGraphicalViewInterface)(object)view).GetState_ViewConfiguration()?.GetState_IsPerspective() ?? isPerspective); }
+        catch (Exception error) when (error is InvalidCastException or COMException) { }
         return new
         {
             requested_view = requested,
             is_3d = view.Is3D(),
             projection = isPerspective ? "perspective" : "orthographic",
             is_perspective = isPerspective,
+            altium_colors = AltiumViewColors(view),
             look_at = new[] { lookX, lookY, lookZ },
             quaternion = new[] { quatX, quatY, quatZ, quatW },
             zoom,
@@ -2564,28 +2714,28 @@ internal static partial class RenderActions
         };
     }
 
-    private static readonly PCB.TV6_Layer[] IsolationLayers = [PCB.TV6_Layer.eV6_TopLayer,PCB.TV6_Layer.eV6_BottomLayer,PCB.TV6_Layer.eV6_MultiLayer,
-        PCB.TV6_Layer.eV6_TopOverlay,PCB.TV6_Layer.eV6_BottomOverlay,PCB.TV6_Layer.eV6_TopPaste,PCB.TV6_Layer.eV6_BottomPaste,
-        PCB.TV6_Layer.eV6_TopSolder,PCB.TV6_Layer.eV6_BottomSolder,PCB.TV6_Layer.eV6_Mechanical9,PCB.TV6_Layer.eV6_Mechanical11,
-        PCB.TV6_Layer.eV6_Mechanical13,PCB.TV6_Layer.eV6_Mechanical15,PCB.TV6_Layer.eV6_Mechanical16];
+    private static readonly PCB.TV6_Layer[] IsolationLayers = [AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"),AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"),AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer"),
+        AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopOverlay"),AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomOverlay"),AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopPaste"),AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomPaste"),
+        AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopSolder"),AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomSolder"),AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical9"),AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical11"),
+        AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical13"),AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical15"),AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical16")];
     private static string CanonicalLayer(string layer) => RenderLayerResolver.FixedName(layer) ?? throw new ApiException(400, "UNKNOWN_LAYER", layer);
     private static string LayerToken(string canonical) => canonical.Replace("-", "").Replace(" ", "");
     private static PCB.TV6_Layer V6Layer(string canonical) => LayerToken(canonical).ToLowerInvariant() switch
     {
-        "toplayer" => PCB.TV6_Layer.eV6_TopLayer,
-        "bottomlayer" => PCB.TV6_Layer.eV6_BottomLayer,
-        "multilayer" => PCB.TV6_Layer.eV6_MultiLayer,
-        "topoverlay" => PCB.TV6_Layer.eV6_TopOverlay,
-        "bottomoverlay" => PCB.TV6_Layer.eV6_BottomOverlay,
-        "toppaste" => PCB.TV6_Layer.eV6_TopPaste,
-        "bottompaste" => PCB.TV6_Layer.eV6_BottomPaste,
-        "topsolder" => PCB.TV6_Layer.eV6_TopSolder,
-        "bottomsolder" => PCB.TV6_Layer.eV6_BottomSolder,
-        "mechanical9" => PCB.TV6_Layer.eV6_Mechanical9,
-        "mechanical11" => PCB.TV6_Layer.eV6_Mechanical11,
-        "mechanical13" => PCB.TV6_Layer.eV6_Mechanical13,
-        "mechanical15" => PCB.TV6_Layer.eV6_Mechanical15,
-        "mechanical16" => PCB.TV6_Layer.eV6_Mechanical16,
+        "toplayer" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"),
+        "bottomlayer" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"),
+        "multilayer" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer"),
+        "topoverlay" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopOverlay"),
+        "bottomoverlay" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomOverlay"),
+        "toppaste" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopPaste"),
+        "bottompaste" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomPaste"),
+        "topsolder" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopSolder"),
+        "bottomsolder" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomSolder"),
+        "mechanical9" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical9"),
+        "mechanical11" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical11"),
+        "mechanical13" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical13"),
+        "mechanical15" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical15"),
+        "mechanical16" => AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical16"),
         _ => throw new ApiException(400, "UNKNOWN_LAYER", canonical)
     };
 
@@ -2601,10 +2751,12 @@ internal static partial class RenderActions
     private static string CaptureCacheKey(string sourceHash, string name, int part, string view, string? layer, int width, int height)
         => HashText(string.Join("|", ComponentKey(sourceHash, name), name, part, RendererFingerprint(view, layer, width, height)));
 
+    // Colours are Altium's current view configuration (not etch's); a changed Altium colour scheme needs --force.
     private static string RendererPreferenceProfile(string view, string? layer) => string.Join("|",
-        view == "2d" ? "background:black" : "background:white", view == "2d" ? "grid:disabled" : "grid:not-rendered",
+        "colors:altium-view-configuration", view == "2d" ? "grid:disabled" : "grid:not-rendered",
         "special-strings:off", "origin-marker:off", "pad-nets:off", "pad-numbers:off", "via-nets:off", "via-span:off",
-        "rooms-3d:off", "system-3d-colors:off", "perspective:off", layer is null ? "layer-mode:full" : "layer-mode:single-exact");
+        "rooms-3d:off", "projection:" + Style.Projection, "drc-markers:" + (Style.DrcMarkers ? "on" : "as-document"),
+        layer is null ? "layer-mode:full" : "layer-mode:single-exact");
 
     // Altium's build identity but no etch worker identity: an etch rebuild must not invalidate
     // every capture. Bump RenderCacheVersion when an etch change can alter rendered output.
@@ -2670,6 +2822,7 @@ internal static partial class RenderActions
 
     private static void VerifyColdCapture(string path, string freshHash)
     {
+        RenderOutputWrites.WaitFor(path);
         if (!ColdExpectedHashes.TryRemove(path, out var expected))
             return;
         if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(freshHash)))
@@ -2685,6 +2838,7 @@ internal static partial class RenderActions
 
     private static object? VerifyColdPcbCapture(string path, string freshHash, Bitmap fresh)
     {
+        RenderOutputWrites.WaitFor(path);
         if (!ColdExpectedHashes.TryRemove(path, out var expected))
             return null;
         if (!File.Exists(path) || HashFile(path) != expected)
@@ -2786,6 +2940,7 @@ internal static partial class RenderActions
 
     private static bool TryCachedResourceCaptures(string documentPath, string output, ResourceBinding binding, string[] views, string[] layers, int width, int height, out CaptureResult[] captures)
     {
+        RenderOutputWrites.Flush();
         var result = new List<CaptureResult>();
         // Without the board a stack-layer request (name, Mid-Layer n, L<n>) has no copper position, so it
         // cannot name its name-L<n> file: only fixed display layers replay from the resource cache.
@@ -2833,6 +2988,7 @@ internal static partial class RenderActions
 
     private static CaptureResult[] StoreResourceCaptures(string documentPath, string output, ResourceBinding binding, List<object> values, string[] views, string[] layers, ResolvedPcbLayer[]? resolvedLayers, int width, int height)
     {
+        RenderOutputWrites.Flush();
         var native = values.Select(value => value as CaptureResult ?? throw new ApiException(500, "RESOURCE_CAPTURE_TYPE_INVALID", value.GetType().FullName ?? value.GetType().Name)).ToArray();
         if (native.Length != views.Length + layers.Length || layers.Length > 0 && resolvedLayers?.Length != layers.Length)
             throw new ApiException(500, "RESOURCE_CAPTURE_COUNT_INVALID", "Native resource capture count does not match the requested view/layer set.");
@@ -2922,6 +3078,7 @@ internal static partial class RenderActions
 
     private static bool TryCachedCapture(string sourceHash, string output, string name, int part, string view, string? layer, int width, int height, out CaptureResult result)
     {
+        RenderOutputWrites.Flush();
         var slug = Slug(name) + (part > 0 ? $"--part-{part}" : "") + "--" + (layer is null ? Slug(view) : "layer-" + Slug(layer));
         var path = Path.Combine(output, slug + ".png");
         var sidecar = path + ".json";
@@ -2943,6 +3100,9 @@ internal static partial class RenderActions
 
     private static CaptureResult CaptureStable(IClient client, string source, string sourceHash, string output, string name, int part, string view, string? layer, int width, int height, bool force, string editor, object? cameraState = null, bool requireUnobscured = true)
     {
+        using var profSpan = Prof.Span("render.capture_stable");
+        QuietGate.BeforeVisualWork();   // a capture never sees a frozen canvas
+        FrozenScreenScope.ThawActive();   // a screen copy needs the window to repaint
         var slug = Slug(name) + (part > 0 ? $"--part-{part}" : "") + "--" + (layer is null ? Slug(view) : "layer-" + Slug(layer));
         var path = Path.Combine(output, slug + ".png");
         var key = CaptureCacheKey(sourceHash, name, part, view, layer, width, height);
@@ -2994,14 +3154,29 @@ internal static partial class RenderActions
         throw new ApiException(422, "RENDER_DID_NOT_STABILIZE", $"{name} {view} did not produce two identical native frames.");
     }
 
-    private static CaptureResult CaptureStablePcb(PCB.IPCB_GraphicalView graphical, DXP.IRect destinationRect, DXP.IRect sourceRect, string source, string sourceHash, string output, string name, string view, string? layer, int width, int height, object? cameraState = null, string? fileLayer = null)
+    // seedFrameHash: the equality hash of the fit's last frame, rendered at this camera with nothing but reads in
+    // between; it counts as the first of the two identical frames (one RenderToDC call fewer per capture).
+    private static CaptureResult CaptureStablePcb(PCB.IPCB_GraphicalView graphical, DXP.IRect destinationRect, DXP.IRect sourceRect, string source, string sourceHash, string output, string name, string view, string? layer, int width, int height, object? cameraState = null, string? fileLayer = null, string? seedFrameHash = null) =>
+        CaptureStablePcbPending(graphical, destinationRect, sourceRect, source, sourceHash, output, name, view, layer, width, height, cameraState, fileLayer, seedFrameHash, deferEncode: false).Join();
+
+    // deferEncode: the PNG is encoded, hashed and written (with its sidecar) on the encode lane while Altium renders
+    // the next item; the stability check uses the frame's fast equality hash only. A capture with a cold
+    // verification pending (it needs the fresh bitmap) is encoded here as before.
+    private static PendingCapture CaptureStablePcbPending(PCB.IPCB_GraphicalView graphical, DXP.IRect destinationRect, DXP.IRect sourceRect, string source, string sourceHash, string output, string name, string view, string? layer, int width, int height, object? cameraState, string? fileLayer, string? seedFrameHash, bool deferEncode)
     {
+        using var profSpan = Prof.Span("render.capture_stable_pcb");
+        var restored = QuietGate.BeforeVisualWork();   // a capture never sees a frozen canvas
+        if (restored)
+            seedFrameHash = null;   // restoring screen updates may change what Altium draws: no seed from before
         var slug = Slug(name) + "--" + (layer is null ? Slug(view) : "layer-" + Slug(fileLayer ?? layer));
         var path = Path.Combine(output, slug + ".png");
         var key = CaptureCacheKey(sourceHash, name, 0, view, layer, width, height);
         var sidecar = path + ".json";
-        string? previousHash = null;
-        var frames = 0;
+        var stability = new StableFrameTracker(seedFrameHash);
+        if (stability.Seeded)
+            JobPhases.Count("capture.seeded");
+        RenderOutputWrites.WaitFor(path);
+        RenderOutputWrites.WaitFor(sidecar);
         if (File.Exists(path) && File.Exists(sidecar))
         {
             var prior = JsonNode.Parse(File.ReadAllBytes(sidecar))?.AsObject() ?? throw new ApiException(422, "RENDER_CACHE_SIDECAR_INVALID", sidecar);
@@ -3017,15 +3192,16 @@ internal static partial class RenderActions
             JobPhases.Mark("render2d.capture_other");
             using var frame = RenderPcbFrame(graphical, destinationRect, sourceRect, width, height);
             JobPhases.Mark("render2d.frame");
-            frames++;
-            var hash = frame.PixelHash;
-            if (hash == previousHash)
+            if (stability.Observe(frame.PixelHash))
             {
+                var frames = stability.Frames;
+                if (deferEncode && !ColdExpectedHashes.ContainsKey(path))
+                    return EncodeOnLane(frame, path, sidecar, key, name, view, layer, frames, width, height, cameraState);
                 var bytes = EncodePng(frame.Bitmap);
                 JobPhases.Mark("render2d.encode");
                 var fileHash = HashBytes(bytes);
                 var coldVisual = VerifyColdPcbCapture(path, fileHash, frame.Bitmap);
-                File.WriteAllBytes(path, bytes);
+                RenderOutputWrites.WriteAllBytes(path, bytes);   // pipelined: Altium renders the next item meanwhile
                 var result = new CaptureResult(name, 0, view, layer, path, fileHash, "miss", true, 2, frames, width, height, new
                 {
                     typed_destination_bounds = true,
@@ -3033,25 +3209,85 @@ internal static partial class RenderActions
                     retry_policy = RenderCacheVersion,
                     max_attempts = RenderToDcMaxAttempts
                 }, cameraState, "IPCB_GraphicalView.RenderToDC", coldVisual);
-                File.WriteAllText(sidecar, JsonSerializer.Serialize(new
+                RenderOutputWrites.WriteAllText(sidecar, JsonSerializer.Serialize(new
                 {
                     cache_key = key,
                     reuse_count = 0,
                     cold_verification_interval = ColdVerificationInterval,
                     result
                 }, JsonOptions.Indented));
-                return result;
+                return new PendingCapture(result, frame.PixelHash);
             }
-            previousHash = hash;
         }
         throw new ApiException(422, "RENDER_TO_DC_DID_NOT_STABILIZE", $"{name} {view} did not produce two identical Altium RenderToDC frames.", new
         {
-            sampled_frames = frames
+            sampled_frames = stability.Frames
         });
+    }
+
+    // UI thread: take the frame's pixel copy (the bitmap goes back to its pool) and queue the encode. Lane: encode,
+    // hash, write the PNG and its sidecar (same bytes as the inline path), then complete the capture.
+    private static PendingCapture EncodeOnLane(PcbFrame frame, string path, string sidecar, string key, string name, string view, string? layer, int frames, int width, int height, object? cameraState)
+    {
+        var pending = new PendingCapture(frame.PixelHash);
+        var check = Interlocked.Exchange(ref verifyNextDeferredEncode, 0) == 1 ? EncodePng(frame.Bitmap) : null;
+        var stride = frame.Stride;
+        float dpiX = frame.Bitmap.HorizontalResolution, dpiY = frame.Bitmap.VerticalResolution;
+        var pixels = frame.DetachPixels();
+        JobPhases.Mark("render2d.encode");
+        try
+        {
+            RenderOutputWrites.Encode(() =>
+            {
+                try
+                {
+                    byte[] bytes;
+                    try { bytes = EncodePngPixels(pixels, stride, width, height, dpiX, dpiY); }
+                    finally { PixelBuffers.Return(pixels); }
+                    if (check is not null && !check.AsSpan().SequenceEqual(bytes))
+                        throw new ApiException(422, "RENDER_PNG_ENCODE_MISMATCH", "The PNG encoded off the UI thread differs from the UI-thread encoding of the same frame.", new
+                        {
+                            path,
+                            ui_thread_sha256 = HashBytes(check),
+                            lane_sha256 = HashBytes(bytes)
+                        });
+                    var fileHash = HashBytes(bytes);
+                    RenderOutputWrites.WriteAllBytes(path, bytes);   // pipelined: Altium renders the next item meanwhile
+                    var result = new CaptureResult(name, 0, view, layer, path, fileHash, "miss", true, 2, frames, width, height, new
+                    {
+                        typed_destination_bounds = true,
+                        typed_source_bounds = true,
+                        retry_policy = RenderCacheVersion,
+                        max_attempts = RenderToDcMaxAttempts
+                    }, cameraState, "IPCB_GraphicalView.RenderToDC", null);
+                    RenderOutputWrites.WriteAllText(sidecar, JsonSerializer.Serialize(new
+                    {
+                        cache_key = key,
+                        reuse_count = 0,
+                        cold_verification_interval = ColdVerificationInterval,
+                        result
+                    }, JsonOptions.Indented));
+                    pending.Complete(result);
+                }
+                catch (Exception error)
+                {
+                    pending.Fail(error);
+                    throw;   // the lane fails the job at its flush
+                }
+            }, pixels.LongLength, path, sidecar);
+        }
+        catch (Exception error)
+        {
+            pending.Fail(error);
+            throw;
+        }
+        return pending;
     }
 
     private static CaptureResult CaptureStableSchComponent(SCH.ISch_ServerInterface server, SCH.ISch_Component component, string source, string sourceHash, string output, string name, int part, int width, int height)
     {
+        using var profSpan = Prof.Span("render.capture_stable_sch");
+        QuietGate.BeforeVisualWork();   // a capture never sees a frozen canvas
         var slug = Slug(name) + $"--part-{part}--2d";
         var path = Path.Combine(output, slug + ".png");
         var key = CaptureCacheKey(sourceHash, name, part, "2d", null, width, height);
@@ -3068,9 +3304,9 @@ internal static partial class RenderActions
                 var bytes = EncodePng(frame.Bitmap);
                 var fileHash = HashBytes(bytes);
                 VerifyColdCapture(path, fileHash);
-                File.WriteAllBytes(path, bytes);
+                RenderOutputWrites.WriteAllBytes(path, bytes);   // pipelined: Altium renders the next item meanwhile
                 var result = new CaptureResult(name, part, "2d", null, path, fileHash, "miss", true, 2, frames, width, height, null, null, "ISch_ServerInterface.PaintLoadedComponentThumbnail");
-                File.WriteAllText(sidecar, JsonSerializer.Serialize(new
+                RenderOutputWrites.WriteAllText(sidecar, JsonSerializer.Serialize(new
                 {
                     cache_key = key,
                     reuse_count = 0,
@@ -3087,29 +3323,70 @@ internal static partial class RenderActions
         });
     }
 
-    private sealed class PcbFrame(Bitmap bitmap, string pixelHash) : IDisposable
+    // A rendered frame: the bitmap (for the PNG encoder), one copy of its pixel rows (for the equality hash and the
+    // bounds scan) and the equality hash. Bitmap and pixel buffer go back to their pools on Dispose.
+    private sealed class PcbFrame(Bitmap bitmap, byte[] pixels, int stride, string pixelHash, bool pooledBitmap) : IDisposable
     {
-        public Bitmap Bitmap { get; } = bitmap; public string PixelHash { get; } = pixelHash; public void Dispose() => Bitmap.Dispose();
+        private bool disposed, pixelsDetached;
+        public Bitmap Bitmap { get; } = bitmap; public byte[] Pixels { get; } = pixels; public int Stride { get; } = stride; public string PixelHash { get; } = pixelHash;
+        /// <summary>Hand the pixel copy to the PNG encode lane: Dispose no longer returns it to the pool.</summary>
+        public byte[] DetachPixels()
+        {
+            pixelsDetached = true;
+            return Pixels;
+        }
+        public void Dispose()
+        {
+            if (disposed)
+                return;
+            disposed = true;
+            if (!pixelsDetached)
+                PixelBuffers.Return(Pixels);
+            if (pooledBitmap)
+                FrameBitmaps.Return(Bitmap);
+            else
+                Bitmap.Dispose();
+        }
     }
+
+    private static readonly FramePool<byte[]> PixelBuffers = new(3);
+    private static readonly FramePool<Bitmap> FrameBitmaps = new(2, bitmap => bitmap.Dispose());
+    // Equality hash of the last PCB frame rendered: the stale-frame guard of the one-frame fits (a frame identical to
+    // the one before a camera change may predate the change).
+    private static string? lastPcbFrameHash;
 
     private static PcbFrame RenderPcbFrame(PCB.IPCB_GraphicalView graphical, DXP.IRect destinationRect, DXP.IRect sourceRect, int width, int height)
     {
-        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
-        using (var graphics = Graphics.FromImage(bitmap))
+        using var profSpan = Prof.Span("render.pcb_frame");
+        Bitmap bitmap;
+        using (Prof.Span("frame.alloc_clear"))
+            bitmap = FrameBitmaps.Rent(value => value.Width == width && value.Height == height, () => new Bitmap(width, height, PixelFormat.Format32bppRgb));
+        try
         {
-            graphics.Clear(Color.Black);
+            using var graphics = Graphics.FromImage(bitmap);
+            using (Prof.Span("frame.alloc_clear"))
+                graphics.Clear(Color.Black);
             var dc = graphics.GetHdc();
             try
             {
+                using var renderSpan = Prof.Span("frame.render_to_dc");
                 graphical.RenderToDC(unchecked((ulong)(long)dc), width, height, destinationRect, sourceRect);
             }
             finally { graphics.ReleaseHdc(dc); }
         }
-        return HashNativeFrame(bitmap, width, height);
+        catch
+        {
+            FrameBitmaps.Return(bitmap);
+            throw;
+        }
+        var frame = HashNativeFrame(bitmap, width, height, true);
+        lastPcbFrameHash = frame.PixelHash;
+        return frame;
     }
 
     private static object RenderPcbVector(PCB.IPCB_GraphicalView graphical, DXP.IRect destinationRect, DXP.IRect sourceRect, string source, string sourceHash, string output, string name, string? layer, int width, int height, PCB.IPCB_LibComponent? component)
     {
+        using var profSpan = Prof.Span("render.pcb_vector");
         if (component is null)
             throw new ApiException(422, "PCB_VECTOR_COMPONENT_UNAVAILABLE", "Native semantic linkage requires the selected PcbLib component.", new
             {
@@ -3171,6 +3448,7 @@ internal static partial class RenderActions
 
     private static PcbFrame RenderSchComponentFrame(SCH.ISch_ServerInterface server, SCH.ISch_Component component, int part, int width, int height)
     {
+        using var profSpan = Prof.Span("render.sch_frame");
         // PaintLoadedComponentThumbnail fits large symbols almost flush to the
         // bitmap edge.  Ask Altium to paint a smaller native canvas and place
         // that bitmap unscaled in the requested frame.  This preserves the
@@ -3258,30 +3536,96 @@ internal static partial class RenderActions
         return HashNativeFrame(bitmap, width, height);
     }
 
-    private static PcbFrame HashNativeFrame(Bitmap bitmap, int width, int height)
+    private static PcbFrame HashNativeFrame(Bitmap bitmap, int width, int height, bool pooledBitmap = false)
     {
+        using var profSpan = Prof.Span("frame.copy_hash");
+        byte[]? pixels = null;
         try
         {
             var rectangle = new Rectangle(0, 0, width, height);
             var data = bitmap.LockBits(rectangle, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-            byte[] pixels;
+            int stride;
             try
             {
-                var length = Math.Abs(data.Stride) * height;
-                pixels = new byte[length];
+                stride = Math.Abs(data.Stride);
+                var length = stride * height;
+                pixels = PixelBuffers.Rent(value => value.Length == length, () => new byte[length]);
                 Marshal.Copy(data.Scan0, pixels, 0, length);
             }
             finally { bitmap.UnlockBits(data); }
-            return new PcbFrame(bitmap, HashBytes(pixels));
+            // Only ever compared for equality with another frame: a fast non-cryptographic hash over every byte.
+            return new PcbFrame(bitmap, pixels, stride, FrameHash.Of(pixels), pooledBitmap);
         }
-        catch { bitmap.Dispose(); throw; }
+        catch
+        {
+            if (pixels is not null)
+                PixelBuffers.Return(pixels);
+            if (pooledBitmap)
+                FrameBitmaps.Return(bitmap);
+            else
+                bitmap.Dispose();
+            throw;
+        }
     }
 
     private static byte[] EncodePng(Bitmap bitmap)
     {
+        using var profSpan = Prof.Span("image.encode_png");
         using var stream = new MemoryStream();
         bitmap.Save(stream, ImageFormat.Png);
         return stream.ToArray();
+    }
+
+    // The PNG of a frame's pixel copy, encoded off the UI thread: a fresh bitmap of the frame's size, pixel format
+    // (32bpp RGB) and resolution, the copied rows, and the same GDI+ PNG encoder, so the bytes equal EncodePng of the
+    // frame's own bitmap. The first deferred capture of every batch checks exactly that (RENDER_PNG_ENCODE_MISMATCH).
+    private static byte[] EncodePngPixels(byte[] pixels, int stride, int width, int height, float dpiX, float dpiY)
+    {
+        using var profSpan = Prof.Span("image.encode_png_lane");
+        using var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
+        bitmap.SetResolution(dpiX, dpiY);
+        var data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+        try
+        {
+            if (data.Stride != stride)
+                throw new ApiException(422, "RENDER_PNG_STRIDE_MISMATCH", "The encode bitmap's row stride differs from the frame copy.", new { frame_stride = stride, bitmap_stride = data.Stride });
+            Marshal.Copy(pixels, 0, data.Scan0, stride * height);
+        }
+        finally { bitmap.UnlockBits(data); }
+        using var stream = new MemoryStream();
+        bitmap.Save(stream, ImageFormat.Png);
+        return stream.ToArray();
+    }
+
+    // 1 = the next deferred capture also encodes on the UI thread and the lane compares the bytes (once per batch).
+    private static int verifyNextDeferredEncode;
+
+    /// <summary>A capture whose PNG may still be encoding: <see cref="Join"/> returns its result (PNG sha256) once
+    /// the encode lane has encoded, hashed and queued the writes of the PNG and its sidecar.</summary>
+    private sealed class PendingCapture
+    {
+        private readonly TaskCompletionSource<CaptureResult> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal PendingCapture(string? frameHash) => FrameHash = frameHash;
+        internal PendingCapture(CaptureResult result, string? frameHash) : this(frameHash) => done.SetResult(result);
+        /// <summary>The frame's equality hash (equal pixels give equal PNG bytes); null for a cached capture.</summary>
+        internal string? FrameHash { get; }
+        internal void Complete(CaptureResult result) => done.TrySetResult(result);
+        internal void Fail(Exception error) => done.TrySetException(error);
+        internal CaptureResult Join()
+        {
+            if (done.Task.IsCompleted)
+                return done.Task.GetAwaiter().GetResult();
+            using var profSpan = Prof.Span("image.encode_join");
+            return done.Task.GetAwaiter().GetResult();
+        }
+    }
+
+    // Same image: equal frame hashes confirmed by equal PNG hashes; a cached side has only its PNG hash.
+    private static bool SameImage(PendingCapture a, PendingCapture b)
+    {
+        if (a.FrameHash is not null && b.FrameHash is not null && a.FrameHash != b.FrameHash)
+            return false;
+        return a.Join().sha256 == b.Join().sha256;
     }
 
     /// <summary>The editor canvas rectangle (screen px), the class of the window it was taken from, and that HWND
@@ -3289,6 +3633,18 @@ internal static partial class RenderActions
     private sealed record EditorCanvas(Rectangle Rect, string Class, IntPtr Handle);
 
     private static Rectangle EditorBounds(IClient client, string editor) => EditorCanvasOf(client, editor).Rect;
+
+    // The PCB editor's view window (TPCBView_GraphicalForm), never the main window; zero when it is not found, and
+    // then nothing is frozen.
+    private static IntPtr PcbEditorViewWindow(IClient client)
+    {
+        try
+        {
+            var handle = EditorCanvasOf(client, "pcblib").Handle;
+            return handle == AutomationModule.MainWindowHandle ? IntPtr.Zero : handle;
+        }
+        catch (ApiException) { return IntPtr.Zero; }
+    }
 
     private static EditorCanvas EditorCanvasOf(IClient client, string editor)
     {
@@ -3429,6 +3785,7 @@ internal static partial class RenderActions
     }
     private static void PumpUntilPcbIdle(PCB.IPCB_GraphicalView graphical, int maximumMilliseconds)
     {
+        using var profSpan = Prof.Span("ui.pump_until_idle");
         var deadline = Environment.TickCount64 + maximumMilliseconds;
         var quietPasses = 0;
         do
@@ -3484,6 +3841,7 @@ internal static partial class RenderActions
         private bool open;
         public TemporaryPcbViewport(PCB.IPCB_GraphicalView graphical, int width, int height)
         {
+            using var profSpan = Prof.Span("render.viewport_setup");
             this.graphical = graphical;
             if (!graphical.SetState_TemporaryWindow(width, height))
                 throw new ApiException(422, "PCB_TEMPORARY_VIEWPORT_FAILED", "Altium rejected the requested native render viewport.", new
@@ -3504,6 +3862,7 @@ internal static partial class RenderActions
             if (!open)
                 return;
             open = false;
+            using var profSpan = Prof.Span("render.viewport_restore");
             try
             {
                 graphical.CloseState_TemporaryWindow();
@@ -3520,8 +3879,10 @@ internal static partial class RenderActions
         private readonly Dictionary<bool, ViewConfigurationSnapshot> viewConfigurations = []; private readonly bool originalThreeD;
         private readonly PCB.IPCB_GridManager gridManager; private readonly List<(PCB.IPCB_PlacementGrid Grid, bool Enabled)> grids = [];
         private readonly List<LayerVisibility> layers = []; private bool open = true;
+        private List<(PCB.V7_LayerBase Layer, bool Displayed)> drcMarkerLayers = [];
         public FullPcbDisplayScope(PCB.IPCB_Board board)
         {
+            using var profSpan = Prof.Span("render.display_scope_setup");
             this.board = board;
             var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
             options = PCB.IPCB_ServerInterfaceHelper.GetState_SystemOptions(server) ?? throw new ApiException(422, "PCB_SYSTEM_OPTIONS_UNAVAILABLE", "PCB system options are unavailable.");
@@ -3542,8 +3903,8 @@ internal static partial class RenderActions
             padTypesDisplayMode = PCB.IPCB_SystemOptionsHelper.GetState_PadTypesDisplayMode(options);
             workspaceColor1 = options.GetState_WorkspaceColor1();
             workspaceColor2 = options.GetState_WorkspaceColor2();
-            gridColor1 = options.GetState_LayerColors((int)PCB.TV6_Layer.eV6_GridColor1);
-            gridColor10 = options.GetState_LayerColors((int)PCB.TV6_Layer.eV6_GridColor10);
+            gridColor1 = options.GetState_LayerColors((int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_GridColor1"));
+            gridColor10 = options.GetState_LayerColors((int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_GridColor10"));
             visibleGrid = board.GetState_VisibleGridSize();
             bigVisibleGrid = board.GetState_BigVisibleGridSize();
             previousActive = activePcbDisplayScope;
@@ -3565,7 +3926,7 @@ internal static partial class RenderActions
             CaptureView(graphical, originalThreeD);
             options.SetState_SingleLayerMode(false);
             options.SetState_ShowInvisibleObjects(false);
-            PCB.IPCB_SystemOptionsHelper.SetState_PadTypesDisplayMode(options, PCB.TFromToDisplayMode.eFromToDisplayMode_Automatic);
+            PCB.IPCB_SystemOptionsHelper.SetState_PadTypesDisplayMode(options, AltiumEnum.Value<PCB.TFromToDisplayMode>("eFromToDisplayMode_Automatic"));
             options.SetState_DisplaySpecialStrings(false);
             options.SetState_ShowPadNets(false);
             options.SetState_ShowPadNumbers(false);
@@ -3581,6 +3942,8 @@ internal static partial class RenderActions
                 layers.Add(new LayerVisibility(layer, PCB.IPCB_LayerObject_V7Helper.GetState_IsDisplayed(layer, board), v6));
                 PCB.IPCB_LayerObject_V7Helper.SetState_IsDisplayed(layer, board, true);
             }
+            if (Style.DrcMarkers)
+                drcMarkerLayers = ShowDrcMarkerLayers(board);
             board.Update_PCBGraphicalView(true, true);
             System.Windows.Forms.Application.DoEvents();
         }
@@ -3589,6 +3952,7 @@ internal static partial class RenderActions
             if (!open)
                 return;
             open = false;
+            using var profSpan = Prof.Span("render.display_scope_restore");
             activePcbDisplayScope = previousActive;
             // Every step runs even when an earlier one fails, and Dispose never throws: see pendingDisplayRestoreFailure.
             Exception? failure = null;
@@ -3600,6 +3964,8 @@ internal static partial class RenderActions
             Step(() => options.SetState_SingleLayerMode(false));
             foreach (var state in layers)
                 Step(() => PCB.IPCB_LayerObject_V7Helper.SetState_IsDisplayed(state.Layer, board, state.Displayed));
+            foreach (var state in drcMarkerLayers)
+                Step(() => PCB.IPCB_BoardHelper.SetState_LayerIsDisplayed(board, state.Layer, state.Displayed));
             Step(() => board.SetState_VisibleGridSize(visibleGrid));
             Step(() => board.SetState_BigVisibleGridSize(bigVisibleGrid));
             Step(() =>
@@ -3620,8 +3986,8 @@ internal static partial class RenderActions
             Step(() => options.SetState_ShowComponentRefPoint(showComponentRefPoint));
             Step(() => options.SetState_WorkspaceColor1(workspaceColor1));
             Step(() => options.SetState_WorkspaceColor2(workspaceColor2));
-            Step(() => options.SetState_LayerColors((int)PCB.TV6_Layer.eV6_GridColor1, gridColor1));
-            Step(() => options.SetState_LayerColors((int)PCB.TV6_Layer.eV6_GridColor10, gridColor10));
+            Step(() => options.SetState_LayerColors((int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_GridColor1"), gridColor1));
+            Step(() => options.SetState_LayerColors((int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_GridColor10"), gridColor10));
             Step(() => options.SetState_ShowInvisibleObjects(showInvisible));
             Step(() => options.SetState_SingleLayerMode(singleLayer));
             foreach (var snapshot in viewConfigurations.Where(value => value.Key != originalThreeD).Select(value => value.Value))
@@ -3671,32 +4037,26 @@ internal static partial class RenderActions
         var options = PCB.IPCB_ServerInterfaceHelper.GetState_SystemOptions(server) ?? throw new ApiException(422, "PCB_SYSTEM_OPTIONS_UNAVAILABLE", "PCB system options are unavailable.");
         options.SetState_SingleLayerMode(false);
         options.SetState_ShowInvisibleObjects(false);
-        PCB.IPCB_SystemOptionsHelper.SetState_PadTypesDisplayMode(options, PCB.TFromToDisplayMode.eFromToDisplayMode_Automatic);
+        PCB.IPCB_SystemOptionsHelper.SetState_PadTypesDisplayMode(options, AltiumEnum.Value<PCB.TFromToDisplayMode>("eFromToDisplayMode_Automatic"));
         options.SetState_DisplaySpecialStrings(false);
         options.SetState_ShowPadNets(false);
         options.SetState_ShowPadNumbers(false);
         options.SetState_ShowComponentRefPoint(false);
         var configuration = graphical.GetState_ViewConfiguration() ?? throw new ApiException(422, "PCB_VIEW_CONFIGURATION_UNAVAILABLE", threeD ? "3d" : "2d");
         activePcbDisplayScope?.CaptureView(graphical, threeD);
-        configuration.SetState_PadTypesDisplayMode(RT_PCB.TFromToDisplayMode.eFromToDisplayMode_Automatic);
+        configuration.SetState_PadTypesDisplayMode(AltiumEnum.Value<RT_PCB.TFromToDisplayMode>("eFromToDisplayMode_Automatic"));
         configuration.SetState_DisplaySpecialStrings(false);
         configuration.SetState_ShowOriginMarker(false);
         configuration.SetState_ShowPadNets(false);
         configuration.SetState_ShowPadNumbers(false);
         configuration.SetState_ShowViaNets(false);
         configuration.SetState_ShowViaSpan(false);
-        configuration.SetState_FromTosDisplayMode(RT_PCB.TFromToDisplayMode.eFromToDisplayMode_Hide);
+        configuration.SetState_FromTosDisplayMode(AltiumEnum.Value<RT_PCB.TFromToDisplayMode>("eFromToDisplayMode_Hide"));
         configuration.SetState_MultiColoredConnections(false);
         configuration.SetState_ShowRooms3d(false);
-        if (threeD)
-        {
-            configuration.SetState_UseSysColorsFor3D(false);
-            configuration.SetState_3DWorkspaceColor(0x00FFFFFFu);
-            configuration.SetState_WorkspaceBeginColor(0x00FFFFFFu);
-            configuration.SetState_WorkspaceEndColor(0x00FFFFFFu);
-            configuration.SetState_3DWorkspaceColorOpacity(1f);
-        }
-        else
+        // Colours stay Altium's: the view configuration's own workspace/background, layer, 3D board, copper,
+        // solder mask and silkscreen colours (and its UseSysColorsFor3D choice) are never overridden here.
+        if (!threeD)
         {
             // Zero is Altium's native "no visible grid" document state. Keep
             // snap/electrical grids untouched and restore the prior visible
@@ -3704,20 +4064,13 @@ internal static partial class RenderActions
             board.SetState_VisibleGridSize(0f);
             board.SetState_BigVisibleGridSize(0f);
             activePcbDisplayScope?.DisableGrids();
-            options.SetState_WorkspaceColor1(0u);
-            options.SetState_WorkspaceColor2(0u);
-            options.SetState_LayerColors((int)PCB.TV6_Layer.eV6_GridColor1, 0u);
-            options.SetState_LayerColors((int)PCB.TV6_Layer.eV6_GridColor10, 0u);
-            configuration.SetState_WorkspaceBeginColor(0u);
-            configuration.SetState_WorkspaceEndColor(0u);
         }
         graphical.SetState_ViewConfiguration(configuration);
         graphical.RebuildColors();
         board.Update_PCBGraphicalView(true, true);
         System.Windows.Forms.Application.DoEvents();
         var actual = graphical.GetState_ViewConfiguration() ?? throw new ApiException(422, "PCB_VIEW_CONFIGURATION_UNAVAILABLE", threeD ? "3d" : "2d");
-        var expected = threeD ? 0x00FFFFFFu : 0u;
-        if (actual.GetState_PadTypesDisplayMode() != RT_PCB.TFromToDisplayMode.eFromToDisplayMode_Automatic)
+        if (actual.GetState_PadTypesDisplayMode() != AltiumEnum.Value<RT_PCB.TFromToDisplayMode>("eFromToDisplayMode_Automatic"))
             throw new ApiException(422, "PCB_PAD_DISPLAY_PROFILE_FAILED", "The native graphical view did not retain automatic full pad rendering.", new
             {
                 system_mode = PCB.IPCB_SystemOptionsHelper.GetState_PadTypesDisplayMode(options).ToString(),
@@ -3736,15 +4089,6 @@ internal static partial class RenderActions
                 pad_numbers = actual.GetState_ShowPadNumbers(),
                 via_nets = actual.GetState_ShowViaNets(),
                 via_span = actual.GetState_ShowViaSpan()
-            });
-        if (actual.GetState_WorkspaceBeginColor() != expected || actual.GetState_WorkspaceEndColor() != expected || (threeD && actual.GetState_3DWorkspaceColor() != expected))
-            throw new ApiException(422, "PCB_BACKGROUND_PROFILE_FAILED", "Altium did not retain the requested deterministic render background.", new
-            {
-                mode = threeD ? "3d" : "2d",
-                expected,
-                begin = actual.GetState_WorkspaceBeginColor(),
-                end = actual.GetState_WorkspaceEndColor(),
-                workspace_3d = actual.GetState_3DWorkspaceColor()
             });
     }
 
@@ -3846,6 +4190,8 @@ internal static partial class RenderActions
 
     private static byte[] Capture(Rectangle source, int width, int height)
     {
+        using var profSpan = Prof.Span("image.capture_screen");
+        FrozenScreenScope.ThawActive();   // a screen copy needs the window to repaint
         using var native = new Bitmap(source.Width, source.Height, PixelFormat.Format24bppRgb);
         using (var graphics = Graphics.FromImage(native))
             graphics.CopyFromScreen(source.Location, System.Drawing.Point.Empty, source.Size);
@@ -3863,9 +4209,14 @@ internal static partial class RenderActions
         bitmap.Save(stream, ImageFormat.Png);
         return stream.ToArray();
     }
-    private static void RunProcess(IClient client, string process, string parameters) => NativeProcessPolicy.Dispatch(client, process, ref parameters, IClientHelper.GetCurrentView(client));
+    private static void RunProcess(IClient client, string process, string parameters)
+    {
+        FrozenScreenScope.ThawActive();   // an Altium process may show a dialog: never with the screen frozen
+        NativeProcessPolicy.Dispatch(client, process, ref parameters, IClientHelper.GetCurrentView(client));
+    }
     private static void Pump(int milliseconds)
     {
+        using var profSpan = Prof.Span("ui.pump");
         JobPhases.Count("pump.calls");
         JobPhases.Mark("pump.before");
         var until = Environment.TickCount64 + milliseconds;
@@ -3905,7 +4256,8 @@ internal static partial class RenderActions
     }
     private static string Slug(string value) => string.Concat(value.Select(character => char.IsLetterOrDigit(character) || "._-".Contains(character) ? character : '-')).Trim('-');
     private static string CaptureHash(object value) => ((CaptureResult)value).sha256;
-    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
+    // An output still on the render write lane is hashed once it is on disk.
+    private static string HashFile(string path) { RenderOutputWrites.WaitFor(path); return Etch.ProviderData.FileSha256.Hex(path); }
     private static string HashText(string value) => HashBytes(Encoding.UTF8.GetBytes(value)); private static string HashBytes(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
     private delegate bool EnumWindowsProc(IntPtr handle, IntPtr value); [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr value); [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr value); [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr handle, out int processId); [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr handle); [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr handle); [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr handle, uint flags); [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr handle, int command); [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr handle); [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr handle, StringBuilder value, int count); [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr handle, StringBuilder value, int count); [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr handle, out NativeRect rect); [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr handle, ref NativePoint point); [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr handle); private struct NativeRect
     {

@@ -35,6 +35,7 @@ internal static class SchLibMutationActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
+        using var profMutation = Prof.Span("library.mutation.schlib");
         var request = Parse(parameters);
         var actual = HashFile(request.Path);
         if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
@@ -65,12 +66,14 @@ internal static class SchLibMutationActions
             // Deletes run last: a new symbol is seeded by replicating an existing one, and AD26 cannot seed
             // from an empty library (deleting a new SchLib's placeholder first threw a NullReferenceException).
             foreach (var operation in request.Operations.OrderBy(operation => operation.Action == "delete" ? 1 : 0))
-                applied.Add(ApplyOperation(server, library, operation));
+                using (Prof.Span("library.mutation.operation"))
+                    applied.Add(ApplyOperation(server, library, operation));
             // Altium owns the internal registration pair behind the visible
             // Comment/designator objects.  Removing either object before save
             // makes the serializer recreate it on reopen.  Do one native save
             // and let the authoritative post-save state equality gate detect
             // any genuinely visible duplicate or semantic drift.
+            using (Prof.Span("library.mutation.save"))
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
@@ -79,6 +82,7 @@ internal static class SchLibMutationActions
             EtchSelfWriteGuard.Note(request.Path);
             ClosePath(client, request.Path);
             var reopened = IClientHelper.OpenDocument(client, "SCHLIB", request.Path) ?? throw new ApiException(500, "SCHLIB_REOPEN_FAILED", request.Path);
+            var profReadback = Prof.Span("library.mutation.readback");
             var readback = LibraryActions.Inspect(client, JsonDocument.Parse(JsonSerializer.Serialize(new
             {
                 path = request.Path,
@@ -94,7 +98,10 @@ internal static class SchLibMutationActions
             // has more than 7,000). Read the complete library once, without the
             // transport cap, and index that authoritative native census. Doing
             // one census also avoids an O(resources^2) component lookup loop.
-            var changed = LibraryActions.InspectSchLib(request.Path, null, true, 0, int.MaxValue);
+            profReadback.Dispose();
+            object changed;
+            using (Prof.Span("library.mutation.census"))
+                changed = LibraryActions.InspectSchLib(request.Path, null, true, 0, int.MaxValue);
             using var changedJson = JsonDocument.Parse(JsonSerializer.Serialize(changed));
             var changedRoot = changedJson.RootElement;
             var changedComponents = changedRoot.GetProperty("components").EnumerateArray().ToDictionary(
@@ -227,7 +234,7 @@ internal static class SchLibMutationActions
         {
             for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (value.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSchComponent)
+                if (value.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     continue;
                 var candidate = (SCH.ISch_Component)value;
                 if (candidate.GetState_AliasCount() != 0)
@@ -238,7 +245,7 @@ internal static class SchLibMutationActions
             }
         }
         finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(library, ref owned); }
-        component ??= SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, SCH.TObjectId.eSchComponent, SCH.TObjectCreationMode.eCreate_Default) as SCH.ISch_Component
+        component ??= SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("eSchComponent"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) as SCH.ISch_Component
             ?? throw new ApiException(422, "SYMBOL_CREATE_FAILED", operationName);
         var designator = FindEnumeratedSpecial(component, true) ?? SCH.ISch_ComponentHelper.GetState_SchDesignator(component) ?? throw new ApiException(422, "SYMBOL_DESIGNATOR_UNAVAILABLE", operationName);
         var comment = FindEnumeratedSpecial(component, false) ?? SCH.ISch_ComponentHelper.GetState_SchComment(component) ?? throw new ApiException(422, "SYMBOL_COMMENT_UNAVAILABLE", operationName);
@@ -252,11 +259,11 @@ internal static class SchLibMutationActions
             {
                 var objectId = value.Internal_GetState_ObjectId();
                 var uniqueId = value.GetState_UniqueId();
-                if (objectId == (int)SCH.TObjectId.eDesignator && uniqueId.Equals(designatorId, StringComparison.OrdinalIgnoreCase))
+                if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eDesignator") && uniqueId.Equals(designatorId, StringComparison.OrdinalIgnoreCase))
                     continue;
-                if (objectId == (int)SCH.TObjectId.eParameter && uniqueId.Equals(commentId, StringComparison.OrdinalIgnoreCase))
+                if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eParameter") && uniqueId.Equals(commentId, StringComparison.OrdinalIgnoreCase))
                     continue;
-                if (objectId is (int)SCH.TObjectId.eImplementation or (int)SCH.TObjectId.eImplementationMap or (int)SCH.TObjectId.eImplementationsList or (int)SCH.TObjectId.eMapDefiner)
+                if (AltiumEnum.NameOf((SCH.TObjectId)objectId) is "eImplementation" or "eImplementationMap" or "eImplementationsList" or "eMapDefiner")
                     continue;
                 remove.Add(value);
             }
@@ -273,20 +280,20 @@ internal static class SchLibMutationActions
         var kind = RequiredString(spec, "kind").ToLowerInvariant();
         var objectId = kind switch
         {
-            "pin" => SCH.TObjectId.ePin,
-            "rectangle" => SCH.TObjectId.eRectangle,
-            "line" => SCH.TObjectId.eLine,
-            "arc" => SCH.TObjectId.eArc,
-            "elliptical-arc" => SCH.TObjectId.eEllipticalArc,
-            "ellipse" => SCH.TObjectId.eEllipse,
-            "polygon" => SCH.TObjectId.ePolygon,
-            "polyline" => SCH.TObjectId.ePolyline,
-            "text" => SCH.TObjectId.eTextFrame,
-            "label" => SCH.TObjectId.eLabel,
-            "parameter" => SCH.TObjectId.eParameter,
+            "pin" => AltiumEnum.Value<SCH.TObjectId>("ePin"),
+            "rectangle" => AltiumEnum.Value<SCH.TObjectId>("eRectangle"),
+            "line" => AltiumEnum.Value<SCH.TObjectId>("eLine"),
+            "arc" => AltiumEnum.Value<SCH.TObjectId>("eArc"),
+            "elliptical-arc" => AltiumEnum.Value<SCH.TObjectId>("eEllipticalArc"),
+            "ellipse" => AltiumEnum.Value<SCH.TObjectId>("eEllipse"),
+            "polygon" => AltiumEnum.Value<SCH.TObjectId>("ePolygon"),
+            "polyline" => AltiumEnum.Value<SCH.TObjectId>("ePolyline"),
+            "text" => AltiumEnum.Value<SCH.TObjectId>("eTextFrame"),
+            "label" => AltiumEnum.Value<SCH.TObjectId>("eLabel"),
+            "parameter" => AltiumEnum.Value<SCH.TObjectId>("eParameter"),
             _ => throw new ApiException(400, "UNSUPPORTED_SYMBOL_PRIMITIVE", kind)
         };
-        var primitive = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, objectId, SCH.TObjectCreationMode.eCreate_Default) ?? throw new ApiException(422, "SYMBOL_PRIMITIVE_CREATE_FAILED", kind);
+        var primitive = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, objectId, AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) ?? throw new ApiException(422, "SYMBOL_PRIMITIVE_CREATE_FAILED", kind);
         primitive.SetState_UniqueId(JsonFields.String(spec, "unique_id", Guid.NewGuid().ToString("N")[..8].ToUpperInvariant())!);
         var part = Int(spec, "part", 1);
         var minimumPart = kind is "designator" or "parameter" ? -1 : 1;
@@ -493,9 +500,9 @@ internal static class SchLibMutationActions
             for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
                 var objectId = value.Internal_GetState_ObjectId();
-                if (designator && objectId == (int)SCH.TObjectId.eDesignator)
+                if (designator && objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eDesignator"))
                     return value;
-                if (!designator && objectId == (int)SCH.TObjectId.eParameter && value is SCH.ISch_Parameter parameter && parameter.GetState_Name().Equals("Comment", StringComparison.OrdinalIgnoreCase))
+                if (!designator && objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eParameter") && value is SCH.ISch_Parameter parameter && parameter.GetState_Name().Equals("Comment", StringComparison.OrdinalIgnoreCase))
                     return value;
             }
         }

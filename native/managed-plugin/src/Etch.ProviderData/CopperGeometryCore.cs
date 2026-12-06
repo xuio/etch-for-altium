@@ -743,7 +743,7 @@ public static class CopperGeometryCore
             var reason = PhantomCutoutReason(cutout, raw);
             var shaped = new JsonObject { ["unique_id"] = (string?)cutout["unique_id"], ["contours"] = Contours(cutout["contours"]) };
             if (reason is null && bboxEqual) shaped["outline_sized_bbox"] = true;
-            foreach (var key in new[] { "layer", "owner", "object_id", "point_count", "supports_board_region_interface", "unavailable" })
+            foreach (var key in new[] { "layer", "owner", "object_id", "object_kind", "point_count", "supports_board_region_interface", "unavailable" })
                 if (cutout[key] is { } value) shaped[key] = value.DeepClone();
             if (reason is null) kept.Add(shaped);
             else { shaped["reason"] = reason; excluded.Add(shaped); }

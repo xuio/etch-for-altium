@@ -174,3 +174,20 @@ def test_apply_stages_the_upgraded_symbol_ir(host, env, capsys):
     assert staged["resources"][0]["spec"]["primitives"][0]["font_spec"] == library_state.DEFAULT_SCH_FONT_SPEC
     assert staged["content_hash"] == library_state.content_hash(staged)
     assert "upgraded older symbol IR" in err
+
+
+def test_apply_is_silent_about_a_migration_the_hash_does_not_see(host, env, capsys):
+    """A pin map in another order hashes the same: no "upgraded"/"restamped" message for an unchanged file."""
+    root, _, _ = _repo(env)
+    library = root / "hardware" / "altium" / "work" / "sym.SchLib"
+    library.write_bytes(b"native-schlib-v1")
+    document = {"schema": library_state.BUNDLE_SCHEMA, "version": library_state.VERSION, "library_kind": "SchLib",
+                "assets": [], "resources": [{"name": "J1", "spec": {
+                    "implementations": [{"map_as_string": "(2:2),(1:1)"}],
+                    "primitives": [{"kind": "label", "font_spec": dict(library_state.DEFAULT_SCH_FONT_SPEC)}]}}]}
+    document["content_hash"] = library_state.content_hash(document)
+    desired = root / "hardware" / "altium" / "library-ir" / "desired" / "sym.schlib.json"
+    desired.write_text(json.dumps(document), encoding="utf-8")
+    assert run(host, env, "apply", str(library), str(desired)) == 0, capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "upgraded older symbol IR" not in err and "restamped" not in err

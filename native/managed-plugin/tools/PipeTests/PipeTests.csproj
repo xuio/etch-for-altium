@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the plugin's exact Altium-free cores on any OS: the incremental Messages capture (MessageCaptureCore.cs),
+       the keep-open-for-a-queued-job rule (DocumentHandoffCore.cs) and the DRC collision-from-main-pass rule
+       (DrcCollisionCore.cs). Prints "PASS <case>" / "FAIL <case>: <detail>" and "<n> passed, <m> failed". -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net$([System.Environment]::Version.Major).0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+    <RootNamespace>Etch.Plugin</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Etch.Plugin\MessageCaptureCore.cs" Link="MessageCaptureCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\DocumentHandoffCore.cs" Link="DocumentHandoffCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\DrcCollisionCore.cs" Link="DrcCollisionCore.cs" />
+  </ItemGroup>
+</Project>

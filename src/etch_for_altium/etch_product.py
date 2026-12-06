@@ -32,6 +32,12 @@ BUILD_STAMP_FILE = "native-build-stamp.txt"
 #: Source tree layout (relative to the tool root).
 PLUGIN_PROJECT_DIR = f"native/managed-plugin/src/{PLUGIN_HRID}"
 PLUGIN_BUILD_OUTPUT = f"{PLUGIN_PROJECT_DIR}/bin/Release/net8.0-windows"
+#: The oldest supported Altium: every release compiles against its reference set (windows/build-plugin.ps1 keeps the
+#: same value) and runs on it and on every later supported Altium.
+ALTIUM_COMPILE_TARGET = "26.10.1.5"
+#: The build's Altium surface manifest (next to the build stamp); ``compiled_against.altium_version`` names the
+#: Altium whose reference set the build compiled against.
+PLUGIN_SURFACE_OUTPUT = f"{PLUGIN_PROJECT_DIR}/obj/Release/net8.0-windows/Etch.AltiumSurface.json"
 PLUGIN_STAMP_OUTPUT = f"{PLUGIN_PROJECT_DIR}/obj/Release/net8.0-windows/{BUILD_STAMP_FILE}"
 PLUGIN_MANIFEST_DIR = "native/managed-plugin/manifest"
 BUILD_SCRIPT = "windows/build-plugin.ps1"

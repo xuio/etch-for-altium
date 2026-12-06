@@ -32,24 +32,29 @@ def test_pcb_drc_params_defaults_and_errors():
                  "DRC_COLLISION_REPORT_MISMATCH", "DRC_COLLISION_RULE_UID_AMBIGUOUS", "MISSING_NATIVE_COMPONENT_CLEARANCE_RULE", "NATIVE_COMPONENT_CLEARANCE_RULES_DISABLED"]:
         assert f'"{code}"' in SOURCE, code
     # The collision report is always text so its count can be compared with the typed objects.
-    assert '+ "-collision.txt"' in RUN_DRC and "PCB.TDRCReportFileFormat.eDRC_Text" in PASS
+    assert '+ "-collision.txt"' in RUN_DRC and 'AltiumEnum.Value<PCB.TDRCReportFileFormat>("eDRC_Text")' in PASS
 
 
 def test_pcb_drc_result_shape_and_ordering():
     for field in ["drc_passed = passed && collisionPassed != false", "native_pass_result = passed", "main_pass = new", "checked_kinds = census.batch_rule_kinds",
                   "component_clearance_in_batch =", "truncated = violations.Length >= census.max_violations", "options_census = census", "collision,"]:
         assert field in RUN_DRC, field
-    # prior markers cleared → census → collision pass → main pass (its markers stay for design.show)
-    order = [RUN_DRC.index("var clearedPriorViolationCount = ClearTransientViolations(path);"), RUN_DRC.index("PcbCollisionActions.Census(PcbCollisionActions.Options(board))"),
+    # prior markers cleared → census → collision pass → main pass (its markers stay for design.show); the passes are
+    # local functions, called in that order (a main pass that covered kind 24 replaces the separate pass, see
+    # test_etch_pipe.py; its fallback clears again and runs both in the same order).
+    order = [RUN_DRC.index("clearedPriorViolationCount = ClearTransientViolations(path);"), RUN_DRC.index("PcbCollisionActions.Census(PcbCollisionActions.Options(board))"),
              RUN_DRC.index("PcbCollisionActions.CollisionPass("), RUN_DRC.index("PCB.IPCB_BoardHelper.RunBatchDesignRuleCheck(board, report, format")]
     assert order == sorted(order)
+    calls = [RUN_DRC.index("PcbCollisionActions.Census(PcbCollisionActions.Options(board))"), RUN_DRC.index("if (collisionCheck && !mainPassMayCover)\n            RunCollisionPass();"),
+             RUN_DRC.index("var (passed, violationObjects) = RunMainPass();")]
+    assert calls == sorted(calls)
     assert "DRC_POLYGON_STATE_REQUIRES_OPERATOR_DECISION" in RUN_DRC[:order[0]]
     # A failing collision pass still restores the document's clean flag.
     assert "catch\n            {\n                if (!initiallyModified)\n                    document.SetModified(false);\n                throw;" in RUN_DRC
 
 
 def test_collision_pass_is_kind24_in_memory_with_adoption_and_count_guards():
-    assert "new RT_PCB.TRuleSet([RT_PCB.TRuleKind.eRule_ComponentClearance])" in PASS and "SetState_RuleSetToCheck(ref kinds)" in PASS
+    assert 'new RT_PCB.TRuleSet([AltiumEnum.Value<RT_PCB.TRuleKind>("eRule_ComponentClearance")])' in PASS and "SetState_RuleSetToCheck(ref kinds)" in PASS
     for setter in ["SetState_MaxViolationCount(maxViolations)", "SetState_DoMakeDRCFile(true)", "SetState_DoMakeDRCErrorList(true)",
                    "SetState_CheckExternalNetList(false)", "SetState_IncludePCBHealth(false)"]:
         assert setter in PASS, setter
@@ -68,7 +73,7 @@ def test_collision_pass_is_kind24_in_memory_with_adoption_and_count_guards():
 
 def test_rules_change_only_under_enforce_body_and_are_never_created_or_saved():
     configure = between(PASS, "server.PreProcess();\n            try\n            {", "finally { server.PostProcess(); }")
-    rule_setters = ["SetState_DRCEnabled(true)", "SetState_CollisionCheckMode(RT_PCB.TComponentCollisionCheckMode.eComponentBodyCheck)",
+    rule_setters = ["SetState_DRCEnabled(true)", 'SetState_CollisionCheckMode(AltiumEnum.Value<RT_PCB.TComponentCollisionCheckMode>("eComponentBodyCheck"))',
                     "SetState_CheckComponentBoundary(false)", "SetState_DoNotCheckWithout3DBody(false)"]
     guarded = between(configure, "if (enforce)", "var kinds = new RT_PCB.TRuleSet(")
     for setter in rule_setters:
@@ -88,7 +93,7 @@ def test_collision_check_contract_and_shared_gate():
     for code in ["COLLISION_COMPONENT_NOT_FOUND", "COLLISION_COMPONENT_AMBIGUOUS", "COLLISION_PAIRS_INVALID"]:
         assert f'"{code}"' in SOURCE, code
     # One dominant-rule policy, shared with pcb.geometry.distance; no second ActualCheck site.
-    assert 'GeometryDistanceActions.GatedActualCheck(board, a.Component, b.Component, PCB.TRuleKind.eRule_ComponentClearance, "COLLISION_CHECK_MUTATED")' in CHECK
+    assert 'GeometryDistanceActions.GatedActualCheck(board, a.Component, b.Component, AltiumEnum.Value<PCB.TRuleKind>("eRule_ComponentClearance"), "COLLISION_CHECK_MUTATED")' in CHECK
     assert ".ActualCheck(" not in SOURCE and ".CheckBinaryScope(" not in SOURCE and ".Internal_FindDominantRuleForObjectPair(" not in SOURCE
     # Pruning happens before any native check and over-large scopes fail instead of returning partial verdicts.
     assert CHECK.index("COLLISION_SCOPE_TOO_LARGE") < CHECK.index("GatedActualCheck(")
@@ -123,13 +128,13 @@ def test_mechanical_validate_takes_collision_authority_from_the_drc_pass():
 def test_rules_apply_collision_mode_is_named_and_flags_round_trip():
     case = between(RULES, 'case "component-clearance":', "break;")
     assert "RequireCollisionMode(p, RequiredString(spec, \"name\"))" in case
-    assert "SetState_CollisionCheckMode(RT_PCB.TComponentCollisionCheckMode.eComponentBodyCheck)" in case
+    assert 'SetState_CollisionCheckMode(AltiumEnum.Value<RT_PCB.TComponentCollisionCheckMode>("eComponentBodyCheck"))' in case
     assert 'Int(p, "collision_mode"' not in RULES
     for setter in ['SetState_HorizontalGap(Coord(p, "horizontal_gap_nm"))', 'SetState_CheckComponentBoundary(Bool(p, "check_component_boundary", false))',
                    'SetState_DoNotCheckWithout3DBody(Bool(p, "do_not_check_without_3d_body", false))']:
         assert setter in case, setter
     assert '"component-clearance" => ["gap_nm", "vertical_gap_nm", "horizontal_gap_nm", "collision_mode", "check_component_boundary", "do_not_check_without_3d_body", "show_distances"]' in RULES
-    assert "PCB.TRuleKind.eRule_ComponentClearance => ComponentClearanceProperties(value)," in RULES
+    assert '"eRule_ComponentClearance" => ComponentClearanceProperties(value),' in RULES
     assert '"RULE_COLLISION_MODE_UNSUPPORTED"' in RULES and "mode.ValueKind != JsonValueKind.String" in RULES
     # Rejected before the document is opened (pre-native).
     apply = between(RULES, "internal static object Apply(", "internal static void Configure(")

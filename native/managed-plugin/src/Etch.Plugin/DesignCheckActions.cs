@@ -13,7 +13,10 @@ namespace Etch.Plugin;
 internal static class DesignCheckActions
 {
     internal static object Check(IClient client, JsonElement parameters)
-        => CheckCore(client, parameters, null, null, null);
+    {
+        JobProgress.Phase("Compiling and checking the project");
+        return CheckCore(client, parameters, null, null, null);
+    }
 
     /// <summary>Complete design check over one caller-owned compiled snapshot. No nested action may compile the project.</summary>
     internal static object CheckCompiled(IClient client, EDP.IProject project, JsonNode compiledSnapshot, JsonElement parameters, string syncArtifactPath)
@@ -30,6 +33,7 @@ internal static class DesignCheckActions
         var reportPath = config.RequireAllowedPath(Required(parameters, "report_path"));
         var drcPath = config.RequireAllowedPath(JsonFields.String(parameters, "drc_report_path") ?? Path.ChangeExtension(reportPath, ".drc.txt"));
         var ecoPath = config.RequireAllowedPath(JsonFields.String(parameters, "eco_report_path") ?? Path.ChangeExtension(reportPath, ".eco.txt"));
+        using var profCheck = Prof.Span("design_check");
         var totalTimer = Stopwatch.StartNew();
         var phaseTimings = new JsonObject();
         var projectHash = Hash(projectPath);
@@ -37,18 +41,23 @@ internal static class DesignCheckActions
         if (compiledProject is not null && !Path.GetFullPath(compiledProject.DM_ProjectFullPath()).Equals(Path.GetFullPath(projectPath), StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "PROJECT_CONTEXT_MISMATCH", "Compiled project context does not match design.check project_path.");
         var phaseTimer = Stopwatch.StartNew();
+        var profStage = Prof.Span("design_check.project_compile_snapshot");
         var snapshot = compiledProject is null ? Node(ProjectSnapshotActions.Snapshot(client, Args(new
         {
             project_path = projectPath,
             compile = true
         })))! : compiledSnapshot?.DeepClone() ?? throw new ApiException(500, "COMPILED_SNAPSHOT_REQUIRED", "Compiled design check requires the caller-owned project snapshot.");
         phaseTimings["project_compile_snapshot_ms"] = Elapsed(phaseTimer);
+        profStage.Dispose();
+        profStage = Prof.Span("design_check.pcb_inspection");
         phaseTimer.Restart();
         var pcbInspection = Node(PcbActions.Inspect(client, Args(new
         {
             path = pcbPath
         }))) as JsonObject ?? new JsonObject();
         phaseTimings["pcb_inspection_ms"] = Elapsed(phaseTimer);
+        profStage.Dispose();
+        profStage = Prof.Span("design_check.eco_sync");
         phaseTimer.Restart();
         JsonNode? eco = null;
         if (JsonFields.Bool(parameters, "run_eco", true))
@@ -79,6 +88,8 @@ internal static class DesignCheckActions
             }
         }
         phaseTimings["eco_sync_ms"] = Elapsed(phaseTimer);
+        profStage.Dispose();
+        profStage = Prof.Span("design_check.pcb_drc");
         phaseTimer.Restart();
         JsonNode? drc = null;
         if (JsonFields.Bool(parameters, "run_drc", true))
@@ -88,6 +99,8 @@ internal static class DesignCheckActions
                 report_path = drcPath
             })));
         phaseTimings["pcb_drc_ms"] = Elapsed(phaseTimer);
+        profStage.Dispose();
+        profStage = Prof.Span("design_check.cross_document_validation");
         phaseTimer.Restart();
         var pcbBundles = JsonFields.Strings(parameters, "pcb_bundle_paths").Select(config.RequireAllowedPath).ToArray();
         var childManifests = new HashSet<string>(StringComparer.Ordinal);
@@ -126,6 +139,8 @@ internal static class DesignCheckActions
                 })));
         }
         phaseTimings["cross_document_validation_ms"] = Elapsed(phaseTimer);
+        profStage.Dispose();
+        profStage = Prof.Span("design_check.messages_collection");
         phaseTimer.Restart();
         var rawMessages = Node(WorkspaceActions.InspectMessages(Args(new
         {
@@ -141,6 +156,8 @@ internal static class DesignCheckActions
                 relevantPaths.Add(path);
         var messages = ScopeMessages(rawMessages, relevantPaths);
         phaseTimings["messages_collection_ms"] = Elapsed(phaseTimer);
+        profStage.Dispose();
+        profStage = Prof.Span("design_check.report_assembly");
         phaseTimer.Restart();
         var snapshotState = snapshot["state"] as JsonObject ?? snapshot;
         var compiled = snapshotState["compiled"]?.GetValue<bool>() == true;
@@ -182,6 +199,9 @@ internal static class DesignCheckActions
         if (messageErrors > 0)
             findings.Add(Finding("NATIVE_MESSAGES_ERRORS", "project", projectPath, messageErrors));
         var captureRequests = new JsonArray(new JsonObject { ["path"] = pcbPath, ["source_sha256"] = "sha256:" + pcbHash, ["views"] = new JsonArray("2d", "top", "front", "back", "bottom", "isometric"), ["selection_authority"] = "document hash; no UI focus identity" });
+        // The embedded native results carry floating-point fields (DRC violation bounds_mm, reflected
+        // violation getters, collision points, ...). IR v2 hashes integers only, so those numbers are
+        // carried as their exact JSON literal strings; native integer coordinates stay integers.
         var report = new JsonObject
         {
             ["schema"] = "org.etch.design-check-report",
@@ -191,14 +211,14 @@ internal static class DesignCheckActions
             ["project_sha256"] = "sha256:" + projectHash,
             ["pcb_path"] = pcbPath,
             ["pcb_sha256"] = "sha256:" + pcbHash,
-            ["project_snapshot"] = snapshot,
+            ["project_snapshot"] = DesignMerkle.IrNumbers(snapshot),
             ["pcb_inspection"] = pcbGeometry,
-            ["eco_sync"] = eco,
-            ["pcb_drc"] = drc,
-            ["child_pcb_bundles"] = bundleRows,
-            ["mba_sync"] = mbaSync,
-            ["mba_validation"] = mbaValidation,
-            ["messages"] = messages,
+            ["eco_sync"] = DesignMerkle.IrNumbers(eco),
+            ["pcb_drc"] = DesignMerkle.IrNumbers(drc),
+            ["child_pcb_bundles"] = DesignMerkle.IrNumbers(bundleRows),
+            ["mba_sync"] = DesignMerkle.IrNumbers(mbaSync),
+            ["mba_validation"] = DesignMerkle.IrNumbers(mbaValidation),
+            ["messages"] = DesignMerkle.IrNumbers(messages),
             ["findings"] = findings,
             ["capture_requests"] = captureRequests,
             ["phase_timings_ms"] = phaseTimings,
@@ -206,6 +226,7 @@ internal static class DesignCheckActions
             ["authority"] = compiledProject is null ? "native project compiler + typed PCB geometry/plausibility + Altium ECO comparator + native PCB DRC + typed IMBA collision validation + verified IR-v2 cross-document hashes" : "caller-owned single native compile snapshot + typed PCB geometry/plausibility + compare-only sync artifact + native PCB DRC + typed IMBA collision validation + verified IR-v2 cross-document hashes; no nested compile"
         };
         phaseTimings["report_assembly_ms"] = Elapsed(phaseTimer);
+        profStage.Dispose();
         phaseTimings["total_ms"] = Elapsed(totalTimer);
         report["content_hash"] = DesignMerkle.QualifiedHash(report);
         DesignMerkle.WriteBomFree(reportPath, report, true);

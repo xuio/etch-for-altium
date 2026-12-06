@@ -130,15 +130,60 @@ def verify(artifact: dict[str, Any]) -> dict[str, Any]:
     return artifact
 
 
+def _kind(value: Any) -> Any:
+    """Altium's difference kind without the enum prefix (``eDifference_ExtraComponent`` -> ``ExtraComponent``)."""
+    return value.removeprefix("eDifference_") if isinstance(value, str) else value
+
+
+def _file_name(value: Any) -> Any:
+    return value.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(value, str) and value else value
+
+
+def differences(canonical: dict[str, Any]) -> list[dict[str, Any]]:
+    """The hashed differences as agents read them: no enum prefixes, no per-row constants, no false flags."""
+    rows = []
+    for item in canonical.get("differences") or []:
+        fields = item.get("fields") or {}
+        row = {"difference_id": item.get("difference_id"), "kind": _kind(item.get("kind")), "descriptor": fields.get("descriptor")}
+        if fields.get("values"):
+            row["values"] = deepcopy(fields["values"])
+        row.update({key: True for key in ("valid_update_source", "valid_update_target") if fields.get(key) is True})
+        rows.append(row)
+    return rows
+
+
+def public_advisory(advisory: dict[str, Any]) -> dict[str, Any]:
+    """The host's advisory envelope without host paths or native object pointers (file names instead)."""
+    result: dict[str, Any] = {}
+    for key, value in advisory.items():
+        if key in ("project_path", "pcb_path"):
+            result[key.removesuffix("_path")] = _file_name(value)
+        elif key == "native_differences" and isinstance(value, list):
+            result[key] = [{name: (_kind(item) if name == "kind" else item) for name, item in row.items()
+                            if name not in ("object_address", "object_kind")} if isinstance(row, dict) else row for row in value]
+        elif key == "native_report" and isinstance(value, dict):
+            result[key] = {**{name: item for name, item in value.items() if name != "path"},
+                           **({"file": _file_name(value["path"])} if value.get("path") else {})}
+        elif key == "schematic_documents" and isinstance(value, list):
+            result[key] = [{**{name: deepcopy(item) for name, item in row.items() if name != "path"},
+                            **({"file": _file_name(row["path"])} if row.get("path") else {})}
+                           if isinstance(row, dict) else deepcopy(row) for row in value]
+        else:
+            result[key] = deepcopy(value)
+    return result
+
+
 def replay(artifact: dict[str, Any]) -> dict[str, Any]:
+    """Verify and replay; ``canonical`` stays exactly as hashed, ``differences``/``advisory`` are the readable view."""
     verified = verify(artifact)
     return {
         "status": "replayed",
         "content_hash": verified["content_hash"],
         "in_sync": verified["in_sync"],
         "difference_count": verified["difference_count"],
+        "differences": differences(verified["canonical"]),
         "canonical": deepcopy(verified["canonical"]),
-        "advisory": deepcopy(verified["advisory"]),
+        "advisory": public_advisory(verified["advisory"]),
         "cache_hit": True,
         "altium_object_model_access": False,
         "authority": "independent Python verification of portable sync artifact replay",

@@ -23,7 +23,7 @@ def test_plan_blocks_a_locked_pad_of_the_swapped_component():
 
 def test_apply_and_plan_accept_native_swap_pin_normalization():
     swaps = SWAP[SWAP.index("private static JsonArray ApplySwaps("):SWAP.index("private static SwapExecution SwapExecutionRoute(")]
-    assert "RT.TModificationKind.eModification_SwapPin or RT.TModificationKind.eModification_ChangePinName or RT.TModificationKind.eModification_ChangeSubPartID" in swaps
+    assert 'AltiumEnum.NameOf(kind) is not ("eModification_SwapPin" or "eModification_ChangePinName" or "eModification_ChangeSubPartID")' in swaps
     preflight = swaps[swaps.index("NativeNormalizationPreflight("):]
     assert "ExecuteChanges" not in preflight and '{ "executed", false }' in preflight
     assert '{ "native_normalization_preflight", nativeNormalization }' in SWAP

@@ -16,6 +16,7 @@ public sealed class AutomationModule : ServerModule
     private static Dispatcher? _uiDispatcher;
     private static FileStream? _instanceLease;
     private static int _exclusiveOperations;
+    private static IClient? _client;
     internal static AutomationModule? Instance
     {
         get; private set;
@@ -25,6 +26,7 @@ public sealed class AutomationModule : ServerModule
     public AutomationModule(IClient client) : base(client, "Etch.Plugin")
     {
         Instance = this;
+        _client = client;
         _uiDispatcher = Dispatcher.CurrentDispatcher;
         try
         {
@@ -50,6 +52,8 @@ public sealed class AutomationModule : ServerModule
             EtchLibrarySync.Attach(_dispatcher, client);
             JobErrorLog.Prune();   // job error log retention (logs\jobs); never throws
             ReloadableWorkerHost.Initialize(client, _uiDispatcher);
+            try { _ = AltiumCompat.Current(); }   // the Altium surface probe at host load (cached per worker generation)
+            catch (Exception ex) { WriteDiagnostic("altium-surface-probe-error", ex.ToString()); }
             if (_dispatchTimer is null)
             {
                 _dispatchTimer = new DispatcherTimer(DispatcherPriority.Normal)
@@ -62,8 +66,11 @@ public sealed class AutomationModule : ServerModule
                     {
                         _dispatcher?.SampleUiState();
                         _dispatcher?.DrainOne();
+                        if (_dispatcher is not null)
+                            EngineWarmUp.Tick(client, _dispatcher);   // once per Altium session, when idle
                         EtchLibrarySync.PollOpenLibrarySaves();
                         AltiumNotifications.Tick(client, _dispatcher);
+                        AltiumCompatNotifier.Tick(_dispatcher);   // one-time new-Altium-version line (Messages + etch panel)
                         if (_dispatcher is not null)
                             IdleRecycle.Tick(_dispatcher, client);
                     }
@@ -78,10 +85,28 @@ public sealed class AutomationModule : ServerModule
             if (_instanceLease is not null) WriteDiagnostic("http-start-error", ex.ToString());
             else System.Diagnostics.Trace.WriteLine("Etch instance startup denied before markers/shadow cleanup: " + ex);
         }
+        // The docked "etch" panel (Panels list, like Properties). Never throws; on failure the menu opens the floating window.
+        if (_instanceLease is not null)
+        {
+            EtchPanel.Register(this, client);
+            EtchPanel.StartPlacement();
+        }
     }
+
 
     /// <inheritdoc />
     protected override ServerDocument? NewDocumentInstance(string documentKind, string fileName) => null;
+
+    /// <inheritdoc />
+    protected override IServerView? CreateServerViewImpl(string argName)
+    {
+        try { return EtchPanel.Find(argName) ?? base.CreateServerViewImpl(argName); }
+        catch (Exception ex)
+        {
+            WriteDiagnostic("etch-panel-view-error", ex.ToString());
+            return null;
+        }
+    }
 
     /// <inheritdoc />
     protected override void InitializeCommands()
@@ -145,7 +170,9 @@ public sealed class AutomationModule : ServerModule
         _ = parameters;
         try
         {
-            EtchLibrarySync.ShowPanel();
+            // The docked etch panel; the floating window only when the panel is not available on this Altium.
+            if (!EtchPanel.Show(_client))
+                EtchLibrarySync.ShowPanel();
         }
         catch (Exception ex) { EtchLibrarySync.WriteReceipt(null, "panel-command-failed", ex.Message, null); }
     }
@@ -184,12 +211,19 @@ public sealed class AutomationModule : ServerModule
         return dispatcher.CheckAccess() ? operation() : dispatcher.Invoke(operation, DispatcherPriority.Send);
     }
 
+    /// <summary>True on Altium's UI thread (the etch panel's pause switch checks it).</summary>
+    internal static bool IsUiThread => _uiDispatcher?.CheckAccess() == true;
+    internal static string HttpState => ServerConfig.IsInvalid ? "config invalid" : _httpHost is null ? "HTTP not started" : "HTTP listening";
     internal static bool HasExclusiveOperation => Volatile.Read(ref _exclusiveOperations) > 0;
     // Action sources are linked into both assemblies. Worker builds publish the
-    // detailed phase; the stable host implementation is intentionally a no-op.
+    // detailed phase; in the stable host it only feeds the running job's progress.
     internal static void ReportActivity(string phase, string? message = null, double? completed = null, double? total = null, object? details = null)
     {
+        _ = details;
+        JobProgress.FromActivity(phase, message, completed, total);
     }
+    /// <summary>The job dispatcher (the etch panel's Running section reads it); null before the module starts it.</summary>
+    internal static MainThreadDispatcher? JobDispatcher => _dispatcher;
     // WorkspaceActions is compiled into the host too, but only the reloadable worker tracks the invocation document census.
     internal static bool WasDocumentOpenAtInvocation(string path) => throw new InvalidOperationException("Worker invocation document census is unavailable in the host.");
     internal static void LeaseDocumentPaths(string[] paths) => DocumentLifecycleSession.LeaseDocumentPaths(paths);

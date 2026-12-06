@@ -348,7 +348,7 @@ internal static class VariantMirrorActions
         }
         catch { return ""; }
     }
-    private static string Kind(TVariationKind value, JsonArray blockers, string owner) => value switch { TVariationKind.eVariation_None => "fitted", TVariationKind.eVariation_NotFitted => "not-fitted", TVariationKind.eVariation_Alternate => "alternate", _ => Unknown(blockers, owner, value) };
+    private static string Kind(TVariationKind value, JsonArray blockers, string owner) => AltiumEnum.NameOf(value) switch { "eVariation_None" => "fitted", "eVariation_NotFitted" => "not-fitted", "eVariation_Alternate" => "alternate", _ => Unknown(blockers, owner, value) };
     private static string Unknown(JsonArray blockers, string owner, TVariationKind value)
     {
         blockers.Add(Blocker("COMPONENT_VARIATION_KIND_UNKNOWN", owner + ":" + (int)value));

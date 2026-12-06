@@ -84,7 +84,7 @@ def test_doctor_row_compares_receipt_and_active_registration(tmp_path):
     assert etch_setup.plugin_registration_check(receipt)[0] == "ok"
     _registry(tmp_path, "C:\\PD\\Etch.Plugin-releases\\etch-dev-1")
     status, check, detail, hint = etch_setup.plugin_registration_check(receipt)
-    assert (status, check) == ("warn", "plugin") and "etch-dev-1" in detail and "etch setup" in hint
+    assert (status, check) == ("warn", "registration") and "etch-dev-1" in detail and "etch setup" in hint
     assert etch_setup.plugin_registration_check({}) is None
     (tmp_path / "ExtensionsRegistry.xml").unlink()
     assert etch_setup.plugin_registration_check(receipt) is None          # unreadable: no row, no guess

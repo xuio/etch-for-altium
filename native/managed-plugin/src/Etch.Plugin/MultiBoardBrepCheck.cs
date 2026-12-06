@@ -313,7 +313,7 @@ internal static class MultiBoardBrepCheck
         var duplicates = new HashSet<string>(StringComparer.Ordinal);
         double X(int v) => NativeUnits.CoordToMillimeters((long)v - board.GetState_XOrigin());
         double Y(int v) => NativeUnits.CoordToMillimeters((long)v - board.GetState_YOrigin());
-        foreach (var component in PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)TObjectId.eComponentObject).Cast<IPCB_Component>())
+        foreach (var component in PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<TObjectId>("eComponentObject")).Cast<IPCB_Component>())
         {
             var designator = IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? "";
             var boxes = new List<Box>();
@@ -322,7 +322,7 @@ internal static class MultiBoardBrepCheck
             {
                 iterator.SetState_FilterAll();
                 for (var primitive = IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                    if (primitive.Internal_GetState_ObjectID() == (int)TObjectId.eComponentBodyObject)
+                    if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<TObjectId>("eComponentBodyObject"))
                     {
                         var r = IPCB_PrimitiveHelper.BoundingRectangle(primitive);
                         boxes.Add(new Box(Math.Min(X(r.X1), X(r.X2)), Math.Min(Y(r.Y1), Y(r.Y2)), 0, Math.Max(X(r.X1), X(r.X2)), Math.Max(Y(r.Y1), Y(r.Y2)), 0));

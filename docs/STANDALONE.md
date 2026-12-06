@@ -22,7 +22,7 @@ needed: url, token and signing secret come from the plugin's own `server.json`
 | Canonical library folders (repo-relative) | - | `release_paths`, `work_paths` | `etch apply` refuses release paths outside work paths; default: none protected |
 | Require the private RE overlay build | `ETCH_EXPECT_RE_OVERLAY` (`1`/`0`) | `expect_re_overlay` | `etch doctor` fails its `re_overlay` row when the worker has no overlay; default: off (public builds are normal) |
 | Extra plugin `server.json` keys for `etch dev install` | `ETCH_DEV_SERVER_KEYS` | `dev_server_keys` | `etch dev install` applies this JSON object (e.g. `governedCandidateRoots`, `protectedPathFragments`) to every plugin config before Altium starts; default: none |
-| Upgrade canary inputs | `ETCH_CANARY_SCHLIB`, `ETCH_CANARY_PCBLIB`, `ETCH_CANARY_OUTJOB`, `ETCH_CANARY_STEP` | `upgrade_canary.{schlib,pcblib,outjob,step}` | `etch upgrade check` only (a remote run also needs `ETCH_HOST_SSH`) |
+| Upgrade canary inputs | `ETCH_CANARY_SCHLIB`, `ETCH_CANARY_PCBLIB`, `ETCH_CANARY_OUTJOB`, `ETCH_CANARY_STEP` | `upgrade_canary.{schlib,pcblib,outjob,step}` | optional: the extended canary of a full `etch upgrade check` (pin frame, pose matrix; a remote run also needs `ETCH_HOST_SSH`); the self test itself needs no site file |
 
 Upgrade canary inputs: a SchLib holding the pin-frame part (`PIN_FRAME_PART` in
 `src/etch_for_altium/etch_upgrade.py`), a PcbLib holding `POSE_COMPONENT` with its STEP body,

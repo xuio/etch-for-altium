@@ -200,7 +200,7 @@ internal static class SchematicComponentLinkActions
         try
         {
             for (var item = SCH.ISch_IteratorHelper.FirstSchObject(iterator); item is not null; item = SCH.ISch_IteratorHelper.NextSchObject(iterator))
-                if (item.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eSchComponent)
+                if (item.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     values.Add((SCH.ISch_Component)item);
         }
         finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }

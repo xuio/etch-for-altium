@@ -808,7 +808,8 @@ def read_export(settings: etch_daily.EtchSettings, handle: str, *, operand: str 
         raise SnapshotError("SNAPSHOT_OPERAND_CONFLICT", f"--snapshot {handle} replaces the project operand {operand}; "
                                                          "drop one of them")
     snapshot = open_snapshot(settings, handle)
-    document = snapshot.scope("export")
+    from .etch_design import upgrade
+    document = upgrade(snapshot.scope("export"))      # a snapshot stored by an earlier etch reads as current
     lines = snapshot.warnings()
     return ExportRead(snapshot.handle, document, lines, snapshot.record("export").get("status") == "empty")
 

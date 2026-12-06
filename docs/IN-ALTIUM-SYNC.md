@@ -1,7 +1,7 @@
-# Saving in Altium: sync, status panel and the Sync button
+# Saving in Altium: sync, the etch panel and the Sync button
 
 You can keep editing in Altium while etch works with the same files. The plugin notices when you save,
-keeps a per-document freshness state, and gives you a small panel and a **Sync to etch** command to
+keeps a per-document freshness state, and gives you the etch panel and a **Sync to etch** command to
 export the current state for etch on demand.
 
 ## What a save does
@@ -39,7 +39,7 @@ the new file hash and re-reads it then.
 
 ### Switching export-on-save on or off
 
-- In Altium: the **Export on save** checkbox at the top of the etch status panel. It takes effect with
+- In Altium: the **Export on save** checkbox at the top of the etch panel. It takes effect with
   the next save; no restart.
 - On the host: the `exportOnSave` key in the instance's `server.json`
   (`%ProgramData%\Etch\Plugin\server.json`, or `instances\<id>\server.json` for a named instance).
@@ -70,16 +70,20 @@ How a save is detected:
   written outside Altium, or every save when the notification subscription is not available.
 - Saving the same bytes again is ignored, and so are files etch itself just wrote.
 
-## The etch status panel
+## The etch panel
 
-Open it with the plugin's **etch status** command (`ShowEtchStatus`). The plugin does not add a menu
+The documents list lives in Altium's docked **etch** panel (View ▸ Panels ▸ etch), together with the
+status, the pause switch and the access log: see [ETCH-PANEL.md](ETCH-PANEL.md). The **etch status**
+command (`ShowEtchStatus`) opens and focuses that panel; on an Altium that cannot host the panel it opens
+the small floating window instead. The plugin does not add a menu
 entry (Altium refused the plugin's menu resources at startup), so add the commands once by hand:
 
 1. Right-click any menu bar in an editor (PCB, schematic or library) and choose **Customize...**.
 2. In **Categories** pick **[All]** and type `etch` in the command filter: you see **etch status**
    (`ShowEtchStatus`) and **Sync to etch** (`SyncToEtch`).
 3. Drag each one into a menu (for example **Tools**) or assign a shortcut key, then close the dialog.
-   Repeat per editor type if you want them in every editor. It is a small tool window that refreshes every second:
+   Repeat per editor type if you want them in every editor. The **Documents** tab refreshes every second
+   while the panel is visible:
 
 - an **Export on save** checkbox (see above);
 - **Sync to etch** exports the selected row (double-click a row does the same), or the focused document

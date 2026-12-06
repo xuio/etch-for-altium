@@ -6,7 +6,7 @@ namespace Etch;
 /// <summary>
 /// HMAC request signing shared by the in-process HTTP host and its tests (managed_bridge.py signs the same strings).
 /// Two canonical forms: a job form for typed actions (POST /v1/jobs, /v1/jobs/{id}/replay, /v1/dialog-policy/dismiss)
-/// and a route form (etch-route-v1) for every other authenticated POST plus the two raw-data reads
+/// and a route form (etch-route-v1) for every other authenticated POST and DELETE plus the two raw-data reads
 /// (GET /v1/artifacts/content, GET /v1/ui/snapshot.png). The route form starts with a fixed tag and the job form
 /// with digits, so a signature for one can never verify as the other.
 /// </summary>
@@ -31,6 +31,8 @@ public static class RequestSignatureCore
             return Kind.Route;
         }
         if (method == "GET" && (path == "/v1/artifacts/content" || path == "/v1/ui/snapshot.png"))
+            return Kind.Route;
+        if (method == "DELETE")   // DELETE /v1/profile (clears the profiler): signed like every other changing route
             return Kind.Route;
         return Kind.None;
     }

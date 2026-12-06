@@ -90,10 +90,10 @@ internal static class PcbStackupActions
     {
         for (var index = 0; index < specs.Length; index++)
         {
-            JsonFields.Only(specs[index], $"stackup layer {index}", "name", "layer_id", "copper_thickness_nm", "dielectric");
+            JsonFields.Only(specs[index], $"stackup layer {index}", "name", "layer_kind", "layer_id", "copper_thickness_nm", "dielectric");
             var name = RequiredString(specs[index], "name");
-            var id = RequiredInt(specs[index], "layer_id");
-            if (!name.Equals(native[index].Name, StringComparison.OrdinalIgnoreCase) || id != native[index].LayerId)
+            var id = SpecLayerId(specs[index]);
+            if (!name.Equals(native[index].Name, StringComparison.OrdinalIgnoreCase) || id is not null && id != native[index].LayerId)
                 throw new ApiException(409, "STACKUP_TOPOLOGY_MISMATCH", $"Layer {index} does not match the native name/id.", new
                 {
                     requested = new
@@ -141,6 +141,7 @@ internal static class PcbStackupActions
     internal static object[] Specs(PCB.IPCB_Board board) => Layers(board).Select(layer => (object)new
     {
         name = layer.Name,
+        layer_kind = AltiumKinds.Layer(layer.LayerId),
         layer_id = layer.LayerId,
         copper_thickness_nm = layer.Electrical is null ? (long?)null : NativeUnits.CoordToNanometers(layer.Electrical.GetState_CopperThickness()),
         dielectric = layer.Dielectric is null ? null : new
@@ -181,6 +182,7 @@ internal static class PcbStackupActions
             {
                 index,
                 layer_id = layer.LayerId,
+                layer_kind = AltiumKinds.Layer(layer.LayerId),
                 name = layer.Name,
                 copper_thickness_nm = layer.Electrical is null ? (long?)null : NativeUnits.CoordToNanometers(layer.Electrical.GetState_CopperThickness()),
                 dielectric
@@ -196,7 +198,7 @@ internal static class PcbStackupActions
         {
             var spec = specs[index];
             var item = actual[index];
-            if (item.GetProperty("layer_id").GetInt32() != RequiredInt(spec, "layer_id") || !item.GetProperty("name").GetString()!.Equals(RequiredString(spec, "name"), StringComparison.OrdinalIgnoreCase))
+            if (SpecLayerId(spec) is int specId && item.GetProperty("layer_id").GetInt32() != specId || !item.GetProperty("name").GetString()!.Equals(RequiredString(spec, "name"), StringComparison.OrdinalIgnoreCase))
                 throw Mismatch(index, spec, item);
             if (spec.TryGetProperty("copper_thickness_nm", out var copper) && item.GetProperty("copper_thickness_nm").GetInt64() != PositiveLong(copper, "copper_thickness_nm"))
                 throw Mismatch(index, spec, item);
@@ -208,6 +210,11 @@ internal static class PcbStackupActions
             }
         }
     }
+
+    /// <summary>The layer a stackup spec row names: <c>layer_kind</c> (Altium member name) wins; <c>layer_id</c> is the
+    /// deprecated fallback for files without a name; null when the row names the layer by <c>name</c> only.</summary>
+    private static int? SpecLayerId(JsonElement spec)
+        => AltiumKinds.Has(spec, "layer_kind", "layer_id") ? (int)AltiumKinds.Read<PCB.TV6_Layer>(spec, "layer_kind", "layer_id") : null;
 
     private static ApiException Mismatch(int index, JsonElement expected, JsonElement actual) => new(422, "STACKUP_READBACK_MISMATCH", $"Layer {index} did not survive save/reopen exactly.", new { expected, actual });
     private static NativeLayer[] Layers(PCB.IPCB_Board board)

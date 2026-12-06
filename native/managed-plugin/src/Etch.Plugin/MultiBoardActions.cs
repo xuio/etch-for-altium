@@ -232,6 +232,7 @@ internal static partial class MultiBoardActions
         native_type = value.GetType().FullName,
         summary = Summary(value)
     };
+    [AltiumSurface("*", "Entry1"), AltiumSurface("*", "Entry2")]
     private static object[] ConnectionEndpoints(object value)
     {
         if (ReOverlay.Current?.MultiBoard is null)
@@ -252,6 +253,7 @@ internal static partial class MultiBoardActions
                     };
         return endpoints.OrderBy(item => item.Key).Select(item => item.Value).ToArray();
     }
+    [AltiumSurface("*", "GetUniqueId"), AltiumSurface("*", "GetDocumentId"), AltiumSurface("*", "GetDocumentPath"), AltiumSurface("*", "GetDesignator"), AltiumSurface("*", "GetTitle"), AltiumSurface("*", "GetSource"), AltiumSurface("*", "GetSourceGUID"), AltiumSurface("*", "GetBoardFileName"), AltiumSurface("*", "GetIsSystem"), AltiumSurface("*", "GetEntryType"), AltiumSurface("*", "GetConnectionType"), AltiumSurface("*", "GetNumberOfPins"), AltiumSurface("*", "GetEntryNumber"), AltiumSurface("*", "GetTerminationType")]
     private static object Summary(object value)
     {
         var names = new[] { "GetUniqueId", "GetDocumentId", "GetDocumentPath", "GetDesignator", "GetTitle", "GetSource", "GetSourceGUID", "GetBoardFileName", "GetIsSystem", "GetEntryType", "GetConnectionType", "GetNumberOfPins", "GetEntryNumber", "GetTerminationType" };
@@ -289,6 +291,7 @@ internal static partial class MultiBoardActions
         var item = Call(value, name);
         return item is null ? 0 : Convert.ToInt32(item);
     }
+    [AltiumSurface("*", "GetEntryCount"), AltiumSurface("*", "GetConnectionEntryCount"), AltiumSurface("*", "GetNumberOfConnections"), AltiumSurface("*", "GetComponentCount"), AltiumSurface("*", "GetInternalConnectionCount"), AltiumSurface("*", "GetPhysicalConnectionCount")]
     private static int FirstCount(object value, params string[] names)
     {
         foreach (var name in names)

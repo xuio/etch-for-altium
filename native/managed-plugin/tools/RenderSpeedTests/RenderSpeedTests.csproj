@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the plugin's exact render bookkeeping (RenderSpeedCore.cs: frame equality hash, frame buffer pool,
+       seeded stable-frame rule, fit margins and the optimistic-fit decision, selection ledger, state-major order,
+       inspect row cache) on any OS: the file uses no Altium or Windows types.
+       Prints "PASS <case>" / "FAIL <case>: <detail>" and "<n> passed, <m> failed". -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net$([System.Environment]::Version.Major).0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+    <RootNamespace>Etch.Plugin</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Etch.Plugin\RenderSpeedCore.cs" Link="RenderSpeedCore.cs" />
+  </ItemGroup>
+</Project>

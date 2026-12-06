@@ -18,6 +18,7 @@ internal static class ForegroundLease
 
     internal static void ShowDocument(IClient client, IServerDocument document)
     {
+        using var profSpan = Prof.Span("document.show");
         Acquire();
         IClientHelper.ShowDocument(client, document);
     }

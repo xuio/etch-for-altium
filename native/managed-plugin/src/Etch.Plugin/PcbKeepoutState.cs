@@ -10,27 +10,27 @@ internal static class PcbKeepoutState
     private const string Prefix = "etch:pcb/keepout/";
     private static readonly HashSet<int> Families =
     [
-        (int)PCB.TObjectId.eTrackObject, (int)PCB.TObjectId.eArcObject,
-        (int)PCB.TObjectId.eFillObject, (int)PCB.TObjectId.eRegionObject
+        (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject"),
+        (int)AltiumEnum.Value<PCB.TObjectId>("eFillObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject")
     ];
 
     internal static bool IsKeepout(PCB.IPCB_Primitive value)
         => Families.Contains(value.Internal_GetState_ObjectID())
-           && (value.GetState_IsKeepout() || value.Internal_GetState_Layer() == (int)PCB.TV6_Layer.eV6_KeepOutLayer);
+           && (value.GetState_IsKeepout() || value.Internal_GetState_Layer() == (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_KeepOutLayer"));
 
     internal static JsonObject Snapshot(PCB.IPCB_Board board, PCB.IPCB_Primitive value)
     {
         var detail = JsonSerializer.SerializeToNode(RoomActions.PrimitiveDetail(board, value), JsonOptions.Default)!.AsObject();
-        var family = value.Internal_GetState_ObjectID() switch
+        var family = AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) switch
         {
-            (int)PCB.TObjectId.eTrackObject => "track",
-            (int)PCB.TObjectId.eArcObject => "arc",
-            (int)PCB.TObjectId.eFillObject => "fill",
-            (int)PCB.TObjectId.eRegionObject => "region",
+            "eTrackObject" => "track",
+            "eArcObject" => "arc",
+            "eFillObject" => "fill",
+            "eRegionObject" => "region",
             _ => throw new ApiException(409, "KEEPOUT_FAMILY_UNSUPPORTED", value.Internal_GetState_ObjectID().ToString())
         };
         var layerId = value.Internal_GetState_Layer();
-        var onKeepoutLayer = layerId == (int)PCB.TV6_Layer.eV6_KeepOutLayer;
+        var onKeepoutLayer = layerId == (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_KeepOutLayer");
         var flagged = value.GetState_IsKeepout();
         // AD normalizes IsKeepout=true for Keep-Out-layer primitives. The layer
         // is authoritative there; the flag only carries meaning off that layer.
@@ -45,6 +45,7 @@ internal static class PcbKeepoutState
             ["source_mode"] = sourceMode,
             ["keepout_class"] = family == "region" ? "placement" : "routing",
             ["layer_id"] = layerId,
+            ["layer_kind"] = AltiumKinds.Layer(layerId),
             ["layer_name"] = detail["layer"]?.DeepClone(),
             ["locked"] = !value.GetState_Moveable(),
             ["geometry"] = geometry
@@ -68,7 +69,10 @@ internal static class PcbKeepoutState
             var keepoutClass = Required(spec, "keepout_class");
             if (keepoutClass != (family == "region" ? "placement" : "routing"))
                 throw new ApiException(422, "KEEPOUT_CLASS_INVALID", keepoutClass);
-            _ = RequiredInt(spec, "layer_id");
+            // The layer is named (layer_name, the Altium UI name). layer_id is optional and deprecated: a number from
+            // another Altium build may be stale, so it is checked for type only and never used.
+            if (spec["layer_id"] is not null)
+                _ = RequiredInt(spec, "layer_id");
             _ = Required(spec, "layer_name");
             _ = spec["locked"]?.GetValue<bool>() ?? throw new ApiException(422, "KEEPOUT_LOCKED_INVALID", address);
             var geometry = spec["geometry"] as JsonObject ?? throw new ApiException(422, "KEEPOUT_GEOMETRY_INVALID", address);

@@ -68,13 +68,13 @@ def test_d6_routing_topology_layer_kind_and_copper_only():
     assert "id = primitive.Internal_GetState_Layer();" in LAYER_KIND
     assert "IsSignalLayer" not in LAYER_KIND and "is not PCB.V7_Layer" not in LAYER_KIND
     for value in [
-        "id is >= (int)PCB.TV6_Layer.eV6_TopLayer and <= (int)PCB.TV6_Layer.eV6_BottomLayer",
-        "id is >= (int)PCB.TV6_Layer.eV6_InternalPlane1 and <= (int)PCB.TV6_Layer.eV6_InternalPlane16",
-        "id == (int)PCB.TV6_Layer.eV6_MultiLayer)\n            return \"copper\";",
-        "id is >= (int)PCB.TV6_Layer.eV6_Mechanical1 and <= (int)PCB.TV6_Layer.eV6_Mechanical16)\n            return \"mechanical\";",
-        "eV6_BottomOverlay)\n            return \"overlay\";",
-        "eV6_BottomPaste)\n            return \"paste\";",
-        "eV6_BottomSolder)\n            return \"solder\";",
+        '(id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"))',
+        '(id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16"))',
+        'id == (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer"))\n            return "copper";',
+        '(id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical1") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical16")))\n            return "mechanical";',
+        '"eV6_BottomOverlay"))\n            return "overlay";',
+        '"eV6_BottomPaste"))\n            return "paste";',
+        '"eV6_BottomSolder"))\n            return "solder";',
     ]:
         assert value in LAYER_KIND, value
     assert "copper_only (default false)" in CATALOG

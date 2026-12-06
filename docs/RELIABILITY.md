@@ -113,6 +113,6 @@ multi-board and native-project fixtures.
 
 Reliability evidence comes from the maintainers' soak, project-soak,
 recovery-replay, worker hot-reload and visual-inspection acceptance runs on a
-licensed Altium host. Those drivers depend on lab designs and are not part of
+maintainer Altium host. Those drivers depend on lab designs and are not part of
 the public tree; the public checks are `etch check`, the pytest suite and the
 native checks in `native/managed-plugin/tests/README.md`.

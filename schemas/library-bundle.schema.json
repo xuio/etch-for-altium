@@ -4,7 +4,8 @@
   "title": "Canonical whole-library desired or observed state",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "version", "library_kind", "library_name", "coordinate_system", "layer_profile", "resources", "assets", "loss_report"],
+  "description": "A library bundle in the short form etch pull writes or the full form the host reads; see docs/LIBRARY-IR.md for every field. coordinate_system, layer_profile, loss_report, generator_sources and assets may be left out when they hold their defaults.",
+  "required": ["schema", "version", "library_kind", "library_name", "resources"],
   "properties": {
     "schema": {"const": "org.etch.library-bundle"},
     "version": {"const": "1.0.0"},
@@ -26,6 +27,6 @@
       {"type": "object", "additionalProperties": false, "required": ["kind", "native_sha256"], "properties": {"kind": {"const": "native-library-import"}, "native_sha256": {"pattern": "^[0-9a-f]{64}$"}}}
     ]},
     "lifecycle": {"type": "object", "additionalProperties": false, "properties": {"prevent_destroy": {"type": "boolean", "default": true}, "ignore_changes": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^/"}}}},
-    "resource": {"type": "object", "additionalProperties": false, "required": ["address", "kind", "name", "ownership", "spec"], "properties": {"address": {"type": "string", "minLength": 1}, "kind": {"enum": ["footprint", "symbol"]}, "name": {"type": "string", "minLength": 1}, "ownership": {"enum": ["managed", "imported", "observe"]}, "lifecycle": {"$ref": "#/$defs/lifecycle"}, "spec": {"type": "object"}}}
+    "resource": {"type": "object", "additionalProperties": false, "required": ["address", "kind", "name", "spec"], "properties": {"address": {"type": "string", "minLength": 1}, "kind": {"enum": ["footprint", "symbol"]}, "name": {"type": "string", "minLength": 1}, "ownership": {"enum": ["managed", "imported", "observe"], "default": "managed"}, "lifecycle": {"$ref": "#/$defs/lifecycle"}, "spec": {"type": "object"}}}
   }
 }

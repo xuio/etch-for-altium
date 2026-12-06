@@ -61,7 +61,9 @@ internal sealed class DocumentLifecycleSession
         var timer = Stopwatch.StartNew();
         var budget = job.ResourceBudget;
         var config = ServerConfig.Load();
+        var declared = DeclaredDocumentPaths(job.Params);
         WarmDocuments.Refresh(client);
+        DocumentHandoff.Refresh(client, job, declared);
         var initial = NativeDocuments(client);
         job.TimingsMs["lifecycle_initial_census"] = Math.Round(timer.Elapsed.TotalMilliseconds, 3);
         timer.Restart();
@@ -71,7 +73,6 @@ internal sealed class DocumentLifecycleSession
             retained = PathField(job.Params, "path");
         else if (retained is null && job.Action == "design.show")
             retained = PathField(job.Params, "document_path");
-        var declared = DeclaredDocumentPaths(job.Params);
         var findings = new List<object>();
         if (initial.Count > config.LifecycleMaximumOpenDocuments)
             findings.Add(new
@@ -197,10 +198,45 @@ internal sealed class DocumentLifecycleSession
         var warm = new List<string>();
         _job.TimingsMs["lifecycle_finish_census_before_close"] = Math.Round(timer.Elapsed.TotalMilliseconds, 3);
         timer.Restart();
+        var handoffQueue = DocumentHandoff.Store.Count > 0 || DocumentHandoff.JobEligible(_job) ? DocumentHandoff.Queued() : [];
+        var handoffViolations = DocumentHandoff.LeavesViolations(_job);
         foreach (var initial in _initial.Values.OrderBy(value => value.Path, StringComparer.OrdinalIgnoreCase))
         {
             var stale = IsStale(initial);
             var present = beforeClose.ContainsKey(initial.Key);
+            // Kept open by an earlier job for a queued job (DocumentHandoffCore): keep it for the next one, or close it
+            // now that no queued job names it (or this job failed). Never closes a modified document.
+            if (present && !stale && DocumentHandoff.Store.Find(initial.Path) is { } kept)
+            {
+                var current = beforeClose[initial.Key];
+                var named = _declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path);
+                var violationsNow = named ? DocumentHandoffCore.ViolationsAfter(kept.Violations, _job.Action, DocumentHandoff.Drc(_job.Params)) : kept.Violations;
+                if (DocumentHandoffCore.Keep(actionOutcome == "succeeded", current.Modified, !named || DocumentHandoff.JobEligible(_job), violationsNow, initial.Path, handoffQueue)
+                    && DocumentHandoff.Store.Keep(initial.Path, violationsNow, DateTimeOffset.UtcNow))
+                {
+                    leases.Add(new(initial, DocumentHandoffCore.KeptOwnership));
+                    continue;
+                }
+                DocumentHandoff.Store.Forget(initial.Path);
+                if (current.Modified)
+                {
+                    leases.Add(new(current, "unexpected-blocked"));
+                    modifiedOwned++;
+                    findings.Add(Finding("MODIFIED_JOB_DOCUMENT_NOT_CLOSED", initial.Path));
+                    continue;
+                }
+                if (Close(initial.Path))
+                {
+                    closed++;
+                    leases.Add(new(initial, "job-owned-closed"));
+                }
+                else
+                {
+                    leases.Add(new(initial, "unexpected-blocked"));
+                    findings.Add(Finding("DOCUMENT_CLOSE_FAILED", initial.Path));
+                }
+                continue;
+            }
             var intentionalRelease = !present && (_job.Action is "workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path));
             var ownership = stale ? "stale" : present ? (IsRetained(initial.Path) ? "operator-retained" : "operator-inherited") : intentionalRelease ? "operator-released-closed" : "unexpected-closed";
             leases.Add(new(initial, ownership));
@@ -241,6 +277,15 @@ internal sealed class DocumentLifecycleSession
             }
             var openedModified = IsFileBackedPath(state.Path) && resourceActuals.OpenedModified.ContainsKey(Path.GetFullPath(state.Path));
             var owned = _declared.Contains(state.Path) || resourceActuals.DocumentPaths.Contains(state.Path) || openedModified;
+            // Another job for this document is already queued: keep it open for that job (owner's condition), with
+            // the SHA-256 of its file; otherwise it is closed below exactly as before.
+            if (owned && !openedModified && IsFileBackedPath(state.Path)
+                && DocumentHandoffCore.Keep(actionOutcome == "succeeded", state.Modified, DocumentHandoff.JobEligible(_job), handoffViolations, state.Path, handoffQueue)
+                && DocumentHandoff.Store.Keep(state.Path, handoffViolations, DateTimeOffset.UtcNow))
+            {
+                leases.Add(new(state, DocumentHandoffCore.KeptOwnership));
+                continue;
+            }
             if (state.Modified && openedModified)
             {
                 // SCH-REFRESH-TITLE: modified by the job's own open call only (DocumentLifecycleCore.OpenedModifiedRefusal).
@@ -301,7 +346,7 @@ internal sealed class DocumentLifecycleSession
                 leases.Add(new(state, "operator-retained"));
         }
         var final = NativeDocuments(_client);
-        var remainingOwned = final.Values.Where(value => !_initial.ContainsKey(value.Key) && !IsRetained(value.Path) && !_retainedNativeDependencies.Contains(value.Path)).ToArray();
+        var remainingOwned = final.Values.Where(value => !_initial.ContainsKey(value.Key) && !IsRetained(value.Path) && !_retainedNativeDependencies.Contains(value.Path) && !DocumentHandoff.Store.Holds(value.Path)).ToArray();
         _job.TimingsMs["lifecycle_finish_reconcile_and_final_census"] = Math.Round(timer.Elapsed.TotalMilliseconds, 3);
         timer.Restart();
         foreach (var value in remainingOwned)
@@ -328,7 +373,7 @@ internal sealed class DocumentLifecycleSession
             ["action"] = _job.Action,
             ["worker"] = WorkerIdentity(),
             ["budget"] = new JsonObject { { "expected_document_count", _budget.ExpectedDocumentCount }, { "memory_ceiling_bytes", _budget.MemoryCeilingBytes }, { "render_count", _budget.RenderCount }, { "estimated_native_passes", _budget.EstimatedNativePasses }, { "large_job", _budget.LargeJob }, { "policy_source", _budget.PolicySource } },
-            ["actual"] = new JsonObject { { "initial_open_document_count", _initial.Count }, { "job_opened_document_count", openedByJob }, { "peak_open_document_count_observed", Math.Max(Math.Max(_initial.Count, beforeClose.Count), final.Count) }, { "final_open_document_count", final.Count }, { "peak_private_memory_bytes", _peakPrivateMemory }, { "render_count", resourceActuals.RenderCount }, { "native_passes", resourceActuals.NativePasses }, { "closed_document_count", closed }, { "retained_document_count", leases.Count(value => value.Ownership is "operator-retained" or "job-retained-native-dependency") }, { "unexpected_document_count", unexpected }, { "modified_job_owned_count", modifiedOwned }, { "opened_modified_unsaved_closed_count", openedModifiedDiscarded }, { "modal_incident_count", modalIncidents }, { "blocking_modal_incident_count", blockingModalIncidents } },
+            ["actual"] = new JsonObject { { "initial_open_document_count", _initial.Count }, { "job_opened_document_count", openedByJob }, { "peak_open_document_count_observed", Math.Max(Math.Max(_initial.Count, beforeClose.Count), final.Count) }, { "final_open_document_count", final.Count }, { "peak_private_memory_bytes", _peakPrivateMemory }, { "render_count", resourceActuals.RenderCount }, { "native_passes", resourceActuals.NativePasses }, { "closed_document_count", closed }, { "retained_document_count", leases.Count(value => value.Ownership is "operator-retained" or "job-retained-native-dependency" or DocumentHandoffCore.KeptOwnership) }, { "unexpected_document_count", unexpected }, { "modified_job_owned_count", modifiedOwned }, { "opened_modified_unsaved_closed_count", openedModifiedDiscarded }, { "modal_incident_count", modalIncidents }, { "blocking_modal_incident_count", blockingModalIncidents } },
             ["leases"] = new JsonArray(leases.OrderBy(value => value.State.ResourceHash, StringComparer.Ordinal).ThenBy(value => value.Ownership, StringComparer.Ordinal).Select(value => (JsonNode?)new JsonObject { { "kind", value.State.Kind }, { "resource_hash", value.State.ResourceHash }, { "ownership", value.Ownership }, { "modified", value.State.Modified } }).ToArray()),
             ["findings"] = new JsonArray(findings.Select(value => (JsonNode?)value).ToArray()),
             ["restart_policy"] = new JsonObject { { "restart_required", ReloadableWorkerHost.RestartRequired }, { "retained_worker_generations", ReloadableWorkerHost.RetainedContexts }, { "reload_budget", ReloadableWorkerHost.ReloadBudget }, { "reload_enabled", ReloadableWorkerHost.ReloadEnabled }, { "reload_ceiling_disabled", ReloadableWorkerHost.ReloadCeilingDisabled }, { "memory_budget_exceeded", _peakPrivateMemory > _budget.MemoryCeilingBytes }, { "permitted_causes", new JsonArray("configured-memory-budget", "configured-reload-budget", "receipted-native-instability") }, { "watchdog_maximum_restarts", ServerConfig.Load().WatchdogMaximumRestarts }, { "watchdog_window_minutes", ServerConfig.Load().WatchdogRestartWindowMinutes } },
@@ -364,7 +409,7 @@ internal sealed class DocumentLifecycleSession
         document.SetModified(false);
         if (document.GetModified())
             return false;
-        IClientHelper.CloseDocument(_client, document);
+        using (Prof.Span("document.close")) IClientHelper.CloseDocument(_client, document);
         if (IClientHelper.GetDocumentByPath(_client, path) is not { } still)
             return true;
         still.SetModified(true); // close failed: restore the flag so the document stays visibly modified
@@ -377,7 +422,7 @@ internal sealed class DocumentLifecycleSession
         var document = IClientHelper.GetDocumentByPath(_client, path);
         if (document is null)
             return true;
-        IClientHelper.CloseDocument(_client, document);
+        using (Prof.Span("document.close")) IClientHelper.CloseDocument(_client, document);
         return IClientHelper.GetDocumentByPath(_client, path) is null;
     }
     private static ResourceActuals Actuals(object? result)
@@ -409,7 +454,7 @@ internal sealed class DocumentLifecycleSession
     private static JsonObject Finding(string code, string path) => new() { { "code", code }, { "resource_hash", ResourceHash(path, Path.GetExtension(path).TrimStart('.')) } };
     private static string DocumentKind(string path) => Path.GetExtension(path).ToLowerInvariant() switch { ".schdoc" => "SCH", ".schlib" => "SCHLIB", ".pcbdoc" => "PCB", ".pcblib" => "PCBLIB", ".outjob" => "OUTPUTJOB", _ => throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path) };
     private static string? PathField(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? ServerConfig.Load().RequireAllowedPath(field.GetString()!) : null;
-    private static HashSet<string> DeclaredDocumentPaths(JsonElement value)
+    internal static HashSet<string> DeclaredDocumentPaths(JsonElement value)
     {
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Walk(value, null, result);
@@ -707,6 +752,88 @@ internal static class WarmDocuments
         Entries.Remove(path);
         var document = IClientHelper.GetDocumentByPath(client, path);
         if (document is not null && !document.GetModified())
-            IClientHelper.CloseDocument(client, document);
+            using (Prof.Span("document.close")) IClientHelper.CloseDocument(client, document);
+    }
+}
+
+/// <summary>
+/// Altium side of DocumentHandoffCore: the documents a finished job kept open because another job for the same
+/// document was already queued. A kept document is closed at the start of a job when it is stale (file content
+/// changed, 30 minutes), when the job naming it is not a read that may use it, and on every dispatcher visit once no
+/// queued job names it any more. A modified document is never closed here.
+/// </summary>
+internal static class DocumentHandoff
+{
+    internal static readonly DocumentHandoffStore Store = new();
+
+    /// <summary>The queued jobs in queue order (set by the dispatcher).</summary>
+    internal static Func<IReadOnlyList<QueuedDocumentJob>>? Queue;
+
+    internal static IReadOnlyList<QueuedDocumentJob> Queued()
+    {
+        try { return Queue?.Invoke() ?? []; }
+        catch { return []; }   // unknown queue: nothing is kept (fail closed)
+    }
+
+    internal static bool JobEligible(ManagedJob job) => job.SelfTest is null && DocumentHandoffCore.Eligible(job.Action, ReloadableWorkerHost.FindCapability(job.Action)?.Mutating != false);
+
+    internal static bool LeavesViolations(ManagedJob job) => DocumentHandoffCore.ViolationsAfter(false, job.Action, Drc(job.Params));
+
+    internal static bool Drc(JsonElement parameters) => parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("drc", out var value) && value.ValueKind == JsonValueKind.True;
+
+    internal static IReadOnlyCollection<string> Paths(JsonElement parameters)
+    {
+        try { return DocumentLifecycleSession.DeclaredDocumentPaths(parameters); }
+        catch { return []; }
+    }
+
+    /// <summary>Before a job's census: close kept documents that are stale, that this job names although it may not
+    /// use a kept document (a write keeps its normal lease and lifecycle rules), or that nothing names any more.</summary>
+    internal static void Refresh(IClient client, ManagedJob job, IReadOnlyCollection<string> jobPaths)
+    {
+        if (Store.Count == 0)
+            return;
+        var queue = Queued();
+        var now = DateTimeOffset.UtcNow;
+        foreach (var entry in Store.Entries)
+        {
+            var namedByJob = jobPaths.Any(path => string.Equals(DocumentHandoffCore.Normalize(path), entry.Path, StringComparison.OrdinalIgnoreCase));
+            var reason = Store.Stale(entry.Path, now) ? "stale"
+                : namedByJob && (!JobEligible(job) || entry.Violations && !DocumentHandoffCore.ClearsViolationsFirst(job.Action, Drc(job.Params))) ? "next-job-not-a-read"
+                : !namedByJob && DocumentHandoffCore.NextFor(entry.Path, queue) is null ? "queue-drained"
+                : null;
+            if (reason is not null)
+                Release(client, entry.Path, reason);
+        }
+    }
+
+    /// <summary>Dispatcher visit end: close every kept document no queued job names any more.</summary>
+    internal static void Sweep(IClient client)
+    {
+        if (Store.Count == 0)
+            return;
+        var queue = Queued();
+        foreach (var entry in Store.Entries)
+            if (DocumentHandoffCore.NextFor(entry.Path, queue) is null)
+                Release(client, entry.Path, "queue-drained");
+    }
+
+    private static void Release(IClient client, string path, string reason)
+    {
+        Store.Forget(path);
+        var document = IClientHelper.GetDocumentByPath(client, path);
+        var closed = false;
+        if (document is not null && !document.GetModified())
+        {
+            using (Prof.Span("document.close")) IClientHelper.CloseDocument(client, document);
+            closed = IClientHelper.GetDocumentByPath(client, path) is null;
+        }
+        DocumentLifecycle.Publish("health.lifecycle.handoff_released", "", new
+        {
+            resource_hash = DocumentHandoffCore.ContentHash(path),
+            reason,
+            closed,
+            was_open = document is not null
+        });
     }
 }

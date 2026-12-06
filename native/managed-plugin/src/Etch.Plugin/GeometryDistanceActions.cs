@@ -145,7 +145,7 @@ internal static class GeometryDistanceActions
         {
             if (uid.Length == 0)
                 throw new ApiException(400, "DISTANCE_TARGET_INVALID", $"{field}.unique_id is empty.");
-            matches = objects().Where(value => value.Internal_GetState_ObjectID() != (int)PCB.TObjectId.eViolationObject && string.Equals(Empty(value.GetState_UniqueId()), uid, StringComparison.OrdinalIgnoreCase)).ToList();
+            matches = objects().Where(value => value.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eViolationObject") && string.Equals(Empty(value.GetState_UniqueId()), uid, StringComparison.OrdinalIgnoreCase)).ToList();
             query = new { unique_id = uid };
         }
         else
@@ -154,10 +154,10 @@ internal static class GeometryDistanceActions
             var pad = JsonFields.String(target, "pad");
             if (string.IsNullOrEmpty(designator) || string.IsNullOrEmpty(pad))
                 throw new ApiException(400, "DISTANCE_TARGET_INVALID", $"{field} needs both component (designator) and pad (pad number).");
-            var owners = objects().Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eComponentObject && string.Equals(Designator((PCB.IPCB_Component)value), designator, StringComparison.OrdinalIgnoreCase)).ToList();
+            var owners = objects().Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject") && string.Equals(Designator((PCB.IPCB_Component)value), designator, StringComparison.OrdinalIgnoreCase)).ToList();
             if (owners.Count == 0)
                 throw new ApiException(404, "DISTANCE_TARGET_NOT_FOUND", $"{field}: no component {designator}.", new { field, component = designator, pad });
-            matches = objects().Where(value => value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.ePadObject && ((PCB.IPCB_Pad)value).GetState_Name() == pad
+            matches = objects().Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") && ((PCB.IPCB_Pad)value).GetState_Name() == pad
                 && Owner(value) is { } owner && owners.Any(candidate => SameObject(candidate, owner))).ToList();
             query = new { component = designator, pad };
         }
@@ -213,7 +213,7 @@ internal static class GeometryDistanceActions
         ApiException Unsupported(string reason, object? detail = null) => new(409, "DISTANCE_SHAPE_UNSUPPORTED",
             $"{target.Field} is a {target.Record.kind} ({reason}); PrimPrimDistance is proven only for track/track and track/round-pad.",
             new { field = target.Field, kind = target.Record.kind, reason, detail, proven = Proven });
-        if (id == (int)PCB.TObjectId.eTrackObject)
+        if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject"))
         {
             if (primitive.GetState_InDimension()) throw Unsupported("dimension_child");
             if (primitive.GetState_IsKeepout()) throw Unsupported("keepout");
@@ -221,26 +221,26 @@ internal static class GeometryDistanceActions
             RequireSignalLayer(target, layer);
             return "track";
         }
-        if (id != (int)PCB.TObjectId.ePadObject)
-            throw Unsupported(id is (int)PCB.TObjectId.eViaObject or (int)PCB.TObjectId.eArcObject ? target.Record.kind + "_unproven" : "kind_unproven");
+        if (id != (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
+            throw Unsupported(AltiumEnum.NameOf((PCB.TObjectId)id) is "eViaObject" or "eArcObject" ? target.Record.kind + "_unproven" : "kind_unproven");
         var pad = (PCB.IPCB_Pad)primitive;
         // Spec step 3: a multilayer (through-hole) pad has no single proven layer context.
-        if (layer == (int)PCB.TV6_Layer.eV6_MultiLayer)
+        if (layer == (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer"))
             throw new ApiException(409, "DISTANCE_LAYER_CONTEXT_UNPROVEN", $"{target.Field} is a multilayer pad; the layer PrimPrimDistance measures on is unproven.",
                 new { field = target.Field, layer = target.Record.layer, reason = "multilayer_pad" });
         RequireSignalLayer(target, layer);
         // F3 fixture: TopShape eRounded, TopXSize == TopYSize, HoleSize 0, TopLayer. The bottom
         // layer reads the Bot* accessors by symmetry; inner-layer SMD pads are not accepted.
-        var (shape, x, y) = layer switch
+        var (shape, x, y) = AltiumEnum.NameOf((PCB.TV6_Layer)layer) switch
         {
-            (int)PCB.TV6_Layer.eV6_TopLayer => (pad.Internal_GetState_TopShape(), pad.GetState_TopXSize(), pad.GetState_TopYSize()),
-            (int)PCB.TV6_Layer.eV6_BottomLayer => (pad.Internal_GetState_BotShape(), pad.GetState_BotXSize(), pad.GetState_BotYSize()),
+            "eV6_TopLayer" => (pad.Internal_GetState_TopShape(), pad.GetState_TopXSize(), pad.GetState_TopYSize()),
+            "eV6_BottomLayer" => (pad.Internal_GetState_BotShape(), pad.GetState_BotXSize(), pad.GetState_BotYSize()),
             _ => throw new ApiException(409, "DISTANCE_LAYER_CONTEXT_UNPROVEN", $"{target.Field} is an inner-layer SMD pad; unproven.",
                 new { field = target.Field, layer = target.Record.layer, reason = "inner_layer_pad" })
         };
         var detail = new { shape = ((PCB.TShape)shape).ToString(), x_size_internal = x, y_size_internal = y, hole_size_internal = pad.GetState_HoleSize(),
             offset_internal = new[] { pad.GetState_XPadOffsetOnLayer(layer), pad.GetState_YPadOffsetOnLayer(layer) } };
-        if (shape != (int)PCB.TShape.eRounded || x != y || x <= 0)
+        if (shape != (int)AltiumEnum.Value<PCB.TShape>("eRounded") || x != y || x <= 0)
             throw Unsupported("pad_not_round", detail);
         if (pad.GetState_HoleSize() != 0)
             throw Unsupported("pad_has_hole", detail);
@@ -251,7 +251,7 @@ internal static class GeometryDistanceActions
 
     private static void RequireSignalLayer(Target target, int layer)
     {
-        if (layer is < (int)PCB.TV6_Layer.eV6_TopLayer or > (int)PCB.TV6_Layer.eV6_BottomLayer)
+        if ((layer < (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer") || layer > (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer")))
             throw new ApiException(409, "DISTANCE_LAYER_CONTEXT_UNPROVEN", $"{target.Field} is not on a copper signal layer ({target.Record.layer}).",
                 new { field = target.Field, layer = target.Record.layer, layer_v6 = layer, reason = "not_copper" });
     }
@@ -296,7 +296,7 @@ internal static class GeometryDistanceActions
     private static object RuleCheck(PCB.IPCB_Board board, Target a, Target b)
     {
         var sameNet = a.Record.net is not null && string.Equals(a.Record.net, b.Record.net, StringComparison.Ordinal);
-        var gate = GatedActualCheck(board, a.Primitive, b.Primitive, PCB.TRuleKind.eRule_Clearance, "DISTANCE_RULE_CHECK_MUTATED");
+        var gate = GatedActualCheck(board, a.Primitive, b.Primitive, AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance"), "DISTANCE_RULE_CHECK_MUTATED");
         if (gate.Rule is not { } rule)
             return new { name = (string?)null, unique_id = (string?)null, enabled = (bool?)null, in_scope = (bool?)null, applicable = false, reason = "no_dominant_rule", same_net = sameNet, threshold_mm = (double?)null, violation = (object?)null };
         var applicable = gate.Applicable;
@@ -333,7 +333,7 @@ internal static class GeometryDistanceActions
         {
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                if (primitive.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eViolationObject)
+                if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eViolationObject"))
                     count++;
         }
         finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
@@ -364,7 +364,7 @@ internal static class GeometryDistanceActions
 
     private static (double X, double Y) Center(PCB.IPCB_Primitive value)
     {
-        if (value.Internal_GetState_ObjectID() == (int)PCB.TObjectId.eTrackObject)
+        if (value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject"))
         {
             var track = (PCB.IPCB_Track)value;
             return (((long)track.GetState_X1() + track.GetState_X2()) / 2.0, ((long)track.GetState_Y1() + track.GetState_Y2()) / 2.0);

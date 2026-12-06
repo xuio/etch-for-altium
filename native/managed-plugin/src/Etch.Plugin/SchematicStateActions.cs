@@ -91,7 +91,9 @@ internal static class SchematicStateActions
                 var alreadyOpen = IClientHelper.GetDocumentByPath(client, sheetPath) is not null;
                 var bundlePath = Path.Combine(bundleDirectory, Path.GetFileNameWithoutExtension(sheetPath) + ".observed.json");
                 var sheetTimer = Stopwatch.StartNew();
+                var profSheet = Prof.Span("schematic.observe_sheet");
                 var observation = ObserveSheetCached(client, sheetPath, bundlePath, forceRefresh, out var observeCacheHit, out var observeCacheReason);
+                profSheet.Dispose();
                 var observeMs = sheetTimer.ElapsedMilliseconds;
                 var writeTimer = Stopwatch.StartNew();
                 writeTimer.Stop();
@@ -104,7 +106,8 @@ internal static class SchematicStateActions
                 else if (!observeCacheHit)
                 {
                     var closeTimer = Stopwatch.StartNew();
-                    CloseSheet(client, sheetPath);
+                    using (Prof.Span("schematic.close_sheet"))
+                        CloseSheet(client, sheetPath);
                     closeTimer.Stop();
                     closeMs = closeTimer.ElapsedMilliseconds;
                 }
@@ -139,7 +142,8 @@ internal static class SchematicStateActions
             if (sheets.Count == 0)
                 throw new ApiException(422, "PROJECT_HAS_NO_SCHDOCS", projectPath);
             var captureTimer = Stopwatch.StartNew();
-            BindSheetCaptures(client, sheets, captureDirectory, forceRefresh);
+            using (Prof.SpanN("schematic.captures", sheets.Count))
+                BindSheetCaptures(client, sheets, captureDirectory, forceRefresh);
             captureTimer.Stop();
             captureMs = captureTimer.ElapsedMilliseconds;
         }
@@ -228,6 +232,7 @@ internal static class SchematicStateActions
 
     internal static object Check(IClient client, JsonElement parameters)
     {
+        JobProgress.Phase("Compiling and running the electrical rule check");
         var totalTimer = Stopwatch.StartNew();
         var preflightTimer = Stopwatch.StartNew();
         JsonFields.Only(parameters, "schematic.check params", "path", "index_path", "report_path", "contract_path", "artifact_path", "capture_directory", "close_project_after", "retain_documents_after");
@@ -474,7 +479,10 @@ internal static class SchematicStateActions
             cacheHit = true;
             return cached;
         }
-        var observation = ObserveSheet(client, path);
+        Observation observation;
+        using (Prof.Span("schematic.observe_native"))
+            observation = ObserveSheet(client, path);
+        using var profWrite = Prof.Span("schematic.observe_write");
         ProviderDocuments.StampAndWrite(bundlePath, observation.Bundle);
         var binding = new JsonObject
         {
@@ -584,7 +592,7 @@ internal static class SchematicStateActions
                     // resources to their complete semantic payload instead;
                     // the ordinary duplicate suffix below handles identical
                     // parameter records deterministically by walk order.
-                    if (encoded is not null && objectId == (int)SCH.TObjectId.eParameter)
+                    if (encoded is not null && objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eParameter"))
                     {
                         encoded.Remove("unique_id");
                         encoded["unique_id"] = "parameter:" + ProviderDocuments.Hash(encoded)[..16];
@@ -614,6 +622,7 @@ internal static class SchematicStateActions
                         ["kind"] = kind,
                         ["ownership"] = "observe",
                         ["object_id"] = objectId,
+                        ["object_kind"] = AltiumKinds.SchObject(objectId),
                         ["spec"] = encoded
                     });
                 }
@@ -668,13 +677,13 @@ internal static class SchematicStateActions
 
     private static JsonObject? EncodeDocumentKind(SCH.ISch_BasicContainer value, int objectId)
     {
-        if (objectId == (int)SCH.TObjectId.eWire)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eWire"))
             return Polyline((SCH.ISch_Polygon)value, "wire");
-        if (objectId == (int)SCH.TObjectId.eBus)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eBus"))
             return Polyline((SCH.ISch_Polygon)value, "bus");
-        if (objectId == (int)SCH.TObjectId.eBlanket)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eBlanket"))
             return Polyline((SCH.ISch_Polygon)value, "blanket");
-        if (objectId == (int)SCH.TObjectId.eSignalHarness)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSignalHarness"))
         {
             if (value is not SCHInterfaces.ISchSignalHarness signal)
                 throw new ApiException(409, "SIGNAL_HARNESS_INTERFACE_UNAVAILABLE", "Native signal harness does not implement the typed SCHInterfaces interface.");
@@ -687,7 +696,7 @@ internal static class SchematicStateActions
                 ["harness_type"] = signal.GetState_HarnessType()
             };
         }
-        if (objectId == (int)SCH.TObjectId.eBusEntry)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eBusEntry"))
         {
             var line = (SCH.ISch_Line)value;
             return new JsonObject
@@ -697,13 +706,13 @@ internal static class SchematicStateActions
                 ["line_width"] = (int)SCH.ISch_LineHelper.GetState_LineWidth(line)
             };
         }
-        if (objectId == (int)SCH.TObjectId.eJunction)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eJunction"))
             return new JsonObject { ["kind"] = "junction", ["size"] = (int)SCH.ISch_JunctionHelper.GetState_Size((SCH.ISch_Junction)value) };
-        if (objectId == (int)SCH.TObjectId.eNetLabel)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eNetLabel"))
             return new JsonObject { ["kind"] = "net-label", ["text"] = value.GetState_Text() };
-        if (objectId == (int)SCH.TObjectId.ePowerObject)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePowerObject"))
             return new JsonObject { ["kind"] = "power-port", ["name"] = value.GetState_Text() };
-        if (objectId == (int)SCH.TObjectId.ePort)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("ePort"))
         {
             var port = (SCH.ISch_Port)value;
             return new JsonObject
@@ -715,9 +724,9 @@ internal static class SchematicStateActions
                 ["auto_size"] = port.GetState_AutoSize()
             };
         }
-        if (objectId == (int)SCH.TObjectId.eNoERC)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eNoERC"))
             return new JsonObject { ["kind"] = "no-connect" };
-        if (objectId == (int)SCH.TObjectId.eImage)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eImage"))
         {
             var image = (SCH.ISch_Image)value;
             var rectangle = (SCH.ISch_Rectangle)value;
@@ -733,13 +742,13 @@ internal static class SchematicStateActions
                 ["transparent"] = rectangle.GetState_Transparent()
             };
         }
-        if (objectId == (int)SCH.TObjectId.eParameterSet)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eParameterSet"))
             return ParameterSet((SCH.ISch_ParameterSet)value);
-        if (objectId == (int)SCH.TObjectId.eHarnessConnector)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eHarnessConnector"))
             return Harness((SCH.ISch_HarnessConnector)value);
-        if (objectId is (int)SCH.TObjectId.eSheetSymbol or (int)SCH.TObjectId.eReuseSheetSymbol)
+        if (AltiumEnum.NameOf((SCH.TObjectId)objectId) is "eSheetSymbol" or "eReuseSheetSymbol")
             return EncodeSheetSymbol((SCH.ISch_SheetSymbol)value);
-        if (objectId == (int)SCH.TObjectId.eSheetEntry)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetEntry"))
         {
             var entry = (SCH.ISch_SheetEntry)value;
             return new JsonObject
@@ -750,11 +759,11 @@ internal static class SchematicStateActions
                 ["io_type"] = (int)SCH.ISch_SheetEntryHelper.GetState_IOType(entry)
             };
         }
-        if (objectId == (int)SCH.TObjectId.eSheetName)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetName"))
             return new JsonObject { ["kind"] = "sheet-name", ["text"] = value.GetState_Text() };
-        if (objectId == (int)SCH.TObjectId.eSheetFileName)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetFileName"))
             return new JsonObject { ["kind"] = "sheet-file-name", ["text"] = value.GetState_Text() };
-        if (objectId == (int)SCH.TObjectId.eSchComponent)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
         {
             var component = (SCH.ISch_Component)value;
             return new JsonObject
@@ -775,7 +784,7 @@ internal static class SchematicStateActions
     {
         specific["unique_id"] = value.GetState_UniqueId();
         specific["object_id"] = objectId;
-        if (objectId == (int)SCH.TObjectId.eSignalHarness)
+        if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eSignalHarness"))
         {
             if (value is not SCHInterfaces.IGraphicalObject signalGraphical)
                 throw new ApiException(409, "SIGNAL_HARNESS_GRAPHICAL_INTERFACE_UNAVAILABLE", "Native signal harness lacks the typed SCHInterfaces graphical interface.");
@@ -822,7 +831,7 @@ internal static class SchematicStateActions
         {
             for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eParameter)
+                if (child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eParameter"))
                     continue;
                 var parameter = (SCH.ISch_Parameter)child;
                 parameters[parameter.GetState_Name()] = parameter.GetState_Text();
@@ -851,7 +860,7 @@ internal static class SchematicStateActions
         {
             for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eHarnessEntry)
+                if (child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eHarnessEntry"))
                     continue;
                 var entry = (SCH.ISch_HarnessEntry)child;
                 var location = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)entry);
@@ -897,11 +906,11 @@ internal static class SchematicStateActions
             for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
                 var childId = child.Internal_GetState_ObjectId();
-                if (childId == (int)SCH.TObjectId.eSheetName)
+                if (childId == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetName"))
                     name = child.GetState_Text();
-                else if (childId == (int)SCH.TObjectId.eSheetFileName)
+                else if (childId == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetFileName"))
                     fileName = child.GetState_Text();
-                else if (childId == (int)SCH.TObjectId.eSheetEntry)
+                else if (childId == (int)AltiumEnum.Value<SCH.TObjectId>("eSheetEntry"))
                 {
                     var entry = (SCH.ISch_SheetEntry)child;
                     entries.Add(new JsonObject
@@ -920,7 +929,7 @@ internal static class SchematicStateActions
             SCH.ISch_BasicContainerHelper.SchIterator_Destroy(symbol, ref owned);
         }
         var group = (SCH.ISch_RectangularGroup)symbol;
-        var kind = symbol.Internal_GetState_ObjectId() == (int)SCH.TObjectId.eReuseSheetSymbol ? "reusable-sheet" : "hierarchical-sheet";
+        var kind = symbol.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eReuseSheetSymbol") ? "reusable-sheet" : "hierarchical-sheet";
         return new JsonObject
         {
             ["kind"] = "sheet-symbol",
@@ -941,7 +950,7 @@ internal static class SchematicStateActions
         {
             for (var value = SCH.ISch_IteratorHelper.FirstSchObject(roots); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(roots))
             {
-                if (value.Internal_GetState_ObjectId() != (int)SCH.TObjectId.eSchComponent)
+                if (value.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
                     continue;
                 var owner = value.GetState_UniqueId();
                 if (string.IsNullOrWhiteSpace(owner))
@@ -953,7 +962,7 @@ internal static class SchematicStateActions
                 {
                     for (var child = SCH.ISch_IteratorHelper.FirstSchObject(children); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(children))
                     {
-                        if (child.Internal_GetState_ObjectId() != (int)SCH.TObjectId.ePin)
+                        if (child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
                             continue;
                         var pinId = child.GetState_UniqueId();
                         if (!string.IsNullOrWhiteSpace(pinId))
@@ -1052,6 +1061,7 @@ internal static class SchematicStateActions
             ["code"] = code,
             ["resource"] = path,
             ["object_id"] = objectId,
+            ["object_kind"] = AltiumKinds.SchObject(objectId),
             ["unique_id"] = value.GetState_UniqueId(),
             ["description"] = value.GetState_DescriptionString(),
             ["message"] = message
@@ -1059,9 +1069,9 @@ internal static class SchematicStateActions
     }
 
     private static bool IsOwnedStructural(int objectId) =>
-        objectId is (int)SCH.TObjectId.eImplementation or (int)SCH.TObjectId.eImplementationMap
-            or (int)SCH.TObjectId.eImplementationsList or (int)SCH.TObjectId.eMapDefiner
-            or (int)SCH.TObjectId.eHarnessEntry or 55; // AD26 eHarnessConnectorType
+        AltiumEnum.NameOf((SCH.TObjectId)objectId) is "eImplementation" or "eImplementationMap"
+            or "eImplementationsList" or "eMapDefiner"
+            or "eHarnessEntry" or "eHarnessConnectorType";
 
     private static void BindSheetCaptures(IClient client, JsonArray sheets, string captureDirectory, bool force = false)
     {

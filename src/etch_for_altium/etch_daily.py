@@ -25,7 +25,7 @@ import sys
 from typing import Any, Callable, TextIO
 from urllib.parse import urlencode
 
-from . import etch_platform, etch_site, library_state
+from . import etch_platform, etch_site, library_form, library_state
 from .ir_namespace import matches
 from .managed_bridge import JobWaitTimeout, ManagedBridge, ManagedBridgeError
 from .etch_instances import selected_instance, validate_instance
@@ -248,6 +248,12 @@ def error_hint(exc: BaseException, *, url: str = DEFAULT_URL, timeout: float = 3
                         f"an allowed root, or allow its folder on the host: `etch setup --add-root <dir>` "
                         f"(applies without restarting Altium)")
             return None
+        if code == "ETCH_PAUSED":
+            return ("etch changes are paused by the user in Altium's etch panel; reads still work "
+                    "(only the user can turn the pause off, in the panel)")
+        if code in ("ALTIUM_SURFACE_INCOMPATIBLE", "ALTIUM_FAMILY_UNQUALIFIED"):
+            from . import etch_compat
+            return etch_compat.refusal_hint(error)
         if code == "LIBRARY_BUNDLE_HASH_STALE":
             return ("the desired bundle's content_hash is stale; daily mode restamps local files automatically "
                     "(not with --release/--no-restamp or for host-only paths)")
@@ -682,6 +688,26 @@ def download_all(bridge: ManagedBridge, items: list[tuple[str, str, Path]]) -> N
             future.result()
 
 
+def _refuse_other_kind_bundle(local: Path, bundle_local: Path) -> None:
+    """Refuse to overwrite a pulled bundle of the other library kind.
+
+    X.PcbLib and X.SchLib in one folder both default to X.observed.json; without this check
+    the second pull silently replaces the first one's bundle.
+    """
+    kind = {".pcblib": "PcbLib", ".schlib": "SchLib"}.get(local.suffix.lower())
+    if kind is None or not bundle_local.is_file():
+        return
+    try:
+        existing = json.loads(bundle_local.read_text(encoding="utf-8-sig")).get("library_kind")
+    except (OSError, ValueError, AttributeError):
+        return
+    if existing in {"PcbLib", "SchLib"} and existing != kind:
+        suggestion = bundle_local.with_name(f"{local.stem}.{kind}.observed.json")
+        raise InputError("BUNDLE_KIND_MISMATCH",
+                         f"{bundle_local} already holds a pulled {existing} bundle; pulling {local.name} would "
+                         f"overwrite it. Pass --bundle {suggestion} (or move the existing bundle first).")
+
+
 def pull_library(stager: "Stager", local: Path, bundle_local: Path) -> dict:
     """Observe a local working-copy library on the host and download the bundle plus its assets.
 
@@ -690,6 +716,7 @@ def pull_library(stager: "Stager", local: Path, bundle_local: Path) -> dict:
     ``<library stem>.assets`` directory apply stages into, and are recorded as synced, so the
     first apply after a pull re-sends only assets that were edited locally.
     """
+    _refuse_other_kind_bundle(local, bundle_local)
     native = slot_path(stager.settings, local)
     staged = stager.push_library(local, native)
     stem = ntpath.splitext(native)[0]
@@ -701,9 +728,10 @@ def pull_library(stager: "Stager", local: Path, bundle_local: Path) -> dict:
         raise ValueError(f"the host did not write {native_bundle}")
     stager.bridge.download_artifact(native_bundle, bundle_sha, bundle_local)
     bundle = json.loads(bundle_local.read_text(encoding="utf-8-sig"))
-    # The host writes CRLF and its own indentation; keep the local copy in the one diff-friendly
-    # form (library_state.dump_text) so an edit of one field is a one-line diff.
-    library_state.write_text(bundle_local, bundle)
+    # The host writes the full form with CRLF; keep the local copy in the short, readable form
+    # (library_form.compact) and the one diff-friendly layout (library_state.dump_text), so one
+    # change is one line. Reading it back (library_state.load) gives the host's full form again.
+    library_state.write_text(bundle_local, library_form.compact(bundle))
     asset_root = bundle_local.parent / f"{bundle_local.stem}.assets"
     pending: list[tuple[str, str, Path]] = []
     synced: list[tuple[str, str, Path]] = []
@@ -773,13 +801,23 @@ def find_asset_root(bundle: dict, desired_local: Path, library_local: Path | Non
             # ../assets/<kind> is a CLI convenience; under MCP only folders beside the bundle are searched.
             candidates += ([] if confining() else [desired_local.parent.parent / "assets" / kind]) + \
                 [desired_local.parent / "assets" / kind]
+        # etch pull writes the models beside its bundle, in <library>.observed.assets.
+        pulled = [f"{library_local.stem}.observed.assets"] if library_local is not None else []
+        if bundle.get("library_name"):
+            pulled.append(f"{bundle['library_name']}.observed.assets")
         if library_local is not None:
             candidates.append(library_local.parent / f"{library_local.stem}.assets")
+            candidates.append(library_local.parent / pulled[0])
+        candidates += [desired_local.parent / name for name in pulled]
+        candidates = list(dict.fromkeys(candidates))
     for candidate in candidates:
         if all((candidate / str(asset["path"]).replace("\\", "/")).is_file() for asset in assets):
             return candidate
     where = explicit or ", ".join(str(value) for value in candidates)
-    raise InputError("ASSETS_NOT_FOUND", f"cannot find the {len(assets)} model assets of {desired_local} (looked in {where}); pass --assets DIR")
+    hint = "pass --assets DIR"
+    if explicit is None and library_local is not None:
+        hint = f"pass --assets DIR (etch pull {library_local} writes them to {library_local.parent / pulled[0]})"
+    raise InputError("ASSETS_NOT_FOUND", f"cannot find the {len(assets)} model assets of {desired_local} (looked in {where}); {hint}")
 
 
 #: Model file suffixes the provider embeds as STEP assets.
@@ -822,6 +860,35 @@ def fill_asset_hashes(bundle: dict, root: Path) -> list[dict]:
             if semantic:
                 primitive["model_sha256"] = semantic
                 filled.append({"resource": resource.get("name"), "field": "model_sha256", "value": semantic})
+    return filled
+
+
+def fill_transport_hints(bundle: dict, native_directory: str) -> int:
+    """Point each component body without a ``model_path`` at its staged model (in place); return how many.
+
+    The short form leaves the host-local ``model_path`` out. The host needs it to load the model, and
+    :func:`stage_assets` put the model at ``native_directory`` + ``assets[*].path``. The body is matched
+    by ``model_sha256`` (or takes the only asset). Not part of the content hash; values present stay.
+    """
+    by_semantic: dict[str, str] = {}
+    for asset in bundle.get("assets") or []:
+        if not isinstance(asset, dict) or not asset.get("path"):
+            continue
+        relative = PurePosixPath(str(asset["path"]).replace("\\", "/"))
+        semantic = str(asset.get("sha256") or "").split(":")[-1].lower()
+        by_semantic[semantic] = ntpath.join(native_directory, *relative.parts)
+    only = next(iter(by_semantic.values())) if len(by_semantic) == 1 else None
+    filled = 0
+    for resource in bundle.get("resources") or []:
+        spec = resource.get("spec") if isinstance(resource, dict) else None
+        for primitive in (spec.get("primitives") or []) if isinstance(spec, dict) else []:
+            if not isinstance(primitive, dict) or primitive.get("kind") != "component-body" or primitive.get("model_path"):
+                continue
+            semantic = str(primitive.get("model_sha256") or "").split(":")[-1].lower()
+            target = by_semantic.get(semantic) if semantic else only
+            if target:
+                primitive["model_path"] = target
+                filled += 1
     return filled
 
 
@@ -1317,7 +1384,244 @@ def _short(value: Any) -> str:
     return text.removeprefix("sha256:")[:10] if text != "-" else text
 
 
-def format_plan(summary: dict, *, color: bool = False, strict: bool = False) -> list[str]:
+_CHANGE_LIMIT = 6
+
+
+def _readable_value(name: str, value: Any, schematic: bool) -> tuple[str, Any]:
+    """(field name, value) for display: ``x_internal: 314961`` -> ``x: "0.8mm"``, ``at_nm`` -> mm, ``*_udeg`` -> degrees."""
+    from decimal import Decimal
+    from .library_form import coords_to_length
+
+    def convert(item: Any, scale: Any) -> Any:
+        if isinstance(item, list):
+            return [convert(part, scale) for part in item]
+        if not isinstance(item, int) or isinstance(item, bool):
+            return item
+        return scale(item)
+
+    def trim(number: Decimal) -> str:
+        text = format(number.normalize(), "f")
+        return text.rstrip("0").rstrip(".") if "." in text else text
+
+    if name.endswith("_internal"):
+        return name[:-9], convert(value, lambda item: coords_to_length(item, "mil" if schematic else "mm"))
+    if name.endswith("_nm"):
+        return name[:-3], convert(value, lambda item: trim(Decimal(item) / 1_000_000) + "mm")
+    if name.endswith("_udeg"):
+        return name[:-5], convert(value, lambda item: trim(Decimal(item) / 1_000_000) + "deg")
+    return name, value
+
+
+_MISSING = object()
+_POSITION_FIELDS = {"x", "y", "x1", "y1", "x2", "y2", "at", "location"}
+
+
+def _change_parts(path: Any) -> list[str]:
+    """``$/primitives/7/shape`` -> ``["primitives", "7", "shape"]`` (RFC 6901 escapes undone)."""
+    text = str(path).removeprefix("$").strip("/")
+    return [part.replace("~1", "/").replace("~0", "~") for part in text.split("/")] if text else []
+
+
+def _show(value: Any) -> str:
+    if value is _MISSING:
+        return "default"
+    if isinstance(value, (dict, list)) and len(json.dumps(value)) > 60:
+        return "{…}" if isinstance(value, dict) else "[…]"
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _field_row(parts: list[str], before: Any, after: Any, schematic: bool) -> str:
+    index = next((position for position in range(len(parts) - 1, -1, -1) if not parts[position].isdigit()), len(parts) - 1)
+    name, before = _readable_value(parts[index], before, schematic)
+    _name, after = _readable_value(parts[index], after, schematic)
+    return "/".join(parts[:index] + [name] + parts[index + 1:]) + f": {_show(before)} -> {_show(after)}"
+
+
+def _primitive_label(primitive: dict) -> str:
+    """``pad 1``, ``parameter Value``, or the kind plus its position (short form values)."""
+    kind = str(primitive.get("kind") or "primitive")
+    for field in ("designator", "name"):
+        if primitive.get(field) not in (None, ""):
+            return f"{kind} {primitive[field]}"
+    if isinstance(primitive.get("at"), list):
+        return f"{kind} at ({', '.join(str(value) for value in primitive['at'])})"
+    for x, y in (("x", "y"), ("x1", "y1"), ("location_x", "location_y")):
+        if x in primitive and y in primitive:
+            return f"{kind} at ({primitive[x]}, {primitive[y]})"
+    return kind
+
+
+def _step(node: Any, part: str) -> Any:
+    if isinstance(node, dict):
+        return node.get(part, _MISSING)
+    if isinstance(node, list) and part.isdigit() and int(part) < len(node):
+        return node[int(part)]
+    return _MISSING
+
+
+def _undo_change(before_root: dict, after_root: dict, parts: list[str], change: dict) -> bool:
+    """Set ``before_root`` at the change path to the old value; False when ``after_root`` disagrees with the row."""
+    if not parts:
+        return False
+    old, new = before_root, after_root
+    for part in parts[:-1]:
+        old, new = _step(old, part), _step(new, part)
+        if old is _MISSING or new is _MISSING:
+            return False
+    current = _step(new, parts[-1])
+    if (None if current is _MISSING else current) != change.get("after"):
+        return False
+    value = change.get("before")
+    if isinstance(old, dict):
+        if value is None:
+            old.pop(parts[-1], None)
+        else:
+            old[parts[-1]] = json.loads(json.dumps(value))
+        return True
+    if isinstance(old, list) and parts[-1].isdigit() and int(parts[-1]) < len(old):
+        old[int(parts[-1])] = json.loads(json.dumps(value))
+        return True
+    return False
+
+
+def _match_primitives(old: list[dict], new: list[dict]) -> tuple[list[tuple[dict, dict]], list[dict], list[dict]]:
+    """Pair primitives by content, then by kind + designator/name, then by kind with the fewest differing fields.
+
+    The plan compares the canonically sorted primitive lists by position, so one edit can shift many rows; pairing
+    by identity shows the edit itself.  Returns (changed pairs, added, removed)."""
+    left, right = list(range(len(old))), list(range(len(new)))
+    buckets: dict[str, list[int]] = {}
+    for i in left:
+        buckets.setdefault(json.dumps(old[i], sort_keys=True), []).append(i)
+    for j in list(right):
+        bucket = buckets.get(json.dumps(new[j], sort_keys=True))
+        if bucket:
+            left.remove(bucket.pop(0)); right.remove(j)
+
+    def ident(primitive: dict) -> tuple | None:
+        for field in ("designator", "name"):
+            if primitive.get(field) not in (None, ""):
+                return primitive.get("kind"), field, str(primitive[field])
+        return None
+
+    pairs: list[tuple[dict, dict]] = []
+    for j in list(right):
+        key = ident(new[j])
+        i = next((i for i in left if key is not None and ident(old[i]) == key), None)
+        if i is not None:
+            left.remove(i); right.remove(j); pairs.append((old[i], new[j]))
+    for j in list(right):
+        candidates = [i for i in left if old[i].get("kind") == new[j].get("kind")]
+        if candidates:
+            i = min(candidates, key=lambda i: sum(old[i].get(k, _MISSING) != new[j].get(k, _MISSING)
+                                                  for k in set(old[i]) | set(new[j])))
+            left.remove(i); right.remove(j); pairs.append((old[i], new[j]))
+    return pairs, [new[j] for j in right], [old[i] for i in left]
+
+
+def _matched_primitive_rows(changes: list[dict], spec: Any, lib: str) -> list[str] | None:
+    """Field rows per primitive, rebuilt from the desired spec plus the plan's old values (None if they disagree)."""
+    if not isinstance(spec, dict) or not isinstance(spec.get("primitives"), list):
+        return None
+    try:
+        spec = {**spec, "primitives": [library_form.expand_primitive(dict(primitive), lib) if isinstance(primitive, dict)
+                                       else primitive for primitive in spec["primitives"]]}
+        after = library_state._normalize(spec)
+        before = json.loads(json.dumps(after))
+        if not all(_undo_change(before, after, _change_parts(change["path"]), change) for change in changes):
+            return None
+        old, new = before.get("primitives"), after.get("primitives")
+        if not (isinstance(old, list) and isinstance(new, list) and all(isinstance(p, dict) for p in old + new)):
+            return None
+        pairs, added, removed = _match_primitives(old, new)
+        rows = []
+        for was, now in pairs:
+            short_was, short_now = library_form.compact_primitive(was, lib), library_form.compact_primitive(now, lib)
+            label = _primitive_label(short_now)
+            rows += [f"{label}: {key}: {_show(short_was.get(key, _MISSING))} -> {_show(short_now.get(key, _MISSING))}"
+                     for key in sorted(set(short_was) | set(short_now))
+                     if short_was.get(key, _MISSING) != short_now.get(key, _MISSING)]
+        rows += [f"{_primitive_label(library_form.compact_primitive(p, lib))}: added" for p in added]
+        rows += [f"{_primitive_label(library_form.compact_primitive(p, lib))}: removed" for p in removed]
+        return rows
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return None
+
+
+def _positional_primitive_rows(changes: list[dict], schematic: bool) -> tuple[list[str], int]:
+    """Without the desired spec: rows per sorted position, with pure re-sort rows counted instead of listed."""
+    groups: dict[int, dict[str, tuple[Any, Any]]] = {}
+    for change in changes:
+        parts = _change_parts(change["path"])
+        groups.setdefault(int(parts[1]), {})["/".join(parts[2:])] = (change.get("before"), change.get("after"))
+    designators = [fields["designator"] for fields in groups.values() if "designator" in fields]
+    resorted = bool(designators) and Counter(str(b) for b, _a in designators) == Counter(str(a) for _b, a in designators)
+    rows: list[str] = []
+    shifted = 0
+    for index in sorted(groups):
+        fields = dict(groups[index])
+        layers = [fields.get(name) for name in ("shape", "top_shape", "mid_shape", "bottom_shape")]
+        if layers[0] is not None and all(value == layers[0] for value in layers):
+            for name in ("top_shape", "mid_shape", "bottom_shape"):
+                fields.pop(name)
+        if resorted and "designator" in fields:
+            # A re-sorted position compares two different primitives: only a non-position field can be the edit.
+            label = f"{'pin' if schematic else 'pad'} {fields.pop('designator')[1]}"
+            real = {name: value for name, value in fields.items()
+                    if _readable_value(name.split("/")[0], None, schematic)[0] not in _POSITION_FIELDS}
+            if not real:
+                shifted += 1
+            for name, (before, after) in sorted(real.items()):
+                rows.append(f"{label}: " + _field_row(name.split("/"), before, after, schematic))
+            continue
+        for name, (before, after) in sorted(fields.items()):
+            rows.append(_field_row(["primitives", str(index)] + name.split("/"), before, after, schematic))
+    return rows, shifted
+
+
+def readable_changes(operation: dict, spec: dict | None = None, limit: int = _CHANGE_LIMIT) -> list[str]:
+    """A plan operation's field changes in the short readable spelling (display only; the plan stays as hashed).
+
+    ``spec`` is the operation's desired spec (any accepted form) when the desired file is at hand: primitives are
+    then paired by identity, so ``pad 1: shape: "rectangular" -> "rounded"`` shows instead of the positional rows
+    the canonical primitive sort produces."""
+    schematic = str(operation.get("address") or "").lower().startswith(("schlib", "schdoc", "schematic"))
+    changes = [change for change in operation.get("property_changes") or []
+               if isinstance(change, dict) and "path" in change]
+    primitive = [change for change in changes if _change_parts(change["path"])[:1] == ["primitives"]]
+    rows = [_field_row(_change_parts(change["path"]), change.get("before"), change.get("after"), schematic)
+            for change in changes if change not in primitive]
+    shifted = 0
+    if primitive:
+        matched = _matched_primitive_rows(primitive, spec, "SchLib" if schematic else "PcbLib") if spec is not None else None
+        if matched is None:
+            if all(len(parts) > 2 and parts[1].isdigit() for parts in (_change_parts(c["path"]) for c in primitive)):
+                matched, shifted = _positional_primitive_rows(primitive, schematic)
+            else:
+                matched = [_field_row(_change_parts(change["path"]), change.get("before"), change.get("after"), schematic)
+                           for change in primitive]
+        rows += matched
+    if len(rows) > limit:
+        rows = rows[:limit] + [f"... {len(rows) - limit} more change(s) (--json for all)"]
+    if shifted:
+        rows.append(f"{shifted} primitive(s) reordered (sorted position only)")
+    return rows
+
+
+def desired_specs(path: str | None) -> dict[str, dict]:
+    """``address -> spec`` of a local desired library file, for the plan display only ({} if it is not at hand)."""
+    try:
+        if not path or not is_local_file(path):
+            return {}
+        document = library_state.expand_form(json.loads(Path(path).read_text(encoding="utf-8-sig")))
+        return {str(resource["address"]): resource["spec"] for resource in document.get("resources") or []
+                if isinstance(resource, dict) and resource.get("address") and isinstance(resource.get("spec"), dict)}
+    except Exception:  # noqa: BLE001 - display aid only; the plan itself is unaffected
+        return {}
+
+
+def format_plan(summary: dict, *, color: bool = False, strict: bool = False,
+                specs: dict[str, dict] | None = None) -> list[str]:
     bold, warn, stop, reset = ("\033[1m", "\033[33m", "\033[31m", "\033[0m") if color else ("", "", "", "")
     counts = summary["counts"]
     parts = [f"{counts.get(action, 0)} {action}" for action in ("create", "update", "move", "delete") if counts.get(action)]
@@ -1336,6 +1640,7 @@ def format_plan(summary: dict, *, color: bool = False, strict: bool = False) -> 
         if action == "move":
             target = f"{operation.get('from_address')} -> {target}"
         lines.append(f"  {_MARK.get(action, '?')} {action:<12} {target}")
+        lines += [f"      {row}" for row in readable_changes(operation, (specs or {}).get(str(operation.get("address"))))]
     for operation in summary["risks"]:
         risks = ", ".join(str(value.get("risk")) for value in operation.get("required_approvals") or [])
         lines.append(f"  {warn}! {_effective_action(operation):<12} {operation.get('address')}  [{risks}]{reset}")

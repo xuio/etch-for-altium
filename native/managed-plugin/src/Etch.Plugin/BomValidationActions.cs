@@ -176,7 +176,7 @@ internal static class BomValidationActions
             var value = IProjectVariantHelper.DM_Variations(variant, i);
             if (value is null)
                 continue;
-            result[value.DM_PhysicalDesignator()] = IComponentVariationHelper.DM_VariationKind(value) != TVariationKind.eVariation_NotFitted;
+            result[value.DM_PhysicalDesignator()] = IComponentVariationHelper.DM_VariationKind(value) != AltiumEnum.Value<TVariationKind>("eVariation_NotFitted");
         }
         return result;
     }

@@ -790,14 +790,14 @@ ACTIONS: dict[str, dict] = {
         "project_path": "design-doc", "run_id": "handle", "variant_name": "value",
     }),
     'render.document': _d('read', {
-        "camera": "value", "force": "value", "height": "value", "highlight": "value", "layers": "value",
+        "camera": "value", "drc": "value", "force": "value", "height": "value", "highlight": "value", "layers": "value",
         "output_directory": "output-path", "path": "design-doc", "pcb_region_frame": "value",
-        "pcb_region_nm": "value", "resource_id": "handle", "resource_sha256": "handle", "resource_type": "value",
+        "pcb_region_nm": "value", "projection": "value", "resource_id": "handle", "resource_sha256": "handle", "resource_type": "value",
         "sch_region_mils": "value", "selected_unique_ids": "handle", "views": "value", "width": "value",
     }),
     'render.library': _d('read', {
         "components": "value", "force": "value", "formats": "value", "height": "value", "layers": "value",
-        "output_directory": "output-path", "path": "design-doc", "views": "value", "width": "value",
+        "output_directory": "output-path", "path": "design-doc", "projection": "value", "views": "value", "width": "value",
     }),
     'render.schdoc.vector.probe': _d('read', {}),
     'sch.query': _d('read', {"expression": "value", "limit": "value", "path": "design-doc"}),
@@ -1015,8 +1015,12 @@ ACTIONS: dict[str, dict] = {
 
 
 #: Client verbs reachable through etch_exec, keyed by verb (argparse dests).
+_UPGRADE_FLAGS = {"all": "value", "family": "value", "manual": "value", "reason": "value", "revoke": "value",
+                  "yes": "value"}
+
 VERBS: dict[str, dict] = {
     'status': _d('read', {}),
+    'log': _d('read', {"limit": "value", "since": "value"}),
     'drift': _d('read', {"cached_only": "value", "input": {"role": "embedded-paths", "pointers": [["/resources/*/native_path", "cwd"], ["/resources/*/mirror_path", "cwd"], ["/resources/*/freshness_path", "cwd"], ["/resources/*/plan_path", "cwd"], ["/resources/*/last_apply_path", "cwd"], ["/resources/*/last_approval_path", "cwd"], ["/sync/*/artifact_path", "cwd"], ["/caches/*/status_path", "cwd"], ["/calibrations/*/status_path", "cwd"]]}, "output": "output-path"}),
     'doctor': _d('read', {}),
     'pull': _d('write-design', {
@@ -1052,6 +1056,7 @@ VERBS: dict[str, dict] = {
         "only": "value", "options": "options", "options_file": "options", "output_directory": "output-path",
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "part": "value", "path": "input-path", "pdf": "value", "region": "value",
         "region_absolute": "value", "release": "value", "size": "value", "strict": "value",
+        "drc": "value", "violation": "value", "projection": "value",
     }, artifact='output_directory', opens_host_project=('path',)),
     'eco': _d('write-design', {
         "apply": "value", "deny_kind": "value", "limit": "value", "only": "value", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
@@ -1122,7 +1127,14 @@ VERBS: dict[str, dict] = {
     }),
     # Selftest runs a no-op library.converge on its own fixture library in the work slot
     'selftest': _d('write-host', {}, reaches=[["library.converge"]]),
-    'upgrade check': _d('write-host', {}, reaches=[["system.upgrade_gate.accept_canary"]]),
+    # One parser for the three upgrade verbs: the qualify flags are inert on check and status. The self test
+    # writes only throwaway copies under the canary root (self_test flag); a full run with the site inputs also
+    # accepts the behavioral canary on the host.
+    'upgrade check': _d('write-host', dict(_UPGRADE_FLAGS), reaches=[["system.upgrade_gate.accept_canary"]]),
+    # status also applies the signed maintainer list (etch's own verified data) to the running Altium build
+    'upgrade status': _d('read', dict(_UPGRADE_FLAGS)),
+    # a manual qualification approves writes on a new Altium build on someone's word: the user's step
+    'upgrade qualify': _d('write-host', dict(_UPGRADE_FLAGS), restricted='qualify-manual'),
     'job': _d('write-host', {"cancel": "value", "id": "handle", "wait": "value"}),
     'settings get': _d('read', {"engine": "value", "keys": "value"}),
     'settings set': _d('write-host', {"assignments": "value", "dry_run": "value"}),
@@ -1349,7 +1361,7 @@ TOOLS: dict[str, dict] = {
         "all_sheets": "value", "document": "input-path", "force": "value", "layers": "value", "library": "input-path",
         "margin": "value", "net": "value", "only": "value", "options": "options", "output_directory": "output-path",
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "part": "value", "path": "input-path", "pdf": "value", "region": "value",
-        "region_absolute": "value", "size": "value", "strict": "value",
+        "region_absolute": "value", "size": "value", "strict": "value", "drc": "value", "violation": "value", "projection": "value",
     }, artifact='output_directory', opens_host_project=('document', 'path')),
     'etch_ipc': _d('write-design', {
         "inputs": "input-path", "no_3d": "value", "out": "output-path", "per_footprint": "value", "probe": "value",
@@ -1373,6 +1385,9 @@ TOOLS: dict[str, dict] = {
     'etch_call': _d('write-host', {"action": "nested-action", "idempotency_key": "handle", "params": "action-params"}),
     'etch_describe_warning': _d('read', {"code": "value"}),
     'etch_health': _d('read', {}),
+    'etch_profile': _d('read', {"job": "handle", "top": "value"}),
+    'etch_profile_control': _d('write-host', {"include_details": "value", "max_events": "value", "op": "value", "scope": "value"},
+                               restricted='profile control'),
     'etch_convergence_plan': _d('read', {
         "plan_path": "output-path", "receipt_path": "output-path", "request_path": "input-path",
     }, forwards='project.convergence.plan'),
