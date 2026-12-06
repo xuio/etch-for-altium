@@ -14,12 +14,17 @@ internal sealed record WorkerBriefStatus(bool ready, long generation, string? sh
 /// (installed release) version, where it was loaded from (<c>release</c>: next to the host plugin;
 /// <c>instance-dev</c>: a per-instance <c>worker\current</c> staged by <c>etch dev reload</c>) and whether that
 /// dev worker is older than the release. <c>etch doctor</c> fails on <c>older_than_host</c>; <c>etch setup</c>
-/// retires (renames) such dev workers.</summary>
+/// retires (renames) such dev workers. The installer also copies the release worker into the default instance's
+/// <c>worker\current</c>: a staged worker whose SHA-256 equals the release worker's next to the host plugin is the
+/// release, not a dev build.</summary>
 internal sealed record WorkerBuild(string? worker_version, string? host_version, string source, bool older_than_host)
 {
-    internal static WorkerBuild Describe(string? workerVersion, string? hostVersion, string? sourcePath, string stagedPath)
+    internal static WorkerBuild Describe(string? workerVersion, string? hostVersion, string? sourcePath, string stagedPath,
+        string? workerSha256 = null, string? releaseSha256 = null)
     {
-        var dev = sourcePath is not null && string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(stagedPath), StringComparison.OrdinalIgnoreCase);
+        var staged = sourcePath is not null && string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(stagedPath), StringComparison.OrdinalIgnoreCase);
+        var sameAsRelease = !string.IsNullOrEmpty(workerSha256) && string.Equals(workerSha256, releaseSha256, StringComparison.OrdinalIgnoreCase);
+        var dev = staged && !sameAsRelease;
         var older = dev && System.Version.TryParse(workerVersion, out var worker) && System.Version.TryParse(hostVersion, out var host) && worker < host;
         return new(workerVersion, hostVersion, dev ? "instance-dev" : "release", older);
     }
@@ -172,7 +177,8 @@ internal static class ReloadableWorkerHost
             var retained = RetainedContextCount();
             var budget = EffectiveReloadBudget();
             return new(_active is not null, _active?.Generation ?? 0, _active?.Sha256, _active?.Version, !ReloadCeilingDisabled && retained >= budget, retained, budget, ReloadCeilingDisabled, ReloadEnabled,
-                WorkerBuild.Describe(_active?.Version, typeof(ReloadableWorkerHost).Assembly.GetName().Version?.ToString(), _active?.SourcePath ?? SourcePath(), StagedWorkerPath()));
+                WorkerBuild.Describe(_active?.Version, typeof(ReloadableWorkerHost).Assembly.GetName().Version?.ToString(), _active?.SourcePath ?? SourcePath(), StagedWorkerPath(),
+                    _active?.Sha256, ReleaseWorkerSha256()));
         }
     }
 
@@ -381,10 +387,32 @@ internal static class ReloadableWorkerHost
 
     private static string StagedWorkerPath() => Path.Combine(ServerConfig.Root, "worker", "current", WorkerFileName);
 
+    private static string ReleaseWorkerPath() => Path.Combine(Path.GetDirectoryName(typeof(ReloadableWorkerHost).Assembly.Location)!, WorkerFileName);
+
     private static string SourcePath()
     {
         var staged = StagedWorkerPath();
-        return File.Exists(staged) ? staged : Path.Combine(Path.GetDirectoryName(typeof(ReloadableWorkerHost).Assembly.Location)!, WorkerFileName);
+        return File.Exists(staged) ? staged : ReleaseWorkerPath();
+    }
+
+    private static (long Length, DateTime WriteUtc, string Sha256)? _releaseWorkerHash;
+
+    /// <summary>SHA-256 of the release worker next to the host plugin (cached by size and write time); null when it
+    /// cannot be read. Caller holds <c>Gate</c>.</summary>
+    private static string? ReleaseWorkerSha256()
+    {
+        try
+        {
+            var info = new FileInfo(ReleaseWorkerPath());
+            if (!info.Exists)
+                return null;
+            if (_releaseWorkerHash is { } cached && cached.Length == info.Length && cached.WriteUtc == info.LastWriteTimeUtc)
+                return cached.Sha256;
+            var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(info.FullName))).ToLowerInvariant();
+            _releaseWorkerHash = (info.Length, info.LastWriteTimeUtc, hash);
+            return hash;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static object StatusObject()

@@ -110,3 +110,20 @@ def test_health_reports_the_worker_build():
     assert "WorkerBuild? build = null" in source
     assert 'dev ? "instance-dev" : "release"' in source and "worker < host" in source
     assert "WorkerBuild.Describe(_active?.Version, typeof(ReloadableWorkerHost).Assembly.GetName().Version" in source
+
+
+def test_installer_copy_of_the_release_worker_is_reported_as_release():
+    # The installer copies the release worker into the default instance's worker\current (the dev staging path):
+    # a staged worker byte-identical (SHA-256) to the release worker next to the host plugin is the release.
+    source = (ROOT / "native/managed-plugin/src/Etch.Plugin/ReloadableWorkerHost.cs").read_text(encoding="utf-8")
+    describe = source[source.index("internal static WorkerBuild Describe"):source.index("internal static class ReloadableWorkerHost")]
+    assert "string? workerSha256 = null, string? releaseSha256 = null" in describe
+    assert "var dev = staged && !sameAsRelease;" in describe
+    assert "string.Equals(workerSha256, releaseSha256, StringComparison.OrdinalIgnoreCase)" in describe
+    assert "!string.IsNullOrEmpty(workerSha256)" in describe          # no hash on either side: keep the path rule
+    assert "_active?.Sha256, ReleaseWorkerSha256()));" in source
+    release = source[source.index("private static string? ReleaseWorkerSha256()"):]
+    release = release[:release.index("\n    }\n") + 6]
+    assert "ReleaseWorkerPath()" in release and "SHA256.HashData" in release and "LastWriteTimeUtc" in release
+    installer = (ROOT / "windows/install-plugin.ps1").read_text(encoding="utf-8")
+    assert "'Etch\\Plugin\\worker\\current'" in installer and "Copy-Item -LiteralPath $workerSource -Destination $extensionRoot" in installer
