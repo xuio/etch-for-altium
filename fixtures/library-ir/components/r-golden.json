@@ -1,6 +1,6 @@
 {
   "category": "resistor",
-  "content_hash": "sha256:e13a8b7c56edac945f4918acaede472f13a894e565dd7214cb86693711e530cf",
+  "content_hash": "sha256:65bbabec4e4688dfd2febf100403c99986465a56161ac2a0278e15dbe3765688",
   "description": "Reference-style resistor",
   "designator_prefix": "R",
   "footprints": [
@@ -35,7 +35,7 @@
   "production_approved": false,
   "provenance": {
     "classification": "GENERIC",
-    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "rules_source": "docs/SYMBOL-STYLE.md"
   },
   "schema": "org.etch.component",
   "sourcing": [
@@ -50,7 +50,7 @@
     }
   ],
   "symbol": {
-    "content_hash": "sha256:c084ecf5ef0553f5fe1d35d03af59dea3f362d3a9f987c1096894fb9b10f5679",
+    "content_hash": "sha256:65a0fc2cd832ac2c4aaad8de7ec815b9141c7a6c0cccaa5fc0f80b349ce2f8ea",
     "path": "library-ir/symbols/r-golden.json"
   },
   "version": "0.1.0"

@@ -3,22 +3,22 @@
     {
       "id": "house-rules",
       "locator": "complete schematic symbol ruleset",
-      "source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+      "source": "docs/SYMBOL-STYLE.md"
     }
   ],
-  "content_hash": "sha256:59592f1c4b067c53c5e8a9ffa02f436594c5c2d6aee42548bd769f7818fc24d0",
+  "content_hash": "sha256:086963134912ebb1293654056956523c4f4e11defffcefe6d9c360bb30afa484",
   "description": "Multipart DDR with atomic A/B channels and balanced power",
   "designator_prefix": "U",
   "graphics": [
     {
       "bounds_mil": [
-        -1500,
-        -700,
-        1500,
-        700
+        0,
+        -1100,
+        900,
+        0
       ],
       "fill_color": "#FFFFB0",
-      "id": "body-1",
+      "id": "body-1-0",
       "line_color": "#800000",
       "line_width": "smallest",
       "part_id": 1,
@@ -27,13 +27,13 @@
     },
     {
       "bounds_mil": [
-        -1500,
-        -700,
-        1500,
-        700
+        0,
+        -1100,
+        900,
+        0
       ],
       "fill_color": "#FFFFB0",
-      "id": "body-2",
+      "id": "body-2-0",
       "line_color": "#800000",
       "line_width": "smallest",
       "part_id": 2,
@@ -42,13 +42,13 @@
     },
     {
       "bounds_mil": [
-        -1200,
-        -500,
+        0,
+        -600,
         1200,
-        500
+        0
       ],
       "fill_color": "#FFFFB0",
-      "id": "body-3",
+      "id": "body-3-0",
       "line_color": "#800000",
       "line_width": "smallest",
       "part_id": 3,
@@ -64,41 +64,41 @@
   "name": "U-DDR-GOLDEN",
   "parameters": {
     "FixtureClassification": "GENERIC",
-    "RulesSource": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "RulesSource": "docs/SYMBOL-STYLE.md"
   },
   "parts": [
     {
       "body_bounds_mil": [
-        -1500,
-        -700,
-        1500,
-        700
+        0,
+        -1100,
+        900,
+        0
       ],
-      "id": "channel-a",
+      "id": "ddr-channel-a",
       "kind": "signal",
       "name": "DDR CHANNEL A",
       "part_id": 1
     },
     {
       "body_bounds_mil": [
-        -1500,
-        -700,
-        1500,
-        700
+        0,
+        -1100,
+        900,
+        0
       ],
-      "id": "channel-b",
+      "id": "ddr-channel-b",
       "kind": "signal",
       "name": "DDR CHANNEL B",
       "part_id": 2
     },
     {
       "body_bounds_mil": [
-        -1200,
-        -500,
+        0,
+        -600,
         1200,
-        500
+        0
       ],
-      "id": "power",
+      "id": "ddr-power",
       "kind": "power",
       "name": "DDR POWER",
       "part_id": 3
@@ -107,8 +107,8 @@
   "pins": [
     {
       "at_mil": [
-        -1500,
-        100
+        0,
+        -600
       ],
       "designator": "AA4",
       "electrical_type": "input",
@@ -126,8 +126,8 @@
     },
     {
       "at_mil": [
-        -1500,
-        0
+        0,
+        -700
       ],
       "designator": "AA5",
       "electrical_type": "input",
@@ -145,8 +145,8 @@
     },
     {
       "at_mil": [
-        -1500,
-        600
+        0,
+        -200
       ],
       "designator": "AA2",
       "electrical_type": "input",
@@ -166,8 +166,8 @@
     },
     {
       "at_mil": [
-        -1500,
-        700
+        0,
+        -100
       ],
       "designator": "AA1",
       "electrical_type": "input",
@@ -187,8 +187,8 @@
     },
     {
       "at_mil": [
-        1500,
-        -300
+        900,
+        -900
       ],
       "designator": "AA6",
       "electrical_type": "bidirectional",
@@ -206,8 +206,8 @@
     },
     {
       "at_mil": [
-        1500,
-        -400
+        900,
+        -1000
       ],
       "designator": "AA7",
       "electrical_type": "bidirectional",
@@ -225,8 +225,8 @@
     },
     {
       "at_mil": [
-        -1500,
-        300
+        0,
+        -400
       ],
       "designator": "AA3",
       "electrical_type": "passive",
@@ -244,8 +244,8 @@
     },
     {
       "at_mil": [
-        -1500,
-        100
+        0,
+        -600
       ],
       "designator": "AA24",
       "electrical_type": "input",
@@ -263,8 +263,8 @@
     },
     {
       "at_mil": [
-        -1500,
-        0
+        0,
+        -700
       ],
       "designator": "AA25",
       "electrical_type": "input",
@@ -282,8 +282,8 @@
     },
     {
       "at_mil": [
-        -1500,
-        600
+        0,
+        -200
       ],
       "designator": "AA22",
       "electrical_type": "input",
@@ -303,8 +303,8 @@
     },
     {
       "at_mil": [
-        -1500,
-        700
+        0,
+        -100
       ],
       "designator": "AA21",
       "electrical_type": "input",
@@ -324,8 +324,8 @@
     },
     {
       "at_mil": [
-        1500,
-        -300
+        900,
+        -900
       ],
       "designator": "AA26",
       "electrical_type": "bidirectional",
@@ -343,8 +343,8 @@
     },
     {
       "at_mil": [
-        1500,
-        -400
+        900,
+        -1000
       ],
       "designator": "AA27",
       "electrical_type": "bidirectional",
@@ -362,8 +362,8 @@
     },
     {
       "at_mil": [
-        -1500,
-        300
+        0,
+        -400
       ],
       "designator": "AA23",
       "electrical_type": "passive",
@@ -382,7 +382,7 @@
     {
       "at_mil": [
         1200,
-        -300
+        -400
       ],
       "designator": "AB3",
       "electrical_type": "power",
@@ -401,7 +401,7 @@
     {
       "at_mil": [
         1200,
-        -400
+        -500
       ],
       "designator": "AB4",
       "electrical_type": "power",
@@ -419,8 +419,8 @@
     },
     {
       "at_mil": [
-        -1200,
-        500
+        0,
+        -100
       ],
       "designator": "AB1",
       "electrical_type": "power",
@@ -438,8 +438,8 @@
     },
     {
       "at_mil": [
-        -1200,
-        400
+        0,
+        -200
       ],
       "designator": "AB2",
       "electrical_type": "power",

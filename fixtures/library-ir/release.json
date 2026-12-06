@@ -1,42 +1,42 @@
 {
   "components": [
     {
-      "content_hash": "sha256:b708f34a6d772447f3302af46fed31fb8f0d853f39f37a06a31b6c713e949f65",
+      "content_hash": "sha256:7d8a45e706824938e324e24b83016a1f0a93027ab99c716732405522c2dfa18a",
       "id": "c-polarized-golden",
       "path": "library-ir/components/c-polarized-golden.json"
     },
     {
-      "content_hash": "sha256:ff99296ce954782190fb13757a05ab9de3bafd6db2835a3593880b9c7c1ce77d",
+      "content_hash": "sha256:58f06a5be9380fe0756bd59b849aa1025bf6e1963cf17f0488cb01a2430852d6",
       "id": "j-connector-golden",
       "path": "library-ir/components/j-connector-golden.json"
     },
     {
-      "content_hash": "sha256:e13a8b7c56edac945f4918acaede472f13a894e565dd7214cb86693711e530cf",
+      "content_hash": "sha256:65bbabec4e4688dfd2febf100403c99986465a56161ac2a0278e15dbe3765688",
       "id": "r-golden",
       "path": "library-ir/components/r-golden.json"
     },
     {
-      "content_hash": "sha256:1de399c56a541c49397f40eba7ce143c5f55185a5e2b5639a4f47a59a228974b",
+      "content_hash": "sha256:9da341a1970c088be8174cb6e928ab0e955789bb0f7702c907b0707c92a49dbc",
       "id": "u-converter-golden",
       "path": "library-ir/components/u-converter-golden.json"
     },
     {
-      "content_hash": "sha256:0e1428f72d170d0c0584b98a75a0ce90de1d569d393815f71228fe5e2964cbb3",
+      "content_hash": "sha256:e0e20141d19c104475cc7de493f585c850d96ebcc997d5b5061358ee1eb8a474",
       "id": "u-ddr-golden",
       "path": "library-ir/components/u-ddr-golden.json"
     },
     {
-      "content_hash": "sha256:70b98cbc6d0cb2b82bb449a255e02577506047632fc92d1fc88130c895b60643",
+      "content_hash": "sha256:c6418e2fcf2b7f5602816a37fa62f4a97cadc80bde1be1161a26e97aeb0d217b",
       "id": "u-qfn-golden",
       "path": "library-ir/components/u-qfn-golden.json"
     },
     {
-      "content_hash": "sha256:2715f1aacd5be5875e18242091a42b5d17f1ba3e54b2bc0896a96bd8de831f08",
+      "content_hash": "sha256:d9330380644b89d8a610604f1c94f6b0d0417047d3f5a1bf2406cd698aaa113e",
       "id": "u-soc-golden",
       "path": "library-ir/components/u-soc-golden.json"
     }
   ],
-  "content_hash": "sha256:3a313bb3fa61476f301d72bca3d07c9414adbaaeb875962b3a9ca1f724cede1f",
+  "content_hash": "sha256:e47fcd244db1fab721d1810653b6c779934967c5f51175350d69d7519bc44a92",
   "gates": [
     "ir-validate",
     "native-inspect",
@@ -52,7 +52,7 @@
     "schlib": "golden.SchLib"
   },
   "production_approved": false,
-  "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json",
+  "rules_source": "docs/SYMBOL-STYLE.md",
   "schema": "org.etch.library-release",
   "version": "0.1.0"
 }

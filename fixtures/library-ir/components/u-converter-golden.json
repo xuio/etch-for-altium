@@ -1,6 +1,6 @@
 {
   "category": "converter",
-  "content_hash": "sha256:1de399c56a541c49397f40eba7ce143c5f55185a5e2b5639a4f47a59a228974b",
+  "content_hash": "sha256:9da341a1970c088be8174cb6e928ab0e955789bb0f7702c907b0707c92a49dbc",
   "description": "Converter flow: FB right below SW with one free row",
   "designator_prefix": "U",
   "footprints": [
@@ -29,21 +29,21 @@
     },
     {
       "footprint_pad": "2",
-      "symbol_pin": "3"
+      "symbol_pin": "5"
     },
     {
       "footprint_pad": "3",
-      "symbol_pin": "4"
+      "symbol_pin": "3"
     },
     {
       "footprint_pad": "4",
-      "symbol_pin": "5"
+      "symbol_pin": "4"
     }
   ],
   "production_approved": false,
   "provenance": {
     "classification": "GENERIC",
-    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "rules_source": "docs/SYMBOL-STYLE.md"
   },
   "schema": "org.etch.component",
   "sourcing": [
@@ -58,7 +58,7 @@
     }
   ],
   "symbol": {
-    "content_hash": "sha256:7b140782fa640822264a2ddca3642ab58c09848a1bec1f2098e65303de08ef1c",
+    "content_hash": "sha256:05264b54632c8f8ff5ce71c6a62fe338d202cee495ad590660f16d5f5056f7f8",
     "path": "library-ir/symbols/u-converter-golden.json"
   },
   "version": "0.1.0"

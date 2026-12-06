@@ -550,7 +550,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
                 "release plan": ("desired", "desired_positional"), "release apply": ("desired", "desired_positional", "plan"),
-                "release review": ("plan",), "drift": ("input",), "cross-probe": ("project",),
+                "release review": ("plan",), "drift": ("input",), "lint": ("path",), "cross-probe": ("project",),
                 "upgrade-gate-run": ("project",)}
 
 
@@ -1149,6 +1149,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     profile_p.add_argument("--job", action="append", metavar="ID", help="report/trace: only these jobs (repeatable)")
     profile_p.add_argument("--out", type=Path, help="trace: write the Chrome trace JSON here (default etch-profile-trace.json)")
     profile_p.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
+    lint_p = sub.add_parser("lint", help="Check SchLib symbols against the drawing rules (docs/SYMBOL-STYLE.md)",
+                            description="Lint every symbol of a SchLib (Altium's native read-back: the library is "
+                                        "pulled first) or of a library bundle JSON (offline). Exit 0 clean, 4 violations.")
+    lint_p.add_argument("path", help="A local .SchLib, or a library bundle .json (desired or pulled)")
+    lint_p.add_argument("--overwrite-host", action="store_true",
+                        help="Replace a host working copy that changed since the last sync")
+    lint_p.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
     drift = sub.add_parser("drift", help="Hash-bound project drift report from a status input file; no Altium")
     drift.add_argument("--input", type=Path, required=True, help="Compose the offline project drift report from this input")
     drift.add_argument("--output", type=Path)
@@ -2011,6 +2018,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return 0
         if args.command == "profile":
             return _profile_command(args)
+        if args.command == "lint" and not str(args.path).lower().endswith(".schlib"):
+            from .symbol_lint import format_findings, lint_bundle
+            value = lint_bundle(json.loads(Path(args.path).read_text(encoding="utf-8")))
+            _emit(value, format_findings(value), args)
+            return 0 if value["status"] == "clean" else 4
         if args.command == "drift":
             from .dotnet_core import project_status
             value = project_status(args.input, args.output, cached_only=args.cached_only)
@@ -2065,6 +2077,15 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.capture_directory:
                 params["capture_directory"] = args.capture_directory
             value = bridge.call("design.cross_probe.inspect", params)
+        elif args.command == "lint":
+            from .symbol_lint import format_findings, lint_bundle
+            local = Path(args.path)
+            stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
+            observed = local.with_name(local.stem + ".observed.json")
+            etch_daily.pull_library(stager, local, observed)
+            value = {**lint_bundle(json.loads(observed.read_text(encoding="utf-8"))), "bundle": str(observed)}
+            _emit(value, format_findings(value), args)
+            return 0 if value["status"] == "clean" else 4
         elif args.command == "pull" and etch_daily.is_local_file(args.path):
             local = Path(args.path)
             stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)

@@ -1,6 +1,6 @@
 {
   "category": "memory",
-  "content_hash": "sha256:0e1428f72d170d0c0584b98a75a0ce90de1d569d393815f71228fe5e2964cbb3",
+  "content_hash": "sha256:e0e20141d19c104475cc7de493f585c850d96ebcc997d5b5061358ee1eb8a474",
   "description": "Multipart DDR with atomic A/B channels and balanced power",
   "designator_prefix": "U",
   "footprints": [
@@ -95,7 +95,7 @@
   "production_approved": false,
   "provenance": {
     "classification": "GENERIC",
-    "rules_source": "hardware/altium/manual-sources/2smart-edge-controller/library-design-rules.json"
+    "rules_source": "docs/SYMBOL-STYLE.md"
   },
   "schema": "org.etch.component",
   "sourcing": [
@@ -110,7 +110,7 @@
     }
   ],
   "symbol": {
-    "content_hash": "sha256:59592f1c4b067c53c5e8a9ffa02f436594c5c2d6aee42548bd769f7818fc24d0",
+    "content_hash": "sha256:086963134912ebb1293654056956523c4f4e11defffcefe6d9c360bb30afa484",
     "path": "library-ir/symbols/u-ddr-golden.json"
   },
   "version": "0.1.0"
