@@ -511,7 +511,7 @@ def test_listener_failure_before_binding_discards_the_new_certificate(tmp_path, 
 
 def test_certificate_script_stages_verifies_and_never_removes_a_bound_certificate():
     script = (Path(__file__).resolve().parents[1] / "windows/new-managed-api-certificate.ps1").read_text()
-    assert "[ValidateSet('Create','Inspect','Reuse','Promote','Discard')][string]$Action='Create'" in script
+    assert "[ValidateSet('Create','Inspect','Reuse','Promote','Discard','Retire')][string]$Action='Create'" in script
     assert "$stagedCertificatePath=$PublicCertificatePath+'.staged'" in script and "if($Staged){$certificateTarget=$stagedCertificatePath" in script
     assert "if($bound -eq $Thumbprint){throw \"Refusing to remove" in script
     assert "if($bound -ne $Thumbprint){throw \"Not promoting" in script and "if($bound -ne $Thumbprint){throw \"Refusing to reuse" in script
@@ -532,3 +532,116 @@ def test_local_doctor_names_both_thumbprints_and_the_fix(tmp_path, monkeypatch):
     assert etch_remote.certificate_thumbprint(served) in detail and etch_remote.certificate_thumbprint(b"cer-file-der") in detail
     assert "etch setup --allow-remote 192.0.2.20" in hint and "127.0.0.1" not in hint
     assert etch_ops.local_tls_mismatch(settings, "192.0.2.10", 8766, fetch=lambda h, p: b"cer-file-der") is None
+
+
+# --------------------------------------------------------------------------- explicit renewal (--renew-certificate)
+
+
+class RenewHost(FakeHost):
+    """FakeHost that also answers Retire (refusing a bound or current thumbprint like the script) and Promote with
+    the binding it reports."""
+
+    def __init__(self, retire_fails=False, **kwargs):
+        super().__init__(**kwargs)
+        self.retire_fails = retire_fails
+
+    def __call__(self, script, arguments):
+        action = arguments[arguments.index("-Action") + 1] if "-Action" in arguments else ""
+        if script.name == "new-managed-api-certificate.ps1" and action in ("Retire", "Promote"):
+            thumb = arguments[arguments.index("-Thumbprint") + 1]
+            self.calls.append((script.name, action, arguments))
+            if action == "Promote":
+                return {"status": "renewed", "thumbprint": thumb, "bound_thumbprint": NEW}
+            if self.retire_fails or thumb == NEW:
+                raise etch_setup.SetupError("SCRIPT_FAILED", f"Refusing to retire {thumb}", "")
+            return {"action": "retire", "thumbprint": thumb, "removed": True, "bound_thumbprint": NEW}
+        return super().__call__(script, arguments)
+
+
+def _renew(tmp_path, monkeypatch, host, receipt=True, **values):
+    receipt_path = _host(tmp_path, monkeypatch, receipt=receipt)
+    logs = []
+    summary = etch_remote.allow_remote(_args(renew_certificate=True, **values), instance_id="default", log=logs.append,
+                                       step=logs.append, script_runner=host, admin=not values.get("dry_run"),
+                                       tool_root=tmp_path, probe=lambda target: "192.0.2.10", cert_receipt=str(receipt_path))
+    return summary, logs
+
+
+def test_renew_certificate_replaces_a_valid_bound_certificate_and_retires_the_old_one(tmp_path, monkeypatch):
+    host = RenewHost(bound=_bound_facts())                  # 9A..9A bound, keyed, valid until 2099: normally reused
+    summary, logs = _renew(tmp_path, monkeypatch, host)
+    assert host.actions() == ["Inspect", "Create", "configure-managed-http-listener.ps1", "Promote", "Retire"]
+    create = host.calls[1][2]
+    assert "-Staged" in create and create[create.index("-Status") + 1] == "renewed"
+    retire = host.calls[4][2]
+    assert retire[retire.index("-Thumbprint") + 1] == BOUND and retire[retire.index("-Port") + 1] == "8766"
+    assert summary["certificate"] == "renewed (on request)" and summary["thumbprint"] == NEW
+    assert summary["previous_certificate"] == {"thumbprint": BOUND, "status": "removed"} and summary["status"] == "configured"
+    assert any(NEW in line and "etch setup --connect -" in line for line in logs)
+    assert TOKEN not in json.dumps(summary) and SECRET not in json.dumps(summary)
+
+
+def test_renew_certificate_without_a_binding_retires_the_recorded_certificate(tmp_path, monkeypatch):
+    host = RenewHost(bound=None)
+    summary, _ = _renew(tmp_path, monkeypatch, host)
+    assert host.actions()[-1] == "Retire" and summary["previous_certificate"]["thumbprint"] == "AB" * 20
+
+
+def test_renew_certificate_old_certificate_removal_failure_is_only_a_warning(tmp_path, monkeypatch):
+    host = RenewHost(bound=_bound_facts(), retire_fails=True)
+    summary, logs = _renew(tmp_path, monkeypatch, host)
+    assert summary["status"] == "configured" and summary["thumbprint"] == NEW
+    assert summary["previous_certificate"]["status"] == "kept"
+    assert any(line.startswith("Warning: the old certificate") and BOUND in line for line in logs)
+
+
+def test_retire_is_skipped_when_the_new_certificate_is_not_confirmed_bound():
+    calls, logs = [], []
+    result = etch_remote._retire_previous(lambda *a: calls.append(a) or {}, BOUND, NEW, {"bound_thumbprint": ""}, logs.append)
+    assert result["status"] == "kept" and not calls and logs
+    assert etch_remote._retire_previous(lambda *a: pytest.fail("same thumbprint"), NEW, NEW, {"bound_thumbprint": NEW},
+                                        logs.append)["status"] == "none"
+
+
+def test_renew_certificate_failure_discards_the_new_one_and_keeps_old_files_and_binding(tmp_path, monkeypatch):
+    host = RenewHost(bound=_bound_facts(), listener_binds=False)        # the listener keeps reporting 9A..9A
+    with pytest.raises(etch_remote.RemoteSetupError) as failure:
+        _renew(tmp_path, monkeypatch, host)
+    assert failure.value.code == "CERTIFICATE_NOT_BOUND" and "unchanged" in str(failure.value)
+    assert host.actions() == ["Inspect", "Create", "configure-managed-http-listener.ps1", "Inspect", "Discard"]
+    discard = host.calls[-1][2]
+    assert discard[discard.index("-Thumbprint") + 1] == NEW and "Retire" not in host.actions()
+    assert (tmp_path / "etch-host-only.cer").read_bytes() == DER
+
+
+def test_renew_certificate_dry_run_says_what_would_happen_and_runs_nothing(tmp_path, monkeypatch):
+    never = lambda *a: pytest.fail("dry run must not run scripts")
+    summary, logs = _renew(tmp_path, monkeypatch, never, dry_run=True)
+    assert summary["status"] == "dry-run" and summary["certificate"] == "renewed (on request)"
+    text = "\n".join(logs)
+    assert "renew the host-only TLS certificate for 192.0.2.10" in text and "reused instead" not in text
+    assert "-Action Retire" in text and "etch setup --connect -" in text
+    assert TOKEN not in text and SECRET not in text
+
+
+def test_renew_certificate_cli_parses_and_needs_allow_remote():
+    from etch_for_altium import etch_cli
+    args = etch_cli.build_parser().parse_args(["setup", "--allow-remote", "192.0.2.20", "--renew-certificate", "--dry-run"])
+    assert args.renew_certificate and args.dry_run
+    with pytest.raises(etch_setup.SetupError) as info:
+        etch_setup.setup(argparse.Namespace(dry_run=True, connect=None, allow_remote=None, renew_certificate=True),
+                         log=lambda line: None)
+    assert info.value.code == "RENEW_NEEDS_ALLOW_REMOTE"
+
+
+def test_certificate_script_retire_refuses_a_bound_or_current_certificate():
+    script = (Path(__file__).resolve().parents[1] / "windows/new-managed-api-certificate.ps1").read_text()
+    assert "[ValidateSet('Create','Inspect','Reuse','Promote','Discard','Retire')][string]$Action='Create'" in script
+    assert "if(@('Reuse','Promote','Discard','Retire') -contains $Action" in script
+    retire = script[script.index("'Retire'{"):script.index("default{")]
+    assert "if($bound -eq $Thumbprint){throw \"Refusing to retire" in retire
+    assert "(Get-EtchAllBoundThumbprints) -contains $Thumbprint" in retire                 # any other ip:port binding
+    assert "if($current -eq $Thumbprint){throw \"Refusing to retire" in retire              # the receipt's (new) certificate
+    assert "is that certificate" in retire and "is not issued for $ListenAddress" in retire
+    assert retire.index("throw") < retire.index("Remove-Item") and "-DeleteKey" in retire
+    assert "if($LASTEXITCODE -ne 0){throw 'netsh http show sslcert failed" in script

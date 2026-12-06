@@ -873,7 +873,7 @@ def setup(args: argparse.Namespace, *, log: Callable[[str], None] = print,
     if getattr(args, "add_root", None) or getattr(args, "remove_root", None):
         return _roots(args, result, log=log, step=step)
     if (getattr(args, "connect", None) or getattr(args, "allow_remote", None) or getattr(args, "rotate_credentials", False)
-            or getattr(args, "revoke_remote", None) is not None or getattr(args, "all", False)):
+            or getattr(args, "renew_certificate", False) or getattr(args, "revoke_remote", None) is not None or getattr(args, "all", False)):
         return _remote(args, result, log=log, step=step, doctor=doctor, script_runner=script_runner, admin=admin)
     if not etch_platform.is_windows():
         log("etch setup installs the Altium plugin on the Windows machine that runs Altium (the host).")
@@ -940,6 +940,10 @@ def _remote(args: argparse.Namespace, result: dict, *, log: Callable[[str], None
             raise etch_remote.RemoteSetupError(
                 "ROTATE_NEEDS_ALLOW_REMOTE", "--rotate-credentials re-runs the remote listener setup",
                 "run it on the host as `etch setup --allow-remote <current client addresses> --rotate-credentials`")
+        if getattr(args, "renew_certificate", False) and not getattr(args, "allow_remote", None):
+            raise etch_remote.RemoteSetupError(
+                "RENEW_NEEDS_ALLOW_REMOTE", "--renew-certificate re-runs the remote listener setup with a new certificate",
+                "run it on the host, elevated, as `etch setup --allow-remote <current client addresses> --renew-certificate`")
         if revoking and (getattr(args, "allow_remote", None) or getattr(args, "connect", None)):
             raise etch_remote.RemoteSetupError("SETUP_ARGS_CONFLICT", "--revoke-remote runs alone (not with --allow-remote/--connect)")
         if getattr(args, "all", False) and getattr(args, "revoke_remote", None) is None:
@@ -1341,6 +1345,9 @@ def add_arguments(sub: Any) -> None:
     setup_p.add_argument("--rotate-credentials", action="store_true",
                          help="with --allow-remote or --revoke-remote: new bearer token and signing secret; old connection "
                               "lines stop working, clients must run --connect again (works with --dry-run)")
+    setup_p.add_argument("--renew-certificate", action="store_true",
+                         help="with --allow-remote: replace the host TLS certificate now (even if it is still valid), "
+                              "then remove the old one; every client must run --connect again (works with --dry-run)")
     setup_p.add_argument("--revoke-remote", nargs="*", action="extend", metavar="ADDRESS_OR_CIDR",
                          help="host: remove these clients from the listener allowlist and firewall rule; with --all every "
                               "remote client (back to loopback only, credentials rotated)")

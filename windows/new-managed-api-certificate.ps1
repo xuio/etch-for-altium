@@ -10,7 +10,9 @@ param(
     # Reuse: rewrite the .cer and receipt from that bound certificate (status reused; no new certificate).
     # Promote: after the listener bound -Thumbprint, move the staged receipt in place and write the .cer from the store.
     # Discard: remove the staged, UNBOUND certificate -Thumbprint from LocalMachine\My and its staged files.
-    [ValidateSet('Create','Inspect','Reuse','Promote','Discard')][string]$Action='Create',
+    # Retire: after a renewal, remove the replaced certificate -Thumbprint from LocalMachine\My; refuses one that any
+    #   http.sys binding, the receipt or the public .cer names, and one not issued for ListenAddress.
+    [ValidateSet('Create','Inspect','Reuse','Promote','Discard','Retire')][string]$Action='Create',
     [int]$Port=0,
     [string]$Thumbprint='',
     [ValidateSet('created','renewed')][string]$Status='created',
@@ -78,7 +80,7 @@ if(-not [Net.IPAddress]::TryParse($ListenAddress,[ref]$address)){throw 'ListenAd
 if([Net.IPAddress]::IsLoopback($address)){throw 'Use the VM host-only adapter address, not loopback.'}
 if($ValidYears -lt 1 -or $ValidYears -gt 10){throw 'ValidYears must be between 1 and 10.'}
 if($Action -ne 'Create' -and ($Port -lt 1 -or $Port -gt 65535)){throw "-Action $Action needs -Port (1-65535)."}
-if(@('Reuse','Promote','Discard') -contains $Action -and $Thumbprint -notmatch '^[0-9A-Fa-f]{40}$'){throw "-Action $Action needs -Thumbprint (40 hex digits)."}
+if(@('Reuse','Promote','Discard','Retire') -contains $Action -and $Thumbprint -notmatch '^[0-9A-Fa-f]{40}$'){throw "-Action $Action needs -Thumbprint (40 hex digits)."}
 $Thumbprint=$Thumbprint.ToUpperInvariant()
 $stagedCertificatePath=$PublicCertificatePath+'.staged'
 $stagedReceiptPath=$ReceiptPath+'.staged'
@@ -89,6 +91,12 @@ function Get-EtchBoundThumbprint{
     if($LASTEXITCODE -ne 0){return ''}
     $match=[regex]::Match($output,'(?<![0-9A-Fa-f])[0-9A-Fa-f]{40}(?![0-9A-Fa-f])')
     if($match.Success){$match.Value.ToUpperInvariant()}else{''}
+}
+# Every thumbprint http.sys binds on any ip:port (a renewed certificate may still serve another address or port).
+function Get-EtchAllBoundThumbprints{
+    $output=& netsh http show sslcert 2>&1|Out-String
+    if($LASTEXITCODE -ne 0){throw 'netsh http show sslcert failed; nothing was removed.'}
+    @([regex]::Matches($output,'(?<![0-9A-Fa-f])[0-9A-Fa-f]{40}(?![0-9A-Fa-f])')|ForEach-Object{$_.Value.ToUpperInvariant()})
 }
 function Get-EtchStoreCertificate([string]$Hash){
     if(-not $Hash){return $null}
@@ -163,6 +171,23 @@ switch($Action){
         Remove-EtchStagedFile $stagedCertificatePath
         Remove-EtchStagedFile $stagedReceiptPath
         [ordered]@{action='discard';thumbprint=$Thumbprint;removed=($null -ne $certificate);bound_thumbprint=$bound}|ConvertTo-Json -Depth 6
+    }
+}
+'Retire'{
+    $bound=Get-EtchBoundThumbprint
+    if($bound -eq $Thumbprint){throw "Refusing to retire ${Thumbprint}: http.sys binds it to ${ListenAddress}:$Port."}
+    if((Get-EtchAllBoundThumbprints) -contains $Thumbprint){throw "Refusing to retire ${Thumbprint}: http.sys still binds it to another address or port."}
+    $current=''
+    $receiptFull=Assert-EtchNoLink $ReceiptPath
+    if($null -ne (Get-EtchPathAttributes $receiptFull)){$current=([string]([IO.File]::ReadAllText($receiptFull)|ConvertFrom-Json).thumbprint).ToUpperInvariant()}
+    if($current -eq $Thumbprint){throw "Refusing to retire ${Thumbprint}: the receipt names it as the current certificate."}
+    $publicFull=Assert-EtchNoLink $PublicCertificatePath
+    if($null -ne (Get-EtchPathAttributes $publicFull) -and ([Security.Cryptography.X509Certificates.X509Certificate2]::new([IO.File]::ReadAllBytes($publicFull))).Thumbprint -eq $Thumbprint){throw "Refusing to retire ${Thumbprint}: $publicFull is that certificate."}
+    $certificate=Get-EtchStoreCertificate $Thumbprint
+    if($certificate -and $certificate.Subject -ne "CN=$ListenAddress" -and (Get-EtchIpAddresses $certificate) -notcontains $ListenAddress){throw "Refusing to retire ${Thumbprint}: it is not issued for $ListenAddress."}
+    if($PSCmdlet.ShouldProcess($Thumbprint,'Remove the replaced, unbound certificate from LocalMachine\My')){
+        if($certificate){Remove-Item -LiteralPath "Cert:\LocalMachine\My\$Thumbprint" -DeleteKey -ErrorAction Stop}
+        [ordered]@{action='retire';thumbprint=$Thumbprint;removed=($null -ne $certificate);bound_thumbprint=$bound;current_thumbprint=$current}|ConvertTo-Json -Depth 6
     }
 }
 default{

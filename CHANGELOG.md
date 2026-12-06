@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- `etch setup --allow-remote ... --renew-certificate`: replace the host TLS certificate on request (elevated;
+  `--dry-run` shows the plan). The new certificate is staged, bound and then promoted (removed again if it does
+  not bind); the old one is then removed from `LocalMachine\My` (new `-Action Retire` in
+  `new-managed-api-certificate.ps1`, which refuses a bound or current certificate; a failed removal is a warning).
+  The summary names the new and the old thumbprint; clients re-pin with `etch setup --connect -`.
 - `pcb.rules.apply` rule kinds `minimum-solder-mask-sliver`, `silk-to-solder-mask-clearance` and
   `silk-to-silk-clearance` (native rule objects, close/reopen readback).
 - `pcb.maintenance.run` operation `reanalyze-nets`: rebuilds ratsnest connections left at old pad positions after
