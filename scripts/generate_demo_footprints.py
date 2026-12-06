@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""Public demo PcbLib bundle (examples/demo-usb-ldo/EtchDemoFootprints.desired.json) and its 3D bodies.
+
+Lands follow IPC-7351B at density level N (nominal): toe/heel/side fillet goals, RMS tolerance stacking,
+fabrication tolerance F = 0.05 mm, placement tolerance P = 0.025 mm, Z rounded up, G rounded down and X rounded
+up to 0.05 mm, courtyard 0.25 mm around land and body on a 0.05 mm grid. Package dimensions (min/max) are the
+JEDEC/maker outline values written in PACKAGES below. The 3D bodies are simple boxes written here as STEP
+files (no downloaded models): body, leads/terminations and pins in their usual colours.
+
+Layers: copper Top Layer / Multi-Layer, silk Top Overlay, courtyard Mechanical 15, 3D body Mechanical 13.
+Silk never comes closer than 0.15 mm to copper (checked before the bundle is written).
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from etch_for_altium.library_state import semantic_step_hash  # noqa: E402
+
+OUT = ROOT / "examples/demo-usb-ldo"
+F, P = 0.05, 0.025          # fabrication and placement tolerance, mm
+COURTYARD = 0.25            # density N courtyard excess
+SILK_W, SILK_GAP, CY_W = 0.15, 0.15, 0.05
+# IPC-7351B fillet goals, density N: (toe, heel, side)
+CHIP_N = (0.35, 0.0, 0.0)          # rectangular end-cap chips 1608 and larger
+GULL_N = (0.35, 0.35, 0.03)        # gull-wing leads, pitch > 0.625 mm
+BLACK, GREY, TIN, WHITE_DIFF, GREEN = (40, 40, 40), (150, 150, 150), (200, 200, 205), (235, 235, 225), (60, 200, 80)
+BEIGE, GOLD = (215, 200, 160), (212, 175, 55)
+
+
+def up(v: float) -> float: return round(math.ceil(round(v / 0.05, 6)) * 0.05, 4)
+def down(v: float) -> float: return round(math.floor(round(v / 0.05, 6)) * 0.05, 4)
+def rms(*t: float) -> float: return math.sqrt(sum(x * x for x in t))
+
+
+def ipc_two_terminal_or_gull(L, T, W, goals):
+    """IPC-7351B land: L = toe-to-toe span, T = terminal/foot length, W = width, each (min, max) in mm.
+    Returns (pad length, pad width, pad centre distance from the package centre)."""
+    jt, jh, js = goals
+    cl, ct, cw = L[1] - L[0], T[1] - T[0], W[1] - W[0]
+    smin, smax = L[0] - 2 * T[1], L[1] - 2 * T[0]
+    stol_rms = rms(cl, ct, ct)
+    smax_rms = smax - ((smax - smin) - stol_rms) / 2
+    z = up(L[0] + 2 * jt + rms(cl, F, P))
+    g = down(smax_rms - 2 * jh - rms(stol_rms, F, P))
+    x = up(W[0] + 2 * js + rms(cw, F, P))
+    return round((z - g) / 2, 4), round(x, 4), round((z + g) / 4, 4)
+
+
+# ------------------------------------------------------------------ STEP (boxes)
+class Step:
+    """Minimal AP214 STEP writer: a list of coloured axis-aligned boxes, one product."""
+
+    def __init__(self, name: str):
+        self.name, self.lines, self.n, self.solids = name, [], 0, []
+
+    def add(self, text: str) -> int:
+        self.n += 1
+        self.lines.append(f"#{self.n}={text};")
+        return self.n
+
+    def box(self, x0, y0, z0, x1, y1, z1, rgb):
+        c = [(x0, x1)[i & 1] for i in range(8)], [(y0, y1)[(i >> 1) & 1] for i in range(8)], [(z0, z1)[(i >> 2) & 1] for i in range(8)]
+        pts = [self.add(f"CARTESIAN_POINT('',({c[0][i]:.4f},{c[1][i]:.4f},{c[2][i]:.4f}))") for i in range(8)]
+        verts = [self.add(f"VERTEX_POINT('',#{p})") for p in pts]
+        edges: dict[tuple[int, int], int] = {}
+
+        def edge(a, b):
+            key = (min(a, b), max(a, b))
+            if key not in edges:
+                s, e = key
+                d = [c[k][e] - c[k][s] for k in range(3)]
+                length = math.sqrt(sum(v * v for v in d))
+                dr = self.add("DIRECTION('',(%s))" % ",".join(f"{v / length:.6f}" for v in d))
+                vec = self.add(f"VECTOR('',#{dr},{length:.4f})")
+                line = self.add(f"LINE('',#{pts[s]},#{vec})")
+                edges[key] = self.add(f"EDGE_CURVE('',#{verts[s]},#{verts[e]},#{line},.T.)")
+            return self.add(f"ORIENTED_EDGE('',*,*,#{edges[key]},{'.T.' if a < b else '.F.'})")
+
+        faces = []
+        for axis in range(3):
+            u, v = (axis + 1) % 3, (axis + 2) % 3
+            for side in (0, 1):
+                quad = [(0, 0), (1, 0), (1, 1), (0, 1)] if side else [(0, 0), (0, 1), (1, 1), (1, 0)]
+                corners = [(side << axis) | (a << u) | (b << v) for a, b in quad]
+                oes = [edge(corners[k], corners[(k + 1) % 4]) for k in range(4)]
+                loop = self.add("EDGE_LOOP('',(%s))" % ",".join(f"#{o}" for o in oes))
+                bound = self.add(f"FACE_OUTER_BOUND('',#{loop},.T.)")
+                normal = [0.0, 0.0, 0.0]; normal[axis] = 1.0 if side else -1.0
+                ref = [0.0, 0.0, 0.0]; ref[u] = 1.0
+                n_d = self.add("DIRECTION('',(%s))" % ",".join(f"{v_:.1f}" for v_ in normal))
+                r_d = self.add("DIRECTION('',(%s))" % ",".join(f"{v_:.1f}" for v_ in ref))
+                ax = self.add(f"AXIS2_PLACEMENT_3D('',#{pts[corners[0]]},#{n_d},#{r_d})")
+                plane = self.add(f"PLANE('',#{ax})")
+                faces.append(self.add(f"ADVANCED_FACE('',(#{bound}),#{plane},.T.)"))
+        shell = self.add("CLOSED_SHELL('',(%s))" % ",".join(f"#{f_}" for f_ in faces))
+        self.solids.append((self.add(f"MANIFOLD_SOLID_BREP('{self.name}',#{shell})"), rgb))
+
+    def text(self) -> str:
+        a = self.add
+        ctx_app = a("APPLICATION_CONTEXT('core data for automotive mechanical design processes')")
+        a(f"APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#{ctx_app})")
+        mctx = a(f"PRODUCT_CONTEXT('',#{ctx_app},'mechanical')")
+        prod = a(f"PRODUCT('{self.name}','{self.name}','',(#{mctx}))")
+        a(f"PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#{prod}))")
+        form = a(f"PRODUCT_DEFINITION_FORMATION('','',#{prod})")
+        dctx = a(f"PRODUCT_DEFINITION_CONTEXT('part definition',#{ctx_app},'design')")
+        pdef = a(f"PRODUCT_DEFINITION('design','',#{form},#{dctx})")
+        pds = a(f"PRODUCT_DEFINITION_SHAPE('','',#{pdef})")
+        mm = a("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))")
+        rad = a("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")
+        sr = a("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())")
+        unc = a(f"UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#{mm},'distance_accuracy_value','confusion accuracy')")
+        gctx = a(f"(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{unc}))"
+                 f"GLOBAL_UNIT_ASSIGNED_CONTEXT((#{mm},#{rad},#{sr}))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'))")
+        o = a("CARTESIAN_POINT('',(0.,0.,0.))"); z = a("DIRECTION('',(0.,0.,1.))"); x = a("DIRECTION('',(1.,0.,0.))")
+        origin = a(f"AXIS2_PLACEMENT_3D('',#{o},#{z},#{x})")
+        rep = a("ADVANCED_BREP_SHAPE_REPRESENTATION('%s',(#%d,%s),#%d)" % (
+            self.name, origin, ",".join(f"#{s}" for s, _ in self.solids), gctx))
+        a(f"SHAPE_DEFINITION_REPRESENTATION(#{pds},#{rep})")
+        styled = []
+        for solid, rgb in self.solids:
+            col = a("COLOUR_RGB('',%.4f,%.4f,%.4f)" % tuple(v / 255 for v in rgb))
+            fasc = a(f"FILL_AREA_STYLE_COLOUR('',#{col})")
+            fas = a(f"FILL_AREA_STYLE('',(#{fasc}))")
+            ssfa = a(f"SURFACE_STYLE_FILL_AREA(#{fas})")
+            sss = a(f"SURFACE_SIDE_STYLE('',(#{ssfa}))")
+            ssu = a(f"SURFACE_STYLE_USAGE(.BOTH.,#{sss})")
+            psa = a(f"PRESENTATION_STYLE_ASSIGNMENT((#{ssu}))")
+            styled.append(a(f"STYLED_ITEM('color',(#{psa}),#{solid})"))
+        a("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(%s),#%d)" % (",".join(f"#{s}" for s in styled), gctx))
+        head = ("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('etch demo body'),'2;1');\n"
+                f"FILE_NAME('{self.name}.step','2026-01-01T00:00:00',('etch'),(''),'etch','etch','');\n"
+                "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n")
+        return head + "\n".join(self.lines) + "\nENDSEC;\nEND-ISO-10303-21;\n"
+
+
+# ------------------------------------------------------------------ footprint primitives
+def mm(v: float) -> str:
+    s = f"{v:.4f}".rstrip("0").rstrip(".")
+    return ("0" if s in ("-0", "") else s) + "mm"
+
+
+class Footprint:
+    def __init__(self, name: str, description: str):
+        self.name, self.description, self.prims, self.pads, self.silk, self.extent = name, description, [], [], [], []
+        self.step = Step(name)
+        self.height = 0.0
+
+    def smd(self, des, x, y, sx, sy, shape="rounded", radius=25):
+        p = {"kind": "pad", "designator": des, "layer": "Top Layer", "x": mm(x), "y": mm(y), "x_size": mm(sx), "y_size": mm(sy),
+             "shape": "roundedrectangular" if shape == "rounded" else shape, "plated": True}
+        if shape == "rounded":
+            p["corner_radius"] = radius
+        self.prims.append(p); self.pads.append((x - sx / 2, y - sy / 2, x + sx / 2, y + sy / 2)); self.extent.append(self.pads[-1])
+
+    def tht(self, des, x, y, size, hole, shape="round", slot=None):
+        p = {"kind": "pad", "designator": des, "layer": "Multi-Layer", "x": mm(x), "y": mm(y), "plated": True,
+             "x_size": mm(size[0]), "y_size": mm(size[1]), "shape": shape, "hole_size": mm(hole)}
+        if slot:
+            p.update({"hole_type": "Slot", "hole_width": mm(slot), "hole_rotation_deg": "90" if size[1] > size[0] else "0"})
+        self.prims.append(p); self.pads.append((x - size[0] / 2, y - size[1] / 2, x + size[0] / 2, y + size[1] / 2)); self.extent.append(self.pads[-1])
+
+    def npth(self, x, y, hole):
+        self.prims.append({"kind": "pad", "designator": "", "layer": "Multi-Layer", "x": mm(x), "y": mm(y), "plated": False,
+                           "x_size": mm(hole), "y_size": mm(hole), "shape": "round", "hole_size": mm(hole)})
+        self.pads.append((x - hole / 2, y - hole / 2, x + hole / 2, y + hole / 2))
+
+    def line(self, x1, y1, x2, y2):
+        self.prims.append({"kind": "track", "layer": "Top Overlay", "x1": mm(x1), "y1": mm(y1), "x2": mm(x2), "y2": mm(y2), "width": mm(SILK_W)})
+        self.silk.append(("line", x1, y1, x2, y2))
+
+    def dot(self, x, y, r=0.1):
+        self.prims.append({"kind": "arc", "layer": "Top Overlay", "center_x": mm(x), "center_y": mm(y), "radius": mm(r / 2),
+                           "width": mm(r), "start_deg": "0", "end_deg": "360"})
+        self.silk.append(("dot", x, y, r))
+
+    def body(self, x0, y0, x1, y1, z0, z1, rgb, outline=True):
+        self.step.box(x0, y0, z0, x1, y1, z1, rgb)
+        self.height = max(self.height, z1)
+        if outline:
+            self.extent.append((x0, y0, x1, y1))
+
+    def finish(self) -> tuple[dict, str]:
+        xs0, ys0, xs1, ys1 = zip(*self.extent)
+        b = [down(min(xs0) - COURTYARD), down(min(ys0) - COURTYARD), up(max(xs1) + COURTYARD), up(max(ys1) + COURTYARD)]
+        for (x1, y1, x2, y2) in ((b[0], b[1], b[2], b[1]), (b[2], b[1], b[2], b[3]), (b[2], b[3], b[0], b[3]), (b[0], b[3], b[0], b[1])):
+            self.prims.append({"kind": "track", "layer": "Mechanical 15", "x1": mm(x1), "y1": mm(y1), "x2": mm(x2), "y2": mm(y2), "width": mm(CY_W)})
+        text = self.step.text()
+        sha = semantic_step_hash(text).split(":")[-1]
+        self.prims.append({"kind": "component-body", "layer": "Mechanical 13", "model_sha256": sha,
+                           "overall_height": mm(self.height)})
+        self.check()
+        return {"address": "pcblib.footprint." + self.name.lower(), "kind": "footprint", "name": self.name,
+                "spec": {"description": self.description, "primitives": self.prims}}, text
+
+    def check(self):
+        """Silk at least SILK_GAP from every pad (copper edge to silk edge)."""
+        for s in self.silk:
+            for (x0, y0, x1, y1) in self.pads:
+                if s[0] == "line":
+                    _, ax, ay, bx, by = s
+                    d = min(_seg_box(ax + (bx - ax) * t / 20, ay + (by - ay) * t / 20, x0, y0, x1, y1) for t in range(21)) - SILK_W / 2
+                else:
+                    d = _seg_box(s[1], s[2], x0, y0, x1, y1) - s[3]
+                if d < SILK_GAP - 1e-6:
+                    raise SystemExit(f"{self.name}: silk {s} is {d:.3f} mm from a pad (< {SILK_GAP})")
+
+
+def _seg_box(x, y, x0, y0, x1, y1):
+    return math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1))
+
+
+# ------------------------------------------------------------------ the nine footprints
+def chip(name, desc, L, W, T, H, body_rgb, term_rgb, pads=("1", "2"), polarity=False):
+    length, width, c = ipc_two_terminal_or_gull(L, T, W, CHIP_N)
+    fp = Footprint(name, desc)
+    fp.smd(pads[0], -c, 0, length, width); fp.smd(pads[1], c, 0, length, width)
+    l, w, t = (L[0] + L[1]) / 2, (W[0] + W[1]) / 2, (T[0] + T[1]) / 2
+    fp.body(-l / 2 + t, -w / 2, l / 2 - t, w / 2, 0, H, body_rgb)
+    fp.body(-l / 2, -w / 2, -l / 2 + t, w / 2, 0, H, term_rgb); fp.body(l / 2 - t, -w / 2, l / 2, w / 2, 0, H, term_rgb)
+    if polarity:  # cathode bar outside the land, on the pad-1 (cathode) side
+        x = -c - length / 2 - SILK_GAP - SILK_W / 2 - 0.05
+        fp.line(x, -width / 2, x, width / 2)
+    return fp
+
+
+def gull(name, desc, pins, pitch, L, T, W, body, H, rows):
+    """Two-row gull-wing package. rows = (left column pin numbers top->bottom, right column top->bottom)."""
+    length, width, c = ipc_two_terminal_or_gull(L, T, W, GULL_N)
+    fp = Footprint(name, desc)
+    lead_t, lead_w = (T[0] + T[1]) / 2, (W[0] + W[1]) / 2
+    span = (L[0] + L[1]) / 2
+    for side, column in ((-1, rows[0]), (1, rows[1])):
+        n = len(column)
+        for i, pin in enumerate(column):
+            if pin is None:
+                continue
+            y = (n - 1) / 2 * pitch - i * pitch
+            fp.smd(pin, side * c, y, length, width)
+            fp.body(min(side * span / 2, side * body[0] / 2), y - lead_w / 2, max(side * span / 2, side * body[0] / 2),
+                    y + lead_w / 2, 0, 0.25, TIN, outline=False)
+    bw, bl = body
+    fp.body(-bw / 2, -bl / 2, bw / 2, bl / 2, 0.05, H, BLACK)
+    # silk: top and bottom body edges inside the land columns, pin-1 dot beside pad 1
+    inner = c - length / 2 - SILK_GAP - SILK_W / 2
+    top = bl / 2 + SILK_W / 2
+    edge = min(bw / 2, inner)
+    fp.line(-edge, top, edge, top); fp.line(-edge, -top, edge, -top)
+    y1 = (len(rows[0]) - 1) / 2 * pitch
+    fp.dot(-c - length / 2 - SILK_GAP - 0.3, y1, 0.2)
+    return fp, H
+
+
+def build():
+    fps = []
+    fps.append(chip("RESC1608X55N", "Chip resistor 0603 (1608 metric), IPC-7351B density N",
+                    (1.5, 1.7), (0.7, 0.9), (0.10, 0.40), 0.55, BLACK, TIN))
+    fps.append(chip("CAPC1608X90N", "Ceramic capacitor 0603 (1608 metric), IPC-7351B density N",
+                    (1.5, 1.7), (0.7, 0.9), (0.20, 0.50), 0.90, BEIGE, TIN))
+    fps.append(chip("LEDC1608X80N", "Chip LED 0603 (1608 metric), IPC-7351B density N; pad K = cathode",
+                    (1.5, 1.7), (0.7, 0.9), (0.20, 0.50), 0.80, WHITE_DIFF, TIN, pads=("K", "A"), polarity=True))
+    fp, _ = gull("SOT95P280X145-5N", "SOT-23-5 (SOT-25), 0.95 mm pitch, IPC-7351B density N", 5, 0.95,
+                 (2.6, 3.0), (0.30, 0.60), (0.30, 0.50), (1.6, 2.9), 1.45, (["1", "2", "3"], ["5", None, "4"]))
+    fps.append(fp)
+    fp, _ = gull("SOIC127P600X175-8N", "SOIC-8 / SO-8, 1.27 mm pitch, 3.9 mm body, IPC-7351B density N", 8, 1.27,
+                 (5.8, 6.2), (0.40, 1.27), (0.31, 0.51), (3.9, 4.9), 1.75, (["1", "2", "3", "4"], ["8", "7", "6", "5"]))
+    fps.append(fp)
+    for n in (2, 6):
+        fp = Footprint(f"HDR254P1X{n:02d}V", f"Pin header 1x{n}, 2.54 mm pitch, vertical, through-hole")
+        y0 = (n - 1) / 2 * 2.54
+        for i in range(n):
+            fp.tht(str(i + 1), 0, y0 - i * 2.54, (1.7, 1.7), 1.0, "rectangular" if i == 0 else "round")
+            fp.body(-0.32, y0 - i * 2.54 - 0.32, 0.32, y0 - i * 2.54 + 0.32, -3.0, 8.5, GOLD, outline=False)
+        fp.body(-1.27, -n * 1.27, 1.27, n * 1.27, 0, 2.5, BLACK)
+        e = 1.27 + SILK_W / 2 + 0.05
+        fp.line(-e, n * 1.27 + 0.05, e, n * 1.27 + 0.05); fp.line(-e, -n * 1.27 - 0.05, e, -n * 1.27 - 0.05)
+        fp.line(-e, n * 1.27 + 0.05, -e, -n * 1.27 - 0.05); fp.line(e, n * 1.27 + 0.05, e, -n * 1.27 - 0.05)
+        fp.dot(-e - 0.35, y0, 0.25)
+        fps.append(fp)
+    fp = Footprint("TP150R", "Test point, 1.5 mm round SMD pad")
+    fp.smd("1", 0, 0, 1.5, 1.5, shape="round"); fp.body(-0.4, -0.4, 0.4, 0.4, 0, 0.05, TIN, outline=False)
+    fps.append(fp)
+    fps.append(usb_c())
+    return fps
+
+
+def usb_c():
+    """16-pin USB-C receptacle, top mount, used power-only (HRO TYPE-C-31-M-12 land pattern).
+    Origin: centre of the SMD pad row; +Y points out of the receptacle mouth (put the mouth at the board edge).
+    VBUS = 1 (A4/B9, B4/A9), CC1 = 2 (A5), CC2 = 3 (B5), GND = 4 (A1/B12, B1/A12), shield = 5; D+/D-/SBU pads stay unconnected."""
+    fp = Footprint("USB_C_RECEPT_TOP_16P", "USB Type-C receptacle, 16-pin USB 2.0, top mount (HRO TYPE-C-31-M-12 land pattern), used power-only")
+    for x, des in ((-3.25, "4"), (3.25, "4"), (-2.45, "1"), (2.45, "1")):
+        fp.smd(des, x, 0, 0.6, 1.45)
+    for x, des in ((-1.75, "B8"), (-1.25, "2"), (-0.75, "B7"), (-0.25, "A6"), (0.25, "A7"), (0.75, "B6"), (1.25, "A8"), (1.75, "3")):
+        fp.smd(des, x, 0, 0.3, 1.45)
+    for x in (-4.32, 4.32):
+        fp.tht("5", x, 0.94, (1.0, 2.1), 0.6, "round", slot=1.7)
+        fp.tht("5", x, 5.12, (1.0, 1.6), 0.6, "round", slot=1.2)
+    for x in (-2.89, 2.89):
+        fp.npth(x, 1.445, 0.65)
+    fp.body(-4.47, 0.395, 4.47, 7.695, 0, 3.26, GREY)
+    fp.body(-3.0, 0.395, 3.0, 7.695, 0.6, 2.66, BLACK, outline=False)
+    for x in (-4.47, 4.47):
+        fp.line(x, 2.25, x, 4.05); fp.line(x, 6.15, x, 7.695)
+    fp.line(-4.47, 7.695, 4.47, 7.695)
+    return fp
+
+
+#: Symbol -> (footprint, pin->pad map) for the demo SchLib.
+LINKS = {
+    "RES": ("RESC1608X55N", "(1:1),(2:2)"),
+    "CAP": ("CAPC1608X90N", "(1:1),(2:2)"),
+    "LED": ("LEDC1608X80N", "(1:A),(2:K)"),
+    "TP": ("TP150R", "(1:1)"),
+    "LDO_3V3_SOT23-5": ("SOT95P280X145-5N", "(1:1),(2:2),(3:3),(4:4),(5:5)"),
+    "TEMP_SENSOR_I2C": ("SOIC127P600X175-8N", "(1:1),(2:2),(3:3),(4:4),(5:5),(6:6),(7:7),(8:8)"),
+    "HDR_1X2": ("HDR254P1X02V", "(1:1),(2:2)"),
+    "HDR_1X6": ("HDR254P1X06V", "(1:1),(2:2),(3:3),(4:4),(5:5),(6:6)"),
+    "USB_C_POWER": ("USB_C_RECEPT_TOP_16P", "(1:1),(2:2),(3:3),(4:4),(5:5)"),
+}
+
+
+def main() -> int:
+    resources, assets = [], []
+    asset_dir = OUT / "EtchDemoFootprints.desired.assets"
+    asset_dir.mkdir(exist_ok=True)
+    for fp in build():
+        resource, text = fp.finish()
+        sha = resource["spec"]["primitives"][-1]["model_sha256"]
+        (asset_dir / f"{sha}.step").write_text(text, encoding="utf-8", newline="\n")
+        assets.append({"kind": "step", "path": f"{sha}.step", "sha256": sha})
+        resources.append(resource)
+    for stale in asset_dir.glob("*.step"):
+        if stale.name not in {a["path"] for a in assets}:
+            stale.unlink()
+    bundle = {"schema": "org.etch.library-bundle", "version": "1.0.0", "library_kind": "PcbLib",
+              "library_name": "EtchDemoFootprints",
+              "layer_profile": {"schema": "org.etch.library-layer-profile", "version": "1.0.0", "id": "native-layer-identities",
+                                "roles": {}, "ambiguities": []}, "assets": sorted(assets, key=lambda a: a["path"]), "resources": resources}
+    with open(OUT / "EtchDemoFootprints.desired.json", "w", encoding="utf-8") as handle:
+        json.dump(bundle, handle, indent=1, sort_keys=True)
+    print(len(resources), "footprints")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -155,7 +155,7 @@ Every symbol primitive has `kind`, `part` (1; 0 = all parts, the default for par
 
 | Kind | Fields (default) |
 |---|---|
-| `pin` | `designator`, `name`, `at`, `length`, `orientation` (`0 Degrees`), `electrical` (`Passive`), `show_name` (true), `show_designator` (true), `hidden` (false), `description`, `symbol_line_width` (0), `color` (#000000), `area_color` (#C0C0C0) |
+| `pin` | `designator`, `name`, `at`, `length`, `orientation` (`0 Degrees`), `electrical` (`Passive`), `show_name` (true), `show_designator` (true), `hidden` (false), `description`, `symbol_line_width` (0), `designator_margin` (not set: Altium's default pin-number position; set: the pin number this far from the body), `color` (#000000), `area_color` (#C0C0C0) |
 | `parameter` | `name`, `value`, `hidden` (false), `autoposition` (true; then `at` is derived and left out), `at`, `orientation` (`0 Degrees`), `justification` (`Bottom Left`), `mirrored` (false), `show_name` (false), `font_spec` (Times New Roman 10), `color` (#000080), `area_color` (#C0C0C0), `parameter_type` (0), `read_only_state` (0), `allow_database_synchronize`, `allow_library_synchronize` (true), `text_horz_anchor`, `text_vert_anchor` (0) |
 | `designator` | as `parameter`, with `name` `Designator` and `read_only_state` 1 |
 | `label` | `text`, `at`, `orientation` (`0 Degrees`), `justification` (`Bottom Left`), `mirrored` (false), `font_spec`, `color` (#000080) |

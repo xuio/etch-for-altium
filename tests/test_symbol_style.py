@@ -111,3 +111,17 @@ def test_managed_request_refuses_a_symbol_that_breaks_the_rules():
     document["content_hash"] = content_hash(document)
     with pytest.raises(ValueError, match="L-BODY"):
         managed_symbol_request("x.SchLib", "0" * 64, [document])
+
+
+def test_io_pin_numbers_clear_the_direction_marker():
+    from etch_for_altium.symbol_style import IO_NUMBER_MARGIN, Group, Part, Pin, boxed, to_bundle_resource
+    symbol = boxed("IO_DEMO", "U", [Part("IO", [
+        Group("supply", [Pin("4", "VDD", "supply")]),
+        Group("bus", [Pin("1", "SDA", "bidirectional"), Pin("2", "SCL", "input")]),
+        Group("out", [Pin("3", "INT", "output")]),
+        Group("ground", [Pin("5", "GND", "ground")])])])
+    pins = {p["designator"]: p for p in to_bundle_resource(symbol)["spec"]["primitives"] if p["kind"] == "pin"}
+    left = [d for d, p in pins.items() if p.get("designator_margin")]
+    assert set(left) == {"1", "2", "4", "5"} or set(left) == {"1", "2"}  # the I/O side moves as one column
+    assert all(pins[d]["designator_margin"] == f"{IO_NUMBER_MARGIN}mil" for d in left)
+    assert "designator_margin" not in pins["3"]  # a side without I/O pins keeps Altium's default

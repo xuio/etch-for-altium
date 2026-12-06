@@ -13,6 +13,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from etch_for_altium.symbol_lint import format_findings, lint_bundle  # noqa: E402
 from etch_for_altium.symbol_style import Group, Part, Pin, boxed, glyph, to_bundle_resource  # noqa: E402
+sys.path.insert(0, str(ROOT / "scripts"))
+from generate_demo_footprints import LINKS as FOOTPRINTS  # noqa: E402
 
 
 def symbols():
@@ -59,8 +61,12 @@ def symbols():
 
 def main() -> int:
     out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / "examples/demo-usb-ldo/EtchDemo.desired.json")
+    resources = [to_bundle_resource(item) for item in symbols()]
+    for resource in resources:  # footprint links into EtchDemoFootprints (scripts/generate_demo_footprints.py)
+        footprint, pin_map = FOOTPRINTS[resource["name"]]
+        resource["spec"]["implementations"] = [{"model_name": footprint, "map_as_string": pin_map}]
     bundle = {"schema": "org.etch.library-bundle", "version": "1.0.0", "library_kind": "SchLib",
-              "library_name": "EtchDemo", "resources": [to_bundle_resource(item) for item in symbols()]}
+              "library_name": "EtchDemo", "resources": resources}
     report = lint_bundle(bundle)
     if report["errors"]:
         print("\n".join(format_findings(report)), file=sys.stderr)

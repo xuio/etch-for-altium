@@ -18,7 +18,30 @@ etch apply EtchDemo.SchLib examples/demo-usb-ldo/EtchDemo.desired.json
 etch render EtchDemo.SchLib --only RES --only LDO_3V3_SOT23-5   # any symbol names
 ```
 
-The schematic sheets and the board that use this library are not here yet.
+Each symbol links its footprint in `EtchDemoFootprints` (see below).
+
+## Footprint library
+
+`EtchDemoFootprints.desired.json` is the matching PcbLib bundle, written by `python3 scripts/generate_demo_footprints.py`.
+Lands follow IPC-7351B at density level N (the script holds the package min/max dimensions and the land equations):
+
+| Footprint | Used by | Package |
+|---|---|---|
+| RESC1608X55N, CAPC1608X90N, LEDC1608X80N | RES, CAP, LED | 0603 chip (LED pads `K`/`A`, cathode bar on the silk) |
+| SOT95P280X145-5N | LDO_3V3_SOT23-5 | SOT-23-5 |
+| SOIC127P600X175-8N | TEMP_SENSOR_I2C | SO-8, 3.9 mm body |
+| HDR254P1X02V, HDR254P1X06V | HDR_1X2, HDR_1X6 | 2.54 mm pin headers, vertical |
+| TP150R | TP | 1.5 mm SMD test pad |
+| USB_C_RECEPT_TOP_16P | USB_C_POWER | 16-pin USB 2.0 Type-C receptacle, top mount (HRO TYPE-C-31-M-12 land pattern), used power-only: D+/D- and SBU pads stay unconnected |
+
+The 3D bodies are simple boxes the script writes as STEP files (`EtchDemoFootprints.desired.assets/`); no
+downloaded models. Check the USB-C land pattern against the maker's drawing before you order boards.
+
+```sh
+python3 scripts/generate_demo_footprints.py
+etch new EtchDemoFootprints.PcbLib
+etch apply EtchDemoFootprints.PcbLib examples/demo-usb-ldo/EtchDemoFootprints.desired.json
+```
 
 ## Schematic book
 
@@ -29,4 +52,4 @@ the I2C temperature sensor) that uses the symbols above. Regenerate it with
 --library <EtchDemo.SchLib> --library-hashes <hashes.json> --template <a scaffolded Power.SchDoc> --json`.
 Status: the netlist matches and both sheets pass `etch lint` (A4, filled title blocks, left-to-right flow, supply
 ports up, ground ports down, decouplers at their pins). Wire ends at pins are computed from this library, so the
-book follows the symbol geometry. The board is not drawn yet (no footprints).
+book follows the symbol geometry. The board is not drawn yet.

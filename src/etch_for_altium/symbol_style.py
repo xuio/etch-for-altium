@@ -66,6 +66,7 @@ class Rules:
         self.active_low_suffixes = tuple(s["pin_names"]["active_low_suffixes_forbidden"])
         self.offset = int(s["designator"]["anchor_offset_mil"])
         self.auto_position = bool(s["designator"]["auto_position"])
+        self.io_number_margin = int(s["pin_numbers"]["io_side_margin_mil"])
         dense = s["dense_ic"]
         self.dense_prefixes = tuple(dense["prefixes"])
         self.dense_above = int(dense["numeric_designator_above"])
@@ -401,9 +402,11 @@ def boxed(name: str, prefix: str, parts: list[Part], *, description: str = "", k
                                    f"(sheet envelope {r.max_terminal_width})")
         pins = []
         for side, placed in placed_rows.items():
+            margin = r.io_number_margin if any((p.electrical or ELECTRICAL[p.role]) == "bidirectional" for _, p in placed) else 0
             for row, pin in placed:
                 pins.append(_placed(pin, number, side, 0 if side == "left" else width, -(row + 1) * r.grid, length,
                                     group=next(g.name for g in part.groups if pin in g.pins), labels=True))
+                pins[-1]["number_margin"] = margin
         body = [0, -height, width, 0]
         out_parts.append({"part_id": number, "name": part.name, "kind": part.kind, "body": body,
                           "atomic_height_exception": exception if height > r.fit_height else part.atomic_height_exception,
@@ -521,7 +524,8 @@ def to_bundle_resource(symbol: dict, profile: DrawingProfile | None = None) -> d
         prims.append({"kind": "pin", "designator": pin["designator"], "name": pin["name"],
                       "at": [_mil(pin["at"][0]), _mil(pin["at"][1])], "length": _mil(pin["length"]),
                       "orientation": f"{pin['orientation']} Degrees", "electrical": names[pin["electrical"]],
-                      "show_name": pin["show_name"], "show_designator": pin["show_number"], "color": r.pin_color})
+                      "show_name": pin["show_name"], "show_designator": pin["show_number"], "color": r.pin_color,
+                      **({"designator_margin": _mil(pin["number_margin"])} if pin.get("number_margin") else {})})
     return {"address": "schlib.symbol." + symbol["name"].lower(), "kind": "symbol", "name": symbol["name"],
             "spec": {"description": symbol["description"], "implementations": [], "primitives": prims}}
 

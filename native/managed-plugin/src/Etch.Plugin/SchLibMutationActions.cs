@@ -325,6 +325,13 @@ internal static class SchLibMutationActions
                 pin.SetState_PinLength(pinLength);
                 pin.SetState_ShowName(Bool(spec, "show_name", true));
                 pin.SetState_ShowDesignator(Bool(spec, "show_designator", true));
+                // Pin number distance from the body: 0 = Altium's default position, > 0 = custom margin (coords).
+                var designatorMargin = Int(spec, "designator_margin_internal", 0);
+                if (designatorMargin < 0)
+                    throw new ApiException(400, "INVALID_PIN_DESIGNATOR_MARGIN", "designator_margin_internal must not be negative.");
+                pin.SetState_Designator_PositionMode(designatorMargin > 0 ? SCH.TPinItemMode.ePinItemMode_Custom : SCH.TPinItemMode.ePinItemMode_Default);
+                if (designatorMargin > 0)
+                    pin.SetState_Designator_CustomPosition_Margin(designatorMargin);
                 pin.SetState_IsHidden(Bool(spec, "hidden", false));
                 if (spec.TryGetProperty("hidden_net_name", out _))
                     pin.SetState_HiddenNetName(JsonFields.String(spec, "hidden_net_name")!);

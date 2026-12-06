@@ -8,7 +8,12 @@
    "name": "RES",
    "spec": {
     "description": "Chip resistor",
-    "implementations": [],
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2)",
+      "model_name": "RESC1608X55N"
+     }
+    ],
     "primitives": [
      {
       "at": [
@@ -101,7 +106,12 @@
    "name": "CAP",
    "spec": {
     "description": "Ceramic capacitor",
-    "implementations": [],
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2)",
+      "model_name": "CAPC1608X90N"
+     }
+    ],
     "primitives": [
      {
       "at": [
@@ -219,7 +229,12 @@
    "name": "LED",
    "spec": {
     "description": "Light-emitting diode",
-    "implementations": [],
+    "implementations": [
+     {
+      "map_as_string": "(1:A),(2:K)",
+      "model_name": "LEDC1608X80N"
+     }
+    ],
     "primitives": [
      {
       "at": [
@@ -411,7 +426,12 @@
    "name": "TP",
    "spec": {
     "description": "Test point",
-    "implementations": [],
+    "implementations": [
+     {
+      "map_as_string": "(1:1)",
+      "model_name": "TP150R"
+     }
+    ],
     "primitives": [
      {
       "at": [
@@ -489,7 +509,12 @@
    "name": "LDO_3V3_SOT23-5",
    "spec": {
     "description": "3.3 V 600 mA LDO regulator, SOT-23-5 (AP2112K-3.3 pinout)",
-    "implementations": [],
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4),(5:5)",
+      "model_name": "SOT95P280X145-5N"
+     }
+    ],
     "primitives": [
      {
       "at": [
@@ -615,7 +640,12 @@
    "name": "USB_C_POWER",
    "spec": {
     "description": "USB Type-C receptacle, power only (VBUS, CC1, CC2, GND, shield)",
-    "implementations": [],
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4),(5:5)",
+      "model_name": "USB_C_RECEPT_TOP_16P"
+     }
+    ],
     "primitives": [
      {
       "at": [
@@ -741,7 +771,12 @@
    "name": "HDR_1X2",
    "spec": {
     "description": "Pin header 1x2, 2.54 mm: 3.3 V output",
-    "implementations": [],
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2)",
+      "model_name": "HDR254P1X02V"
+     }
+    ],
     "primitives": [
      {
       "at": [
@@ -822,7 +857,12 @@
    "name": "HDR_1X6",
    "spec": {
     "description": "Pin header 1x6, 2.54 mm: I2C host connector",
-    "implementations": [],
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4),(5:5),(6:6)",
+      "model_name": "HDR254P1X06V"
+     }
+    ],
     "primitives": [
      {
       "at": [
@@ -963,7 +1003,12 @@
    "name": "TEMP_SENSOR_I2C",
    "spec": {
     "description": "Digital temperature sensor, I2C, SOIC-8 (LM75 pinout)",
-    "implementations": [],
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4),(5:5),(6:6),(7:7),(8:8)",
+      "model_name": "SOIC127P600X175-8N"
+     }
+    ],
     "primitives": [
      {
       "at": [
@@ -1012,6 +1057,7 @@
       ],
       "color": "#000000",
       "designator": "8",
+      "designator_margin": "130mil",
       "electrical": "Power",
       "kind": "pin",
       "length": "200mil",
@@ -1027,6 +1073,7 @@
       ],
       "color": "#000000",
       "designator": "1",
+      "designator_margin": "130mil",
       "electrical": "I/O",
       "kind": "pin",
       "length": "200mil",
@@ -1042,6 +1089,7 @@
       ],
       "color": "#000000",
       "designator": "2",
+      "designator_margin": "130mil",
       "electrical": "Input",
       "kind": "pin",
       "length": "200mil",
@@ -1057,6 +1105,7 @@
       ],
       "color": "#000000",
       "designator": "7",
+      "designator_margin": "130mil",
       "electrical": "Input",
       "kind": "pin",
       "length": "200mil",
@@ -1072,6 +1121,7 @@
       ],
       "color": "#000000",
       "designator": "6",
+      "designator_margin": "130mil",
       "electrical": "Input",
       "kind": "pin",
       "length": "200mil",
@@ -1087,6 +1137,7 @@
       ],
       "color": "#000000",
       "designator": "5",
+      "designator_margin": "130mil",
       "electrical": "Input",
       "kind": "pin",
       "length": "200mil",
@@ -1102,6 +1153,7 @@
       ],
       "color": "#000000",
       "designator": "4",
+      "designator_margin": "130mil",
       "electrical": "Power",
       "kind": "pin",
       "length": "200mil",
