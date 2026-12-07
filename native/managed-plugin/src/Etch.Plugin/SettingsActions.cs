@@ -18,7 +18,7 @@ namespace Etch.Plugin;
 /// names are denied before any access. Preferences are global to the Windows user and Altium writes them
 /// to disk when it exits normally.
 /// </summary>
-internal static class SettingsActions
+internal static partial class SettingsActions
 {
     internal const string Advanced = "advanced";
     internal const string PcbEditor = "pcb_editor";
@@ -28,123 +28,7 @@ internal static class SettingsActions
         "license|licence|licensing|seat|account|signin|sign.?in|sign.?on|log.?in|log.?on|altium.?365|altium.?live|workspace|vault|cloud|credential|password|token|secret|oauth|authenticat|subscription|entitlement|activation",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    // Reviewed Advanced Settings keys (2026-09 research catalog): local engine/editor behaviour only.
-    private static readonly string[] AdvancedKeys =
-    [
-        "Draftsman.OCC.UseModelCache", "Draftsman.TeighaNet", "Draftsman.UI.SoftwareRender",
-        "OCC.AdvancedMemoryManager", "PCB.DRC.OnlineOptimization", "PCB.DRC.PerformanceMetrics",
-        "PCB.Multithreading.DRC", "PCB.Multithreading.Gloss", "PCB.Multithreading.Iterator",
-        "PCB.Multithreading.MeshingConcurrency", "PCB.Multithreading.PolygonPourByLayer", "PCB.Pad.CustomMasks",
-        "PCB.Pad.CustomShape", "PCB.Pad.CustomShape.CornerRadiusAbsolute", "PCB.Pad.CustomShape.Donut",
-        "PCB.Pad.CustomShape.RectanglesCorners", "PCB.Pad.CustomShape.SnapPoints", "PCB.PasteMask.Displaying3D",
-        "PCB.PasteMask.NoPaste", "PCB.PasteMask.OutputForVariants", "PCB.PasteMask.Percentage",
-        "PCB.Polygon.AdvancedDynamicPour", "PCB.Polygon.AdvancedPour", "PCB.Polygon.AdvancedPour.ExternalQueue",
-        "PCB.Polygon.AdvancedPour.Hatched", "PCB.Polygon.AdvancedPour.NoDiffusion", "PCB.PolygonSameNetClearance",
-        "PCB.Rendering.DrawArcBaseGeometry", "PCB.Rendering.MultiselectionDrag", "PCB.Rendering.SelfIntersectedRegions",
-        "PCB.Routing.AdvancedDPRetrace", "PCB.Routing.AnyAngleDiffPairRouter", "PCB.Routing.AnyAngleRetrace",
-        "PCB.Routing.DragLimitedExpansion", "PCB.Routing.EnableAutoShrinking", "PCB.Routing.EnableDiffPairAutoShrinking",
-        "PCB.Routing.EnhancedPadEntry", "PCB.Routing.GlossRetracePanel", "PCB.Routing.RoundedDPTransitions",
-        "PCB.Routing.ShowPreview", "PCB.Rules.CheckReturnPathVia", "PCB.Rules.CheckRoutingTopology",
-        "PCB.Rules.ClearanceByLayer", "PCB.Rules.DeadCopperInNet", "PCB.Rules.DeadCopperNoNet",
-        "PCB.Rules.DiffpairPhaseMatching", "PCB.Rules.HoleClearance", "PCB.Rules.RelativeTarget",
-        "PCB.Rules.ReturnPathIgnoreArea", "PCB.Rules.ReturnPathViaDetection", "PCB.Rules.RoutingNeckDown",
-        "PCB.Rules.RuleSets", "PCB.Rules.UpdateQueryOnComponentDesignatorChange", "PCB.Rules.UpdateQueryOnPolygonNameChange",
-        "PCB.Rules.Width.CopperLoopsCalculation", "PCB.Rules.ZAxisClearanceRule", "PCB.SolderMaskZeroExpansion",
-        "PCB.TraceTuning.AdvancedSolver", "PCB.TraceTuning.AutoTuning", "PCB.TraceTuning.AutoTuning.FreeForm",
-        "PCB.TraceTuning.FillingStrength", "PCB.TraceTuning.InteractivePhaseTuning", "PCB.TraceTuning.PhaseTuning",
-        "PCB.TraceTuning.Sawtooth.Rounding", "PCB.TraceTuning.UseAdvancedAccordions", "Schematic.AdvancedNetStaggering",
-        "Schematic.AutoGenerateSupplyNetsRule", "Schematic.CompactAutopositionForDiscreteParts", "Schematic.Drawing.UseAntiAliasing",
-        "Schematic.DynamicCompiler.Navigator.Autorefresh", "Schematic.ExportPDF.UseBitmapTransparency", "Schematic.ExtraPerformanceOptimizations",
-        "Schematic.FindTextAsModelessDialog", "Schematic.ForceLoadDynamicParametersInIPP", "Schematic.GroupUndo",
-        "Schematic.SchLib.SheetSizeX", "Schematic.SchLib.SheetSizeY", "Schematic.ShowPropertiesDuringMove",
-        "Schematic.ShowRecursiveParametersInIPP", "Schematic.SmartComponentPlacement", "Schematic.UI.ShowMoreOrLessParameters",
-        "Schematic.UndoStackSize", "Schematic.UseAutomaticCrossReferences", "Schematic.UseAutomaticSheetNumbering",
-        "System.MBAEngine.UseOpenCascade", "System.Multithreading.All", "System.Multithreading.Compiler",
-        "System.UI.SoftwareRender", "UI.UseActiveBar",
-    ];
-
-    // Reviewed public scalar getters; the setter is the matching SetState_/Set_ member when one exists.
-    private static readonly string[] PcbGetters =
-    [
-        "GetState_UndoRedoStackSize", "GetState_SingleLayerMode",
-        "GetState_LockPreRoutes", "Internal_GetState_FromTosDisplayMode",
-        "Internal_GetState_PadTypesDisplayMode", "GetState_DraftTrackThreshold",
-        "GetState_CleanRedraw", "GetState_ShowInvisibleObjects",
-        "GetState_DisplaySpecialStrings", "GetState_RedrawLayerOnToggle",
-        "GetState_UseNetColorForHighlight", "GetState_HighlightFull",
-        "GetState_ShowAllPrimitivesInHighlightedNets", "GetState_UseTransparent",
-        "GetState_UseDithered", "GetState_ShowPadNets",
-        "GetState_ShowPadNumbers", "GetState_ShowTestPoints",
-        "GetState_ShowViaNets", "GetState_ShowStatusInfo",
-        "GetState_ShowStatusInterval", "Internal_GetState_BoardCursorType",
-        "GetState_TextToRectSize", "GetState_AutoPan",
-        "GetState_LayerDrawingOrderCount", "GetState_Paste_InSameClass",
-        "GetState_Paste_OnSameLayer", "GetState_Paste_InSameNet",
-        "GetState_Paste_HasSameDesignator", "GetState_RepeatRotateItem",
-        "GetState_RepeatCircular", "GetState_RepeatDegrees",
-        "GetState_RepeatX", "GetState_RepeatY",
-        "Internal_GetState_RepeatXUnit", "Internal_GetState_RepeatYUnit",
-        "GetState_RepeatCountDefault", "GetState_CheckPatterns",
-        "GetState_CheckComments", "GetState_NetlistReportFile",
-        "GetState_NetlistReportDialog", "GetState_DeleteUnconnectedComps",
-        "GetState_DeleteUnconnectedPrims", "GetState_GlobalEditIncludeArcsWithTracks",
-        "GetState_ValidateOnLoad", "GetState_SaveDefs",
-        "GetState_DoOnlineDRC", "GetState_LoopRemoval",
-        "GetState_UseSmartTrackEnds", "GetState_DeleteDeadEnds",
-        "GetState_QuestionDelete", "GetState_QuestionGlobalChange",
-        "GetState_QuestionDrag", "GetState_NearestComponent",
-        "GetState_RemoveDuplicatesOnOutput", "GetState_DuplicateDesignatorsAllowed",
-        "GetState_AutoVia", "GetState_SnapToCentre",
-        "GetState_ReportsCSV", "GetState_ClickClearsSelection",
-        "GetState_MustHoldShiftToSelect", "GetState_DoubleClickRunsInspector",
-        "GetState_DefaultPrimsPermanent", "Internal_GetState_DragMode",
-        "GetState_RotationStep", "GetState_OnlySelectVisible",
-        "GetState_PlaceShoveDepth", "Internal_GetState_AutoPanMode",
-        "GetState_AutoPanSmallStep", "GetState_AutoPanLargeStep",
-        "Internal_GetState_AutoPanUnit", "GetState_AutoPanSpeed",
-        "Internal_GetState_InteractiveRouteMode", "GetState_PolygonThreshold",
-        "Internal_GetState_PolygonRepour", "GetState_PlowThroughPolygons",
-        "GetState_ProtectLockedPrimitives", "GetState_ConfirmSelectionMemoryClear",
-        "Internal_GetState_ComponentMoveKind", "Internal_GetState_SameNamePadstackReplacementMode",
-        "Internal_GetState_PadstackUpdateFromGlobalsOnLoad", "Internal_GetState_PlaneDrawMode",
-        "GetState_PadViaMinFontSize", "GetState_MinPadViaObjectSizeInPixels",
-        "GetState_ShowComponentRefPoint", "GetState_ShadowsInPCB",
-        "GetState_AmbiguityMenu", "GetState_AmbiguityThreshold",
-        "Internal_GetState_LayerNameDisplayMode",
-    ];
-
-    private static readonly string[] SchGetters =
-    [
-        "Get_SnapToCenter", "Get_UseOrcadPortWidth",
-        "Get_AutoBackupTime", "Get_AutoBackupFileCount",
-        "Get_SelectionReference", "Get_UndoRedoStackSize",
-        "Get_ConvertSpecialStrings", "Get_MaintainOrthogonal",
-        "Get_DisplayPrinterFonts", "Get_AutoZoom",
-        "Get_HotSpotGridDistance", "Get_SnapToHotSpot",
-        "Get_OptimizePolylines", "Get_ComponentsCutWires",
-        "Get_AddTemplateToClipBoard", "Get_AutoPanJumpDistance",
-        "Get_AutoPanShiftJumpDistance", "Get_PinNameMargin",
-        "Get_PinNumberMargin", "Get_DefaultPrimsPermanent",
-        "Get_IgnoreSelection", "Get_ClickClearsSelection",
-        "Get_DoubleClickRunsInspector", "Get_MultiPartNamingMethod",
-        "Get_Sensitivity", "Get_SingleSlashNegation",
-        "Get_RunInPlaceEditing", "Get_BufferedPainting",
-        "Get_Metafile_NoERCMarkers", "Get_Metafile_ParameterSets",
-        "Get_Metafile_Probes", "Get_Metafile_Blankets",
-        "Get_Metafile_Notes", "Get_Metafile_NotesCollapsed",
-        "Get_ConfirmSelectionMemoryClear", "Get_MarkManualParameters",
-        "Get_CtrlDbleClickGoesDown", "Get_CutterGridSizeMultiple",
-        "Get_CutterFixedLength", "Get_AlwaysDrag",
-        "Get_ShowPinDirection", "Get_StringIncRemoveLeadingZero",
-        "Get_ExpandComponentDesignators", "Get_ExpandNetLabelsText",
-        "Get_ExpandPortsName", "Get_ExpandSheetNumber",
-        "Get_ExpandDocumentNumber", "Get_PhysicalViewDimLevel",
-        "Get_AllowDeviceSheetEditing", "Get_WatermarkDeviceSheet",
-        "Get_WatermarkReadOnlySheet", "Get_DefaultPrimOverridesLibraryComment",
-        "Get_DefaultPrimOverridesLibraryDesignator", "Get_SpatialAnalysisDuringDragging",
-        "Get_PinNameVerticalMargin", "Get_PinNameHorizontalMargin",
-        "Get_PinDesignatorHorizontalMargin", "Get_PinDesignatorVerticalMargin",
-    ];
+    // Reviewed keys, their risk class and the derived key lists live in SettingsCatalogue.cs.
 
     /// <summary>Settings that change geometry, rule evaluation or multi-board behaviour; their fingerprint
     /// is recorded with canary results.</summary>
@@ -173,16 +57,38 @@ internal static class SettingsActions
         var allowOtherAltium = JsonFields.Bool(parameters, "allow_other_altium", false);
         if (!parameters.TryGetProperty("changes", out var changesElement) || changesElement.ValueKind != JsonValueKind.Array || changesElement.GetArrayLength() is < 1 or > 64)
             throw new ApiException(400, "SETTINGS_CHANGES_REQUIRED", "Provide 1-64 changes as {section, key, from, to}.");
-        // Altium writes preferences on exit; a second process exiting later would overwrite these.
-        var altiumProcesses = Process.GetProcessesByName("X2").Length;
-        if (altiumProcesses > 1 && !allowOtherAltium)
-            throw new ApiException(409, "SETTINGS_OTHER_ALTIUM_RUNNING", "Close every other Altium instance before changing global preferences.", new { altium_processes = altiumProcesses });
         var changes = changesElement.EnumerateArray().Select(value =>
         {
             JsonFields.Only(value, "altium.settings.apply change", "section", "key", "from", "to");
             return (Section: JsonFields.String(value, "section") ?? "", Key: JsonFields.String(value, "key") ?? "", From: value.GetProperty("from"), To: value.GetProperty("to"));
         }).ToArray();
-        if (changes.Select(value => (value.Section, value.Key)).Distinct().Count() != changes.Length)
+        RequireOtherAltium(allowOtherAltium);
+        return ApplyCore(client, changes).Result;
+    }
+
+    /// <summary>The write-back hazard text shared by both apply routes and their receipts.</summary>
+    internal const string WriteBackWarning =
+        "Other Altium processes of this Windows user run. Measured on Altium 26.12: Advanced Settings are stored at once " +
+        "(they survive a forced kill), while PCB/schematic editor preferences live in the process's memory (a forced kill " +
+        "loses them) and Altium saves them when that process exits normally. So another instance that exits normally later " +
+        "can write its older editor preferences back; re-check with settings.inspect after the other instances close.";
+
+    internal static int OtherAltiumProcesses() => Math.Max(0, Process.GetProcessesByName("X2").Length - 1);
+
+    internal static void RequireOtherAltium(bool allowOtherAltium)
+    {
+        var others = OtherAltiumProcesses();
+        if (others > 0 && !allowOtherAltium)
+            throw new ApiException(409, "SETTINGS_OTHER_ALTIUM_RUNNING", "Close every other Altium instance before changing global preferences, or pass allow_other_altium (see the write-back warning).", new { altium_processes = others + 1, warning = WriteBackWarning });
+    }
+
+    internal sealed record Applied(object Result, IReadOnlyList<(string Section, string Key, string Type, object? From, object? To, object? Readback)> Changes);
+
+    /// <summary>Typed write of expected-value-bound changes: readback per key, full rollback on any failure.</summary>
+    internal static Applied ApplyCore(IClient client, IReadOnlyList<(string Section, string Key, JsonElement From, JsonElement To)> changes)
+    {
+        var altiumProcesses = OtherAltiumProcesses() + 1;
+        if (changes.Select(value => (value.Section, value.Key)).Distinct().Count() != changes.Count)
             throw new ApiException(400, "SETTINGS_CHANGE_DUPLICATE", "Each setting may appear once.");
         var before = Census(client, changes.Select(value => (value.Section, value.Key)).ToArray()).ToDictionary(value => (value.Section, value.Key));
         var plan = changes.Select(change =>
@@ -199,6 +105,7 @@ internal static class SettingsActions
         }).Where(item => !Equals(item.current.Value, item.to)).ToArray();
 
         var written = new List<Setting>();
+        var readbacks = new Dictionary<(string, string), object?>();
         try
         {
             foreach (var (current, to) in plan)
@@ -206,6 +113,7 @@ internal static class SettingsActions
                 Write(client, current, to);
                 written.Add(current);
                 var readback = Census(client, [(current.Section, current.Key)]).Single();
+                readbacks[(current.Section, current.Key)] = readback.Value;
                 if (!Equals(readback.Value, to))
                     throw new ApiException(422, "SETTINGS_WRITE_NOT_ADOPTED", $"Altium did not adopt {current.Section}/{current.Key}.", new { section = current.Section, key = current.Key, requested = to, readback = readback.Value });
             }
@@ -230,7 +138,7 @@ internal static class SettingsActions
             throw new ApiException(422, "SETTINGS_APPLY_FAILED", error.Message, new { rolled_back = rollback });
         }
         var after = Census(client, null);
-        return new
+        var result = new
         {
             schema = "org.etch.altium-settings-apply",
             version = "1.0.0",
@@ -239,12 +147,28 @@ internal static class SettingsActions
             settings = Describe(after, false),
             persisted = "Altium writes preferences to disk when it exits normally; some engine settings take effect only after a restart.",
             other_altium_processes = altiumProcesses - 1,
-            shared_preferences_warning = altiumProcesses > 1 ? "Other Altium processes of this Windows user run; one that exits normally later may write its own values back." : null,
+            shared_preferences_warning = altiumProcesses > 1 ? WriteBackWarning : null,
             authority = "public IInternalOptions writer / IPCB_SystemOptions / ISch_Preferences setters with per-key expected value, readback and rollback"
         };
+        return new Applied(result, plan.Select(item => (item.current.Section, item.current.Key, item.current.Type, item.current.Value, (object?)item.to, readbacks.GetValueOrDefault((item.current.Section, item.current.Key)))).ToArray());
     }
 
-    internal static bool IsDeniedName(string name) => DeniedName.IsMatch(name);
+    /// <summary>Reviewed rows (optionally only <paramref name="only"/>) as plain records for the settings.* umbrella.</summary>
+    internal static IReadOnlyList<(string Section, string Key, string Type, object? Value, object? Default, bool Writable)> Rows(IClient client, (string Section, string Key)[]? only) =>
+        Census(client, only).Select(value => (value.Section, value.Key, value.Type, value.Value, value.Default, value.Writable)).ToArray();
+
+    internal static string FingerprintOf(IClient client, (string Section, string Key)[]? only) => Fingerprint(Census(client, only));
+
+    /// <summary>Risk class of a reviewed key (R0/R1/R2), or null when the key is not reviewed.</summary>
+    internal static string? RiskOf(string section, string key) => section switch
+    {
+        Advanced => AdvancedRisk.GetValueOrDefault(key),
+        PcbEditor => PcbRisk.FirstOrDefault(item => KeyOf(item.Key) == key).Value,
+        SchEditor => SchRisk.FirstOrDefault(item => KeyOf(item.Key) == key).Value,
+        _ => null
+    };
+
+    internal static bool IsDeniedName(string name) => DeniedName.IsMatch(name) || ReviewedDenied.Contains(name);
     internal static bool IsReviewedAdvanced(string key) => AdvancedKeys.Contains(key, StringComparer.Ordinal);
     internal static bool IsReviewedTyped(Type contract, string getter) =>
         contract == typeof(PCB.IPCB_SystemOptions) ? PcbGetters.Contains(getter, StringComparer.Ordinal)
@@ -284,7 +208,7 @@ internal static class SettingsActions
             var writable = raw is R.IInternalOptionsWriter;
             foreach (var key in AdvancedKeys.Where(key => Wanted(Advanced, key)))
             {
-                if (DeniedName.IsMatch(key) || !options.OptionExists(key))
+                if (SettingsCensus.Denied(key) || !options.OptionExists(key))
                     continue;
                 var type = reader.GetOptionType(key);
                 (object? value, object? fallback) = type switch
@@ -332,7 +256,10 @@ internal static class SettingsActions
             catch (TargetInvocationException error) { throw error.InnerException ?? error; }
             if (value is double number && !double.IsFinite(number))
                 throw new ApiException(409, "SETTINGS_VALUE_NONFINITE", key);
-            var type = method.ReturnType == typeof(bool) ? "bool" : method.ReturnType == typeof(int) ? "int" : "double";
+            // Colours (TColor) come back as uint: carried as int (24-bit values) and converted back on write.
+            if (value is uint colour)
+                value = unchecked((int)colour);
+            var type = method.ReturnType == typeof(bool) ? "bool" : method.ReturnType == typeof(int) || method.ReturnType == typeof(uint) ? "int" : "double";
             yield return new(section, key, type, value, null, null, null, Setter(contract, getter, method.ReturnType) is not null);
         }
     }
@@ -344,7 +271,9 @@ internal static class SettingsActions
         {
             var candidate = contract.GetMethods(BindingFlags.Public | BindingFlags.Instance).SingleOrDefault(method =>
                 method.Name == name && method.ReturnType == typeof(void) && method.GetParameters().Length == 1 &&
-                (method.GetParameters()[0].ParameterType == valueType || (valueType == typeof(int) && method.GetParameters()[0].ParameterType.IsEnum)));
+                (method.GetParameters()[0].ParameterType == valueType ||
+                 (valueType == typeof(int) && (method.GetParameters()[0].ParameterType.IsEnum || method.GetParameters()[0].ParameterType == typeof(uint))) ||
+                 (valueType == typeof(uint) && method.GetParameters()[0].ParameterType == typeof(uint))));
             if (candidate is not null)
                 return candidate;
         }
@@ -372,7 +301,7 @@ internal static class SettingsActions
         var valueType = setting.Type switch { "bool" => typeof(bool), "int" => typeof(int), _ => typeof(double) };
         var setter = Setter(contract, getter, valueType) ?? throw new ApiException(409, "SETTINGS_KEY_NOT_WRITABLE", setting.Key);
         var parameter = setter.GetParameters()[0].ParameterType;
-        var argument = parameter.IsEnum ? Enum.ToObject(parameter, (int)value!) : value;
+        var argument = parameter.IsEnum ? Enum.ToObject(parameter, (int)value!) : parameter == typeof(uint) ? unchecked((uint)(int)value!) : value;
         try { setter.Invoke(receiver, [argument]); }
         catch (TargetInvocationException error) { throw error.InnerException ?? error; }
     }
@@ -381,6 +310,8 @@ internal static class SettingsActions
         getter.StartsWith("Internal_GetState_", StringComparison.Ordinal) ? getter["Internal_GetState_".Length..]
         : getter.StartsWith("GetState_", StringComparison.Ordinal) ? getter["GetState_".Length..]
         : getter.StartsWith("Get_", StringComparison.Ordinal) ? getter["Get_".Length..] : getter;
+
+    internal static object TypedValue(JsonElement value, string type, string key) => Typed(value, type, key);
 
     private static object Typed(JsonElement value, string type, string key) => (type, value.ValueKind) switch
     {

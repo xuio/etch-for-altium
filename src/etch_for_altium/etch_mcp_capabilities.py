@@ -1048,6 +1048,12 @@ ACTIONS: dict[str, dict] = {
     'schematic.topology.inspect': _d('read', {
         "artifact_path": "output-path", "compile": "value", "project_path": "design-doc",
     }),
+    'settings.apply': _d('write-host', {"plan": "value", "approval_path": "output-path", "attribution_ledger_path": "output-path", "allow_other_altium": "value", "accept_restart": "value"}),
+    'settings.export': _d('read', {"sections": "value"}),
+    'settings.import': _d('read', {"profile": "value", "profile_id": "handle"}),
+    'settings.inspect': _d('read', {"sections": "value", "keys": "value"}),
+    'settings.plan': _d('read', {"changes": "value"}),
+    'settings.restore': _d('write-host', {"receipt_id": "handle", "allow_other_altium": "value", "accept_restart": "value"}),
     'si_pi.carriers.capture': _d('write-artifact', {
         "artifact_path": "output-path", "carriers": "value", "expected_outjob_sha256": "handle",
         "expected_pcb_manifest_hash": "handle", "expected_pcb_sha256": "handle", "expected_project_sha256": "handle",

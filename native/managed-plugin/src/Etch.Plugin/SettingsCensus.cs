@@ -174,6 +174,13 @@ internal static class SettingsCensus
                 row["write_route"] = setter is null ? null : $"{contract.Name}.{setter.Name}";
                 row["writable"] = setter is not null;
                 if (Denied(key)) { row["risk"] = "D"; row["value_type"] = "not read"; result.Add(row); continue; }
+                if (contract == typeof(PCB.IPCB_InteractiveRoutingOptions))
+                {
+                    // Reviewed: transient interactive-routing geometry (start/mid/end points, arc state), not a preference.
+                    row["reviewed"] = true; row["risk"] = "state"; row["note"] = "transient routing state; never written by settings.*";
+                    result.Add(row);
+                    continue;
+                }
                 row["risk"] = Risk(key);
                 if (receiver is not null && kind is "bool" or "int" or "double" or "enum")
                 {

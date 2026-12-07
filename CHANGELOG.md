@@ -7,6 +7,8 @@ which always share one version number.
 
 - Added `altium.settings.census`: a read-only, build-stamped census of the Altium preference surface (all Advanced Settings names behind a fail-closed deny filter, typed PCB/schematic preference getter/setter pairs, options-manager key names).
 - Added `altium.settings.backup_probe` (diagnostic): probes Altium's own preference save/load; on 26.12 it writes no file yet.
+- Added the `settings.*` family: `settings.inspect` (values with risk, tier and effect), `settings.plan` (hash-bound), `settings.apply` (typed backup of every reviewed key, expected-value write, readback, full rollback, receipt; R2 items need an operator approval, restart-effect items need `accept_restart`), `settings.restore` (from a receipt), and `settings.export`/`settings.import` (a portable profile; import only plans). Project and document settings route to their typed writers. `altium.settings.get/apply` stay as aliases.
+- The reviewed preference catalogue now covers every non-denied scalar Advanced Setting (295), every typed PCB editor scalar pair including the colours (97) and the schematic preferences (58); interactive-routing state is classified as state, not a preference. Three more Advanced Settings are denied (remote debugging, exception reporting).
 - `altium.settings.apply` accepts `allow_other_altium` and reports other running Altium processes; `UI.UseActiveBar` is now a reviewed Advanced Setting (setting it to false hides the schematic Active Bar that blocked highlight captures).
 
 ### Added

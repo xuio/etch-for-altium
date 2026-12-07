@@ -225,6 +225,8 @@
     <Compile Include="..\Etch.Plugin\ServerConfig.cs" Link="ServerConfig.cs" />
     <Compile Include="..\Etch.Plugin\SettingsActions.cs" Link="SettingsActions.cs" />
     <Compile Include="..\Etch.Plugin\SettingsCensus.cs" Link="SettingsCensus.cs" />
+    <Compile Include="..\Etch.Plugin\SettingsCatalogue.cs" Link="SettingsCatalogue.cs" />
+    <Compile Include="..\Etch.Plugin\SettingsUmbrella.cs" Link="SettingsUmbrella.cs" />
     <Compile Include="..\Etch.Plugin\InstanceConfiguration.cs" Link="InstanceConfiguration.cs" />
     <Compile Include="..\Etch.Plugin\ForegroundLease.cs" Link="ForegroundLease.cs" />
     <Compile Include="..\Etch.Plugin\VariantActions.cs" Link="VariantActions.cs" />

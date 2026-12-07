@@ -4400,6 +4400,80 @@
       }
     },
     {
+      "action": "settings.apply",
+      "description": "Apply a settings plan: typed backup of every reviewed key, expected-value write, readback, full rollback on any mismatch, receipt. R2 items need a sealed operator approval of the plan hash; restart-effect items need accept_restart.",
+      "effect": "write-host",
+      "family": "system",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "accept_restart": "value",
+        "allow_other_altium": "value",
+        "approval_path": "output-path",
+        "attribution_ledger_path": "output-path",
+        "plan": "value"
+      }
+    },
+    {
+      "action": "settings.export",
+      "description": "Portable profile of every reviewed, writable preference value (strings and denied names never read), stored under the instance work root.",
+      "effect": "read",
+      "family": "system",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "sections": "value"
+      }
+    },
+    {
+      "action": "settings.import",
+      "description": "Turn a settings profile into a hash-bound plan against the current values; never writes. Unreviewed or unknown keys are listed and skipped; denied keys refuse.",
+      "effect": "read",
+      "family": "system",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "profile": "value",
+        "profile_id": "handle"
+      }
+    },
+    {
+      "action": "settings.inspect",
+      "description": "Reviewed Altium preferences with risk class, approval tier (low/approval) and effect (live/restart), fingerprints, the engine fingerprint and the routes of project/document settings owned by their typed writers; denied names are never read.",
+      "effect": "read",
+      "family": "system",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "keys": "value",
+        "sections": "value"
+      }
+    },
+    {
+      "action": "settings.plan",
+      "description": "Hash-bound plan of {section, key, to} preference changes against the current values (from, to, risk, tier, effect per item); denied keys refuse, unreviewed keys stay read-only, project/document settings route to their typed writers.",
+      "effect": "read",
+      "family": "system",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "changes": "value"
+      }
+    },
+    {
+      "action": "settings.restore",
+      "description": "Write the prior values of a settings receipt back (expected current = the applied values) from its typed backup, with readback and rollback; writes a restore receipt.",
+      "effect": "write-host",
+      "family": "system",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "accept_restart": "value",
+        "allow_other_altium": "value",
+        "receipt_id": "handle"
+      }
+    },
+    {
       "action": "si_pi.carriers.capture",
       "description": "Capture opaque primary IPC-2581 and secondary ODB++ carriers from isolated native Folder Structure media, bound to exact project, PCB, verified managed layer-stack, variant, OutJob and generator-settings hashes; payloads are never parsed or rewritten.",
       "effect": "write-artifact",

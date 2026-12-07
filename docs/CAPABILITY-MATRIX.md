@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **336**.
+Total actions: **342**.
 
 ## connectivity
 
@@ -398,6 +398,12 @@ Total actions: **336**.
 | `bulk.execute` | `available` | yes | yes | Execute a bounded ordered batch of promoted typed actions with per-item results and timings. |
 | `change_set.apply` | `available` | yes | yes | Execute promoted SDK actions with all-resource backup, rollback and close/reopen verification. |
 | `change_set.plan` | `available` | no | yes | Plan an atomic dependency-ordered multi-document transaction against exact native hashes. |
+| `settings.apply` | `available` | yes | yes | Apply a settings plan: typed backup of every reviewed key, expected-value write, readback, full rollback on any mismatch, receipt. R2 items need a sealed operator approval of the plan hash; restart-effect items need accept_restart. |
+| `settings.export` | `available` | no | yes | Portable profile of every reviewed, writable preference value (strings and denied names never read), stored under the instance work root. |
+| `settings.import` | `available` | no | yes | Turn a settings profile into a hash-bound plan against the current values; never writes. Unreviewed or unknown keys are listed and skipped; denied keys refuse. |
+| `settings.inspect` | `available` | no | yes | Reviewed Altium preferences with risk class, approval tier (low/approval) and effect (live/restart), fingerprints, the engine fingerprint and the routes of project/document settings owned by their typed writers; denied names are never read. |
+| `settings.plan` | `available` | no | yes | Hash-bound plan of {section, key, to} preference changes against the current values (from, to, risk, tier, effect per item); denied keys refuse, unreviewed keys stay read-only, project/document settings route to their typed writers. |
+| `settings.restore` | `available` | yes | yes | Write the prior values of a settings receipt back (expected current = the applied values) from its typed backup, with readback and rollback; writes a restore receipt. |
 | `system.fault_canary` | `available` | no | yes | Deliberate contained main-thread job failure for resilience testing. |
 | `system.messages_canary` | `available` | yes | yes | Emit bounded synthetic native Messages rows to validate job-envelope sampling and artifact spill, then allow explicit cleanup. |
 | `system.native_bindings.status` | `available` | no | yes | Presence-only check of the dynamically resolved native bindings declared for the running Altium version: exact module hashes, managed signatures/DispIds, and OPTIONAL-RE entries only when the build includes that module; nothing is invoked. |
