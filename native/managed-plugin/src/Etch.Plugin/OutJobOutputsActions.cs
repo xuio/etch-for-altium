@@ -35,7 +35,9 @@ internal static class OutJobOutputsActions
         new("nc-drill", "Fabrication", "NC Drill", "NC Drill Files", "pcb", "Generate Files", "Folder Structure"),
         new("odb", "Fabrication", "ODB", "ODB++ Files", "pcb", "Generate Files", "Folder Structure"),
         new("ipc-2581", "Fabrication", "IPC2581", "IPC-2581 Files", "pcb", "Generate Files", "Folder Structure", Ipc2581Record),
-        new("bom", "Report", "BOM_PartType", "Bill of Materials", "pcb", "Generate Files", "Folder Structure"),
+        // Altium's Simple BOM generator (text and CSV): a new BOM_PartType outputer has no report settings and writes
+        // nothing (26.12: "Files Generated: 0").
+        new("bom", "Report", "SimpleBOM", "Simple BOM", "pcb", "Generate Files", "Folder Structure", "Record=SimpleBOMView|SimpleBOMMode=0"),
     ];
 
     // A new outputer has no configuration record, and Altium then generates nothing useful (Gerber: no layer plotted,
@@ -382,13 +384,9 @@ internal static class OutJobOutputsActions
 
     private static WS_Interfaces.IWSM_Outputer? Match(List<WS_Interfaces.IWSM_Outputer> outputers, Wanted want)
     {
-        var hits = outputers.Where(value => (Same(value.DM_GeneratorName(), want.Preset.Generator) || (ReadbackNames.TryGetValue(want.Preset.Generator, out var alias) && Same(value.DM_GeneratorName(), alias)))
-            && value.DM_ViewName().Equals(want.View, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var hits = outputers.Where(value => Same(value.DM_GeneratorName(), want.Preset.Generator) && value.DM_ViewName().Equals(want.View, StringComparison.OrdinalIgnoreCase)).ToArray();
         return hits.Length > 1 ? throw new ApiException(409, "OUTJOB_OUTPUT_AMBIGUOUS", want.View) : hits.FirstOrDefault();
     }
-
-    /// <summary>Factory generator names that a created outputer reports under another name (26.12: BOM_PartType reads back as BOM).</summary>
-    private static readonly Dictionary<string, string> ReadbackNames = new(StringComparer.OrdinalIgnoreCase) { ["BOM_PartType"] = "BOM" };
 
     /// <summary>Generator identity ignoring case and spaces (the factory takes "Gerber X2"; readback may spell it without the space).</summary>
     private static bool Same(string? native, string preset) => string.Equals((native ?? "").Replace(" ", ""), preset.Replace(" ", ""), StringComparison.OrdinalIgnoreCase);
