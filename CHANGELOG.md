@@ -194,6 +194,12 @@ which always share one version number.
 
 ### Changed
 
+- `pcb.import` with `format` `idf` or `ipc-2581` now refuses before the PcbDoc is opened, focused or backed up, and
+  `details.native_route` says which native route Altium 26.12 has (IDF: the "IDF Board" import entry, which needs a
+  modal file dialog; IPC-2581: no importer installed). A project format (`kicad`, `eagle`, `orcad`, `pads`, ...) is
+  answered with its ImporterManager controller in `details.project_importer`. docs/MANAGED-API.md has the import route
+  table.
+
 - `pcb.connectivity.plan` and `pcb.connectivity.apply` refuse `assign-primitive-net` for a pad that still has copper
   on its old net touching it (tracks, arcs, vias, fills, regions or pour pieces): moving it would short the two nets,
   and the copper would stay on the old net. The refusal is `CONNECTIVITY_PRIMITIVE_HAS_ROUTED_COPPER` (422), raised

@@ -22,6 +22,19 @@ internal static class PcbExchangeActions
         ["idf"] = ["ExportIDF", "ExportIdf"],
         ["step"] = ["ExportSTEP", "ExportStep"]
     };
+    // Altium 26.12 census of every native import route (pcb.exchange.discover plus the PCB:Import entry list). Only
+    // DXF has a headless parser; the rest stay guarded until a dialog-free native route is proven on the host.
+    private static readonly Dictionary<string, object> NativeImportRoutes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["idf"] = new { route = "PCB:Import entry 'IDF Board' (LoadIDF filter)", headless = false, reason = "the menu entry asks for the file in a modal dialog; the ImporterManager has no IDF controller and no typed IDF importer interface exists" },
+        ["ipc-2581"] = new { route = "none", headless = false, reason = "no IPC-2581 importer is installed; IPC-2581 is export-only through an OutJob" }
+    };
+    // Formats Altium imports as a whole new project through an ImporterManager controller (the Import Wizard).
+    private static readonly Dictionary<string, string> ProjectImporterControllers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["kicad"] = "KiCad", ["eagle"] = "EAGLE", ["orcad"] = "Orcad", ["pads"] = "PADS", ["allegro"] = "AllegroPCB",
+        ["pcad"] = "PCAD", ["p-cad"] = "PCAD", ["cadstar"] = "CADSTAR", ["expedition"] = "Expedition", ["dxdesigner"] = "DxDesigner"
+    };
     private static readonly string[] OutJobFormats = ["gerber", "gerber-x2", "nc-drill", "odb++", "ipc-2581", "pick-place", "test-point", "bom"];
 
     internal static object Discover(IClient client, JsonElement parameters)
@@ -109,12 +122,18 @@ internal static class PcbExchangeActions
         if (!ImportCommands.TryGetValue(format, out var aliases))
             throw new ApiException(400, "PCB_IMPORT_FORMAT_UNSUPPORTED", format, new
             {
-                supported = ImportCommands.Keys
+                supported = ImportCommands.Keys,
+                project_importer = ProjectImporterControllers.TryGetValue(format, out var controller)
+                    ? new { controller, route = "ImporterManager controller (Import Wizard); it creates a new Altium project rather than editing a PcbDoc", probe = "pcb.exchange.discover probe_paths" }
+                    : null
             });
         var source = ServerConfig.Load().RequireAllowedPath(Required(parameters, "source_path"));
         if (!File.Exists(source))
             throw new ApiException(404, "IMPORT_SOURCE_NOT_FOUND", source);
         ValidateMapping(parameters);
+        // Non-DXF formats need a registered headless command. Resolve it before the board is opened, focused or
+        // backed up, so a host without one refuses without touching the document.
+        var nativeCommand = format == "dxf" ? default((string Process, string Server, string Command, IReadOnlyDictionary<string, string> DefaultParameters)?) : ResolveImportCommand(client, format, aliases);
         var document = IClientHelper.GetDocumentByPath(client, boardPath) ?? IClientHelper.OpenDocument(client, "PCB", boardPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", boardPath);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", boardPath);
@@ -135,7 +154,7 @@ internal static class PcbExchangeActions
             }
             else
             {
-                var command = ResolveCommand(client, aliases);
+                var command = nativeCommand!.Value;
                 var defaults = new Dictionary<string, string> { { "FileName", source }, { "ImportFile", source }, { "Units", JsonFields.String(parameters, "units") ?? "Metric" }, { "Origin", JsonFields.String(parameters, "origin") ?? "Absolute" }, { "DisableDialog", "True" } };
                 foreach (var pair in command.DefaultParameters)
                     defaults[pair.Key] = pair.Value;
@@ -263,6 +282,21 @@ internal static class PcbExchangeActions
         {
             aliases
         });
+    }
+
+    private static (string Process, string Server, string Command, IReadOnlyDictionary<string, string> DefaultParameters) ResolveImportCommand(IClient client, string format, string[] aliases)
+    {
+        try { return ResolveCommand(client, aliases); }
+        catch (ApiException error) when (error.Code is "HEADLESS_NATIVE_IMPORT_UNAVAILABLE" or "NATIVE_EXCHANGE_COMMAND_NOT_REGISTERED")
+        {
+            throw new ApiException(409, "HEADLESS_NATIVE_IMPORT_UNAVAILABLE", $"Installed Altium has no headless native {format} importer; the PcbDoc was not opened or changed.", new
+            {
+                format,
+                aliases,
+                native_route = NativeImportRoutes.GetValueOrDefault(format),
+                cause = error.Code
+            });
+        }
     }
 
     private sealed record DynamicImportEntry(int Index, string Caption, bool Enabled, bool Visible, string ImageFile);

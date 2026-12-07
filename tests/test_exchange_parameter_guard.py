@@ -22,7 +22,7 @@ def _method(text: str, signature: str) -> str:
 
 @pytest.mark.parametrize("signature, later", [
     ("internal static object Import(IClient client, JsonElement parameters)",
-     ["Path(parameters, \"path\")", "Hash(boardPath)", "OpenDocument(", "Backup(boardPath)", "ResolveCommand(",
+     ["Path(parameters, \"path\")", "Hash(boardPath)", "OpenDocument(", "Backup(boardPath)", "ResolveImportCommand(",
       "NativeDxfImport.Apply("]),
     ("internal static object Export(IClient client, JsonElement parameters)",
      ["Path(parameters, \"path\")", "Directory.CreateDirectory(", "OpenDocument(", "ResolveCommand("]),

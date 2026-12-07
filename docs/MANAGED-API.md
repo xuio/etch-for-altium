@@ -1844,6 +1844,26 @@ unmapped or unsupported entities by default, is backup/rollback protected, and
 requires safe-save plus close/reopen geometric readback. IDF/IPC-2581 direct
 import and direct board export remain guarded.
 
+Import routes in Altium 26.12 (census by `pcb.exchange.discover`, with
+`probe_paths` and with a PcbDoc in the current view):
+
+| Format | Native route | Headless | etch |
+|---|---|---|---|
+| DXF/DWG | `Altium.Dxf` parser plus typed IPCB factories | yes | `pcb.import format=dxf` |
+| IDF board (`.emn`/`.brd`/`.idb`) | `PCB:Import` entry "IDF Board" (LoadIDF filter) | no: the entry asks for the file in a modal dialog; no ImporterManager controller, no typed IDF interface | refused |
+| IPC-2581 | none installed (export only, through an OutJob) | no | refused |
+| KiCad, EAGLE, OrCAD, PADS, Allegro, P-CAD, CADSTAR, Expedition | ImporterManager controller (Import Wizard); `CanImportFile` accepts `.kicad_pcb`, EAGLE `.brd` and PADS ASCII `.asc` | not proven: the typed `CreateImporterFile`/`Analyze`/`Import` calls exist but build a new project and have not been run without the wizard | probe only (`pcb.exchange.discover probe_paths`) |
+| Gerber | `PCB:Import` entries "Gerber File" and "Gerber Batch" | no: menu entries with a file dialog | not wired |
+| ODB++ | no PCB import entry (CAM documents only) | no | not wired |
+| STEP (enclosure) | `pcb.mcad.apply` writes outline, holes and keepouts from the MCAD exchange | yes for those objects; a STEP body as a board object is not proven | `pcb.mcad.apply` |
+
+For `idf` and `ipc-2581`, `pcb.import` refuses with `HEADLESS_NATIVE_IMPORT_UNAVAILABLE`
+before the PcbDoc is opened, focused or backed up; `details.native_route` names the
+route Altium has. A project format given to `pcb.import` (`kicad`, `eagle`, `orcad`,
+`pads`, ...) is refused with `PCB_IMPORT_FORMAT_UNSUPPORTED` and
+`details.project_importer` names its ImporterManager controller. The modal
+Importer Manager (`RunImporterManagerDialog`) is never dispatched.
+
 PCB construction includes typed operations for stackup, controlled impedance,
 rules, board outline/cutouts, rigid-flex mode, bending lines, pad/via stacks,
 polygon priority and repour. Controlled-impedance inspection and apply are
