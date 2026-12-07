@@ -23,6 +23,14 @@ which always share one version number.
   check) through Altium's typed rule objects: add, edit in place, remove, close/reopen readback and `batch_check`, the
   same as the other kinds. `etch board pull`/`apply` carry them, and a re-plan after apply is empty. They report through
   DRC only; copper is never changed to fix a finding. Board Outline Clearance stays read-only (no public setter).
+- `etch reuse capture|plan|apply`: reusable design blocks as etch-owned files. `capture` reads one sheet-book page and the
+  source board (read-only) into a sealed block: the page, its sheet symbol and netlist slice, the parts relative to an
+  anchor part, and the block's own copper (copper that leaves the block is cut at the last block pad it passes; stubs
+  that end in nothing are dropped). `plan` places it once per instance: its own child sheet and sheet symbol (with net
+  labels and optional No ERC markers), next free designators (an instance already in the book keeps its own), a net
+  map, and a `pcb.room.apply` plan (anchor position, 0/90/180/270 rotation, copper, one `BLK_<instance>` class).
+  Overlaps on the sheet or the board are conflicts. `apply` runs the sheet book (bound to the project's managed state),
+  the ECO, the room apply, a repour and `pcb.room.verify`; a second plan is empty. No new host action.
 
 ### Fixed
 

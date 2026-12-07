@@ -1,0 +1,133 @@
+"""Reuse blocks: capture, designator/net remap, transform, determinism, idempotent book merge."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from etch_for_altium import etch_reuse as r
+
+BOOK = json.loads((Path(__file__).resolve().parents[1] / "examples" / "demo-usb-ldo" / "EtchDemo.book.json").read_text())
+
+# Source board slice in the demo's shape (nm): U2 anchor, two pull-ups, one decoupler.
+COMPONENTS = {
+    "U2": {"at_nm": [28_000_000, 15_000_000], "rotation_udeg": 180_000_000, "side": "top", "locked": True},
+    "C3": {"at_nm": [25_525_001, 11_200_000], "rotation_udeg": 90_000_000, "side": "top", "locked": True},
+    "R4": {"at_nm": [34_000_001, 12_270_001], "rotation_udeg": 270_000_000, "side": "top", "locked": True},
+    "R5": {"at_nm": [34_500_000, 15_190_000], "rotation_udeg": 90_000_000, "side": "top", "locked": True},
+    "R6": {"at_nm": [35_000_001, 19_000_000], "rotation_udeg": 90_000_000, "side": "top", "locked": True},
+    "J3": {"at_nm": [37_500_001, 16_905_000], "rotation_udeg": 180_000_000, "side": "top", "locked": True},
+}
+PADS = [
+    {"designator": "U2", "name": "1", "net": "SDA", "at_nm": [30_475_000, 13_095_000], "size_nm": [1_500_000, 600_000]},
+    {"designator": "U2", "name": "2", "net": "SCL", "at_nm": [30_475_000, 14_365_000], "size_nm": [1_500_000, 600_000]},
+    {"designator": "U2", "name": "4", "net": "GND", "at_nm": [30_475_000, 16_905_000], "size_nm": [1_500_000, 600_000]},
+    {"designator": "U2", "name": "8", "net": "+3V3", "at_nm": [25_525_000, 13_095_000], "size_nm": [1_500_000, 600_000]},
+    {"designator": "R4", "name": "1", "net": "SDA", "at_nm": [34_000_000, 13_045_000], "size_nm": [900_000, 950_000]},
+    {"designator": "R5", "name": "1", "net": "SCL", "at_nm": [34_500_000, 14_415_000], "size_nm": [900_000, 950_000]},
+    {"designator": "R6", "name": "1", "net": "ALERT", "at_nm": [35_000_000, 18_175_000], "size_nm": [900_000, 950_000]},
+    {"designator": "C3", "name": "2", "net": "+3V3", "at_nm": [25_525_000, 11_975_000], "size_nm": [900_000, 1_000_000]},
+    {"designator": "J3", "name": "2", "net": "SDA", "at_nm": [37_500_000, 13_095_000], "size_nm": [1_700_000, 1_700_000]},
+]
+ROUTES = [
+    # SDA runs U2.1 -> past R4.1 -> J3.2 (outside the block): cut at R4.1.
+    {"id": "a", "family": "track", "net": "SDA", "layer": "Top Layer", "start_nm": [30_475_000, 13_095_000], "end_nm": [37_500_000, 13_095_000], "width_nm": 250_000},
+    # SCL ends inside the region but beyond R5.1 in nothing: trimmed back to R5.1.
+    {"id": "b", "family": "track", "net": "SCL", "layer": "Top Layer", "start_nm": [30_475_000, 14_365_000], "end_nm": [36_229_000, 14_365_000], "width_nm": 250_000},
+    # GND stub to a via inside the region: kept with the via.
+    {"id": "c", "family": "track", "net": "GND", "layer": "Top Layer", "start_nm": [30_475_000, 16_905_000], "end_nm": [30_475_000, 18_000_000], "width_nm": 500_000},
+    {"id": "d", "family": "via", "net": "GND", "at_nm": [30_475_000, 18_000_000], "diameter_nm": 600_000, "hole_diameter_nm": 300_000},
+    # A stitching via nothing reaches: dropped.
+    {"id": "e", "family": "via", "net": "GND", "at_nm": [27_000_000, 12_000_000], "diameter_nm": 600_000, "hole_diameter_nm": 300_000},
+    # +3V3 feed from outside: dropped (nothing inside to cut at).
+    {"id": "f", "family": "track", "net": "+3V3", "layer": "Top Layer", "start_nm": [10_000_000, 13_095_000], "end_nm": [25_525_000, 13_095_000], "width_nm": 500_000},
+    # A net the block does not have: ignored.
+    {"id": "g", "family": "track", "net": "VBUS", "layer": "Top Layer", "start_nm": [26_000_000, 14_000_000], "end_nm": [27_000_000, 14_000_000], "width_nm": 500_000},
+]
+
+
+def block() -> dict:
+    return r.capture(book=BOOK, page_key="SENSOR", components=COMPONENTS, pads=PADS, routes=ROUTES, anchor="U2", block_id="sensor")
+
+
+def test_capture_clips_trims_and_prunes():
+    b = block()
+    copper = {(c["net"], c["family"]): c for c in b["pcb"]["copper"]}
+    assert set(copper) == {("SDA", "track"), ("SCL", "track"), ("GND", "track"), ("GND", "via")}
+    assert copper[("SDA", "track")]["end_nm"] == [34_000_000 - 28_000_000, 0 - 1_905_000]   # cut at R4.1, block frame
+    assert copper[("SCL", "track")]["end_nm"][0] == 34_500_000 - 28_000_000                 # trimmed back to R5.1
+    assert b["schematic"]["designators"] == ["C3", "R4", "R5", "R6", "U2"]
+    assert b["schematic"]["parent_page_key"] == "TOP" and b["pcb"]["components"]["U2"]["at_nm"] == [0, 0]
+    assert r.verify_block(b) is b
+
+
+def test_capture_is_deterministic_and_sealed():
+    assert r.canonical(block()) == r.canonical(block())
+    tampered = {**block(), "block_id": "other"}
+    with pytest.raises(r.ReuseError) as error:
+        r.verify_block(tampered)
+    assert error.value.code == "REUSE_BLOCK_HASH_MISMATCH"
+
+
+def test_allocate_skips_taken_and_honours_explicit():
+    taken = {"U1", "U2", "C1", "C2", "C3", "R1", "R6"}
+    got = r.allocate(["C3", "R4", "R5", "R6", "U2"], taken)
+    assert got == {"C3": "C4", "R4": "R7", "R5": "R8", "R6": "R9", "U2": "U3"}
+    assert not set(got.values()) & taken
+    assert r.allocate(["U2", "C3"], taken, {"U2": "U10"})["U2"] == "U10"
+    with pytest.raises(r.ReuseError):
+        r.allocate(["U2"], taken, {"U2": "U1"})
+
+
+def test_rotation_transform_is_exact():
+    assert r.rotate([3, 1], 90) == [-1, 3] and r.rotate([3, 1], 180) == [-3, -1] and r.rotate([3, 1], 270) == [1, -3]
+    assert r.to_target([1_000, 0], [10_000, 20_000], 180) == [9_000, 20_000]
+
+
+def test_plan_remaps_designators_nets_and_rotates():
+    placements = [{"instance": "B", "sheet_at": {"x": 90_000_000, "y": 42_000_000}, "at_nm": [10_000_000, 38_000_000], "rotation": 180,
+                   "nets": {"SDA": "SDA_B"}, "no_erc": ["SCL"]}]
+    p = r.plan(block(), BOOK, placements=placements, board_components={})
+    inst = p["instances"][0]
+    assert inst["designators"]["U2"] == "U3" and inst["nets"]["SDA"] == "SDA_B" and inst["nets"]["GND"] == "GND"
+    ops = p["room_plan"]["operations"]
+    u = next(o for o in ops if o["properties"].get("designator") == "U3")
+    assert u["properties"]["at_nm"] == [10_000_000, 38_000_000] and u["properties"]["rotation_udeg"] == 0  # 180 + 180
+    sda = next(o for o in ops if o["family"] == "track" and o["properties"]["net_name"] == "SDA_B")
+    assert sda["properties"]["start_nm"] == [10_000_000 - 2_475_000, 38_000_000 + 1_905_000]
+    child = next(c for c in p["book"]["children"] if c["id"] == "sensor-b")
+    assert {o["name"] for o in child["objects"] if o["kind"] == "port"} == {"SDA_B", "SCL", "ALERT"}
+    assert all(o["id"].endswith("_B") for o in child["objects"] if "id" in o)
+    members = {row["net"]: row["members"] for row in p["book"]["expected_netlist"]}
+    assert "sheet:SENSOR_B::U3.1" in members["SDA_B"] and "sheet:SENSOR_B::C4.1" in members["GND"]
+    assert p["applicable"] and p["book_changed"]
+
+
+def test_second_plan_against_merged_book_is_unchanged_and_keeps_designators():
+    placements = [{"instance": "B", "sheet_at": {"x": 90_000_000, "y": 42_000_000}, "at_nm": [10_000_000, 38_000_000]},
+                  {"instance": "C", "sheet_at": {"x": 90_000_000, "y": 29_000_000}, "at_nm": [29_000_000, 40_000_000], "rotation": 90}]
+    first = r.plan(block(), BOOK, placements=placements, board_components={})
+    second = r.plan(block(), first["book"], placements=placements, board_components={})
+    assert not second["book_changed"]
+    assert [i["designators"] for i in first["instances"]] == [i["designators"] for i in second["instances"]]
+    assert first["room_plan"]["plan_hash"] == second["room_plan"]["plan_hash"]
+    only_b = r.plan(block(), first["book"], placements=placements[:1], board_components={})
+    assert not only_b["book_changed"]
+
+
+def test_conflicts_block_the_plan():
+    on_top = [{"instance": "B", "sheet_at": {"x": 40_000_000, "y": 20_000_000}, "at_nm": [28_000_000, 15_000_000]}]
+    p = r.plan(block(), BOOK, placements=on_top, board_components={"X1": {"at_nm": [30_000_000, 16_000_000]}})
+    codes = {c["code"] for c in p["conflicts"]}
+    assert {"REUSE_SHEET_OVERLAP", "REUSE_BOARD_OVERLAP"} <= codes and not p["applicable"]
+    with pytest.raises(r.ReuseError):
+        r.verify_plan(p)
+    with pytest.raises(r.ReuseError):
+        r.plan(block(), BOOK, placements=[{"instance": "B", "sheet_at": {"x": 0, "y": 0}, "at_nm": [0, 0], "nets": {"NOPE": "X"}}])
+
+
+def test_bind_book_uses_state_hashes():
+    bound = r.bind_book(BOOK, {"project": "sha256:p", "pages": {"TOP": "sha256:t", "SENSOR": "sha256:s"}})
+    assert bound["bindings"]["prior_project_state"] == "sha256:p"
+    assert bound["bindings"]["prior_children"] == {"sensor": "sha256:s"}

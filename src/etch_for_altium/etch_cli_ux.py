@@ -38,6 +38,7 @@ GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("board", "Board setup (stackup, rules, classes) as a JSON file"),
         ("mcad", "Enclosure exchange: board STEP out, outline and holes in"),
         ("sheets", "Plan and apply a schematic sheet book; keep hand edits"),
+        ("reuse", "Reusable blocks: capture a sheet + layout, place it again"),
         ("drift", "Hash-bound project drift report (no Altium)"),
     )),
     ("Libraries", (
@@ -116,6 +117,8 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
              "etch mcad import boards/main/Main.PrjPcb from-mcad.json --only holes --dry-run"),
     "sheets": ("etch sheets plan book.json --project boards/main/Main.PrjPcb",
                "etch sheets restore DIGITAL --project boards/main/Main.PrjPcb"),
+    "reuse": ("etch reuse capture C:\\Work\\Src\\Src.PcbDoc --book src.book.json --page SENSOR --anchor U2 --out sensor.block.json",
+              "etch reuse plan C:\\Work\\Dst\\Dst.PcbDoc --block sensor.block.json --book dst.book.json --placements place.json --out reuse.plan.json"),
     "ipc": ("etch ipc footprints/out/QFN-batch.csv",),
     "model": ("etch model inspect libs/work/mylib.PcbLib SOT-23",
               "etch model preview libs/work/mylib.PcbLib SOT-23 --coarse"),

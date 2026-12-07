@@ -21,6 +21,7 @@ Project and board files:
   board       Board setup (stackup, rules, classes) as a JSON file
   mcad        Enclosure exchange: board STEP out, outline and holes in
   sheets      Plan and apply a schematic sheet book; keep hand edits
+  reuse       Reusable blocks: capture a sheet + layout, place it again
   drift       Hash-bound project drift report (no Altium)
 
 Libraries:
