@@ -60,6 +60,7 @@
     "harness.document.create",
     "harness.document.inspect",
     "harness.inspect",
+    "harness.wiring.apply",
     "ipc_footprint.batch",
     "ipc_footprint.control_profile",
     "ipc_footprint.discover",

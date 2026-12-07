@@ -1790,6 +1790,44 @@ widen what a request may do.
   read-only derived state in Altium, so the result retains `native_harness_type`
   and separately reports the effective type from the physically connected
   connector. Connector ports are resolved from the native body geometry.
+- Harness Design documents (`*.WirDoc` wiring diagrams, `*.LdrDoc` layout
+  drawings), typed schematic SDK only:
+  - `harness.document.create` makes an empty document through Altium's own
+    new-document route and can attach it to a project (hash-guarded, rollback).
+  - `harness.document.inspect` reads the sheet, object counts and `content`:
+    connectors (harness components) with their pins (designator, name, electrical
+    end, connected wire ids), wires (vertices, label, primary colour name, the
+    pin ids Altium connected each end to, cables and inline splices), and the
+    other harness objects (splices, cables, bundles with length, layout
+    connection points, each with `wiring_origin` when Altium records one).
+    Objects are dispatched on Altium's object id; a .NET type test across object
+    kinds raises "Interface not supported" inside Altium on 26.12.
+  - `harness.wiring.apply` writes wiring diagram content: `connectors`
+    (`id`, `designator`, `at_internal` [x, y] of the body edge the pins leave
+    from, `side` left|right, optional `pitch_internal` (default 100 mil),
+    `comment`, `pins` [{`designator`, `name`}]) and `wires` (`id`,
+    `from`/`to` as `<connector id>.<pin designator>`, optional `color_name`
+    from Altium's wire colour names such as `Red`, optional `designator`).
+    Objects are created with `SchObjectFactory` (`eHarnessComponent`,
+    `eHarnessPin`, `eHarnessWire`) and registered on the sheet; each wire runs
+    pin end to pin end (one bend column when the rows differ). The call is
+    bound to `expected_sha256`, keeps a backup and rolls back on failure. It is
+    idempotent by the stable ids: content that already reads back as requested
+    (including text positions) returns `unchanged` without saving; otherwise
+    the managed objects are replaced. After save, close and reopen, the readback
+    must show every wire end connected (by Altium) to the requested pins.
+  - `etch_for_altium.harness_wiring.plan_from_harnesses` builds the
+    `harness.wiring.apply` parameters for two boards from `harness.inspect`
+    definitions or from the sheets' harness connectors (`schematic.inspect`
+    with `include_primitives`): one connector per board and harness id, one
+    pin per entry, one wire per entry both boards carry.
+  - `render.document` renders WirDoc and LdrDoc sheets like a SchDoc (2D,
+    vector sheet export when available).
+  - Not covered: layout drawing content. Bundles, connection points and
+    lengths are read back, but the SDK exposes no setter that creates them
+    from a wiring diagram, and a layout drawing next to a wiring diagram in a
+    board project stays empty. Cables, splices, twists and shields are read
+    only.
 - `project.snapshot` / `project.semantic_diff`: persist deterministic native
   project, document, compiled connectivity, variant, harness, parameter and
   Messages state, then report stable-ID changes to buses, entries, connectors,

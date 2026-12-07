@@ -161,6 +161,12 @@ which always share one version number.
   Generation), so the next ECO adds a room per channel. A Repeat change refuses while project documents are open
   (`CHANNELS_PROJECT_DOCUMENTS_OPEN`). Proven on Altium 26.12, with a two-sheet demo book in `examples/demo-channels`.
 
+- Harness wiring diagram content: `harness.wiring.apply` writes harness connectors with pins and pin-to-pin
+  wires into a `*.WirDoc` through the typed schematic SDK (hash-bound, backup and rollback, idempotent by
+  stable ids, Altium's own wire-to-pin connectivity read back after reopen). `harness.document.inspect` now
+  returns the document content (connectors, pins, wires and their connected pins, splices, cables, bundles,
+  connection points). `etch_for_altium.harness_wiring.plan_from_harnesses` plans the cable between two boards
+  from their harness definitions or harness connectors. `render.document` renders WirDoc and LdrDoc sheets.
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
   existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on

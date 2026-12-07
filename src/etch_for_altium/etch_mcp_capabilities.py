@@ -309,6 +309,9 @@ ACTIONS: dict[str, dict] = {
         "expected_project_sha256": "handle", "kind": "value", "path": "design-doc", "project_path": "design-doc",
     }),
     'harness.document.inspect': _d('read', {"path": "design-doc"}),
+    'harness.wiring.apply': _d('write-design', {
+        "connectors": "value", "expected_sha256": "handle", "path": "design-doc", "wires": "value",
+    }),
     'harness.apply': _d('write-design', {
         "allow_delete": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
     }),
