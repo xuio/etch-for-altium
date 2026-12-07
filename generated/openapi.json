@@ -287,6 +287,7 @@
               "pcb.panel.apply",
               "pcb.panel.inspect",
               "pcb.panel.plan",
+              "pcb.placement.plan",
               "pcb.planes.apply",
               "pcb.planes.inspect",
               "pcb.query",

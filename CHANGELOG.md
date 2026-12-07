@@ -202,6 +202,17 @@ which always share one version number.
   against the FPGA part's pins and nets in the compiled schematic. It lists mismatched pins (a swapped pair points
   at each other), pins only in the file, signal pins the file does not assign, and pins assigned twice. Bus ports
   `name[n]` map to the bus-member net `nameN`; names compare case-insensitively; `net_map` covers renamed ports.
+- `pcb.placement.plan`: read-only placement proposal for named components or a room's members, inside the room or
+  a rectangle. Courtyards (courtyard layer, else pads and bodies plus the courtyard margin) never overlap, parts stay
+  inside the room and the board and off keepouts, origins snap to the grid, connected parts stay close, decoupling
+  capacitors go next to their IC's supply pin and locked parts never move. The result lists pose edits for
+  `design.pcb.plan`/`design.pcb.apply` (`placement_moves.apply_placement_moves` writes them into a pulled bundle)
+  plus a ratsnest score. Planning an applied result again proposes no change. `mode: "native"` scores Altium's own
+  Arrange Within Room, run on a scratch copy, for comparison. Connectors (profile prefixes J, P, CN, or the
+  `connectors` list) whose body reaches past their pins on one side are placed first, flush on a board edge the room
+  reaches (`connector_edge_offset_mm`, default 0) and turned so they open out of the board; when the room reaches no
+  board edge the plan reports `connector_not_on_edge` instead of guessing (`connector_placement: "free"` keeps the
+  plain room-edge pull).
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
   existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on
