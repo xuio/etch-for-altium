@@ -4,6 +4,7 @@ import json
 import tarfile
 
 import pytest
+import re
 from pathlib import Path
 
 from etch_for_altium import etch_ops
@@ -297,6 +298,8 @@ def test_sheets_never_applies_over_a_stale_hand_edit_and_keeps_receipts_outside_
     applied = clean.calls[1][1]
     assert applied["expected_plan_hash"] == "sha256:p" and summary["applied"] and summary["netlist_match"] is True
     assert applied["receipt_path"].startswith("C:\\w\\.etch-sheets\\Book\\") and not applied["receipt_path"].startswith("C:\\w\\p\\")
+    # one receipt per apply, so a later incremental apply of the same book is not blocked by BOOK_RECEIPT_EXISTS
+    assert re.search(r"\.apply-receipt\.\d{8}T\d{12}Z\.json$", applied["receipt_path"]), applied["receipt_path"]
 
 
 def test_staging_reverifies_a_slot_the_host_lost(tmp_path, monkeypatch):

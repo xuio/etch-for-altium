@@ -549,11 +549,9 @@ internal static partial class RenderActions
     private static JsonObject CaptureHighlightedSch(IClient client, string path, string output, string sourceHash, int width, int height, HighlightRequest request, PanelScope panels,
         SCH.ISch_Document sheet, int count, List<(string? UniqueId, int ObjectId)> natives, object[] records, string stem)
     {
-        ZoomSchematic(sheet, false);
-        sheet.GraphicallyInvalidate();
-        Pump(180);
-        panels.HideVisible();
-        var baseline = CaptureStable(client, path, sourceHash, output, stem + "-baseline", 0, "2d", null, width, height, true, "schdoc");
+        // Baseline: the whole sheet fitted to the settled canvas (panels hidden first, then the fit).
+        var baseline = CaptureStable(client, path, sourceHash, output, stem + "-baseline", 0, "2d", null, width, height, true, "schdoc",
+            new { canvas_settle = SettleSchCanvas(client, sheet, panels) });
 
         // 3. Refresh(true) applies the Filter-panel visualisation and zooms to the results.
         CaptureResult? highlighted = null;
@@ -564,8 +562,9 @@ internal static partial class RenderActions
             ApplySchematicFilter(applied, request.Expression);
             sheet.GraphicallyInvalidate();
             Pump(180);
-            panels.HideVisible();
-            highlighted = CaptureStable(client, path, sourceHash, output, stem + "-highlight", 0, "2d", null, width, height, true, "schdoc");
+            // Refresh(true) zooms to the results: fit the whole sheet again so all three frames share one camera.
+            highlighted = CaptureStable(client, path, sourceHash, output, stem + "-highlight", 0, "2d", null, width, height, true, "schdoc",
+                new { canvas_settle = SettleSchCanvas(client, sheet, panels) });
         }
         catch (Exception error) { failure = error; }
 
@@ -582,8 +581,8 @@ internal static partial class RenderActions
         }
         if (failure is not null)
             ExceptionDispatchInfo.Capture(failure).Throw();
-        panels.HideVisible();
-        var restored = CaptureStable(client, path, sourceHash, output, stem + "-restored", 0, "2d", null, width, height, true, "schdoc");
+        var restored = CaptureStable(client, path, sourceHash, output, stem + "-restored", 0, "2d", null, width, height, true, "schdoc",
+            new { canvas_settle = SettleSchCanvas(client, sheet, panels) });
         RequireCleanupProven(baseline, restored);
         var highlight = HighlightBlock(request, count, natives.Select(value => value.UniqueId), records, ["Altium.Sch.DataModel.Eco.SchFilterResultSet(1).Refresh(true)"], baseline, highlighted!, restored);
         return CaptureNode(highlighted!, null, highlight);

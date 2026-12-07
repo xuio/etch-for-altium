@@ -326,7 +326,30 @@ internal static class SchRegionMath
     /// <summary>A window above the canvas in Z-order (a preceding sibling of the canvas or of any ancestor) or a child of the canvas.</summary>
     /// <remarks><paramref name="FullyTransparent"/>: WS_EX_LAYERED with LWA_ALPHA and alpha 0 (GetLayeredWindowAttributes), which paints
     /// nothing (review U6b D5); a layered window whose attributes cannot be read (UpdateLayeredWindow) stays covering.</remarks>
-    internal sealed record WindowInfo(string Class, Rectangle Screen, bool Visible, bool Cloaked, bool Minimized, string Relation, bool FullyTransparent = false);
+    internal sealed record WindowInfo(string Class, Rectangle Screen, bool Visible, bool Cloaked, bool Minimized, string Relation, bool FullyTransparent = false, string? Title = null, string? Owner = null);
+
+    /// <summary>The largest size of the source's aspect ratio inside a width x height box (same rounding as the capture
+    /// scaler, so the scaled canvas fills the image exactly: no letterbox bands).</summary>
+    internal static (int Width, int Height) FitInside(int sourceWidth, int sourceHeight, int boxWidth, int boxHeight)
+    {
+        if (sourceWidth <= 0 || sourceHeight <= 0)
+            return (boxWidth, boxHeight);
+        var scale = Math.Min(boxWidth / (double)sourceWidth, boxHeight / (double)sourceHeight);
+        return (Math.Max(1, (int)Math.Round(sourceWidth * scale)), Math.Max(1, (int)Math.Round(sourceHeight * scale)));
+    }
+
+    /// <summary>A window title safe for a refusal (S8 capture-obscured diagnostics): empty stays null; a title that names a
+    /// document or path (a file extension, a drive or a path separator) is redacted, so other documents never leak into a receipt;
+    /// anything else is cut to 60 characters.</summary>
+    internal static string? SafeWindowTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            return null;
+        var text = title.Trim();
+        if (text.Contains('\\') || text.Contains('/') || System.Text.RegularExpressions.Regex.IsMatch(text, @"\.[A-Za-z][A-Za-z0-9]{1,9}\b|^[A-Za-z]:"))
+            return "(redacted: names a document)";
+        return text.Length <= 60 ? text : text[..60] + "...";
+    }
 
     /// <summary>The canvas's visible client area (screen px): its client rect clipped by every ancestor's client rect.
     /// Empty when any of them is empty or they do not overlap.</summary>
