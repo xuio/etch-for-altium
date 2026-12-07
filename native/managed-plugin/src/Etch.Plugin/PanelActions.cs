@@ -333,10 +333,14 @@ internal static class PanelActions
         return null;
     }
 
+    /// <summary>True when the pad prints paste: paste enabled and not a manual expansion that shrinks it to nothing.</summary>
     static bool HasPaste(PCB.IPCB_Pad pad)
     {
         var primitive2 = (PCB.IPCB_Primitive2)pad;
-        return PCB.IPCB_Primitive2Helper.GetState_PasteMaskExpansionMode(primitive2) != AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask") && primitive2.GetState_PasteMaskEnabled();
+        var mode = PCB.IPCB_Primitive2Helper.GetState_PasteMaskExpansionMode(primitive2);
+        if (mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask") || !primitive2.GetState_PasteMaskEnabled())
+            return false;
+        return !(mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual") && 2L * -primitive2.GetState_PasteMaskExpansion() >= pad.GetState_TopXSize());
     }
 
     static long[][] ReadOutline(PCB.IPCB_Board board)
@@ -553,11 +557,16 @@ internal static class PanelActions
         }
     }
 
-    /// <summary>Fiducial: copper dot with a manual solder mask opening of the requested diameter; tooling hole: mask by rule.
-    /// Neither gets paste.</summary>
-    static JsonElement MaskState(PanelLayoutCore.Pad spec) => spec.Kind == "fiducial"
-        ? Element(new { paste_mask_expansion_mode = "no-mask", solder_mask_expansion_mode = "manual", solder_mask_expansion_internal = NativeUnits.NanometersToCoord((spec.MaskOpening - spec.Diameter) / 2), paste_mask_enabled = false })
-        : Element(new { paste_mask_expansion_mode = "no-mask", solder_mask_expansion_mode = "rule", paste_mask_enabled = false });
+    /// <summary>Fiducial: copper dot with a manual solder mask opening of the requested diameter; tooling hole: mask by
+    /// rule. Neither gets paste: Altium's factory pad cannot take UsePaste=false without a native seed, so the paste is a
+    /// manual expansion of minus the pad radius (a zero-size aperture, which the Gerber writer omits).</summary>
+    static JsonElement MaskState(PanelLayoutCore.Pad spec)
+    {
+        var noPaste = -NativeUnits.NanometersToCoord(spec.Diameter / 2);
+        return spec.Kind == "fiducial"
+            ? Element(new { paste_mask_expansion_mode = "manual", paste_mask_expansion_internal = noPaste, solder_mask_expansion_mode = "manual", solder_mask_expansion_internal = NativeUnits.NanometersToCoord((spec.MaskOpening - spec.Diameter) / 2) })
+            : Element(new { paste_mask_expansion_mode = "manual", paste_mask_expansion_internal = noPaste, solder_mask_expansion_mode = "rule" });
+    }
 
     static PCB.IPCB_Primitive CreatePad(PCB.IPCB_ServerInterface server, PanelLayoutCore.Pad spec)
     {
