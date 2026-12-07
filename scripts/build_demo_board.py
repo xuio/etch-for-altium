@@ -12,7 +12,7 @@ sheet template (``etch sheets --template``). Everything else comes from ``exampl
  5. ``eco``       etch open + etch eco --apply (components, nets, classes from the schematic)
  6. ``place``     design.pcb.pull, component transforms + the two GND pours into the desired bundle,
                   design.pcb.plan + design.pcb.apply (a candidate work root applies without an approval)
- 7. ``rules``     pcb.rules.apply (board.json rules)
+ 7. ``rules``     pcb.rules.apply (board.json rules; Component Clearance into the batch DRC set)
  8. ``routes``    pcb.routing.topology.apply (board.json routing), pcb.maintenance.run repour-all
  9. ``stitch``    pcb.stitching.apply (GND stitching)
 10. ``silk``      pcb.silkscreen.apply placements (designator at X/Y, rotation, size)
@@ -182,7 +182,8 @@ class Build:
 
     def rules(self) -> None:
         board = json.loads((EX / f"{PROJECT}.board.json").read_text())
-        self.call("rules", "pcb.rules.apply", {"path": self.pcb, "expected_sha256": self.sha(), "allow_replace": True, "rules": board["rules"]})
+        self.call("rules", "pcb.rules.apply", {"path": self.pcb, "expected_sha256": self.sha(), "allow_replace": True, "rules": board["rules"],
+                                               "batch_check": board["batch_check"]})
 
     def routes(self) -> None:
         board = json.loads((EX / f"{PROJECT}.board.json").read_text())

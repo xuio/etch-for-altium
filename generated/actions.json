@@ -2725,6 +2725,7 @@
       "mutating": true,
       "params": {
         "allow_replace": "value",
+        "batch_check": "value",
         "expected_sha256": "handle",
         "path": "design-doc",
         "remove": "value",
@@ -2785,6 +2786,7 @@
       "mutating": true,
       "params": {
         "allow_replace": "value",
+        "batch_check": "value",
         "expected_sha256": "handle",
         "path": "design-doc",
         "remove": "value",

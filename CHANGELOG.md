@@ -21,6 +21,17 @@ which always share one version number.
 
 ### Added
 
+- Via stitching and shielding from a spec: `etch pcb stitch plan|apply|remove`. A deterministic planner puts a GND
+  (or any net) via grid or staggered grid over the net's pours, a named polygon, a polygon or the board, and rows of
+  shielding vias along a signal net's tracks, keeping every via clear of other-net copper (the board's clearance
+  rule), pads, keepouts, component bounds and the board edge, and only where the via lands in its own net's poured
+  copper on every layer it connects. The plan is hash-bound; apply writes exactly that set as etch-owned vias
+  (backup, rollback, save/reopen readback) and repours; a second plan is empty, a re-plan after a pour change only
+  adds or removes the difference, and `remove` deletes the whole group. The plan warns when vias connect to pours
+  with thermal reliefs. No new host action.
+- `pcb.rules.apply` takes `batch_check` (rule kinds that must be in the board's batch DRC set, add-only, read back
+  after reopen). The demo board puts Component Clearance into its batch set, so a 3D collision shows as a DRC
+  violation in Altium's view and in `render.document drc`.
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
   existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on

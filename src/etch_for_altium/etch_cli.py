@@ -556,7 +556,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
 
 #: Inputs these protocol verbs pass to the plugin unchanged: they must be absolute host paths (nothing is staged).
 _HOST_ONLY_PATHS = {"cross-probe": ("project", "pcb"), "upgrade-gate-run": ("project", "pcb", "pcblib", "schlib"),
-                    "swap-optimize-probe": ("project", "pcb"), "pin-swap-option-set": ("pcb",)}
+                    "swap-optimize-probe": ("project", "pcb"), "pin-swap-option-set": ("pcb",), "pcb stitch": ("pcb",)}
 
 
 def _require_input_paths(args: argparse.Namespace) -> None:
@@ -951,6 +951,23 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     copper_at_p.add_argument("--project", action="store_true",
                              help="Evaluate an SMD pad on a layer it has no copper on, projected (copper under its footprint, "
                                   "e.g. a reference plane); without it such a pad is indeterminate")
+    stitch_p = pcb_sub.add_parser("stitch", help="Via stitching/shielding from a spec: plan (read-only), apply the plan, or remove the group",
+                                  description="plan: the desired etch-owned vias for a net (grid/staggered stitching over its pours, a polygon "
+                                              "or the board; shielding rows along a signal net) clear of other-net copper, pads, keepouts, "
+                                              "component bounds and the board edge, landing in own-net copper on every layer; hash-bound. "
+                                              "apply: writes exactly that plan as etch-owned vias (hash-bound, backup/rollback) and repours. "
+                                              "remove: deletes every via of the group (prefix).")
+    stitch_p.add_argument("stitch_mode", choices=("plan", "apply", "remove"),
+                          help="plan (read-only, prints/writes the plan), apply (writes a plan), remove (deletes the group)")
+    stitch_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (plan, remove)")
+    stitch_p.add_argument("--spec", help="plan: JSON/YAML spec {net, via:{diameter_mm, hole_mm}, stitch:{region, pitch_mm, pattern}, shield:[{net, pitch_mm, offset_mm}], ...}")
+    stitch_p.add_argument("--plan", help="apply: the plan file `etch pcb stitch plan --out` wrote")
+    stitch_p.add_argument("--out", help="Write the plan/result JSON here")
+    stitch_p.add_argument("--net", help="remove: the stitched net")
+    stitch_p.add_argument("--prefix", help="remove: the group's managed prefix (default stitch-<net>)")
+    stitch_p.add_argument("--dry-run", action="store_true", help="remove: print the removal plan only")
+    stitch_p.add_argument("--no-repour", action="store_true", help="apply/remove: do not repour the polygons afterwards")
+    stitch_p.add_argument("--json", action="store_true", help="Full JSON (with the route list)")
     spatial_help = "pcb.copper.inspect result .json (no host) or a .PcbDoc (host path or local; fetched once read-only, cached by file SHA-256)"
     spatial_exit = "exit 0 = complete, 3 = printed but indeterminate (see indeterminate_reasons) or geometry truncated/unverified, 2 = usage/input error"
     geometry_p = pcb_sub.add_parser("geometry", help="Fetch + cache the whole board's copper geometry for these queries (one read-only host job)", epilog=spatial_exit)
@@ -1689,6 +1706,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return _trace(args)
         if args.command == "spice":
             return _spice(args)
+        if args.command == "pcb stitch":
+            from . import etch_stitching
+            try:
+                return etch_stitching.run(args, lambda: _bridge(args))
+            except (etch_stitching.StitchError, ValueError, OSError, json.JSONDecodeError) as exc:
+                ux.emit_error({"error": {"code": "STITCH_" + type(exc).__name__.upper(), "message": str(exc)}})
+                return 2
         if args.command.startswith("pcb "):
             from . import etch_spatial
             try:

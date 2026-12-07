@@ -687,6 +687,7 @@ ACTIONS: dict[str, dict] = {
     'pcb.room.verify': _d('read', {"artifact_path": "output-path", "path": "design-doc", "plan": "value"}),
     'pcb.rooms.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.routing.constraints.apply': _d('write-design', {
+        "batch_check": "value",
         "allow_replace": "value", "expected_sha256": "handle", "path": "design-doc", "remove": "value",
         "rules": "value",
     }),
@@ -702,6 +703,7 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",
     }),
     'pcb.rules.apply': _d('write-design', {
+        "batch_check": "value",
         "allow_replace": "value", "expected_sha256": "handle", "path": "design-doc", "remove": "value",
         "rules": "value",
     }),
@@ -1234,6 +1236,11 @@ VERBS: dict[str, dict] = {
     }),
     'pcb reference': _d('read', {
         "net": "value", "no_cache": "value", "reference_nets": "value", "source": "input-path",
+    }),
+    # plan only reads, but apply/remove write the board: the verb is declared by its strongest mode.
+    'pcb stitch': _d('write-design', {
+        "dry_run": "value", "net": "value", "no_repour": "value", "out": "output-path", "pcb": "design-doc",
+        "plan": "input-path", "prefix": "value", "spec": "input-path", "stitch_mode": "value",
     }),
     'digest': _d('read', {
         "budget": "value", "capture_dir": "input-path", "contract": "input-path", "design": "value",

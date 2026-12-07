@@ -114,6 +114,9 @@ def board() -> dict:
         "schema": "org.etch.example-board", "version": "1.0.0", "board_mm": [40, 30], "layers": 2,
         "placement": {d: {"at_nm": [nm(x), nm(y)], "rotation_udeg": rot * 1_000_000, "side": "top"} for d, (x, y, rot) in PLACE.items()},
         "rules": RULES,
+        # Altium's batch DRC set of a new board leaves Component Clearance out; without it a 3D collision is never drawn
+        # as a DRC violation (green) in Altium's own view or in `render.document drc`.
+        "batch_check": ["component-clearance"],
         "routing": {"managed_prefix": "demo", "routes": routes()},
         "pours": [{"name": name, "layer": layer, "net": "GND", "outline_nm": outline, "solid": True, "pour_over_same_net": True,
                    "remove_dead_copper": True} for name, layer in (("GND_Top", "Top Layer"), ("GND_Bottom", "Bottom Layer"))],

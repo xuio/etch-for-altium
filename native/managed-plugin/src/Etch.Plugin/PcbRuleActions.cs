@@ -75,7 +75,7 @@ internal static class PcbRuleActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.rules.apply params", "path", "expected_sha256", "rules", "allow_replace", "remove");
+        JsonFields.Only(parameters, "pcb.rules.apply params", "path", "expected_sha256", "rules", "allow_replace", "remove", "batch_check");
         var path = RequirePath(parameters);
         var expected = RequiredString(parameters, "expected_sha256");
         var input = Hash(path);
@@ -89,8 +89,16 @@ internal static class PcbRuleActions
             ? removeValues.EnumerateArray().Select(value => value.GetString() ?? "").ToArray()
             : [];
         var specs = parameters.TryGetProperty("rules", out var values) && values.ValueKind == JsonValueKind.Array ? values.EnumerateArray().ToArray() : [];
-        if (specs.Length == 0 && remove.Length == 0)
-            throw new ApiException(400, "RULES_REQUIRED", "rules or remove must be non-empty.");
+        // batch_check: rule kinds that must be in the board's batch DRC set (Design Rule Checker "Batch" column). Add-only:
+        // kinds already checked stay, nothing is removed. Persisted in the PcbDoc and read back after save/reopen.
+        var batchCheck = parameters.TryGetProperty("batch_check", out var batchValues) && batchValues.ValueKind == JsonValueKind.Array
+            ? batchValues.EnumerateArray().Select(value => value.GetString() ?? "").ToArray()
+            : [];
+        foreach (var kindName in batchCheck)
+            if (!Kinds.ContainsKey(kindName))
+                throw new ApiException(400, "RULE_KIND_UNSUPPORTED", kindName);
+        if (specs.Length == 0 && remove.Length == 0 && batchCheck.Length == 0)
+            throw new ApiException(400, "RULES_REQUIRED", "rules, remove or batch_check must be non-empty.");
         var names = specs.Select(value => RequiredString(value, "name")).ToArray();
         if (names.Concat(remove).Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length + remove.Length)
             throw new ApiException(400, "DUPLICATE_RULE_NAME", "Rule names must be unique, and a removed rule cannot also be written.");
@@ -109,6 +117,7 @@ internal static class PcbRuleActions
                 throw new ApiException(404, "RULE_NOT_FOUND", name);
         var backup = Backup(path);
         var applied = new List<object>();
+        int[] batchAdded = [];
         try
         {
             server.PreProcess();
@@ -152,6 +161,17 @@ internal static class PcbRuleActions
                         kind = kindName
                     });
                 }
+                if (batchCheck.Length > 0)
+                {
+                    var options = PcbCollisionActions.Options(board);
+                    var current = PcbCollisionActions.Census(options).batch_rule_kinds;
+                    batchAdded = batchCheck.Select(name => (int)Kinds[name]).Distinct().Except(current).Order().ToArray();
+                    if (batchAdded.Length > 0)
+                    {
+                        var kinds = new RT_PCB.TRuleSet(current.Concat(batchAdded).Distinct().Order().Select(kind => (RT_PCB.TRuleKind)kind).ToArray());
+                        options.SetState_RuleSetToCheck(ref kinds);
+                    }
+                }
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
@@ -173,6 +193,14 @@ internal static class PcbRuleActions
                     actual = readbackRules.Length
                 });
             var readbackBoard = Board(path);
+            var batchReadback = PcbCollisionActions.Census(PcbCollisionActions.Options(readbackBoard)).batch_rule_kinds;
+            var batchMissing = batchCheck.Where(name => !batchReadback.Contains((int)Kinds[name])).ToArray();
+            if (batchMissing.Length > 0)
+                throw new ApiException(422, "RULE_READBACK_MISMATCH", "Batch DRC rule kinds did not survive save/reopen.", new
+                {
+                    batch_missing = batchMissing,
+                    batch_rule_kinds = batchReadback
+                });
             foreach (var spec in specs)
             {
                 var actual = readbackRules.Single(value => value.GetState_Name().Equals(RequiredString(spec, "name"), StringComparison.OrdinalIgnoreCase));
@@ -192,6 +220,8 @@ internal static class PcbRuleActions
                 output_sha256 = Hash(path),
                 applied,
                 removed = remove,
+                batch_added = batchAdded.Select(kind => KindName((PCB.TRuleKind)kind) ?? kind.ToString()).ToArray(),
+                batch_rule_kinds = batchReadback,
                 readback,
                 authority = "AD26 typed PCBRuleFactory, subtype setters, safe-save and close/reopen readback"
             };

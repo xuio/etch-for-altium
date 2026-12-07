@@ -7,6 +7,8 @@ positional arguments:
   SUBCOMMAND
     copper-at  Is a pad covered by copper of one net on one layer? From a saved copper-inspect
                result; no host
+    stitch     Via stitching/shielding from a spec: plan (read-only), apply the plan, or remove
+               the group
     geometry   Fetch + cache the whole board's copper geometry for these queries (one read-only
                host job)
     under      Nets and copper kinds inside a part's outline (+margin) on one layer
