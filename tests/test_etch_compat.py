@@ -377,3 +377,17 @@ def test_no_record_is_written_for_an_altium_older_than_26_12(store):
 def test_doctor_fails_on_an_altium_older_than_26_12(store):
     status, name, detail, hint = compat.doctor_check(Bridge({**_summary(), "altium_version": "26.10.1.5"}))
     assert (status, name) == ("fail", "altium") and "26.10.1.5 is not supported" in detail and "26.12 or newer" in detail
+
+
+def test_the_shipped_maintainer_list_verifies_with_the_shipped_key():
+    """The bundled list is the published serial-5 list, byte for byte, and verifies with config/update-signing-key.pub."""
+    from etch_for_altium import etch_update
+    root = Path(__file__).resolve().parents[1]
+    key_text = (root / etch_update.KEY_RESOURCE).read_text(encoding="utf-8")
+    if etch_update.KEY_PLACEHOLDER_MARK in key_text:
+        pytest.skip("this checkout carries the placeholder update key")
+    data = (root / "config" / compat.LIST_ASSET).read_bytes()
+    signature = (root / "config" / (compat.LIST_ASSET + ".sig")).read_bytes()
+    doc = compat.verify_list(data, compat._signature_bytes(signature), etch_update.load_public_key(key_text))
+    assert doc["serial"] == 5
+    assert hashlib.sha256(data).hexdigest() == "246925a1947c1f872a5a9dd3b3055de3692bba7193d7fde8502cbea08600918e"

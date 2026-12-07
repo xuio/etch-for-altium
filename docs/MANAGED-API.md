@@ -1880,11 +1880,11 @@ member vias (sizes match within one native coordinate) and lists
 (`fill_route`: `auto` = `RebuildAfterUpdate(false)` after registration, then
 `IPCB_Board2.ViaStitching_PerformFlood` if no via was placed; `rebuild`; `flood`),
 saves, reopens and requires the plan to be all `noop`. On 26.12 both fill routes
-raise a one-button Information box; the box closes again and the board is saved
-correctly, but until the host dialog policy acknowledges it the job reports
-`DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` (`BLOCKING_MODAL_INCIDENT_DURING_JOB`);
-check the result with `pcb.stitching.plan` (all `noop`). The groups stay
-native: Altium can re-stitch or remove them.
+raise a one-button Information box; since 1.8.2 the host dialog policy
+acknowledges it and the job completes normally. (Under 1.8.1 the job reported
+`DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` although the board was saved
+correctly; a `pcb.stitching.plan` re-check, all `noop`, confirmed the result.)
+The groups stay native: Altium can re-stitch or remove them.
 
 `pcb.silkscreen.plan/apply` set designator and comment autoposition (`designator`
 / `comment`: `manual|top-left|center-left|bottom-left|top-center|center|

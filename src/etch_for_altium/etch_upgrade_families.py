@@ -651,7 +651,8 @@ ROUTES: tuple[RouteCase, ...] = (
     RouteCase("unions", "routing", "native simple union create + readback",
               ("pcb.routing.topology.inspect", "pcb.unions.create"), _route_unions),
     RouteCase("stitching", "routing", "via stitching apply", ("pcb.stitching.apply", "pcb.stitching.plan"), None,
-              "Altium's stitching fill raises an Information box on 26.12 (host dialog policy pending)"),
+              "works live since 1.8.2 (the host dialog policy acknowledges the Information box Altium's stitching "
+              "fill raises on 26.12); no self-test runner yet"),
     RouteCase("draftsman", "draftsman", "Draftsman plan apply", ("design.draftsman.apply",), _route_draftsman,
               blocked="DRAFTSMAN-PROGRESS-DIALOG: Draftsman's 'Updating Board Information' progress window fails the job host-side"),
     RouteCase("harness", "harness-multiboard", "harness connector create, readback, delete", ("harness.apply", "schematic.inspect"),
