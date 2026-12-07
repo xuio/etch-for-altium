@@ -588,6 +588,10 @@ internal static class ConnectivityActions
                         JsonFields.Bool(operation, "enable_part_swapping", false);
                     break;
                 default:
+                    if (kind.Contains("differential", StringComparison.OrdinalIgnoreCase) || kind.Contains("diff-pair", StringComparison.OrdinalIgnoreCase))
+                        throw new ApiException(409, "CONNECTIVITY_OPERATION_NOT_PROMOTED",
+                            $"{kind}: differential pairs have their own plan/apply pair: pcb.diff_pairs.plan / pcb.diff_pairs.apply (pairs [{{name, positive_net, negative_net}}], optional class_name; present:false deletes).",
+                            new { kind, use = "pcb.diff_pairs.plan" });
                     throw new ApiException(409, "CONNECTIVITY_OPERATION_NOT_PROMOTED", kind);
             }
         }

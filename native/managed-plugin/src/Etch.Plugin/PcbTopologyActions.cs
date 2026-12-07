@@ -44,6 +44,7 @@ internal static class PcbTopologyActions
         if (prefix.Length < 3)
             throw new ApiException(400, "MANAGED_PREFIX_TOO_SHORT", prefix);
         var specs = Array(parameters, "routes");
+        RejectZeroLengthTracks(specs);
         var reconnect = Array(parameters, "reconnect");
         var desired = new HashSet<int>();
         var backup = Backup(context.Path);
@@ -995,6 +996,37 @@ internal static class PcbTopologyActions
         if (!parent.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array || value.GetArrayLength() < 3)
             throw new ApiException(400, "POLYGON_POINTS_REQUIRED", name);
         return value.EnumerateArray().Select(point => point.ValueKind == JsonValueKind.Array && point.GetArrayLength() == 2 && point[0].TryGetInt64(out var x) && point[1].TryGetInt64(out var y) ? new[] { x, y } : throw new ApiException(400, "INVALID_POINT", name)).ToArray();
+    }
+    /// <summary>Refuses every route track whose two ends land on the same native coordinate, before the backup and
+    /// before anything is written. Altium keeps such a track in memory but does not save it, so the apply used to fail
+    /// only after the save with ROUTING_READBACK_MISMATCH (route-missing). Malformed points are left to the normal
+    /// per-route validation.</summary>
+    internal static void RejectZeroLengthTracks(JsonElement[] specs)
+    {
+        var ids = new List<string>();
+        foreach (var spec in specs)
+        {
+            if (spec.ValueKind != JsonValueKind.Object || JsonFields.String(spec, "family") != "track"
+                || !spec.TryGetProperty("properties", out var props) || props.ValueKind != JsonValueKind.Object
+                || !TryPoint(props, "start_nm", out var start) || !TryPoint(props, "end_nm", out var end))
+                continue;
+            if (NativeUnits.NanometersToCoord(start[0]) == NativeUnits.NanometersToCoord(end[0]) && NativeUnits.NanometersToCoord(start[1]) == NativeUnits.NanometersToCoord(end[1]))
+                ids.Add(JsonFields.String(spec, "id") ?? "");
+        }
+        if (ids.Count > 0)
+            throw new ApiException(400, "ZERO_LENGTH_TRACK", $"{ids.Count} route track(s) have the same start and end point; Altium does not save a zero-length track. Remove them or give them length.", new
+            {
+                route_ids = ids.Take(32).ToArray(),
+                count = ids.Count
+            });
+    }
+    private static bool TryPoint(JsonElement props, string name, out long[] point)
+    {
+        point = [];
+        if (!props.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2 || !value[0].TryGetInt64(out var x) || !value[1].TryGetInt64(out var y))
+            return false;
+        point = [x, y];
+        return true;
     }
     private static JsonElement Object(JsonElement parent, string name) => parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Object ? value : throw new ApiException(400, "OBJECT_REQUIRED", name); internal static JsonElement[] Array(JsonElement parent, string name)
     {

@@ -43,7 +43,11 @@ internal static class DraftsmanDrawingActions
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             DesignMerkle.WriteBomFree(target, plan, true);
         }
-        return plan;
+        // plan_hash names the value apply takes as expected_plan_hash, as in the other plan/apply pairs; it equals
+        // content_hash (kept). Only the reply carries it: the saved plan file and its content hash are unchanged.
+        var reply = plan.DeepClone().AsObject();
+        reply["plan_hash"] = plan["content_hash"]?.DeepClone();
+        return reply;
     }
 
     internal static object Apply(IClient client, JsonElement parameters)

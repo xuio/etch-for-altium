@@ -1032,7 +1032,17 @@ widen what a request may do.
   explicit net/component/differential-pair classes whose members are stable
   IR addresses, native confinement rooms bound to explicit component classes,
   internal named via templates with exact layer spans, and
-  master-stack controlled-impedance profile intent. Polygon resources manage
+  master-stack controlled-impedance profile intent. A layer-count change edits
+  the `layers` of `pcb/layer-stack/physical`: rows keep Top Layer first and
+  Bottom Layer last, `index` runs 0..n-1, an internal plane takes a
+  `layer_id` of `eV6_InternalPlane1..16`, `role: "internal-plane"` and a
+  `plane_net_address` (the address of a net resource, or null), every other
+  copper layer `role: "signal"`, and each row carries `copper_thickness_nm` and
+  a `dielectric` (or null). For example, two planes between Top and Bottom:
+  `{"index": 1, "layer_id": <eV6_InternalPlane1>, "name": "GND", "role": "internal-plane", "copper_thickness_nm": 17780, "dielectric": {...}, "plane_net_address": "<address of the GND net resource>"}`.
+  A wrong role is `LAYER_ROLE_MISMATCH` (the details name `expected_role`); an
+  internal plane whose net has no address makes the re-export lossy
+  (`POST_APPLY_OBSERVATION_LOSSY` with a `hint`). Polygon resources manage
   the complete boundary segment list (including arcs), net and copper layer,
   enable/lock state and per-polygon pour settings. Cross-polygon precedence and
   shelving live in the document-scoped `pcb/polygon-manager/main` resource.
@@ -1644,7 +1654,8 @@ widen what a request may do.
   tables (bom, drill-table, layer-stack-legend) are accepted on the first sheet
   only (`DRAFTSMAN_TABLE_FIRST_SHEET_ONLY`): on a later sheet Altium raises an
   error dialog and the table loses its position; put them in their own drawing
-  document. Apply is hash-bound,
+  document. The plan reply carries `plan_hash` (the value apply takes as
+  `expected_plan_hash`; equal to `content_hash`, which stays). Apply is hash-bound,
   journaled, saves, closes, reopens, reads back and needs an empty second plan;
   any failure restores the file bytes (a created document is removed from the
   project and deleted). The applied operations (in the result and the receipt)
@@ -2142,7 +2153,9 @@ hash-bound desired state for native tracks, arcs and explicit-span vias, plus
 ownership- or UniqueID-addressed native net reconnect. `UnionIndex` is the
 durable ownership identity because Altium does not persist route UniqueIDs on all
 documents. Apply preserves unowned copper and verifies geometry, layer, net and
-ownership after safe-save/close/reopen.
+ownership after safe-save/close/reopen. A track whose start and end land on the
+same native coordinate is refused before anything is written (`ZERO_LENGTH_TRACK`,
+`route_ids`): Altium does not save a zero-length track.
 
 Union ownership bands. Altium numbers its own unions low: simple unions (Manage
 Unions) from 1 upward (`FindUnusedUnionIndex` returns the smallest free index,
@@ -2209,7 +2222,7 @@ edge-mounted connector is reported; a routed panel with a large enough gap and a
 The plan returns the computed `layout` (outline, array rectangle, pitch, rails, pads, score lines, cutouts) and
 the changes against the panel document: `create|set|update|replace|delete` for the document, outline, embedded
 board array, pads, score lines, cutouts and project membership. A converged panel plans no changes (`noop: true`).
-Apply takes the plan's `sha256` as `expected_sha256` (`absent` for a new document) and `project_sha256` as
+Apply takes the plan's `expected_sha256` (the file's `sha256`, or `absent` with `creates_document: true` for a new document) and `project_sha256` as
 `expected_project_sha256`; it creates a missing document through the `pcb.initialize` route with the panel
 outline, otherwise resets a changed outline through the `pcb.board_shape.apply` route, then creates or updates the
 `IPCB_EmbeddedBoard` (document path, row/column count, row/column spacing = board pitch, bottom-left origin mode,
@@ -3135,11 +3148,11 @@ PCB footprints: without an open, compiled project a schematic selection reports
 
 The read actions of C6 (`pcb.query`, `sch.query`, `altium.selection.get`, `design.show`
 targets, `pcb.geometry.distance` locators) return one record format, built only by
-`ObjectRecords` (schema `org.etch.object-record` 1.1.0): `document` (`pcb`/`sch`),
+`ObjectRecords` (schema `org.etch.object-record` 1.2.0): `document` (`pcb`/`sch`),
 `kind` (lower-case, hyphenated: `component`, `pad`, `track`, `board-cutout`, `board-region` (the board's own planning region / outline-sized phantom, never a cutout), `room`,
 `pin`, `net-label`, …), native `object_id`, `unique_id`, `designator` (a component's
 own source designator), `physical_designator` (1.1.0, PCB components only: the annotated
-Name text, e.g. `R1_CH1` in a multi-channel design; not in the fingerprint), `owner` `{kind, designator, unique_id}` for children, `pad` (pad or pin number),
+Name text, e.g. `R1_CH1` in a multi-channel design; not in the fingerprint), `owner` `{kind, designator, unique_id, physical_designator}` for children (`designator` is the owner's source designator, the same on every channel; `physical_designator` (1.2.0, PCB only) is its annotated Name text), `pad` (pad or pin number),
 `net`, `layer` (PCB), `bounds_mm` `[x1,y1,x2,y2]` (null when an object has no bounds,
 never zeros), `mapping` (schematic only) and `unavailable_fields`. The `locator`
 `{document_path, document_sha256, identity, unique_id, guid, dimension_guid,

@@ -11,9 +11,9 @@ namespace Etch.Plugin;
 internal static class ObjectRecords
 {
     internal const string Schema = "org.etch.object-record";
-    internal const string Version = "1.1.0";
+    internal const string Version = "1.2.0";
 
-    internal sealed record Owner(string kind, string? designator, string? unique_id);
+    internal sealed record Owner(string kind, string? designator, string? unique_id, string? physical_designator = null);
 
     /// <summary><c>identity</c>: <c>unique_id</c> (all schematic kinds; PCB components, pads,
     /// rooms), <c>guid</c> (other PCB objects), <c>dimension_parent</c> (generated dimension
@@ -96,7 +96,10 @@ internal static class ObjectRecords
         // multi-channel designs (R1 -> R1_CH1). Not part of the fingerprint, so 1.0.0 fingerprints stay valid.
         var physicalDesignator = component is null ? null : Empty(PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text());
         var ownerComponent = component is null ? PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) : null;
-        var owner = ownerComponent is null ? null : new Owner("component", ownerComponent.GetState_SourceDesignator(), Empty(ownerComponent.GetState_UniqueId()));
+        // owner.designator is the source (logical) designator, the same for every channel of a multi-channel board;
+        // owner.physical_designator (1.2.0) is the owner's annotated Name text (R4_CHB).
+        var owner = ownerComponent is null ? null : new Owner("component", ownerComponent.GetState_SourceDesignator(), Empty(ownerComponent.GetState_UniqueId()),
+            Empty(PCB.IPCB_ComponentHelper.GetState_Name(ownerComponent)?.GetState_Text()));
         var pad = id == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") ? ((PCB.IPCB_Pad)primitive).GetState_Name() : null;
         var net = RoomActions.NetName(primitive);
         var layer = RoomActions.LayerName(board, primitive);
