@@ -2337,29 +2337,51 @@ def require_complete(document: dict, label: str) -> None:
 
 
 def diff(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, before: str = "HEAD",
-         after: str | None = None, log: Callable[[str], None] = lambda _line: None, allow_partial: bool = False) -> dict:
+         after: str | None = None, log: Callable[[str], None] = lambda _line: None, allow_partial: bool = False,
+         against: str | None = None, review: Path | str | None = None,
+         review_size: tuple[int, int] | None = None) -> dict:
     """``etch diff``: semantic design changes between two git revisions (``after=None``: working tree).
+
+    ``against``: compare ``project`` as it is (local or host path, no git) with this second project (for example a
+    copy with a planned change). ``review``: also write the combined review artifact (semantic summary, route and
+    DRC delta, Altium renders with the changed objects highlighted) into that local directory
+    (:mod:`etch_review_artifact`); the result then carries ``review``.
 
     A partial export on either side is refused (its failed scopes would read as removed); with
     ``allow_partial`` the diff runs and carries ``partial`` plus both sides' ``failed_scopes``."""
-    local = Path(project).expanduser().resolve()
-    checkouts = stager.settings.state_dir / "revisions"
+    if against is not None:
+        if after is not None or before != "HEAD":
+            raise etch_daily.InputError("ARGUMENT_INVALID", "--against compares two projects; leave out --from/--to")
+        paths = {"before": project, "after": against}
+        labels = {"before": _file_name(project), "after": _file_name(against)}
+        if labels["before"] == labels["after"]:
+            labels = {"before": f"before: {labels['before']}", "after": f"after: {labels['after']}"}
+    else:
+        local = Path(project).expanduser().resolve()
+        checkouts = stager.settings.state_dir / "revisions"
 
-    def at(revision: str | None) -> str:
-        if revision is None:
-            return str(local)
-        copy = etch_design.checkout(local, revision, checkouts)
-        log(f"{revision}: {copy.parent}")
-        return str(copy)
+        def at(revision: str | None) -> str:
+            if revision is None:
+                return str(local)
+            copy = etch_design.checkout(local, revision, checkouts)
+            log(f"{revision}: {copy.parent}")
+            return str(copy)
 
-    old = export(bridge, stager, at(before))
-    new = export(bridge, stager, at(after))
+        paths = {"before": at(before), "after": at(after)}
+        labels = {"before": before, "after": after or "working tree"}
+    old = export(bridge, stager, paths["before"])
+    new = export(bridge, stager, paths["after"])
     if not allow_partial:
-        require_complete(old, f"{before}")
-        require_complete(new, after or "working tree")
+        require_complete(old, labels["before"])
+        require_complete(new, labels["after"])
     changes = etch_design.diff(old, new)
-    changes["revisions"] = {"before": before, "after": after or "working tree"}
+    changes["revisions"] = dict(labels)
     if old.get("partial") or new.get("partial"):
         changes["partial"] = True
         changes["failed_scopes"] = {"before": old.get("failed_scopes") or [], "after": new.get("failed_scopes") or []}
+    if review is not None:
+        from . import etch_review_artifact
+        changes["review"] = etch_review_artifact.build(
+            bridge, stager, before=paths["before"], after=paths["after"], labels=labels, changes=changes,
+            out=Path(review), size=review_size or etch_review_artifact.DEFAULT_SIZE, log=log)
     return changes

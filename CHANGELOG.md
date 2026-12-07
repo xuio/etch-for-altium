@@ -5,6 +5,14 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+
+- `etch diff --review DIR`: one review artifact for two revisions of a board: `review.html` + `review.json` +
+  Altium renders (2D with the changed parts and nets highlighted by Altium's own dim highlight, the Bottom Layer,
+  3D isometric) of both boards, the semantic diff summary, the copper route delta and the DRC delta from Altium's
+  batch DRC. Deterministic file names, no host or local paths, six PNGs at most. `etch diff --against OTHER.PrjPcb`
+  compares two projects (for example a copy with a planned change) instead of git revisions.
+
 ### Fixed
 
 - Altium 26.12 answers every .NET type test on its objects (`is`, `as`, type patterns) with "yes"; only a later call

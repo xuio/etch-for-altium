@@ -542,7 +542,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "render": ("path",), "pull": ("path",), "apply": ("path", "desired", "desired_positional"),
                 "export": ("project",), "islands": ("project",), "trace": ("project",), "spice": ("project",),
                 "snapshot": ("project",), "find": ("document",), "show": ("document",), "open": ("project",),
-                "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project",),
+                "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
                 "pcb copper-at": ("input",), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
@@ -1069,6 +1069,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     diff_p.add_argument("--json", action="store_true", help="Print the JSON diff")
     diff_p.add_argument("--allow-partial", action="store_true",
                         help="Diff even when an export is partial (its failed scopes are listed, not diffed reliably)")
+    diff_p.add_argument("--against", metavar="PROJECT",
+                        help="Compare PROJECT as it is with this second project (local or host path, e.g. a copy with a "
+                             "planned change) instead of git revisions")
+    diff_p.add_argument("--review", metavar="DIR",
+                        help="Also write one review artifact into this local directory: review.html + review.json + "
+                             "Altium renders (2D with the changed parts/nets highlighted, Bottom Layer, 3D) of both "
+                             "boards, the copper route delta and the DRC delta (read-only on both boards)")
+    diff_p.add_argument("--review-size", metavar="WxH", help="Render size for --review (default 1200x800)")
     ipc_p = sub.add_parser("ipc", help="Generate footprints with Altium's IPC batch generator and download the new PcbLibs")
     ipc_p.add_argument("inputs", nargs="+", help="IPC batch input files (CSV/XLSX), local or host paths")
     ipc_p.add_argument("--out", type=Path, help="Local destination (default ./etch-ipc/<first input stem>)")
@@ -1853,14 +1861,21 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     _print(document)
                 return _empty_export_exit(document)
             if args.command == "diff":
+                if args.review and etch_daily.is_host_path(args.review):
+                    raise etch_daily.InputError("ARGUMENT_INVALID", "--review writes into a directory on this machine, "
+                                                                    "not a host path")
                 changes = etch_ops.diff(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), args.project,
                                         before=args.before, after=args.after, log=lambda line: print(line, file=sys.stderr),
-                                        allow_partial=args.allow_partial)
+                                        allow_partial=args.allow_partial, against=args.against, review=args.review,
+                                        review_size=etch_render_doc.parse_size(args.review_size))
                 for line in etch_ops.diff_partial_warnings(changes):
                     print(line, file=sys.stderr)
                 if args.json or not sys.stdout.isatty():
                     _print(changes)
                 etch_daily.emit_lines(etch_design.format_diff(changes, limit=args.limit))
+                if changes.get("review"):
+                    print(f"review: {Path(changes['review']['directory']) / 'review.html'} "
+                          f"({changes['review']['images']} image(s))", file=sys.stderr)
                 return 0
             if args.command == "sync":
                 summary = etch_ops.sync(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), args.project, drc=args.drc,

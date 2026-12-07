@@ -1119,7 +1119,8 @@ VERBS: dict[str, dict] = {
         "pcb": "value", "project": "input-path", "to": "value",
     }),
     'diff': _d('read', {
-        "after": "value", "allow_partial": "value", "before": "value", "limit": "value", "project": "input-path",
+        "after": "value", "against": "input-path", "allow_partial": "value", "before": "value", "limit": "value",
+        "project": "input-path", "review": "output-path", "review_size": "value",
     }),
     'export': _d('read', {
         "no_cache": "value", "out": "output-path", "project": "input-path", "snapshot_handle": "value",

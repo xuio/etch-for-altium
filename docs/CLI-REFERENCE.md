@@ -133,6 +133,7 @@ etch view near U500 path/to/project.PrjPcb --within 5  # parts whose centre lies
 etch snapshot path/to/project.PrjPcb                  # read once (read-only scopes) -> handle; ETCH_SNAPSHOT=<handle> etch view parts reads offline
 etch islands path/to/project.PrjPcb|design.json [--r-bridge 1M] [--rules r.yaml] [--main NET] [--json]   # galvanic islands and the parts bridging them
 etch diff path/to/project.PrjPcb [--from HEAD~3] [--to HEAD]   # semantic diff between git revisions (default HEAD vs working tree)
+etch diff path/to/project.PrjPcb --against copy/project.PrjPcb --review review/   # two projects, plus one review artifact (HTML + JSON + Altium renders)
 etch board pull path/to/project.PrjPcb                 # <PcbDoc>.board-setup.json: stackup, rules, classes, impedance, drill pairs
 etch board apply path/to/project.PrjPcb [--dry-run]    # write only the sections you changed, then pull the PcbDoc back
 etch mcad export path/to/project.PrjPcb                # enclosure loop: <PcbDoc>.mcad.json + board STEP (holes) for the mechanical tool
@@ -663,6 +664,19 @@ native creation covers schematic harness connectivity and graphics.
   change writes). The diff schema is `org.etch.design-diff` 1.5.0; PCB parameters are compared only when
   both exports carry them (export 1.3.0, `board.pcb_parameters_reported`; `pcb_parameters_compared` says
   whether they were), so a diff against an older cached export does not report every part losing them.
+  `--against OTHER.PrjPcb` compares the project as it is with a second project (local or host path, for example a
+  copy with a planned change) instead of git revisions. `--review DIR` also writes one review artifact into a local
+  directory, read-only on both boards: `review.html` (inline CSS, no external assets), `review.json` (schema
+  `org.etch.review-artifact` 1.0.0: the semantic diff summary, the copper route delta keyed on Altium's geometry
+  id, the DRC delta from Altium's batch DRC on both boards, the focus and the image list with hashes) and six PNGs
+  with fixed names (`before-2d.png`, `before-bottom.png`, `before-3d.png`, `after-...`). The 2D renders focus the
+  changed parts and nets with Altium's own dim highlight (`InComponent('R3') Or InNet('SDA')`: the changed objects
+  drawn normally, everything else dimmed by Altium; before: removed/moved/changed parts and nets with removed copper,
+  after: added/moved/changed parts and nets with added copper); the Bottom Layer render is Altium's single-layer
+  mode of the same highlight; the 3D isometric view is not highlighted. Renders keep Altium's current view colours
+  (PNG optimisation is lossless; `--review-size WxH`, default 1200x800). The artifact carries no host or local
+  paths, job ids or timestamps. A focus that matches nothing on one side renders that side plain. A DRC that fails
+  on one side is reported (`drc.available: false` with the error code) and the rest is still written.
 - **`etch board pull|apply`** round-trips a PcbDoc's board setup through
   `<PcbDoc>.board-setup.json`, the inputs of the typed writers (`pcb.stackup.apply`, `pcb.rules.apply`,
   `pcb.connectivity.apply`, `pcb.impedance.apply`, `pcb.drill_pairs.apply`) in a short form: stackup
