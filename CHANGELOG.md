@@ -59,19 +59,6 @@ which always share one version number.
   or one of its tokens, for example `RK806` for `U-RK806-1`), a channel's input rail next to its output (`VCC11` /
   `PLDO1`) and channels of one family (`PLDO2` / `PLDO3`) are one source group, not separate rails that need an empty
   row. A signal next to a channel is still found.
-- A highlighted SchDoc render (`etch render <SchDoc> --query ...`) no longer stops at `RENDER_CANVAS_OBSCURED` because
-  of the Schematic editor's Active Bar. When the bar covers the canvas, etch hides it for the baseline, highlight and
-  restored captures with Altium's own toolbar toggle (`Client:CustomizeResources`, `ID=TopBarSchematic`) and always
-  shows it again afterwards, also after a failed capture. The capture reports `active_bar` (state before, hidden,
-  restored, readback steps); a bar that cannot be shown again fails the render with `ACTIVE_BAR_RESTORE_UNPROVEN`.
-- A highlighted SchDoc render (`etch render <SchDoc> --query ...`) tries to hide the Schematic editor's Active Bar for
-  its captures with Altium's toolbar toggle (`Client:CustomizeResources`, `ID=TopBarSchematic`) and always toggles it
-  back, verified by readback; an unproven restore fails `ACTIVE_BAR_RESTORE_UNPROVEN`. A `RENDER_CANVAS_OBSCURED`
-  refusal now carries an `active_bar` receipt (state before, hidden, restored, readback steps).
-- A highlighted SchDoc render (`etch render <SchDoc> --query ...`) hides the Schematic editor's Active Bar for its
-  captures through Altium's own View -> Toolbars -> Active Bar entry (read at runtime through the GUI manager) and
-  always toggles it back, verified by readback; an unproven restore fails `ACTIVE_BAR_RESTORE_UNPROVEN`. The capture,
-  and a `RENDER_CANVAS_OBSCURED` refusal, carry an `active_bar` receipt (route, state before, hidden, restored).
 - A highlighted SchDoc render (`etch render <SchDoc> --query ...`) looks for Altium's own View -> Toolbars -> Active Bar
   entry (read at runtime through the GUI manager) and, when the entry exists, hides the Schematic editor's Active Bar for
   its captures and always toggles it back, verified by readback; an unproven restore fails
