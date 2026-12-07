@@ -178,7 +178,12 @@ internal static class PcbMirrorActions
                 var objectId = (PCB.TObjectId)primitive.Internal_GetState_ObjectID();
                 if (PcbKeepoutState.IsKeepout(primitive))
                 {
-                    keepouts.Add(PcbKeepoutState.Snapshot(board, primitive));
+                    var keepout = PcbKeepoutState.Snapshot(board, primitive);
+                    // A footprint's own keepout moves with its component: tag it like footprint copper so a placement
+                    // apply can tell it from a board keepout.
+                    if (PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) is { } keepoutOwner)
+                        keepout["component_key"] = ComponentKey(keepoutOwner);
+                    keepouts.Add(keepout);
                     continue;
                 }
                 switch (AltiumEnum.NameOf(objectId))

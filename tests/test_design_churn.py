@@ -132,3 +132,76 @@ def test_apply_analyses_moved_components_nets_before_the_save():
     assert "PcbMirrorActions.ComponentKey(owner)" in helper and "board.AnalyzeNet(net);" in helper
     assert "moved.Add(key);" in apply and "return moved;" in apply
     assert '["reanalyzed_nets"]' in apply and "reanalyzed_nets = reanalyzedNets," in apply
+
+
+KEEPOUT = "pcb/keepout/k-fp"
+BOARD_KEEPOUT = "pcb/keepout/k-board"
+
+
+def keepout(address: str, x: int, owner: str | None) -> dict:
+    row = {"schema": "org.etch.pcb-resource", "address": address, "resource_type": "keepout", "ownership": "observe",
+           "spec": {"family": "track", "source_mode": "keepout-layer", "keepout_class": "routing",
+                    "layer_name": "Keep-Out Layer", "locked": False,
+                    "geometry": {"start_nm": [x, 0], "end_nm": [x + 2_000_000, 0], "width_nm": 250_000}},
+           "altium": {"object_kind": "IPCB_Primitive keepout", "round_trip_required": True, "properties": {}}}
+    if owner:
+        row["altium"]["component_key"] = owner
+    return row
+
+
+def keepout_board(dx: int = 0, owner: str | None = "source-uid:NT1", board_x: int = 20_000_000,
+                  footprint_address: str = KEEPOUT) -> dict:
+    out = board(dx)
+    out[footprint_address] = keepout(footprint_address, 5_000_000 + dx, owner)
+    out[BOARD_KEEPOUT] = keepout(BOARD_KEEPOUT, board_x, None)
+    return out
+
+
+def test_moving_a_component_expects_its_own_footprint_keepout(tmp_path):
+    out = churn(tmp_path, keepout_board(), keepout_board(dx=10_000_000))
+    assert out["expected"] == [KEEPOUT, ROUTE] and out["unrelated"] == []
+
+
+def test_a_footprint_keepout_re_minted_under_a_new_address_is_expected(tmp_path):
+    out = churn(tmp_path, keepout_board(), keepout_board(dx=10_000_000, footprint_address="pcb/keepout/k-fp-moved"))
+    assert out["expected"] == [KEEPOUT, "pcb/keepout/k-fp-moved", ROUTE] and out["unrelated"] == []
+
+
+def test_a_board_keepout_change_during_a_move_is_churn_with_detail(tmp_path):
+    out = churn(tmp_path, keepout_board(), keepout_board(dx=10_000_000, board_x=21_000_000))
+    assert out["expected"] == [KEEPOUT, ROUTE] and out["unrelated"] == [BOARD_KEEPOUT]
+    row = out["detail"]["changes"][0]
+    assert row["resource_type"] == "keepout" and row["change"] == "modified"
+    pointers = {item["pointer"]: item for item in row["pointers"]}
+    assert pointers["/spec/geometry/start_nm/0"]["before"] == 20_000_000
+    assert pointers["/spec/geometry/start_nm/0"]["after"] == 21_000_000
+
+
+def test_untagged_or_foreign_footprint_keepouts_are_churn(tmp_path):
+    out = churn(tmp_path, keepout_board(owner=None), keepout_board(dx=10_000_000, owner=None))
+    assert out["unrelated"] == [KEEPOUT]
+    out = churn(tmp_path, keepout_board(owner="source-uid:NT9"), keepout_board(dx=10_000_000, owner="source-uid:NT9"))
+    assert out["unrelated"] == [KEEPOUT]
+    out = churn(tmp_path, keepout_board(), keepout_board(dx=10_000_000), operations=())
+    assert KEEPOUT in out["unrelated"]
+
+
+def test_mirror_tags_footprint_keepouts_and_keepout_apply_leaves_them_alone():
+    from etch_for_altium.pcb_mirror import SNAPSHOT_SCHEMA, VERSION, project
+
+    base = {"schema": SNAPSHOT_SCHEMA, "version": VERSION, "keepouts": [
+        {"unique_id": "u-fp", "family": "track", "source_mode": "keepout-layer", "keepout_class": "routing", "layer_id": 56,
+         "layer_name": "Keep-Out Layer", "locked": False, "component_key": "source-uid:NT1",
+         "geometry": {"start_nm": [0, 0], "end_nm": [1, 0], "width_nm": 1}},
+        {"unique_id": "u-board", "family": "track", "source_mode": "keepout-layer", "keepout_class": "routing", "layer_id": 56,
+         "layer_name": "Keep-Out Layer", "locked": False, "geometry": {"start_nm": [5, 0], "end_nm": [6, 0], "width_nm": 1}}]}
+    rows = [row for rows in project(base)["bundle_input"]["collections"].values() for row in rows
+            if row.get("resource_type") == "keepout"]
+    tags = sorted(str(row["altium"].get("component_key")) for row in rows)
+    assert tags == ["None", "source-uid:NT1"]
+    mirror = (NATIVE / "Etch.Plugin/PcbMirrorActions.cs").read_text(encoding="utf-8")
+    assert 'keepout["component_key"] = ComponentKey(keepoutOwner)' in mirror
+    codec = (NATIVE / "Etch.ProviderData/PcbMirrorCodec.cs").read_text(encoding="utf-8")
+    assert 'keepoutResource["altium"]!["component_key"] = componentKey' in codec
+    state = (NATIVE / "Etch.Plugin/PcbKeepoutState.cs").read_text(encoding="utf-8")
+    assert "IsKeepout(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null" in state

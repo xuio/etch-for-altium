@@ -960,9 +960,12 @@ def new_library(stager: "Stager", local: Path, *, template: str | None = None, o
         raise InputError("LIBRARY_TYPE_UNSUPPORTED", f"etch new makes a .SchLib or .PcbLib, not {local.name}")
     if suffix == ".pcblib" and not template:
         raise InputError("TEMPLATE_REQUIRED", "a new PcbLib needs --template <host path of a native PcbLib to copy and clear>; a new SchLib needs none")
-    if local.exists() and not overwrite:
+    # A host path (C:\\... on a Mac/Linux client) names the library on the host: it is created there and nothing is
+    # written on this machine (a local download would be a file literally named after the host path).
+    on_host = is_host_path(str(local))
+    if not on_host and local.exists() and not overwrite:
         raise InputError("FILE_EXISTS", f"{local} exists; pass --overwrite to replace it with an empty library")
-    native = slot_path(stager.settings, local)
+    native = str(local) if on_host else slot_path(stager.settings, local)
     if not overwrite and stager.remote_sha256(native) is not None:
         raise InputError("HOST_SLOT_OCCUPIED", f"the host slot {native} already holds a library (etch fetch downloads it); "
                          "pass --overwrite to replace it with an empty library")
@@ -970,10 +973,11 @@ def new_library(stager: "Stager", local: Path, *, template: str | None = None, o
     digest = str(result.get("sha256") or stager.remote_sha256(native) or "").lower()
     if not digest:
         raise ValueError(f"the host did not report the new library {native}")
-    if os.path.normcase(os.path.abspath(str(local.expanduser()))) != os.path.normcase(native):
-        local.parent.mkdir(parents=True, exist_ok=True)
-        stager.bridge.download_artifact(native, digest, local)
-    stager.manifest.set(native, digest, local)
+    if not on_host:             # a host path stays on the host: no local copy, no slot manifest entry
+        if os.path.normcase(os.path.abspath(str(local.expanduser()))) != os.path.normcase(native):
+            local.parent.mkdir(parents=True, exist_ok=True)
+            stager.bridge.download_artifact(native, digest, local)
+        stager.manifest.set(native, digest, local)
     return {"library": str(local), "host_path": native, "library_kind": result.get("library_kind"),
             "sha256": digest, "template": result.get("template"), "removed_component_count": result.get("removed_component_count"),
             # AD26 keeps one default symbol in a new SchLib; the first `etch apply` that creates a symbol removes it.

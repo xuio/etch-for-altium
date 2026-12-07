@@ -26,7 +26,7 @@ public static class PcbMirrorCodec
     public static readonly string ProviderFingerprint = DesignMerkle.QualifiedHash(new JsonObject
     {
         ["codec"] = "org.etch.pcb-mirror-codec",
-        ["version"] = "2.5.4",
+        ["version"] = "2.5.5",
         ["route_geometry"] = "observe-only-by-net; footprint-owned-segments-tagged-with-component-key",
         ["component_xy"] = "observe-only",
         ["identity"] = "mint-on-first-observation-correlate-from-prior",
@@ -39,7 +39,7 @@ public static class PcbMirrorCodec
         ["rooms"] = "native-confinement-rule-identity-exact-storage-shape-layer-lock-membership-and-bound-rules; etch-unique-id-retains-address-across-name-change",
         ["polygons"] = "native-outline-net-layer-settings-intent; poured-copper-derived",
         ["document_resources"] = "typed-document-options-visible-layer-set-standard-and-user-grids-guides-and-layer-sets",
-        ["keepouts"] = "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class",
+        ["keepouts"] = "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class; footprint-owned-tagged-with-component-key",
         ["polygon_manager"] = "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived"
     });
 
@@ -522,7 +522,7 @@ public static class PcbMirrorCodec
             var ownershipIndex = keepout["ownership_index"]?.GetValue<int>() ?? 0;
             var managedAddress = IsKeepoutOwnershipIndex(ownershipIndex) ? "pcb/keepout/u-" + ownershipIndex.ToString("x8") : priorKeepoutOwnership.GetValueOrDefault(ownershipIndex);
             var address = managedAddress ?? (uniqueId.Length > 0 ? priorKeepout.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/keepout/k-", keepout.ToJsonString());
-            resources.Add(Resource(address, "keepout", "observe", new JsonObject
+            var keepoutResource = Resource(address, "keepout", "observe", new JsonObject
             {
                 ["family"] = keepout["family"]?.DeepClone(),
                 ["source_mode"] = keepout["source_mode"]?.DeepClone(),
@@ -536,7 +536,11 @@ public static class PcbMirrorCodec
                 ["identity"] = managedAddress is null ? "native UniqueID correlated from prior observation; semantic mint fallback" : "provider-owned durable UnionIndex correlated from prior state",
                 ["ownership_index"] = ownershipIndex,
                 ["native_unique_id"] = managedAddress is null ? uniqueId : null
-            }));
+            });
+            // A footprint keepout carries its component's key (it moves with the component); board keepouts carry none.
+            if (keepout["component_key"]?.GetValue<string>() is { Length: > 0 } componentKey)
+                keepoutResource["altium"]!["component_key"] = componentKey;
+            resources.Add(keepoutResource);
         }
         foreach (var route in Items(snapshot, "routes").OrderBy(item => item["net_name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
         {
