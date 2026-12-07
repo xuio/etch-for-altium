@@ -211,6 +211,14 @@ internal static class PcbExchangeActions
             var request = new Dictionary<string, object?> { { "project_path", Required(parameters, "project_path") }, { "path", Required(parameters, "outjob_path") }, { "output_directory", Required(parameters, "output_directory") }, { "output_kind", JsonFields.String(parameters, "output_kind") ?? "folder" }, { "output_medium", Required(parameters, "output_medium") }, { "variant_name", JsonFields.String(parameters, "variant_name") }, { "overwrite_existing", true }, { "open_output", false } };
             return OutJobActions.Run(client, JsonSerializer.SerializeToElement(request, JsonOptions.Default));
         }
+        if (format == "step" && parameters.TryGetProperty("project_path", out _))
+        {
+            // Altium 26.12 registers no ExportSTEP/ExportStep process; STEP is the ExportSTEP outputer of a project OutJob
+            // (outjob.outputs.apply kind "step" adds one), generated through IWSM_Outputer with all pad holes.
+            JsonFields.Only(parameters, "pcb.export STEP OutJob params", "format", "project_path", "outjob_path", "output_directory");
+            var request = new Dictionary<string, object?> { { "project_path", Required(parameters, "project_path") }, { "outjob_path", Required(parameters, "outjob_path") }, { "output_directory", Required(parameters, "output_directory") } };
+            return McadActions.ExportStep(client, JsonSerializer.SerializeToElement(request, JsonOptions.Default));
+        }
         JsonFields.Only(parameters, "pcb.export params", "format", "path", "output_path", "units", "origin", "layer_map", "command_parameters");
         ValidateCommandParameters(parameters);
         var boardPath = Path(parameters, "path");
@@ -224,10 +232,20 @@ internal static class PcbExchangeActions
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(output)!);
         ValidateMapping(parameters);
         var before = File.Exists(output) ? Hash(output) : null;
+        // Resolve the native command before the board is opened or focused: a host without one refuses untouched.
+        (string Process, string Server, string Command, IReadOnlyDictionary<string, string> DefaultParameters) command;
+        try { command = ResolveCommand(client, aliases); }
+        catch (ApiException error) when (format == "step" && error.Code == "NATIVE_EXCHANGE_COMMAND_NOT_REGISTERED")
+        {
+            throw new ApiException(409, "STEP_EXPORT_NEEDS_OUTJOB", "This Altium registers no STEP export command; STEP is exported through a project OutJob's ExportSTEP outputer. The board was not opened.", new
+            {
+                aliases,
+                route = "outjob.outputs.apply outputs [{kind: \"step\"}], then pcb.export format=step with project_path, outjob_path and output_directory (or pcb.mcad.export_step)"
+            });
+        }
         var document = IClientHelper.GetDocumentByPath(client, boardPath) ?? IClientHelper.OpenDocument(client, "PCB", boardPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", boardPath);
         ForegroundLease.ShowDocument(client, document);
         document.Focus();
-        var command = ResolveCommand(client, aliases);
         var processParameters = Parameters(parameters, new Dictionary<string, string> { { "FileName", output }, { "OutputFile", output }, { "Units", JsonFields.String(parameters, "units") ?? "Metric" }, { "Origin", JsonFields.String(parameters, "origin") ?? "Absolute" }, { "DisableDialog", "True" } });
         AutomationModule.ReportActivity("pcb.native-export", $"Exporting {format}");
         NativeProcessPolicy.Dispatch(client, command.Process, ref processParameters, IClientHelper.GetCurrentView(client));

@@ -485,7 +485,93 @@ def test_output_package_adds_missing_template_and_binds_an_unbound_medium_once(t
     assert (project.parent / "Board-Fabrication.OutJob").read_text() == "[OutputJobFile]"
     assert [action for action, _ in bridge.calls] == ["outjob.attach", "outjob.apply"]
     assert bridge.calls[1][1]["target_medium"] == "Fabrication" and bridge.calls[1][1]["path"].endswith("\\Board-Fabrication.OutJob")
-    assert runs == [("Board-Fabrication.OutJob", "Fabrication")] * 2 and pulled == [project] and value["files"] == 1
+    assert runs[:2] == [("Board-Fabrication.OutJob", "Fabrication")] * 2 and pulled == [project]
+    assert runs[2:] == [("Board-Fabrication.OutJob", "ODB"), ("Board-Fabrication.OutJob", "IPC2581")]
+
+
+def _package_stager(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    stager = etch_daily.Stager(RecordingBridge({}), settings, log=lambda line: None)
+    monkeypatch.setattr(stager, "remote_sha256", lambda native: "f" * 64)
+    return stager
+
+
+def test_output_package_makes_a_missing_outjob_through_altium_without_templates(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+
+    project = tmp_path / "board" / "Board.PrjPcb"
+    project.parent.mkdir()
+    project.write_text("[Design]")
+    monkeypatch.setattr(etch_ops, "OUTJOB_TEMPLATES", None)
+    monkeypatch.delenv("ETCH_OUTJOB_TEMPLATES", raising=False)
+    monkeypatch.setattr(etch_ops, "_native_project", lambda stager, value: ("C:\\w\\Board.PrjPcb", "C:\\w", project.parent))
+    pulled = []
+    monkeypatch.setattr(etch_daily, "pull_project", lambda stager, path: pulled.append(path))
+    runs = []
+
+    def outputs(bridge, stager, project_path, outjob, *, medium, kind, destination, strict=False, log=None):
+        runs.append((outjob, medium))
+        return {"medium": medium, "files": []}
+
+    monkeypatch.setattr(etch_ops, "outputs", outputs)
+    bridge = RecordingBridge({"outjob.outputs.plan": {"plan_sha256": "p1", "outjob_exists": False},
+                              "outjob.outputs.apply": {"status": "applied", "warnings": ["ipc-2581: skipped while broken"]}})
+    lines = []
+
+    etch_ops.output_package(bridge, _package_stager(tmp_path, monkeypatch), str(project), "manufacturing",
+                            destination=tmp_path / "out", log=lines.append, allow_project_changes=True)
+
+    applies = [params for action, params in bridge.calls if action == "outjob.outputs.apply"]
+    assert [params["path"] for params in applies] == ["C:\\w\\Board-Fabrication.OutJob", "C:\\w\\Board-Assembly.OutJob"]
+    assert [row["kind"] for row in applies[0]["outputs"]] == ["gerber", "nc-drill", "odb", "ipc-2581"]
+    assert [row["kind"] for row in applies[1]["outputs"]] == ["pick-place", "step", "bom"]
+    assert applies[0]["expected_plan_sha256"] == "p1" and applies[0]["expected_project_sha256"] == "f" * 64
+    assert "expected_sha256" not in applies[0] and pulled == [project, project]
+    assert [medium for _, medium in runs] == ["Fabrication", "ODB", "IPC2581", "AssemblyData", "BOM"]
+    assert any(line.startswith("WARNING ipc-2581") for line in lines)
+
+
+def test_output_package_skips_optional_media_loudly_and_fails_on_required_ones(tmp_path, monkeypatch):
+    import pytest
+    from etch_for_altium.managed_bridge import ManagedBridgeError
+
+    project = tmp_path / "board" / "Board.PrjPcb"
+    project.parent.mkdir()
+    project.write_text("[Design]")
+    (project.parent / "Board-Fabrication.OutJob").write_text("[OutputJobFile]")
+    codes = {"ODB": "OUTPUT_MEDIUM_NOT_DECLARED", "IPC2581": "IPC2581_NEGATIVE_PLANES_UNSUPPORTED"}
+
+    def outputs(bridge, stager, project_path, outjob, *, medium, kind, destination, strict=False, log=None):
+        if medium in codes:
+            raise ManagedBridgeError(422, {"error": {"code": codes[medium], "message": "no"}})
+        return {"medium": medium, "files": []}
+
+    monkeypatch.setattr(etch_ops, "outputs", outputs)
+    lines = []
+    value = etch_ops.output_package(RecordingBridge({}), _package_stager(tmp_path, monkeypatch), str(project), "fab",
+                                    destination=tmp_path / "out", log=lines.append)
+    assert [run.get("skipped") for run in value["outputs"]] == [None, "OUTPUT_MEDIUM_NOT_DECLARED", "IPC2581_NEGATIVE_PLANES_UNSUPPORTED"]
+    assert [row["code"] for row in value["warnings"]] == ["IPC2581_NEGATIVE_PLANES_UNSUPPORTED"]
+    assert any("IPC2581_NEGATIVE_PLANES_UNSUPPORTED: medium 'IPC2581'" in line for line in lines)
+    assert not any("ODB" in line for line in lines)
+    codes["Fabrication"] = "OUTPUT_MEDIUM_NOT_DECLARED"
+    with pytest.raises(ManagedBridgeError):
+        etch_ops.output_package(RecordingBridge({}), _package_stager(tmp_path, monkeypatch), str(project), "fab",
+                                destination=tmp_path / "out", log=lines.append)
+
+
+def test_output_package_runs_a_host_project_through_its_attached_outjobs(tmp_path, monkeypatch):
+    runs = []
+    monkeypatch.setattr(etch_ops, "outputs", lambda bridge, stager, project_path, outjob, *, medium, kind, destination,
+                        strict=False, log=None: runs.append((project_path, outjob, medium)) or {"medium": medium, "files": []})
+    bridge = RecordingBridge({"outjob.discover": {"documents": [{"path": "C:\\w\\Board-Assembly.OutJob"}]},
+                              "pcb.inspect": {"layers": []}})
+    value = etch_ops.output_package(bridge, _package_stager(tmp_path, monkeypatch), "C:\\w\\Board.PrjPcb", "assembly",
+                                    destination=tmp_path / "out", log=lambda line: None)
+    assert runs == [("C:\\w\\Board.PrjPcb", "Board-Assembly.OutJob", "AssemblyData"),
+                    ("C:\\w\\Board.PrjPcb", "Board-Assembly.OutJob", "BOM")]
+    assert value["project"] == "C:\\w\\Board.PrjPcb" and value["passed"]
 
 
 def test_apply_with_swapped_arguments_says_so():

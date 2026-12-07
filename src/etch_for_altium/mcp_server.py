@@ -105,10 +105,10 @@ DAILY_TOOLS = [
     {"name": "etch_sync", "description": (
         "Like `etch sync`: the daily project round trip for a local .PrjPcb: pull host-side changes (local edits kept), "
         "compile/ERC (drc adds native DRC), schematic -> PCB ECO preview (apply_eco applies it), optional outputs package "
-        "(fab|assembly|docs|all; allow_project_changes lets it add/bind OutJobs in the local project, default false). "
+        "(fab|assembly|manufacturing|docs|all; allow_project_changes lets it make/bind OutJobs in the local project, default false). "
         "One summary; exit_code 3 when something needs attention." + _LOCAL_PATHS),
      "inputSchema": _schema({"project": {"type": "string"}, "drc": {"type": "boolean"}, "apply_eco": {"type": "boolean"},
-                             "outputs": {"enum": ["fab", "assembly", "docs", "all"]}, "out": {"type": "string"},
+                             "outputs": {"enum": ["fab", "assembly", "manufacturing", "docs", "all"]}, "out": {"type": "string"},
                              "allow_project_changes": {"type": "boolean", "default": False}}, ["project"])},
     {"name": "etch_doctor", "description": (
         "Like `etch doctor`: config files, network, TLS certificate, worker/reload budget, clock skew, Altium readiness and "
@@ -353,15 +353,16 @@ DAILY_TOOLS = [
      "inputSchema": _schema({"inputs": _STRINGS, "out": {"type": "string"}, "per_footprint": {"type": "boolean"},
                              "no_3d": {"type": "boolean"}, "probe": {"type": "boolean"}}, ["inputs"])},
     {"name": "etch_outputs", "description": (
-        "Like `etch outputs`: package fab|assembly|docs|all runs the standard fabrication (Gerber, drill, IPC-2581; "
+        "Like `etch outputs`: package fab|assembly|manufacturing|docs|all runs the standard fabrication (Gerber, NC drill, ODB++, IPC-2581; "
         "copper_check compares copper Gerbers with the board's copper layers, exit_code 3 if any are missing), assembly "
-        "(pick and place, STEP, BOM) and docs (schematic, assembly and fabrication PDFs) media of a local project, adding "
-        "a missing OutJob from the templates folder (templates, else $ETCH_OUTJOB_TEMPLATES; etch ships no templates) and "
+        "(pick and place, STEP, BOM; manufacturing = fab + assembly) and docs (schematic, assembly and fabrication PDFs) media "
+        "of a local or host project; a missing Fabrication/Assembly OutJob is made through Altium (outjob.outputs.apply; or "
+        "copied from templates / $ETCH_OUTJOB_TEMPLATES for a local project) and "
         "binding it on first use (needs allow_project_changes=true, default false: "
         "it changes the local OutJob/.PrjPcb); or run one OutJob container (outjob, a bare name = the project's own; medium; kind "
         "folder|pdf). Local project folders are staged; files are downloaded to out (default ./etch-outputs/<project stem>)."
         + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string"}, "package": {"enum": ["fab", "assembly", "docs", "all"]},
+     "inputSchema": _schema({"project": {"type": "string"}, "package": {"enum": ["fab", "assembly", "manufacturing", "docs", "all"]},
                              "outjob": {"type": "string"}, "medium": {"type": "string"},
                              "kind": {"enum": ["folder", "pdf"]}, "out": {"type": "string"},
                              "templates": {"type": "string", "description": "Folder of OutJob templates for package"},

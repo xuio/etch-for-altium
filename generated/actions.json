@@ -2101,7 +2101,7 @@
     },
     {
       "action": "outjob.outputs.apply",
-      "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, nc-drill) through Altium's native new-document, project membership and outputer factory; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 is skipped with a warning.",
+      "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
       "effect": "write-design",
       "family": "output",
       "maturity": "available",
@@ -2117,7 +2117,7 @@
     },
     {
       "action": "outjob.outputs.plan",
-      "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, nc-drill): create the OutJob, attach it, bind the project, add or enable outputs; empty when nothing is missing. IPC-2581 is skipped with a warning.",
+      "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom): create the OutJob, attach it, bind the project, add or enable outputs; empty when nothing is missing. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
       "effect": "read",
       "family": "output",
       "maturity": "available",
@@ -2626,7 +2626,7 @@
     },
     {
       "action": "pcb.export",
-      "description": "Run installed native DXF/IDF/STEP exporters or route manufacturing exchange formats through a native OutJob.",
+      "description": "Run installed native DXF/IDF exporters, route STEP through a project OutJob's ExportSTEP outputer (project_path + outjob_path + output_directory) when no native STEP export command is registered, and route manufacturing exchange formats through a native OutJob.",
       "effect": "read",
       "family": "import-export",
       "maturity": "available-native-guarded",

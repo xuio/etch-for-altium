@@ -956,13 +956,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     open_p.add_argument("--close", action="store_true", help="close the project instead")
     outputs_p = sub.add_parser("outputs", help="Run an OutJob container on the host and download the generated files")
     outputs_p.add_argument("project")
-    outputs_p.add_argument("--package", choices=("fab", "assembly", "docs", "all"),
-                           help="Standard outputs: fab = Gerber/drill/IPC-2581 (+ copper-layer check), assembly = pick&place/STEP/BOM, "
-                                "docs = schematic/assembly/fabrication PDFs. CHANGES LOCAL PROJECT FILES on first use: a missing "
-                                "OutJob is added from --templates DIR and bound into the .PrjPcb (needs --allow-project-changes)")
+    outputs_p.add_argument("--package", choices=("fab", "assembly", "manufacturing", "docs", "all"),
+                           help="Standard outputs: fab = Gerber/NC drill/ODB++/IPC-2581 (+ copper-layer check), assembly = "
+                                "pick&place/STEP/BOM, manufacturing = fab + assembly, docs = schematic/assembly/fabrication PDFs. "
+                                "CHANGES PROJECT FILES on first use: a missing Fabrication/Assembly OutJob is made through Altium "
+                                "(or added from --templates DIR) and bound into the .PrjPcb (needs --allow-project-changes)")
     outputs_p.add_argument("--templates", metavar="DIR",
-                           help="Folder with template OutJobs (Fabrication.OutJob, Assembly.OutJob) for --package when the "
-                                "project has none (default: $ETCH_OUTJOB_TEMPLATES; etch ships no templates)")
+                           help="Folder with template OutJobs (Fabrication.OutJob, Assembly.OutJob) to use instead of the "
+                                "OutJobs etch makes through Altium (default: $ETCH_OUTJOB_TEMPLATES; local projects only)")
     outputs_p.add_argument("--allow-project-changes", action="store_true",
                            help="Let --package add a missing template OutJob to the local project and bind an unbound "
                                 "medium (changes the OutJob and the .PrjPcb)")
@@ -978,10 +979,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     sync_p.add_argument("--drc", action="store_true", help="Also run native DRC")
     sync_p.add_argument("--apply-eco", action="store_true", help="Apply the schematic -> PCB ECO (daily work root; "
                         "release plugin only, a source build shows and plans ECOs)")
-    sync_p.add_argument("--outputs", choices=("fab", "assembly", "docs", "all"), help="Also generate this output package")
+    sync_p.add_argument("--outputs", choices=("fab", "assembly", "manufacturing", "docs", "all"),
+                        help="Also generate this output package")
     sync_p.add_argument("--out", type=Path, help="Output destination (default ./etch-outputs/<project stem>)")
     sync_p.add_argument("--allow-project-changes", action="store_true",
-                        help="With --outputs: let a missing OutJob be added from $ETCH_OUTJOB_TEMPLATES and an unbound medium be "
+                        help="With --outputs: let a missing OutJob be made through Altium (or added from $ETCH_OUTJOB_TEMPLATES) and an unbound medium be "
                              "bound into the .PrjPcb (changes the local project)")
     sync_p.add_argument("--json", action="store_true")
     clean_p = sub.add_parser("clean", help="List stale host work-root slots; --yes removes them")
@@ -2207,7 +2209,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     return 0 if value["passed"] else 3
                 if args.command == "outputs":
                     if not args.outjob:
-                        parser.error("etch outputs needs --package fab|assembly|all or --outjob NAME [--medium M]")
+                        parser.error("etch outputs needs --package fab|assembly|manufacturing|docs|all or --outjob NAME [--medium M]")
                     stem = Path(args.project.replace("\\", "/")).stem
                     _print(etch_ops.outputs(bridge, stager, args.project, args.outjob, medium=args.medium, kind=args.kind,
                                             destination=args.out or Path("etch-outputs") / stem,

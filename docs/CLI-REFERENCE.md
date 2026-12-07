@@ -131,7 +131,7 @@ etch eco path/to/project.PrjPcb [--apply] [--only ID]   # schematic -> PCB diffe
 etch eco path/to/project.PrjPcb --to schematic [--apply]   # back-annotate PCB changes (footprints, re-annotation, swaps) into the schematics
 # ECO apply: the release plugin applies ECOs; a plugin built from this source shows and plans them (--apply,
 # sync --apply-eco: 501 OPTIONAL_RE_NOT_IN_BUILD). Other release-only actions: docs/CAPABILITY-MATRIX.md.
-etch outputs path/to/project.PrjPcb --package fab|assembly|docs|all [--strict-outputs]  # Gerber/drill/IPC-2581 (+ copper-layer check), pick&place/STEP/BOM, PDFs -> ./etch-outputs/<stem>/<medium>/
+etch outputs path/to/project.PrjPcb --package fab|assembly|manufacturing|docs|all [--allow-project-changes] [--strict-outputs]  # Gerber/drill/ODB++/IPC-2581 (+ copper-layer check), pick&place/STEP/BOM, PDFs -> ./etch-outputs/<stem>/<medium>/; a missing Fabrication/Assembly OutJob is made through Altium
 etch outputs path/to/project.PrjPcb --outjob Fab.OutJob [--medium Fabrication]   # any one OutJob container
 etch export path/to/project.PrjPcb [--out design.json]  # the design as JSON: parts, placement/heights, nets, BOM, outline, stackup, rules
 etch view netlist|parts|placement|stackup path/to/project.PrjPcb [--sheet G] [--net G] [--part G] [--fitted-only] [--format text|tsv|json]   # compact views of the export
@@ -678,7 +678,8 @@ native creation covers schematic harness connectivity and graphics.
   refuses to build a host connection). `etch describe <action>` prints what the catalogue states about side
   effects (modifies documents = the `mutating` flag; focus as worded in the description; it does not record
   documents outside the staging slot). `etch outputs --package` never writes into the local project unless
-  `--allow-project-changes` is given (adding a template OutJob or binding a medium changes the .PrjPcb).
+  `--allow-project-changes` is given (making a Fabrication/Assembly OutJob through Altium, adding a template OutJob
+  or binding a medium changes the .PrjPcb). The project may also be a host .PrjPcb path.
 - **`etch view`** prints one compact view of that export so a first read of a design fits an
   agent's context (a 4-layer test board, 242 parts / 154 nets: netlist 7 kB + parts 30 kB, placement 12 kB, versus 576 kB
   connectivity, 590 kB BOM and 5.3 MB placement for the raw reads). Kinds: `netlist` (one line per net: name, pin count,

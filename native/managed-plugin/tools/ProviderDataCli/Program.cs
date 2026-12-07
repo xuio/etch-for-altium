@@ -18,6 +18,15 @@ static JsonArray BrokenExporterChecks(JsonArray? rows)
     return results;
 }
 
+static JsonObject GerberCheck(string record, long[] copper)
+{
+    var result = OutputerGenerationCore.GerberRecordWithCopper(record, copper);
+    var plotted = new JsonArray();
+    foreach (var id in result is null ? [] : OutputerGenerationCore.GerberPlottedLayers(result))
+        plotted.Add((JsonNode?)id);
+    return new JsonObject { ["record"] = result, ["plotted"] = plotted };
+}
+
 static int Run(string[] args)
 {
     try
@@ -231,7 +240,12 @@ static int Run(string[] args)
                         ["wide_other_shape"] = OutputerGenerationCore.Route(typeof(IWideOtherShapeOutputerSample))
                     },
                     ["records"] = records,
-                    ["broken_exporter"] = BrokenExporterChecks(spec["failures"]?.AsArray())
+                    ["broken_exporter"] = BrokenExporterChecks(spec["failures"]?.AsArray()),
+                    ["gerber"] = spec["gerber"] is JsonObject gerber
+                        ? GerberCheck(gerber["record"]!.GetValue<string>(), gerber["copper"]!.AsArray().Select(value => value!.GetValue<long>()).ToArray())
+                        : null,
+                    ["odb_empty_by_design"] = new JsonArray((spec["odb_paths"]?.AsArray() ?? []).Select(value => (JsonNode?)OutputerGenerationCore.IsOdbEmptyByDesign(value!.GetValue<string>())).ToArray()),
+                    ["gerber_layer_ids"] = new JsonArray((spec["v6_layers"]?.AsArray() ?? []).Select(value => (JsonNode?)OutputerGenerationCore.GerberLayerId(value!["v6"]!.GetValue<int>(), 1, 32, 39, value["native"]?.GetValue<long>())).ToArray())
                 }.ToJsonString()); return 0;
             }
             case "process-parameter-check":

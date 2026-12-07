@@ -23,6 +23,20 @@ which always share one version number.
   `plane-clearance` (`gap_nm`); `etch board pull/apply` carries them as `RoutingViaStyle`, `PowerPlaneConnectStyle`
   and `PowerPlaneClearance`.
 - Added `pcb.routing.interactive.inspect` (read-only router preferences) and `pcb.routing.process.apply`: fanout of one component, ActiveRoute on the connections of 1 to 8 nets, and gloss or retrace of one owned route. Each runs as an Altium process call on a selection made through the API, with no keyboard or mouse input. The new copper becomes etch-owned and is checked by a DRC delta and a save/reopen readback. Any failure restores the board.
+- `etch outputs --package manufacturing` (fab + assembly): one call from a board to Gerber, NC drill, ODB++, pick and
+  place, board STEP and BOM, with the copper-layer check. A project without a Fabrication or Assembly OutJob no longer
+  needs a template: with `--allow-project-changes` etch makes `<project>-Fabrication.OutJob` (Gerber + NC drill in
+  `Fabrication`, ODB++ in `ODB`, IPC-2581 in `IPC2581`) and `<project>-Assembly.OutJob` (pick and place + STEP in
+  `AssemblyData`, Simple BOM in `BOM`) through Altium's own new-document route and outputer factory
+  (`outjob.outputs.apply`). `--templates DIR` still takes precedence for local projects. Host project paths work too.
+  The extra `ODB` and `IPC2581` media run only when the OutJob declares them; an IPC-2581 refusal (broken exporter,
+  negative planes) is a loud warning, not a failure.
+- `outjob.outputs.plan/apply` kinds `odb`, `ipc-2581` (now created; `outjob.run` skips it while Altium's exporter
+  cannot run) and `bom` (Altium's Simple BOM generator). A new `gerber` output plots the board's own copper layers
+  (signal layers and internal planes from its layer stack) instead of the stock record's four.
+- `pcb.export format=step` with `project_path`, `outjob_path` and `output_directory` exports through the project
+  OutJob's ExportSTEP outputer (as `pcb.mcad.export_step`). Without them, on an Altium that registers no STEP export
+  command, it refuses with `STEP_EXPORT_NEEDS_OUTJOB` (and the route) before the board is opened.
 
 ### Fixed
 
@@ -31,6 +45,11 @@ which always share one version number.
   ids are allocated in ordinal order and a taken item moves to the next free one, so thousands of routes per prefix
   get distinct ownership indices. Ids without a collision keep the index they always had, so existing tags stay
   readable. A repeated id is still refused.
+- `etch cam compare` recognises Altium's negative plane Gerbers (`G04 #@! TF.FilePolarity,Negative`, no `%IPNEG%`) and
+  names them among the indeterminate reasons. Negative planes are still not modelled, so a board with internal planes
+  reports its plane-layer islands as differences.
+- `outjob.run` accepts the zero-byte files Altium's ODB++ generator writes by design (empty entity files inside the
+  `odb` tree and its `*_netlist.rep` report) instead of failing the run with `ZERO_BYTE_OUTPUT`.
 
 ### Changed
 

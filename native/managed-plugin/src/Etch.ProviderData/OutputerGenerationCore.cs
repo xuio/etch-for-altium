@@ -67,4 +67,66 @@ public static class OutputerGenerationCore
     /// field, its order and unknown fields of newer builds stay as configured.
     /// </summary>
     public static string AllPadHolesOverride(string configuredRecord) => PadHoleFlags.Replace(configuredRecord, "$1=True");
+
+    /// <summary>First and last V7 layer id of the copper range (signal layers and bottom 0x0100xxxx, internal planes
+    /// 0x0101xxxx).</summary>
+    private const long CopperFirst = 0x01000000, CopperLast = 0x0101FFFF;
+
+    /// <summary>
+    /// A Gerber configuration record whose plot set (<c>Plot.Set=SerializeLayerHash...,&lt;V7 id&gt;~1,...</c>) carries
+    /// exactly the board's own copper layers: every copper id of the stock record is dropped, the board's copper ids
+    /// (in stack order) are added, and every non-copper entry (overlay, paste, mask, mechanical) and every other field
+    /// stays as it was. Null when the record has no plot set.
+    /// </summary>
+    public static string? GerberRecordWithCopper(string record, IEnumerable<long> copperV7Ids)
+    {
+        var fields = record.Split('|');
+        var index = Array.FindIndex(fields, field => field.StartsWith("Plot.Set=", StringComparison.Ordinal));
+        if (index < 0)
+            return null;
+        var parts = fields[index]["Plot.Set=".Length..].Split(',').ToList();
+        var header = parts.TakeWhile(part => !IsLayerEntry(part)).ToList();
+        var kept = parts.Skip(header.Count).Where(part => !IsLayerEntry(part) || !IsCopper(LayerOf(part))).ToList();
+        var copper = copperV7Ids.Where(IsCopper).Distinct().Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "~1");
+        fields[index] = "Plot.Set=" + string.Join(",", header.Concat(copper).Concat(kept));
+        return string.Join("|", fields);
+    }
+
+    /// <summary>
+    /// The plot-set id of one copper layer: the native V7 id when it lies in the copper range, else derived from the
+    /// layer's V6 id the way Altium's stock records number copper (top 0x01000001, mid signal layer n 0x01000000+n,
+    /// bottom 0x0100FFFF, internal plane k 0x01010000+k).
+    /// </summary>
+    public static long GerberLayerId(int v6, int top, int bottom, int plane1, long? native)
+    {
+        if (native is { } value && IsCopper(value))
+            return value;
+        if (v6 == bottom) return 0x0100FFFF;
+        if (v6 >= top && v6 < bottom) return 0x01000000 + (v6 - top + 1);
+        return 0x01010000 + (v6 - plane1 + 1);
+    }
+
+    /// <summary>True for a zero-byte file Altium's ODB generator writes by design: any file inside an <c>odb</c> folder
+    /// (empty features/attribute files of an ODB++ tree) and the <c>*_netlist.rep</c> report next to it.</summary>
+    public static bool IsOdbEmptyByDesign(string relativePath)
+    {
+        var parts = relativePath.Replace('/', '\\').Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 1 && parts[..^1].Any(part => part.Equals("odb", StringComparison.OrdinalIgnoreCase))
+            || (parts.Length > 0 && parts[^1].EndsWith("_netlist.rep", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The V7 layer ids a Gerber record plots (<c>~1</c> entries of its plot set).</summary>
+    public static long[] GerberPlottedLayers(string record) =>
+        record.Split('|').FirstOrDefault(field => field.StartsWith("Plot.Set=", StringComparison.Ordinal)) is { } set
+            ? set["Plot.Set=".Length..].Split(',').Where(part => IsLayerEntry(part) && part.EndsWith("~1", StringComparison.Ordinal)).Select(LayerOf).ToArray()
+            : [];
+
+    private static bool IsLayerEntry(string part)
+    {
+        var tilde = part.IndexOf('~');
+        return tilde > 0 && long.TryParse(part[..tilde], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _);
+    }
+
+    private static long LayerOf(string part) => long.Parse(part[..part.IndexOf('~')], System.Globalization.CultureInfo.InvariantCulture);
+    private static bool IsCopper(long id) => id >= CopperFirst && id <= CopperLast;
 }
