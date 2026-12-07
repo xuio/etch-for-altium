@@ -290,6 +290,10 @@ def validate_component(document: dict, *, root: str | Path | None = None) -> dic
     sourcing = document.get("sourcing", [])
     if not sourcing or not any(item.get("channel") in {"jlc-direct", "jlc-global"} and item.get("status") in {"available", "qualified"} for item in sourcing):
         _issue(issues, "error", "jlc-sourcing", "$.sourcing", "JLC direct or global qualified source required")
+    if isinstance(document.get("category"), str) and isinstance(document.get("designator_prefix"), str):
+        from .symbol_style import rules as _style_rules
+        wrong = _style_rules().prefix_finding(document["category"], document["designator_prefix"])
+        if wrong: _issue(issues, "warning", "designator-prefix", "$.designator_prefix", wrong)
     parameters = document.get("parameters", {})
     if document.get("category") == "resistor" and parameters.get("tolerance") not in {None, "1%"} and not parameters.get("display_tolerance"):
         _issue(issues, "error", "resistor-display", "$.parameters", "non-1% resistor tolerance must display")

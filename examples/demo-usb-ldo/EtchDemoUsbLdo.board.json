@@ -7,7 +7,7 @@
  ],
  "layers": 2,
  "placement": {
-  "J1": {
+  "X1": {
    "at_nm": [
     6859999,
     15000000
@@ -63,7 +63,7 @@
    "rotation_udeg": 180000000,
    "side": "top"
   },
-  "D1": {
+  "LED1": {
    "at_nm": [
     26999999,
     24000000
@@ -111,7 +111,7 @@
    "rotation_udeg": 90000000,
    "side": "top"
   },
-  "J2": {
+  "X2": {
    "at_nm": [
     37500001,
     6000001
@@ -119,7 +119,7 @@
    "rotation_udeg": 0,
    "side": "top"
   },
-  "J3": {
+  "X3": {
    "at_nm": [
     37500001,
     16905000
@@ -170,8 +170,8 @@
   {
    "name": "MaskSliverUsbC",
    "kind": "minimum-solder-mask-sliver",
-   "scope1": "InComponent('J1')",
-   "scope2": "InComponent('J1')",
+   "scope1": "InComponent('X1')",
+   "scope2": "InComponent('X1')",
    "properties": {
     "min_sliver_nm": 101600
    }
@@ -1309,7 +1309,7 @@
  ],
  "designators": [
   {
-   "designator": "J1",
+   "designator": "X1",
    "centre_nm": [
     4500001,
     21300001
@@ -1379,9 +1379,9 @@
    "stroke_width_nm": 150000
   },
   {
-   "designator": "D1",
+   "designator": "LED1",
    "centre_nm": [
-    26999999,
+    28000000,
     25500000
    ],
    "rotation_udeg": 0,
@@ -1439,7 +1439,7 @@
    "stroke_width_nm": 150000
   },
   {
-   "designator": "J2",
+   "designator": "X2",
    "centre_nm": [
     34599999,
     6000001
@@ -1449,7 +1449,7 @@
    "stroke_width_nm": 150000
   },
   {
-   "designator": "J3",
+   "designator": "X3",
    "centre_nm": [
     37500001,
     25600000

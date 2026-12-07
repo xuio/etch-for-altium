@@ -194,6 +194,12 @@ which always share one version number.
 
 ### Changed
 
+- Default designator prefixes follow the part class (drawing profile etch-default 1.2.0): connectors use `X`
+  (was `J`/`P`/`CN`), LEDs `LED` (not `D`), crystals and oscillators `Y` (never `QZ`); mounting holes `BH`, single-pin
+  test electrodes `TE`, transformers `T` and ferrite beads `FB` are approved defaults. The symbol lint and the component
+  IR check warn on another prefix and name the profile key; a project profile may keep its own prefixes. Existing
+  designs are not renamed. The demo board and the connector golden fixture use `X1`-`X3` and `LED1`.
+
 - `pcb.import` with `format` `idf` or `ipc-2581` now refuses before the PcbDoc is opened, focused or backed up, and
   `details.native_route` says which native route Altium 26.12 has (IDF: the "IDF Board" import entry, which needs a
   modal file dialog; IPC-2581: no importer installed). A project format (`kicad`, `eagle`, `orcad`, `pads`, ...) is

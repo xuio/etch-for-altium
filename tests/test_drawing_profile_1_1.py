@@ -44,7 +44,7 @@ def _chip(margin=0.25, width=0.05):
 
 def test_profile_version_and_dropped_rules():
     profile = dp.load("etch-default")
-    assert profile.data["version"] == "1.1.0"
+    assert profile.data["version"] == "1.2.0"
     assert profile.get("footprint.courtyard_margin_mm") == 0.25
     assert profile.get("footprint.courtyard_line_width_mm") == 0.05
     assert profile.get("symbol.body.minimum_width_mil", None) is None

@@ -6,9 +6,9 @@
       "source": "docs/SYMBOL-STYLE.md"
     }
   ],
-  "content_hash": "sha256:0f192a3de5f93d5c20ffaa22eb0776452bdbe4225543e86ceff236db8d17f649",
+  "content_hash": "sha256:a41dc5b4414cffd04f664d9f787f3b84afc97bac7d3b43feb71540eaf413e1c5",
   "description": "Boxed connector with intact differential interface",
-  "designator_prefix": "J",
+  "designator_prefix": "X",
   "graphics": [
     {
       "bounds_mil": [
@@ -26,12 +26,12 @@
       "type": "rectangle"
     }
   ],
-  "id": "j-connector-golden",
+  "id": "x-connector-golden",
   "invariants": {
     "expected_part_count": 1,
     "expected_pin_count": 4
   },
-  "name": "J-CONNECTOR-GOLDEN",
+  "name": "X-CONNECTOR-GOLDEN",
   "parameters": {
     "FixtureClassification": "GENERIC",
     "RulesSource": "docs/SYMBOL-STYLE.md"

@@ -46,7 +46,7 @@ The maker does not publish STEP models for the USB-C receptacle, and the demo le
 bodies stay multi-solid models. The USB-C land pattern follows the maker's recommended PCB layout (lands 1.14 mm
 long, outer lands at +/-3.20 and +/-2.40 mm, 0.60 mm locating holes, 0.90 mm wide shell-slot lands with 1.70 and
 1.40 mm slots). That drawing has no keep-out; its PCB edge line is 5.79 mm in front of the locating holes, so the
-board places J1 with that line on the board edge and the shell front overhangs the edge by 0.49 mm.
+board places X1 with that line on the board edge and the shell front overhangs the edge by 0.49 mm.
 
 ```sh
 python3 scripts/generate_demo_footprints.py
@@ -64,7 +64,7 @@ the I2C temperature sensor) that uses the symbols above. Regenerate it with
 Status: the netlist matches and both sheets pass `etch lint` (A4, filled title blocks, left-to-right flow, supply
 ports up, ground ports down, decouplers at their pins). Wire ends at pins are computed from this library, so the
 book follows the symbol geometry. Every symbol links its footprint, so the book has no provisional entries; SCL
-carries a No ERC marker because the off-board I2C host on J3 drives it. Both libraries converge in one apply pass.
+carries a No ERC marker because the off-board I2C host on X3 drives it. Both libraries converge in one apply pass.
 ## Board
 
 `EtchDemoUsbLdo.board.json` (written by `python3 scripts/generate_demo_board.py`) is the 40 x 30 mm two-layer board as

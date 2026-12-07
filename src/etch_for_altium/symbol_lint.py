@@ -79,8 +79,11 @@ def _role(pin: dict) -> str:
     return "signal"
 
 
-def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | None = None) -> list[dict]:
-    """Findings for one symbol given its full-form primitives, judged by the drawing profile."""
+def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | None = None, *,
+                part_class: str | None = None) -> list[dict]:
+    """Findings for one symbol given its full-form primitives, judged by the drawing profile. ``part_class`` (a
+    connector, LED, crystal ...) checks the default designator prefix; without it the class comes from the prefix
+    when that names one class only (a connector prefix, ``QZ``) or from a connector class override."""
     r = style.rules(profile)
     issues: list[dict] = []
 
@@ -94,6 +97,10 @@ def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | Non
     prefix = re.sub(r"[?\d]+$", "", str(designators[0].get("value", ""))) if designators else ""
     all_designators = [str(p.get("designator")) for p in primitives if p.get("kind") == "pin"]
     want_font = style.text_font(prefix, all_designators, r.profile)
+    if designators:
+        cls = part_class or r.prefix_class(prefix) or ("connector" if name in r.connector_overrides else None)
+        wrong = r.prefix_finding(cls, prefix)
+        if wrong: issue("L-PREFIX", wrong, "warning")
     if not designators:
         issue("L-DESIGNATOR", "no designator primitive")
     for item in designators:
@@ -253,7 +260,7 @@ def _lint_boxed(symbol: str, prefix: str, part: int, where: str, pins: list[dict
     elif right - left > need: issue("L-BODY", f"body in {where} is {right - left:g} mil wide; the smallest fit is {need}")
     if right - left > r.max_width: issue("L-BODY", f"body in {where} exceeds {r.max_width} mil")
     roles = {id(p): _role(p) for p in pins}
-    connector = prefix in r.connector_prefixes
+    connector = r.is_connector_prefix(prefix)
     physical = connector and _physical_order(symbol, pins, r)
     power_unit = pins and all(roles[id(p)] in ("supply", "ground") for p in pins)
     supply_only = power_unit and all(roles[id(p)] == "supply" for p in pins)
@@ -377,7 +384,9 @@ def lint_bundle(bundle: dict, profile: DrawingProfile | None = None, *, exact_cl
         if resource["name"] in clones:
             findings.extend(lint_clone(resource["name"], primitives, sources.get(resource["name"])))
         else:
-            findings.extend(lint_symbol(resource["name"], primitives, r.profile))
+            spec = resource.get("spec", {})
+            findings.extend(lint_symbol(resource["name"], primitives, r.profile,
+                                        part_class=resource.get("class") or spec.get("class")))
         findings.extend(net_tie_symbol_findings(resource["name"], resource.get("spec", {})))
     report = _report(findings, len(names), r)
     report["exact_clones"] = sorted(clones & set(names))
@@ -392,7 +401,7 @@ def lint_managed_operations(operations: Iterable[dict], profile: DrawingProfile 
     for op in operations:
         if op.get("action") == "delete": continue
         count += 1
-        findings.extend(lint_symbol(op["name"], op.get("primitives", []), r.profile))
+        findings.extend(lint_symbol(op["name"], op.get("primitives", []), r.profile, part_class=op.get("class")))
     return _report(findings, count, r)
 
 

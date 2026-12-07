@@ -64,7 +64,14 @@ class Rules:
         self.unused_separate = bool(s["grouping"]["unused_pin_classes_have_separate_contiguous_groups"])
         nc = s["pin_semantics"]["nc_pins"]
         self.nc_name, self.nc_electrical, self.nc_visible = re.compile(nc["name_regex"]), nc["electrical_type"], bool(nc["visible"])
-        self.connector_prefixes = tuple(s["designator_prefixes"]["connector_prefixes"])
+        prefixes = s["designator_prefixes"]
+        self.connector_prefixes = tuple(prefixes["connector_prefixes"])
+        self.legacy_connector_prefixes = tuple(p for p in prefixes.get("legacy_connector_prefixes") or ()
+                                               if p not in self.connector_prefixes)
+        self.class_prefixes = {str(k): str(v) for k, v in (prefixes.get("by_class") or {}).items()}
+        if self.connector_prefixes: self.class_prefixes["connector"] = self.connector_prefixes[0]
+        self.approved_prefixes = frozenset(prefixes.get("approved") or ())
+        self.legacy_class_prefixes = {str(k): tuple(v) for k, v in (prefixes.get("legacy_by_class") or {}).items()}
         self.active_low_suffixes = tuple(s["pin_names"]["active_low_suffixes_forbidden"])
         self.offset = int(s["designator"]["anchor_offset_mil"])
         self.auto_position = bool(s["designator"]["auto_position"])
@@ -91,6 +98,33 @@ class Rules:
                                    f"({', '.join(sorted(self.connector_orders))})")
         return self.connector_orders[chosen]
 
+    def is_connector_prefix(self, prefix: str) -> bool:
+        """A connector by its designator prefix: the profile's connector prefixes plus the legacy ones it still
+        recognizes (an existing library keeps its prefix; the lint warns, etch never renames it)."""
+        return prefix in self.connector_prefixes or prefix in self.legacy_connector_prefixes
+
+    def prefix_class(self, prefix: str) -> str | None:
+        """The part class a designator prefix names without doubt: a connector prefix, a class's own prefix, or a
+        legacy prefix that is not also an approved prefix of another class (``QZ`` is a crystal, ``D`` may be a
+        diode or an LED and gives None)."""
+        if self.is_connector_prefix(prefix): return "connector"
+        own = {_FAMILY.get(c, c) for c, p in self.class_prefixes.items() if p == prefix}
+        if not own and prefix not in self.approved_prefixes:
+            own = {_FAMILY.get(c, c) for c, legacy in self.legacy_class_prefixes.items() if prefix in legacy}
+        return own.pop() if len(own) == 1 else None
+
+    def prefix_finding(self, part_class: str | None, prefix: str) -> str | None:
+        """The warning text when a part of ``part_class`` carries another prefix than the profile's, else None."""
+        if not part_class: return None
+        cls = part_class.strip().lower().replace("_", "-")
+        if cls == "connector":
+            if prefix in self.connector_prefixes or not self.connector_prefixes: return None
+            return (f"connector prefix {prefix or '-'} is not {'/'.join(self.connector_prefixes)} "
+                    "(symbol.designator_prefixes.connector_prefixes)")
+        want = self.class_prefixes.get(cls)
+        if want is None or prefix == want: return None
+        return f"{cls} prefix {prefix or '-'} is not {want} (symbol.designator_prefixes.by_class.{cls})"
+
     def reviewed_minimum(self, symbol: str, part: int) -> int:
         value = self.profile.exception_value(f"{symbol}:{part}", "symbol.body.minimum_width_mil")
         return int(value if value is not None else self.reviewed_minimums.get(f"{symbol}:{part}", 0))
@@ -99,6 +133,9 @@ class Rules:
         found = self.profile.exceptions_for(f"{symbol}:{part}", "symbol.envelope.fit_height_target_mil")
         if found: return found[-1]["reason"]
         return self.height_exceptions.get(f"{symbol}:{part}")
+
+
+_FAMILY = {"oscillator": "crystal"}  # one prefix (Y) for both; the lint reports the crystal key
 
 
 def rules(profile: DrawingProfile | None = None) -> Rules:
