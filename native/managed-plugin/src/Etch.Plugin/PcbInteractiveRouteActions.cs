@@ -365,11 +365,7 @@ internal static class PcbInteractiveRouteActions
         return result;
     }
 
-    private static string HashFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string HashFile(string path) => ProviderData.FileSha256.Hex(path);
 
     private static JsonObject Drc(IClient client, string path) =>
         JsonSerializer.SerializeToNode(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path, collision_check = false }, JsonOptions.Default)), JsonOptions.Default) as JsonObject
