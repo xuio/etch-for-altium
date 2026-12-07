@@ -215,9 +215,8 @@ internal static class PcbExchangeActions
         {
             // Altium 26.12 registers no ExportSTEP/ExportStep process; STEP is the ExportSTEP outputer of a project OutJob
             // (outjob.outputs.apply kind "step" adds one), generated through IWSM_Outputer with all pad holes.
-            JsonFields.Only(parameters, "pcb.export STEP OutJob params", "format", "project_path", "outjob_path", "output_directory", "overrides");
+            JsonFields.Only(parameters, "pcb.export STEP OutJob params", "format", "project_path", "outjob_path", "output_directory");
             var request = new Dictionary<string, object?> { { "project_path", Required(parameters, "project_path") }, { "outjob_path", Required(parameters, "outjob_path") }, { "output_directory", Required(parameters, "output_directory") } };
-            if (JsonFields.String(parameters, "overrides") is { } overrides) request["overrides"] = overrides;
             return McadActions.ExportStep(client, JsonSerializer.SerializeToElement(request, JsonOptions.Default));
         }
         JsonFields.Only(parameters, "pcb.export params", "format", "path", "output_path", "units", "origin", "layer_map", "command_parameters");

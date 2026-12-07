@@ -2637,7 +2637,6 @@
         "output_directory": "output-path",
         "output_kind": "value",
         "output_medium": "value",
-        "overrides": "value",
         "project_path": "design-doc",
         "variant_name": "value"
       }
