@@ -61,6 +61,8 @@ public static class ChannelPlanCore
     /// <c>{"channels":[{"document","stable_id","designator"}], "naming":{"room_naming_style","designator_format","room_level_separator"}}</c>
     /// where a desired channel row carries name/first/last (or "single": true to remove the Repeat) instead of designator.
     /// Sheet symbols not named in desired are left alone; naming fields not named in desired are left alone.
+    /// Optional <c>"rooms":{"Child.SchDoc": true}</c> against observed <c>"rooms":{"Child.SchDoc": bool}</c> turns the
+    /// per-channel component classes and rooms of that sheet on (or the rooms off).
     /// </summary>
     public static (JsonArray Operations, JsonArray Blockers) Diff(JsonObject desired, JsonObject observed)
     {
@@ -126,6 +128,27 @@ public static class ChannelPlanCore
                 if (field == "room_naming_style" ? !want.Equals(have, StringComparison.OrdinalIgnoreCase) : !string.Equals(want, have, StringComparison.Ordinal))
                     operations.Add(new JsonObject { { "address", "naming/" + field }, { "kind", "project-channel-option" }, { "field", field }, { "before", have }, { "after", field == "room_naming_style" ? RoomNamingStyles[StyleValue(want)] : want } });
             }
+        // Class generation per repeated child sheet (Project Options » Class Generation, per document): a component
+        // class per channel and, with rooms on, one room per channel class on the next ECO.
+        if (desired["rooms"] is JsonObject rooms)
+        {
+            var liveRooms = observed["rooms"] as JsonObject ?? new JsonObject();
+            foreach (var (document, value) in rooms.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                if (value is not JsonValue flag || !flag.TryGetValue<bool>(out var want))
+                {
+                    blockers.Add(new JsonObject { { "code", "CHANNEL_ROOMS_SPEC_INVALID" }, { "document", document }, { "reason", "rooms.<document> must be true or false" } });
+                    continue;
+                }
+                if (liveRooms[LeafName(document)] is not JsonValue current || !current.TryGetValue<bool>(out var have))
+                {
+                    blockers.Add(new JsonObject { { "code", "CHANNEL_ROOMS_DOCUMENT_NOT_IN_PROJECT" }, { "document", document } });
+                    continue;
+                }
+                if (want != have)
+                    operations.Add(new JsonObject { { "address", "rooms/" + LeafName(document) }, { "kind", "document-class-generation" }, { "document", LeafName(document) }, { "field", "rooms" }, { "before", have }, { "after", want } });
+            }
+        }
         return (operations, blockers);
     }
 

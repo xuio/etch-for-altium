@@ -59,6 +59,10 @@ internal static class ChannelActions
         var projectPath = ProjectPath(parameters);
         var desired = Desired(parameters);
         var expected = JsonFields.String(parameters, "expected_plan_hash") is { Length: > 0 } value ? value : throw new ApiException(400, "FIELD_REQUIRED", "expected_plan_hash");
+        // Documents of the project the user (or an earlier etch open) has open, taken before this action opens any.
+        var openBefore = Directory.EnumerateFiles(Path.GetDirectoryName(projectPath)!)
+            .Where(path => path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
+            .Where(path => IClientHelper.GetDocumentByPath(client, path) is not null).Select(Path.GetFileName).Order(StringComparer.OrdinalIgnoreCase).ToArray();
         var sheets = ObservedSheets(client, projectPath, desired);
         var project = WorkspaceActions.ResolveProject(parameters);
         var projectDocument = IProjectHelper.DM_ServerDocument(project);
@@ -77,6 +81,10 @@ internal static class ChannelActions
         foreach (var path in documents)
             if (IClientHelper.GetDocumentByPath(client, path) is { } open && open.GetModified())
                 throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to change an open modified SchDoc.", new { path });
+        // A Repeat change reloads the project before the compile, which closes its open documents: refuse before any
+        // write instead of closing documents someone has open (live: an etch open left the sheets and the PcbDoc open).
+        if (documents.Length != 0 && openBefore.Length != 0)
+            throw new ApiException(409, "CHANNELS_PROJECT_DOCUMENTS_OPEN", "Close the project's open documents first: changing a Repeat reloads the project.", new { documents = openBefore });
         var touched = documents.Append(projectPath).ToArray();
         var hashes = touched.ToDictionary(path => path, Hash, StringComparer.OrdinalIgnoreCase);
         AutomationModule.LeaseDocumentPaths(touched);
@@ -103,7 +111,7 @@ internal static class ChannelActions
                 if (!document.DoSafeFileSave(""))
                     throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
             }
-            var naming = operations.Where(op => op["kind"]!.GetValue<string>() == "project-channel-option").ToArray();
+            var naming = operations.Where(op => op["kind"]!.GetValue<string>() is "project-channel-option" or "document-class-generation").ToArray();
             if (naming.Length != 0)
             {
                 phase = "project-options";
@@ -114,6 +122,16 @@ internal static class ChannelActions
                 {
                     foreach (var op in naming)
                     {
+                        if (op["kind"]!.GetValue<string>() == "document-class-generation")
+                        {
+                            var options = DocumentClassOptions(wsm, project, Path.Combine(Path.GetDirectoryName(projectPath)!, op["document"]!.GetValue<string>()))
+                                ?? throw new ApiException(404, "CHANNEL_ROOMS_DOCUMENT_NOT_IN_PROJECT", op["document"]!.GetValue<string>());
+                            var rooms = op["after"]!.GetValue<bool>();
+                            if (rooms)
+                                options.SetCompClassAutoEnabled(true);
+                            options.SetCompClassAutoRoomEnabled(rooms);
+                            continue;
+                        }
                         var after = op["after"]!.GetValue<string>();
                         switch (op["field"]!.GetValue<string>())
                         {
@@ -138,10 +156,13 @@ internal static class ChannelActions
             foreach (var path in documents)
                 ReusableBlockActions.ClosePath(client, path);
             // The loaded project keeps the old expansion even after the sheets close (live: still 2 channels); reload
-            // the project from the saved files before compiling.
+            // the project from the saved files before compiling. Option-only changes keep the loaded project.
             phase = "reload-project";
-            ((IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available."))).DM_CloseProject(projectPath);
-            project = WorkspaceActions.ResolveProject(parameters);
+            if (documents.Length != 0)
+            {
+                ((IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available."))).DM_CloseProject(projectPath);
+                project = WorkspaceActions.ResolveProject(parameters);
+            }
             phase = "compile";
             var compile = Compile(client, project, projectPath, true);
             var compiled = Compiled(project, projectPath);
@@ -191,7 +212,7 @@ internal static class ChannelActions
 
     private static JsonObject BuildPlan(IClient client, IProject project, string projectPath, JsonObject desired, JsonArray sheets)
     {
-        var observed = new JsonObject { { "channels", sheets.DeepClone() }, { "naming", Naming(project) } };
+        var observed = new JsonObject { { "channels", sheets.DeepClone() }, { "naming", Naming(project) }, { "rooms", Rooms(project, projectPath, desired) } };
         var (operations, blockers) = ChannelPlanCore.Diff(desired, observed);
         // The core works on file names; the host resolves them back to the project's document paths.
         var paths = observed["channels"]!.AsArray().OfType<JsonObject>().ToDictionary(row => row["document"]!.GetValue<string>() + "|" + row["stable_id"]!.GetValue<string>(), row => row["path"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase);
@@ -246,6 +267,32 @@ internal static class ChannelActions
                 names[value.GetState_UniqueId() ?? ""] = name;
         }
         return names;
+    }
+
+    /// <summary>Per-document class generation of the sheets desired.rooms names: true when the sheet generates its
+    /// component classes (one per channel) with rooms. A document the project does not contain is left out (blocker).</summary>
+    private static JsonObject Rooms(IProject project, string projectPath, JsonObject desired)
+    {
+        var result = new JsonObject();
+        if (desired["rooms"] is not JsonObject rooms || rooms.Count == 0)
+            return result;
+        if (project is not WS_Interfaces.IWSM_Project wsm)
+            throw new ApiException(503, "PROJECT_OPTIONS_NATIVE_INTERFACE_UNAVAILABLE", "Loaded project does not expose IWSM_Project.");
+        var folder = Path.GetDirectoryName(projectPath)!;
+        foreach (var (document, _) in rooms)
+        {
+            var leaf = ChannelPlanCore.LeafName(document);
+            if (DocumentClassOptions(wsm, project, Path.Combine(folder, leaf)) is { } options)
+                result[leaf] = options.GetCompClassAutoEnabled() && options.GetCompClassAutoRoomEnabled();
+        }
+        return result;
+    }
+
+    private static RT_Workspace.IDocumentClassGenerationOptions? DocumentClassOptions(WS_Interfaces.IWSM_Project wsm, IProject project, string path)
+    {
+        var inProject = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
+            .Any(document => document is not null && string.Equals(Path.GetFullPath(document.DM_FullPath()), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
+        return inProject ? wsm.DM_DocumentClassGenerationOptions(path) : null;
     }
 
     private static JsonObject Naming(IProject project) => new()
@@ -404,10 +451,10 @@ internal static class ChannelActions
     private static JsonObject Desired(JsonElement parameters)
     {
         if (!parameters.TryGetProperty("desired", out var value) || value.ValueKind != JsonValueKind.Object)
-            throw new ApiException(400, "FIELD_REQUIRED", "desired must be an object {channels:[{document, stable_id, name, first, last | single}], naming:{...}}.");
+            throw new ApiException(400, "FIELD_REQUIRED", "desired must be an object {channels:[{document, stable_id, name, first, last | single}], naming:{...}, rooms:{Child.SchDoc: bool}}.");
         var desired = JsonNode.Parse(value.GetRawText())!.AsObject();
         foreach (var key in desired.Select(pair => pair.Key))
-            if (key is not ("channels" or "naming"))
+            if (key is not ("channels" or "naming" or "rooms"))
                 throw new ApiException(400, "UNKNOWN_FIELD", "desired." + key);
         if (desired["naming"] is JsonObject naming)
             foreach (var key in naming.Select(pair => pair.Key))

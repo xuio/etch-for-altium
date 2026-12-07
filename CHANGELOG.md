@@ -11,7 +11,9 @@ which always share one version number.
   symbols, the Multi-Channel naming options and the compiled channels (physical designators per channel);
   `schematic.channels.plan/apply` set `Repeat(name,first,last)` on a sheet symbol and the channel naming options
   (room naming style, designator format, room level separator) with a hash-bound plan, empty second plan and
-  rollback. Inspect and plan are proven on Altium 26.12; apply is not yet (see MANAGED-API).
+  rollback. `desired.rooms` turns a repeated sheet's component classes and rooms per channel on or off (Class
+  Generation), so the next ECO adds a room per channel. A Repeat change refuses while project documents are open
+  (`CHANNELS_PROJECT_DOCUMENTS_OPEN`). Proven on Altium 26.12, with a two-sheet demo book in `examples/demo-channels`.
 
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so

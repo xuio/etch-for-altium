@@ -1,0 +1,413 @@
+{
+ "schema": "org.etch.sheet-drawing-plan",
+ "version": "0.2.0",
+ "project": {
+  "project_ref": "ETCH-DEMO-CHANNELS",
+  "page_key": "TOP",
+  "doc_name": "Top.SchDoc"
+ },
+ "sheet": {
+  "format": "A4",
+  "orientation": "landscape",
+  "title_block": {
+   "Title": "Supply and LED indicator channels",
+   "DocumentNumber": "ETCH-DEMO-002",
+   "Revision": "A",
+   "SheetNumber": "1",
+   "SheetTotal": "2",
+   "DrawnBy": "etch"
+  }
+ },
+ "objects": [
+  {
+   "kind": "text",
+   "id": "T-SUPPLY",
+   "value": "3.3 V SUPPLY INPUT",
+   "at": {
+    "x": 8000000,
+    "y": 67000000
+   },
+   "font_size_mil": 100
+  },
+  {
+   "kind": "symbol",
+   "id": "J1",
+   "lib_ref": "HDR_1X2",
+   "designator": "J1",
+   "at": {
+    "x": 20000000,
+    "y": 57000000
+   },
+   "rotation": 0,
+   "comment": "Header 1x2"
+  },
+  {
+   "kind": "wire",
+   "id": "W-J1P",
+   "vertices": [
+    {
+     "x": 18000000,
+     "y": 56000000
+    },
+    {
+     "x": 15000000,
+     "y": 56000000
+    },
+    {
+     "x": 15000000,
+     "y": 58000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-3V3",
+   "net": "+3V3",
+   "style": "bar",
+   "at": {
+    "x": 15000000,
+    "y": 58000000
+   },
+   "rotation": 90
+  },
+  {
+   "kind": "wire",
+   "id": "W-J1G",
+   "vertices": [
+    {
+     "x": 18000000,
+     "y": 55000000
+    },
+    {
+     "x": 15000000,
+     "y": 55000000
+    },
+    {
+     "x": 15000000,
+     "y": 53000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-GND",
+   "net": "GND",
+   "style": "power_gnd",
+   "at": {
+    "x": 15000000,
+    "y": 53000000
+   },
+   "rotation": 270
+  },
+  {
+   "kind": "text",
+   "id": "T-CH",
+   "value": "LED INDICATOR CHANNELS (ONE SHEET, REPEATED)",
+   "at": {
+    "x": 36000000,
+    "y": 67000000
+   },
+   "font_size_mil": 100
+  },
+  {
+   "kind": "sheet_symbol",
+   "id": "CH",
+   "at": {
+    "x": 40000000,
+    "y": 51000000
+   },
+   "size": {
+    "w": 15000000,
+    "h": 7000000
+   },
+   "designator": "CH",
+   "file_name": "Channel.SchDoc",
+   "child_sheet": "channel",
+   "entries": [
+    {
+     "id": "E-3V3",
+     "name": "+3V3",
+     "side": "left",
+     "offset": 3000000,
+     "io_type": "input"
+    }
+   ]
+  },
+  {
+   "kind": "wire",
+   "id": "W-E3V3",
+   "vertices": [
+    {
+     "x": 40000000,
+     "y": 55000000
+    },
+    {
+     "x": 36000000,
+     "y": 55000000
+    },
+    {
+     "x": 36000000,
+     "y": 57000000
+    }
+   ]
+  },
+  {
+   "kind": "power_port",
+   "id": "P-3V3E",
+   "net": "+3V3",
+   "style": "bar",
+   "at": {
+    "x": 36000000,
+    "y": 57000000
+   },
+   "rotation": 90
+  }
+ ],
+ "provisional": [],
+ "children": [
+  {
+   "id": "channel",
+   "page_key": "CH",
+   "doc_name": "Channel.SchDoc",
+   "sheet": {
+    "format": "A4",
+    "orientation": "landscape",
+    "title_block": {
+     "Title": "LED indicator channel",
+     "DocumentNumber": "ETCH-DEMO-002",
+     "Revision": "A",
+     "SheetNumber": "2",
+     "SheetTotal": "2",
+     "DrawnBy": "etch"
+    }
+   },
+   "objects": [
+    {
+     "kind": "text",
+     "id": "C-T",
+     "value": "LED INDICATOR CHANNEL",
+     "at": {
+      "x": 8000000,
+      "y": 67000000
+     },
+     "font_size_mil": 100
+    },
+    {
+     "kind": "text",
+     "id": "C-N",
+     "value": "Pull IN low (open drain, 10 mA) to light the LED.",
+     "at": {
+      "x": 8000000,
+      "y": 64500000
+     },
+     "font_size_mil": 80
+    },
+    {
+     "kind": "symbol",
+     "id": "R1",
+     "lib_ref": "RES",
+     "designator": "R1",
+     "at": {
+      "x": 42000000,
+      "y": 52000000
+     },
+     "rotation": 90,
+     "comment": "330R"
+    },
+    {
+     "kind": "symbol",
+     "id": "D1",
+     "lib_ref": "LED",
+     "designator": "D1",
+     "at": {
+      "x": 42000000,
+      "y": 45000000
+     },
+     "rotation": 270,
+     "comment": "Green"
+    },
+    {
+     "kind": "port",
+     "id": "C-P3V3",
+     "name": "+3V3",
+     "io_type": "input",
+     "at": {
+      "x": 30000000,
+      "y": 57000000
+     },
+     "side": "left",
+     "width": 6000000
+    },
+    {
+     "kind": "wire",
+     "id": "C-R1P",
+     "vertices": [
+      {
+       "x": 42000000,
+       "y": 54000000
+      },
+      {
+       "x": 42000000,
+       "y": 57000000
+      },
+      {
+       "x": 36000000,
+       "y": 57000000
+      }
+     ]
+    },
+    {
+     "kind": "wire",
+     "id": "C-LED",
+     "vertices": [
+      {
+       "x": 42000000,
+       "y": 50000000
+      },
+      {
+       "x": 42000000,
+       "y": 47000000
+      }
+     ]
+    },
+    {
+     "kind": "net_label",
+     "id": "C-LEDA",
+     "net": "LED_A",
+     "at": {
+      "x": 42000000,
+      "y": 49000000
+     }
+    },
+    {
+     "kind": "symbol",
+     "id": "TP1",
+     "lib_ref": "TP",
+     "designator": "TP1",
+     "at": {
+      "x": 54000000,
+      "y": 36000000
+     },
+     "rotation": 270,
+     "comment": "IN"
+    },
+    {
+     "kind": "wire",
+     "id": "C-IN",
+     "vertices": [
+      {
+       "x": 42000000,
+       "y": 43000000
+      },
+      {
+       "x": 42000000,
+       "y": 36000000
+      },
+      {
+       "x": 53000000,
+       "y": 36000000
+      }
+     ]
+    },
+    {
+     "kind": "net_label",
+     "id": "C-INL",
+     "net": "IN",
+     "at": {
+      "x": 46000000,
+      "y": 36000000
+     }
+    },
+    {
+     "kind": "symbol",
+     "id": "TP2",
+     "lib_ref": "TP",
+     "designator": "TP2",
+     "at": {
+      "x": 54000000,
+      "y": 32000000
+     },
+     "rotation": 270,
+     "comment": "GND"
+    },
+    {
+     "kind": "wire",
+     "id": "C-TP2G",
+     "vertices": [
+      {
+       "x": 53000000,
+       "y": 32000000
+      },
+      {
+       "x": 50000000,
+       "y": 32000000
+      },
+      {
+       "x": 50000000,
+       "y": 30000000
+      }
+     ]
+    },
+    {
+     "kind": "power_port",
+     "id": "C-TP2GP",
+     "net": "GND",
+     "style": "power_gnd",
+     "at": {
+      "x": 50000000,
+      "y": 30000000
+     },
+     "rotation": 270
+    }
+   ],
+   "provisional": []
+  }
+ ],
+ "apply_order": [
+  "CH",
+  "TOP"
+ ],
+ "harness_definitions": [],
+ "expected_netlist": [
+  {
+   "net": "+3V3",
+   "members": [
+    "sheet:CH::R1.2",
+    "sheet:TOP::J1.1"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "GND",
+   "members": [
+    "sheet:CH::TP2.1",
+    "sheet:TOP::J1.2"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "IN",
+   "members": [
+    "sheet:CH::D1.2",
+    "sheet:CH::TP1.1"
+   ],
+   "scope": "project"
+  },
+  {
+   "net": "LED_A",
+   "members": [
+    "sheet:CH::D1.1",
+    "sheet:CH::R1.1"
+   ],
+   "scope": "project"
+  }
+ ],
+ "bindings": {
+  "schlib_content_hash": "sha256:50a0cdaaea902ddcc91126bda6383a0868ac74d34671efd8ae38c90de0a33a94",
+  "prior_sheet_state": "new",
+  "prior_project_state": "new",
+  "prior_children": {
+   "channel": "new"
+  }
+ }
+}

@@ -63,6 +63,16 @@ def test_compiled_count_mismatch_rolls_back_restores_and_drops_the_project():
     assert '"CHANNELS_APPLY_ROLLED_BACK"' in rollback and '"ROLLBACK_FAILED"' in rollback
 
 
+def test_repeat_change_refuses_open_project_documents_before_writing():
+    body = SOURCE[SOURCE.index("internal static object Apply("):]
+    body = body[:body.index("\n    }\n")]
+    # Taken before the action opens anything; refused before the first backup; the reload only for a Repeat change.
+    assert body.index("var openBefore") < body.index("ObservedSheets(") < body.index('"CHANNELS_PROJECT_DOCUMENTS_OPEN"') < body.index("ReusableBlockActions.Backup")
+    assert "if (documents.Length != 0 && openBefore.Length != 0)" in body
+    reload = body[body.index('phase = "reload-project";'):body.index('phase = "compile";')]
+    assert "if (documents.Length != 0)" in reload and "DM_CloseProject(projectPath)" in reload
+
+
 def _plan(spec: dict) -> dict:
     out = subprocess.run(["dotnet", str(CLI), "channel-plan", "--spec", "/dev/stdin"], input=json.dumps(spec),
                          capture_output=True, text=True, check=True)
@@ -115,6 +125,24 @@ def test_single_removes_the_repeat():
     op, = _plan({"desired": {"channels": [{"document": "Top.SchDoc", "stable_id": "CH", "single": True}]},
                  "observed": observed})["operations"]
     assert (op["after"], op["channel_count_after"]) == ("IN", 1)
+
+
+@needs_cli
+def test_rooms_turn_on_class_generation_per_child_sheet():
+    observed = dict(OBSERVED, rooms={"Channel.SchDoc": False, "Other.SchDoc": True})
+    desired = {"rooms": {"Channel.SchDoc": True, "Other.SchDoc": True, "Missing.SchDoc": True, "Bad.SchDoc": "yes"}}
+    body = _plan({"desired": desired, "observed": observed})
+    op, = body["operations"]
+    assert (op["kind"], op["document"], op["before"], op["after"]) == ("document-class-generation", "Channel.SchDoc", False, True)
+    assert [row["code"] for row in body["blockers"]] == ["CHANNEL_ROOMS_SPEC_INVALID", "CHANNEL_ROOMS_DOCUMENT_NOT_IN_PROJECT"]
+    converged = dict(OBSERVED, rooms={"Channel.SchDoc": True})
+    assert _plan({"desired": {"rooms": {"Channel.SchDoc": True}}, "observed": converged})["operations"] == []
+
+
+def test_rooms_use_the_public_class_generation_setters():
+    assert "wsm.DM_DocumentClassGenerationOptions(path)" in SOURCE
+    assert "options.SetCompClassAutoEnabled(true);" in SOURCE and "options.SetCompClassAutoRoomEnabled(rooms);" in SOURCE
+    assert "options.GetCompClassAutoEnabled() && options.GetCompClassAutoRoomEnabled()" in SOURCE
 
 
 def test_core_style_order_matches_altium_enum():
