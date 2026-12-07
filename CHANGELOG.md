@@ -45,6 +45,11 @@ which always share one version number.
   inspection failing with `READ_ONLY_INSPECTION_MUTATED_FILE`. Every writer that validates connectivity now goes
   through one shared pre-save step that re-analyses the nets with a connection line (listed in `reanalyzed_nets`; new
   in the `pcb.teardrops.apply` result). A source test keeps any other writer from calling the validation directly.
+- `pcb.room.apply` and `pcb.cutouts.apply` accepted a layer spelled `Multi Layer` (or `Keep Out Layer`) but compared
+  the readback exactly against Altium's `Multi-Layer` and rolled back a correct write with `ROOM_READBACK_MISMATCH`
+  (`layer-mismatch`). PCB writers now use one layer-name rule (spaces and `-` ignored, case-insensitive) for the layer
+  lookup and for every readback compare (room and cutout geometry, component overlay text, split planes, teardrop
+  regions); results keep Altium's spelling.
 - `etch outputs --outjob NAME` with a bare file name now always means the project's own OutJob (in the project's
   folder on the host), also for a project given by its host path; before, the name reached the host unchanged and
   resolved against the worker's working directory (`PATH_NOT_ALLOWED`).

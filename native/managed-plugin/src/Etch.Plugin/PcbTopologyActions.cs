@@ -894,7 +894,7 @@ internal static class PcbTopologyActions
     {
         var layer = JsonFields.String(props, "layer");
         var net = JsonFields.String(props, "net_name");
-        return (layer is null || string.Equals(layer, RoomActions.LayerName(board, value), StringComparison.OrdinalIgnoreCase)) && (net is null || string.Equals(net, RoomActions.NetName(value), StringComparison.OrdinalIgnoreCase)) && value.GetState_Moveable() != JsonFields.Bool(props, "locked", false);
+        return (layer is null || RenderLayerResolver.SameLayerName(layer, RoomActions.LayerName(board, value))) && (net is null || string.Equals(net, RoomActions.NetName(value), StringComparison.OrdinalIgnoreCase)) && value.GetState_Moveable() != JsonFields.Bool(props, "locked", false);
     }
     private static object[] InternalPlanes(PCB.IPCB_Board board)
     {
@@ -931,7 +931,7 @@ internal static class PcbTopologyActions
     private static object SplitDetail(PCB.IPCB_Board board, PCB.IPCB_SplitPlane value) => new { unique_id = value.GetState_UniqueId(), ownership_index = value.GetState_UnionIndex(), layer = RoomActions.LayerName(board, value), net_name = RoomActions.NetName(value), poured = value.GetState_AreaSize() > 0, points_nm = Enumerable.Range(0, value.GetState_PointCount()).Select(index => { var segment = PCB.IPCB_SplitPlaneHelper.GetState_Segments(value, index); return new[] { NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy) }; }).ToArray() };
     private static bool SplitMatches(PCB.IPCB_Board board, PCB.IPCB_SplitPlane value, JsonElement spec)
     {
-        if (!string.Equals(RoomActions.LayerName(board, value), Required(spec, "layer"), StringComparison.OrdinalIgnoreCase) || !string.Equals(RoomActions.NetName(value), Required(spec, "net_name"), StringComparison.OrdinalIgnoreCase))
+        if (!RenderLayerResolver.SameLayerName(Required(spec, "layer"), RoomActions.LayerName(board, value)) || !string.Equals(RoomActions.NetName(value), Required(spec, "net_name"), StringComparison.OrdinalIgnoreCase))
             return false;
         var expected = Points(spec, "points_nm");
         if (value.GetState_PointCount() != expected.Length)

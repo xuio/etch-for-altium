@@ -21,9 +21,18 @@ internal static class RenderLayerResolver
 
     internal static string Key(string value) => Regex.Replace(value, @"[\s\-_]", "").ToLowerInvariant();
 
+    /// <summary>The one spelling rule for a PCB layer name a writer takes: spaces and '-' ignored, case-insensitive ('_' is
+    /// significant), so "Multi Layer", "Multi-Layer" and "multilayer" are one layer. Writers use it for the input lookup
+    /// (RoomActions.SetLayer) and for the readback compare (SameLayerName); results keep Altium's own spelling.</summary>
+    internal static string NameKey(string layer) => layer.Replace(" ", "").Replace("-", "").ToLowerInvariant();
+
+    /// <summary>True when a requested layer name and a native readback name spell the same layer (NameKey).</summary>
+    internal static bool SameLayerName(string? requested, string? actual) =>
+        requested is not null && actual is not null && NameKey(requested) == NameKey(actual);
+
     /// <summary>The fixed display-layer name a request spells (spaces and '-' ignored, case-insensitive;
     /// '_' is NOT a separator here), or null. RenderActions.CanonicalLayer throws UNKNOWN_LAYER on null.</summary>
-    internal static string? FixedName(string layer) => layer.Replace(" ", "").Replace("-", "").ToLowerInvariant() switch { "toplayer" => "Top Layer", "bottomlayer" => "Bottom Layer", "multilayer" => "Multi-Layer", "topoverlay" => "Top Overlay", "bottomoverlay" => "Bottom Overlay", "toppaste" => "Top Paste", "bottompaste" => "Bottom Paste", "topsolder" => "Top Solder", "bottomsolder" => "Bottom Solder", "mechanical9" => "Mechanical 9", "mechanical11" => "Mechanical 11", "mechanical13" => "Mechanical 13", "mechanical15" => "Mechanical 15", "mechanical16" => "Mechanical 16", _ => null };
+    internal static string? FixedName(string layer) => NameKey(layer) switch { "toplayer" => "Top Layer", "bottomlayer" => "Bottom Layer", "multilayer" => "Multi-Layer", "topoverlay" => "Top Overlay", "bottomoverlay" => "Bottom Overlay", "toppaste" => "Top Paste", "bottompaste" => "Bottom Paste", "topsolder" => "Top Solder", "bottomsolder" => "Bottom Solder", "mechanical9" => "Mechanical 9", "mechanical11" => "Mechanical 11", "mechanical13" => "Mechanical 13", "mechanical15" => "Mechanical 15", "mechanical16" => "Mechanical 16", _ => null };
 
     /// <summary>Every rule is evaluated (fixed display name, stack name with case and separators
     /// ignored, Mid-Layer n / Internal Plane n, L&lt;n&gt;). All rules that match must agree on one

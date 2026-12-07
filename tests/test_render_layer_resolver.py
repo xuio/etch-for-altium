@@ -38,6 +38,9 @@ def resolver_cases():
     "mid_by_position", "mid_name_vs_position_ambiguous", "mid_v6_id_of_layer_named_L3", "plane_name_vs_v6_id_ambiguous",
     "plane_by_position", "mid_name_and_v6_id_agree", "fixed_name_vs_mid_stack_name_ambiguous", "fixed_stub_is_production_table",
     "separator_case_collision", "slash_is_not_a_separator",
+    # writer layer names: one spelling rule for input and readback (Multi Layer == Multi-Layer)
+    "writer_layer_multi_layer_spellings", "writer_layer_keep_out_spellings", "writer_layer_different_layers_differ",
+    "writer_layer_underscore_significant", "writer_layer_null_never_matches", "writer_layer_fixed_name_uses_same_key",
     # resource/capture file names: -L<n> keeps slug-alike stack layers apart (sessionI3 item 3)
     "file_layer_slug_collision_split", "file_layer_fixed_name_unsuffixed", "duplicate_top_layer_vs_L1", "first_error_wins",
     "fixed_top_agrees_with_stack_L1", "ordered_set", "plane_by_name", "plane_generic", "plane_short_generic",

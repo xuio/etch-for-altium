@@ -432,7 +432,7 @@ internal static class RoomActions
                     actual = NetName(primitive)
                 });
             var expectedLayer = JsonFields.String(props, "layer");
-            if (expectedLayer is not null && !string.Equals(expectedLayer, LayerName(board, primitive), StringComparison.OrdinalIgnoreCase))
+            if (expectedLayer is not null && !RenderLayerResolver.SameLayerName(expectedLayer, LayerName(board, primitive)))
                 differences.Add(new
                 {
                     address,
@@ -838,7 +838,7 @@ internal static class RoomActions
             if (spec.TryGetProperty("rotation_udeg", out _) && Math.Abs(RequiredInteger(spec, "rotation_udeg") / 1_000_000.0 - rect.GetState_Rotation()) > 0.000001)
                 return false;
             var layer = JsonFields.String(spec, "layer");
-            if (layer is not null && !layer.Equals(LayerName(board, text), StringComparison.OrdinalIgnoreCase))
+            if (layer is not null && !RenderLayerResolver.SameLayerName(layer, LayerName(board, text)))
                 return false;
             var visible = name == "designator" ? component.GetState_NameOn() : component.GetState_CommentOn();
             if (visible != JsonFields.Bool(spec, "visible", true))
@@ -1339,7 +1339,7 @@ internal static class RoomActions
     }
     internal static void SetLayer(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, string requested)
     {
-        var key = requested.Replace(" ", "").Replace("-", "").ToLowerInvariant();
+        var key = RenderLayerResolver.NameKey(requested);
         var legacy = key switch
         {
             "toplayer" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"),
@@ -1367,6 +1367,8 @@ internal static class RoomActions
             return;
         }
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", requested);
+        // Exact (case-insensitive) stack name first, then the shared spelling rule the readback compare uses (SameLayerName).
+        PCB.IPCB_LayerObject_V7? spelled = null;
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
         {
             var name = (layer as PCB.IPCB_LayerObject)?.GetState_LayerName();
@@ -1375,6 +1377,13 @@ internal static class RoomActions
                 primitive.SetState_Layer((int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer));
                 return;
             }
+            if (spelled is null && RenderLayerResolver.SameLayerName(requested, name))
+                spelled = layer;
+        }
+        if (spelled is not null)
+        {
+            primitive.SetState_Layer((int)PCB.IPCB_LayerObject_V7Helper.LayerId(spelled));
+            return;
         }
         throw new ApiException(409, "TARGET_LAYER_NOT_FOUND", requested);
     }

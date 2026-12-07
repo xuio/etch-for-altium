@@ -2209,7 +2209,7 @@ internal static class LibraryMutationActions
         var normalized = value % 360d;
         return normalized < 0 ? normalized + 360d : normalized;
     }
-    private static int Layer(string? value) => (value ?? "TopLayer").Replace(" ", "").Replace("-", "").ToLowerInvariant() switch
+    private static int Layer(string? value) => RenderLayerResolver.NameKey(value ?? "TopLayer") switch
     {
         "toplayer" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"),
         "bottomlayer" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"),
