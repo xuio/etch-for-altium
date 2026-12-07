@@ -31,6 +31,10 @@ which always share one version number.
   after apply (second plan empty), compares layer names by the same spelling rule the writers use (spaces and `-`
   ignored, case-insensitive); before, the apply wrote the right layer and then failed `DESIGN_CONVERGENCE_FAILED`.
   Pulled state keeps Altium's spelling.
+- `design.pcb.apply`: a desired keepout that omits `layer_id` (optional, deprecated, never used by the writer) or
+  carries a stale one no longer shows as a change. The board plan, in both planner copies, ignores a keepout's
+  `layer_id` and its derived `layer_kind`; the layer is compared by `layer_name`, so a real layer move is still one
+  change. Before, such a keepout failed `DESIGN_CONVERGENCE_FAILED` after apply. Polygons keep comparing `layer_id`.
 - `etch board pull` writes the mask and silk manufacturing rules (`MinimumSolderMaskSliver`,
   `SilkToSolderMaskClearance`, `SilkToSilkClearance`) under Altium's kind names with readable lengths
   (`min_sliver`, `gap`) like every other rule kind; `etch board apply` reads them back in any spelling.
