@@ -1907,8 +1907,9 @@ and `panel` the layout: `source_path` (the board PcbDoc), `columns`, `rows` (1-5
 `score_width_nm` (0.1 mm). Without gaps the boards touch and the panel gets V-score lines on the score layer at
 every board edge inside the panel; with gaps (at least 1 mm) the channels become board cutouts that keep one
 breakaway tab in the middle of each board edge. A mix of the two is refused (`PANEL_SEPARATION_MIXED`).
-Fiducials (`FID1`..) are top-layer copper dots with a manual solder mask opening and no paste; tooling holes
-(`TH1`..) are non-plated holes. Both sit on the rails at the panel corners (bottom-left, top-left, top-right,
+Fiducials (`FID1`..) are top-layer copper dots with a manual solder mask opening; tooling holes (`TH1`..) are
+non-plated holes. On 26.12 both still print paste: a paste-free factory pad does not persist (the library writer
+needs a native seed for that state), so the readback reports `paste` and the plan does not converge it. Both sit on the rails at the panel corners (bottom-left, top-left, top-right,
 bottom-right); the fourth fiducial sits further in so the pattern is not symmetric.
 
 The plan returns the computed `layout` (outline, array rectangle, pitch, rails, pads, score lines, cutouts) and
@@ -3057,6 +3058,9 @@ the project's board that way is planned as `set-source` (`current`, `source`) an
 sources are left alone; a missing container is cloned from a container of the same
 kind. Native save, close, reopen, readback of every output and an empty re-plan; any failure restores the project
 and the OutJob (a created OutJob is removed). With nothing to do it returns `status: unchanged` and writes nothing.
+A project with more than one PcbDoc (a board and its panel) refuses the project-relative source
+(`PROJECT_PCB_AMBIGUOUS`); give the PCB output an explicit `source` (the full path of a PcbDoc in the project,
+`OUTPUT_SOURCE_NOT_IN_PROJECT` otherwise). It is stored as that full path and kept by the re-plan.
 
 ### Uniform declared moves
 
