@@ -38,7 +38,7 @@ def test_no_writer_compares_a_readback_layer_name_exactly():
     assert "!RenderLayerResolver.SameLayerName(expectedLayer, LayerName(board, primitive))" in room
     assert "!RenderLayerResolver.SameLayerName(layer, LayerName(board, text))" in room
     topology = _read("PcbTopologyActions.cs")
-    assert topology.count("RenderLayerResolver.SameLayerName(") == 2
+    assert topology.count("RenderLayerResolver.SameLayerName(") == 3   # split readback, split-region lookup, teardrop
 
 
 # design.pcb.apply: a desired keepout or polygon names its layer (layer_name). The keepout writer looks it up with the
