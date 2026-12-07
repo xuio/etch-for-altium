@@ -39,7 +39,10 @@ which always share one version number.
   (create importer file, analyze, import with the importer's default options), with no wizard or options dialog.
   Output only into a new or empty candidate folder; the project is saved, reloaded and its documents listed with
   hashes; the import log comes back in the result. EAGLE is live-proven; KiCad (its controller makes no importer
-  file outside the wizard), PADS and OrCAD are refused with the reason.
+  file outside the wizard), PADS and OrCAD are refused with the reason. The Import Wizard building blocks never
+  answer a message box: any "Confirm" or other window that appears while the wizard runs is closed unpressed, the
+  wizard is cancelled and the step fails. The importer row is chosen with the tree list's own mouse input and read
+  back as the one selected row before Next.
 - `etch render` highlight focus for documents: `--highlight-part` (InComponent), `--net-class` (InNetClass),
   `--component-class` (InComponentClass) and `--query` (any Altium query) become one Altium highlight, terms joined
   with `Or`, shown with Altium's own method `--highlight-mode dim|filter|dim-thicken|graph-thicken` (default dim:

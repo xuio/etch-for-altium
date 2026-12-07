@@ -18,8 +18,9 @@ namespace Etch.Plugin;
 /// is one process-owned top-level window whose pages change in place. It is owned through an
 /// <see cref="ActionDialogPolicy"/> session with deferred declarations of its audited structures, so the
 /// dialog policy monitor delegates it to the action; any other window is never pressed and fails the action. Controls are found by exact
-/// class and caption (Win32) or automation id / name (UI Automation); there are no coordinates, global input,
-/// clipboard or focus changes.
+/// class and caption (Win32) or automation id / name (UI Automation). The only coordinates are an importer row's
+/// centre from its UI Automation rectangle, posted as that exact tree list's own mouse messages; there is no global
+/// input, clipboard or focus change. The wizard never answers a message box: any other window is closed unpressed.
 /// </summary>
 internal static class ImportWizardDriver
 {
@@ -33,15 +34,19 @@ internal static class ImportWizardDriver
     /// delegate the wizard window to this action, and any other window still fails the action.</summary>
     internal static ActionDialogPolicy.Allow Declaration => new(StartPageIdentity, WindowClass, Title, "TXPBitBtn", NextCaption,
         ActionDialogPolicy.ControlActivation.ExactControlMouse, Deferred: true);
-    /// <summary>Audited structure of the Yes/No "Confirm" message Altium shows after the wizard's Cancel.
-    /// Deferred: handled only by <see cref="Cancel"/>, only when it is owned by the wizard window.</summary>
-    internal const string CancelConfirmIdentity = "sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb";
-    internal static ActionDialogPolicy.Allow CancelConfirm => new(CancelConfirmIdentity, "TMessageForm", "Confirm", "TXPBitBtn", "&Yes",
-        ActionDialogPolicy.ControlActivation.ExactControlMouse, Deferred: true);
+    /// <summary>The importer row KiCad needs on the type page (exact node text).</summary>
+    internal const string KiCadRow = "KiCad Design Files";
+    /// <summary>Policy: the wizard never answers a message box. Any "Confirm" or other window that appears while
+    /// the wizard runs is closed unpressed (WM_CLOSE), the wizard is cancelled and the action fails.</summary>
+    internal const string ForeignWindowPolicy = "close-unpressed-cancel-fail";
     private const uint BmClick = 0x00f5;
     private const uint WmClose = 0x0010;
     private const uint WmLButtonDown = 0x0201;
     private const uint WmLButtonUp = 0x0202;
+    private const uint WmKeyDown = 0x0100;
+    private const uint WmKeyUp = 0x0101;
+    private const uint VkHome = 0x24;
+    private const uint VkDown = 0x28;
     private static readonly object Gate = new();
     private static Armed? Active;
 
@@ -161,30 +166,76 @@ internal static class ImportWizardDriver
         return armed.Foreign;
     }
 
-    /// <summary>Selects (or checks) the one visible list/tree/check item whose UI Automation name
-    /// contains <paramref name="text"/>; returns a short receipt. Nothing happens when it is not unique.</summary>
-    internal static string SelectItem(nint window, string text)
+    /// <summary>The importer rows of the type page's tree list ("Grid_Importer"), in display order, with
+    /// their UI Automation selection state. Empty when the page is not the type page.</summary>
+    internal sealed record Row(string Name, bool Selected, bool Focused, System.Windows.Automation.AutomationElement Native);
+
+    internal static Row[] ImporterRows(nint window)
     {
         var (_, elements) = DialogAutomationCapture.Descendants(window);
-        var items = elements.Where(element => element.Name.Contains(text, StringComparison.Ordinal) &&
-            (element.ControlType.EndsWith("ListItem", StringComparison.Ordinal) || element.ControlType.EndsWith("TreeItem", StringComparison.Ordinal) ||
-             element.ControlType.EndsWith("CheckBox", StringComparison.Ordinal) || element.ControlType.EndsWith("DataItem", StringComparison.Ordinal))).ToArray();
-        if (items.Length != 1)
-            return "not-unique:" + items.Length;
-        var native = items[0].Native;
-        if (native.TryGetCurrentPattern(System.Windows.Automation.TogglePattern.Pattern, out var toggle))
-        {
-            var pattern = (System.Windows.Automation.TogglePattern)toggle;
-            if (pattern.Current.ToggleState != System.Windows.Automation.ToggleState.On) pattern.Toggle();
-            return "toggled:" + items[0].ControlType;
-        }
-        if (native.TryGetCurrentPattern(System.Windows.Automation.SelectionItemPattern.Pattern, out var selection))
-        {
-            ((System.Windows.Automation.SelectionItemPattern)selection).Select();
-            return "selected:" + items[0].ControlType;
-        }
-        return "no-pattern:" + items[0].ControlType;
+        if (elements.Count(element => element.ClassName == "TdxTreeList" && element.AutomationId == "Grid_Importer") != 1) return [];
+        return elements.Where(element => element.ClassName == "TdxTreeListTextNode" && element.AutomationId == "TreeNode " + element.Name)
+            .Select(element =>
+            {
+                var selected = element.Native.TryGetCurrentPattern(System.Windows.Automation.SelectionItemPattern.Pattern, out var pattern) &&
+                    ((System.Windows.Automation.SelectionItemPattern)pattern).Current.IsSelected;
+                bool focused;
+                try { focused = element.Native.Current.HasKeyboardFocus; } catch { focused = false; }
+                return new Row(element.Name, selected, focused, element.Native);
+            }).ToArray();
     }
+
+    /// <summary>The one selected importer row's exact text, or null when none or several are selected.</summary>
+    internal static string? SelectedRow(nint window)
+    {
+        var selected = ImporterRows(window).Where(row => row.Selected).ToArray();
+        return selected.Length == 1 ? selected[0].Name : null;
+    }
+
+    /// <summary>Moves the tree list's focused row to the exact importer row <paramref name="text"/> with the tree
+    /// list's own input: "mouse" posts the exact control's mouse messages at the centre of the row's UI Automation
+    /// rectangle; "keys" posts Home, then Down to the row's display index. UI Automation's Select() is not used: the
+    /// tree list does not move its focused row for it. The caller must check <see cref="SelectedRow"/> afterwards.</summary>
+    internal static string SelectRow(nint window, string text, string route)
+    {
+        var rows = ImporterRows(window);
+        var index = Array.FindIndex(rows, row => row.Name == text);
+        if (index < 0 || rows.Count(row => row.Name == text) != 1) return "row-not-unique";
+        var page = Capture(window);
+        var trees = page.Controls.Where(value => value.Visible && value.Class == "TdxTreeList").ToArray();
+        if (trees.Length != 1) return "tree-not-unique:" + trees.Length;
+        var tree = trees[0].Handle;
+        if (route == "keys")
+        {
+            PostKey(tree, VkHome);
+            for (var step = 0; step < index; step++) PostKey(tree, VkDown);
+            return "keys:home+down*" + index;
+        }
+        NativePoint point;
+        try
+        {
+            var bounds = rows[index].Native.Current.BoundingRectangle;
+            if (bounds.IsEmpty || bounds.Width < 2 || bounds.Height < 2) return "row-rect-empty";
+            point = new NativePoint { X = (int)(bounds.Left + bounds.Width / 2), Y = (int)(bounds.Top + bounds.Height / 2) };
+        }
+        catch (Exception error) { return "row-rect-unavailable:" + error.GetType().Name; }
+        if (!ScreenToClient(tree, ref point) || !GetClientRect(tree, out var client) || point.X < 0 || point.Y < 0 || point.X >= client.Right || point.Y >= client.Bottom)
+            return "row-outside-tree";
+        var lParam = (nint)((point.Y << 16) | (point.X & 0xffff));
+        _ = PostMessage(tree, WmLButtonDown, 1, lParam);
+        _ = PostMessage(tree, WmLButtonUp, 0, lParam);
+        return "mouse:" + point.X + "," + point.Y;
+    }
+
+    private static void PostKey(nint control, uint key)
+    {
+        var scan = MapVirtualKey(key, 0);
+        _ = PostMessage(control, WmKeyDown, (nint)key, (nint)(1 | (scan << 16) | (1 << 24)));
+        _ = PostMessage(control, WmKeyUp, (nint)key, (nint)(1 | (scan << 16) | (1 << 24) | (3u << 30)));
+    }
+
+    /// <summary>Hard pre-Next check: the selected row must read back exactly as <paramref name="text"/>.</summary>
+    internal static bool RowIs(nint window, string text) => SelectedRow(window) == text;
 
     // ---------------------------------------------------------------- shared steps
 
@@ -265,49 +316,69 @@ internal static class ImportWizardDriver
         return "EXACT_CONTROL_MOUSE";
     }
 
-    /// <summary>Cancel: the wizard's own Cancel button, then only the Yes/No "Confirm" that the wizard
-    /// itself owns (audited structure, deferred declaration, pressed by the dialog session after the
-    /// monitor's independent acknowledgement). Any other window is closed unpressed.</summary>
-    internal static async Task<string> Cancel(Armed armed, nint window, ActionDialogPolicy.Driver session)
+    /// <summary>Cancel: the wizard's own Cancel button (BM_CLICK can be ignored, so the exact control's mouse
+    /// messages follow). The wizard shows no confirmation on Cancel; any window that appears instead (a
+    /// "Confirm" included) is recorded and closed unpressed with WM_CLOSE. Nothing in it is ever pressed.</summary>
+    internal static async Task<string> Cancel(Armed armed, nint window)
     {
         if (!IsWindow(window) || !IsWindowVisible(window)) return "closed";
-        var page = Capture(window);
-        var cancel = FindButton(page, "Cancel");
+        var foreign = CloseForeign(armed, window);
         if (!IsWindowEnabled(window))
         {
             _ = PostMessage(window, WmClose, 0, 0);
-            return "wizard-disabled-by-modal-child:WM_CLOSE";
+            return "wizard-disabled-by-modal-child:WM_CLOSE" + foreign;
         }
+        var page = Capture(window);
+        var cancel = FindButton(page, "Cancel");
         if (cancel is null || !cancel.Enabled)
         {
             _ = PostMessage(window, WmClose, 0, 0);
-            return "cancel-unavailable:WM_CLOSE";
+            return "cancel-unavailable:WM_CLOSE" + foreign;
         }
-        _ = PostMessage(cancel.Handle, BmClick, 0, 0);
-        var confirmed = false;
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(20);
+        var route = PressExactControl(cancel.Handle, window);
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
         while (IsWindow(window) && IsWindowVisible(window) && DateTimeOffset.UtcNow < deadline)
         {
             await Task.Delay(50).ConfigureAwait(false);
-            foreach (var other in OwnTopLevel().Where(value => value != window && !armed.Baseline.Contains(value) && IsWindowVisible(value)))
-            {
-                if (!confirmed && ClassOf(other) == "TMessageForm" && TextOf(other) == "Confirm" && GetWindow(other, 4) == window)
-                {
-                    lock (armed.Baseline) armed.Baseline.Add(other);
-                    confirmed = true;
-                    await session.HandleDeclared(other, CancelConfirm).ConfigureAwait(false);
-                    continue;
-                }
-                RecordForeign(armed, other);
-                _ = PostMessage(other, WmClose, 0, 0);
-            }
+            foreign += CloseForeign(armed, window);
         }
         if (IsWindow(window) && IsWindowVisible(window))
         {
             _ = PostMessage(window, WmClose, 0, 0);
-            return "cancel-not-closed:WM_CLOSE";
+            return "cancel-not-closed:WM_CLOSE" + foreign;
         }
-        return confirmed ? "cancel+confirm-yes" : "cancel";
+        return "cancel:" + route + foreign;
+    }
+
+    /// <summary>Every visible own top-level window other than the wizard (new since arming) is recorded and
+    /// closed unpressed; returns a receipt suffix ("" when there was none).</summary>
+    internal static string CloseForeign(Armed armed, nint window)
+    {
+        var receipt = "";
+        foreach (var other in OwnTopLevel().Where(value => value != window && !armed.Baseline.Contains(value) && IsWindowVisible(value)))
+        {
+            RecordForeign(armed, other);
+            _ = PostMessage(other, WmClose, 0, 0);
+            receipt += "+foreign-closed-unpressed:" + ClassOf(other);
+        }
+        return receipt;
+    }
+
+    /// <summary>The exact control's client-centre mouse messages (Altium XP buttons ignore BM_CLICK on Cancel).</summary>
+    private static string PressExactControl(nint control, nint window)
+    {
+        _ = PostMessage(control, BmClick, 0, 0);
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(2);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            Thread.Sleep(100);
+            if (!IsWindow(window) || !IsWindowVisible(window)) return "BM_CLICK";
+        }
+        if (!GetClientRect(control, out var rect)) return "BM_CLICK_NO_EFFECT";
+        var point = (nint)((((rect.Bottom - rect.Top) / 2) << 16) | ((rect.Right - rect.Left) / 2 & 0xffff));
+        _ = PostMessage(control, WmLButtonDown, 1, point);
+        _ = PostMessage(control, WmLButtonUp, 0, point);
+        return "EXACT_CONTROL_MOUSE";
     }
 
     internal static List<nint> OwnTopLevel()
@@ -339,6 +410,9 @@ internal static class ImportWizardDriver
     }
 
     [StructLayout(LayoutKind.Sequential)] internal struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] internal struct NativePoint { public int X, Y; }
+    [DllImport("user32.dll")] private static extern bool ScreenToClient(nint window, ref NativePoint point);
+    [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
     private delegate bool WindowCallback(nint window, nint parameter);
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, nint parameter);
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(nint parent, WindowCallback callback, nint parameter);

@@ -988,22 +988,6 @@
         "[\"stable-name\",\"TXPTabSheet\",\"Sheet_Start\"]"
       ],
       "sha256": "sha256:88f59a876a6ad32f276d8378149baee20fbc62710cc3fa953e4345a46134c2a5"
-    },
-    {
-      "aliases": [
-        "sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb"
-      ],
-      "class_name": "TMessageForm",
-      "normalized_title": "Confirm",
-      "title_pattern": null,
-      "skeleton": [
-        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026No\"]",
-        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Yes\"]",
-        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
-        "[\"stable-name\",\"TXPBitBtn\",\"WinXPButtons.TXPBitBtn\"]",
-        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]"
-      ],
-      "sha256": "sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb"
     }
   ]
 }
