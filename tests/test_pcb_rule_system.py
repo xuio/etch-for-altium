@@ -125,7 +125,8 @@ def test_board_migration_uses_altiums_registered_commands_under_a_no_dialog_sess
 def test_board_migration_reads_back_from_a_fresh_open_and_restores_on_mismatch():
     body = _between(BOARD, "internal static object Migrate(", "private sealed record BoardSnapshot(")
     reopen = body.index("after = Snapshot(OpenBoard(client, path));")
-    assert body.index("PcbRuleActions.Close(client, path);") < reopen
+    assert body.index("CloseBoardWithConstraintViews(client, path);") < reopen
+    assert "IClientHelper.CloseDocument" not in BOARD  # the CM document closes with its board only
     for check in ("after.RuleSystem != PcbRuleSystem.ConstraintManager", "after.Data.Length == 0",
                   "after.RulesSha256 != before.RulesSha256", "advanced.Except(after.RuleNames"):
         assert reopen < body.index(check), check
@@ -136,7 +137,7 @@ def test_board_migration_reads_back_from_a_fresh_open_and_restores_on_mismatch()
 
 def test_advanced_rule_names_come_from_the_constraint_document():
     assert 'element.Name.LocalName == "RuleData"' in BOARD
-    assert "data.TrimStart('\\uFEFF')" in BOARD
+    assert "data.IndexOf('<')" in BOARD and "XDocument.Parse(data[start..])" in BOARD
     assert '"CONSTRAINT_DATA_UNREADABLE"' in BOARD
 
 

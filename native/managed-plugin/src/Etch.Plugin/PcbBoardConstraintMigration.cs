@@ -69,60 +69,81 @@ internal static class PcbBoardConstraintMigration
         foreach (var file in filesBefore.Keys)
             File.Copy(Path.Combine(folder, file), Path.Combine(backup, file), false);
         ActionDialogPolicy.Event[] events = [];
-        BoardSnapshot after;
-        string[] advanced;
+        BoardSnapshot after = before;
+        string[] advanced = [];
+        string advancedRead = "";
+        var phase = "start";
+        var trail = new SortedDictionary<string, bool>(StringComparer.Ordinal);
         try
         {
+            // One dialog session covers every step through the project save: any dialog (an Altium error included)
+            // fails the action and restores the folder.
             using (var policy = ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, NoDialogs, TimeSpan.FromSeconds(300)))
             {
                 try
                 {
+                    phase = "open-constraint-manager";
                     var openParameters = "";
                     NativeProcessPolicy.Dispatch(client, OpenProcess, ref openParameters, IClientHelper.GetCurrentView(client));
                     Pump(1500, policy);
                     if (!string.Equals(CurrentKind(client), ViewKind, StringComparison.OrdinalIgnoreCase))
                         throw new ApiException(422, "CONSTRAINT_MANAGER_VIEW_NOT_OPENED", OpenProcess, new { current_kind = CurrentKind(client) });
+                    trail["after_open"] = ProjectModified(project);
+                    phase = "save-constraint-manager";
                     var saveParameters = "";
                     NativeProcessPolicy.Dispatch(client, SaveProcess, ref saveParameters, IClientHelper.GetCurrentView(client));
                     Pump(1500, policy);
+                    var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path)
+                        ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
+                    if (!PcbRuleSystem.UsesConstraintManager(board))
+                        throw new ApiException(422, "CONSTRAINT_MANAGER_SAVE_DID_NOT_MIGRATE", SaveProcess);
+                    // Save the board, close its Constraint Manager view and the board, then read it back from a fresh open.
+                    trail["after_constraint_manager_save"] = ProjectModified(project);
+                    phase = "save-board";
+                    if (IClientHelper.GetDocumentByPath(client, path) is { } doc && doc.GetModified())
+                        doc.DoSafeFileSave("");
+                    Pump(500, policy);
+                    if (IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true)
+                        throw new ApiException(422, "PCBDOC_SAVE_FAILED", path);
+                    // Altium marks the project changed while the board moves; save it through its file-backed server
+                    // document while the board's Constraint Manager document is still open.
+                    phase = "save-project";
+                    trail["after_board_save"] = ProjectModified(project);
+                    SaveProject(project, projectPath, policy);
+                    phase = "close-board";
+                    CloseBoardWithConstraintViews(client, path);
+                    Pump(500, policy);
+                    phase = "reopen-board";
+                    after = Snapshot(OpenBoard(client, path));
+                    Pump(500, policy);
+                    phase = "readback";
+                    (advanced, advancedRead) = AdvancedRuleNames(after.Data);
+                    var problems = new List<string>();
+                    if (after.RuleSystem != PcbRuleSystem.ConstraintManager) problems.Add("the board still uses classic rules after a fresh open");
+                    if (after.Data.Length == 0) problems.Add("the board carries no constraint data");
+                    if (after.RulesSha256 != before.RulesSha256) problems.Add("the board's rules differ from the classic rules it had");
+                    var unknown = advanced.Except(after.RuleNames, StringComparer.Ordinal).ToArray();
+                    if (unknown.Length != 0) problems.Add("the constraint data names rules the board does not have");
+                    if (problems.Count != 0)
+                        throw new ApiException(422, "CONSTRAINT_BOARD_MIGRATION_READBACK_MISMATCH", string.Join("; ", problems), new
+                        {
+                            before = before.Public(),
+                            after = after.Public(),
+                            missing = before.RuleNames.Except(after.RuleNames, StringComparer.Ordinal).ToArray(),
+                            extra = after.RuleNames.Except(before.RuleNames, StringComparer.Ordinal).ToArray(),
+                            constraint_rules_not_on_board = unknown
+                        });
+                    // Reopening the board in a Constraint Manager project marks the project changed again; save it once more.
+                    phase = "save-project-after-reopen";
+                    trail["after_reopen"] = ProjectModified(project);
+                    SaveProject(project, projectPath, policy);
+                    phase = "project-check";
+                    if (ProjectModified(project))
+                        throw new ApiException(422, "PROJECT_CHANGED_AFTER_SAVE", projectPath, new { project_modified = trail });
                 }
                 finally { events = policy.Snapshot(); }
+                phase = "dialog-settle";
                 policy.Complete(TimeSpan.FromSeconds(1));
-            }
-            var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path)
-                ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
-            if (!PcbRuleSystem.UsesConstraintManager(board))
-                throw new ApiException(422, "CONSTRAINT_MANAGER_SAVE_DID_NOT_MIGRATE", SaveProcess);
-            // Save the board, close its Constraint Manager view and the board, then read it back from a fresh open.
-            if (IClientHelper.GetDocumentByPath(client, path) is { } doc && doc.GetModified())
-                doc.DoSafeFileSave("");
-            if (IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true)
-                throw new ApiException(422, "PCBDOC_SAVE_FAILED", path);
-            CloseConstraintViews(client, path);
-            PcbRuleActions.Close(client, path);
-            after = Snapshot(OpenBoard(client, path));
-            advanced = AdvancedRuleNames(after.Data);
-            var problems = new List<string>();
-            if (after.RuleSystem != PcbRuleSystem.ConstraintManager) problems.Add("the board still uses classic rules after a fresh open");
-            if (after.Data.Length == 0) problems.Add("the board carries no constraint data");
-            if (after.RulesSha256 != before.RulesSha256) problems.Add("the board's rules differ from the classic rules it had");
-            var unknown = advanced.Except(after.RuleNames, StringComparer.Ordinal).ToArray();
-            if (unknown.Length != 0) problems.Add("the constraint data names rules the board does not have");
-            if (problems.Count != 0)
-                throw new ApiException(422, "CONSTRAINT_BOARD_MIGRATION_READBACK_MISMATCH", string.Join("; ", problems), new
-                {
-                    before = before.Public(),
-                    after = after.Public(),
-                    missing = before.RuleNames.Except(after.RuleNames, StringComparer.Ordinal).ToArray(),
-                    extra = after.RuleNames.Except(before.RuleNames, StringComparer.Ordinal).ToArray(),
-                    constraint_rules_not_on_board = unknown
-                });
-            // Altium marks the project changed while the board moves; save it through its file-backed server document.
-            if (IProjectHelper.DM_ServerDocument(project) is { } projectDoc && projectDoc.GetModified())
-            {
-                projectDoc.DoSafeFileSave("");
-                if (projectDoc.GetModified())
-                    throw new ApiException(422, "PROJECT_SAVE_FAILED", projectPath);
             }
         }
         catch (Exception error)
@@ -130,7 +151,7 @@ internal static class PcbBoardConstraintMigration
             Restore(client, folder, backup, filesBefore, path, project);
             var api = error as ApiException;
             throw new ApiException(422, "CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK", "Board migration to the Constraint Manager failed; the project folder was restored from the backup.",
-                new { error = error.Message, code = api?.Code, details = api?.Details, dialogs = events.Select(Describe).ToArray(), backup });
+                new { error = error.Message, code = api?.Code, details = api?.Details, phase, project_modified = trail, dialogs = events.Select(Describe).ToArray(), backup });
         }
         var filesAfter = Files(folder);
         return new
@@ -145,6 +166,8 @@ internal static class PcbBoardConstraintMigration
             // constraint data; both are checked against the classic rules the board had.
             rules_equal_classic_rules = after.RulesSha256 == before.RulesSha256,
             advanced_constraint_rules = advanced,
+            constraint_data_read = advancedRead,
+            project_modified = trail,
             dialogs = events.Select(Describe).ToArray(),
             files_changed = filesAfter.Where(pair => !filesBefore.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             files_removed = filesBefore.Keys.Where(key => !filesAfter.ContainsKey(key)).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
@@ -184,20 +207,32 @@ internal static class PcbBoardConstraintMigration
         return new(PcbRuleSystem.Of(board), managed.Length + unmanaged.Length, Hash(JsonSerializer.Serialize(new { managed, unmanaged }, JsonOptions.Default)), names, data);
     }
 
-    /// <summary>Rule names the board's constraint data records (ConstraintDocument .../RuleData Name).</summary>
-    internal static string[] AdvancedRuleNames(string data)
+    /// <summary>Rule names the board's constraint data records (ConstraintDocument .../RuleData Name). The text is
+    /// read from its first '&lt;' (Altium prefixes a byte-order mark); when it does not parse as XML the RuleData
+    /// Name attributes are read by pattern, and text without any element fails.</summary>
+    internal static (string[] Names, string Read) AdvancedRuleNames(string data)
     {
-        if (data.Length == 0) return [];
+        if (data.Length == 0) return ([], "empty");
+        var start = data.IndexOf('<');
+        if (start < 0)
+            throw new ApiException(422, "CONSTRAINT_DATA_UNREADABLE", "The board's constraint data holds no XML element.", new
+            {
+                length = data.Length,
+                leading_chars = data.Take(8).Select(value => ((int)value).ToString("x4")).ToArray()
+            });
+        IEnumerable<string?> names;
+        var read = "xml";
         try
         {
-            return XDocument.Parse(data.TrimStart('\uFEFF')).Descendants().Where(element => element.Name.LocalName == "RuleData")
-                .Select(element => (string?)element.Attribute("Name")).Where(name => !string.IsNullOrEmpty(name)).Select(name => name!)
-                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            names = XDocument.Parse(data[start..]).Descendants().Where(element => element.Name.LocalName == "RuleData")
+                .Select(element => (string?)element.Attribute("Name"));
         }
         catch (System.Xml.XmlException error)
         {
-            throw new ApiException(422, "CONSTRAINT_DATA_UNREADABLE", error.Message);
+            read = "pattern (xml: " + error.Message + ")";
+            names = System.Text.RegularExpressions.Regex.Matches(data, "<RuleData\\b[^>]*?\\bName=\"([^\"]*)\"").Select(match => (string?)System.Net.WebUtility.HtmlDecode(match.Groups[1].Value));
         }
+        return (names.Where(name => !string.IsNullOrEmpty(name)).Select(name => name!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(), read);
     }
 
     private static void Pump(int milliseconds, ActionDialogPolicy.Driver policy)
@@ -208,6 +243,19 @@ internal static class PcbBoardConstraintMigration
             throw policy.Failure;
     }
 
+    /// <summary>Saves a changed project file through its file-backed server document.</summary>
+    private static void SaveProject(IProject project, string projectPath, ActionDialogPolicy.Driver policy)
+    {
+        if (IProjectHelper.DM_ServerDocument(project) is not { } document || !document.GetModified())
+            return;
+        document.DoSafeFileSave("");
+        Pump(500, policy);
+        if (document.GetModified())
+            throw new ApiException(422, "PROJECT_SAVE_FAILED", projectPath);
+    }
+
+    private static bool ProjectModified(IProject project) => IProjectHelper.DM_ServerDocument(project)?.GetModified() == true;
+
     private static string? CurrentKind(IClient client)
     {
         var view = IClientHelper.GetCurrentView(client);
@@ -215,22 +263,34 @@ internal static class PcbBoardConstraintMigration
         return owner?.GetKind();
     }
 
-    /// <summary>Altium names the board's Constraint Manager document "&lt;board file&gt;.CmPcbDoc".</summary>
-    private static void CloseConstraintViews(IClient client, string path)
+    /// <summary>The board's Constraint Manager documents (Altium names them "&lt;board file&gt;.CmPcbDoc").</summary>
+    private static List<IServerDocument> ConstraintViews(IClient client, string path)
     {
         var name = Path.GetFileName(path) + "." + ViewKind;
+        var views = new List<IServerDocument>();
         for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
         {
             var module = client.GetServerModule(moduleIndex);
             if (module is null) continue;
-            for (var index = module.GetDocumentCount() - 1; index >= 0; index--)
+            for (var index = 0; index < module.GetDocumentCount(); index++)
                 if (module.GetDocuments(index) is { } document && string.Equals(document.GetKind(), ViewKind, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(Path.GetFileName(document.GetFileName() ?? ""), name, StringComparison.OrdinalIgnoreCase))
-                {
-                    document.SetModified(false);
-                    IClientHelper.CloseDocument(client, document);
-                }
+                    views.Add(document);
         }
+        return views;
+    }
+
+    /// <summary>Closes the board together with its Constraint Manager document. Closing the Constraint Manager
+    /// document on its own (IClient.CloseDocument) made Altium 26.12 raise "The given key 'Advanced' was not present
+    /// in the dictionary" in its own error dialog; closing the board closes it without that. Any edit left in the
+    /// Constraint Manager document is discarded first so no save prompt appears.</summary>
+    private static void CloseBoardWithConstraintViews(IClient client, string path)
+    {
+        foreach (var view in ConstraintViews(client, path))
+            if (view.GetModified()) view.SetModified(false);
+        PcbRuleActions.Close(client, path);
+        if (ConstraintViews(client, path).Count != 0)
+            throw new ApiException(422, "CONSTRAINT_MANAGER_VIEW_REMAINED_OPEN", path);
     }
 
     private static string[] PcbPaths(IProject project) =>
@@ -246,9 +306,9 @@ internal static class PcbBoardConstraintMigration
     /// file of the project folder byte-exact.</summary>
     private static void Restore(IClient client, string folder, string backup, Dictionary<string, string> before, string path, IProject project)
     {
-        try { CloseConstraintViews(client, path); } catch (Exception) { }
         if (IClientHelper.GetDocumentByPath(client, path) is { } open) open.SetModified(false);
-        PcbRuleActions.Close(client, path);
+        try { CloseBoardWithConstraintViews(client, path); }
+        catch (ApiException) { PcbRuleActions.Close(client, path); }
         if (IProjectHelper.DM_ServerDocument(project) is { } projectDocument && projectDocument.GetModified())
             projectDocument.SetModified(false);
         foreach (var file in Directory.GetFiles(folder))

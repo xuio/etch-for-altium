@@ -3215,15 +3215,22 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   `409 UNSAVED_DOCUMENT_CHANGES` (board or project); `409 PROJECT_NOT_CONSTRAINT_MANAGER` (migrate the project
   first). A board that already uses the Constraint Manager returns `already_constraint_manager` and changes
   nothing. Otherwise the project folder is backed up under `.etch-backups/constraint-board-migration-<time>`,
-  the two commands run, the board is saved, its Constraint Manager document and the board are closed, and the
-  board is read back from a fresh open: it must use the Constraint Manager, carry constraint data, keep exactly
+  the two commands run, the board is saved (and the project, if Altium marked it changed), the board is closed
+  together with its Constraint Manager document (closing that document on its own raised an Altium error), and
+  the board is read back from a fresh open: it must use the Constraint Manager, carry constraint data, keep exactly
   the classic rules it had (the `pcb.rules.apply`-shaped rule list, hashed, including the kinds etch cannot
   write) and every rule the constraint data records (`RuleData` names of its `ConstraintDocument`) must exist on
-  the board. Then the project file is saved if Altium marked it changed. Any failure or mismatch restores the
-  folder byte-exact and fails with `422 CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK` (inner `code`, `details`,
-  `dialogs`). Result: `status: migrated`, `before` and `after` (`rule_system`, `rule_count`, `rules_sha256`,
+  the board. Reopening the board marks the project changed again, so the project file is saved once more and
+  must then be unchanged in Altium. One dialog session covers every step from the first command to that last
+  save. Any failure or mismatch restores the folder byte-exact and fails with
+  `422 CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK` (inner `code`, `details`, `phase`, `project_modified`, `dialogs`).
+  Known Altium 26.12 behaviour: after the board's Constraint Manager document closes, Altium often shows its own
+  error dialog (class `TShowException`, title `Error`, "The given key 'Advanced' was not present in the
+  dictionary."), at a varying moment. etch treats it like any unknown dialog: closed unpressed, action failed,
+  folder restored. Until that dialog is either fixed in Altium or declared as an audited profile, the board
+  scope only completes when the error does not appear. Result: `status: migrated`, `before` and `after` (`rule_system`, `rule_count`, `rules_sha256`,
   `constraint_data_length`, `constraint_data_sha256`), `rules_equal_classic_rules`, `advanced_constraint_rules`,
-  `dialogs`, `files_changed`, `files_removed`, `backup`, `sha256`. Observed on 26.12 with a default rule set:
+  `constraint_data_read`, `project_modified`, `dialogs`, `files_changed`, `files_removed`, `backup`, `sha256`. Observed on 26.12 with a default rule set:
   while the Constraint Manager document is open Altium hides the `SilkToBoardRegionClearance` rule from the
   board; after the save and a fresh open the board has all its classic rules again, and the constraint data
   records the four fanout rules as advanced constraints.
