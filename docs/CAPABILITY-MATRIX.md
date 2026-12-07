@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **320**.
+Total actions: **322**.
 
 ## connectivity
 
@@ -292,6 +292,8 @@ Total actions: **320**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `pcb.diff_pairs.apply` | `available` | yes | yes | Hash-bound differential pairs from nets: create, rename, re-pole or delete native pairs and set the optional differential-pair class, then save, reopen and re-plan to empty; restores the file otherwise. |
+| `pcb.diff_pairs.plan` | `available` | no | yes | Read-only differential-pair plan from nets: pairs found by suffix patterns (_P/_N, +/-, _DP/_DN or any A/B) and/or explicit positive/negative nets, compared with the native pairs and one optional differential-pair class (create/update/delete/noop, blockers); also lists look-alike nets no pair covers, single legs, and every pair's dominant Differential Pairs Routing rule with findings (missing, default scope only, disabled, not impedance-driven when the stack has differential impedance profiles). |
 | `pcb.planes.apply` | `available` | yes | yes | Manage internal planes and ownership-scoped split planes with exact rollback/readback; explicit teardrop topology uses pcb.teardrops.apply. |
 | `pcb.planes.inspect` | `available` | no | yes | Inspect internal-plane assignments, split-plane polygons and native teardrop state. |
 | `pcb.routing.constraints.apply` | `available` | yes | yes | Apply typed width, differential-pair, length, matched-length, stub, clearance and impedance constraints; no autonomous routing. |

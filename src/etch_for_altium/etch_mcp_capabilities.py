@@ -567,6 +567,10 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "include_internal_units": "value", "path": "design-doc",
     }),
     'pcb.component_links.plan': _d('read', {"expected_sha256": "handle", "operations": "value", "path": "design-doc"}),
+    'pcb.diff_pairs.apply': _d('write-design', {
+        "class_name": "value", "expected_sha256": "handle", "pairs": "value", "path": "design-doc", "patterns": "value",
+    }),
+    'pcb.diff_pairs.plan': _d('read', {"class_name": "value", "pairs": "value", "path": "design-doc", "patterns": "value"}),
     'pcb.footprints_update.apply': _d('write-design', {
         "designators": "value", "expected_plan_hash": "handle", "expected_sha256": "handle", "library_path": "design-doc",
         "path": "design-doc",

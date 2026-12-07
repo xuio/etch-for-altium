@@ -2320,6 +2320,35 @@
       }
     },
     {
+      "action": "pcb.diff_pairs.apply",
+      "description": "Hash-bound differential pairs from nets: create, rename, re-pole or delete native pairs and set the optional differential-pair class, then save, reopen and re-plan to empty; restores the file otherwise.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "class_name": "value",
+        "expected_sha256": "handle",
+        "pairs": "value",
+        "path": "design-doc",
+        "patterns": "value"
+      }
+    },
+    {
+      "action": "pcb.diff_pairs.plan",
+      "description": "Read-only differential-pair plan from nets: pairs found by suffix patterns (_P/_N, +/-, _DP/_DN or any A/B) and/or explicit positive/negative nets, compared with the native pairs and one optional differential-pair class (create/update/delete/noop, blockers); also lists look-alike nets no pair covers, single legs, and every pair's dominant Differential Pairs Routing rule with findings (missing, default scope only, disabled, not impedance-driven when the stack has differential impedance profiles).",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "class_name": "value",
+        "pairs": "value",
+        "path": "design-doc",
+        "patterns": "value"
+      }
+    },
+    {
       "action": "pcb.drc",
       "description": "Run typed native batch DRC, clear prior transient violation objects, fail closed on missing reports, prove PcbDoc bytes unchanged, and return a hashed report plus typed rule/primitive violation pairs. Shelved or modified-but-unpoured polygons return a structured operator-decision blocker before Altium can open its modal warning.; plus a dedicated in-memory Component Clearance (kind 24) batch pass by default (collision_check / collision_max_violations / collision_rule_policy), options restored and re-read; drc_passed requires both passes.",
       "effect": "write-host",
