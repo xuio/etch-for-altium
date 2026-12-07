@@ -22,7 +22,12 @@ internal static class OutJobOutputsActions
     internal const string PlanAction = "outjob.outputs.plan";
     internal const string ApplyAction = "outjob.outputs.apply";
 
-    internal sealed record Preset(string Kind, string Category, string Generator, string View, string Source, string MediumKind, string Medium, string? Configuration = null);
+    internal sealed record Preset(string Kind, string Category, string Generator, string View, string Source, string MediumKind, string Medium, string? Configuration = null, BomReport? Report = null);
+
+    /// <summary>The report settings of an assembly BOM (Altium's BOM_PartType report): one file format, grouped and
+    /// shown with the columns of <see cref="BomReport.Visible"/>. Without these settings a new BOM_PartType outputer
+    /// writes no file.</summary>
+    internal sealed record BomReport(string Format, int BatchMode);
 
     /// <summary>Supported output kinds: registration category, native generator, default output name, source, container.</summary>
     internal static readonly Preset[] Presets =
@@ -35,9 +40,13 @@ internal static class OutJobOutputsActions
         new("nc-drill", "Fabrication", "NC Drill", "NC Drill Files", "pcb", "Generate Files", "Folder Structure"),
         new("odb", "Fabrication", "ODB", "ODB++ Files", "pcb", "Generate Files", "Folder Structure"),
         new("ipc-2581", "Fabrication", "IPC2581", "IPC-2581 Files", "pcb", "Generate Files", "Folder Structure", Ipc2581Record),
-        // Altium's Simple BOM generator (text and CSV): a new BOM_PartType outputer has no report settings and writes
-        // nothing (26.12: "Files Generated: 0").
+        // Altium's Simple BOM generator (text and CSV). It stays the fallback of the assembly BOM below.
         new("bom", "Report", "SimpleBOM", "Simple BOM", "pcb", "Generate Files", "Folder Structure", "Record=SimpleBOMView|SimpleBOMMode=0"),
+        // The assembly BOM (Altium's BOM_PartType report, ActiveBOM data when the project has a BomDoc): a new
+        // BOM_PartType outputer has no report settings and writes nothing (26.12: "Files Generated: 0"), so etch
+        // writes them (BomReportParameters): one line per value, footprint and part number.
+        new("bom-report", "Report", "BOM_PartType", "Bill of Materials", "project", "Generate Files", "Folder Structure", null, new BomReport("csv", BomCsvBatchMode)),
+        new("bom-report-xlsx", "Report", "BOM_PartType", "Bill of Materials (Excel)", "project", "Generate Files", "Folder Structure", null, new BomReport("xlsx", BomXlsxBatchMode)),
     ];
 
     // A new outputer has no configuration record, and Altium then generates nothing useful (Gerber: no layer plotted,
@@ -51,8 +60,31 @@ internal static class OutJobOutputsActions
     private const string Ipc2581Record = "Record=IPC2581View|IPC2581Version=B|MeasurementSystem=Metric|FloatingPointPrecision=6|IsWiseSupport=False";
     private const string ConfigurationParameter = "OutputConfigurationParameter1";
 
+    // BOM_PartType report settings (the named parameters of Altium's own BOM outputs: Filter, General, GroupOrder,
+    // SortOrder, VisibleOrder). BatchMode selects the file format.
+    internal const int BomCsvBatchMode = 0;
+    internal const int BomXlsxBatchMode = 5;
+    // Altium's stock "no filter" value of a BOM output.
+    private const string BomFilter = "545046300E5446696C74657257726170706572000D46696C7465722E416374697665090F46696C7465722E43726974657269610A04000000000000000000";
+    /// <summary>BOM columns in report order: designators, quantity, value (Comment), footprint, manufacturer and part
+    /// number (component parameters and ActiveBOM's first part choice), description.</summary>
+    internal static readonly string[] BomColumns = ["Designator", "Quantity", "Comment", "Value", "Footprint", "Manufacturer", "Manufacturer Part Number", "Manufacturer 1", "Manufacturer Part 1", "Description"];
+    /// <summary>One BOM line per value, footprint and part number.</summary>
+    internal static readonly string[] BomGroupColumns = ["Comment", "Footprint", "Manufacturer Part Number", "Manufacturer Part 1"];
+
+    /// <summary>The named parameters of a BOM_PartType outputer for one file format (never opens the file, never asks).</summary>
+    internal static (string Name, string Value)[] BomReportParameters(BomReport report) =>
+    [
+        ("Filter", BomFilter),
+        ("General", "OpenExported=False|AddToProject=False|ForceFit=False|NotFitted=False|Database=False|DatabasePriority=False|IncludePCBData=True|IncludeVaultData=False|ShowExportOptions=False|TemplateFilename=|BatchMode=" + report.BatchMode.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|FormWidth=1200|FormHeight=700|SupplierProdQty=1|SupplierAutoQty=False|SupplierUseCachedPricing=False|SupplierCurrency=<none>"),
+        ("GroupOrder", string.Join("|", BomGroupColumns.Select(column => column + "=True"))),
+        ("SortOrder", "Designator=Up|Comment=Up|Footprint=Up"),
+        ("VisibleOrder", string.Join("|", BomColumns.Select(column => column + "=100"))),
+    ];
+
     private const string SchematicSource = "[Project Physical Documents]";
     private const string PcbSource = "[PCB Document]";
+    private const string ProjectSource = "[Project]";
 
     internal sealed record Wanted(Preset Preset, string View, string Medium, string? Board = null);
 
@@ -132,7 +164,13 @@ internal static class OutJobOutputsActions
                     group.AddConfiguration(match);
                     outputers.Add(match);
                     match.SetDocumentPath(StoredSource(project, want));
-                    if (ConfigurationRecord(client, project, want) is { } record)
+                    if (want.Preset.Report is { } report)
+                    {
+                        match.DM_ClearParameters();
+                        foreach (var (name, value) in BomReportParameters(report))
+                            match.DM_AddParameter(name, value);
+                    }
+                    else if (ConfigurationRecord(client, project, want) is { } record)
                     {
                         match.DM_ClearParameters();
                         match.DM_AddParameter(ConfigurationParameter, record);
@@ -294,10 +332,20 @@ internal static class OutJobOutputsActions
             return wanted.Select(want =>
             {
                 var match = Match(outputers, want) ?? throw new ApiException(422, "OUTJOB_OUTPUT_NOT_READ_BACK", want.View, new { outputs = outputers.Select(value => new { name = value.DM_ViewName(), generator = value.DM_GeneratorName() }).ToArray() });
-                return (object)new { kind = want.Preset.Kind, name = match.DM_ViewName(), generator = match.DM_GeneratorName(), container = want.Medium, enabled = match.GetEnabledForOutputMedium(want.Medium), source = match.DM_GetDocumentPath(), raw_source = match.DM_GetRawDocumentPath(), configuration_record = Enumerable.Range(0, match.DM_ParameterCount()).Select(index => match.DM_Parameters(index)?.DM_Value()).FirstOrDefault(value => value is not null && value.Contains("Record=", StringComparison.Ordinal))?.Split('|').FirstOrDefault(field => field.StartsWith("Record=", StringComparison.Ordinal)) };
+                return (object)new { kind = want.Preset.Kind, name = match.DM_ViewName(), generator = match.DM_GeneratorName(), container = want.Medium, enabled = match.GetEnabledForOutputMedium(want.Medium), source = match.DM_GetDocumentPath(), raw_source = match.DM_GetRawDocumentPath(), configuration_record = Enumerable.Range(0, match.DM_ParameterCount()).Select(index => match.DM_Parameters(index)?.DM_Value()).FirstOrDefault(value => value is not null && value.Contains("Record=", StringComparison.Ordinal))?.Split('|').FirstOrDefault(field => field.StartsWith("Record=", StringComparison.Ordinal)), report = want.Preset.Report is { } report ? ReportReadback(match, report) : null };
             }).ToArray();
         }
         finally { if (opened) Close(client, path); }
+    }
+
+    /// <summary>The BOM report settings read back by name: format, batch mode, grouped and shown columns.</summary>
+    private static object ReportReadback(WS_Interfaces.IWSM_Outputer outputer, BomReport report)
+    {
+        var values = Enumerable.Range(0, outputer.DM_ParameterCount()).Select(index => outputer.DM_Parameters(index)).Where(value => value is not null)
+            .GroupBy(value => value!.DM_Name() ?? "", StringComparer.OrdinalIgnoreCase).ToDictionary(group => group.Key, group => group.First()!.DM_Value() ?? "", StringComparer.OrdinalIgnoreCase);
+        string Field(string parameter, string field) => (values.GetValueOrDefault(parameter) ?? "").Split('|').Select(item => item.Split('=', 2)).Where(pair => pair.Length == 2 && pair[0].Equals(field, StringComparison.OrdinalIgnoreCase)).Select(pair => pair[1]).FirstOrDefault() ?? "";
+        string[] Columns(string parameter) => (values.GetValueOrDefault(parameter) ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries).Select(item => item.Split('=', 2)[0]).ToArray();
+        return new { format = report.Format, batch_mode = Field("General", "BatchMode"), open_exported = Field("General", "OpenExported"), group_columns = Columns("GroupOrder"), columns = Columns("VisibleOrder"), parameters = values.Keys.ToArray() };
     }
 
     private static (IProject Project, string Path, Wanted[] Wanted, string[] Warnings) Inputs(JsonElement parameters)
@@ -341,6 +389,7 @@ internal static class OutJobOutputsActions
     {
         var preset = want.Preset;
         if (preset.Source == "schematics") return SchematicSource;
+        if (preset.Source == "project") return ProjectSource;
         if (want.Board is not null) return want.Board;
         _ = ProjectBoard(project);
         return PcbSource;
@@ -351,6 +400,8 @@ internal static class OutJobOutputsActions
     {
         var preset = want.Preset;
         if (preset.Source == "schematics") return SchematicSource;
+        // A project report (the assembly BOM) reads the whole project, as in Altium's stock OutJobs.
+        if (preset.Source == "project") return "";
         // An explicit board (a project with more than one PcbDoc, e.g. a board and its panel) is stored as its full path.
         if (want.Board is not null) return want.Board;
         _ = ProjectBoard(project);
