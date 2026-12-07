@@ -332,14 +332,12 @@ internal static class ConnectivityActions
                         target = OperationTarget(operation)
                     });
                 }
-                phase = "connectivity";
-                board.ConnectivelyValidateNets();
-                // A re-assigned primitive leaves its old and new nets' connection lines stale, and the validation above
+                // A re-assigned primitive leaves its old and new nets' connection lines stale, and the validation
                 // materialises a connection object for every unrouted connection on the board, whatever the operation kind.
                 // The save would write both and the next open's connectivity refresh would set the modified flag
-                // (PcbConnectionLines): analyse the touched nets and every net that owns a connection object.
-                phase = "reanalyze-nets";
-                reanalyzedNets = PcbConnectionLines.ReanalyzeNetsNamed(board, touchedNets.Concat(PcbConnectionLines.NetsWithConnectionLines(board)));
+                // (PcbConnectionLines.ValidateNetsForSave analyses the touched nets and every net that owns a connection object).
+                phase = "connectivity";
+                reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets);
                 phase = "postprocess";
                 server.PostProcess();
                 preprocessed = false;

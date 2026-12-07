@@ -456,6 +456,7 @@ internal static class PcbTopologyActions
         var desired = new HashSet<int>();
         var backup = Backup(context.Path);
         var changes = new List<object>();
+        string[] reanalyzedNets = [];
         try
         {
             var initial = Objects(context.Board);
@@ -509,7 +510,10 @@ internal static class PcbTopologyActions
                         ownership_index = stale.GetState_UnionIndex()
                     });
                 }
-                context.Board.ConnectivelyValidateNets();
+                // New copper regions change connectivity; the validation materialises a connection object for every
+                // unrouted connection on the board, which the save would write and the next open would replace
+                // (PcbConnectionLines.ValidateNetsForSave analyses the nets that own one).
+                reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(context.Board, []);
             }
             finally { context.Server.PostProcess(); }
             SaveReopen(client, context);
@@ -558,6 +562,7 @@ internal static class PcbTopologyActions
                 output_sha256 = Hash(context.Path),
                 changes,
                 readback,
+                reanalyzed_nets = reanalyzedNets,
                 authority = "AD26 typed copper IPCB_Region desired state with durable UnionIndex ownership, net/layer binding and exact save/reopen postconditions"
             };
         }

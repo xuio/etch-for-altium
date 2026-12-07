@@ -33,12 +33,14 @@ def _source() -> str:
 
 def test_apply_analyses_every_net_with_a_connection_object_before_the_save():
     body = _section(_source(), "internal static object Apply(", "private static object[] Classes(")
-    validate = body.index("board.ConnectivelyValidateNets();")
-    analyse = body.index("PcbConnectionLines.NetsWithConnectionLines(board)", validate)
+    analyse = body.index("reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets);")
     post = body.index("server.PostProcess();", analyse)
     save = body.index('document.DoSafeFileSave("");', post)
-    assert validate < analyse < post < save
+    assert analyse < post < save
     shared = (PLUGIN / "PcbConnectionLines.cs").read_text(encoding="utf-8")
+    validate = _section(shared, "internal static string[] ValidateNetsForSave(", "/// <summary>ReanalyzeNetsOf for the components")
+    assert validate.index("board.ConnectivelyValidateNets();") < validate.index(
+        "return ReanalyzeNetsNamed(board, touchedNets.Concat(NetsWithConnectionLines(board)));")
     helper = _section(shared, "internal static string[] NetsWithConnectionLines(", "/// <summary>ReanalyzeNetsOf for the components")
     assert 'AltiumEnum.Value<PCB.TObjectId>("eConnectionObject")' in helper
     assert "RoomActions.NetName(primitive)" in helper and "PcbRuleActions.Objects(board)" in helper
@@ -122,3 +124,38 @@ def test_layers_share_only_on_same_layer_or_multi_layer(tmp_path):
 def test_summary_counts_kinds_and_sorted_layers(tmp_path):
     out = run(tmp_path, op="summary", hits=[["track", "Top Layer"], ["via", "Multi-Layer"], ["track", "Top Layer"], ["arc", None]])
     assert out == {"count": 4, "by_kind": {"arc": 1, "track": 2, "via": 1}, "layers": ["Multi-Layer", "Top Layer"]}
+
+
+def test_every_pcbdoc_writer_that_validates_connectivity_goes_through_the_shared_pre_save_step():
+    # ConnectivelyValidateNets is what materialises the connection objects that a save writes and the next open replaces.
+    # Outside the shared step only the read-only refresh may call it (it never saves).
+    callers = sorted(path.name for path in PLUGIN.glob("*.cs") if "ConnectivelyValidateNets();" in path.read_text(encoding="utf-8"))
+    assert callers == ["ConnectivityActions.cs", "PcbConnectionLines.cs"]
+    refresh = _section(_source(), "internal static object RefreshConnectivity(", "internal static object Plan(")
+    assert _source().count("ConnectivelyValidateNets();") == refresh.count("ConnectivelyValidateNets();") == 1
+    assert "DoSafeFileSave" not in refresh
+
+    room = (PLUGIN / "RoomActions.cs").read_text(encoding="utf-8")
+    body = _section(room, "internal static object Apply(", "internal static object ApplyCutouts(")
+    order = [body.index(step) for step in (
+        "if (topologyChanged)",
+        "reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, []);",
+        "server.PostProcess();",
+        "reanalyzedNets.Union(PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed), StringComparer.Ordinal)",
+        'document.DoSafeFileSave("");',
+        "reanalyzed_nets = reanalyzedNets,",
+    )]
+    assert order == sorted(order)
+    # pcb.cutouts.apply is the same writer.
+    assert "return Apply(client, parameters);" in _section(room, "internal static object ApplyCutouts(", "internal static object Verify(")
+
+    topology = (PLUGIN / "PcbTopologyActions.cs").read_text(encoding="utf-8")
+    body = _section(topology, "internal static object TeardropsApply(", "internal static object TestpointsInspect(")
+    order = [body.index(step) for step in (
+        'string[] reanalyzedNets = [];',
+        "reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(context.Board, []);",
+        "finally { context.Server.PostProcess(); }",
+        "SaveReopen(client, context);",
+        "reanalyzed_nets = reanalyzedNets,",
+    )]
+    assert order == sorted(order)

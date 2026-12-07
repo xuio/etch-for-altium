@@ -38,11 +38,10 @@ def test_assign_makes_the_primitive_a_net_member():
 def test_touched_nets_are_reanalysed_before_the_save():
     source = (PLUGIN / "ConnectivityActions.cs").read_text(encoding="utf-8")
     body = _section(source, "internal static object Apply(", "private static object[] Classes(")
-    validate = body.index("board.ConnectivelyValidateNets();")
-    analyse = body.index("reanalyzedNets = PcbConnectionLines.ReanalyzeNetsNamed(board, touchedNets.Concat(PcbConnectionLines.NetsWithConnectionLines(board)));", validate)
+    analyse = body.index("reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets);")
     post = body.index("server.PostProcess();", analyse)
     save = body.index('document.DoSafeFileSave("");', post)
-    assert validate < analyse < post < save
+    assert analyse < post < save
     assert "reanalyzed_nets = reanalyzedNets," in body[save:]
     # A rename later in the same job keeps the touched net findable under its new name.
     rename = _section(source, 'if (kind == "rename-net")', 'if (kind == "assign-primitive-net")')

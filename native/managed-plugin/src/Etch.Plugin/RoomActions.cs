@@ -203,8 +203,10 @@ internal static class RoomActions
                     UpsertComponentClass(server, board, primitives, pair.Key, pair.Value);
                 if (topologyChanged)
                 {
+                    // The validation materialises a connection object for every unrouted connection on the board; the save
+                    // would write them and the next open would come up modified (PcbConnectionLines.ValidateNetsForSave).
                     phase = "connectivity";
-                    board.ConnectivelyValidateNets();
+                    reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, []);
                 }
                 phase = "postprocess";
                 server.PostProcess();
@@ -215,7 +217,7 @@ internal static class RoomActions
             // next open's connectivity refresh sets the modified flag (PcbConnectionLines). ConnectivelyValidateNets does
             // not rebuild them; AnalyzeNet on the placed components' nets does.
             phase = "reanalyze-nets";
-            reanalyzedNets = PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed);
+            reanalyzedNets = [.. reanalyzedNets.Union(PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed), StringComparer.Ordinal).Order(StringComparer.Ordinal)];
             phase = "save";
             document.SetModified(true);
             document.DoSafeFileSave("");
