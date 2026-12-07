@@ -86,7 +86,7 @@ def test_rules_change_only_under_enforce_body_and_are_never_created_or_saved():
 
 
 def test_collision_check_contract_and_shared_gate():
-    assert 'JsonFields.Only(parameters, "pcb.collision.check params", "path", "pairs", "scope", "max_pairs", "artifact_path")' in CHECK
+    assert 'JsonFields.Only(parameters, "pcb.collision.check params", "path", "pairs", "scope", "max_pairs", "artifact_path", "include_free_bodies")' in CHECK
     for code in ["COLLISION_DOCUMENT_KIND_UNSUPPORTED", "COLLISION_SCOPE_UNSUPPORTED", "COLLISION_MAX_PAIRS_INVALID", "COLLISION_DOMINANT_RULE_MISSING",
                  "COLLISION_SAME_COMPONENT", "COLLISION_SCOPE_TOO_LARGE", "COLLISION_MUTATED_FILE"]:
         assert f'"{code}"' in SOURCE, code
