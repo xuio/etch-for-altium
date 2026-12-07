@@ -240,17 +240,18 @@ internal static class PcbInteractiveRouteActions
         }
         var drcBefore = Drc(client, context.Path);
         var backup = PcbTopologyActions.Backup(context.Path);
-        var selected = objects.Where(v => v.GetState_Selected()).ToList();
+        // Selection by UniqueId, never by primitive reference: gloss/retrace replace the selected tracks, so references
+        // taken before the command are destroyed afterwards ("Object accessed after being destroyed").
+        var targetIds = targets.Select(v => v.GetState_UniqueId()).Where(v => !string.IsNullOrEmpty(v)).ToHashSet(StringComparer.Ordinal);
+        var originallySelected = new HashSet<string>(StringComparer.Ordinal);
         object? dispatch = null;
         try
         {
             var before = RouteSnapshot(board);
             var document = IClientHelper.GetDocumentByPath(client, context.Path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", context.Path);
             ForegroundLease.ShowDocument(client, document);
-            foreach (var value in selected)
-                value.SetState_Selected(false);
-            foreach (var value in targets)
-                value.SetState_Selected(true);
+            PcbAdvancedActions.SetSelection(board, context.Path, targetIds, originallySelected);
+            targets.Clear();
             var started = DateTimeOffset.UtcNow;
             try
             {
@@ -260,12 +261,14 @@ internal static class PcbInteractiveRouteActions
             }
             finally
             {
-                foreach (var value in targets)
-                    try { value.SetState_Selected(false); } catch (Exception) { /* rewritten by the command */ }
-                foreach (var value in selected)
-                    try { value.SetState_Selected(true); } catch (Exception) { }
+                try
+                {
+                    if (PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) is { } fresh)
+                        PcbAdvancedActions.SetSelection(fresh, context.Path, originallySelected, null);
+                }
+                catch (Exception) { /* the selection is cosmetic; the copper diff below decides */ }
             }
-            dispatch = new { process = command.Process, parameters = command.Parameters, selected = targets.Count, elapsed_ms = (long)(DateTimeOffset.UtcNow - started).TotalMilliseconds };
+            dispatch = new { process = command.Process, parameters = command.Parameters, selected = targetIds.Count, elapsed_ms = (long)(DateTimeOffset.UtcNow - started).TotalMilliseconds };
             var current = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var after = RouteSnapshot(current);
             var created = after.Where(pair => !before.ContainsKey(pair.Key)).Select(pair => pair.Value).ToList();

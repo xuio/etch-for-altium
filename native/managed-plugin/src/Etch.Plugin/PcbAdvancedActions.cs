@@ -157,7 +157,7 @@ internal static class PcbAdvancedActions
 
     /// <summary>One fresh walk of the live board: selects exactly the objects whose UniqueId is in <paramref name="choose"/>,
     /// records the previously selected UniqueIds in <paramref name="before"/> when given, and returns the chosen ids found.</summary>
-    private static HashSet<string> SetSelection(PCB.IPCB_Board board, string path, IReadOnlySet<string> choose, HashSet<string>? before)
+    internal static HashSet<string> SetSelection(PCB.IPCB_Board board, string path, IReadOnlySet<string> choose, HashSet<string>? before)
     {
         var found = new HashSet<string>(StringComparer.Ordinal);
         var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", path);

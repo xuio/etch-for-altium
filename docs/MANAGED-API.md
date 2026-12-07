@@ -2212,6 +2212,23 @@ dominant clearance rule, enabled + scope + ActualCheck, against the board and th
 violations; `etch pcb route apply` writes the hash-bound plan through `pcb.routing.topology.apply` under the batch's
 prefix. There is no autorouter, fanout generator or obstacle-resolving mode in this path. Ownership indices inside a
 prefix are allocated collision-free (hashed item, next free item on a collision, ids in ordinal order).
+`pcb.routing.context` takes `components` (a list) as well as `component`, so the pads and nets of several parts come
+back in one read; a read without `connections` and without `area_mm` skips the ratsnest refresh. `etch pcb route plan`
+reads all escape components in one call. `etch pcb route apply` runs `pcb.drc` before and after the write and reports
+the delta (rows keyed by rule and descriptor, unrouted connections counted per net because Altium renames an unrouted
+row once one end has copper), and the quality rows of the batch's nets; `--repour` repours all polygons before the
+second check, `--no-drc` and `--no-quality` skip those reads.
+`pcb.routing.quality` (`etch pcb route quality`) is a read-only report of the routed copper as raw metrics, without a
+single score: per net the track, arc and via counts, layers, routed length against the Manhattan length of a minimum
+spanning tree over the net's pad centres, corners (all, 90-degree, acute), stub ends (a track or arc end that meets no
+other copper of the net on its layer, no via and no pad), neck-downs (joins between different widths), segments outside
+the dominant width rule's min..max and unrouted connections; the same sums per net class and for the selection or
+`area_mm`; per differential pair (the board's pair objects plus `pairs`) both lengths, the skew, the coupled length and
+the edge-to-edge gaps of parallel segments (concentric arcs included). Pour pieces and internal planes are not counted.
+Return-path or plane-gap crossings are not computed (listed in `not_computed`). The width, clearance, via and
+differential-pair rule values used come back in `rules` (`include_rules: false` skips them).
+`pcb.routing.process.apply` selects its targets and restores the previous selection by UniqueId, never by a primitive
+reference taken before the command: gloss and retrace replace the selected tracks.
 `pcb.routing.topology.inspect/apply` provides
 hash-bound desired state for native tracks, arcs and explicit-span vias, plus
 ownership- or UniqueID-addressed native net reconnect. `UnionIndex` is the

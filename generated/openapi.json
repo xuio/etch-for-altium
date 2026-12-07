@@ -313,6 +313,7 @@
               "pcb.routing.interactive.inspect",
               "pcb.routing.paths.check",
               "pcb.routing.process.apply",
+              "pcb.routing.quality",
               "pcb.routing.topology.apply",
               "pcb.routing.topology.inspect",
               "pcb.routing.tuning.apply",

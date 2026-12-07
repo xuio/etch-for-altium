@@ -1068,24 +1068,30 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     copper_at_p.add_argument("--project", action="store_true",
                              help="Evaluate an SMD pad on a layer it has no copper on, projected (copper under its footprint, "
                                   "e.g. a reference plane); without it such a pad is indeterminate")
-    route_p = pcb_sub.add_parser("route", help="Routing helpers (etch does not route): context, plan (read-only check) or apply paths you choose",
+    route_p = pcb_sub.add_parser("route", help="Routing helpers (etch does not route): context, quality, plan (read-only check) or apply paths you choose",
                                  description="context: unrouted connections, dominant width/clearance/via/diff-pair rules per net, layers, pads "
                                              "and nearby copper as compact tables. plan: expand a batch of paths (corner styles any/45/45-arc/90/"
                                              "90-arc/rounded, differential pair, bus, one-pad escape) with rule widths and vias, check them read-only "
                                              "with Altium's scoped clearance rules and list only the violations. apply: write the plan through "
-                                             "the topology writer under the batch's prefix (hash-bound; replaces only that batch).")
-    route_p.add_argument("route_mode", choices=("context", "plan", "apply"), help="context | plan | apply")
-    route_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (context, plan)")
+                                             "the topology writer under the batch's prefix (hash-bound; replaces only that batch) and report the DRC delta, "
+                                             "unrouted connections per net and the quality rows of the batch's nets. quality: read-only metrics "
+                                             "per net, net class and pair (length vs Manhattan, vias, corners, stubs, neck-downs, skew, gaps).")
+    route_p.add_argument("route_mode", choices=("context", "quality", "plan", "apply"), help="context | quality | plan | apply")
+    route_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (context, quality, plan)")
     route_p.add_argument("--nets", help="context: comma-separated nets")
     route_p.add_argument("--net-class", help="context: a net class")
-    route_p.add_argument("--component", help="context: a component designator (its nets and pads)")
-    route_p.add_argument("--area", help="context: l,b,r,t in board mm (connections and obstacles inside)")
+    route_p.add_argument("--component", help="context: component designator(s), comma-separated (their nets and pads, one read)")
+    route_p.add_argument("--area", help="context, quality: l,b,r,t in board mm (connections and obstacles inside; quality of copper inside)")
+    route_p.add_argument("--pairs", help="quality: extra differential pairs POS/NEG[,POS/NEG...] (the board's pair objects are always included)")
     route_p.add_argument("--include", help="context: comma list of layers,rules,connections,pads,obstacles (default all)")
     route_p.add_argument("--max-rows", type=int, default=400, help="context: rows per table (default 400)")
     route_p.add_argument("--paths", help="plan: JSON batch {batch, defaults, paths:[{id, net|pair|bus|escape, layer, style, points, ...}]}")
     route_p.add_argument("--plan", help="apply: the plan file `etch pcb route plan --out` wrote")
     route_p.add_argument("--allow-violations", action="store_true", help="apply: write a plan that still lists violations")
     route_p.add_argument("--replace", action="store_true", help="apply: replace the routes the batch already owns on the board")
+    route_p.add_argument("--repour", action="store_true", help="apply: repour all polygons after the write (before the DRC delta)")
+    route_p.add_argument("--no-drc", action="store_true", help="apply: skip the DRC before/after (no DRC delta in the result)")
+    route_p.add_argument("--no-quality", action="store_true", help="apply: skip the quality rows of the batch's nets")
     route_p.add_argument("--out", help="Write the context/plan/result JSON here")
     route_p.add_argument("--json", action="store_true", help="Full JSON instead of the compact text")
     stitch_p = pcb_sub.add_parser("stitch", help="Via stitching/shielding from a spec: plan (read-only), apply the plan, or remove the group",

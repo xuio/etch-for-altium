@@ -1,0 +1,111 @@
+"""Routing feedback for a caller that routes itself: one-read context for several components, the DRC delta and the
+quality rows in `etch pcb route apply`, and the read-only quality report (PcbRoutingQualityActions.cs)."""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from etch_for_altium import etch_routing_paths as rp
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
+
+
+def _row(rule, text):
+    return {"rule": {"name": rule}, "short_descriptor": text}
+
+
+def test_drc_delta_keys_rows_by_rule_and_descriptor_and_counts_unrouted_per_net():
+    before = {"violations": [_row("UnRoutedNet", "Un-Routed Net Constraint: Net SPI_SCK Between Pad U1-5 And Pad U2-8"),
+                             _row("UnRoutedNet", "Un-Routed Net Constraint: Net SPI_SCK Between Pad U1-5 And Pad R3-1"),
+                             _row("UnRoutedNet", "Un-Routed Net Constraint: Net LED Between Pad D1-1 And Pad R1-2"),
+                             _row("Silk", "Silk To Silk (Clearance=0mm) Text R1 And Text R2")]}
+    after = {"violations": [_row("UnRoutedNet", "Un-Routed Net Constraint: Net SPI_SCK Between Pad U1-5 And Track (1mm,2mm)"),
+                            _row("UnRoutedNet", "Un-Routed Net Constraint: Net LED Between Pad D1-1 And Pad R1-2"),
+                            _row("Silk", "Silk To Silk (Clearance=0mm) Text R1 And Text R2"),
+                            _row("Clearance", "Clearance Constraint: (0.1mm < 0.15mm) Between Track SPI_SCK And Pad U2-7")]}
+    d = rp.drc_delta(before, after)
+    assert (d["before"], d["after"], d["added_count"], d["removed_count"]) == (4, 4, 1, 1)
+    assert d["added"] == [{"rule": "Clearance", "descriptor": after["violations"][3]["short_descriptor"]}]
+    assert d["unrouted_by_net"] == {"SPI_SCK": [2, 1]} and d["unrouted_total"] == [3, 2]
+
+
+def test_the_violation_key_matches_the_host_delta():
+    source = (PLUGIN / "PcbInteractiveRouteActions.cs").read_text(encoding="utf-8")
+    assert '"Un-Routed Net Constraint: Net "' in source and '" Between "' in source
+    assert rp.violation_key(_row("R", "Un-Routed Net Constraint: Net A Between x")) == "R|unrouted|A"
+    assert rp.violation_key(_row("R", "Other")) == "R|Other"
+
+
+class _Bridge:
+    def __init__(self):
+        self.calls = []
+
+    def call(self, action, params):
+        self.calls.append((action, params))
+        if action == "pcb.routing.context":
+            pads = [["U1.1", "A", 0, 0, "Top Layer", 0.3, 0.3]] if "components" in params else [["U1.1", "A", 0, 0, "Top Layer", 0.3, 0.3]]
+            return {"result": {"path": params["path"], "sha256": "ab" * 32, "board_origin_nm": [0, 0], "pads": {"columns": ["pad"], "rows": pads},
+                               "layers": {"rows": [["Top Layer", "signal"], ["Bottom Layer", "signal"]]},
+                               "rules": {"width": {"rows": [["A", "*", 0.1, 0.1, 0.5, "W"]]}, "via": {"rows": [["A", 0.4, 0.45, 0.6, 0.2, 0.25, 0.3, "V"]]}}}}
+        if action == "pcb.routing.topology.inspect":
+            return {"result": {"routes": []}}
+        return {"result": {"sha256": "ab" * 32, "violations": []}}
+
+
+def test_plan_reads_all_escape_components_in_one_call():
+    spec = {"batch": "b", "paths": [{"id": f"e{i}", "net": "A", "escape": {"pad": f"U{i}.1", "to": [1, 1]}, "layer": "Top Layer"} for i in (1, 2, 3)]}
+    bridge = _Bridge()
+    try:
+        rp.host_plan(bridge, "C:\\w\\b.PcbDoc", spec)
+    except rp.RouteError:
+        pass   # the fake has no U2/U3 pads; only the read pattern matters here
+    reads = [p for a, p in bridge.calls if a == "pcb.routing.context"]
+    assert len(reads) == 2
+    assert reads[1]["components"] == ["U1", "U2", "U3"] and reads[1]["include"] == ["pads"]
+
+
+def test_quality_and_apply_lines_are_compact():
+    q = {"path": "p", "sha256": "ab" * 32, "nets": {"columns": ["net", "length"], "rows": [["A", 1.5]]},
+         "classes": {"columns": ["class"], "rows": [["(selection)"]]}, "pairs": {"columns": ["pair"], "rows": []},
+         "not_computed": ["return_path_plane_gap_crossings"]}
+    text = "\n".join(rp.quality_lines(q))
+    assert "nets (1): net\tlength" in text and "  A\t1.5" in text and "not computed: return_path_plane_gap_crossings" in text
+    applied = {"batch": "b", "changes": {"create": 3}, "output_sha256": "cd" * 32,
+               "drc": {"before": 2, "after": 2, "added_count": 1, "removed_count": 1, "added": [{"rule": "Clearance", "descriptor": "x"}],
+                       "removed": [], "unrouted_by_net": {"A": [1, 0]}, "unrouted_total": [1, 0]},
+               "quality": {"nets": {"columns": ["net"], "rows": [["A"]]}}}
+    lines = rp.apply_lines(applied)
+    assert lines[1] == "drc 2 -> 2 rows: +1 -1; unrouted 1 -> 0" and "  + Clearance: x" in lines and "  unrouted A: 1 -> 0" in lines
+
+
+def test_cli_quality_mode_passes_pairs_and_area():
+    bridge = _Bridge()
+    args = argparse.Namespace(route_mode="quality", pcb="C:\\w\\b.PcbDoc", nets="A,B", net_class=None, area="0,0,10,10",
+                              pairs="USB_DP/USB_DM", max_rows=50, out=None, json=False)
+    assert rp.run(args, lambda: bridge) == 0
+    action, params = bridge.calls[0]
+    assert action == "pcb.routing.quality" and params["pairs"] == [["USB_DP", "USB_DM"]] and params["area_mm"] == [0.0, 0.0, 10.0, 10.0]
+
+
+def test_quality_host_is_read_only_registered_and_measures_what_it_documents():
+    source = (PLUGIN / "PcbRoutingQualityActions.cs").read_text(encoding="utf-8")
+    assert "OpenReadOnly(client, parameters, \"pcb.routing.quality\")" in source and "guard.Seal(result)" in source
+    assert ".AddPCBObject(" not in source and "SetState_" not in source
+    for column in ("manhattan", "corners_90", "acute", "stubs", "neckdowns", "width_out_of_rule", "unrouted", "skew", "coupled", "gap_min"):
+        assert f'"{column}"' in source
+    assert "GetState_InPolygon()" in source and '"return_path_plane_gap_crossings"' in source
+    assert '"pcb.routing.quality" => PcbRoutingPathActions.Quality' in (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
+    assert "PcbRoutingQualityActions.cs" in (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+
+
+def test_context_takes_several_components_and_skips_the_ratsnest_when_not_asked():
+    source = (PLUGIN / "PcbRoutingPathActions.cs").read_text(encoding="utf-8")
+    assert '"components"' in source and 'components.UnionWith(JsonFields.Strings(parameters, "components"))' in source
+    assert 'if (include.Contains("connections") || area is not null)' in source
+
+
+def test_router_process_selects_by_unique_id_not_by_reference():
+    source = (PLUGIN / "PcbInteractiveRouteActions.cs").read_text(encoding="utf-8")
+    assert "PcbAdvancedActions.SetSelection(board, context.Path, targetIds, originallySelected)" in source
+    assert "value.SetState_Selected(true)" not in source

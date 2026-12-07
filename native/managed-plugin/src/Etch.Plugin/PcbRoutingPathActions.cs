@@ -16,7 +16,7 @@ namespace Etch.Plugin;
 /// returns only the violations. Both are read-only (<see cref="ReadOnlyDocumentGuard"/>); writes go through
 /// <c>pcb.routing.topology.apply</c>.
 /// </summary>
-internal static class PcbRoutingPathActions
+internal static partial class PcbRoutingPathActions
 {
     internal const string ContextSchema = "org.etch.pcb-routing-context";
     internal const string CheckSchema = "org.etch.pcb-routing-paths-check";
@@ -27,7 +27,7 @@ internal static class PcbRoutingPathActions
 
     internal static object Context(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.routing.context params", "path", "nets", "net_class", "component", "area_mm", "include", "max_rows");
+        JsonFields.Only(parameters, "pcb.routing.context params", "path", "nets", "net_class", "component", "components", "area_mm", "include", "max_rows");
         var (path, document, guard, server, board) = OpenReadOnly(client, parameters, "pcb.routing.context");
         var include = parameters.TryGetProperty("include", out _) ? JsonFields.Strings(parameters, "include").ToHashSet(StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(["connections", "rules", "layers", "obstacles", "pads"], StringComparer.OrdinalIgnoreCase);
@@ -51,12 +51,17 @@ internal static class PcbRoutingPathActions
                     selected.Add(nets[member].GetState_Name());
         }
         var pads = Pads(board, objects, origin);
-        var component = JsonFields.String(parameters, "component");
-        if (component is not null)
+        // One component (component) or several (components): their nets are selected and all their pads are listed.
+        var components = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (JsonFields.String(parameters, "component") is { } single)
+            components.Add(single);
+        if (parameters.TryGetProperty("components", out _))
+            components.UnionWith(JsonFields.Strings(parameters, "components"));
+        foreach (var designator in components)
         {
-            var own = pads.Where(p => string.Equals(p.Designator, component, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var own = pads.Where(p => string.Equals(p.Designator, designator, StringComparison.OrdinalIgnoreCase)).ToArray();
             if (own.Length == 0)
-                throw new ApiException(404, "COMPONENT_NOT_FOUND", component);
+                throw new ApiException(404, "COMPONENT_NOT_FOUND", designator);
             foreach (var pad in own.Where(p => p.Net is not null))
                 selected.Add(pad.Net!);
         }
@@ -70,9 +75,13 @@ internal static class PcbRoutingPathActions
         if (selected.Count == 0 && area is null)
             throw new ApiException(400, "SELECTION_REQUIRED", "Give nets, net_class, component or area_mm.");
 
-        var connectivity = ConnectivityActions.RefreshConnectivity(document, board, nets.Values.ToArray(), path);
-        guard.Note("connectivity_refresh", ConnectivityActions.RefreshEvidence(guard.InitiallyModified, connectivity));
-        objects = PcbTopologyActions.Objects(board);
+        // The ratsnest is only needed for connections (or an area selection); a pads/rules/layers read skips the refresh.
+        if (include.Contains("connections") || area is not null)
+        {
+            var connectivity = ConnectivityActions.RefreshConnectivity(document, board, nets.Values.ToArray(), path);
+            guard.Note("connectivity_refresh", ConnectivityActions.RefreshEvidence(guard.InitiallyModified, connectivity));
+            objects = PcbTopologyActions.Objects(board);
+        }
         var padAt = pads.Where(p => p.Net is not null).GroupBy(p => (p.Net!.ToUpperInvariant(), p.XNm, p.YNm)).ToDictionary(g => g.Key, g => g.First().Ref);
         var connections = new List<object?[]>();
         foreach (var c in objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eConnectionObject")))
@@ -107,7 +116,7 @@ internal static class PcbRoutingPathActions
             result["connections"] = Table(["net", "from", "x1", "y1", "to", "x2", "y2", "length"], connections.Take(maxRows), connections.Count);
         if (include.Contains("pads"))
         {
-            var rows = pads.Where(p => (component is not null && string.Equals(p.Designator, component, StringComparison.OrdinalIgnoreCase)) || (component is null && p.Net is not null && selected.Contains(p.Net)))
+            var rows = pads.Where(p => (p.Designator is not null && components.Contains(p.Designator)) || (p.Net is not null && selected.Contains(p.Net) && (components.Count == 0 || parameters.TryGetProperty("nets", out _))))
                 .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.SizeXNm), R(p.SizeYNm) }).ToArray();
             result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y"], rows.Take(maxRows), rows.Length);
         }
@@ -115,7 +124,7 @@ internal static class PcbRoutingPathActions
             result["rules"] = Rules(server, board, nets, selected, layers.Where(l => !l.Plane).ToArray());
         if (include.Contains("obstacles"))
         {
-            var box = area is not null ? area.Select(v => (long)Math.Round(v * Mm)).ToArray() : PadBox(pads, selected, component);
+            var box = area is not null ? area.Select(v => (long)Math.Round(v * Mm)).ToArray() : PadBox(pads, selected, components);
             if (box is not null)
             {
                 var abs = new[] { box[0] + origin[0], box[1] + origin[1], box[2] + origin[0], box[3] + origin[1] };
@@ -238,9 +247,9 @@ internal static class PcbRoutingPathActions
         return rows;
     }
 
-    static long[]? PadBox(List<PadRow> pads, ISet<string> nets, string? component)
+    static long[]? PadBox(List<PadRow> pads, ISet<string> nets, ISet<string> components)
     {
-        var own = pads.Where(p => component is not null ? string.Equals(p.Designator, component, StringComparison.OrdinalIgnoreCase) : p.Net is not null && nets.Contains(p.Net)).ToArray();
+        var own = pads.Where(p => components.Count > 0 ? p.Designator is not null && components.Contains(p.Designator) : p.Net is not null && nets.Contains(p.Net)).ToArray();
         if (own.Length == 0)
             return null;
         const long pad = 1_000_000;

@@ -3112,6 +3112,7 @@
       "params": {
         "area_mm": "value",
         "component": "value",
+        "components": "value",
         "include": "value",
         "max_rows": "value",
         "net_class": "value",
@@ -3178,6 +3179,23 @@
         "operation": "value",
         "path": "design-doc",
         "route_id": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.quality",
+      "description": "Read-only routing quality report as raw metrics per net, net class and region (no single score): routed length against the Manhattan pad tree, vias, corners (90-degree, acute), stubs, neck-downs, widths outside the width rule, unrouted connections, and per differential pair length skew, coupled length and gaps; returns the rule values used.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "area_mm": "value",
+        "include_rules": "value",
+        "max_rows": "value",
+        "net_class": "value",
+        "nets": "value",
+        "pairs": "value",
+        "path": "design-doc"
       }
     },
     {
