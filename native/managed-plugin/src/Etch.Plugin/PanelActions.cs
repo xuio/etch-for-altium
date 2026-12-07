@@ -260,8 +260,9 @@ internal static class PanelActions
         foreach (var value in PcbTopologyActions.Objects(board))
         {
             var kind = AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID());
-            if (kind is "eNetObject" or "eClassObject" or "eRuleObject" or "eBoardObject" or "eConnectionObject" or "eDifferentialPairObject" or "eFromToObject"
-                or "eViolationObject" or "eBoardOutlineObject" or "eSmartUnionObject" or "eEmbeddedObject" || (outlineId is not null && value.GetState_UniqueId() == outlineId))
+            // Design primitives only; nets, classes, rules, connections and the outline are not panel content.
+            if (kind is not ("eEmbeddedBoardObject" or "eArcObject" or "eViaObject" or "eTrackObject" or "ePadObject" or "eFillObject" or "eTextObject"
+                or "eRegionObject" or "ePolyObject" or "eComponentObject" or "eDimensionObject" or "eComponentBodyObject") || (outlineId is not null && value.GetState_UniqueId() == outlineId))
                 continue;
             if (kind == "eEmbeddedBoardObject")
             {
