@@ -176,3 +176,21 @@ def test_islands_merge_across_a_typed_net_tie():
     del doc["components"]["R9"]["component_kind"]
     split = etch_islands.analyse(doc)                                         # R9 as a plain resistor (no value)
     assert split["parts"]["R9"]["kind"] == "resistor"
+
+
+# --------------------------------------------------------------------------------------------------- public fixture
+
+def test_net_tie_fixture_libraries_lint_as_intended():
+    """fixtures/library-ir/net-tie: the typed net tie is clean; the untyped copy (the DRC control) is flagged."""
+    import json
+    from pathlib import Path
+    from etch_for_altium.symbol_lint import lint_bundle
+    root = Path(__file__).resolve().parents[1] / "fixtures" / "library-ir" / "net-tie"
+    pcb = json.loads((root / "NetTieDemo.PcbLib.json").read_text())
+    sch = json.loads((root / "NetTieDemo.SchLib.json").read_text())
+    footprints = {(f["footprint"], f["rule"]) for f in lint_footprint_bundle(pcb)["findings"]}
+    assert footprints == {("NETTIE_0R5_UNTYPED", "net_tie_component_kind")}
+    assert expand(pcb)["resources"][0]["spec"]["component_kind"] == "net_tie"
+    symbols = {(f["symbol"], f["rule"]) for f in lint_bundle(sch)["findings"]}
+    assert symbols == {("NET_TIE_UNTYPED", "L-NET-TIE")}
+    assert all(r["address"].endswith(r["name"].lower()) for r in pcb["resources"] + sch["resources"])

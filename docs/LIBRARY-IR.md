@@ -144,7 +144,10 @@ symbol (Properties panel): `standard` (the default, left out of every form, so a
 as before), `mechanical`, `graphical`, `net_tie` (Altium's "Net Tie", not in the BOM), `net_tie_bom` ("Net Tie
 (In BOM)"), `standard_no_bom` and `jumper`. Altium's UI names are accepted on input. A net-tie footprint is its
 pads plus copper (a track, arc, fill or region) that joins them; with `component_kind` `net_tie` Altium's DRC
-accepts that joint and reports no short circuit for it, while a short anywhere else is still reported.
+accepts that joint and reports no short circuit for it, while a short anywhere else is still reported. The type
+set on the symbol travels to the board with the ECO. `fixtures/library-ir/net-tie` holds a typed net tie and the
+same copper typed Standard; on a board with both, Altium 26.12 reports short-circuit, clearance and net-antenna
+violations only for the Standard copy.
 `etch lint` flags copper that joins pads of different designators on a footprint that is not typed as a
 net tie (`net_tie_component_kind`: an error when every pad is joined or the name says net tie, a warning for a
 partial joint such as a SOT-223 tab), a net-tie footprint with no joint (`net_tie_joint`), and a net-tie symbol
