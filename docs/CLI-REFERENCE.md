@@ -993,8 +993,8 @@ block: current branch, HEAD, upstream with ahead/behind, branches, tags (annotat
 or not) and remotes.
 
 ```bash
-etch call vcs.refs.plan '{"project_path": "C:/work/demo/Demo.PrjPcb", "operation": "branch.create", "name": "rev-b"}'
-etch call vcs.refs.apply '{"project_path": "C:/work/demo/Demo.PrjPcb", "operation": "branch.create", "name": "rev-b", "expected_plan_hash": "<plan_hash>"}'
+etch call vcs.refs.plan --params '{"project_path": "C:/work/demo/Demo.PrjPcb", "operation": "branch.create", "name": "rev-b"}'
+etch call vcs.refs.apply --params '{"project_path": "C:/work/demo/Demo.PrjPcb", "operation": "branch.create", "name": "rev-b", "expected_plan_hash": "<plan_hash>"}'
 ```
 
 | `operation` | Fields | Refuses with |

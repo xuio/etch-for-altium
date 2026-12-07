@@ -279,6 +279,8 @@
     "vcs.initialize",
     "vcs.inspect",
     "vcs.push",
+    "vcs.refs.apply",
+    "vcs.refs.plan",
     "vcs.revert",
     "vcs.stage",
     "vcs.update",
