@@ -80,7 +80,7 @@ public static class EtchPaths
         return !(releaseRoots ?? DefaultReleaseRoots).Select(PlainAbsolute).Any(root => root is not null && (Below(full, root) || full.Equals(root, StringComparison.OrdinalIgnoreCase)));
     }
 
-    /// <summary>Governed interactive candidate below the calling instance's own <c>&lt;work root&gt;\canaries\</c> (H82):
+    /// <summary>Governed interactive candidate below the calling instance's own <c>&lt;work root&gt;\canaries\</c>:
     /// both paths plain absolute (no <c>..</c>, <c>.</c>, stream or device form), the target strictly below that
     /// folder, and no existing segment from the drive root down to the target a reparse point (fails closed).
     /// Another instance's work root never matches because only the caller's own root is passed in.</summary>

@@ -54,7 +54,7 @@ def test_apply_rounds_signal_pins_and_keeps_the_exposed_pad_and_other_families()
     desired, changes = pad_convention.apply_to_bundle(_bundle(QFN, SOIC, CHIP, HDR))
     shapes = {r["name"]: {p["designator"]: p["shape"] for p in r["spec"]["primitives"]} for r in desired["resources"]}
     assert all(shapes["QFN50P300X300X80-17N"][str(i)] == "rounded" for i in range(1, 17))
-    assert shapes["QFN50P300X300X80-17N"]["17"] == "rectangular"           # exposed pad (H90)
+    assert shapes["QFN50P300X300X80-17N"]["17"] == "rectangular"           # exposed pad
     assert set(shapes["SOIC127P600X175-8N"].values()) == {"rounded"}
     assert set(shapes["RESC1608X55N"].values()) == {"rectangular"}           # chip passives are not governed
     assert shapes["SIP254P1X2"] == {"1": "rectangular", "2": "rounded"}      # through-hole untouched

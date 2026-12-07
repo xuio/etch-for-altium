@@ -9,7 +9,7 @@ using DXP;
 namespace Etch.Plugin;
 
 /// <summary>
-/// Router census and Altium's router commands as process calls (H83: no keyboard or mouse input).
+/// Router census and Altium's router commands as process calls (no keyboard or mouse input).
 /// <c>inspect</c> reads the public router preferences; <c>pcb.routing.process.apply</c> runs fanout, ActiveRoute,
 /// gloss or retrace on a native selection. The interactive router itself (PCB:AdvancedRoute and its pair and
 /// multi variants) takes its path only from cursor input and is not driven (routing goes through
@@ -148,7 +148,7 @@ internal static class PcbInteractiveRouteActions
         return pads;
     }
 
-    // ---------------------------------------------------------------- native router process calls (H83)
+    // ---------------------------------------------------------------- native router process calls
 
     /// <summary>Altium router commands run as process calls on a native selection: no keyboard or mouse input.</summary>
     internal static readonly Dictionary<string, (string Process, string Parameters)> Operations = new(StringComparer.Ordinal)

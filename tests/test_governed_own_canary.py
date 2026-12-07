@@ -1,4 +1,4 @@
-"""Governed interactive/process candidates (security gate, H82): besides the existing roots (C:\\Etch\\canaries,
+"""Governed interactive/process candidates (security gate): besides the existing roots (C:\\Etch\\canaries,
 C:\\Etch\\candidates), a board below the calling instance's OWN <work root>\\canaries\\ is accepted; everything else is
 refused exactly as before."""
 
