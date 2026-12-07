@@ -49,8 +49,8 @@ def test_missing_registry_or_host_fails_closed(tmp_path):
 def test_lane_or_candidate_host_folder_and_ambiguity_are_refused(tmp_path):
     lane = "C:\\Etch\\instances\\par8\\work\\lane\\Etch.Plugin.dll"
     assert locate(tmp_path, loaded=loaded(host=lane), existing=["C:\\Etch\\instances\\par8\\work\\lane\\dialog-policy-registry.json"]) is None
-    old = "C:\\AltiumAutomation\\x\\Etch.Plugin.dll"
-    assert locate(tmp_path, loaded=loaded(host=old), existing=["C:\\AltiumAutomation\\x\\dialog-policy-registry.json"]) is None
+    other = "D:\\lanes\\x\\Etch.Plugin.dll"
+    assert locate(tmp_path, loaded=loaded(host=other), existing=["D:\\lanes\\x\\dialog-policy-registry.json"], refused_roots=["D:\\lanes"]) is None
     two = loaded() + [{"name": "Etch.Plugin", "location": "D:\\other\\Etch.Plugin.dll"}]
     assert locate(tmp_path, loaded=two, existing=[REGISTRY, "D:\\other\\dialog-policy-registry.json"]) is None
     relative = loaded(host="Extensions\\..\\Etch.Plugin.dll")

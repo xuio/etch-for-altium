@@ -11,8 +11,8 @@ public static class DialogRegistryLocator
     public const string FileName = "dialog-policy-registry.json";
     public const string HostAssemblyName = "Etch.Plugin";
 
-    /// <summary>Default refused roots: the automation roots that hold lane, candidate and work folders.</summary>
-    public static string[] DefaultRefusedRoots => [EtchPaths.AutomationRootNew, @"C:\AltiumAutomation"];
+    /// <summary>Default refused root: the automation root that holds lane, candidate and work folders.</summary>
+    public static string[] DefaultRefusedRoots => [EtchPaths.AutomationRoot];
 
     /// <summary>The registry path, or null (fail closed) when it cannot be resolved to an existing file in the
     /// install folder of exactly one loaded host plugin assembly outside the refused roots.</summary>
