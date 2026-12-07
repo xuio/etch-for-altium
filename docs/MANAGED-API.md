@@ -2101,6 +2101,21 @@ net and saves. A component moved through its X/Y state keeps its ratsnest connec
 positions, and they are saved: the board shows connection lines to places where no pad is. This operation rebuilds
 them. Altium's analysis also splits tracks at T-junctions, so run it after the last managed route apply.
 
+`pcb.maintenance.run` operation `reset-error-markers` removes every violation object on the board
+(`IPCB_Board.RemovePCBObject`), runs Altium's marker reset (`PCB:ResetAllErrorMarkers`), saves, closes and reopens,
+and returns `removed_violation_count` and `remaining_violation_count` (re-read after the reopen). `pcb.drc` clears
+violations only in memory; a violation object that was saved with the file (or copied with a board) stays and is
+drawn in every view: the part goes solid green and the measured distance floats beside the board. Run it last,
+before the final DRC and the renders.
+
+`pcb.silkscreen.apply` `placements` puts designators at explicit positions:
+`[{"designator": "R4", "centre_nm": [x, y], "rotation_udeg": 0, "text_height_nm": 1000000, "stroke_width_nm": 150000}]`
+(rotation, height and stroke optional). `centre_nm` is the centre of the text's bounding box in board coordinates.
+Each text is set to manual autoposition first (otherwise Altium puts it back on its anchor), then sized and rotated,
+then moved by the difference between its bounding-box centre and the request. A row is `noop` when the text is at
+manual autoposition, within 2 um of the request, with the requested rotation and size; the apply re-plans after
+save/reopen and fails on any residual. A component cannot get an autoposition and a placement in the same call.
+
 Design-plan diffs (`design.pcb.plan`, `design.pcb.apply` second plan) treat two nanometre lengths (any field under
 a `*_nm` key) within half an Altium internal unit (1e-7 inch = 2.54 nm, so 1 nm) as equal: a millimetre value off
 the internal grid converges without snapping the desired file to the readback value.
@@ -2969,28 +2984,39 @@ pre-import census (`PCB_RULES_IMPORT_ROLLED_BACK`, else `ROLLBACK_FAILED`). Cust
 rule sets in the file are flattened into the Default Rule Set, as in the UI. Whole
 board export still needs the native writer; the UI export selects only one category.
 
-### Design-rule export (`pcb.rules.export`, experimental)
+### Design-rule export (`pcb.rules.export`)
 
 `pcb.rules.export` (`path`, `rules_file`, optional `expected_sha256`, `overwrite`) writes the board's rules to a
-`.RUL` file with Altium's own rule file writer (`IPCB_BoardEx.SaveRulesToFile`). The writer shows Altium's rule
-selector (*Select Design Rules*, *Export*); it is a declared dialog with its audited structure and anything else
-fails closed. The file is written to a temporary name, read back with the same projection `pcb.rules.import`
-uses, and kept only when its rule names equal the board's native rule names; the PcbDoc must be byte-unchanged.
-Result: `rules_file_sha256`, `rule_count`, `rule_names`, `projection`, `dialogs`. On Altium 26.12 the selector
-opened by this writer lists no rule and Export writes nothing, so the action fails with `RULES_EXPORT_REJECTED`.
+`.RUL` file through Altium's own Rules Editor, the same declared-dialog route as `pcb.rules.import`: the board is
+shown in 2D, the PCB Rules and Constraints Editor opens, *All Rules* is focused in the rules tree (the export
+pre-checks the rules under the focused node) and the tree's context menu *Export Rules...* opens *Select Design
+Rules*. That selector must show every rule, all checked (nothing is clicked in it), and *Export* opens the Windows
+save dialog *Export Rules to File* (file type *PCB Rule Files (\*.rul)*), which gets an exact temporary file name next
+to `rules_file`; then *Cancel* closes the editor, so nothing in the board changes. Each of the four windows is
+declared with its audited structure and one control; anything else (and any sign-in window) fails closed. The
+file is read back with the same projection `pcb.rules.import` uses and kept only when its rule names equal the
+board's native rule names, except Altium's own *SilkToBoardRegionClearance* rule: the editor never lists it and
+does not write it (`not_exported`). The PcbDoc must be byte-unchanged and not left modified. Result:
+`rules_file_sha256`, `rule_count`, `rule_names`, `exported_rule_names`, `not_exported`, `projection`, `dialogs`.
+Altium's typed rule-file writer (`IPCB_BoardEx.SaveRulesToFile`) is not used: on 26.12 its selector lists no rule.
 
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 
 Both take `project_path`, `path` (the `.OutJob`) and `outputs`: a list of `{kind, name?, container?}` with `kind`
 one of `schematic-pdf` (Schematic Print of every physical sheet, container `PDF`), `step` (ExportSTEP), `pick-place`,
 `gerber`, `nc-drill` (container `Folder Structure` by default); `ipc-2581` is accepted and skipped with a warning.
-The plan lists `create-outjob`, `attach`, `bind-project`, `add-container`, `add-output` and `enable-output`
-operations and their `plan_sha256`; it is empty when the OutJob already carries every output, matched by generator
+The plan lists `create-outjob`, `attach`, `bind-project`, `add-container`, `add-output`, `set-source` and
+`enable-output` operations and their `plan_sha256`; it is empty when the OutJob already carries every output, matched by generator
 and output name. `outjob.outputs.apply` (`expected_project_sha256`, `expected_sha256` when the OutJob exists,
 optional `expected_plan_sha256`) performs exactly those operations: a missing OutJob is made by Altium
 (`IClient.OpenNewDocument` and a native save-as) and added to the project; outputs come from the registered
-outputer factory with their source (the project's one PcbDoc, or `[Project Physical Documents]`) and Altium's stock
-configuration record (Gerber, STEP, pick and place); a missing container is cloned from a container of the same
+outputer factory with their source and Altium's stock configuration record (Gerber, STEP, pick and place). A PCB
+output's source is Altium's project-relative `[PCB Document]` (the project's one PcbDoc, stored as an empty
+document path like Altium's stock OutJobs), so the OutJob keeps working after the project folder is moved or
+copied; schematic prints take `[Project Physical Documents]`. A bare board file name made Altium plot a new, empty
+board of that name, and a full path keeps pointing at the old folder: an existing output whose stored source names
+the project's board that way is planned as `set-source` (`current`, `source`) and re-pointed by apply. Other stored
+sources are left alone; a missing container is cloned from a container of the same
 kind. Native save, close, reopen, readback of every output and an empty re-plan; any failure restores the project
 and the OutJob (a created OutJob is removed). With nothing to do it returns `status: unchanged` and writes nothing.
 

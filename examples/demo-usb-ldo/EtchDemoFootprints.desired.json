@@ -2,8 +2,13 @@
  "assets": [
   {
    "kind": "step",
-   "path": "1341f2171e8f7773c9e7ef97c5aea12edaa3be8cfbed51db82fd3ecd1e35951a.step",
-   "sha256": "1341f2171e8f7773c9e7ef97c5aea12edaa3be8cfbed51db82fd3ecd1e35951a"
+   "path": "1ccf454a8843e1de0c8073ba16701b3782df0f099d845901a754b9b66042401c.step",
+   "sha256": "1ccf454a8843e1de0c8073ba16701b3782df0f099d845901a754b9b66042401c"
+  },
+  {
+   "kind": "step",
+   "path": "224321728a12f1f877c5940af3a8b3bc40c75f4da7e7f51a148b1f9ab8bb21a2.step",
+   "sha256": "224321728a12f1f877c5940af3a8b3bc40c75f4da7e7f51a148b1f9ab8bb21a2"
   },
   {
    "kind": "step",
@@ -12,13 +17,8 @@
   },
   {
    "kind": "step",
-   "path": "44293d7768f1ca436b79bc16c0a55f13bd1b38f06b0672ac0bb171ac62048266.step",
-   "sha256": "44293d7768f1ca436b79bc16c0a55f13bd1b38f06b0672ac0bb171ac62048266"
-  },
-  {
-   "kind": "step",
-   "path": "47462327e9ea101567888332bedea4c1dc9d7ee53239355b7e3b417c00d619dd.step",
-   "sha256": "47462327e9ea101567888332bedea4c1dc9d7ee53239355b7e3b417c00d619dd"
+   "path": "2e9637d49149b5a225f3b7e63dd7adbbc0ff7d953be458caf2d0ba868cb4b10a.step",
+   "sha256": "2e9637d49149b5a225f3b7e63dd7adbbc0ff7d953be458caf2d0ba868cb4b10a"
   },
   {
    "kind": "step",
@@ -32,13 +32,13 @@
   },
   {
    "kind": "step",
-   "path": "c13a04f0d0c3581dba25c55c7bfc17f4efbde3b86b3f17a6efe55023376a576f.step",
-   "sha256": "c13a04f0d0c3581dba25c55c7bfc17f4efbde3b86b3f17a6efe55023376a576f"
+   "path": "bc26eaeb7ab7c04c873fdce48517bcf85fbd1a7680d140f804160dee757b18ce.step",
+   "sha256": "bc26eaeb7ab7c04c873fdce48517bcf85fbd1a7680d140f804160dee757b18ce"
   },
   {
    "kind": "step",
-   "path": "ec8568b3908e28e9f6a24452f1419ec3140f193e87f0e2ed12350ddd615a05d5.step",
-   "sha256": "ec8568b3908e28e9f6a24452f1419ec3140f193e87f0e2ed12350ddd615a05d5"
+   "path": "cb48a08a5dc1768fea388867fd5f7b4dac286d25cf0e947a55df86acb76bcb21.step",
+   "sha256": "cb48a08a5dc1768fea388867fd5f7b4dac286d25cf0e947a55df86acb76bcb21"
   },
   {
    "kind": "step",
@@ -106,7 +106,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -115,7 +115,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -124,7 +124,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "0.75mm",
@@ -133,7 +133,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "-1.5mm",
       "y1": "-0.75mm",
@@ -196,7 +196,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -205,7 +205,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -214,7 +214,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "0.75mm",
@@ -223,7 +223,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "-1.5mm",
       "y1": "-0.75mm",
@@ -233,7 +233,7 @@
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "ec8568b3908e28e9f6a24452f1419ec3140f193e87f0e2ed12350ddd615a05d5",
+      "model_sha256": "1ccf454a8843e1de0c8073ba16701b3782df0f099d845901a754b9b66042401c",
       "overall_height": "0.55mm"
      }
     ]
@@ -289,7 +289,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -298,7 +298,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -307,7 +307,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "0.75mm",
@@ -316,7 +316,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "-1.5mm",
       "y1": "-0.75mm",
@@ -379,7 +379,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -388,7 +388,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -397,7 +397,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "0.75mm",
@@ -406,7 +406,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "-1.5mm",
       "y1": "-0.75mm",
@@ -416,7 +416,7 @@
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "44293d7768f1ca436b79bc16c0a55f13bd1b38f06b0672ac0bb171ac62048266",
+      "model_sha256": "2e9637d49149b5a225f3b7e63dd7adbbc0ff7d953be458caf2d0ba868cb4b10a",
       "overall_height": "0.9mm"
      }
     ]
@@ -500,7 +500,7 @@
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "c13a04f0d0c3581dba25c55c7bfc17f4efbde3b86b3f17a6efe55023376a576f",
+      "model_sha256": "224321728a12f1f877c5940af3a8b3bc40c75f4da7e7f51a148b1f9ab8bb21a2",
       "overall_height": "0.8mm"
      }
     ]
@@ -636,7 +636,7 @@
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "1341f2171e8f7773c9e7ef97c5aea12edaa3be8cfbed51db82fd3ecd1e35951a",
+      "model_sha256": "bc26eaeb7ab7c04c873fdce48517bcf85fbd1a7680d140f804160dee757b18ce",
       "overall_height": "1.47mm"
      }
     ]
@@ -805,7 +805,7 @@
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "47462327e9ea101567888332bedea4c1dc9d7ee53239355b7e3b417c00d619dd",
+      "model_sha256": "cb48a08a5dc1768fea388867fd5f7b4dac286d25cf0e947a55df86acb76bcb21",
       "overall_height": "1.77mm"
      }
     ]

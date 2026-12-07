@@ -34,9 +34,12 @@ Lands follow IPC-7351B at density level N (the script holds the package min/max 
 | TP150R | TP | 1.5 mm SMD test pad |
 | USB_C_RECEPT_TOP_16P | USB_C_POWER | 16-pin USB 2.0 Type-C receptacle, top mount (HRO TYPE-C-31-M-12 land pattern), used power-only: D+/D- and SBU pads stay unconnected |
 
-The 3D bodies are multi-solid models the script builds from the datasheet dimensions (body, leads or
-terminations, contacts and markings as separate coloured solids, with the package standoff) and writes as STEP
-files (`EtchDemoFootprints.desired.assets/`); no downloaded models. The USB-C receptacle has an obround shell
+The 3D bodies come from STEP files in `models/`: the 0603 resistor and capacitor use third-party chip models
+(SolidWorks STEP exports, used unchanged); the 0603 LED, SOT-23-5 and SOIC-8 use the bodies Altium's IPC footprint
+generator made for the same package dimensions (`etch ipc`, then `etch pull` of the generated PcbLib); the headers,
+the test pad and the USB-C receptacle are multi-solid models the script builds from the datasheet dimensions (body,
+leads or terminations, contacts and markings as separate coloured solids, with the package standoff) and writes as STEP
+files (`EtchDemoFootprints.desired.assets/`). The USB-C receptacle has an obround shell
 (swept as planar segments), the tongue with 12 contacts per side, two locating pegs, four shell tabs and the lead tails. The footprints carry no
 `.Designator` string: the placed component's designator is the board's only reference text. Silk never touches a land. Check the USB-C land pattern against the maker's drawing before you order boards.
 
@@ -69,7 +72,7 @@ etch action inputs, in board millimetres from the bottom-left origin and snapped
 | Routes and vias | `pcb.routing.topology.apply` | `routing` (one +3V3 jumper on the bottom layer) |
 | GND pours, top and bottom | `design.pcb.apply` (polygon resources) | `pours` |
 | GND via stitching | `pcb.stitching.apply` | `stitching` |
-| Designators | `pcb.silkscreen.apply` (Altium's autoposition and silkscreen clipping) | `designators` |
+| Designators | `pcb.silkscreen.apply` (`placements`: centre, rotation, 1.0 mm text, 0.15 mm stroke) | `designators` |
 
 A board under a candidate work root (the daily work root or `<work root>\canaries\`) applies without an approval.
 After the last route apply, `pcb.maintenance.run` with `reanalyze-nets` rebuilds the ratsnest that component moves
@@ -79,7 +82,11 @@ The `rules` add a scoped 4 mil solder mask sliver rule for the USB-C receptacle 
 0.2-0.25 mm mask webs; 0.1 mm is the usual board-house minimum for green mask) and measure silk to exposed copper at
 0.15 mm, the clearance board houses state.
 
-Status: placed, routed, poured and stitched; Altium's component clearance check is clean. There are no clearance,
-short-circuit, width, unrouted-net or mask sliver violations. Altium's DRC still reports 8 designator rows (C1, R4,
-R5 and U2 texts over neighbouring lands): Altium's designator autoposition puts them there, and etch cannot yet
-place a designator at an explicit position.
+`python3 scripts/build_demo_board.py --instance <name> --work <empty host folder> --pcblib-template <native PcbLib>
+--schdoc-template <sheet SchDoc>` builds the whole board with etch from an empty folder: both libraries, the sheet
+book, the PcbDoc and the ECO, placement and pours, rules, routes, stitching, designators, net analysis, the error
+marker reset, Altium's DRC and the renders. The last two `pcb.maintenance.run` steps are `reanalyze-nets` and
+`reset-error-markers` (no violation object stays saved in the file).
+
+Status: built end to end by that script on Altium 26.12: Altium's DRC reports 0 rows and the component clearance
+(3D) pass 0; no violation objects are left in the file.

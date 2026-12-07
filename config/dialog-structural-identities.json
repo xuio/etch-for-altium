@@ -905,6 +905,62 @@
         "[\"wpf-name\",\"ControlType.Thumb\",\"Thumb\",\"PART_RightHeaderGripper\"]"
       ],
       "sha256": "sha256:e014632877d7caaad55ae1c6f7b5050c852da5869c1e8ab01c3f8bd847787cf7"
+    },
+    {
+      "aliases": [
+        "sha256:6ed2d9fffc0c711f15552d5854d43a340c3907af313f807d3bb0206537832457"
+      ],
+      "class_name": "#32770",
+      "normalized_title": "Export Rules to File",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"Address Band Root\",\"41477\",\"WorkerW/ReBarWindow32\",\"\"]",
+        "[\"Breadcrumb Parent\",\"\",\"WorkerW/ReBarWindow32/Address Band Root/msctls_progress32\",\"\"]",
+        "[\"Button\",\"\",\"DUIViewWndClassName/DirectUIHWND/FloatNotifySink\",\"\"]",
+        "[\"Button\",\"1\",\"\",\"\\u0026Save\"]",
+        "[\"Button\",\"1038\",\"\",\"\\u0026Help\"]",
+        "[\"Button\",\"2\",\"\",\"Cancel\"]",
+        "[\"ComboBox\",\"\",\"DUIViewWndClassName/DirectUIHWND/FloatNotifySink\",\"\"]",
+        "[\"CtrlNotifySink\",\"\",\"DUIViewWndClassName/DirectUIHWND\",\"\"]",
+        "[\"CtrlNotifySink\",\"\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/SHELLDLL_DefView/DirectUIHWND\",\"\"]",
+        "[\"DUIViewWndClassName\",\"\",\"\",\"\"]",
+        "[\"DirectUIHWND\",\"\",\"DUIViewWndClassName\",\"\"]",
+        "[\"DirectUIHWND\",\"\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/SHELLDLL_DefView\",\"\"]",
+        "[\"DirectUIHWND\",\"\",\"WorkerW/ReBarWindow32/UniversalSearchBand/Search Box/SearchEditBoxWrapperClass\",\"\"]",
+        "[\"Edit\",\"1001\",\"DUIViewWndClassName/DirectUIHWND/FloatNotifySink/ComboBox\",\"\"]",
+        "[\"FloatNotifySink\",\"\",\"DUIViewWndClassName/DirectUIHWND\",\"\"]",
+        "[\"ListBox\",\"1120\",\"\",\"\"]",
+        "[\"NamespaceTreeControl\",\"\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink\",\"\"]",
+        "[\"ReBarWindow32\",\"40965\",\"WorkerW\",\"\"]",
+        "[\"SHELLDLL_DefView\",\"1121\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink\",\"\"]",
+        "[\"Search Box\",\"\",\"WorkerW/ReBarWindow32/UniversalSearchBand\",\"\"]",
+        "[\"SearchEditBoxWrapperClass\",\"\",\"WorkerW/ReBarWindow32/UniversalSearchBand/Search Box\",\"\"]",
+        "[\"SeparatorBand\",\"\",\"WorkerW/ReBarWindow32\",\"\"]",
+        "[\"Static\",\"\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/NamespaceTreeControl\",\"\"]",
+        "[\"Static\",\"1091\",\"\",\"\"]",
+        "[\"Static\",\"1092\",\"\",\"\"]",
+        "[\"Static\",\"1093\",\"\",\"\"]",
+        "[\"Static\",\"1095\",\"\",\"\"]",
+        "[\"SysTreeView32\",\"100\",\"DUIViewWndClassName/DirectUIHWND/CtrlNotifySink/NamespaceTreeControl\",\"\"]",
+        "[\"ToolbarWindow32\",\"\",\"\",\"\"]",
+        "[\"ToolbarWindow32\",\"\",\"WorkerW/ReBarWindow32/Address Band Root/msctls_progress32\",\"\"]",
+        "[\"ToolbarWindow32\",\"\",\"WorkerW/ReBarWindow32/TravelBand\",\"\"]",
+        "[\"ToolbarWindow32\",\"\",\"WorkerW/ReBarWindow32/UpBand\",\"\"]",
+        "[\"ToolbarWindow32\",\"1001\",\"WorkerW/ReBarWindow32/Address Band Root/msctls_progress32/Breadcrumb Parent\",\"\"]",
+        "[\"TravelBand\",\"\",\"WorkerW/ReBarWindow32\",\"\"]",
+        "[\"UniversalSearchBand\",\"\",\"WorkerW/ReBarWindow32\",\"\"]",
+        "[\"UpBand\",\"\",\"WorkerW/ReBarWindow32\",\"\"]",
+        "[\"WorkerW\",\"\",\"\",\"\"]",
+        "[\"msctls_progress32\",\"\",\"WorkerW/ReBarWindow32/Address Band Root\",\"\"]",
+        "[\"stable-name\",\"Button\",\"1\"]",
+        "[\"stable-name\",\"Button\",\"2\"]",
+        "[\"stable-name\",\"ComboLBox\",\"ListBox\"]",
+        "[\"stable-name\",\"Edit\",\"1001\"]",
+        "[\"stable-name\",\"ReBarWindow32\",\"40965\"]",
+        "[\"stable-name\",\"SysTreeView32\",\"100\"]",
+        "[\"stable-name\",\"ToolbarWindow32\",\"1001\"]"
+      ],
+      "sha256": "sha256:e3ed345f4dcdb3a1575d668d45e95be02ee22879534b7896f011e8cd5b7059db"
     }
   ]
 }

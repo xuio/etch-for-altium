@@ -184,7 +184,7 @@ class Footprint:
     def __init__(self, name: str, description: str):
         self.name, self.description, self.prims, self.pads, self.silk, self.extent = name, description, [], [], [], []
         self.step = Step(name)
-        self.height, self.own_courtyard = 0.0, False
+        self.height, self.own_courtyard, self.model_file = 0.0, False, None
 
     def smd(self, des, x, y, sx, sy, shape="rectangular", radius=0.25):
         # Rectangular lands: a rounded-rectangle pad reads back in Top-Middle-Bottom mode and fails the
@@ -237,7 +237,7 @@ class Footprint:
             xs0, ys0, xs1, ys1 = zip(*self.extent)
             b = [down(min(xs0) - COURTYARD), down(min(ys0) - COURTYARD), up(max(xs1) + COURTYARD), up(max(ys1) + COURTYARD)]
             self.rect("Mechanical 15", *b, CY_W)
-        text = self.step.text()
+        text = self.model_file.read_text(encoding="utf-8") if self.model_file else self.step.text()
         sha = semantic_step_hash(text).split(":")[-1]
         self.prims.append({"kind": "component-body", "layer": "Mechanical 13", "model_sha256": sha,
                            "overall_height": mm(self.height), "color_3d": "#808080"})
@@ -278,25 +278,21 @@ def chip(name, desc, L, W, T, H, body_rgb, term_rgb, pads=("1", "2"), polarity=F
     return fp
 
 
-def passive_0603(name, desc, H, body_rgb, term_rgb, top_rgb=None):
+def passive_0603(name, desc, H, model):
     """0603 chip resistor or capacitor on a hand-drawn land pattern (IPC-7351B nominal density): 0.9 x 1.0 mm lands
     at +-0.8 mm, two short silk ticks at the body edge between the lands, the courtyard (3.0 x 1.5 mm) with a centre
     cross on Mechanical 15 and a copy on Mechanical 2, the 1.7 x 0.95 mm assembly outline on Mechanical 13. Nominal
     rather than least density: the board is reflowed, not space-limited, and the larger toe fillet is easier to
-    inspect and rework. The 3D body is built here from the chip dimensions (no downloaded model)."""
+    inspect and rework. The 3D body is a third-party chip model (STEP in models/, used unchanged, placed at the
+    footprint origin with no rotation or offset); H is the overall height the footprint states."""
     fp = Footprint(name, desc)
     fp.smd("1", -0.8, 0, 0.9, 1.0); fp.smd("2", 0.8, 0, 0.9, 1.0)
     fp.line(-0.05, 0.4, 0.05, 0.4, 0.2); fp.line(-0.05, -0.4, 0.05, -0.4, 0.2)
-    fp.rect("Mechanical 15", -1.5, -0.75, 1.5, 0.75, 0.1016)
+    fp.rect("Mechanical 15", -1.5, -0.75, 1.5, 0.75, CY_W)
     fp.track("Mechanical 15", -0.475, 0, 0.475, 0, 0.05); fp.track("Mechanical 15", 0, -0.475, 0, 0.475, 0.05)
     fp.rect("Mechanical 13", -0.85, -0.475, 0.85, 0.475, 0.1)
-    fp.rect("Mechanical 2", -1.5, -0.75, 1.5, 0.75, 0.0508)
-    l, w, t = 1.6, 0.8, 0.35
-    fp.body(-l / 2 + t, -w / 2, l / 2 - t, w / 2, 0, H - (0.05 if top_rgb else 0), body_rgb)
-    if top_rgb:
-        fp.body(-l / 2 + t, -w / 2 + 0.05, l / 2 - t, w / 2 - 0.05, H - 0.05, H, top_rgb, outline=False)
-    fp.body(-l / 2, -w / 2, -l / 2 + t, w / 2, 0, H, term_rgb); fp.body(l / 2 - t, -w / 2, l / 2, w / 2, 0, H, term_rgb)
-    fp.own_courtyard = True
+    fp.rect("Mechanical 2", -1.5, -0.75, 1.5, 0.75, CY_W)
+    fp.height, fp.model_file, fp.own_courtyard = H, OUT / "models" / model, True
     return fp
 
 
@@ -342,16 +338,19 @@ def gull(name, desc, pins, pitch, L, T, W, body, H, rows, standoff=0.05):
 def build():
     fps = []
     fps.append(passive_0603("RESC1608X55N", "Chip resistor 0603 (1608 metric), IPC-7351B nominal density, hand-drawn land",
-                            0.55, WHITE_DIFF, TIN, top_rgb=BLACK))
+                            0.55, "chip-resistor-0603.step"))
     fps.append(passive_0603("CAPC1608X90N", "Ceramic capacitor 0603 (1608 metric), IPC-7351B nominal density, hand-drawn land",
-                            0.90, BEIGE, TIN))
+                            0.90, "chip-capacitor-0603.step"))
     fps.append(chip("LEDC1608X80N", "Chip LED 0603 (1608 metric), IPC-7351B density N; pad K = cathode",
                     (1.5, 1.7), (0.7, 0.9), (0.20, 0.50), 0.80, WHITE_DIFF, TIN, pads=("K", "A"), polarity=True, top_rgb=GREEN))
+    fps[-1].model_file = OUT / "models" / "ipc-chip-led-0603.step"
     fp, _ = gull("SOT95P280X145-5N", "SOT-23-5 (SOT-25), 0.95 mm pitch, IPC-7351B density N", 5, 0.95,
                  (2.6, 3.0), (0.30, 0.60), (0.30, 0.50), (1.6, 2.9), 1.45, (["1", "2", "3"], ["5", None, "4"]))
+    fp.model_file = OUT / "models" / "ipc-sot23-5.step"
     fps.append(fp)
     fp, _ = gull("SOIC127P600X175-8N", "SOIC-8 / SO-8, 1.27 mm pitch, 3.9 mm body, IPC-7351B density N", 8, 1.27,
                  (5.8, 6.2), (0.40, 1.27), (0.31, 0.51), (3.9, 4.9), 1.75, (["1", "2", "3", "4"], ["8", "7", "6", "5"]))
+    fp.model_file = OUT / "models" / "ipc-soic-8.step"
     fps.append(fp)
     for n in (2, 6):
         fp = Footprint(f"HDR254P1X{n:02d}V", f"Pin header 1x{n}, 2.54 mm pitch, vertical, through-hole")

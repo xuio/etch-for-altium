@@ -3,10 +3,14 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
-## Unreleased
+## 1.8.2 - 2026-12-07
 
 ### Added
 
+- Drawing profiles: every drawing rule (symbols, sheets, footprints, 3D model policy, names, release gates) lives
+  in one versioned profile document (`schemas/drawing-profile.schema.json`, docs/DRAWING-PROFILE.md) with
+  `extends`, structured exceptions and a profile hash in lint reports. Selection: `etch lint --drawing-profile`,
+  else `.etch/profile.json`, else the built-in `etch-default`.
 - `etch setup --allow-remote ... --renew-certificate`: replace the host TLS certificate on request (elevated;
   `--dry-run` shows the plan). The new certificate is staged, bound and then promoted (removed again if it does
   not bind); the old one is then removed from `LocalMachine\My` (new `-Action Retire` in
@@ -16,24 +20,27 @@ which always share one version number.
   `silk-to-silk-clearance` (native rule objects, close/reopen readback).
 - `pcb.maintenance.run` operation `reanalyze-nets`: rebuilds ratsnest connections left at old pad positions after
   component moves.
+- `pcb.maintenance.run` operation `reset-error-markers`: removes every violation object saved with the board (Altium's
+  Reset Error Markers, typed: `IPCB_Board.RemovePCBObject` plus the native marker reset), saves, reopens and reports
+  the removed and remaining counts. A saved violation object is drawn in every later view: a part rendered solid
+  green and a distance label outside the board.
+- `pcb.silkscreen.apply` `placements`: a designator at an explicit position (bounding-box centre), rotation, text
+  height and stroke width. The text goes to manual autoposition first; plan and save/reopen readback per designator.
+- `scripts/build_demo_board.py`: builds the demo board end to end with etch from an empty host folder (libraries,
+  sheets, PcbDoc, ECO, placement and pours, rules, routes, stitching, designators, net analysis, marker reset, DRC
+  with the 3D clearance pass, renders).
 - Demo library: hand-drawn 0603 resistor and capacitor land patterns; the footprints carry no `.Designator` string.
 - Demo board: scoped 4 mil mask sliver rule for the USB-C receptacle, silk clearance to exposed copper (0.15 mm),
   R6 and C1 moved clear of J3 and R2, GND and +3V3 vias moved off the C3 and R5 lands.
-
-### Fixed
-
-- Design-plan diffs compare nanometre lengths within half an Altium internal unit, so off-grid millimetre inputs
-  converge.
-- A read-only connectivity inspection (`etch export`) no longer refreshes connectivity when every net is valid; the
-  refresh set the PcbDoc's modified flag and the next write refused with UNSAVED_DOCUMENT_CHANGES.
-
 - `outjob.outputs.plan` / `outjob.outputs.apply`: create or extend a project OutJob with named outputs
   (`schematic-pdf`, `step`, `pick-place`, `gerber`, `nc-drill`, optional container names). A missing OutJob is made
   by Altium and attached to the project; new outputs get Altium's stock setup. Save, close/reopen readback and an
   empty re-plan; a second apply writes nothing; rollback on failure. `ipc-2581` is skipped with a warning.
-- `pcb.rules.export` (experimental): write a board's rules to a `.RUL` file with Altium's own rule file writer and
-  read the file back against the board's rules. On Altium 26.12 the writer's rule selector lists no rule, so the
-  action fails closed there.
+- `pcb.rules.export`: write a board's rules to a `.RUL` file through Altium's own Rules Editor (*Export Rules...*,
+  every rule checked, the save dialog, then *Cancel* on the editor; every dialog declared, anything else fails
+  closed) and read the file back against the board's rules; the PcbDoc is not changed. Altium's typed rule-file
+  writer is not used (on 26.12 its selector lists no rule). The `rules-import` route of `etch upgrade check` now
+  runs without a site `.RUL` file.
 
 ### Changed
 
@@ -49,6 +56,14 @@ which always share one version number.
 
 ### Fixed
 
+- `pcb.rules.export`: a busy Rules Editor that did not answer the title query in time was captured untitled and
+  failed with `ACTION_DIALOG_UNKNOWN`; the dialog checks now read the window's stored caption. A file dialog whose
+  address bar is in edit mode matches its declared profile (the address bar mode is view state). Host plugin and
+  worker change.
+- Design-plan diffs compare nanometre lengths within half an Altium internal unit, so off-grid millimetre inputs
+  converge.
+- A read-only connectivity inspection (`etch export`) no longer refreshes connectivity when every net is valid; the
+  refresh set the PcbDoc's modified flag and the next write refused with UNSAVED_DOCUMENT_CHANGES.
 - Symbol lint: a pin's supply/ground role comes from its electrical type. A Power pin is a ground when a ground
   token (`GND`, `VSS`, `GROUND`, `0V`, `RTN`) appears anywhere in its name or it is a pad/shield/chassis return, a
   signal when it is a regulator output rail (`VOUT`, `OUT`, `LX`, `SW`), else a supply. Interface-prefixed rails
@@ -61,6 +76,10 @@ which always share one version number.
   2.5 mil, tented top and bottom) is now made in memory through Altium's API. A plugin built from a source checkout
   no longer fails such steps with `PROVIDER_VIA_SEED_RESOURCE_MISSING`; the saved footprint reads back the same as
   with the seed library. Worker change.
+- `outjob.outputs.apply` stores a PCB output's source as Altium's project-relative `[PCB Document]` (as in Altium's
+  stock OutJobs), so a made OutJob keeps working after the project folder is moved or copied. The plan reports an
+  existing PCB output whose source names the board by file name or by a full path (also a moved project's old
+  folder) as `set-source`, and apply re-points it.
 - Draftsman board views: the "Updating Board Information" progress window is waited for instead of being closed as
   an unknown blocking dialog (the job failed although the view was saved). Host plugin change.
 - `pcb.stitching.apply` acknowledges Altium's one-button "Information" box after the fill and records it in the
@@ -100,8 +119,17 @@ which always share one version number.
 
 ### Examples
 
+- Demo footprint library `EtchDemoFootprints` (`scripts/generate_demo_footprints.py`); demo symbols with connector
+  pin order classes and the profile's I/O pin-number margin (the SchLib writer accepts the pin designator margin).
 - The demo board: `examples/demo-usb-ldo/EtchDemoUsbLdo.board.json` (placement, rules, routes, GND pours, stitching,
   designators) from `scripts/generate_demo_board.py`.
+
+### Known issues
+
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
 
 ## 1.8.1
 

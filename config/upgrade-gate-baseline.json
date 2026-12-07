@@ -1285,9 +1285,9 @@
       },
       {
         "action": "pcb.rules.export",
-        "description": "Export a board's design rules to a .RUL file with Altium's own rule file writer (on 26.12 the writer's rule selector lists no rule and nothing is written: the action then fails closed); readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input.",
+        "description": "Export a board's design rules to a .RUL file through Altium's own Rules Editor (Export Rules..., every rule checked, the save dialog, then Cancel on the editor); every dialog is declared and anything else fails closed; readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input.",
         "family": "pcb",
-        "maturity": "available-experimental",
+        "maturity": "available",
         "mutating": false
       },
       {
@@ -2131,8 +2131,8 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:1b6627fa109c1dbeea49564b165359e324d1ce34bfd7b41456d6cd3455f00f54",
-    "host_sha256": "sha256:5bf6650236efffe6c548a0f8486e38dedbd5778f1474f29ad4900d6ffa0ca3ec",
+    "content_hash": "sha256:1aa3350990608b23268c6d711d37118cce499c86b0e694471042a132c771a166",
+    "host_sha256": "sha256:860963e11286e5ff34e5e76f894f04c2c305ede702fc4ef27005de55f607c2db",
     "native_modules": [
       {
         "name": "Altium.Dxf.dll",
@@ -2190,12 +2190,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:453b1f490c4204f7eef3dd835be88139193ef90108a758b41376d02b04b51fa2",
+    "provider_data_sha256": "sha256:52c53faea4e55c575f5692a95e933e48dbc16bf4c9a4a61a412a383a86334f67",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:8dfd3b86e05d5dc545688a506aeb268d4b236fdcb141ae2b9a9ea92287b41ab9"
+    "worker_sha256": "sha256:35937a1dc72dbb34696b7ea76e517aa329c1ab50cf254dac79f1f1e80f604d73"
   },
-  "provider_fingerprint": "sha256:1b6627fa109c1dbeea49564b165359e324d1ce34bfd7b41456d6cd3455f00f54",
+  "provider_fingerprint": "sha256:1aa3350990608b23268c6d711d37118cce499c86b0e694471042a132c771a166",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }

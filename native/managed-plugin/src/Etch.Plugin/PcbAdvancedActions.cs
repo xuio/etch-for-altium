@@ -27,10 +27,10 @@ internal static class PcbAdvancedActions
         var operation = Required(parameters, "operation");
         if (operation == "teardrop-selected-pads")
             throw new ApiException(409, "USE_EXPLICIT_TEARDROP_TOPOLOGY", "AD26's registered teardrop command does not expose durable typed save/reopen state. Use pcb.teardrops.apply with reviewed native copper contours.");
-        if (operation is not ("repour-all" or "reanalyze-nets" or "gloss-selected"))
+        if (operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers" or "gloss-selected"))
             throw new ApiException(400, "PCB_MAINTENANCE_OPERATION_INVALID", operation);
         var selected = parameters.TryGetProperty("selected_unique_ids", out _) ? JsonFields.Strings(parameters, "selected_unique_ids") : [];
-        if (operation is not ("repour-all" or "reanalyze-nets") && selected.Length == 0)
+        if (operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers") && selected.Length == 0)
             throw new ApiException(400, "SELECTION_REQUIRED", operation);
         JobProgress.Phase("Opening the PcbDoc");
         IServerDocument document;
@@ -71,6 +71,7 @@ internal static class PcbAdvancedActions
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
         File.Copy(path, backup, false);
+        int? removedViolations = null;
         try
         {
             if (operation == "repour-all")
@@ -88,6 +89,18 @@ internal static class PcbAdvancedActions
                 using (Prof.Span("pcb.reanalyze_nets"))
                     foreach (var net in PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToArray())
                         board.AnalyzeNet(net);
+            }
+            else if (operation == "reset-error-markers")
+            {
+                // What Altium's Tools > Reset Error Markers does, typed: every violation object on the board is removed
+                // (IPCB_Board.RemovePCBObject), then the native marker reset clears the drawn markers. A violation object
+                // that was saved with the file is otherwise copied with the board and drawn (green part, distance label).
+                JobProgress.Phase("Removing violation objects");
+                using (Prof.Span("pcb.reset_error_markers"))
+                {
+                    removedViolations = PcbActions.ClearTransientViolations(path);
+                    PcbActions.ResetErrorMarkers(client, path);
+                }
             }
             else
             {
@@ -134,7 +147,9 @@ internal static class PcbAdvancedActions
                 after_sha256 = after,
                 changed = !before.Equals(after, StringComparison.OrdinalIgnoreCase),
                 selected_unique_ids = selected,
-                authority = operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : operation == "reanalyze-nets" ? "AD26 IPCB_Board.AnalyzeNet for every net plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
+                removed_violation_count = removedViolations,
+                remaining_violation_count = operation == "reset-error-markers" ? PcbRuleActions.ObjectsOfKind(PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path), AltiumEnum.Value<PCB.TObjectId>("eViolationObject")).Length : (int?)null,
+                authority = operation == "reset-error-markers" ? "AD26 IPCB_Board.RemovePCBObject for every eViolationObject plus PCB:ResetAllErrorMarkers, safe-save/close/reopen, violation count re-read" : operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : operation == "reanalyze-nets" ? "AD26 IPCB_Board.AnalyzeNet for every net plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
             };
         }
         catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB maintenance failed and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_MAINTENANCE_ROLLED_BACK", "PCB maintenance failed; original file restored.", new { operation, error = error.Message, backup }); }
