@@ -52,6 +52,11 @@ which always share one version number.
 
 ### Fixed
 
+- The dialog monitor could stop with a regex timeout on a large dialog before it recorded the dialog. Text rules are
+  now compiled once, run in linear time on bounded input, and a deny rule that cannot finish counts as a match.
+- `pcb.routing.process.apply`: the DRC delta compared Altium's renumbered violation names; it now compares rule and
+  descriptor (unrouted connections counted per net). A failure while the document is being torn down no longer skips
+  the rollback.
 - `pcb.routing.topology.apply` and `pcb.teardrops.apply` no longer refuse large batches with
   `DUPLICATE_ROUTE_OWNERSHIP` when two ids hash to the same 16-bit ownership item (about 170 routes per prefix):
   ids are allocated in ordinal order and a taken item moves to the next free one, so thousands of routes per prefix

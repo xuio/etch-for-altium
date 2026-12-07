@@ -244,6 +244,7 @@
     <Compile Include="..\Etch.Plugin\ActionDialogPolicy.cs" Link="ActionDialogPolicy.cs" />
     <Compile Include="..\Etch.Plugin\DialogAutomationCapture.cs" Link="DialogAutomationCapture.cs" />
     <Compile Include="..\Etch.Plugin\DialogStructuralIdentity.cs" Link="DialogStructuralIdentity.cs" />
+    <Compile Include="..\Etch.Plugin\DialogTextMatch.cs" Link="DialogTextMatch.cs" />
     <EmbeddedResource Include="..\..\..\..\config\dialog-structural-identities.json" LogicalName="Etch.DialogStructures.json" />
     <EmbeddedResource Include="..\..\..\..\config\sch-query-dialect.json" LogicalName="Etch.SchQueryDialect.json" />
     <Compile Include="..\Etch.Plugin\NativeBindings.cs" Link="NativeBindings.cs" />

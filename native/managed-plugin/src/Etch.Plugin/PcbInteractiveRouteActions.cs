@@ -12,9 +12,9 @@ namespace Etch.Plugin;
 /// Router census and Altium's router commands as process calls (H83: no keyboard or mouse input).
 /// <c>inspect</c> reads the public router preferences; <c>pcb.routing.process.apply</c> runs fanout, ActiveRoute,
 /// gloss or retrace on a native selection. The interactive router itself (PCB:AdvancedRoute and its pair and
-/// multi variants) takes its path only from cursor input and has no parameter for a path or a conflict mode, so
-/// it is not driven. Process calls run on candidate roots only; the copper Altium creates is adopted as etch-owned
-/// (topology UnionIndex band of <c>managed_prefix</c>), checked by a DRC delta, saved and re-read after
+/// multi variants) takes its path only from cursor input and is not driven (routing goes through
+/// direct track placement). Process calls run on candidate roots only; the copper Altium creates is adopted as
+/// etch-owned (topology UnionIndex band of <c>managed_prefix</c>), checked by a DRC delta, saved and re-read after
 /// close/reopen; any failure restores the hash-bound pre-state.
 /// </summary>
 internal static class PcbInteractiveRouteActions
@@ -301,7 +301,9 @@ internal static class PcbInteractiveRouteActions
                     var index = PcbTopologyActions.OwnershipIndex(prefix, itemId);
                     if (taken.Contains(index) || !ownership.TryAdd(index, ordered[n].Key))
                         throw new ApiException(409, "ROUTE_OWNERSHIP_COLLISION", itemId);
-                    ordered[n].Primitive.SetState_UnionIndex(index);
+                    ordered[n].Primitive.BeginModify();
+                    try { ordered[n].Primitive.SetState_UnionIndex(index); }
+                    finally { ordered[n].Primitive.EndModify(); }
                     adopted.Add(new { id = itemId, ownership_index = index, family = ordered[n].Family, net_name = ordered[n].Net, stable_id = ordered[n].Key });
                 }
             }
@@ -312,7 +314,7 @@ internal static class PcbInteractiveRouteActions
             var differences = ownership.Where(pair => readback.Values.Count(r => r.Union == pair.Key && r.Key == pair.Value) != 1)
                 .Select(pair => (object)new { ownership_index = pair.Key, expected_stable_id = pair.Value }).ToList();
             if (differences.Count > 0)
-                throw new ApiException(422, "ROUTING_READBACK_MISMATCH", "Adopted router copper did not survive save/close/reopen.", new { differences });
+                throw new ApiException(422, "ROUTING_READBACK_MISMATCH", "Adopted router copper did not survive save/close/reopen.", new { differences, readback = readback.Values.Where(r => routedNets.Contains(r.Net ?? "")).Select(r => new { r.Key, r.Union }).Take(40).ToArray() });
             var drcAfter = Drc(client, context.Path);
             var delta = DrcDelta(drcBefore, drcAfter);
             if (delta.Added.Count > 0 && !JsonFields.Bool(parameters, "allow_drc_delta", false))
@@ -336,8 +338,12 @@ internal static class PcbInteractiveRouteActions
         }
         catch (Exception error)
         {
-            if (IClientHelper.GetDocumentByPath(client, context.Path) is { } open)
-                open.SetModified(false);
+            try
+            {
+                if (IClientHelper.GetDocumentByPath(client, context.Path) is { } open)
+                    open.SetModified(false);
+            }
+            catch (Exception) { /* a destroyed native object must not skip the rollback below */ }
             PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_ROUTING_PROCESS_ROLLED_BACK");
             throw;
         }
@@ -373,13 +379,30 @@ internal static class PcbInteractiveRouteActions
 
     private static object Count(JsonObject drc) => new { drc_passed = drc["drc_passed"]?.DeepClone(), native_violation_count = drc["native_violation_count"]?.DeepClone() };
 
+    /// <summary>Violation identity for a delta: rule + descriptor. Altium renumbers the violation names ("0456: Track / Pad")
+    /// on every run, so the raw rows are not comparable.</summary>
+    internal static string ViolationKey(JsonNode row)
+    {
+        var rule = row["rule"]?["name"]?.ToString() ?? "";
+        var text = row["short_descriptor"]?.ToString() ?? row["description"]?.ToString() ?? "";
+        // An unrouted connection is renamed when one end gets copper ("Pad U2-2 and Pad R5-1" becomes "Pad U2-2 and
+        // Track ..."): count unrouted connections per net instead of comparing their endpoints.
+        if (text.StartsWith("Un-Routed Net Constraint: Net ", StringComparison.Ordinal))
+        {
+            var net = text["Un-Routed Net Constraint: Net ".Length..];
+            var cut = net.IndexOf(" Between ", StringComparison.Ordinal);
+            return rule + "|unrouted|" + (cut < 0 ? net : net[..cut]);
+        }
+        return rule + "|" + text;
+    }
+
     private static (List<JsonNode> Added, List<JsonNode> Removed) DrcDelta(JsonObject before, JsonObject after)
     {
         static List<JsonNode> Rows(JsonObject drc) => (drc["violations"] as JsonArray ?? []).Where(row => row is not null).Select(row => row!).ToList();
-        var a = Rows(before).GroupBy(row => row.ToJsonString()).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-        var b = Rows(after).GroupBy(row => row.ToJsonString()).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-        var added = Rows(after).GroupBy(row => row.ToJsonString()).SelectMany(g => g.Take(Math.Max(0, g.Count() - a.GetValueOrDefault(g.Key)))).Select(row => row.DeepClone()).Take(50).ToList();
-        var removed = Rows(before).GroupBy(row => row.ToJsonString()).SelectMany(g => g.Take(Math.Max(0, g.Count() - b.GetValueOrDefault(g.Key)))).Select(row => row.DeepClone()).Take(50).ToList();
+        var a = Rows(before).GroupBy(ViolationKey).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var b = Rows(after).GroupBy(ViolationKey).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var added = Rows(after).GroupBy(ViolationKey).SelectMany(g => g.Take(Math.Max(0, g.Count() - a.GetValueOrDefault(g.Key)))).Select(row => row.DeepClone()).Take(50).ToList();
+        var removed = Rows(before).GroupBy(ViolationKey).SelectMany(g => g.Take(Math.Max(0, g.Count() - b.GetValueOrDefault(g.Key)))).Select(row => row.DeepClone()).Take(50).ToList();
         return (added, removed);
     }
 

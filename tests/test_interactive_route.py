@@ -4,6 +4,7 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
 SOURCE = (PLUGIN / "PcbInteractiveRouteActions.cs").read_text()
+POLICY = (PLUGIN / "NativeProcessPolicy.cs").read_text()
 
 
 def _body(start: str, end: str) -> str:
@@ -49,4 +50,17 @@ def test_new_copper_is_adopted_checked_and_rolled_back_on_failure():
 
 def test_inspect_is_read_only():
     inspect = _body("internal static object Inspect(", "private static Dictionary<string, string> Filter(")
-    assert "SetState_" not in inspect and "Import_FromParameters" not in SOURCE
+    assert "SetState_" not in inspect and "Import_FromParameters" not in inspect
+    assert "pcb.routing.interactive.apply" not in SOURCE
+
+
+def test_interactive_router_is_not_reachable():
+    # Routing goes through direct track placement; the interactive router is never a governed process.
+    routers = POLICY[POLICY.index("GovernedRouterProcesses = new("):POLICY.index("private static readonly HashSet<string> ExcludedActions")]
+    assert "AdvancedRoute" not in routers and "Autoroute" not in routers
+    assert '"PCB:AdvancedRoute", "PCB:AdvancedDiffPairRoute", "PCB:AdvancedMultiRoute"' in POLICY[POLICY.index("InteractiveProcesses = new("):]
+
+
+def test_drc_delta_ignores_altium_violation_numbering():
+    key = _body("internal static string ViolationKey(", "private static (List<JsonNode> Added")
+    assert '["rule"]?["name"]' in key and '"short_descriptor"' in key and '["name"]?.ToString() ?? "") + "|"' not in key.replace('["rule"]?["name"]?.ToString() ?? "") + "|"', "")
