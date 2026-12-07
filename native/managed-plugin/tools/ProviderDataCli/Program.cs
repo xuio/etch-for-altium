@@ -45,6 +45,12 @@ static int Run(string[] args)
                     ["canaries"] = Etch.EtchPaths.HasRootSegment(path, "canaries"),
                     ["candidates"] = Etch.EtchPaths.HasRootSegment(path, "candidates"),
                     ["test_host_canary"] = TestHostApprovalCore.IsCanaryPath(path),
+                    // Governed interactive candidate below the caller's own <work root>\canaries\ (H82); --own-work-root
+                    // is the calling instance's work root, --reparse-at simulates a junction/symlink segment.
+                    ["own_instance_canary"] = Etch.EtchPaths.IsOwnInstanceCanary(path,
+                        options.TryGetValue("own-work-root", out var ownRoots) && ownRoots.Count == 1 ? ownRoots[0] : null,
+                        segment => options.TryGetValue("reparse-at", out var ownLinks) && ownLinks.Any(l => string.Equals(l, segment, StringComparison.OrdinalIgnoreCase))
+                            ? FileAttributes.Directory | FileAttributes.ReparsePoint : FileAttributes.Directory),
                     ["design_file"] = OutputFolderCore.IsDesignFile(path),
                     // Candidate-target rule (sheet book, sheet plan, design.pcb.apply without approval).
                     ["candidate_target"] = Etch.EtchPaths.IsCandidateTarget(path,

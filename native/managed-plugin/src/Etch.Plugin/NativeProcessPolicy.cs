@@ -22,10 +22,11 @@ internal static class NativeProcessPolicy
         "SCH:PlaceComponent", "SCH:Move", "SCH:Drag"
     };
 
-    /// <summary>Interactive router commands a governed candidate interaction may enter (exact clicks, bounded, candidate roots only).</summary>
+    /// <summary>Commands a governed candidate interaction may enter: the pin-swap routing preference (ManualRoute) and
+    /// router commands run on a native selection without input events (candidate roots only, never whole-board).</summary>
     private static readonly HashSet<string> GovernedRouterProcesses = new(StringComparer.OrdinalIgnoreCase)
     {
-        "PCB:ManualRoute", "PCB:AdvancedRoute", "PCB:AdvancedDiffPairRoute", "PCB:AdvancedMultiRoute"
+        "PCB:ManualRoute", "PCB:Fanout", "ActiveRouteOptions:ActiveRouteCmd", "PCB:Gloss", "PCB:Retrace"
     };
 
     private static readonly HashSet<string> ExcludedActions = new(StringComparer.Ordinal)

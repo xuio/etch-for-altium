@@ -263,7 +263,8 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
 
     /// <summary>Under a configured governed-candidate root (anchored at the automation root) and not protected.</summary>
     internal bool IsGovernedCandidatePath(string normalized) =>
-        (GovernedCandidateRoots ?? DefaultGovernedCandidateRoots).Any(root => EtchPaths.HasRootSegment(normalized, root)) && !IsProtectedPath(normalized);
+        ((GovernedCandidateRoots ?? DefaultGovernedCandidateRoots).Any(root => EtchPaths.HasRootSegment(normalized, root))
+         || EtchPaths.IsOwnInstanceCanary(normalized, InstanceConfiguration.WorkRoot, LinkAttributes)) && !IsProtectedPath(normalized);
 
     /// <summary>Contains a configured protected fragment (case-insensitive, either slash); candidate-only actions refuse it.</summary>
     internal bool IsProtectedPath(string normalized)

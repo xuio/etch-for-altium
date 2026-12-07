@@ -2256,33 +2256,26 @@ length outside tolerance or a non-empty re-plan restores the original file
 interfaces and survives save/reopen, but it generates no meander tracks and does
 not change the routed length outside the interactive tool, so etch does not use it.
 
-`pcb.routing.interactive.inspect/plan/apply` drive Altium's own interactive router.
-The caller decides where the route goes; Altium decides how it gets around obstacles.
-`inspect` (read-only) reports the router's conflict mode, the public option store that
-holds it, the corner style and the router-related option keys. `plan` checks a request
-and lists blockers without sending input. `apply` takes `path`, `expected_sha256`,
-`managed_prefix`, `id`, `net` (plus `also_nets` for the second net of a pair), `points`
-(2 to 64 entries: the first is a pad `"U2-5"`, then waypoints `at_nm: [x, y]` or pads, the
-last is the target; `layer_change_after: true` presses the numpad `*` after that click),
-`process` (`route`, `diff-pair` or `multi`; `multi` needs `select_pads`, the start pads of
-every bus member), `conflict_mode` (`ignore`, `walkaround`, `push`, `hug-and-push`,
-`stop-at-first`, `autoroute-current-layer`, `autoroute-multi-layer`) and `corner_style`
-(`any-angle`, `90`, `45`, `90-arc`). Width and via come from the design rules.
+`pcb.routing.interactive.inspect` (read-only) reports the interactive router's public preferences: the typed
+legacy conflict mode (`IPCB_SystemOptions.InteractiveRouteMode`: ignore, walkaround or push), the corner style
+(`IPCB_InteractiveRoutingOptions.PlaceTrackMode`) and the router-related exported option keys. The conflict mode of
+a live routing session (including hug-and-push and stop-at-first) is not in any public option export.
 
-`apply` runs only below a governed candidate root (`canaries` or `candidates` under the
-work root). It sets the mode and the corner style through the public option objects and
-reads them back; every other exported option key must stay unchanged. It frames the
-points, converts them with `PCBLocationToClient`, enters the router through the governed
-dispatcher and sends exactly the given clicks. Input stops as soon as any window other
-than the Altium main window owns the foreground, and Esc ends the command only while the
-main window owns it. Preferences are restored on every path. New tracks, arcs and vias
-are adopted as `<id>/<n>` in the topology ownership band of `managed_prefix` (so
-`pcb.routing.topology.inspect/apply` see and delete them). Copper of other nets or owned
-copper that the router moved or removed (push and hug modes) fails the call unless
-`allow_other_copper_changes` is true. Then the board is saved, closed and reopened, the
-adopted copper is read back, and a batch DRC runs before and after: added violations
-fail the call unless `allow_drc_delta` is true. Every failure restores the original file
-(`PCB_INTERACTIVE_ROUTE_ROLLED_BACK`). Board autorouting is not offered.
+`pcb.routing.process.apply` runs one of Altium's router commands as a process call on a selection that etch makes
+through the API. It sends no keyboard or mouse input. `operation` is `fanout` (`component`: one designator,
+`PCB:Fanout Action=Selected`), `activeroute` (`nets`: 1 to 8 net names; their unrouted connections are selected,
+`ActiveRouteOptions:ActiveRouteCmd Action=SelectedPrims`), `gloss` or `retrace` (`route_id`: the owned copper of an
+earlier call, `Track=True`). It also takes `path`, `expected_sha256`, `managed_prefix` and `id`. It runs only on a
+governed candidate path. New tracks, arcs and vias become `<id>/<n>` in the topology ownership band of
+`managed_prefix`. Copper of other nets, or owned copper of another prefix, that the command changed fails the call
+unless `allow_other_copper_changes` is true. For gloss and retrace the result reports how many owned items are still
+present. The board is then saved, closed and reopened, the adopted copper is read back, and a batch DRC runs before
+and after: added violations fail the call unless `allow_drc_delta` is true. Any failure restores the original file
+(`PCB_ROUTING_PROCESS_ROLLED_BACK`). Whole-board commands (Situs, route all, fanout all) cannot be reached.
+
+Governed candidate paths are below `C:\Etch\canaries\` or `C:\Etch\candidates\`, or below the calling instance's
+own `<work root>\canaries\`. That last form must be a plain absolute path with no `..`, and no folder on the way may
+be a junction or symbolic link. Every other path is refused with `GOVERNED_INTERACTIVE_CANDIDATE_REQUIRED`.
 
 `pcb.diff_pairs.plan/apply` make native differential pairs from nets.
 `patterns: ["_P/_N", "+/-", "_DP/_DN", ...]` (any two different suffixes joined by

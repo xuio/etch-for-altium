@@ -1560,7 +1560,7 @@ internal static partial class AnnotationSwapActions
         return evidence;
     }
 
-    internal static CanvasWindow ResolveCanvasWindow(IntPtr main, int width, int height)
+    private static CanvasWindow ResolveCanvasWindow(IntPtr main, int width, int height)
     {
         if (main == IntPtr.Zero || !IsWindow(main))
             throw new ApiException(422, "ALTIUM_MAIN_WINDOW_UNAVAILABLE", "The native IClient main HWND is unavailable.");
@@ -1700,7 +1700,7 @@ internal static partial class AnnotationSwapActions
         return workerEvidence;
     }
 
-    internal static void RequireForeground(IntPtr main)
+    private static void RequireForeground(IntPtr main)
     {
         ForegroundLease.Acquire();
         if (main == IntPtr.Zero || !IsWindow(main))
@@ -1749,7 +1749,7 @@ internal static partial class AnnotationSwapActions
             });
     }
 
-    internal static void SendKey(ushort key, ConcurrentQueue<WindowEvent>? events = null, string kind = "sendinput-key")
+    private static void SendKey(ushort key, ConcurrentQueue<WindowEvent>? events = null, string kind = "sendinput-key")
     {
         var inputs = new[] { NativeInput.Keyboard(key, false), NativeInput.Keyboard(key, true) };
         var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>());
@@ -1759,7 +1759,7 @@ internal static partial class AnnotationSwapActions
             throw new ApiException(422, "SYNTHESIZED_KEY_INPUT_REJECTED", $"VK 0x{key:x2}");
     }
 
-    internal static void SendChord(ushort modifier, ushort key, ConcurrentQueue<WindowEvent>? events = null, string kind = "sendinput-chord")
+    private static void SendChord(ushort modifier, ushort key, ConcurrentQueue<WindowEvent>? events = null, string kind = "sendinput-chord")
     {
         var inputs = new[] { NativeInput.Keyboard(modifier, false), NativeInput.Keyboard(key, false), NativeInput.Keyboard(key, true), NativeInput.Keyboard(modifier, true) };
         var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>());
@@ -1769,32 +1769,7 @@ internal static partial class AnnotationSwapActions
             throw new ApiException(422, "SYNTHESIZED_KEY_CHORD_REJECTED", $"VK 0x{modifier:x2}+0x{key:x2}");
     }
 
-    /// <summary>Move the cursor to an exact canvas client point (no button), so an interactive command can
-    /// update its preview before the click; shares the virtual-screen normalisation of <see cref="SendNativePadClick"/>.</summary>
-    internal static void SendCanvasMove(IntPtr canvas, PadClick point, ConcurrentQueue<WindowEvent> events)
-    {
-        var screen = new NativePoint { X = point.ClientX, Y = point.ClientY };
-        if (!ClientToScreen(canvas, ref screen))
-            throw new ApiException(422, "CANVAS_CLIENT_TO_SCREEN_FAILED", point.UniqueId);
-        var vx = GetSystemMetrics(76);
-        var vy = GetSystemMetrics(77);
-        var vw = GetSystemMetrics(78);
-        var vh = GetSystemMetrics(79);
-        if (vw < 2 || vh < 2)
-            throw new ApiException(422, "VIRTUAL_SCREEN_BOUNDS_INVALID", $"{vx},{vy},{vw},{vh}");
-        var dx = (int)Math.Round((screen.X - vx) * 65535d / (vw - 1));
-        var dy = (int)Math.Round((screen.Y - vy) * 65535d / (vh - 1));
-        var inputs = new[] { NativeInput.Mouse(dx, dy, 0x8000 | 0x4000 | 0x0001) };
-        var accepted = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>()) == (uint)inputs.Length;
-        events.Enqueue(new("sendinput-move", point.UniqueId, point.Name, point.BoardX, point.BoardY, point.ClientX, point.ClientY, 0, accepted, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-        if (!accepted)
-            throw new ApiException(422, "CANVAS_SENDINPUT_REJECTED", point.UniqueId);
-    }
-
-    /// <summary>The foreground top-level window is the exact Altium main window (no dialog, panel float or other process).</summary>
-    internal static bool MainWindowOwnsForeground(IntPtr main) => main != IntPtr.Zero && GetForegroundWindow() == main;
-
-    internal static void SendNativePadClick(IntPtr canvas, PadClick pad, ConcurrentQueue<WindowEvent> events)
+    private static void SendNativePadClick(IntPtr canvas, PadClick pad, ConcurrentQueue<WindowEvent> events)
     {
         var screen = new NativePoint { X = pad.ClientX, Y = pad.ClientY };
         if (!ClientToScreen(canvas, ref screen))
@@ -2787,9 +2762,9 @@ internal static partial class AnnotationSwapActions
     private sealed record SyncDifferenceSummary(int Total, int SourceActionable, int TargetOnly);
     private sealed record PcbPinSwapState(bool Enabled, bool Checked, bool Visible, string Caption, string Image);
     private sealed record LinkSnapshot(Dictionary<string, (string Designator, string PcbDesignator)> Links, string[] Issues);
-    internal sealed record PadClick(string UniqueId, string Name, int BoardX, int BoardY, int NativeClientX, int NativeClientY, int ClientX, int ClientY);
-    internal sealed record WindowEvent(string Kind, string PadUniqueId, string PadName, int BoardX, int BoardY, int ClientX, int ClientY, uint Message, bool Posted, long UnixMs);
-    internal sealed record CanvasWindow(IntPtr Handle, string ClassName, string Title, int Width, int Height);
+    private sealed record PadClick(string UniqueId, string Name, int BoardX, int BoardY, int NativeClientX, int NativeClientY, int ClientX, int ClientY);
+    private sealed record WindowEvent(string Kind, string PadUniqueId, string PadName, int BoardX, int BoardY, int ClientX, int ClientY, uint Message, bool Posted, long UnixMs);
+    private sealed record CanvasWindow(IntPtr Handle, string ClassName, string Title, int Width, int Height);
     private delegate bool EnumWindowsProc(IntPtr handle, IntPtr value);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr value);
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr value);
