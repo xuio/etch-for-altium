@@ -26,8 +26,8 @@ public static class PcbMirrorCodec
     public static readonly string ProviderFingerprint = DesignMerkle.QualifiedHash(new JsonObject
     {
         ["codec"] = "org.etch.pcb-mirror-codec",
-        ["version"] = "2.5.3",
-        ["route_geometry"] = "observe-only-by-net",
+        ["version"] = "2.5.4",
+        ["route_geometry"] = "observe-only-by-net; footprint-owned-segments-tagged-with-component-key",
         ["component_xy"] = "observe-only",
         ["identity"] = "mint-on-first-observation-correlate-from-prior",
         ["layer_stack"] = "nanometres-and-plane-net-addresses",

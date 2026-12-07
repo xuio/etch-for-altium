@@ -19,8 +19,8 @@ DEFAULT_POLICY_HASH = qualified_hash({
     "mechanical_layers": "explicit-profile",
 })
 PROVIDER_FINGERPRINT = qualified_hash({
-    "codec": "org.etch.pcb-mirror-codec", "version": "2.5.3",
-    "route_geometry": "observe-only-by-net", "component_xy": "observe-only",
+    "codec": "org.etch.pcb-mirror-codec", "version": "2.5.4",
+    "route_geometry": "observe-only-by-net; footprint-owned-segments-tagged-with-component-key", "component_xy": "observe-only",
     "identity": "mint-on-first-observation-correlate-from-prior",
     "layer_stack": "nanometres-and-plane-net-addresses",
     "native_classes": "explicit-net-component-differential-pair-managed-generated-observed; etch-unique-id-retains-address-across-name-change",

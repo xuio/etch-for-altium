@@ -137,7 +137,13 @@ internal static class ConnectivityActions
                     authority = "AD26 typed IPCB_Component source-link fields"
                 }));
             profPart = Prof.Span("connectivity.refresh");
+            var refreshes = Nets(objects).Any(net => net.GetState_ConnectivelyInvalid());
             var connectivityState = RefreshConnectivity(document, board, Nets(objects), path);
+            // The refresh rebuilds Altium's derived connection (ratsnest) objects, so the walk taken before it can hold
+            // destroyed objects ("Object accessed after being destroyed", e.g. right after a DRC or a restore): walk the
+            // board again before reading net assignments from it.
+            if (refreshes)
+                objects = Objects(board);
             profPart.Dispose();
             guard.Note("connectivity_refresh", RefreshEvidence(guard.InitiallyModified, connectivityState));
             profPart = Prof.Span("connectivity.copper_stats");
