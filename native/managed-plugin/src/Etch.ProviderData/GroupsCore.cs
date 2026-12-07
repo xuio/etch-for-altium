@@ -589,28 +589,33 @@ public static class GroupsCore
             var face = facing is null ? new long[] { 0, 0 } : Rotate(facing.Rx, facing.Ry, part.Delta);
             long along = side.Nx == 0 ? box[2] - box[0] + gap : box[3] - box[1] + gap;
             long across = side.Nx == 0 ? box[3] - box[1] + gap : box[2] - box[0] + gap;
+            // Candidates nearest the pin first: half-part slides along the edge, then rows further out. The normal
+            // coordinate snaps away from the target so the grid never pulls a part into the gap.
+            var unit = Math.Max(grid, along / 2);
+            var candidates = Enumerable.Range(0, 8).SelectMany(row => Enumerable.Range(-24, 49).Select(k => (row, k)))
+                .OrderBy(c => Math.Abs(c.k) * unit + c.row * across).ThenBy(c => c.row).ThenBy(c => Math.Abs(c.k)).ThenBy(c => c.k);
             var found = false;
-            for (var row = 0; row < 8 && !found; row++)
-                for (var step = 0; step < 25 && !found; step++)
+            foreach (var (row, k) in candidates)
+            {
+                var shift = k * unit;
+                if (side.Nx != 0)
                 {
-                    var shift = (step + 1) / 2 * (step % 2 == 1 ? 1 : -1) * along;
-                    long x, y;
-                    if (side.Nx != 0)
-                    {
-                        // Left or right edge: box edge just outside the host edge, facing pad level with the pin.
-                        x = side.Nx > 0 ? hostBox[2] + gap - box[0] + row * across : hostBox[0] - gap - box[2] - row * across;
-                        y = py - face[1] + shift;
-                    }
-                    else
-                    {
-                        x = px - face[0] + shift;
-                        y = side.Ny > 0 ? hostBox[3] + gap - box[1] + row * across : hostBox[1] - gap - box[3] - row * across;
-                    }
-                    part.LX = Snap(x, grid);
-                    part.LY = Snap(y, grid);
-                    var candidate = part.Box;
-                    found = placed.All(other => !Overlap(candidate, other.Box, gap));
+                    // Left or right edge: box edge just outside the host edge, facing pad level with the pin.
+                    part.LX = SnapOut(side.Nx > 0 ? hostBox[2] + gap - box[0] + row * across : hostBox[0] - gap - box[2] - row * across, grid, side.Nx);
+                    part.LY = Snap(py - face[1] + shift, grid);
                 }
+                else
+                {
+                    part.LX = Snap(px - face[0] + shift, grid);
+                    part.LY = SnapOut(side.Ny > 0 ? hostBox[3] + gap - box[1] + row * across : hostBox[1] - gap - box[3] - row * across, grid, side.Ny);
+                }
+                var candidate = part.Box;
+                if (placed.All(other => !Overlap(candidate, other.Box, gap)))
+                {
+                    found = true;
+                    break;
+                }
+            }
             if (!found)
                 loose.Add(part);
             else
@@ -640,6 +645,8 @@ public static class GroupsCore
     }
 
     static bool Overlap(long[] a, long[] b, long gap) => a[0] < b[2] + gap && b[0] < a[2] + gap && a[1] < b[3] + gap && b[1] < a[3] + gap;
+    static long SnapOut(long value, long grid, int direction) => direction > 0
+        ? (long)Math.Ceiling(value / (double)grid) * grid : (long)Math.Floor(value / (double)grid) * grid;
     static long Snap(long value, long grid) => (long)Math.Round(value / (double)grid, MidpointRounding.AwayFromZero) * grid;
     static long[] Shift(long[] box, long x, long y) => [box[0] + x, box[1] + y, box[2] + x, box[3] + y];
     static long Long(JsonObject input, string field, long fallback) => input[field] is { } node ? node.GetValue<long>() : fallback;
