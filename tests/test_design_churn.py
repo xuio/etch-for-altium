@@ -115,3 +115,20 @@ def test_plugin_wires_the_core_and_tags_footprint_segments():
     assert '["component_footprint_changes"]' in apply
     mirror = (NATIVE / "Etch.Plugin/PcbMirrorActions.cs").read_text(encoding="utf-8")
     assert 'common["altium"] = new JsonObject { ["component_key"] = ComponentKey(owner) }' in mirror
+
+
+def test_apply_analyses_moved_components_nets_before_the_save():
+    # A component moved through its X/Y state saved stale connection lines; the next open's connectivity refresh
+    # rebuilt them and set the modified flag, failing every read-only inspection of the saved board.
+    apply = (NATIVE / "Etch.Plugin/DesignPcbStateActions.cs").read_text(encoding="utf-8")
+    moved = apply.index("movedComponentKeys = ApplyComponents(")
+    post = apply.index("finally { server.PostProcess(); }", moved)
+    analyse = apply.index("reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys);", post)
+    save = apply.index("document.DoSafeFileSave(\"\");", analyse)
+    assert moved < post < analyse < save
+    assert "if (movedComponentKeys.Count != 0)" in apply[post:analyse]
+    helper = apply[apply.index("internal static string[] ReanalyzeNetsOf("):]
+    helper = helper[: helper.index("\n    }\n") + 6]
+    assert "PcbMirrorActions.ComponentKey(owner)" in helper and "board.AnalyzeNet(net);" in helper
+    assert "moved.Add(key);" in apply and "return moved;" in apply
+    assert '["reanalyzed_nets"]' in apply and "reanalyzed_nets = reanalyzedNets," in apply

@@ -205,6 +205,8 @@ internal static class DesignPcbStateActions
         var faultAfter = JsonFields.String(parameters, "fault_after");
         var setters = 0;
         var polygonRepourCount = 0;
+        string[] reanalyzedNets = [];
+        var movedComponentKeys = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             var document = open ?? IClientHelper.OpenDocument(client, "PCB", input.Path)
@@ -221,7 +223,7 @@ internal static class DesignPcbStateActions
                     documentAffected, gridsAffected, guidesAffected, layerSetsAffected, () => Fault(ref setters, faultAfter));
                 ApplyDifferentialPairs(board, server, differentialPairResources, desiredIndex, () => Fault(ref setters, faultAfter));
                 ApplyXSignals(board, server, xsignalResources, desiredIndex, () => Fault(ref setters, faultAfter));
-                ApplyComponents(board, componentResources, observedIndex, () => Fault(ref setters, faultAfter));
+                movedComponentKeys = ApplyComponents(board, componentResources, observedIndex, () => Fault(ref setters, faultAfter));
                 DeleteRooms(board, roomDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
                 DeleteClasses(board, classDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
                 ApplyClasses(board, server, classResources, desiredIndex, () => Fault(ref setters, faultAfter));
@@ -256,6 +258,13 @@ internal static class DesignPcbStateActions
                     PcbKeepoutState.Apply(board, server, keepoutResources, () => Fault(ref setters, faultAfter));
             }
             finally { server.PostProcess(); }
+            // A component moved through its X/Y state keeps (and the save writes) its nets' connection lines at the old
+            // pad positions. The next open then finds them stale, and the first connectivity refresh rebuilds them and
+            // sets the document's modified flag, so every read-only inspection of the saved board failed its guard.
+            // Analysing the moved components' nets before the save writes the current connection lines.
+            if (movedComponentKeys.Count != 0)
+                using (Prof.Span("design_pcb.reanalyze_nets"))
+                    reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys);
             var profSave = Prof.Span("design_pcb.save_reopen");
             document.SetModified(true);
             document.DoSafeFileSave("");
@@ -315,6 +324,7 @@ internal static class DesignPcbStateActions
                 ["component_footprint_changes"] = new JsonArray(footprintChanges.Select(value => (JsonNode?)value).ToArray()),
                 ["rollback_exercised"] = false,
                 ["native_polygon_repour_count"] = polygonRepourCount,
+                ["reanalyzed_nets"] = new JsonArray(reanalyzedNets.Select(value => (JsonNode?)value).ToArray()),
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
             if (attribution is not null)
@@ -340,6 +350,7 @@ internal static class DesignPcbStateActions
                 component_footprint_changes = footprintChanges,
                 receipt_path = receiptPath,
                 native_polygon_repour_count = polygonRepourCount,
+                reanalyzed_nets = reanalyzedNets,
                 journal_path = journalPath,
                 backup_path = backup,
                 authority = "single serial PCBServer transaction, safe-save close/reopen, forced native re-export, empty second plan and exact unrelated-resource retention"
@@ -953,10 +964,12 @@ internal static class DesignPcbStateActions
         }
     }
 
-    private static void ApplyComponents(PCB.IPCB_Board board, JsonObject[] resources, Dictionary<string, JsonObject> observed, Action setter)
+    /// <summary>Moves the components and returns their correlation keys (the moved set whose nets need analysing).</summary>
+    private static HashSet<string> ApplyComponents(PCB.IPCB_Board board, JsonObject[] resources, Dictionary<string, JsonObject> observed, Action setter)
     {
+        var moved = new HashSet<string>(StringComparer.Ordinal);
         if (resources.Length == 0)
-            return;
+            return moved;
         var native = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
             .Cast<PCB.IPCB_Component>().ToArray();
         foreach (var resource in resources)
@@ -993,8 +1006,30 @@ internal static class DesignPcbStateActions
             }
             finally { primitive.EndModify(); }
             group.SetState_PrimitiveLock(spec["locked"]!.GetValue<bool>());
+            moved.Add(key);
             setter();
         }
+        return moved;
+    }
+
+    /// <summary>IPCB_Board.AnalyzeNet (what pcb.maintenance.run reanalyze-nets does for every net) for each net on a pad
+    /// of a moved component; returns the analysed net names, sorted.</summary>
+    internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, HashSet<string> componentKeys)
+    {
+        var nets = new SortedDictionary<string, PCB.IPCB_Net>(StringComparer.Ordinal);
+        foreach (var primitive in PcbRuleActions.Objects(board))
+        {
+            if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
+                continue;
+            var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(primitive);
+            if (owner is null || !componentKeys.Contains(PcbMirrorActions.ComponentKey(owner)))
+                continue;
+            if (((PCB.IPCB_Pad)primitive).GetState_Net() is { } net && net.GetState_Name() is { Length: > 0 } name)
+                nets.TryAdd(name, net);
+        }
+        foreach (var net in nets.Values)
+            board.AnalyzeNet(net);
+        return nets.Keys.ToArray();
     }
 
     private static void DeleteRooms(PCB.IPCB_Board board, string[] addresses, Dictionary<string, JsonObject> observed, Action setter)

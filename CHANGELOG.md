@@ -17,6 +17,13 @@ which always share one version number.
 
 ### Fixed
 
+- PCB board-state apply: a board whose components were moved no longer opens with stale connection lines. Moving a
+  component through its X/Y state left its nets' connection lines at the old pad positions, and the save wrote them;
+  on every later open the first connectivity refresh rebuilt them and set the document's modified flag, so a
+  read-only inspection of the saved board (`etch export`) failed with `READ_ONLY_INSPECTION_MUTATED_FILE`. The apply
+  now analyses the nets on the moved components' pads (`IPCB_Board.AnalyzeNet`) before the save and lists them as
+  `reanalyzed_nets` in the result and receipt. A board saved by an earlier version is repaired once with
+  `pcb.maintenance.run` operation `reanalyze-nets`.
 - PCB board-state apply: moving a component whose footprint carries its own copper (for example a net-tie joint)
   no longer fails with `UNRELATED_BOARD_CHURN`. Route segments that belong to a footprint are tagged with the
   component's key in the pulled IR (codec 2.5.4), and the retention check counts the moved components' own
