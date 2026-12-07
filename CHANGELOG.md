@@ -89,7 +89,12 @@ which always share one version number.
   the receipt path claims an apply that was undone.
 - `etch sheets apply` names each apply receipt with its UTC time, so applying the same book again (an incremental
   apply) no longer stops with `BOOK_RECEIPT_EXISTS` at the fixed receipt path.
-
+- SchDoc canvas captures (whole sheet, and the baseline, highlight and restored frames of a SchDoc highlight) wait for
+  the editor layout to settle after the capture panels hide, then fit the whole sheet to the canvas, so the frame no
+  longer catches a half-moved canvas or a sheet cut off at the left and right. The PNG keeps the canvas's aspect ratio
+  (no black side bands). A `RENDER_CANVAS_OBSCURED` refusal now names what covered or clipped the canvas (window
+  class, owner, screen rect, or the crop against the visible client area), and `etch render` keeps the host's error
+  code and details in `manifest.json`.
 - The symbol lint reads `part_data.regulator_channel_groups`: on a regulator the profile names (key = the symbol name
   or one of its tokens, for example `RK806` for `U-RK806-1`), a channel's input rail next to its output (`VCC11` /
   `PLDO1`) and channels of one family (`PLDO2` / `PLDO3`) are one source group, not separate rails that need an empty

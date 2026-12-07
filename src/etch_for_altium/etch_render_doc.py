@@ -51,6 +51,19 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower())
 
 
+def _bridge_error_fields(exc: BaseException) -> dict:
+    """The host's error code and details for a failed document (the manifest keeps the refusal's evidence, e.g. which
+    window covered a canvas capture), or nothing for a client-side failure."""
+    payload = getattr(exc, "payload", None)
+    if not isinstance(payload, dict):
+        return {}
+    error = payload.get("error", payload)
+    if not isinstance(error, dict):
+        return {}
+    fields = {"code": error.get("code"), "details": error.get("details")}
+    return {key: value for key, value in fields.items() if value is not None}
+
+
 def _stem(path: str) -> str:
     return PureWindowsPath(path).stem if etch_daily.is_native_path(path) else Path(path).stem
 
@@ -776,8 +789,9 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
             raise
         except (ValueError, ManagedBridgeError, OSError) as exc:
             log(f"{stem}: FAILED: {exc}")
-            errors.append({"document": document, "error": str(exc)})
-            rendered.append({"document": document, "error": str(exc), "files": []})
+            entry = {"document": document, "error": str(exc), **_bridge_error_fields(exc)}
+            errors.append(entry)
+            rendered.append({**entry, "files": []})
             continue
         log(f"{stem}: {len(files)} capture(s), job {job.get('id')}")
         # render.document puts the highlight block on the capture node (captures[i].highlight), not on the result.

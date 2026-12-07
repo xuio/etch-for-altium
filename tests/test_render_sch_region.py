@@ -74,3 +74,31 @@ def test_host_window_overlap_dpi_and_overflow_are_refused_by_name():
     assert "GetWindow(w, 3)" in covered and "EnumChildWindows(canvas," in covered and "SchRegionMath.Obscuring(windows, cropScreen, visible)" in covered and "SchRegionMath.VisibleArea(" in covered and "SchRegionMath.CropOutsideVisible(" in covered and "ClientScreenRect(w)" in covered and '"SCH_REGION_CANVAS_OBSCURED"' in covered
     assert "scanWidth: crop.Width, scanHeight: crop.Height" in REGION  # alias scan = the crop extent (sessionI5 item 2)
     assert "checked((int)" not in REGION and "SchRegionMath.ToArg(" in REGION  # no raw OverflowException
+
+
+def test_canvas_refusal_names_what_it_saw_and_the_capture_settles_and_fits_first():
+    """S8 capture-obscured: the canvas refusal carries the window-stack reason (window class, title redacted when it names a
+    document, owner, rects; or the crop against the visible client area), the manifest keeps the host's code and details,
+    whole-sheet SchDoc captures wait for a settled layout and fit the sheet, and keep the canvas aspect (no letterbox bands)."""
+    sheet = (POC / "RenderSchSheet.cs").read_text(encoding="utf-8")
+    region = (POC / "RenderSchRegion.cs").read_text(encoding="utf-8")
+    actions = (POC / "RenderActions.cs").read_text(encoding="utf-8")
+    highlight = (POC / "RenderHighlight.cs").read_text(encoding="utf-8")
+    assert "ObscuredReason(error.Message)" in sheet and "cause = error.Details" in sheet
+    assert "WindowTitleOf(handle), WindowOwnerOf(handle)" in region and "title = w.Title, owner = w.Owner" in region
+    assert "monitor_px" in region and "virtual_screen_px" in region
+    assert "native.Zoom_Document()" in sheet and "WaitSchCanvasLayout(client, out var reads)" in sheet
+    assert "SendKeys" not in sheet and "PostMessage" not in sheet   # dismisses nothing, presses nothing
+    assert highlight.count("canvas_settle = SettleSchCanvas(client, sheet, panels)") == 3
+    assert "canvas_settle = SettleSchCanvas(" in actions
+    assert "SchRegionMath.FitInside(bounds.Width, bounds.Height, width, height)" in actions
+    render_doc = (POC.parents[3] / "src" / "etch_for_altium" / "etch_render_doc.py").read_text(encoding="utf-8")
+    assert "**_bridge_error_fields(exc)" in render_doc
+
+
+def test_render_manifest_keeps_the_host_error_code_and_details():
+    from etch_for_altium.etch_render_doc import _bridge_error_fields
+    from etch_for_altium.managed_bridge import ManagedBridgeError
+    error = ManagedBridgeError(500, {"error": {"code": "RENDER_CANVAS_OBSCURED", "message": "m", "details": {"cause": {"covering": []}}}})
+    assert _bridge_error_fields(error) == {"code": "RENDER_CANVAS_OBSCURED", "details": {"cause": {"covering": []}}}
+    assert _bridge_error_fields(ValueError("x")) == {}

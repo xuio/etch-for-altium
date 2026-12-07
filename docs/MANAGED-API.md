@@ -2912,6 +2912,19 @@ A highlighted PcbDoc 2d capture (`etch render --net`, `highlight` on a framed vi
 `native-2d-affine` mapping of its frame; when Altium gives no 2d affine it is
 `{error: "PIXEL_MAPPING_UNAVAILABLE", source: "mapping-null", reason}`, a native refusal keeps its own code.
 
+SchDoc whole-sheet canvas capture (a build without the vector sheet export, and every SchDoc highlight frame): before
+each capture the capture panels are hidden, the canvas window's client rectangle must read the same three times 60 ms
+apart (the docking layout has settled; at most 2 s), and then the whole sheet is fitted to the settled canvas
+(`ISchDocument.Zoom_Document`, `Zoom_All` when the build lacks it) and settled once more. The highlight frame is fitted
+the same way after the filter is applied (the filter zooms to its results), so baseline, highlight and restored share
+one camera. The receipt is `camera_state.canvas_settle` (`fit`, `layout_stable`, `layout_reads`, `settle_ms`).
+Nothing is dismissed and no control is pressed. The PNG keeps the canvas's aspect ratio inside `width` x `height`
+(the capture's `width`/`height` are the PNG's), so there are no letterbox bands. A covered or clipped canvas still
+refuses `RENDER_CANVAS_OBSCURED`; the message and `details.cause` name what the window-stack test saw: the covering
+window's class, title (redacted when it names a document or path), owner (`altium` or the other executable's name),
+relation and screen rect, or the crop against the canvas's visible client area, plus `monitor_px` and
+`virtual_screen_px`. `etch render` keeps the host's `code` and `details` on each failed document in `manifest.json`.
+
 SchDoc region crop: `sch_region_mils:[x1,y1,x2,y2]` (SchDoc only, sheet mils, origin bottom-left, +y up;
 exactly one `2d` view, no layers/highlight/camera/resource fields).
 
