@@ -1,0 +1,485 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DXP;
+using EDP;
+using Etch.ProviderData;
+#if ETCH_DRAFTSMAN_TYPED
+using Altium.Designer.PcbDrawing;
+using Altium.Designer.PcbDrawing.Contracts;
+using Altium.Designer.PcbDrawing.Interfaces.Data.Document.Page.Items.Board.BillOfMaterials;
+#endif
+
+namespace Etch.Plugin;
+
+/// <summary>
+/// Draftsman assembly and fabrication drawings from a small desired drawing spec (pages of typed items: assembly and
+/// fabrication views, BOM table, notes, drill table, drill view, layer-stack legend), through typed calls to the
+/// metadata-public Draftsman document model only: the editor view's public <c>UI</c> (found among the server document's
+/// views, never through the focused view), the public item constructors, <c>Pages</c>/<c>Items</c> collections and
+/// <c>IDrawingDocumentActions.UpdateBoard</c>. No template item, no clone, no UI clicks, no focus. The plan is hash-bound
+/// to the desired spec and the native file; apply keeps a byte backup and journal, saves through the server document,
+/// closes, reopens, reads back and requires an empty second plan, else restores the bytes. Items are matched by page,
+/// kind and occurrence; items the spec does not name stay as they are.
+/// </summary>
+internal static class DraftsmanDrawingActions
+{
+    internal const string PlanAction = "design.draftsman.drawing.plan";
+    internal const string ApplyAction = "design.draftsman.drawing.apply";
+    private const string Version = DraftsmanDrawingCore.Version;
+
+    internal static object Plan(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, PlanAction + " params", "path", "desired", "project_path", "pcb_path", "plan_path");
+        RequireTypedRoute();
+        EnsureDraftsmanAssembly(client);
+        var input = Inputs(parameters);
+        var plan = BuildPlan(client, input);
+        if (JsonFields.String(parameters, "plan_path") is { } planPath)
+        {
+            var target = ServerConfig.Load().RequireAllowedPath(planPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            DesignMerkle.WriteBomFree(target, plan, true);
+        }
+        return plan;
+    }
+
+    internal static object Apply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, ApplyAction + " params", "path", "desired", "project_path", "pcb_path", "expected_plan_hash", "journal_path", "receipt_path", "approval_path", "attribution_ledger_path", "fault_after");
+        RequireTypedRoute();
+        EnsureDraftsmanAssembly(client);
+        var input = Inputs(parameters);
+        var config = ServerConfig.Load();
+        var expected = JsonFields.String(parameters, "expected_plan_hash") ?? throw new ApiException(400, "FIELD_REQUIRED", "expected_plan_hash");
+        var journalPath = config.RequireAllowedPath(JsonFields.String(parameters, "journal_path") ?? throw new ApiException(400, "FIELD_REQUIRED", "journal_path"));
+        var receiptPath = config.RequireAllowedPath(JsonFields.String(parameters, "receipt_path") ?? throw new ApiException(400, "FIELD_REQUIRED", "receipt_path"));
+        // Candidate-target rule as design.pcb.apply: below a candidate or daily work root and without an approval the
+        // apply needs no sealed approval; anywhere else the generic single-use approval channel applies.
+        var candidate = !ApprovalAttributionActions.InComposite && !parameters.TryGetProperty("approval_path", out _) && ServerConfig.IsCandidateOrDaily(input.Path);
+        if (!candidate)
+            ApprovalAttributionActions.Preflight(parameters);
+        OutputFolders.Prepare(parameters, config, "journal_path", "receipt_path", "attribution_ledger_path");
+        AutomationModule.LeaseDocumentPaths([input.Path]);
+        using var stateLock = ProviderStateLock.Acquire(input.Path, ApplyAction);
+        var plan = BuildPlan(client, input);
+        if (plan["content_hash"]!.GetValue<string>() != expected)
+            throw new ApiException(409, "DRAFTSMAN_DRAWING_PLAN_STALE", "The freshly reproduced plan differs from expected_plan_hash.", new { expected, actual = plan["content_hash"]!.GetValue<string>() });
+        var attribution = candidate ? null : ApprovalAttributionActions.Require(parameters, plan);
+        var operations = plan["operations"]!.AsArray();
+        if (operations.Count == 0)
+            return new { status = "unchanged", path = input.Path, plan_hash = expected, second_plan_empty = true, operations = 0 };
+        var creating = !File.Exists(input.Path);
+        var nativeBefore = creating ? null : QualifiedHash(input.Path);
+        Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
+        var backup = creating ? null : journalPath + ".native.bak";
+        if (backup is not null)
+            File.Copy(input.Path, backup, true);
+        var journal = new JsonObject { { "schema", "org.etch.draftsman-drawing-journal" }, { "version", Version }, { "status", "prepared" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "backup_path", backup }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+        Stamp(journalPath, journal);
+        var sourceHash = input.PcbPath is not null && File.Exists(input.PcbPath) ? QualifiedHash(input.PcbPath) : null;
+        try
+        {
+            journal["status"] = "mutating";
+            Stamp(journalPath, journal);
+            var applied = Mutate(client, input, operations, JsonFields.Int(parameters, "fault_after", -1));
+            var second = BuildPlan(client, input);
+            if (second["operations"]!.AsArray().Count != 0)
+                throw new ApiException(422, "DRAFTSMAN_DRAWING_CONVERGENCE_FAILED", "Save, reopen and readback did not give an empty second plan.", new { operations = second["operations"]!.DeepClone(), readback = second["observed"]!.DeepClone() });
+            if (sourceHash is not null && QualifiedHash(input.PcbPath!) != sourceHash)
+                throw new ApiException(422, "DRAFTSMAN_SOURCE_CHURN", input.PcbPath!);
+            var receipt = new JsonObject { { "schema", "org.etch.draftsman-drawing-receipt" }, { "version", Version }, { "status", "converged" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "native_sha256_after", QualifiedHash(input.Path) }, { "second_plan_hash", second["content_hash"]!.DeepClone() }, { "second_plan_empty", true }, { "source_document_churn", false }, { "approval", candidate ? "candidate-target" : "sealed" }, { "readback", second["observed"]!.DeepClone() }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+            if (attribution is not null)
+                ApprovalAttributionActions.Attach(receipt, attribution);
+            Stamp(receiptPath, receipt);
+            journal["status"] = "complete";
+            journal["receipt_path"] = receiptPath;
+            journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            Stamp(journalPath, journal);
+            if (attribution is not null)
+                ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
+            return new
+            {
+                status = "converged",
+                path = input.Path,
+                plan_hash = expected,
+                native_sha256 = QualifiedHash(input.Path),
+                second_plan_hash = second["content_hash"]!.GetValue<string>(),
+                second_plan_empty = true,
+                applied,
+                readback = second["observed"],
+                journal_path = journalPath,
+                receipt_path = receiptPath,
+                authority = "typed metadata-public Draftsman model (editor view UI, public item constructors, Pages/Items, UpdateBoard), native safe-save, close/reopen readback, empty second plan"
+            };
+        }
+        catch (Exception error)
+        {
+            try
+            {
+                Close(client, input.Path);
+                if (backup is not null)
+                {
+                    File.Copy(backup, input.Path, true);
+                    if (QualifiedHash(input.Path) != nativeBefore)
+                        throw new IOException("Restored Draftsman hash mismatch.");
+                }
+                else
+                    RemoveCreated(client, input);
+                journal["status"] = "rolled-back";
+                journal["rollback_verified"] = true;
+                journal["error"] = error.Message;
+                journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                Stamp(journalPath, journal);
+            }
+            catch (Exception rollback) { throw new ApiException(500, "DRAFTSMAN_ROLLBACK_FAILED", "Draftsman drawing apply and its rollback both failed.", new { apply_error = error.Message, rollback_error = rollback.Message, journal_path = journalPath }); }
+            throw new ApiException(422, "DRAFTSMAN_DRAWING_APPLY_ROLLED_BACK", "Draftsman drawing apply failed; the document was restored.", new { error = error.Message, exception = error.GetType().FullName, at = error.StackTrace?.Split('\n').Take(3).Select(line => line.Trim()).ToArray(), code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, journal_path = journalPath, rollback_verified = true });
+        }
+    }
+
+    // ---- desired spec -------------------------------------------------------------------------------------------
+
+    internal sealed record Input(string Path, JsonObject Desired, string DesiredHash, string? ProjectPath, string? PcbPath);
+
+    private static void RequireTypedRoute()
+    {
+#if !ETCH_DRAFTSMAN_TYPED
+        throw NotInBuild();
+#endif
+    }
+
+    private static int _resolverInstalled;
+
+    /// <summary>The Draftsman assembly is an Altium extension: Altium loads it when its server starts, outside the
+    /// reloadable worker's load context. Start the server, then let this worker's context resolve the reference to the
+    /// assembly Altium already loaded (never a second copy). Runs before any method that names a Draftsman type.</summary>
+    private static void EnsureDraftsmanAssembly(IClient client)
+    {
+        try { client.StartServer("PcbDrawing"); } catch (Exception) { /* already running; the resolve below reports a real failure */ }
+        if (Interlocked.Exchange(ref _resolverInstalled, 1) == 1)
+            return;
+        var context = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(DraftsmanDrawingActions).Assembly);
+        if (context is not null)
+            context.Resolving += (_, name) => name.Name is "Altium.Designer.PcbDrawing" or "Altium.Designer.PcbDrawing.Importers"
+                ? AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly => assembly.GetName().Name == name.Name)
+                : null;
+    }
+
+    private static Input Inputs(JsonElement parameters)
+    {
+        var config = ServerConfig.Load();
+        var path = config.RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "FIELD_REQUIRED", "path"));
+        if (!path.EndsWith(".PcbDwf", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "DRAFTSMAN_EXTENSION_REQUIRED", "A Draftsman document is a .PcbDwf file.", new { path });
+        if (!parameters.TryGetProperty("desired", out var desiredElement) || desiredElement.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "FIELD_REQUIRED", "desired");
+        JsonObject desired;
+        try { desired = DraftsmanDrawingCore.Normalize(JsonNode.Parse(desiredElement.GetRawText())!.AsObject()); }
+        catch (InvalidDataException error) { throw new ApiException(400, "DRAFTSMAN_DRAWING_SPEC_INVALID", error.Message); }
+        var project = JsonFields.String(parameters, "project_path") is { } projectPath ? config.RequireAllowedPath(projectPath) : null;
+        var pcb = JsonFields.String(parameters, "pcb_path") is { } pcbPath ? config.RequireAllowedPath(pcbPath) : null;
+        if (!File.Exists(path) && (project is null || pcb is null))
+            throw new ApiException(400, "DRAFTSMAN_CREATE_INPUTS_REQUIRED", "A new Draftsman document needs project_path and pcb_path.", new { path });
+        if (pcb is not null && (!File.Exists(pcb) || !pcb.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase)))
+            throw new ApiException(404, "PCBDOC_NOT_FOUND", pcb);
+        if (project is not null && !File.Exists(project))
+            throw new ApiException(404, "PROJECT_NOT_FOUND", project);
+        return new(path, desired, ProviderDocuments.QualifiedHash(desired), project, pcb);
+    }
+
+    private static JsonObject BuildPlan(IClient client, Input input)
+    {
+        var exists = File.Exists(input.Path);
+        var observed = exists ? Read(client, input.Path) : null;
+        return DraftsmanDrawingCore.Plan(input.Path, input.Desired, input.DesiredHash, exists ? QualifiedHash(input.Path) : null, observed, input.ProjectPath, input.PcbPath);
+    }
+
+    // ---- typed model --------------------------------------------------------------------------------------------
+
+#if ETCH_DRAFTSMAN_TYPED
+    private sealed record Model(IServerDocument ServerDocument, IDrawingDocumentUI Ui, DrawingDocument Document, IDrawingDocumentActions Actions, bool OpenedHere);
+
+    // Item kinds by the runtime name of their DrawingDocumentItemType (names, never baked enum numbers).
+    private static readonly (string Kind, string Type)[] Kinds =
+    [
+        ("assembly-view", "BoardAssemblyView"),
+        ("fabrication-view", "BoardFabricationView"),
+        ("bom", "BillOfMaterials"),
+        ("note", "Note"),
+        ("drill-table", "DrillTable"),
+        ("drill-view", "BoardDrillView"),
+        ("layer-stack-legend", "LayerStackLegend"),
+    ];
+
+    /// <summary>The live model through the server document's own editor view: no focus, no current view. A document
+    /// without a view yet is shown without focus once (Altium builds the editor view on show).</summary>
+    private static Model Open(IClient client, string path)
+    {
+        var existing = IClientHelper.GetDocumentByPath(client, path);
+        var document = existing ?? IClientHelper.OpenDocument(client, "PcbDrawing", path) ?? throw new ApiException(422, "DRAFTSMAN_OPEN_FAILED", path);
+        var view = EditorView(document);
+        if (view is null)
+        {
+            client.ShowDocumentDontFocus(document);
+            System.Windows.Forms.Application.DoEvents();
+            view = EditorView(document);
+        }
+        if (view is null)
+            throw new ApiException(422, "DRAFTSMAN_EDITOR_VIEW_UNAVAILABLE", "The Draftsman server document has no editor view.", new { path, views = document.GetCount() });
+        var ui = view.UI ?? throw new ApiException(422, "DRAFTSMAN_UI_UNAVAILABLE", path);
+        var model = ui.Document ?? throw new ApiException(422, "DRAFTSMAN_MODEL_UNAVAILABLE", path);
+        return new(document, ui, model, ui.Actions ?? throw new ApiException(422, "DRAFTSMAN_ACTIONS_UNAVAILABLE", path), existing is null);
+    }
+
+    private static MainServerDocumentEditorView? EditorView(IServerDocument document)
+    {
+        for (var index = 0; index < document.GetCount(); index++)
+            if (document.Internal_GetView(index) is MainServerDocumentEditorView view)
+                return view;
+        return null;
+    }
+
+    private static JsonObject Read(IClient client, string path)
+    {
+        var model = Open(client, path);
+        var wasModified = model.ServerDocument.GetModified();
+        try
+        {
+            var pages = new JsonArray();
+            var index = 0;
+            foreach (var page in model.Document.Pages)
+            {
+                index++;
+                var items = new JsonArray();
+                foreach (var item in page.Items)
+                {
+                    var type = item.ItemType.ToString();
+                    var kind = Kinds.FirstOrDefault(value => value.Type == type).Kind;
+                    var row = new JsonObject { { "id", item.Id }, { "kind", kind ?? "other:" + type }, { "at_mm", Mm(item.Location.X, item.Location.Y) }, { "size_mm", Mm(item.Size.Width, item.Size.Height) } };
+                    if (Side(item) is { } side)
+                        row["side"] = side;
+                    if (item is NoteDocumentItem note)
+                        row["lines"] = new JsonArray(note.Elements.Select(element => (JsonNode?)JsonValue.Create(element.Text ?? "")).ToArray());
+                    items.Add(row);
+                }
+                pages.Add(new JsonObject { { "index", index }, { "caption", page.GetCaption() }, { "items", items } });
+            }
+            return new JsonObject { { "source_pcb", model.Document.SourceDocumentName }, { "max_item_id", model.Document.MaxItemId }, { "pages", pages }, { "modified_by_read", !wasModified && model.ServerDocument.GetModified() } };
+        }
+        finally
+        {
+            // A read never saves and never clears a dirty flag; a document this read opened is closed again.
+            if (model.OpenedHere)
+                Close(client, path);
+        }
+    }
+
+    private static string? Side(DrawingDocumentItem item) => item switch
+    {
+        BoardAssemblyView view => view.ViewSide.ToString().ToLowerInvariant(),
+        BoardFabricationView view => view.ViewSide.ToString().ToLowerInvariant(),
+        BillOfMaterialsView view => view.ViewSide.ToString().ToLowerInvariant(),
+        _ => null
+    };
+
+    private static JsonArray Mutate(IClient client, Input input, JsonArray operations, int faultAfter)
+    {
+        var applied = new JsonArray();
+        var count = 0;
+        foreach (var operation in operations.OfType<JsonObject>().Where(value => value["op"]!.GetValue<string>() == "create_document"))
+        {
+            ProjectScaffoldActions.CreateNativeDocument(client, "PcbDrawing", "PcbDrawing", input.Path);
+            var projectPath = operation["project_path"]!.GetValue<string>();
+            OutJobActions.AddDocuments(client, JsonSerializer.SerializeToElement(new { project_path = projectPath, paths = new[] { input.Path }, expected_project_sha256 = FileSha256.Hex(projectPath) }, JsonOptions.Default));
+            applied.Add(new JsonObject { { "op", "create_document" } });
+            Fault(++count, faultAfter);
+        }
+        var model = Open(client, input.Path);
+        foreach (var operation in operations.OfType<JsonObject>())
+        {
+            var op = operation["op"]!.GetValue<string>();
+            AutomationModule.ReportActivity("draftsman." + op, $"Draftsman drawing operation {count + 1}/{operations.Count}: {op}", count, operations.Count, new { native_api = "metadata-public PcbDrawing model", path = input.Path });
+            switch (op)
+            {
+                case "create_document":
+                    continue;
+                case "bind_source":
+                {
+                    var pcb = operation["pcb_path"]!.GetValue<string>();
+                    _ = IClientHelper.GetDocumentByPath(client, pcb) ?? IClientHelper.OpenDocument(client, "PCB", pcb) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcb);
+                    model.Document.SourceDocumentName = pcb;
+                    model.Actions.UpdateBoard();
+                    if (model.Document.BoardReference is null)
+                        throw new ApiException(422, "DRAFTSMAN_BOARD_REFERENCE_UNAVAILABLE", "UpdateBoard left no board reference.", new { pcb });
+                    break;
+                }
+                case "add_page":
+                    // A new document already carries Altium's first sheet: add pages only up to the wanted count.
+                    while (model.Document.Pages.Count < operation["page"]!.GetValue<int>())
+                        model.Document.Pages.Add(new DrawingDocumentPage(model.Document));
+                    break;
+                case "add_item":
+                {
+                    var page = Page(model, operation);
+                    var item = Construct(model.Document, operation["kind"]!.GetValue<string>());
+                    Set(item, operation);
+                    page.Items.Add(item);
+                    break;
+                }
+                case "update_item":
+                {
+                    var page = Page(model, operation);
+                    var id = operation["id"]!.GetValue<int>();
+                    var item = page.Items.FirstOrDefault(value => value.Id == id) ?? throw new ApiException(409, "DRAFTSMAN_ITEM_NOT_FOUND", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    Set(item, operation["set"]!.AsObject());
+                    break;
+                }
+                default:
+                    throw new ApiException(422, "DRAFTSMAN_DRAWING_OPERATION_UNKNOWN", op);
+            }
+            applied.Add(operation.DeepClone());
+            Fault(++count, faultAfter);
+        }
+        // UpdateBoard reads the bound board from its open PCB document.
+        if (model.Document.SourceDocumentName is { Length: > 0 } source && File.Exists(source))
+            _ = IClientHelper.GetDocumentByPath(client, source) ?? IClientHelper.OpenDocument(client, "PCB", source) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", source);
+        model.Actions.UpdateBoard();
+        model.Document.IsModified = true;
+        model.ServerDocument.SetModified(true);
+        if (!model.ServerDocument.DoSafeFileSave(""))
+            throw new ApiException(422, "DRAFTSMAN_SAVE_REJECTED", input.Path);
+        Close(client, input.Path);
+        return applied;
+    }
+
+    private static DrawingDocumentPage Page(Model model, JsonObject operation)
+    {
+        var index = operation["page"]!.GetValue<int>();
+        return index >= 1 && index <= model.Document.Pages.Count ? model.Document.Pages[index - 1] : throw new ApiException(422, "DRAFTSMAN_PAGE_OUT_OF_RANGE", index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private static DrawingDocumentItem Construct(DrawingDocument document, string kind)
+    {
+        var board = document.BoardReference;
+        if (kind != "note" && board is null)
+            throw new ApiException(422, "DRAFTSMAN_BOARD_REFERENCE_UNAVAILABLE", "A board view needs a bound source PCB.", new { kind });
+        DrawingDocumentItem item = kind switch
+        {
+            "assembly-view" => new BoardAssemblyView(document, board!),
+            "fabrication-view" => new BoardFabricationView(document, board!),
+            "bom" => new BillOfMaterialsView(document, board!),
+            "note" => NewNote(document),
+            "drill-table" => new DrillTableBoardView(document, board!),
+            "drill-view" => new DrillViewView(document, board!),
+            "layer-stack-legend" => new LayerStackLegendView(document, board!),
+            _ => throw new ApiException(422, "DRAFTSMAN_ITEM_KIND_UNSUPPORTED", kind)
+        };
+        // A constructed item has no scale and an empty (negative infinite) size until Altium's own placement sets
+        // them: take the document scale and a starting frame; Altium re-measures generated tables on UpdateBoard.
+        if (item is BoardViewBase view && view.Scale is null)
+            view.Scale = document.DocumentOptions.Scale;
+        if (item.Size.IsEmpty || item.Size.Width <= 0 || item.Size.Height <= 0)
+            item.Size = new System.Windows.Size(80d * 96d / 25.4d, 60d * 96d / 25.4d);
+        return item;
+    }
+
+    /// <summary>A constructed note has no text style yet (Altium's own placement fills it from the document): take the
+    /// document font, as the Properties panel default "use document font" does, and black text.</summary>
+    private static NoteDocumentItem NewNote(DrawingDocument document)
+    {
+        var note = new NoteDocumentItem(document)
+        {
+            ElementFont = document.DocumentOptions.FontStyle,
+            UseDocumentFontForElements = true
+        };
+        if (note.ElementTextColor == default)
+            note.ElementTextColor = System.Windows.Media.Colors.Black;
+        return note;
+    }
+
+    private static void Set(DrawingDocumentItem item, JsonObject values)
+    {
+        if (values["side"]?.GetValue<string>() is { } side)
+        {
+            switch (item)
+            {
+                case BoardAssemblyView view: view.ViewSide = Enum.Parse<BoardAssemblyViewSide>(side, true); break;
+                case BoardFabricationView view: view.ViewSide = Enum.Parse<BoardFabricationViewSide>(side, true); break;
+                case BillOfMaterialsView view: view.ViewSide = Enum.Parse<BomViewSide>(side, true); break;
+                default: throw new ApiException(422, "DRAFTSMAN_SIDE_UNSUPPORTED", item.ItemType.ToString());
+            }
+        }
+        if (values["lines"] is JsonArray lines)
+        {
+            if (item is not NoteDocumentItem note)
+                throw new ApiException(422, "DRAFTSMAN_LINES_UNSUPPORTED", item.ItemType.ToString());
+            note.Elements.Clear();
+            var index = 0;
+            foreach (var line in lines)
+                note.Elements.Add(new NoteElementItem { Id = (++index).ToString(System.Globalization.CultureInfo.InvariantCulture), Text = line!.GetValue<string>() });
+        }
+        if (values["size_mm"] is JsonArray size)
+            item.Size = new System.Windows.Size(Dip(size[0]!), Dip(size[1]!));
+        if (values["at_mm"] is JsonArray at)
+            item.Location = new System.Windows.Point(Dip(at[0]!), Dip(at[1]!));
+    }
+
+    private static void RemoveCreated(IClient client, Input input)
+    {
+        if (input.ProjectPath is not null && IClientHelper.GetDocumentByPath(client, input.ProjectPath) is not null)
+        {
+            var workspace = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = input.ProjectPath }, JsonOptions.Default));
+            if (workspace.DM_IndexOfSourceDocument(input.Path) >= 0)
+            {
+                workspace.DM_RemoveSourceDocument(input.Path);
+                var server = IProjectHelper.DM_ServerDocument(workspace);
+                server?.SetModified(true);
+                server?.DoSafeFileSave("");
+            }
+        }
+        if (File.Exists(input.Path))
+            File.Delete(input.Path);
+    }
+
+    private static double Dip(JsonNode mm) => mm.GetValue<double>() * 96d / 25.4d;
+    private static JsonArray Mm(double x, double y) => new(JsonValue.Create(Math.Round(x * 25.4d / 96d, 3)), JsonValue.Create(Math.Round(y * 25.4d / 96d, 3)));
+#else
+    private static JsonObject Read(IClient client, string path) => throw NotInBuild();
+    private static JsonArray Mutate(IClient client, Input input, JsonArray operations, int faultAfter) => throw NotInBuild();
+    private static void RemoveCreated(IClient client, Input input) => throw NotInBuild();
+    private static ApiException NotInBuild() => new(501, "DRAFTSMAN_TYPED_ROUTE_NOT_IN_BUILD", "This build was compiled without the Draftsman extension reference.");
+#endif
+
+    private static void Fault(int operations, int requested)
+    {
+        if (requested > 0 && operations >= requested)
+            throw new ApiException(500, "DRAFTSMAN_INJECTED_FAULT", $"Injected fault after {operations} operation(s).");
+    }
+
+    private static void Close(IClient client, string path)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var document = IClientHelper.GetDocumentByPath(client, path);
+            if (document is null)
+                return;
+            IClientHelper.CloseDocument(client, document);
+            Thread.Sleep(50);
+        }
+        throw new ApiException(422, "DRAFTSMAN_CLOSE_FAILED", path);
+    }
+
+    private static string QualifiedHash(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return "sha256:" + Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+
+    private static void Stamp(string path, JsonObject value)
+    {
+        value.Remove("content_hash");
+        value["content_hash"] = ProviderDocuments.QualifiedHash(value);
+        DesignMerkle.WriteBomFree(path, value, true);
+    }
+}

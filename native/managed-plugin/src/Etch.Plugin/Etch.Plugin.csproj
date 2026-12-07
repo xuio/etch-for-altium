@@ -13,6 +13,19 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AltiumSystem Condition="'$(AltiumSystem)' == ''">C:\Program Files\Altium\AD26\System</AltiumSystem>
   </PropertyGroup>
+  <!-- Draftsman ships as an extension, not in System. Its document model types are metadata-public; the typed drawing
+       route (DraftsmanDrawingActions) compiles only when the extension assembly is present next to the given System. -->
+  <PropertyGroup>
+    <EtchDraftsmanAssembly Condition="'$(EtchDraftsmanAssembly)' == ''">$(AltiumSystem)\..\Extensions\Draftsman\Altium.Designer.PcbDrawing.dll</EtchDraftsmanAssembly>
+    <!-- A reference set holding System only: fall back to the installed Altium's extension (net8 metadata; extensions
+         live under ProgramData\Altium\Altium Designer {install id}\Extensions). -->
+    <_EtchDraftsmanInstalled Condition="!Exists('$(EtchDraftsmanAssembly)') And '$(ProgramData)' != '' And Exists('$(ProgramData)\Altium')">$([System.IO.Directory]::GetFiles('$(ProgramData)\Altium', 'Altium.Designer.PcbDrawing.dll', System.IO.SearchOption.AllDirectories))</_EtchDraftsmanInstalled>
+    <EtchDraftsmanAssembly Condition="!Exists('$(EtchDraftsmanAssembly)') And '$(_EtchDraftsmanInstalled)' != ''">$([System.Text.RegularExpressions.Regex]::Match('$(_EtchDraftsmanInstalled)', '[^;]+').Value)</EtchDraftsmanAssembly>
+    <DefineConstants Condition="Exists('$(EtchDraftsmanAssembly)')">$(DefineConstants);ETCH_DRAFTSMAN_TYPED</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(EtchDraftsmanAssembly)')">
+    <Reference Include="Altium.Designer.PcbDrawing"><HintPath>$(EtchDraftsmanAssembly)</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
   <ItemGroup>
     <Reference Include="Altium.SDK">
       <HintPath>$(AltiumSystem)\Altium.SDK.dll</HintPath>

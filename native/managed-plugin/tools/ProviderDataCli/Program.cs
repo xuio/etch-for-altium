@@ -91,6 +91,23 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "draftsman-drawing-plan":
+            {
+                // DraftsmanDrawingCore for a JSON array of cases {desired, observed?, native_sha256?, project_path?, pcb_path?}
+                // -> the plan, or {error} when the spec is invalid.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    try
+                    {
+                        var desired = Etch.ProviderData.DraftsmanDrawingCore.Normalize(item!["desired"]!.AsObject());
+                        results.Add(Etch.ProviderData.DraftsmanDrawingCore.Plan("C:\\work\\Drawing.PcbDwf", desired, Etch.ProviderData.ProviderDocuments.QualifiedHash(desired),
+                            item["native_sha256"]?.GetValue<string>(), item["observed"]?.DeepClone() as JsonObject, item["project_path"]?.GetValue<string>(), item["pcb_path"]?.GetValue<string>()));
+                    }
+                    catch (InvalidDataException error) { results.Add(new JsonObject { ["error"] = error.Message }); }
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "schlib-placeholder-check":
             {
                 // SchLibPlaceholderCore for a JSON array of cases: {initialized: [{name, spec}]} -> {initialized, placeholder};

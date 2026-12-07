@@ -1481,6 +1481,26 @@ widen what a request may do.
   never places them in desired state. Managed plans suppress the corresponding
   raw-property aliases so one typed intent has one write authority.
 
+  `design.draftsman.drawing.plan/apply` manage whole drawings from a small spec
+  (`org.etch.draftsman-drawing` 1.0.0: pages of items with `kind` assembly-view,
+  fabrication-view, bom, note, drill-table, drill-view or layer-stack-legend, and
+  optional `side`, `at_mm`, `size_mm`, note `lines`). Items are matched by page,
+  kind and occurrence; items the spec does not name stay. Only typed calls to the
+  metadata-public Draftsman model are used: the server document's own editor view
+  (`MainServerDocumentEditorView.UI`, shown without focus when it has no view yet),
+  the public item constructors, `Pages`/`Items`, `SourceDocumentName` and
+  `IDrawingDocumentActions.UpdateBoard`. A missing document is created through
+  `OpenNewDocument(PcbDrawing)` and added to the project. Apply is hash-bound,
+  journaled, saves, closes, reopens, reads back and needs an empty second plan;
+  any failure restores the file bytes (a created document is removed from the
+  project and deleted). The route compiles only when the Draftsman extension
+  assembly is found (next to the reference System folder, else the installed
+  Altium's extension); otherwise both actions answer 501
+  `DRAFTSMAN_TYPED_ROUTE_NOT_IN_BUILD`. Known gap (Altium 26.12): constructed
+  items lack part of the style state Altium's own placement sets (scale, size and
+  note font are filled in; BOM and layer-stack legend still render with Altium
+  error dialogs), so the route is experimental.
+
   The legacy `draftsman.inspect`, `draftsman.initialize`, `draftsman.apply` and
   `draftsman.export_pdf` actions remain seed-only/canary surfaces and are not
   managed state authority. `workspace.inspect` is runtime diagnostics and
