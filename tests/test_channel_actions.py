@@ -47,6 +47,22 @@ def test_apply_is_plan_bound_compiles_and_rolls_back():
     assert "File.Copy(backup, path, true);" in body
 
 
+def test_compiled_count_mismatch_rolls_back_restores_and_drops_the_project():
+    body = SOURCE[SOURCE.index("internal static object Apply("):]
+    body = body[:body.index("\n    }\n")]
+    try_at, catch_at = body.index("        try\n"), body.index("catch (Exception error)")
+    # The project is reloaded from the saved files before the compile, and the count check sits inside the try.
+    reload_at, compile_at = body.index('phase = "reload-project";'), body.index('phase = "compile";')
+    mismatch_at = body.index('"CHANNELS_COMPILED_COUNT_MISMATCH"')
+    assert try_at < reload_at < compile_at < mismatch_at < catch_at
+    rollback = body[catch_at:]
+    restore_at, verify_at = rollback.index("File.Copy(backup, path, true);"), rollback.index("restored hash mismatch")
+    clean_at, close_at = rollback.index("prj.SetModified(false);"), rollback.index("DM_CloseProject(projectPath);")
+    # Restore, verify the hashes, then drop the clean in-memory project so the next action reads the restored file.
+    assert restore_at < verify_at < clean_at < close_at
+    assert '"CHANNELS_APPLY_ROLLED_BACK"' in rollback and '"ROLLBACK_FAILED"' in rollback
+
+
 def _plan(spec: dict) -> dict:
     out = subprocess.run(["dotnet", str(CLI), "channel-plan", "--spec", "/dev/stdin"], input=json.dumps(spec),
                          capture_output=True, text=True, check=True)
