@@ -967,6 +967,7 @@ internal static class WorkspaceActions
                     {
                         index,
                         error_kind = (int)violation.Internal_DM_ErrorKind(),
+                        error_kind_name = ProjectOptionsActions.ErrorKindName((int)violation.Internal_DM_ErrorKind()),
                         error_level = (int)violation.Internal_DM_ErrorLevel(),
                         compilation_stage = (int)violation.Internal_DM_CompilationStage(),
                         descriptor = violation.DM_DescriptorString(),

@@ -45,6 +45,19 @@ which always share one version number.
 - `design.pin_swap_option.set` with `preference_dialog_probe` no longer opens the Preferences dialog: it reads the
   `PCB:PinSwap` command state for the board (no dialog, no input) and writes the readout to `preference_result_path`;
   `preference_dialog_phase` is ignored. Outside an interactive-routing context Altium reports the command as disabled.
+- `etch sheets` refuses a sheet template that holds design objects (parts, sheet symbols, ports, wires, buses,
+  labels, power or harness objects) in the plan with `TEMPLATE_NOT_BLANK`, instead of copying them into every new
+  page.
+- `etch sheets`: a book whose sheet symbols have no sheet entries now compiles as a hierarchy. Altium's Automatic
+  net identifier scope compiles such a project flat, so child-sheet parts lost their sheet path and the netlist check
+  failed; a new book now gets the Hierarchical scope (recorded and read back after the reopen), and an existing
+  project in another scope is refused in the plan with `BOOK_HIERARCHY_COMPILES_FLAT`.
+- Sheet book netlist check: unconnected pins (one-pin nets with Altium auto names) need not be listed in
+  `expected_netlist` (they are reported in `unlisted_single_pin_nets`); a multi-part pin may be listed without its
+  part suffix (`U1.B1`); a pin Altium lists twice under the same net name counts once.
+- `etch sheets apply --allow-warning KIND` (`allowed_compile_warnings`): a per-book list of compile warning kinds
+  that do not block the apply (errors never); the receipt records it. `PROJECT_COMPILE_DIAGNOSTICS` now names the
+  blocking kinds, and compile violation rows carry `error_kind_name`.
 
 ## 1.8.3 - 2026-12-07
 

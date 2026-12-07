@@ -22,8 +22,10 @@ public static class SheetDrawingBookNetlistCore
                     throw new InvalidDataException("Duplicate expected pin member: " + member);
             }
         }
+        var expectedNets = new HashSet<string>(expected.Values, StringComparer.OrdinalIgnoreCase);
         var actual = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var unresolved = new JsonArray();
+        var unlistedSinglePin = new JsonArray();
         foreach (var net in compiled["nets"]?.AsArray().OfType<JsonObject>() ?? [])
         {
             var name = Text(net, "name") ?? Text(net, "full_name") ?? "";
@@ -60,10 +62,25 @@ public static class SheetDrawingBookNetlistCore
                     unresolved.Add(new JsonObject { ["reason"] = "DESIGNATOR_AMBIGUOUS", ["part_unique_id"] = owner, ["physical"] = physicalKey, ["logical"] = logicalKey });
                     continue;
                 }
-                var key = physicalExpected ? physicalKey! : logicalExpected ? logicalKey! : physicalKey ?? logicalKey!;
+                // A multi-part pin may be listed by its component designator without the part suffix (U1.B1 for
+                // U1A.B1): pin numbers are unique within one component, so that names one pin. Used only when the
+                // suffixed form is not listed; a plan that lists both forms leaves the bare one unmatched (mismatch).
+                var componentKey = !physicalExpected && !logicalExpected && ComponentDesignator(logical ?? physical) is { } component
+                    ? $"sheet:{page}::{component}.{pinNumber}" : null;
+                var componentExpected = componentKey is not null && expected.ContainsKey(componentKey);
+                var key = componentExpected ? componentKey! : physicalExpected ? physicalKey! : logicalExpected ? logicalKey! : physicalKey ?? logicalKey!;
+                // An unconnected pin compiles as a one-pin net with an Altium auto name (NetR1_2). It need not be
+                // listed: a one-pin net whose member and name the plan never mentions is reported, not a mismatch.
+                if (pins.Count == 1 && !expected.ContainsKey(key) && !expectedNets.Contains(name))
+                {
+                    unlistedSinglePin.Add(new JsonObject { ["member"] = key, ["net"] = name });
+                    continue;
+                }
                 if (noErcMembers?.Contains(key) == true && pins.Count == 1 && !expected.ContainsKey(key))
                     continue;
-                if (!actual.TryAdd(key, name))
+                // Altium can list an unconnected pin of a child sheet twice under the same net name; that is one
+                // membership, not a duplicate. A pin under two different net names stays unresolved.
+                if (!actual.TryAdd(key, name) && !string.Equals(actual[key], name, StringComparison.OrdinalIgnoreCase))
                     unresolved.Add(new JsonObject { ["reason"] = "COMPILED_PIN_DUPLICATE", ["member"] = key, ["net"] = name });
             }
         }
@@ -85,6 +102,7 @@ public static class SheetDrawingBookNetlistCore
             ["missing_or_wrong"] = missing,
             ["unexpected_or_wrong"] = unexpected,
             ["unresolved_native_identity"] = unresolved,
+            ["unlisted_single_pin_nets"] = unlistedSinglePin,
             ["authority"] = "Altium compiled pin-net graph keyed by native hierarchy-part UniqueIDs"
         };
         result["content_hash"] = ProviderDocuments.QualifiedHash(result);
@@ -111,6 +129,16 @@ public static class SheetDrawingBookNetlistCore
         }
         Walk(plan["objects"]!.AsArray(), "");
         return result;
+    }
+
+    /// <summary>The component designator of a multi-part part designator (U1A to U1, U12BC to U12), or null when the
+    /// designator has no letter suffix after its number.</summary>
+    internal static string? ComponentDesignator(string? designator)
+    {
+        if (string.IsNullOrEmpty(designator)) return null;
+        var end = designator.Length;
+        while (end > 0 && char.IsAsciiLetter(designator[end - 1])) end--;
+        return end < designator.Length && end > 0 && char.IsAsciiDigit(designator[end - 1]) ? designator[..end] : null;
     }
 
     private static string? Text(JsonObject row, string field) => row[field] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;

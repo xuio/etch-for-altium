@@ -4321,6 +4321,7 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "allowed_compile_warnings": "options",
         "expected_plan_hash": "handle",
         "fault_after_page": "test-only",
         "library_hashes_path": "output-path",

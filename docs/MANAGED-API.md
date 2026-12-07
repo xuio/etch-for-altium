@@ -496,6 +496,28 @@ widen what a request may do.
   update paths are source-built, with exact directory-snapshot rollback for
   updates, but remain canary-required and unpromoted until native apply,
   empty-second-plan and forced-failure rollback proofs pass.
+  Sheet book rules (`schematic.sheet_book.plan|apply`, `etch sheets`):
+  - The sheet template is copied into every new page, so it must be blank: a template with design objects (parts,
+    sheet symbols, sheet entries, ports, wires, buses, bus entries, net labels, power objects, junctions, harness
+    objects, blankets, directives, No ERC markers) is refused in the plan with `TEMPLATE_NOT_BLANK`, which names
+    each kind and count. Title-block graphics (lines, text, rectangles, images) and sheet parameters are allowed.
+  - Altium's Automatic net identifier scope compiles a project hierarchically only when some sheet symbol has a
+    sheet entry; otherwise it compiles flat and child-sheet parts lose their sheet path. A new book whose sheet
+    symbols have no entries is therefore created with the Hierarchical scope (`eFlatten_Hierarchical_GlobalPorts`:
+    sheet entry to port, power ports global); the receipt records it under `net_identifier_scope`, read back
+    after the cold reopen. An existing project in another scope is refused in the plan with
+    `BOOK_HIERARCHY_COMPILES_FLAT`; add a sheet entry or set the scope with `project.options.apply`.
+  - `expected_netlist` lists pins as `sheet:<PAGE>::<designator>.<pin>`. A multi-part pin may use the component
+    designator without the part suffix (`U1.B1` for `U1A.B1`) when the suffixed form is not listed. An
+    unconnected pin compiles as a one-pin net with an Altium auto name; it need not be listed: a one-pin net
+    whose member and net name the plan never mentions is reported in `unlisted_single_pin_nets`, not as a
+    mismatch. A pin Altium lists twice under the same net name counts once.
+  - `allowed_compile_warnings` (apply; CLI `etch sheets apply --allow-warning KIND`, repeatable) names Altium
+    compile WARNING kinds (TErrorKind names, for example `eError_NetsWithNoDrivingSource`) this book accepts.
+    Errors are never allowed. `PROJECT_COMPILE_DIAGNOSTICS` names the blocking kinds in `blocking_kinds`; each
+    compile violation row carries `error_kind_name`. The receipt records the list and the matched warnings.
+  - A rolled-back apply writes its journal to `*.rolled-back-<UTC>.json`, never to the receipt path, so a retry
+    into the same folder is not blocked by `BOOK_RECEIPT_EXISTS`.
 - `project.compile.explain`: runs the hash-aware native incremental compiler
   and records changed/removed documents, the reason for document-local versus
   full compilation, dependency scope, and optional full-compile semantic

@@ -1014,7 +1014,7 @@ ACTIONS: dict[str, dict] = {
         "state_path": "output-path", "target_path": "design-doc",
     }, restricted='sheet-book-accept'),
     'schematic.sheet_book.apply': _d('write-design', {
-        "expected_plan_hash": "handle", "fault_after_page": "test-only", "library_hashes_path": "output-path",
+        "allowed_compile_warnings": "options", "expected_plan_hash": "handle", "fault_after_page": "test-only", "library_hashes_path": "output-path",
         "library_key": "handle", "library_path": "design-doc", "plan_artifact_path": "output-path",
         "plan_path": "output-path", "project_path": "design-doc", "receipt_path": "output-path",
         "schlib_bundle_path": "output-path", "state_path": "output-path", "target_path": "design-doc",
@@ -1245,19 +1245,23 @@ VERBS: dict[str, dict] = {
         "project": "input-path",
     }),
     'sheets plan': _d('write-design', {
-        "items": "input-path", "library": "input-path", "library_hashes": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
+        "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
+        "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
     }),
     'sheets apply': _d('write-design', {
-        "items": "input-path", "library": "input-path", "library_hashes": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
+        "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
+        "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
     }),
     'sheets keep': _d('write-design', {
-        "items": "input-path", "library": "input-path", "library_hashes": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
+        "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
+        "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
     }, reaches=[["schematic.sheet_book.accept"]]),
     'sheets restore': _d('write-design', {
-        "items": "input-path", "library": "input-path", "library_hashes": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
+        "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
+        "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
     }),
     'project pull': _d('write-design', {
