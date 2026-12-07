@@ -1880,7 +1880,7 @@ Import routes in Altium 26.12 (census by `pcb.exchange.discover`, with
 | IDF board (`.emn`/`.brd`/`.idb`) | `PCB:Import` entry "IDF Board" (LoadIDF filter); typed `RT_Workspace.IImportDocument.FileImport` | no: the entry asks for the file in a modal dialog; `FileImport` imports but raises a modal Warning on the way; no ImporterManager controller | refused |
 | IPC-2581 | none installed (export only, through an OutJob) | no | refused |
 | EAGLE | ImporterManager controller "EAGLE": typed `CreateImporterFile`, `Analyze`, `Import` | yes (a new project) | `project.import format=eagle` |
-| KiCad | ImporterManager controller "KiCad"; `CanImportFile` accepts `.kicad_pro`, `.kicad_sch`, `.kicad_pcb` | no: `CreateImporterFile` returns no importer file; only the Import Wizard imports KiCad | refused |
+| KiCad | ImporterManager controller "KiCad"; `CanImportFile` accepts `.kicad_pro`, `.kicad_sch`, `.kicad_pcb` | no: `CreateImporterFile` returns no importer file; only the Import Wizard imports KiCad, and after "KiCad Design Files" + Next the wizard hides and shows a Yes/No confirmation whose question is painted text, not readable structure, so etch does not answer it (UI-driven route not live-proven) | refused |
 | OrCAD, PADS, Allegro, P-CAD, CADSTAR, Expedition | ImporterManager controllers; `CanImportFile` accepts PADS ASCII `.asc` | not proven | probe only (`pcb.exchange.discover probe_paths`) |
 | Gerber | `PCB:Import` entries "Gerber File" and "Gerber Batch" | no: menu entries with a file dialog | not wired |
 | ODB++ | no PCB import entry (CAM documents only) | no | not wired |

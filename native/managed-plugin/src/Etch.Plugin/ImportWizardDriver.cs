@@ -13,11 +13,11 @@ using System.Text.Json;
 namespace Etch.Plugin;
 
 /// <summary>
-/// Altium's Import Wizard (<c>ImporterManager:RunImporterManagerDialog</c>, the File menu's "Import Wizard"),
-/// driven page by page for an action that armed it. The wizard is one process-owned top-level window whose
-/// pages change in place. Only that window is owned: the dialog policy monitor delegates it when its exact
-/// title matches the armed session of this process (and, once mapped, its exact class); every other window
-/// that appears while the session runs is never pressed and fails the action. Controls are found by exact
+/// Altium's Import Wizard (<c>ImporterManager:RunImporterManagerDialog</c>, the File menu's "Import Wizard"):
+/// building blocks for a page-by-page driver (not wired to an action yet; KiCad is still refused). The wizard
+/// is one process-owned top-level window whose pages change in place. It is owned through an
+/// <see cref="ActionDialogPolicy"/> session with deferred declarations of its audited structures, so the
+/// dialog policy monitor delegates it to the action; any other window is never pressed and fails the action. Controls are found by exact
 /// class and caption (Win32) or automation id / name (UI Automation); there are no coordinates, global input,
 /// clipboard or focus changes.
 /// </summary>
@@ -27,11 +27,16 @@ internal static class ImportWizardDriver
     internal const string Title = "Import Wizard";
     internal const string WindowClass = "TImporterManagerForm";
     /// <summary>Audited start-page structure (config/dialog-structural-identities.json).</summary>
-    internal const string StartPageIdentity = "sha256:34b4688337379e6eed61cf82f930086058b9ee51f899f2027e6bdc7fd3b5830f";
+    internal const string StartPageIdentity = "sha256:88f59a876a6ad32f276d8378149baee20fbc62710cc3fa953e4345a46134c2a5";
     internal const string NextCaption = "&Next";
     /// <summary>Deferred: the session never presses it; the declaration makes the dialog policy monitor
     /// delegate the wizard window to this action, and any other window still fails the action.</summary>
     internal static ActionDialogPolicy.Allow Declaration => new(StartPageIdentity, WindowClass, Title, "TXPBitBtn", NextCaption,
+        ActionDialogPolicy.ControlActivation.ExactControlMouse, Deferred: true);
+    /// <summary>Audited structure of the Yes/No "Confirm" message Altium shows after the wizard's Cancel.
+    /// Deferred: handled only by <see cref="Cancel"/>, only when it is owned by the wizard window.</summary>
+    internal const string CancelConfirmIdentity = "sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb";
+    internal static ActionDialogPolicy.Allow CancelConfirm => new(CancelConfirmIdentity, "TMessageForm", "Confirm", "TXPBitBtn", "&Yes",
         ActionDialogPolicy.ControlActivation.ExactControlMouse, Deferred: true);
     private const uint BmClick = 0x00f5;
     private const uint WmClose = 0x0010;
@@ -43,7 +48,6 @@ internal static class ImportWizardDriver
     internal sealed class Armed : IDisposable
     {
         internal readonly string Action;
-        internal readonly string ExpectationPath;
         internal readonly DateTimeOffset Deadline;
         internal readonly string? RequiredClass;
         internal readonly HashSet<nint> Baseline;
@@ -56,20 +60,6 @@ internal static class ImportWizardDriver
             Deadline = DateTimeOffset.UtcNow + timeout;
             RequiredClass = requiredClass;
             Baseline = OwnTopLevel().ToHashSet();
-            var root = Path.Combine(ServerConfig.Root, "import-wizard-expectations");
-            Directory.CreateDirectory(root);
-            ExpectationPath = Path.Combine(root, Guid.NewGuid().ToString("N") + ".json");
-            File.WriteAllBytes(ExpectationPath, JsonSerializer.SerializeToUtf8Bytes(new
-            {
-                schema = "org.etch.import-wizard-expectation",
-                version = "1.0.0",
-                process_id = Environment.ProcessId,
-                action,
-                title = Title,
-                window_class = requiredClass,
-                baseline = Baseline.Select(value => value.ToInt64()).ToArray(),
-                deadline_utc = Deadline
-            }, JsonOptions.Default));
         }
 
         public void Dispose()
@@ -77,7 +67,6 @@ internal static class ImportWizardDriver
             lock (Gate)
                 if (ReferenceEquals(Active, this))
                     Active = null;
-            try { File.Delete(ExpectationPath); } catch { }
         }
     }
 
@@ -106,7 +95,8 @@ internal static class ImportWizardDriver
                 return false;
             if (armed.RequiredClass is not null && ClassOf(window) != armed.RequiredClass)
                 return false;
-            if (armed.Window != 0 && armed.Window != window)
+            // A page change may hide the form or give it a new handle; the old one must be gone first.
+            if (armed.Window != 0 && armed.Window != window && IsWindow(armed.Window) && IsWindowVisible(armed.Window))
                 return false;
             armed.Window = window;
             return true;
@@ -117,46 +107,6 @@ internal static class ImportWizardDriver
     {
         _ = GetWindowThreadProcessId(window, out var owner);
         return owner == Environment.ProcessId && GetAncestor(window, 2) == window;
-    }
-
-    /// <summary>Monitor side (it may live in another assembly of this process, so it reads the armed
-    /// expectation file, never static state): exactly one armed, unexpired session of this process; the
-    /// window has the exact title (and class once mapped), is top level, own and was not open at arming.</summary>
-    internal static bool TryDelegate(nint window, string className, string title, out string? expectationPath, out object? evidence)
-    {
-        expectationPath = null;
-        evidence = null;
-        if (title != Title || !OwnTopLevelWindow(window))
-            return false;
-        var root = Path.Combine(ServerConfig.Root, "import-wizard-expectations");
-        if (!Directory.Exists(root))
-            return false;
-        var active = new List<(string Path, string Action, DateTimeOffset Deadline)>();
-        foreach (var path in Directory.EnumerateFiles(root, "*.json", SearchOption.TopDirectoryOnly))
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(File.ReadAllBytes(path));
-                var value = document.RootElement;
-                if (value.GetProperty("schema").GetString() != "org.etch.import-wizard-expectation" || value.GetProperty("version").GetString() != "1.0.0" ||
-                    value.GetProperty("process_id").GetInt32() != Environment.ProcessId || value.GetProperty("title").GetString() != Title)
-                    continue;
-                var deadline = value.GetProperty("deadline_utc").GetDateTimeOffset();
-                if (deadline <= DateTimeOffset.UtcNow)
-                    continue;
-                if (value.TryGetProperty("window_class", out var required) && required.ValueKind == JsonValueKind.String && required.GetString() != className)
-                    continue;
-                if (value.GetProperty("baseline").EnumerateArray().Any(handle => handle.GetInt64() == window.ToInt64()))
-                    continue;
-                active.Add((path, value.GetProperty("action").GetString() ?? "", deadline));
-            }
-            catch { }
-        }
-        if (active.Count != 1)
-            return false;
-        expectationPath = active[0].Path;
-        evidence = new { action = active[0].Action, window_handle = window.ToInt64(), window_class = className, deadline_utc = active[0].Deadline };
-        return true;
     }
 
     // ---------------------------------------------------------------- page capture
@@ -199,52 +149,16 @@ internal static class ImportWizardDriver
 
     private static string PublicText(string text, bool privateText) => privateText ? text : DialogPrivacy.PublicText(text);
 
-    // ---------------------------------------------------------------- probe (read-only map)
-
-    /// <summary>Read-only map: open the wizard, capture each page; press only the wizard's own
-    /// "Next" button up to <paramref name="nextPages"/> times; then Cancel. Any other window stops it.</summary>
-    internal static object Probe(IClient client, int nextPages, string? select)
+    /// <summary>Fail fast: a new visible window (other than the wizard) is recorded and closed unpressed.</summary>
+    internal static ConcurrentQueue<object> StopOnForeign(Armed armed, nint window, List<string> actions)
     {
-        var pages = new List<object>();
-        var actions = new List<string>();
-        using var armed = Arm("project.import.wizard_probe", TimeSpan.FromSeconds(90), WindowClass);
-        using var session = ActionDialogPolicy.Start("project.import", [Declaration], TimeSpan.FromSeconds(100));
-        var task = Task.Run(async () =>
+        foreach (var other in OwnTopLevel().Where(value => value != window && !armed.Baseline.Contains(value) && IsWindowVisible(value)))
         {
-            var window = await WaitWindow(armed).ConfigureAwait(false);
-            if (window == 0) { actions.Add("no-wizard-window"); return; }
-            var page = await Settle(window, null).ConfigureAwait(false);
-            pages.Add(page);
-            for (var step = 0; step < nextPages; step++)
-            {
-                if (!armed.Foreign.IsEmpty) break;
-                if (select is { Length: > 0 })
-                    actions.Add("select:" + SelectItem(window, select));
-                var next = FindButton(page, NextCaption);
-                if (next is null || !next.Enabled) { actions.Add("next-unavailable:" + step); break; }
-                actions.Add(Press(next.Handle, page.Signature, window));
-                var after = await Settle(window, page.Signature).ConfigureAwait(false);
-                pages.Add(after);
-                if (after.Signature == page.Signature) { actions.Add("page-unchanged:" + step); break; }
-                page = after;
-            }
-            actions.Add(await Cancel(armed, window).ConfigureAwait(false));
-        });
-        string dispatch;
-        try
-        {
-            var parameters = "";
-            NativeProcessPolicy.Dispatch(client, Process, ref parameters, null);
-            dispatch = "returned";
+            RecordForeign(armed, other);
+            _ = PostMessage(other, WmClose, 0, 0);
+            actions.Add("foreign-closed:" + ClassOf(other));
         }
-        catch (Exception error) { dispatch = "error:" + error.GetType().Name; }
-        if (!task.Wait(TimeSpan.FromSeconds(100)))
-            actions.Add("probe-timeout");
-        if (armed.Window != 0 && IsWindow(armed.Window))
-            _ = PostMessage(armed.Window, WmClose, 0, 0);
-        var events = session.Snapshot();
-        return new { probe = true, dispatch, process = Process, actions, foreign_windows = armed.Foreign.ToArray(),
-            session_failure = session.Failure?.Message, session_events = events.Select(value => new { value.Status, value.DialogClass, value.DialogTitle, value.Action }).ToArray(), pages };
+        return armed.Foreign;
     }
 
     /// <summary>Selects (or checks) the one visible list/tree/check item whose UI Automation name
@@ -274,11 +188,12 @@ internal static class ImportWizardDriver
 
     // ---------------------------------------------------------------- shared steps
 
-    internal static async Task<nint> WaitWindow(Armed armed)
+    internal static async Task<nint> WaitWindow(Armed armed, TimeSpan? limit = null)
     {
-        while (DateTimeOffset.UtcNow < armed.Deadline)
+        var until = limit is { } value ? DateTimeOffset.UtcNow + value : armed.Deadline;
+        while (DateTimeOffset.UtcNow < until && DateTimeOffset.UtcNow < armed.Deadline)
         {
-            if (armed.Window != 0 && IsWindowVisible(armed.Window)) return armed.Window;
+            if (armed.Window != 0 && IsWindow(armed.Window) && IsWindowVisible(armed.Window)) return armed.Window;
             // The monitor normally delegates first; claim it directly when it has not looked yet.
             foreach (var window in OwnTopLevel().Where(value => !armed.Baseline.Contains(value) && IsWindowVisible(value)))
             {
@@ -298,7 +213,10 @@ internal static class ImportWizardDriver
         {
             if (!armed.Baseline.Add(window)) return;
         }
-        armed.Foreign.Enqueue(new { window_class = ClassOf(window), title = DialogPrivacy.PublicText(TextOf(window)), handle = window.ToInt64() });
+        Page? content = null;
+        try { content = Capture(window); } catch { }
+        armed.Foreign.Enqueue(new { window_class = ClassOf(window), title = DialogPrivacy.PublicText(TextOf(window)), handle = window.ToInt64(),
+            owner_is_wizard = armed.Window != 0 && GetWindow(window, 4) == armed.Window, content });
     }
 
     internal static void ScanForeign(Armed armed)
@@ -347,27 +265,49 @@ internal static class ImportWizardDriver
         return "EXACT_CONTROL_MOUSE";
     }
 
-    internal static async Task<string> Cancel(Armed armed, nint window)
+    /// <summary>Cancel: the wizard's own Cancel button, then only the Yes/No "Confirm" that the wizard
+    /// itself owns (audited structure, deferred declaration, pressed by the dialog session after the
+    /// monitor's independent acknowledgement). Any other window is closed unpressed.</summary>
+    internal static async Task<string> Cancel(Armed armed, nint window, ActionDialogPolicy.Driver session)
     {
-        if (!IsWindow(window)) return "closed";
+        if (!IsWindow(window) || !IsWindowVisible(window)) return "closed";
         var page = Capture(window);
-        var cancel = FindButton(page, "Cancel") ?? FindButton(page, "&Cancel");
-        if (cancel is not null && cancel.Enabled)
-            _ = PostMessage(cancel.Handle, BmClick, 0, 0);
-        else
+        var cancel = FindButton(page, "Cancel");
+        if (!IsWindowEnabled(window))
+        {
             _ = PostMessage(window, WmClose, 0, 0);
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+            return "wizard-disabled-by-modal-child:WM_CLOSE";
+        }
+        if (cancel is null || !cancel.Enabled)
+        {
+            _ = PostMessage(window, WmClose, 0, 0);
+            return "cancel-unavailable:WM_CLOSE";
+        }
+        _ = PostMessage(cancel.Handle, BmClick, 0, 0);
+        var confirmed = false;
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(20);
         while (IsWindow(window) && IsWindowVisible(window) && DateTimeOffset.UtcNow < deadline)
         {
             await Task.Delay(50).ConfigureAwait(false);
-            ScanForeign(armed);
+            foreach (var other in OwnTopLevel().Where(value => value != window && !armed.Baseline.Contains(value) && IsWindowVisible(value)))
+            {
+                if (!confirmed && ClassOf(other) == "TMessageForm" && TextOf(other) == "Confirm" && GetWindow(other, 4) == window)
+                {
+                    lock (armed.Baseline) armed.Baseline.Add(other);
+                    confirmed = true;
+                    await session.HandleDeclared(other, CancelConfirm).ConfigureAwait(false);
+                    continue;
+                }
+                RecordForeign(armed, other);
+                _ = PostMessage(other, WmClose, 0, 0);
+            }
         }
         if (IsWindow(window) && IsWindowVisible(window))
         {
             _ = PostMessage(window, WmClose, 0, 0);
-            return cancel is null ? "WM_CLOSE_IGNORED" : "cancel-ignored:WM_CLOSE";
+            return "cancel-not-closed:WM_CLOSE";
         }
-        return cancel is null ? "WM_CLOSE" : "cancel";
+        return confirmed ? "cancel+confirm-yes" : "cancel";
     }
 
     internal static List<nint> OwnTopLevel()
@@ -404,9 +344,10 @@ internal static class ImportWizardDriver
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(nint parent, WindowCallback callback, nint parameter);
     [DllImport("user32.dll")] private static extern nint GetParent(nint window);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint command);
     [DllImport("user32.dll")] internal static extern bool IsWindow(nint window);
     [DllImport("user32.dll")] internal static extern bool IsWindowVisible(nint window);
-    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(nint window);
+    [DllImport("user32.dll")] internal static extern bool IsWindowEnabled(nint window);
     [DllImport("user32.dll")] private static extern int GetDlgCtrlID(nint window);
     [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out Rect rect);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint window, StringBuilder text, int count);

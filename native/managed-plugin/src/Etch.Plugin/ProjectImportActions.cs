@@ -29,18 +29,16 @@ internal static class ProjectImportActions
     // imports only through the wizard); PADS and OrCAD have not been run yet.
     private static readonly Dictionary<string, string> Unproven = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["kicad"] = "KiCad CreateImporterFile returns no importer file on Altium 26.12 (.kicad_pro, .kicad_sch and .kicad_pcb); only the Import Wizard imports KiCad.",
+        ["kicad"] = "KiCad CreateImporterFile returns no importer file on Altium 26.12 (.kicad_pro, .kicad_sch and .kicad_pcb); only the Import Wizard imports KiCad, and its KiCad path shows a Yes/No confirmation whose question is not readable from the dialog structure, so etch does not drive it yet.",
         ["pads"] = "not live-proven yet", ["orcad"] = "not live-proven yet"
     };
     private static readonly string[] DesignExtensions = [".SchDoc", ".PcbDoc", ".SchLib", ".PcbLib", ".PrjPcb", ".OutJob", ".Harness"];
 
     internal static object Import(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "project.import params", "format", "source_paths", "output_directory", "project_name", "wizard_probe", "wizard_probe_next", "wizard_probe_select");
+        JsonFields.Only(parameters, "project.import params", "format", "source_paths", "output_directory", "project_name");
         var config = ServerConfig.Load();
         var format = (JsonFields.String(parameters, "format") ?? throw new ApiException(400, "FIELD_REQUIRED", "format")).ToLowerInvariant();
-        if (format == "kicad" && JsonFields.Bool(parameters, "wizard_probe", false))
-            return ImportWizardDriver.Probe(client, System.Math.Clamp(JsonFields.Int(parameters, "wizard_probe_next", 0), 0, 12), JsonFields.String(parameters, "wizard_probe_select"));
         if (!Controllers.TryGetValue(format, out var controllerName))
             throw new ApiException(400, "PROJECT_IMPORT_FORMAT_UNSUPPORTED", format, new { supported = Controllers.Keys, reason = Unproven.GetValueOrDefault(format) });
         var sources = JsonFields.Strings(parameters, "source_paths").Select(config.RequireAllowedPath).ToArray();

@@ -246,17 +246,6 @@ internal static class DialogPolicyMonitor
             return;
         // Delegations first: the action driver is waiting for the acknowledgement, and the advisory
         // native-text capture below can take many seconds on large dialogs (Variant Manager grids).
-        if (ImportWizardDriver.TryDelegate(window, fingerprint.ClassName, fingerprint.Title, out var wizardExpectation, out var wizardEvidence))
-        {
-            OwnedWindows[window] = new(wizardExpectation!, DateTimeOffset.UtcNow);
-            var wizardReceipt = WriteIncident("delegated-active-action", "DIALOG_POLICY_DELEGATED", fingerprint, HashFingerprint(fingerprint), null, observedUtc, null,
-                "The Import Wizard of the armed import session (this process, exact title, new window, before its deadline) is owned by its page driver.");
-            lock (Gate)
-                _lastIncident = wizardReceipt;
-            _dispatcher?.PublishHealthEvent("health.dialog.delegated", new { action = "project.import", receipt_path = wizardReceipt.ReceiptPath, owned_action = wizardEvidence });
-            WriteHealth();
-            return;
-        }
         if (TryDelegateExpectedBatchDialog(window, ref fingerprint, out var ownedAction))
         {
             fingerprintHash = HashFingerprint(fingerprint);
