@@ -26,6 +26,15 @@ which always share one version number.
 
 ### Fixed
 
+- PCB board-state apply: adding, changing or deleting a board keepout now converges. The readback of a keepout the
+  apply wrote carried its native identity details (UnionIndex provenance) under `altium.properties`, which the desired
+  resource does not have, so the second plan always blocked on the new keepout and the apply rolled back. Keepout
+  identity details are provider-owned and no longer count as a change. A keepout that was pulled from the board and
+  then changed now reads back under its own address (it used to read back under a new `u-` address). A board keepout
+  written by etch now reads back as `managed`, so removing it from the desired state deletes it, also when it is the
+  last one; a footprint's own keepouts are never planned for deletion. The keepout writer now touches only the
+  keepouts in the plan: board keepouts that the desired state only observes stay as they are (they used to be
+  removed without a plan entry).
 - PCB board-state apply: a board whose components were moved no longer opens with stale connection lines. Moving a
   component through its X/Y state left its nets' connection lines at the old pad positions, and the save wrote them;
   on every later open the first connectivity refresh rebuilt them and set the document's modified flag, so a

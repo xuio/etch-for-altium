@@ -85,8 +85,11 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         replace_collections.add("polygon")
     for address in sorted(observed):
         before = observed[address]; resource_type = before.get("resource_type", "")
-        managed_polygon = resource_type == "polygon" and before.get("ownership") == "managed"
-        if (resource_type not in replace_collections and not managed_polygon) or address in desired:
+        managed_owned = resource_type in {"polygon", "keepout"} and before.get("ownership") == "managed"
+        if (resource_type not in replace_collections and not managed_owned) or address in desired:
+            continue
+        # A footprint's own keepout belongs to its component; the keepout writer never removes it.
+        if resource_type == "keepout" and before.get("altium", {}).get("component_key") is not None:
             continue
         before_hash = qualified_hash(before); risk = _risk(resource_type)
         approval = _approval(address, risk, before_hash, None); approved = _approval_key(approval) in granted
@@ -183,6 +186,10 @@ def _index(collections: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, 
 
 def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[str, Any]]:
     ignored = set(after.get("ignore_changes", []))
+    # A keepout's native identity (UnionIndex/UniqueID provenance) is provider-owned: the writer derives it from the
+    # address and never reads it, so a difference there is no change (the C# twin DesignPlanCore agrees).
+    if after.get("resource_type") == "keepout":
+        ignored.add("/altium/properties")
     changes: list[dict[str, Any]] = []
     _walk("/spec", None if before is None else before.get("spec"), after.get("spec"), ignored, changes)
     _walk("/altium", None if before is None else before.get("altium"), after.get("altium"), ignored, changes)
