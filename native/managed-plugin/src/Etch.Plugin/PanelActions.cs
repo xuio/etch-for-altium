@@ -58,6 +58,9 @@ internal static class PanelActions
             version = "1.0.0",
             path,
             sha256 = exists ? PcbTopologyActions.Hash(path) : null,
+            // What apply takes as expected_sha256: the file hash, or "absent" when apply will create the panel document.
+            expected_sha256 = exists ? PcbTopologyActions.Hash(path) : "absent",
+            creates_document = !exists,
             project_path = project,
             project_sha256 = project is null ? null : PcbTopologyActions.Hash(project),
             layout = PanelLayoutCore.ToJson(layout),
@@ -78,7 +81,7 @@ internal static class PanelActions
         if (exists)
             PcbTopologyActions.GuardHash(path, expected);
         else if (expected != "absent")
-            throw new ApiException(409, "NATIVE_STATE_STALE", path, new { expected, actual = "absent" });
+            throw new ApiException(409, "NATIVE_STATE_STALE", $"{path} does not exist yet: pass expected_sha256 \"absent\" (the plan's expected_sha256) and apply creates the panel document.", new { expected, actual = "absent" });
         if (project is not null)
             PcbTopologyActions.GuardHash(project, PcbTopologyActions.Required(parameters, "expected_project_sha256"));
         var ring = layout.Outline.Ring();

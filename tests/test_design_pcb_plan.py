@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from etch_for_altium.design_merkle import build_bundle, qualified_hash
-from etch_for_altium.design_plan import approval_ledger, approval_request, build_pcb_plan
+from etch_for_altium.design_plan import LOSS_TANGENT_UNWRITABLE, _unwritable_change, approval_ledger, approval_request, build_pcb_plan
 from etch_for_altium.pcb_mirror import project
 from monorepo_files import require  # noqa: E402
 
@@ -143,3 +143,34 @@ def test_polygon_reorder_is_one_document_resource_and_never_polygon_churn(tmp_pa
     desired_polygons = {row["address"]: qualified_hash(row) for row in desired["collections"]["polygons"]
                         if row["resource_type"] == "polygon"}
     assert desired_polygons == observed_polygons
+
+
+
+def _row(layer_id: int, loss: int | None) -> dict:
+    return {"layer_id": layer_id, "name": f"L{layer_id}", "dielectric": None if loss is None else {"loss_tangent_ppb": loss}}
+
+
+def test_a_loss_tangent_change_is_unwritable_and_blocks_the_plan():
+    """Altium keeps a dielectric's loss tangent after the setter (live: read back 0 after writing 0.02), so the plan
+    blocks it instead of an apply that rolls back on a non-empty second plan."""
+    fine = [{"path": "/spec/layers/2/dielectric/loss_tangent_ppb", "before": 0, "after": 20_000_000}]
+    assert _unwritable_change("layer-stack", fine) == LOSS_TANGENT_UNWRITABLE
+    assert _unwritable_change("rule", fine) is None
+    coarse = [{"path": "/spec/layers", "before": [_row(1, 0), _row(32, None)],
+               "after": [_row(1, 0), _row(39, 15_000_000), _row(32, None)]}]
+    assert _unwritable_change("layer-stack", coarse) == LOSS_TANGENT_UNWRITABLE
+
+
+def test_a_layer_count_change_keeping_loss_tangents_is_writable():
+    kept = [{"path": "/spec/layers", "before": [_row(1, 20_000_000), _row(32, None)],
+             "after": [_row(1, 20_000_000), _row(39, 0), _row(2, 0), _row(32, None)]}]
+    assert _unwritable_change("layer-stack", kept) is None
+    other = [{"path": "/spec/layers/0/copper_thickness_nm", "before": 35_560, "after": 38_100}]
+    assert _unwritable_change("layer-stack", other) is None
+
+def test_the_csharp_planner_has_the_same_loss_tangent_rule():
+    source = (ROOT / "native/managed-plugin/src/Etch.ProviderData/DesignPlanCore.cs").read_text()
+    assert "var unwritable = UnwritableChange(resourceType, changes);" in source
+    assert "loss_tangent_ppb is not writable through Altium's API (the dielectric keeps its old loss tangent); keep the observed value and set it in Altium's Layer Stack Manager" in source
+    assert LOSS_TANGENT_UNWRITABLE == ("loss_tangent_ppb is not writable through Altium's API (the dielectric keeps its old "
+                                       "loss tangent); keep the observed value and set it in Altium's Layer Stack Manager")

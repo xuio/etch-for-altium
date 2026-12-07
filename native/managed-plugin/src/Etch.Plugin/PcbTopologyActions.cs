@@ -44,6 +44,7 @@ internal static class PcbTopologyActions
         if (prefix.Length < 3)
             throw new ApiException(400, "MANAGED_PREFIX_TOO_SHORT", prefix);
         var specs = Array(parameters, "routes");
+        RejectZeroLengthTracks(specs);
         var reconnect = Array(parameters, "reconnect");
         var desired = new HashSet<int>();
         var backup = Backup(context.Path);
@@ -253,11 +254,21 @@ internal static class PcbTopologyActions
 
     internal static object PlanesApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.planes.apply params", "path", "expected_sha256", "managed_prefix", "internal_planes", "split_planes", "teardrops");
+        JsonFields.Only(parameters, "pcb.planes.apply params", "path", "expected_sha256", "managed_prefix", "internal_planes", "split_planes", "split_region_nets", "teardrops");
         var context = Open(client, parameters, true);
         GuardHash(context.Path, Required(parameters, "expected_sha256"));
         var prefix = Required(parameters, "managed_prefix");
         var requestedSplit = Array(parameters, "split_planes");
+        var regionNets = Array(parameters, "split_region_nets");
+        // Altium derives the split planes of an internal plane from the split lines (tracks) drawn on that plane layer and
+        // rebuilds them on every open: an IPCB_SplitPlane written directly is gone after save/reopen (proven on 26.12, also
+        // with a via of the split net inside it). Refused before anything is written; the lines plus split_region_nets
+        // are the native route.
+        if (requestedSplit.Length > 0)
+            throw new ApiException(409, "SPLIT_PLANE_NEEDS_SPLIT_LINES",
+                "Altium derives split planes from split lines on the plane layer and rebuilds them on open; a split plane written directly is not saved. " +
+                "Draw the split boundary as tracks on the plane layer (pcb.routing.topology.apply, layer = the plane, width = the split clearance), then set the net of the derived region with split_region_nets [{layer, at_nm, net_name}] (a point inside the region).",
+                new { split_planes = requestedSplit.Length, use = new[] { "pcb.routing.topology.apply", "pcb.planes.apply split_region_nets" } });
         if (Array(parameters, "teardrops").Length > 0)
             throw new ApiException(409, "USE_EXPLICIT_TEARDROP_TOPOLOGY", "AD26 does not persist direct TearDrop-bit mutation; use pcb.teardrops.apply with reviewed native copper contours.");
         var desired = new HashSet<int>();
@@ -348,6 +359,23 @@ internal static class PcbTopologyActions
                         ownership_index = ownership
                     });
                 }
+                foreach (var spec in regionNets)
+                {
+                    JsonFields.Only(spec, "split region net", "layer", "at_nm", "net_name");
+                    var region = SplitRegionAt(context.Board, Objects(context.Board), spec);
+                    var net = Required(spec, "net_name");
+                    if (!nets.TryGetValue(net, out var nativeNet))
+                        throw new ApiException(404, "PLANE_NET_NOT_FOUND", net);
+                    if (string.Equals(RoomActions.NetName(region), net, StringComparison.OrdinalIgnoreCase))
+                    {
+                        applied.Add(new { kind = "split-region-net", op = "noop", layer = Required(spec, "layer"), net_name = net });
+                        continue;
+                    }
+                    region.BeginModify();
+                    region.SetState_Net(nativeNet);
+                    region.EndModify();
+                    applied.Add(new { kind = "split-region-net", op = "assign", layer = Required(spec, "layer"), net_name = net });
+                }
                 foreach (var stale in initial.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject") && OwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex())))
                 {
                     context.Board.RemovePCBObject(stale);
@@ -397,6 +425,12 @@ internal static class PcbTopologyActions
                         code = "split-plane-readback-mismatch",
                         native_count = owned.Length
                     });
+            }
+            foreach (var spec in regionNets)
+            {
+                var region = SplitRegionAt(persistedBoard, persisted, spec);
+                if (!string.Equals(RoomActions.NetName(region), Required(spec, "net_name"), StringComparison.OrdinalIgnoreCase))
+                    differences.Add(new { kind = "split-region-net", layer = Required(spec, "layer"), expected = Required(spec, "net_name"), actual = RoomActions.NetName(region) });
             }
             var managedCount = persisted.Count(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject") && OwnedBy(value, prefix));
             if (managedCount != desired.Count)
@@ -959,6 +993,39 @@ internal static class PcbTopologyActions
         throw new ApiException(404, "PCB_LAYER_NOT_FOUND", name);
     }
     private static object SplitDetail(PCB.IPCB_Board board, PCB.IPCB_SplitPlane value) => new { unique_id = value.GetState_UniqueId(), ownership_index = value.GetState_UnionIndex(), layer = RoomActions.LayerName(board, value), net_name = RoomActions.NetName(value), poured = value.GetState_AreaSize() > 0, points_nm = Enumerable.Range(0, value.GetState_PointCount()).Select(index => { var segment = PCB.IPCB_SplitPlaneHelper.GetState_Segments(value, index); return new[] { NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy) }; }).ToArray() };
+    /// <summary>The smallest derived split region on the spec's plane layer whose outline contains at_nm.</summary>
+    private static PCB.IPCB_SplitPlane SplitRegionAt(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, JsonElement spec)
+    {
+        var layer = Required(spec, "layer");
+        _ = Layer(board, layer, true);
+        if (!spec.TryGetProperty("at_nm", out var at) || at.ValueKind != JsonValueKind.Array || at.GetArrayLength() != 2 || !at[0].TryGetInt64(out var x) || !at[1].TryGetInt64(out var y))
+            throw new ApiException(400, "INTEGER_POINT_REQUIRED", "at_nm");
+        var hits = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject"))
+            .Select(value => AltiumCast.Pcb<PCB.IPCB_SplitPlane>(value, "eSplitPlaneObject"))
+            .OfType<PCB.IPCB_SplitPlane>()
+            .Where(value => RenderLayerResolver.SameLayerName(layer, RoomActions.LayerName(board, value)))
+            .Select(value => (Plane: value, Ring: Enumerable.Range(0, value.GetState_PointCount()).Select(index => { var segment = PCB.IPCB_SplitPlaneHelper.GetState_Segments(value, index); return (X: (double)NativeUnits.CoordToNanometers(segment.Vx), Y: (double)NativeUnits.CoordToNanometers(segment.Vy)); }).ToArray()))
+            .Where(value => value.Ring.Length >= 3 && Contains(value.Ring, x, y))
+            .OrderBy(value => Math.Abs(Area(value.Ring)))
+            .ToArray();
+        return hits.Length > 0 ? hits[0].Plane : throw new ApiException(404, "SPLIT_REGION_NOT_FOUND",
+            $"No split region on {layer} contains ({x}, {y}) nm. Draw the split lines on the plane layer first; Altium derives the regions from them.", new { layer, at_nm = new[] { x, y } });
+    }
+    private static bool Contains((double X, double Y)[] ring, double x, double y)
+    {
+        var inside = false;
+        for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+            if ((ring[i].Y > y) != (ring[j].Y > y) && x < (ring[j].X - ring[i].X) * (y - ring[i].Y) / (ring[j].Y - ring[i].Y) + ring[i].X)
+                inside = !inside;
+        return inside;
+    }
+    private static double Area((double X, double Y)[] ring)
+    {
+        var sum = 0d;
+        for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+            sum += (ring[j].X + ring[i].X) * (ring[j].Y - ring[i].Y);
+        return sum / 2;
+    }
     private static bool SplitMatches(PCB.IPCB_Board board, PCB.IPCB_SplitPlane value, JsonElement spec)
     {
         if (!RenderLayerResolver.SameLayerName(Required(spec, "layer"), RoomActions.LayerName(board, value)) || !string.Equals(RoomActions.NetName(value), Required(spec, "net_name"), StringComparison.OrdinalIgnoreCase))
@@ -1025,6 +1092,37 @@ internal static class PcbTopologyActions
         if (!parent.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array || value.GetArrayLength() < 3)
             throw new ApiException(400, "POLYGON_POINTS_REQUIRED", name);
         return value.EnumerateArray().Select(point => point.ValueKind == JsonValueKind.Array && point.GetArrayLength() == 2 && point[0].TryGetInt64(out var x) && point[1].TryGetInt64(out var y) ? new[] { x, y } : throw new ApiException(400, "INVALID_POINT", name)).ToArray();
+    }
+    /// <summary>Refuses every route track whose two ends land on the same native coordinate, before the backup and
+    /// before anything is written. Altium keeps such a track in memory but does not save it, so the apply used to fail
+    /// only after the save with ROUTING_READBACK_MISMATCH (route-missing). Malformed points are left to the normal
+    /// per-route validation.</summary>
+    internal static void RejectZeroLengthTracks(JsonElement[] specs)
+    {
+        var ids = new List<string>();
+        foreach (var spec in specs)
+        {
+            if (spec.ValueKind != JsonValueKind.Object || JsonFields.String(spec, "family") != "track"
+                || !spec.TryGetProperty("properties", out var props) || props.ValueKind != JsonValueKind.Object
+                || !TryPoint(props, "start_nm", out var start) || !TryPoint(props, "end_nm", out var end))
+                continue;
+            if (NativeUnits.NanometersToCoord(start[0]) == NativeUnits.NanometersToCoord(end[0]) && NativeUnits.NanometersToCoord(start[1]) == NativeUnits.NanometersToCoord(end[1]))
+                ids.Add(JsonFields.String(spec, "id") ?? "");
+        }
+        if (ids.Count > 0)
+            throw new ApiException(400, "ZERO_LENGTH_TRACK", $"{ids.Count} route track(s) have the same start and end point; Altium does not save a zero-length track. Remove them or give them length.", new
+            {
+                route_ids = ids.Take(32).ToArray(),
+                count = ids.Count
+            });
+    }
+    private static bool TryPoint(JsonElement props, string name, out long[] point)
+    {
+        point = [];
+        if (!props.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2 || !value[0].TryGetInt64(out var x) || !value[1].TryGetInt64(out var y))
+            return false;
+        point = [x, y];
+        return true;
     }
     private static JsonElement Object(JsonElement parent, string name) => parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Object ? value : throw new ApiException(400, "OBJECT_REQUIRED", name); internal static JsonElement[] Array(JsonElement parent, string name)
     {

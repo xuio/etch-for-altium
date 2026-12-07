@@ -72,11 +72,12 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         if approved:
             approvals.append(deepcopy(approval))
         promoted = _is_promoted(after, resource_type)
-        if not promoted or not approved:
+        unwritable = _unwritable_change(resource_type, changes)
+        if not promoted or not approved or unwritable is not None:
             blocker = deepcopy(operation)
             blocker["action"] = "blocked"
-            blocker["reason"] = (f"writer not promoted for resource_type={resource_type}"
-                                 if not promoted else "exact approval tuple is absent")
+            blocker["reason"] = unwritable or (f"writer not promoted for resource_type={resource_type}"
+                                               if not promoted else "exact approval tuple is absent")
             blockers.append(blocker)
     replace_collections = {resource.get("resource_type") for resource in desired.values()
                            if resource.get("ownership") == "managed" and resource.get("resource_type") in {"grid", "guide", "layer-set", "keepout"}}
@@ -182,6 +183,43 @@ def _index(collections: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, 
             raise ValueError(f"duplicate design resource address: {resource['address']}")
         result[resource["address"]] = resource
     return result
+
+
+LOSS_TANGENT_UNWRITABLE = ("loss_tangent_ppb is not writable through Altium's API (the dielectric keeps its old loss "
+                           "tangent); keep the observed value and set it in Altium's Layer Stack Manager")
+
+
+def _layer_loss_tangents(node: Any) -> dict[int, int]:
+    values: dict[int, int] = {}
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            dielectric = value.get("dielectric")
+            if isinstance(value.get("layer_id"), int) and isinstance(dielectric, dict) \
+                    and isinstance(dielectric.get("loss_tangent_ppb"), int):
+                values[value["layer_id"]] = dielectric["loss_tangent_ppb"]
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+    visit(node)
+    return values
+
+
+def _unwritable_change(resource_type: str, changes: list[dict[str, Any]]) -> str | None:
+    """A change no native setter can make (twin of DesignPlanCore.UnwritableChange): Altium 26.12 keeps a dielectric's
+    loss tangent after IPCB_DielectricLayer.SetState_DielectricLossTangent, so a desired loss_tangent_ppb that differs
+    from the observed one (0 for a new layer) never converges."""
+    if resource_type != "layer-stack":
+        return None
+    for change in changes:
+        if change["path"].endswith("/loss_tangent_ppb"):
+            return LOSS_TANGENT_UNWRITABLE
+        before = _layer_loss_tangents(change.get("before"))
+        if any(value != before.get(layer, 0) for layer, value in _layer_loss_tangents(change.get("after")).items()):
+            return LOSS_TANGENT_UNWRITABLE
+    return None
 
 
 def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[str, Any]]:

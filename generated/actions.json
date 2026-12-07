@@ -2931,6 +2931,7 @@
         "managed_prefix": "value",
         "path": "design-doc",
         "split_planes": "value",
+        "split_region_nets": "value",
         "teardrops": "value"
       }
     },

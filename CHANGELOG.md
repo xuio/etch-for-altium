@@ -77,6 +77,29 @@ which always share one version number.
 - `etch sheets apply --allow-warning KIND` (`allowed_compile_warnings`): a per-book list of compile warning kinds
   that do not block the apply (errors never); the receipt records it. `PROJECT_COMPILE_DIAGNOSTICS` now names the
   blocking kinds, and compile violation rows carry `error_kind_name`.
+- `pcb.routing.topology.apply` refuses a track whose two ends land on the same native coordinate before anything is
+  written (`ZERO_LENGTH_TRACK`, with the route ids). Altium does not save such a track, so the apply used to roll back
+  after the save with `ROUTING_READBACK_MISMATCH`.
+- `pcb.panel.plan` reports `expected_sha256` (the file hash, or `absent` with `creates_document: true` when apply will
+  create the panel document); the refusal for a wrong hash on a missing panel says what to pass.
+- Object records (`pcb.query` and the other C6 reads, schema 1.2.0): a PCB child (pad, body, text) reports
+  `owner.physical_designator`, the owner's annotated designator (for example `R4_CHB` on a multi-channel board);
+  `owner.designator` stays the source designator.
+- `design.draftsman.drawing.plan` returns `plan_hash` (the value apply takes as `expected_plan_hash`), like the other
+  plan/apply pairs; `content_hash` stays.
+- `design.pcb.apply` layer stacks: `LAYER_ROLE_MISMATCH` names the expected role (`internal-plane` for
+  `eV6_InternalPlane1..16`, else `signal`) and the `plane_net_address` rule; a lossy re-export caused by a plane net
+  without an address carries a hint. MANAGED-API has an example for a layer-count change.
+- A connectivity operation for differential pairs points to `pcb.diff_pairs.plan/apply`.
+- `pcb.planes.apply` sets the net of a split-plane region (`split_region_nets: [{layer, at_nm, net_name}]`). Altium
+  derives split planes from split lines on the plane layer and rebuilds them on open, so a directly written split plane
+  was lost on save; `split_planes` is now refused before writing (`SPLIT_PLANE_NEEDS_SPLIT_LINES`) with the native
+  route: draw the split lines with `pcb.routing.topology.apply`, then set the region net.
+- `design.pcb.plan` blocks a change of a dielectric's `loss_tangent_ppb`: Altium keeps the old value after the
+  setter, so the apply could only roll back. The writer also checks the value in memory (`LOSS_TANGENT_NOT_WRITABLE`).
+- IPC batch footprints: `DepopulateBalls`/`RepopulateBalls` on a BGA/LGA row need `MatrixType` `SD` (Altium's
+  generator ignores them for a full matrix and kept the ball), refused at input as `IPC_DEPOPULATE_NEEDS_SD_MATRIX`;
+  a full matrix whose `PinCount` is not `Nmax` is `IPC_FULL_MATRIX_PIN_COUNT_MISMATCH`. New depopulate canary.
 
 ## 1.8.3 - 2026-12-07
 
