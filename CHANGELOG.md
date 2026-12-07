@@ -13,6 +13,11 @@ which always share one version number.
   construction, split-plane readback, testpoint side of pads, via-template profiles and mirror checks, footprint
   pad state, and the ECO object identity fields (pins, parts, nets). A source test lists every remaining type test
   on an Altium interface with the reason its kind is already fixed (`native/managed-plugin/altium-type-tests.json`).
+- `pcb.connectivity.apply` `assign-primitive-net` now keeps the net on a pad that had none. Altium saves a
+  primitive's net from the net's member list; setting the net alone left the pad outside every net, so the save
+  dropped it and the apply rolled back with `CONNECTIVITY_READBACK_MISMATCH`. The apply now adds the primitive to the
+  net, re-analyses the old and new nets before the save (`reanalyzed_nets` in the result) so a fresh open leaves the
+  board unmodified, and a readback mismatch reports `expected_net` and `actual_net`.
 
 ### Added
 

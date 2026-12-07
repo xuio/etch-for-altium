@@ -27,6 +27,22 @@ internal static class PcbConnectionLines
         return nets.Keys.ToArray();
     }
 
+    /// <summary>IPCB_Board.AnalyzeNet for each named net that is on the board (names not found are skipped); returns the
+    /// analysed net names, sorted. For writes that move a primitive from one net to another without moving a component.</summary>
+    internal static string[] ReanalyzeNetsNamed(PCB.IPCB_Board board, IEnumerable<string> names)
+    {
+        var wanted = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+        if (wanted.Count == 0)
+            return [];
+        var nets = new SortedDictionary<string, PCB.IPCB_Net>(StringComparer.Ordinal);
+        foreach (var primitive in PcbRuleActions.Objects(board))
+            if (AltiumCast.Pcb<PCB.IPCB_Net>(primitive, "eNetObject") is { } net && net.GetState_Name() is { Length: > 0 } name && wanted.Contains(name))
+                nets.TryAdd(name, net);
+        foreach (var net in nets.Values)
+            board.AnalyzeNet(net);
+        return nets.Keys.ToArray();
+    }
+
     /// <summary>ReanalyzeNetsOf for the components with these designators (none: nothing analysed).</summary>
     internal static string[] ReanalyzeNetsOfDesignators(PCB.IPCB_Board board, IEnumerable<string> designators)
     {
