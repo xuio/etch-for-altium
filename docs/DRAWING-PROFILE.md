@@ -57,6 +57,27 @@ Compared with 1.0.0:
 | pin-1 marker | not ruled | any mark (dot, chamfer, line, number); a house profile may require a filled top-overlay dot (`footprint.pin1_marker.filled_overlay_dot_required`) |
 | `etch lint` on a PcbLib or PcbLib bundle | no footprint rules | the footprint rules above plus `no_simple_extruded_3d_bodies` |
 
+## Behaviour changes in etch-default 1.2.0
+
+Compared with 1.1.0, designator prefixes follow the part class (`symbol.designator_prefixes`):
+
+| part class | 1.1.0 | 1.2.0 |
+|---|---|---|
+| connector | `J`, `P` or `CN` | `X` (`connector_prefixes`); `J`, `P`, `CN` are still recognized as connectors (`legacy_connector_prefixes`) so an existing library keeps its drawing rules |
+| LED | `D` or `LED` | `LED` |
+| crystal, oscillator | `Y` | `Y`, never `QZ` (or `X`, now the connector prefix) |
+| mounting hole | not ruled | `BH` |
+| transformer | `T` | `T` |
+| single-pin test electrode | not ruled | `TE` |
+| ferrite bead | `FB` | `FB` |
+
+`by_class` holds the prefix per class and `legacy_by_class` the prefixes the lint recognizes as that class. The
+symbol lint warns (`L-PREFIX`) when a part of a known class has another prefix; the class comes from the caller
+(a resource or operation `class`), from a connector prefix or connector class override, or from a prefix that
+names one class only (`QZ`; not `D`, which may be a diode). A component IR document warns (`designator-prefix`)
+when its `category` names a class with another prefix. etch never renames an existing part: the warning names the
+profile key, and a project profile may keep its own prefixes (for example `"connector_prefixes": ["J"]`).
+
 A house that wants the filled pin-1 dot, for example, extends `etch-default`:
 
 ```json
@@ -163,7 +184,7 @@ finding below. A key covers all keys below it.
 | memory interfaces: clock, special/control, address, data from the top with one row between blocks; numeric bus order; CK/CKB, WCK and DQS pairs as sub-groups; sub-channel on the memory-facing edge with ZQ left, aligned with the control block | `symbol.grouping.memory_interface` | builder (sequential parts keep the declared block order); not checked: F14 |
 | electrical types stay semantic | `symbol.pin_semantics.electrical_type_stays_semantic` | builder (role to type map, explicit override) |
 | every released pin carries hidden metadata: original name, interface, signal role, power domain, pair, polarity, required connection, NC policy, semantic source; derived from the pin table, explicit overrides only; mandatory networks stated as requirements; NC must not connect, DNU/RFU/TEST follow the datasheet; orphan or duplicate override is a release error | `symbol.pin_semantics` | Symbol IR carries original name, interface, signal role, power domain, pair and polarity; the rest: F5 |
-| designator prefixes from the BOM role, uppercase, approved list | `symbol.designator_prefixes` | not yet enforced (F15) |
+| designator prefixes from the part class (connector `X`, LED `LED`, crystal and oscillator `Y`, mounting hole `BH`, transformer `T`, test electrode `TE`, ferrite bead `FB`), uppercase, approved list | `symbol.designator_prefixes` | symbol lint (L-PREFIX warning), component IR (`designator-prefix` warning); uppercase and the approved list: not yet enforced (F15) |
 
 ### Direct-glyph passives
 

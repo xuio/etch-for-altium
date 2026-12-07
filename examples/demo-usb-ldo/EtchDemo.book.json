@@ -31,9 +31,9 @@
   },
   {
    "kind": "symbol",
-   "id": "J1",
+   "id": "X1",
    "lib_ref": "USB_C_POWER",
-   "designator": "J1",
+   "designator": "X1",
    "at": {
     "x": 8000000,
     "y": 57000000
@@ -355,7 +355,7 @@
   },
   {
    "kind": "power_port",
-   "id": "P-J1G",
+   "id": "P-X1G",
    "net": "GND",
    "style": "power_gnd",
    "at": {
@@ -411,9 +411,9 @@
   },
   {
    "kind": "symbol",
-   "id": "D1",
+   "id": "LED1",
    "lib_ref": "LED",
-   "designator": "D1",
+   "designator": "LED1",
    "at": {
     "x": 71000000,
     "y": 46000000
@@ -423,9 +423,9 @@
   },
   {
    "kind": "symbol",
-   "id": "J2",
+   "id": "X2",
    "lib_ref": "HDR_1X2",
-   "designator": "J2",
+   "designator": "X2",
    "at": {
     "x": 88000000,
     "y": 57000000
@@ -583,7 +583,7 @@
   },
   {
    "kind": "wire",
-   "id": "W-D1G",
+   "id": "W-LED1G",
    "vertices": [
     {
      "x": 71000000,
@@ -597,7 +597,7 @@
   },
   {
    "kind": "power_port",
-   "id": "W-D1GP",
+   "id": "W-LED1GP",
    "net": "GND",
    "style": "power_gnd",
    "at": {
@@ -608,7 +608,7 @@
   },
   {
    "kind": "wire",
-   "id": "W-J2G",
+   "id": "W-X2G",
    "vertices": [
     {
      "x": 86000000,
@@ -626,7 +626,7 @@
   },
   {
    "kind": "power_port",
-   "id": "P-J2G",
+   "id": "P-X2G",
    "net": "GND",
    "style": "power_gnd",
    "at": {
@@ -647,9 +647,9 @@
   },
   {
    "kind": "symbol",
-   "id": "J3",
+   "id": "X3",
    "lib_ref": "HDR_1X6",
-   "designator": "J3",
+   "designator": "X3",
    "at": {
     "x": 8000000,
     "y": 29000000
@@ -659,7 +659,7 @@
   },
   {
    "kind": "wire",
-   "id": "W-J3P",
+   "id": "W-X3P",
    "vertices": [
     {
      "x": 15000000,
@@ -737,7 +737,7 @@
   },
   {
    "kind": "wire",
-   "id": "W-J3G",
+   "id": "W-X3G",
    "vertices": [
     {
      "x": 15000000,
@@ -755,7 +755,7 @@
   },
   {
    "kind": "power_port",
-   "id": "P-J3G",
+   "id": "P-X3G",
    "net": "GND",
    "style": "power_gnd",
    "at": {
@@ -1329,10 +1329,10 @@
     "sheet:SENSOR::R6.2",
     "sheet:SENSOR::U2.8",
     "sheet:TOP::C2.2",
-    "sheet:TOP::J2.1",
-    "sheet:TOP::J3.1",
     "sheet:TOP::R3.2",
-    "sheet:TOP::U1.5"
+    "sheet:TOP::U1.5",
+    "sheet:TOP::X2.1",
+    "sheet:TOP::X3.1"
    ],
    "scope": "project"
   },
@@ -1341,23 +1341,23 @@
    "members": [
     "sheet:SENSOR::R6.1",
     "sheet:SENSOR::U2.3",
-    "sheet:TOP::J3.4"
+    "sheet:TOP::X3.4"
    ],
    "scope": "project"
   },
   {
    "net": "CC1",
    "members": [
-    "sheet:TOP::J1.2",
-    "sheet:TOP::R1.2"
+    "sheet:TOP::R1.2",
+    "sheet:TOP::X1.2"
    ],
    "scope": "project"
   },
   {
    "net": "CC2",
    "members": [
-    "sheet:TOP::J1.3",
-    "sheet:TOP::R2.2"
+    "sheet:TOP::R2.2",
+    "sheet:TOP::X1.3"
    ],
    "scope": "project"
   },
@@ -1371,29 +1371,22 @@
     "sheet:SENSOR::U2.7",
     "sheet:TOP::C1.1",
     "sheet:TOP::C2.1",
-    "sheet:TOP::D1.2",
-    "sheet:TOP::J1.4",
-    "sheet:TOP::J1.5",
-    "sheet:TOP::J2.2",
-    "sheet:TOP::J3.5",
+    "sheet:TOP::LED1.2",
     "sheet:TOP::R1.1",
     "sheet:TOP::R2.1",
-    "sheet:TOP::U1.2"
+    "sheet:TOP::U1.2",
+    "sheet:TOP::X1.4",
+    "sheet:TOP::X1.5",
+    "sheet:TOP::X2.2",
+    "sheet:TOP::X3.5"
    ],
    "scope": "project"
   },
   {
    "net": "LED_A",
    "members": [
-    "sheet:TOP::D1.1",
+    "sheet:TOP::LED1.1",
     "sheet:TOP::R3.1"
-   ],
-   "scope": "project"
-  },
-  {
-   "net": "NetJ3_6",
-   "members": [
-    "sheet:TOP::J3.6"
    ],
    "scope": "project"
   },
@@ -1405,11 +1398,18 @@
    "scope": "project"
   },
   {
+   "net": "NetX3_6",
+   "members": [
+    "sheet:TOP::X3.6"
+   ],
+   "scope": "project"
+  },
+  {
    "net": "SCL",
    "members": [
     "sheet:SENSOR::R5.1",
     "sheet:SENSOR::U2.2",
-    "sheet:TOP::J3.3"
+    "sheet:TOP::X3.3"
    ],
    "scope": "project"
   },
@@ -1418,7 +1418,7 @@
    "members": [
     "sheet:SENSOR::R4.1",
     "sheet:SENSOR::U2.1",
-    "sheet:TOP::J3.2"
+    "sheet:TOP::X3.2"
    ],
    "scope": "project"
   },
@@ -1426,9 +1426,9 @@
    "net": "VBUS",
    "members": [
     "sheet:TOP::C1.2",
-    "sheet:TOP::J1.1",
     "sheet:TOP::U1.1",
-    "sheet:TOP::U1.3"
+    "sheet:TOP::U1.3",
+    "sheet:TOP::X1.1"
    ],
    "scope": "project"
   }

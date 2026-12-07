@@ -1,6 +1,6 @@
 {
  "schema": "org.etch.drawing-profile",
- "version": "1.1.0",
+ "version": "1.2.0",
  "name": "etch-default",
  "description": "etch's built-in drawing rules for schematic symbols, sheets, footprints, 3D models, names, exact clones and release gates (docs/DRAWING-PROFILE.md).",
  "precedence": [
@@ -373,20 +373,55 @@
     "LED",
     "Q",
     "U",
-    "J",
     "X",
     "Y",
     "TP",
-    "T"
+    "T",
+    "TE",
+    "BH"
    ],
    "uppercase": true,
    "prefix_from_bom_role": true,
    "never_inherit_prefix_from_style_source": true,
    "connector_prefixes": [
+    "X"
+   ],
+   "legacy_connector_prefixes": [
     "J",
     "P",
     "CN"
-   ]
+   ],
+   "by_class": {
+    "connector": "X",
+    "led": "LED",
+    "crystal": "Y",
+    "oscillator": "Y",
+    "mounting-hole": "BH",
+    "transformer": "T",
+    "test-electrode": "TE",
+    "ferrite-bead": "FB"
+   },
+   "legacy_by_class": {
+    "led": [
+     "D"
+    ],
+    "crystal": [
+     "QZ",
+     "X"
+    ],
+    "oscillator": [
+     "QZ",
+     "X"
+    ],
+    "mounting-hole": [
+     "H",
+     "MH"
+    ],
+    "ferrite-bead": [
+     "L",
+     "FL"
+    ]
+   }
   },
   "connectors": {
    "order_by_class": {

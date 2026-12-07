@@ -41,7 +41,7 @@ _PREFIX = (("LED", "led"), ("FID", "mechanical"), ("ANT", "antenna"), ("NET", "n
            ("RLY", "relay"), ("REL", "relay"), ("RL", "relay"), ("PS", "ic"), ("GDT", "clamp"), ("SA", "clamp"),
            ("RN", "resistor_array"), ("RA", "resistor_array"), ("RT", "thermistor"), ("TH", "thermistor"),
            ("RV", "varistor"), ("VR", "varistor"), ("FB", "ferrite"), ("FL", "ferrite"), ("BR", "diode"),
-           ("TVS", "clamp"), ("ZD", "diode"), ("JP", "jumper"), ("SJ", "jumper"), ("TP", "test_point"),
+           ("TVS", "clamp"), ("BH", "mechanical"), ("TE", "test_point"), ("QZ", "crystal"), ("ZD", "diode"), ("JP", "jumper"), ("SJ", "jumper"), ("TP", "test_point"),
            ("MH", "mechanical"), ("PAD", "mechanical"), ("SW", "switch"), ("IC", "ic"), ("CN", "connector"),
            ("CON", "connector"), ("TR", "transformer"), ("TX", "transformer"), ("OK", "optocoupler"),
            ("ISO", "isolator"), ("R", "resistor"), ("C", "capacitor"), ("L", "inductor"), ("F", "fuse"),
@@ -344,7 +344,7 @@ def classify(designator: str, component: dict, *, override: str | None = None, o
 #: Proof that a pad-only part is mechanical: a hole/fiducial designator prefix, or a hole/standoff keyword in its
 #: footprint, library reference or description ("for metal threads" is not one: a screw terminal pad is copper).
 #: A mechanical part never merges nets in ``etch islands`` (see ``etch_islands._role``).
-_HOLE_PREFIX = {"MH", "H", "FID", "M"}
+_HOLE_PREFIX = {"MH", "BH", "H", "FID", "M"}
 _HOLE_TEXT = re.compile(r"mount(?:ing)?[\s_-]*hole|\bMTG\b|\bMH\d|fiducial|\bFID\b|stand[\s_-]?off|spacer|"
                         r"\bhole\b|\bNPTH\b|\bscrew\s*hole", re.IGNORECASE)
 

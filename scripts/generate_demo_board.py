@@ -19,10 +19,10 @@ def nm(value_mm: float) -> int:
 
 
 # designator: (x mm, y mm, rotation deg); top side
-PLACE = {"J1": (6.86, 15, 90), "R1": (11.0, 13.75, 180), "R2": (11.0, 16.75, 180), "C1": (13.1, 15.0, 90),
-         "U1": (17.0, 15.0, 0), "C2": (20.5, 15.175, 90), "R3": (24.0, 24.0, 180), "D1": (27.0, 24.0, 180),
+PLACE = {"X1": (6.86, 15, 90), "R1": (11.0, 13.75, 180), "R2": (11.0, 16.75, 180), "C1": (13.1, 15.0, 90),
+         "U1": (17.0, 15.0, 0), "C2": (20.5, 15.175, 90), "R3": (24.0, 24.0, 180), "LED1": (27.0, 24.0, 180),
          "U2": (28.0, 15.0, 180), "C3": (25.525, 11.2, 90), "R4": (34.0, 12.27, 270), "R5": (34.5, 15.19, 90),
-         "R6": (35.0, 19.0, 90), "J2": (37.5, 6.0, 0), "J3": (37.5, 16.905, 180)}
+         "R6": (35.0, 19.0, 90), "X2": (37.5, 6.0, 0), "X3": (37.5, 16.905, 180)}
 
 RULES = [
     {"name": "Clearance", "kind": "clearance", "scope1": "All", "scope2": "All", "properties": {"gap_nm": 200000}},
@@ -33,8 +33,8 @@ RULES = [
     # The USB-C receptacle's 0.5 mm pitch lands leave 0.2-0.25 mm solder mask webs, below Altium's default 10 mil
     # sliver. A 0.1 mm (4 mil) web is the usual board-house minimum for green LPI mask, so the receptacle gets its
     # own scoped rule; the board-wide 10 mil default stays for every other part.
-    {"name": "MaskSliverUsbC", "kind": "minimum-solder-mask-sliver", "scope1": "InComponent('J1')",
-     "scope2": "InComponent('J1')", "properties": {"min_sliver_nm": 101600}},
+    {"name": "MaskSliverUsbC", "kind": "minimum-solder-mask-sliver", "scope1": "InComponent('X1')",
+     "scope2": "InComponent('X1')", "properties": {"min_sliver_nm": 101600}},
     # Altium's default silk rule keeps silk 10 mil from the solder mask opening. Board houses state silk-to-pad, so
     # the rule measures to exposed copper at their usual 0.15 mm; the footprints keep silk at least that far from
     # every land (the hand-drawn 0603 lands put two short silk ticks between the pads).
@@ -84,10 +84,10 @@ STITCHING = [{"net_name": "GND", "step_nm": 5000000, "via_diameter_nm": 600000, 
               "via_clearance_nm": 300000, "pullback_nm": 1000000, "stagger": False, "present": True}]
 # designator: (text centre x mm, y mm, rotation deg): outside the part, readable from the bottom or the right edge,
 # clear of lands and vias, inside the board edge. 1.0 mm text with a 0.15 mm stroke, a common board-house minimum.
-DESIGNATOR_AT = {"J1": (4.5, 21.3, 0), "R1": (11.0, 12.4, 0), "R2": (11.0, 18.1, 0), "C1": (13.6, 17.4, 0),
-                 "U1": (17.0, 12.3, 0), "C2": (20.5, 17.4, 0), "R3": (24.0, 25.5, 0), "D1": (27.0, 25.5, 0),
+DESIGNATOR_AT = {"X1": (4.5, 21.3, 0), "R1": (11.0, 12.4, 0), "R2": (11.0, 18.1, 0), "C1": (13.6, 17.4, 0),
+                 "U1": (17.0, 12.3, 0), "C2": (20.5, 17.4, 0), "R3": (24.0, 25.5, 0), "LED1": (27.0, 25.5, 0),
                  "U2": (28.0, 18.7, 0), "C3": (23.7, 11.2, 0), "R4": (34.0, 9.9, 0), "R5": (33.1, 15.19, 90),
-                 "R6": (33.55, 19.0, 90), "J2": (34.6, 6.0, 0), "J3": (37.5, 25.6, 0)}
+                 "R6": (33.55, 19.0, 90), "X2": (34.6, 6.0, 0), "X3": (37.5, 25.6, 0)}
 TEXT_HEIGHT_MM, TEXT_STROKE_MM = 1.0, 0.15
 
 

@@ -21,7 +21,7 @@ def symbols():
     return [
         glyph("resistor", "RES", "R", description="Chip resistor"),
         glyph("capacitor", "CAP", "C", description="Ceramic capacitor"),
-        glyph("led", "LED", "D", description="Light-emitting diode"),
+        glyph("led", "LED", "LED", description="Light-emitting diode"),
         glyph("testpoint", "TP", "TP", description="Test point"),
         boxed("LDO_3V3_SOT23-5", "U", [Part("LDO", [
             Group("input", [Pin("1", "VIN", "supply")]),
@@ -31,7 +31,7 @@ def symbols():
             Group("unused", [Pin("4", "NC", "unused")], side="right")])],  # NC beside the output (author choice)
             description="3.3 V 600 mA LDO regulator, SOT-23-5 (AP2112K-3.3 pinout)"),
         # Input connector at the left of a sheet: its pins face the circuit on the right.
-        boxed("USB_C_POWER", "J", [Part("USB-C", [
+        boxed("USB_C_POWER", "X", [Part("USB-C", [
             Group("vbus", [Pin("1", "VBUS", "supply")]),
             Group("cc", [Pin("2", "CC1", "passive"), Pin("3", "CC2", "passive")]),
             Group("ground", [Pin("4", "GND", "ground")]),
@@ -39,13 +39,13 @@ def symbols():
             description="USB Type-C receptacle, power only (VBUS, CC1, CC2, GND, shield)", kind="connector", edge="right",
             connector_class="usb"),
         # 3.3 V output header at the right of a sheet: pins face the circuit on the left.
-        boxed("HDR_1X2", "J", [Part("HEADER", [
+        boxed("HDR_1X2", "X", [Part("HEADER", [
             Group("supply", [Pin("1", "3V3", "supply")]),
             Group("ground", [Pin("2", "GND", "ground")])])],
             description="Pin header 1x2, 2.54 mm: 3.3 V output", kind="connector", edge="left",
             connector_class="pin-header"),
         # I2C host connector: the host drives the bus into the board, so it sits left with pins facing right.
-        boxed("HDR_1X6", "J", [Part("HEADER", [
+        boxed("HDR_1X6", "X", [Part("HEADER", [
             Group("supply", [Pin("1", "3V3", "supply")]),
             Group("i2c", [Pin("2", "SDA", "passive"), Pin("3", "SCL", "passive"), Pin("4", "ALERT", "passive")]),
             Group("spare", [Pin("6", "NC", "unused")]),

@@ -85,7 +85,7 @@ def test_end_to_end_build_script_covers_every_step_through_etch():
 
 
 def test_usb_c_land_pattern_matches_the_makers_recommended_layout():
-    """TYPE-C-31-M-12 recommended PCB layout: lands, locating holes, shell slots, and J1 on the drawing's edge line."""
+    """TYPE-C-31-M-12 recommended PCB layout: lands, locating holes, shell slots, and X1 on the drawing's edge line."""
     bundle = json.loads((EX / "EtchDemoFootprints.desired.json").read_text())
     usb = next(r for r in bundle["resources"] if r["name"] == "USB_C_RECEPT_TOP_16P")
     pads = [p for p in usb["spec"]["primitives"] if p["kind"] == "pad"]
@@ -101,4 +101,4 @@ def test_usb_c_land_pattern_matches_the_makers_recommended_layout():
     assert slots == [(-4.325, 0.57, 0.9, 2.0, 0.6, 1.7), (-4.325, 4.75, 0.9, 1.7, 0.6, 1.4),
                      (4.325, 0.57, 0.9, 2.0, 0.6, 1.7), (4.325, 4.75, 0.9, 1.7, 0.6, 1.4)]
     board = (Path(__file__).resolve().parents[1] / "scripts" / "generate_demo_board.py").read_text()
-    assert '"J1": (6.86, 15, 90)' in board   # locating holes 5.79 mm from the board edge at x = 0
+    assert '"X1": (6.86, 15, 90)' in board   # locating holes 5.79 mm from the board edge at x = 0

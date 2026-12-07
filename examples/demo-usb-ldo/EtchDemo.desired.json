@@ -246,7 +246,7 @@
       "justification": "Bottom Center",
       "kind": "designator",
       "part": -1,
-      "value": "D?"
+      "value": "LED?"
      },
      {
       "at": [
@@ -657,7 +657,7 @@
       "justification": "Bottom Left",
       "kind": "designator",
       "part": -1,
-      "value": "J?"
+      "value": "X?"
      },
      {
       "at": [
@@ -788,7 +788,7 @@
       "justification": "Bottom Left",
       "kind": "designator",
       "part": -1,
-      "value": "J?"
+      "value": "X?"
      },
      {
       "at": [
@@ -874,7 +874,7 @@
       "justification": "Bottom Left",
       "kind": "designator",
       "part": -1,
-      "value": "J?"
+      "value": "X?"
      },
      {
       "at": [
