@@ -213,11 +213,20 @@ internal static class DialogPolicyMonitor
             {
                 var waited = WriteIncident("waiting-progress-window", "DIALOG_PROGRESS_WAIT", fingerprint, fingerprintHash, null, observedUtc, null,
                     $"Native progress window with no input controls; etch waits up to {ProgressWindowTimeout.TotalMinutes:0} minutes for it to close by itself and presses nothing.");
-                ProgressWindows[window] = new(observedUtc, DateTimeOffset.UtcNow, waited.ReceiptPath, fingerprint.Title);
+                ProgressWindows[window] = new(observedUtc, DateTimeOffset.UtcNow, waited.ReceiptPath, DialogPrivacy.PublicText(fingerprint.Title));
                 lock (Gate)
                     _lastIncident = waited;
-                _dispatcher?.PublishHealthEvent("health.dialog.progress_wait", new { receipt_path = waited.ReceiptPath, dialog_title = fingerprint.Title });
+                _dispatcher?.PublishHealthEvent("health.dialog.progress_wait", new { receipt_path = waited.ReceiptPath, dialog_title = DialogPrivacy.PublicText(fingerprint.Title) });
                 WriteHealth();
+                return;
+            }
+            // A window the running action declared is acknowledged on the first capture that matches it:
+            // the registry loop below re-captures for up to a second, and a capture of a large dialog takes
+            // seconds, while the action's driver waits for this acknowledgement. Same precedence as before
+            // (an action delegation already won over a registry policy); the batch dialog keeps its own path.
+            if (fingerprint.ClassName != BatchDialogClass && TryDelegateExpectedActionDialog(window, fingerprint, fingerprintHash, out var earlyEvidence))
+            {
+                RecordActionDelegation(window, fingerprint, fingerprintHash, observedUtc, earlyEvidence);
                 return;
             }
             var structuralPolicies = registry.Policies.Where(value => DialogStructuralIdentity.Matches(
@@ -240,9 +249,8 @@ internal static class DialogPolicyMonitor
         if (TryDelegateExpectedBatchDialog(window, ref fingerprint, out var ownedAction))
         {
             fingerprintHash = HashFingerprint(fingerprint);
-            var nativeText = CaptureNativeTextEvidence(window);
             var delegatedReceipt = WriteIncident("delegated-active-action", "DIALOG_POLICY_DELEGATED", fingerprint, fingerprintHash, null, observedUtc, null,
-                "The exact action-owned IPC batch dialog matched its session, output path, control identity and deadline; its native driver owns closure.", nativeText: nativeText);
+                "The exact action-owned IPC batch dialog matched its session, output path, control identity and deadline; its native driver owns closure.");
             lock (Gate)
                 _lastIncident = delegatedReceipt;
             _dispatcher?.PublishHealthEvent("health.dialog.delegated", new
@@ -295,6 +303,7 @@ internal static class DialogPolicyMonitor
             if (outcome == DialogDeclaredSettle.Outcome.TimedOut)
                 settleNote = $" Declared class/title, but no declared structure after a {DialogDeclaredSettle.Window.TotalMilliseconds:0} ms press-free settle (transient structures {string.Join(", ", race.TransientStructureSha256)}).";
         }
+        // Text rules and policy checks read the window's text in process; receipts keep only its count and hash.
         var unownedText = CaptureNativeTextEvidence(window);
         if (!IsWindow(window) || !IsWindowVisible(window))
             return;
@@ -306,7 +315,7 @@ internal static class DialogPolicyMonitor
                 // Unsaved Changes, ...). Queued jobs already wait while a popup is visible;
                 // latching would only block automation after the operator closed it.
                 var idleReceipt = WriteIncident("operator-dialog-idle", "DIALOG_OPERATOR_IDLE", fingerprint, fingerprintHash, null, observedUtc, null,
-                    "An unrecognized dialog appeared while no etch job was running; it belongs to the operator. Jobs wait while it is open and nothing is latched.", nativeText: unownedText);
+                    "An unrecognized dialog appeared while no etch job was running; it belongs to the operator. Jobs wait while it is open and nothing is latched.");
                 lock (Gate)
                     _lastIncident = idleReceipt;
                 WriteHealth();
@@ -411,9 +420,11 @@ internal static class DialogPolicyMonitor
 
     private static void RecordActionDelegation(IntPtr window, DialogWindowFingerprint fingerprint, string fingerprintHash, DateTimeOffset observedUtc, object? evidence)
     {
-        var nativeText = CaptureNativeTextEvidence(window);   // receipt evidence only; the driver is already unblocked
+        // No native-text walk here: receipts never carry window text, and on a large dialog (a 76-row rule
+        // selector) that walk kept this single monitor thread busy while the driver's next dialog waited for
+        // its own acknowledgement.
         var delegatedReceipt = WriteIncident("delegated-active-action", "DIALOG_POLICY_DELEGATED", fingerprint, fingerprintHash, null, observedUtc, null,
-            "The exact action-owned dialog fingerprint and declared control pair matched the active per-action allow-list; the action driver owns the declared control and closure.", nativeText: nativeText);
+            "The exact action-owned dialog fingerprint and declared control pair matched the active per-action allow-list; the action driver owns the declared control and closure.");
         lock (Gate)
             _lastIncident = delegatedReceipt;
         _dispatcher?.PublishHealthEvent("health.dialog.delegated", new
@@ -471,10 +482,12 @@ internal static class DialogPolicyMonitor
         }
     }
 
+    private const string BatchDialogClass = "TForm_FootprintWizardBatch";
+
     private static bool TryDelegateExpectedBatchDialog(IntPtr window, ref DialogWindowFingerprint fingerprint, out object? evidence)
     {
         evidence = null;
-        if (fingerprint.ClassName != "TForm_FootprintWizardBatch" || fingerprint.Title != "IPC® Footprints Batch generator")
+        if (fingerprint.ClassName != BatchDialogClass || fingerprint.Title != "IPC® Footprints Batch generator")
             return false;
         var root = Path.Combine(ServerConfig.Root, "ipc-batch-dialog-expectations");
         if (!Directory.Exists(root))
@@ -890,10 +903,10 @@ internal static class DialogPolicyMonitor
             if (receipt is not null)
                 _lastIncident = receipt;
             else if (_lastIncident is null)
-                _lastIncident = new(code, "operator-attention", null, null, null, fingerprint?.ClassName, fingerprint?.Title, DateTimeOffset.UtcNow, reason);
-            _blockingIncident = receipt ?? new(code, "operator-attention", null, null, null, fingerprint?.ClassName, fingerprint?.Title, DateTimeOffset.UtcNow, reason);
+                _lastIncident = new(code, "operator-attention", null, null, null, fingerprint?.ClassName, DialogPrivacy.PublicText(fingerprint?.Title), DateTimeOffset.UtcNow, reason);
+            _blockingIncident = receipt ?? new(code, "operator-attention", null, null, null, fingerprint?.ClassName, DialogPrivacy.PublicText(fingerprint?.Title), DateTimeOffset.UtcNow, reason);
         }
-        _dispatcher?.EnterDialogHardStop(code, reason, receipt?.ReceiptPath, fingerprint?.ClassName, fingerprint?.Title);
+        _dispatcher?.EnterDialogHardStop(code, reason, receipt?.ReceiptPath, fingerprint?.ClassName, fingerprint is null ? null : DialogPrivacy.PublicText(fingerprint.Title));
         WriteHealth();
     }
 
@@ -908,7 +921,7 @@ internal static class DialogPolicyMonitor
         var value = new
         {
             schema = "org.etch.dialog-policy-incident",
-            version = "1.0.0",
+            version = "2.0.0",
             incident_id = incidentId,
             classification,
             code,
@@ -931,9 +944,16 @@ internal static class DialogPolicyMonitor
             dialog = new
             {
                 fingerprint_sha256 = "sha256:" + fingerprintHash,
-                fingerprint,
-                structural_identity_sha256 = policy is null ? null : DialogStructuralIdentity.FromContent(JsonSerializer.SerializeToElement(policy.Fingerprint, JsonOptions.Default)).Sha256,
-                native_text = nativeText
+                // Structure only (DialogPrivacy): never the window's displayed text, edit values or rows.
+                identity = DialogPrivacy.PublicIdentity(JsonSerializer.SerializeToElement(fingerprint, JsonOptions.Default), "sha256:" + fingerprintHash),
+                policy_structural_identity_sha256 = policy is null ? null : DialogStructuralIdentity.FromContent(JsonSerializer.SerializeToElement(policy.Fingerprint, JsonOptions.Default)).Sha256,
+                native_text = nativeText is null ? null : new
+                {
+                    status = nativeText.Status,
+                    element_count = nativeText.Elements.Length,
+                    sha256 = "sha256:" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(nativeText, JsonOptions.Default))).ToLowerInvariant(),
+                    withheld = "the text itself stays in the process"
+                }
             },
             action,
             policy_context = policyContext,
@@ -943,7 +963,7 @@ internal static class DialogPolicyMonitor
             authority = "in-process process-owned HWND/control fingerprint and timeout-bounded BM_CLICK/WM_CLOSE only; no global input, coordinates, pixels, clipboard or focus"
         };
         AtomicWrite(path, JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions.Indented));
-        return new(code, classification, path, "sha256:" + fingerprintHash, policy?.Id, fingerprint.ClassName, fingerprint.Title, observedUtc, reason);
+        return new(code, classification, path, "sha256:" + fingerprintHash, policy?.Id, fingerprint.ClassName, DialogPrivacy.PublicText(fingerprint.Title), observedUtc, reason);
     }
 
     private static void LoadCounters()

@@ -342,7 +342,7 @@ internal sealed class MainThreadDispatcher
             var popupVisible = popup != UIntPtr.Zero && popup != main && NativeWindowProbe.IsWindowVisible(popup) &&
                 !string.IsNullOrWhiteSpace(popupTitle) && !popupClass.Equals("TClientBarControl", StringComparison.Ordinal);
             _uiSample = new(now, processDepth, status.Distinct().ToArray(), progress, marquee, messageCount, maxErrorLevel,
-                popupVisible, popupVisible ? popupTitle : null, popupVisible ? popupClass : null);
+                popupVisible, popupVisible ? DialogPrivacy.PublicText(popupTitle) : null, popupVisible ? popupClass : null);
         }
         catch (Exception ex) { _uiSample = _uiSample with { SampledUtc = now, SampleError = ex.Message }; }
     }

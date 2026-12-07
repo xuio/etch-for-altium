@@ -255,6 +255,49 @@ Check("progress_window_other_title_is_not_waited", !DialogStructuralIdentity.Pro
 Check("progress_window_vcl_class_is_not_waited", !DialogStructuralIdentity.ProgressWindow(Progress(cls: "TMessageForm")));
 Check("progress_window_sign_in_text_is_denied", !DialogStructuralIdentity.ProgressWindow(Progress(label: "Sign in to Altium 365")));
 Check("progress_window_denied_title_is_not_waited", !DialogStructuralIdentity.ProgressWindow(Progress(title: "Sign in")));
+// Privacy: a synthetic Windows save dialog whose folder list, address bar, file name edit and title
+// carry a fake private name. The public identity keeps structure and button captions only.
+const string Secret = "Zebrafish-Orchard-7Q";
+JsonElement SaveDialog(string title) => JsonSerializer.SerializeToElement(new
+{
+    className = "#32770", title, controlId = (int?)null, style = 0, extendedStyle = 0, automationStatus = "ok",
+    controls = new object[] {
+        new { path = "0", className = "DUIViewWndClassName", text = "", controlId = (int?)null },
+        new { path = "0/0", className = "ToolbarWindow32", text = @"Address: C:\Users\cad\" + Secret, controlId = (int?)1001 },
+        new { path = "1", className = "Edit", text = Secret + ".RUL", controlId = (int?)1148 },
+        new { path = "2", className = "Button", text = "&Save", controlId = (int?)1 },
+        new { path = "3", className = "Button", text = "Cancel", controlId = (int?)2 } },
+    automationElements = new object[] {
+        new { path = "0", controlType = "ControlType.TreeItem", className = "", name = Secret, automationId = "", frameworkId = "Win32" },
+        new { path = "1", controlType = "ControlType.ListItem", className = "", name = Secret + " (quick access)", automationId = "", frameworkId = "DirectUI" },
+        new { path = "2", controlType = "ControlType.Edit", className = "Edit", name = "File name:", automationId = "1148", frameworkId = "Win32" } }
+});
+var plain = SaveDialog("Export Rules to File");
+var identity = JsonSerializer.Serialize(DialogPrivacy.PublicIdentity(plain, "sha256:abc"));
+using (var parsed = JsonDocument.Parse(identity))
+{
+    var root = parsed.RootElement;
+    Check("privacy_identity_never_carries_window_text", !identity.Contains(Secret, StringComparison.OrdinalIgnoreCase) && !identity.Contains("Users", StringComparison.Ordinal));
+    Check("privacy_identity_keeps_structure", root.GetProperty("dialog_class").GetString() == "#32770" && root.GetProperty("dialog_title").GetString() == "Export Rules to File" &&
+        root.GetProperty("structural_identity_sha256").GetString() == DialogStructuralIdentity.FromContent(plain).Sha256 &&
+        !root.GetProperty("structural_identity").GetProperty("redacted").GetBoolean() &&
+        root.GetProperty("buttons").EnumerateArray().Select(value => value.GetString()).SequenceEqual(new[] { "&Save", "Cancel" }) &&
+        root.GetProperty("control_count").GetInt32() == 5 && root.GetProperty("automation_element_count").GetInt32() == 3);
+}
+var titled = JsonSerializer.Serialize(DialogPrivacy.PublicIdentity(SaveDialog(@"Confirm - C:\Work\" + Secret + @"\board.PcbDoc")));
+Check("privacy_title_path_redacted", !titled.Contains(Secret, StringComparison.Ordinal) && titled.Contains("\u0022redacted\u0022:true", StringComparison.Ordinal) || !titled.Contains(Secret, StringComparison.Ordinal) && titled.Contains("\"redacted\":true", StringComparison.Ordinal));
+Check("privacy_text_keeps_labels", DialogPrivacy.PublicText("Select Design Rules") == "Select Design Rules" && DialogPrivacy.PublicText("Import/Export") == "Import/Export" &&
+    DialogPrivacy.PublicText("Altium Designer (26.12)") == "Altium Designer (26.12)" && DialogPrivacy.PublicText("Export Rules...") == "Export Rules...");
+Check("privacy_text_redacts_paths_and_files", DialogPrivacy.PublicText(Secret + ".PrjPcb - Altium") == "<redacted> - Altium" &&
+    DialogPrivacy.PublicText(@"\\server\share\" + Secret) == "<redacted>" && DialogPrivacy.PublicText("open /home/" + Secret + " now") == "open <redacted> now" &&
+    !DialogPrivacy.PublicText(@"D:\" + Secret + " folder").Contains(Secret, StringComparison.Ordinal));
+var menu = JsonSerializer.SerializeToElement(new
+{
+    className = "TdxBarSubMenuControl", title = "", controls = Array.Empty<object>(),
+    automationElements = new object[] { new { path = "0", controlType = "ControlType.MenuItem", className = "TdxBarItemLink", name = "1 " + Secret + ".PrjPcb", automationId = "", frameworkId = "Win32" } }
+});
+var menuIdentity = JsonSerializer.Serialize(DialogPrivacy.PublicIdentity(menu));
+Check("privacy_menu_item_file_redacted", !menuIdentity.Contains(Secret, StringComparison.Ordinal) && menuIdentity.Contains("\"redacted\":true", StringComparison.Ordinal));
 Console.WriteLine(JsonSerializer.Serialize(new { passed = passed.Count, failed = 0, cases = passed }));
 
 sealed record Box(JsonElement Content);

@@ -1588,7 +1588,7 @@ internal static partial class AnnotationSwapActions
                     height
                 },
                 main_hwnd = main.ToInt64().ToString("x"),
-                candidates = all.OrderByDescending(value => value.Width * value.Height).Take(30).Select(value => new { hwnd = value.Handle.ToInt64().ToString("x"), @class = value.ClassName, title = value.Title, width = value.Width, height = value.Height }).ToArray()
+                candidates = all.OrderByDescending(value => value.Width * value.Height).Take(30).Select(value => new { hwnd = value.Handle.ToInt64().ToString("x"), @class = value.ClassName, title = DialogPrivacy.PublicText(value.Title), width = value.Width, height = value.Height }).ToArray()
             });
         var largestArea = pcb[0].Width * pcb[0].Height;
         var largest = pcb.Where(value => value.Width * value.Height == largestArea).ToArray();
@@ -1600,7 +1600,7 @@ internal static partial class AnnotationSwapActions
                     width,
                     height
                 },
-                candidates = pcb.Select(value => new { hwnd = value.Handle.ToInt64().ToString("x"), @class = value.ClassName, title = value.Title, width = value.Width, height = value.Height }).ToArray()
+                candidates = pcb.Select(value => new { hwnd = value.Handle.ToInt64().ToString("x"), @class = value.ClassName, title = DialogPrivacy.PublicText(value.Title), width = value.Width, height = value.Height }).ToArray()
             });
         return largest[0];
     }

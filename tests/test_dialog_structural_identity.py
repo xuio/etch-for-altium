@@ -69,7 +69,9 @@ def test_host_raw_deny_precedes_any_structural_match_and_delegation():
     deny = source.index("DialogStructuralIdentity.Denied(fingerprint.ClassName, fingerprint.Title)", start)
     match = source.index("var structuralPolicies", start)
     delegated = source.index("TryDelegateExpectedActionDialog(window", start)
-    assert deny < match < delegated
+    # An action-declared window is acknowledged on its first matching capture, before the registry
+    # loop (an action delegation already won over a registry policy); the raw deny still comes first.
+    assert deny < match and deny < delegated
     assert "structural_identity_sha256 = match.Identity.Sha256" in source
     assert "allowed_controls = matches.Select" in source
     assert "fingerprint_sha256 = \"sha256:\" + fingerprintHash" in source
@@ -276,3 +278,8 @@ def test_driver_settle_is_declared_only_capture_only_and_recorded():
     assert "MonitorSettles[window] = monitorSettle.GetInt32();" in source
     rules = (POC / "PcbRuleImportActions.cs").read_text()
     assert rules.count("value.SettleMs, value.MonitorSettleMs, value.TransientStructureSha256") == 2
+
+
+def test_public_identity_withholds_window_text(matcher_cases):
+    assert {"privacy_identity_never_carries_window_text", "privacy_identity_keeps_structure", "privacy_title_path_redacted",
+            "privacy_text_keeps_labels", "privacy_text_redacts_paths_and_files", "privacy_menu_item_file_redacted"} <= matcher_cases

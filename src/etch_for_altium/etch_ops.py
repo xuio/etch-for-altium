@@ -808,6 +808,11 @@ def server_proof_row(bridge_factory: Callable[[], ManagedBridge], settings, add)
     except ManagedBridgeError as exc:
         error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
         error = error if isinstance(error, dict) else {}
+        loopback = (etch_platform.unregistered_loopback_hint(settings.url, settings.server_config)
+                    if settings.local and exc.status in (0, 503) else None)
+        if loopback:
+            add("fail", "listener", f"{error.get('code')}: {error.get('message')} on the loopback prefix", loopback)
+            return False
         add("fail", "server proof", f"{error.get('code')}: {error.get('message')}",
             "another program may hold the port, or the plugin is older or its server.json invalid: close that "
             "program or start Altium with the etch plugin (`etch setup` repairs)")
@@ -877,6 +882,9 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
         socket.create_connection((url.hostname, port), timeout=3).close()
         add("ok", "network", f"{url.hostname}:{port} reachable")
     except OSError as exc:
+        if settings.local and (loopback := etch_platform.unregistered_loopback_hint(settings.url, settings.server_config)):
+            add("fail", "listener", f"{url.hostname}:{port} unreachable ({exc}) on the loopback prefix", loopback)
+            return checks
         add("fail", "network", f"{url.hostname}:{port} unreachable ({exc})",
             "is Altium running here with the etch plugin loaded? (`etch setup` repairs)" if settings.local else
             "is the host running Altium with the etch plugin, and is this client on its network and in its client allowlist (`etch setup --allow-remote`)?")
