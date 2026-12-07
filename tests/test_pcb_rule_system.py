@@ -109,17 +109,38 @@ def test_board_migration_guards_run_before_any_change():
     assert body.index("confirm.ValueKind != JsonValueKind.True") < body.index("config.RequireAllowedPath")
 
 
-def test_board_migration_uses_altiums_registered_commands_under_a_no_dialog_session():
+def test_board_migration_uses_altiums_registered_commands_under_one_declared_dialog():
     body = _between(BOARD, "internal static object Migrate(", "private sealed record BoardSnapshot(")
     assert 'OpenProcess = "ConstraintsManager:OpenPcbConstraintsManager"' in BOARD
     assert 'SaveProcess = "ConstraintsManager:Save"' in BOARD
-    session = body.index("ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, NoDialogs")
+    assert 'CloseProcess = "WorkspaceManager:CloseObject"' in BOARD
+    session = body.index("ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, AdvancedKeyErrorOnly")
     assert session < body.index("NativeProcessPolicy.Dispatch(client, OpenProcess") < body.index("NativeProcessPolicy.Dispatch(client, SaveProcess")
-    # The only declaration is deferred and never handled: every dialog is unknown and fails the action.
-    assert "Deferred: true)]" in BOARD and "HandleDeclared(" not in BOARD
+    # The Constraint Manager document closes through its own File menu command before the board closes.
+    assert body.index("NativeProcessPolicy.Dispatch(client, CloseProcess") < body.index("CloseBoardWithConstraintViews(client, path);")
+    # Exactly one declaration: Altium's own error, pressed only on Close, only after an exact registry fingerprint check.
+    declared = _between(BOARD, "AdvancedKeyErrorOnly =", "internal static string VerifyAdvancedKeyError(")
+    assert declared.count("new(") == 2 and '"TShowException", "Error", "TXPSplitButton", "Close"' in declared
+    assert 'Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyError)' in declared
+    assert "Deferred" not in declared and "HandleDeclared(" not in BOARD
     for forbidden in ("SetState_UseConstraintManager", "SetState_ConstraintManagerData", "ReOverlay", "SendInput", "PostMessage",
                       "File.WriteAllBytes", "File.WriteAllText", "ControlActivation", "wsm.Save"):
         assert forbidden not in BOARD, forbidden
+
+
+def test_board_migration_admits_the_error_only_after_the_constraint_manager_document_closes():
+    body = _between(BOARD, "internal static object Migrate(", "private sealed record BoardSnapshot(")
+    assert body.index("_admitAdvancedKeyError = false;") < body.index("NativeProcessPolicy.Dispatch(client, OpenProcess")
+    assert body.index('phase = "close-constraint-manager-view";') < body.index("_admitAdvancedKeyError = true;") < body.index("NativeProcessPolicy.Dispatch(client, CloseProcess")
+    verify = _between(BOARD, "internal static string VerifyAdvancedKeyError(", "private static string? RegistryFingerprint(")
+    assert verify.index("if (!_admitAdvancedKeyError)") < verify.index("ActionDialogPolicy.ContentSha256(window)")
+    assert '"CONSTRAINT_DIALOG_OUT_OF_SCOPE"' in verify and '"CONSTRAINT_DIALOG_FINGERPRINT_MISMATCH"' in verify and '"CONSTRAINT_DIALOG_POLICY_MISSING"' in verify
+    assert 'status = "dialog_absorbed"' in verify
+    # The receipt reaches both the result and the rollback details; the rollback runs under the same declaration.
+    assert body.count("dialog_absorbed = Absorbed.ToArray()") == 2
+    rollback = _between(body, "catch (Exception error)", '"CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK"')
+    assert rollback.index("ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, AdvancedKeyErrorOnly") < rollback.index("Restore(client, folder, backup, filesBefore, path, project);")
+    assert "finally { _admitAdvancedKeyError = false; }" in rollback
 
 
 def test_board_migration_reads_back_from_a_fresh_open_and_restores_on_mismatch():

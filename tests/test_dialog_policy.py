@@ -1,3 +1,5 @@
+import copy
+import hashlib
 import json
 from pathlib import Path
 
@@ -36,6 +38,7 @@ def test_dialog_policy_registry_is_operator_governed_and_candidate_only():
         "altium-component-rule-check-run",
         "altium-schlib-component-rule-check-run",
         "altium-schlib-component-rule-check-stable",
+        "altium-constraint-manager-advanced-key-error-close",
     ]
     physical = registry["policies"][1]
     assert physical["operator_approval"]["approved_date"] == "2026-08-24"
@@ -88,3 +91,84 @@ def test_dialog_policy_registry_is_operator_governed_and_candidate_only():
         "control_class": "TXPBitBtn", "control_text": "OK", "message": "BM_CLICK",
         "fallback": "WM_CLOSE", "timeout_ms": 2000,
     }
+
+
+ADVANCED_KEY_TEXT = "The given key 'Advanced' was not present in the dictionary."
+
+
+def _content_sha256(fingerprint: dict) -> str:
+    """The plugin's content hash: the fingerprint record in camelCase, compact, with .NET's default JSON escaping."""
+    def camel(key: str) -> str:
+        head, *rest = key.split("_")
+        return head + "".join(part.title() for part in rest)
+
+    def convert(value):
+        if isinstance(value, dict):
+            return {camel(key): convert(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [convert(item) for item in value]
+        return value
+
+    text = json.dumps(convert(fingerprint), separators=(",", ":"), ensure_ascii=False)
+    for raw, escaped in (("'", "\\u0027"), ("&", "\\u0026"), ("<", "\\u003C"), (">", "\\u003E"), ("+", "\\u002B")):
+        text = text.replace(raw, escaped)
+    return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
+
+
+def _advanced_key_policy() -> dict:
+    registry = json.loads((ROOT / "config/dialog-policy-registry.json").read_text())
+    return next(policy for policy in registry["policies"] if policy["id"] == "altium-constraint-manager-advanced-key-error-close")
+
+
+def test_constraint_manager_error_policy_is_operator_approved_and_bound_to_board_migration():
+    policy = _advanced_key_policy()
+    assert policy["operator_approval"]["approved_by"] == "operator"
+    assert policy["operator_approval"]["approved_date"] == "2026-12-07"
+    assert "[H67]" in policy["operator_approval"]["ruling"] and "Admit, verify after" in policy["operator_approval"]["ruling"]
+    assert policy["context"]["mode"] == "active-action"
+    assert policy["context"]["required_active_action"] == "project.constraint_manager.migrate"
+    assert policy["action"]["kind"] == "delegate-active-action"
+    assert (policy["action"]["control_class"], policy["action"]["control_text"]) == ("TXPSplitButton", "Close")
+    assert policy["safety"] == {**policy["safety"], "scope": "candidate-only", "data_affecting": False, "production_behavior": "stop"}
+    fingerprint = policy["fingerprint"]
+    assert (fingerprint["class_name"], fingerprint["title"]) == ("TShowException", "Error")
+    assert [control["text"] for control in fingerprint["controls"] if control["class_name"] in ("TcxMemo", "TcxCustomInnerMemo")] == [ADVANCED_KEY_TEXT] * 2
+    # Close is the only button-like control; nothing else can be pressed.
+    assert [control["text"] for control in fingerprint["controls"] if "Button" in control["class_name"] or "Btn" in control["class_name"]] == ["Close"]
+    identities = json.loads((ROOT / "config/dialog-structural-identities.json").read_text())["profiles"]
+    profile = next(item for item in identities if policy["fingerprint_sha256"] in item["aliases"])
+    assert (profile["class_name"], profile["normalized_title"]) == ("TShowException", "Error")
+    source = (ROOT / "native/managed-plugin/src/Etch.Plugin/PcbBoardConstraintMigration.cs").read_text()
+    assert f'AdvancedKeyErrorPolicyId = "{policy["id"]}"' in source
+    assert f'AdvancedKeyErrorAlias = "{policy["fingerprint_sha256"]}"' in source
+
+
+def test_constraint_manager_error_policy_accepts_only_the_exact_recorded_dialog():
+    policy = _advanced_key_policy()
+    fingerprint = policy["fingerprint"]
+    # Exact match: the recorded fingerprint reproduces the registry hash the plugin compares against.
+    assert _content_sha256(fingerprint) == policy["fingerprint_sha256"]
+    rejected = []
+    other_text = copy.deepcopy(fingerprint)
+    for control in other_text["controls"]:
+        if control["text"] == ADVANCED_KEY_TEXT:
+            control["text"] = "The given key 'Basic' was not present in the dictionary."
+    rejected.append(other_text)
+    other_class = copy.deepcopy(fingerprint)
+    other_class["class_name"] = "TMessageForm"
+    rejected.append(other_class)
+    other_title = copy.deepcopy(fingerprint)
+    other_title["title"] = "Warning"
+    rejected.append(other_title)
+    other_button = copy.deepcopy(fingerprint)
+    for control in other_button["controls"]:
+        if control["class_name"] == "TXPSplitButton":
+            control["text"] = "Send and Close"
+    rejected.append(other_button)
+    for candidate in rejected:
+        assert _content_sha256(candidate) != policy["fingerprint_sha256"]
+    source = (ROOT / "native/managed-plugin/src/Etch.Plugin/PcbBoardConstraintMigration.cs").read_text()
+    matches = source[source.index("internal static bool AdvancedKeyErrorMatches("):]
+    matches = matches[:matches.index(";") + 1]
+    assert "string.Equals(observed, registered, StringComparison.Ordinal)" in matches
+    assert "string.Equals(registered, AdvancedKeyErrorAlias, StringComparison.Ordinal)" in matches

@@ -175,9 +175,12 @@ which always share one version number.
   Manager project to the Constraint Manager through Altium's own Constraint Manager commands (open the board's
   Constraint Manager, save it). Candidate targets only; any dialog fails the action; the project folder is backed
   up, the board is read back from a fresh open (Constraint Manager, constraint data, the same rules as before) and
-  the folder is restored on any mismatch. A second call on a migrated board changes nothing. On Altium 26.12 the
-  migration fails and rolls back whenever Altium shows its own error dialog after its Constraint Manager document
-  closes ("The given key 'Advanced' was not present in the dictionary.").
+  the folder is restored on any mismatch. A second call on a migrated board changes nothing. The Constraint
+  Manager document closes through its own File » Close command before the board closes.
+- Dialog-policy registry: Altium 26.12's own error after a board's Constraint Manager document closes ("The given
+  key 'Advanced' was not present in the dictionary.") is an operator-approved, exact-fingerprint entry. Only the
+  board migration admits it, only after the Constraint Manager document starts closing, and presses only Close;
+  the result reports it in `dialog_absorbed` and success still requires the full fresh-open readback.
 
 ### Fixed
 

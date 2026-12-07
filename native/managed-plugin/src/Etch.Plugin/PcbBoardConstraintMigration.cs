@@ -20,12 +20,55 @@ internal static class PcbBoardConstraintMigration
 {
     internal const string OpenProcess = "ConstraintsManager:OpenPcbConstraintsManager";
     internal const string SaveProcess = "ConstraintsManager:Save";
+    internal const string CloseProcess = "WorkspaceManager:CloseObject";
     private const string ViewKind = "CmPcbDoc";
 
-    // ActionDialogPolicy needs one declaration. A deferred one is only ever handled by an explicit HandleDeclared
-    // call, which this action never makes, so every dialog that appears is unknown: closed unpressed, action failed.
-    private static readonly ActionDialogPolicy.Allow[] NoDialogs =
-        [new(QueryActions.ParserPromptAlias, "#32770", "X2", "Button", "Cancel", Deferred: true)];
+    /// <summary>Operator-approved registry policy (2026-12-07 [H67]) for Altium's own error after the board's
+    /// Constraint Manager document closes ("The given key 'Advanced' was not present in the dictionary.").</summary>
+    internal const string AdvancedKeyErrorPolicyId = "altium-constraint-manager-advanced-key-error-close";
+    internal const string AdvancedKeyErrorAlias = "sha256:45cf2c943b64c448427e68f22e0cddccfafd5a2ce77bf17c955a2178284464dd";
+
+    // Admitted only once etch starts closing the board's Constraint Manager document (and in the rollback after it).
+    private static volatile bool _admitAdvancedKeyError;
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<object> Absorbed = new();
+    private static string _phase = "";
+
+    // The one declared dialog: exact class, title and structure, then the exact registry content fingerprint
+    // (class, title, full message text, every control) before etch presses Close. Any other dialog is unknown:
+    // closed unpressed, action failed and the folder restored.
+    private static readonly ActionDialogPolicy.Allow[] AdvancedKeyErrorOnly =
+        [new(AdvancedKeyErrorAlias, "TShowException", "Error", "TXPSplitButton", "Close", Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyError))];
+
+    /// <summary>Accept the window only inside the approved scope and only when its full content fingerprint equals
+    /// the registry policy's recorded fingerprint; anything else throws, so the dialog is closed unpressed.</summary>
+    internal static string VerifyAdvancedKeyError(nint window)
+    {
+        if (!_admitAdvancedKeyError)
+            throw new ApiException(422, "CONSTRAINT_DIALOG_OUT_OF_SCOPE", "Altium's error dialog appeared before the Constraint Manager document closed.", new { phase = _phase });
+        var registered = RegistryFingerprint(AdvancedKeyErrorPolicyId)
+            ?? throw new ApiException(422, "CONSTRAINT_DIALOG_POLICY_MISSING", AdvancedKeyErrorPolicyId);
+        var observed = ActionDialogPolicy.ContentSha256(window);
+        if (!AdvancedKeyErrorMatches(observed, registered))
+            throw new ApiException(422, "CONSTRAINT_DIALOG_FINGERPRINT_MISMATCH", "The error dialog's content is not the operator-approved one.", new { observed, registered });
+        Absorbed.Enqueue(new { status = "dialog_absorbed", policy_id = AdvancedKeyErrorPolicyId, fingerprint_sha256 = observed, phase = _phase, control = "Close", observed_utc = DateTimeOffset.UtcNow });
+        return "exact:" + observed;
+    }
+
+    /// <summary>The recorded content fingerprint of one policy in the deployed dialog-policy registry (the file the
+    /// dialog monitor loads and validates next to the plugin), or null when the file or the policy is absent.</summary>
+    private static string? RegistryFingerprint(string id)
+    {
+        var file = Path.Combine(Path.GetDirectoryName(typeof(PcbBoardConstraintMigration).Assembly.Location) ?? "", "dialog-policy-registry.json");
+        if (!File.Exists(file)) return null;
+        using var document = JsonDocument.Parse(File.ReadAllBytes(file));
+        foreach (var policy in document.RootElement.GetProperty("policies").EnumerateArray())
+            if (policy.GetProperty("id").GetString() == id) return policy.GetProperty("fingerprint_sha256").GetString();
+        return null;
+    }
+
+    /// <summary>Exact match only: the observed content hash, the registry policy hash and the recorded alias are one value.</summary>
+    internal static bool AdvancedKeyErrorMatches(string observed, string registered) =>
+        string.Equals(observed, registered, StringComparison.Ordinal) && string.Equals(registered, AdvancedKeyErrorAlias, StringComparison.Ordinal);
 
     internal static object Migrate(IClient client, JsonElement parameters)
     {
@@ -73,12 +116,14 @@ internal static class PcbBoardConstraintMigration
         string[] advanced = [];
         string advancedRead = "";
         var phase = "start";
+        _admitAdvancedKeyError = false;
+        while (Absorbed.TryDequeue(out _)) { }
         var trail = new SortedDictionary<string, bool>(StringComparer.Ordinal);
         try
         {
             // One dialog session covers every step through the project save: any dialog (an Altium error included)
             // fails the action and restores the folder.
-            using (var policy = ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, NoDialogs, TimeSpan.FromSeconds(300)))
+            using (var policy = ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, AdvancedKeyErrorOnly, TimeSpan.FromSeconds(300)))
             {
                 try
                 {
@@ -110,13 +155,27 @@ internal static class PcbBoardConstraintMigration
                     phase = "save-project";
                     trail["after_board_save"] = ProjectModified(project);
                     SaveProject(project, projectPath, policy);
+                    // Close the Constraint Manager document the way its own File menu does (WorkspaceManager:CloseObject,
+                    // ObjectKind=Document on the active Constraint Manager view), then the board.
+                    phase = "close-constraint-manager-view";
+                    _phase = phase;
+                    _admitAdvancedKeyError = true;
+                    if (ConstraintViews(client, path).Count != 0 && string.Equals(CurrentKind(client), ViewKind, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var closeParameters = "ObjectKind=Document";
+                        NativeProcessPolicy.Dispatch(client, CloseProcess, ref closeParameters, IClientHelper.GetCurrentView(client));
+                        Pump(1500, policy);
+                    }
                     phase = "close-board";
+                    _phase = phase;
                     CloseBoardWithConstraintViews(client, path);
                     Pump(500, policy);
                     phase = "reopen-board";
+                    _phase = phase;
                     after = Snapshot(OpenBoard(client, path));
                     Pump(500, policy);
                     phase = "readback";
+                    _phase = phase;
                     (advanced, advancedRead) = AdvancedRuleNames(after.Data);
                     var problems = new List<string>();
                     if (after.RuleSystem != PcbRuleSystem.ConstraintManager) problems.Add("the board still uses classic rules after a fresh open");
@@ -135,6 +194,7 @@ internal static class PcbBoardConstraintMigration
                         });
                     // Reopening the board in a Constraint Manager project marks the project changed again; save it once more.
                     phase = "save-project-after-reopen";
+                    _phase = phase;
                     trail["after_reopen"] = ProjectModified(project);
                     SaveProject(project, projectPath, policy);
                     phase = "project-check";
@@ -148,11 +208,21 @@ internal static class PcbBoardConstraintMigration
         }
         catch (Exception error)
         {
-            Restore(client, folder, backup, filesBefore, path, project);
+            // The rollback closes the board (and any Constraint Manager view) again: same single declared dialog.
+            _phase = "rollback";
+            try
+            {
+                using var rollback = ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, AdvancedKeyErrorOnly, TimeSpan.FromSeconds(120));
+                Restore(client, folder, backup, filesBefore, path, project);
+                Pump(500, rollback);
+                rollback.Complete(TimeSpan.FromSeconds(1));
+            }
+            finally { _admitAdvancedKeyError = false; }
             var api = error as ApiException;
             throw new ApiException(422, "CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK", "Board migration to the Constraint Manager failed; the project folder was restored from the backup.",
-                new { error = error.Message, code = api?.Code, details = api?.Details, phase, project_modified = trail, dialogs = events.Select(Describe).ToArray(), backup });
+                new { error = error.Message, code = api?.Code, details = api?.Details, phase, project_modified = trail, dialogs = events.Select(Describe).ToArray(), dialog_absorbed = Absorbed.ToArray(), backup });
         }
+        _admitAdvancedKeyError = false;
         var filesAfter = Files(folder);
         return new
         {
@@ -169,6 +239,7 @@ internal static class PcbBoardConstraintMigration
             constraint_data_read = advancedRead,
             project_modified = trail,
             dialogs = events.Select(Describe).ToArray(),
+            dialog_absorbed = Absorbed.ToArray(),
             files_changed = filesAfter.Where(pair => !filesBefore.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             files_removed = filesBefore.Keys.Where(key => !filesAfter.ContainsKey(key)).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             backup,
