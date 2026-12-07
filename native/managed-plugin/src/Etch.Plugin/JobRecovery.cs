@@ -255,7 +255,7 @@ internal sealed class DocumentLease : IDisposable
         return recovered.ToArray();
     }
 
-    private static IEnumerable<string> Paths(JsonElement value, string? key = null)
+    internal static IEnumerable<string> Paths(JsonElement value, string? key = null)
     {
         if (value.ValueKind == JsonValueKind.Object)
             foreach (var property in value.EnumerateObject())
