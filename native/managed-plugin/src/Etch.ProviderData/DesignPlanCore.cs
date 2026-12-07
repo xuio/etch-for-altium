@@ -273,6 +273,15 @@ public static class DesignPlanCore
         return Math.Abs(a - b) <= HalfNativeUnitNm;
     }
 
+    // A layer is named in desired state (keepout and polygon layer_name). Altium spells it its own way on readback
+    // ("Keep-Out Layer", "Multi-Layer"); a desired "Keep Out Layer" or "Multi Layer" names the same layer, so two spellings
+    // the shared rule (PcbLayerNames) calls one layer are no change (the Python twin design_plan._same_layer_name agrees).
+    internal static bool SameLayerName(string path, JsonNode? before, JsonNode? after) =>
+        path.EndsWith("/layer_name", StringComparison.Ordinal)
+        && before is JsonValue left && after is JsonValue right
+        && left.GetValueKind() == System.Text.Json.JsonValueKind.String && right.GetValueKind() == System.Text.Json.JsonValueKind.String
+        && PcbLayerNames.Same(left.GetValue<string>(), right.GetValue<string>());
+
     private static JsonArray Changes(JsonObject? before, JsonObject after)
     {
         var ignored = after["ignore_changes"]?.AsArray().Select(value => value!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
@@ -290,7 +299,7 @@ public static class DesignPlanCore
     {
         if (ignored.Any(value => path == value || path.StartsWith(value + "/", StringComparison.Ordinal)))
             return;
-        if (JsonNode.DeepEquals(before, after) || SameNativeLength(path, before, after))
+        if (JsonNode.DeepEquals(before, after) || SameNativeLength(path, before, after) || SameLayerName(path, before, after))
             return;
         if (before is JsonObject left && after is JsonObject right)
         {

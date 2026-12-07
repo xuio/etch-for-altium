@@ -199,7 +199,7 @@ def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[
 def _walk(path: str, before: Any, after: Any, ignored: set[str], changes: list[dict[str, Any]]) -> None:
     if any(path == value or path.startswith(value + "/") for value in ignored):
         return
-    if before == after or _same_native_length(path, before, after):
+    if before == after or _same_native_length(path, before, after) or _same_layer_name(path, before, after):
         return
     if isinstance(before, dict) and isinstance(after, dict):
         for key in sorted(set(before) | set(after)):
@@ -210,6 +210,18 @@ def _walk(path: str, before: Any, after: Any, ignored: set[str], changes: list[d
             _walk(path + f"/{index}", left, right, ignored, changes)
         return
     changes.append({"path": path, "before": deepcopy(before), "after": deepcopy(after)})
+
+
+def _layer_name_key(layer: str) -> str:
+    return layer.replace(" ", "").replace("-", "").lower()
+
+
+# A layer is named in desired state (keepout and polygon layer_name). Altium spells it its own way on readback
+# ("Keep-Out Layer", "Multi-Layer"); a desired "Keep Out Layer" or "Multi Layer" names the same layer: spaces and '-'
+# ignored, case-insensitive, '_' significant (the C# twin DesignPlanCore.SameLayerName / PcbLayerNames agrees).
+def _same_layer_name(path: str, before: Any, after: Any) -> bool:
+    return (path.endswith("/layer_name") and isinstance(before, str) and isinstance(after, str)
+            and _layer_name_key(before) == _layer_name_key(after))
 
 
 # Altium stores lengths in 1e-7 inch units (2.54 nm). A millimetre value off that grid reads back as the nearest unit,

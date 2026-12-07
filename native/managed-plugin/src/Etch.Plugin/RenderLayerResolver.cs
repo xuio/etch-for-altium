@@ -23,12 +23,13 @@ internal static class RenderLayerResolver
 
     /// <summary>The one spelling rule for a PCB layer name a writer takes: spaces and '-' ignored, case-insensitive ('_' is
     /// significant), so "Multi Layer", "Multi-Layer" and "multilayer" are one layer. Writers use it for the input lookup
-    /// (RoomActions.SetLayer) and for the readback compare (SameLayerName); results keep Altium's own spelling.</summary>
-    internal static string NameKey(string layer) => layer.Replace(" ", "").Replace("-", "").ToLowerInvariant();
+    /// (RoomActions.SetLayer) and for the readback compare (SameLayerName); results keep Altium's own spelling. The rule
+    /// itself lives in Etch.ProviderData.PcbLayerNames so the board planner compares with it too.</summary>
+    internal static string NameKey(string layer) => Etch.ProviderData.PcbLayerNames.Key(layer);
 
     /// <summary>True when a requested layer name and a native readback name spell the same layer (NameKey).</summary>
     internal static bool SameLayerName(string? requested, string? actual) =>
-        requested is not null && actual is not null && NameKey(requested) == NameKey(actual);
+        Etch.ProviderData.PcbLayerNames.Same(requested, actual);
 
     /// <summary>The fixed display-layer name a request spells (spaces and '-' ignored, case-insensitive;
     /// '_' is NOT a separator here), or null. RenderActions.CanonicalLayer throws UNKNOWN_LAYER on null.</summary>
