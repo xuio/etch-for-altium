@@ -3494,11 +3494,16 @@ or dropped.
 corner of the sheet symbol in book units, `at_nm` = anchor position, `rotation` 0/90/180/270, `nets`
 block-net -> target-net, optional `designators`, `no_erc`). Per instance it derives a child sheet
 (`<doc>_<INSTANCE>.SchDoc`, object ids suffixed `_<INSTANCE>` because Altium keeps them unique per project; ports
-and power ports renamed by the net map), a sheet symbol with a wire and net label per entry, the netlist rows, next
+and power ports renamed by the net map), a sheet symbol with a wire and net label per
+entry, the netlist rows, next
 free designators (book and board; an instance already in the book keeps its own) and `pcb.room.apply` operations
 (component placements and copper, addresses `reuse/<block>/<instance>/...`). Sheet and board overlaps are conflicts
 and make the plan not applicable. The book merge is order-preserving and idempotent. With an unchanged book the plan
-runs `pcb.room.verify`; a passing verify makes the plan `empty`.
+runs `pcb.room.verify`; a passing verify makes the plan `empty`. Known limit: with two new instances in one apply, the compile
+reports "Missing child sheet" for the second sheet symbol (its SchDoc is in the project and loaded), so only the first
+instance reaches the ECO (cause still open; ids that differ within their first eight characters did not change it). Each placed part keeps the centre of its source designator text (read
+with `pcb.query IsDesignator` at capture); the plan turns these into `pcb.silkscreen.apply` placements (rotated with
+the block, never upside down).
 
 `apply` checks both seals and that the target PcbDoc and book are the ones planned against. A changed book is bound
 to the project's managed state (`etch sheets plan` state hashes; the stored book must then plan empty) and applied
@@ -3506,10 +3511,12 @@ through `schematic.sheet_book.apply`, followed by the ECO. Then `pcb.room.apply`
 `allow_replace_owned`; `allow_locked_components` only for parts the plan's ECO created, or with `--allow-locked`),
 `pcb.maintenance.run repour-all` and `pcb.room.verify`. Every step is one hash-bound native write with its own
 verified rollback; when a later step fails, the earlier ones stay applied and a new plan resumes. A project file
-changed after the last sheet apply (for example a PcbDoc added) blocks the book with `PLAN_STALE` until it is
-accepted with `schematic.sheet_book.accept` (`project: true`). Designator/comment text positions are not written
-(Altium repositions them on reopen); place them afterwards with `pcb.silkscreen.apply`. Copper joins from the block
-to the rest of the board (shared power nets) are not part of the block.
+changed after the last sheet apply (for example a PcbDoc added) blocks the book with `PLAN_STALE`. The apply never
+accepts it: it stops with `REUSE_PROJECT_ACCEPT_REQUIRED` and names the person-only
+`schematic.sheet_book.accept` (`project: true`, pages untouched) as the step to take before applying again. `scripts/build_demo_board.py` accepts its own project completion (PcbDoc/PcbLib added after the
+sheets), as `etch project complete` does. After the verify, `pcb.silkscreen.apply` puts the new designators where the
+source had them (`silk` step); the room plan itself writes no text (Altium repositions it on reopen). Copper joins
+from the block to the rest of the board (shared power nets) are not part of the block.
 
 ## Read-only document guard
 

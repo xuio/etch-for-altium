@@ -131,3 +131,66 @@ def test_bind_book_uses_state_hashes():
     bound = r.bind_book(BOOK, {"project": "sha256:p", "pages": {"TOP": "sha256:t", "SENSOR": "sha256:s"}})
     assert bound["bindings"]["prior_project_state"] == "sha256:p"
     assert bound["bindings"]["prior_children"] == {"sensor": "sha256:s"}
+
+
+TWO = [{"instance": "B", "sheet_at": {"x": 90_000_000, "y": 42_000_000}, "at_nm": [10_000_000, 38_000_000]},
+       {"instance": "C", "sheet_at": {"x": 90_000_000, "y": 29_000_000}, "at_nm": [29_000_000, 40_000_000], "rotation": 180}]
+
+
+def test_silk_placements_follow_the_block_and_stay_readable():
+    comps = {k: {**v, "overlay": {"designator": {"at_nm": [0, 0], "rotation_udeg": 0, "text_height_nm": 1_000_001,
+                                                   "stroke_width_nm": 150_000, "visible": True}}} for k, v in COMPONENTS.items()}
+    centres = {"U2": [28_000_000, 18_700_000], "R6": [33_550_000, 19_000_000]}
+    b = r.capture(book=BOOK, page_key="SENSOR", components=comps, pads=PADS, routes=ROUTES, anchor="U2", block_id="sensor",
+                  designator_centres=centres)
+    assert b["pcb"]["components"]["U2"]["designator_centre_nm"] == [0, 3_700_000]
+    p = r.plan(b, BOOK, placements=TWO, board_components={})
+    silk = {row["designator"]: row for inst in p["instances"] for row in inst["silk"]}
+    assert set(silk) == {"U3", "R9", "U4", "R12"}
+    assert silk["U3"]["centre_nm"] == [10_000_000, 41_700_000] and silk["U3"]["rotation_udeg"] == 0
+    assert silk["U4"]["centre_nm"] == [29_000_000, 36_300_000] and silk["U4"]["rotation_udeg"] == 0   # 180 -> 0
+    assert silk["U4"]["text_height_nm"] == 1_000_001 and silk["U4"]["stroke_width_nm"] == 150_000
+    q = r.read_designator_centres({"matches": [{"owner": {"designator": "R4"}, "bounds_mm": [1.0, 2.0, 3.0, 2.5]},
+                                               {"owner": None, "bounds_mm": [0, 0, 1, 1]}]})
+    assert q == {"R4": [2_000_000, 2_250_000]}
+
+
+def test_project_file_stale_is_the_only_auto_detected_blocker():
+    stale = {"code": "PLAN_STALE", "message": "Native PrjPcb changed after managed apply."}
+    assert r.project_file_stale([stale])
+    assert not r.project_file_stale([])
+    assert not r.project_file_stale([stale, {"code": "PLAN_STALE", "message": "Prior child state binding differs for x."}])
+
+
+class _Bridge:
+    def __init__(self):
+        self.calls = []
+
+    def call(self, action, params):
+        self.calls.append((action, params))
+        return {"result": {"accepted": [], "backup": "b", "status": "applied", "passed": True, "difference_count": 0}}
+
+
+class _Stager:
+    def remote_sha256(self, path):
+        return "pcbsha"
+
+
+def test_changed_project_file_stops_the_apply_and_names_the_accept(tmp_path):
+    b = block()
+    book_path = tmp_path / "book.json"
+    r.write_json(book_path, BOOK)
+    p = r.plan(b, BOOK, placements=TWO[:1], board_components={}, target_sha256={"pcb": "pcbsha"})
+    stale = [{"code": "PLAN_STALE", "message": "Native PrjPcb changed after managed apply."}]
+
+    def sheets(bridge, stager, path, apply, **_):
+        assert not apply
+        return {"empty": False, "blockers": stale} if path.endswith(".current.json") else {"state_hashes": {}}
+
+    bridge = _Bridge()
+    with pytest.raises(r.ReuseError) as error:
+        r.live_apply(bridge, _Stager(), p, pcb="X\\b.PcbDoc", project="X\\p.PrjPcb", target="Power.SchDoc",
+                     book_path=str(book_path), library="l", library_hashes="h", template="t", log=lambda _: None,
+                     sheets=sheets, eco=lambda *a, **k: {})
+    assert error.value.code == "REUSE_PROJECT_ACCEPT_REQUIRED" and "schematic.sheet_book.accept" in str(error.value)
+    assert bridge.calls == []

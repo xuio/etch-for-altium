@@ -30,7 +30,10 @@ which always share one version number.
   labels and optional No ERC markers), next free designators (an instance already in the book keeps its own), a net
   map, and a `pcb.room.apply` plan (anchor position, 0/90/180/270 rotation, copper, one `BLK_<instance>` class).
   Overlaps on the sheet or the board are conflicts. `apply` runs the sheet book (bound to the project's managed state),
-  the ECO, the room apply, a repour and `pcb.room.verify`; a second plan is empty. No new host action.
+  the ECO, the room apply, a repour, `pcb.room.verify` and a silkscreen pass that puts the new designators where the
+  source had them; a second plan is empty. A project file changed since the book's last apply stops the apply
+  (`REUSE_PROJECT_ACCEPT_REQUIRED`) and names the person-only project-file accept; the apply never runs it.
+  No new host action.
 
 ### Fixed
 
@@ -46,6 +49,8 @@ which always share one version number.
 - `etch board pull` writes the mask and silk manufacturing rules (`MinimumSolderMaskSliver`,
   `SilkToSolderMaskClearance`, `SilkToSilkClearance`) under Altium's kind names with readable lengths
   (`min_sliver`, `gap`) like every other rule kind; `etch board apply` reads them back in any spelling.
+- `scripts/build_demo_board.py` accepts the completed project file into the sheet book's state after adding the
+  PcbDoc and PcbLib, so a later sheet-book plan on the demo no longer reports `PLAN_STALE`.
 - Altium 26.12 answers every .NET type test on its objects (`is`, `as`, type patterns) with "yes"; only a later call
   on the wrong kind fails with "Interface not supported". Code that told kinds apart that way now checks Altium's
   object id first (new `AltiumCast` helper): diagnostic resolution of PCB messages, pad/via/polygon lookups in PCB

@@ -251,11 +251,13 @@ def _touches(point: list[int], route: dict) -> bool:
 
 
 def capture(*, book: dict, page_key: str, components: dict[str, dict], pads: list[dict], routes: list[dict],
-            anchor: str, margin_nm: int = 1_500_000, block_id: str | None = None, source: dict | None = None) -> dict:
+            anchor: str, margin_nm: int = 1_500_000, block_id: str | None = None, source: dict | None = None,
+            designator_centres: dict[str, list[int]] | None = None) -> dict:
     """Build a sealed reuse block from a sheet book page and the source board's read-only state.
 
     ``components``: designator -> {at_nm, rotation_udeg, side, overlay?}; ``pads``: [{designator, name, net, at_nm,
-    size_nm}]; ``routes``: [{id, family, net, layer, ...geometry}] (absolute nm, as read from the board)."""
+    size_nm}]; ``routes``: [{id, family, net, layer, ...geometry}] (absolute nm, as read from the board);
+    ``designator_centres``: designator -> centre of its designator text (absolute nm), kept for the silkscreen pass."""
     child = next((c for c in book.get("children") or [] if c.get("page_key") == page_key), None)
     if child is None:
         raise ReuseError("REUSE_PAGE_NOT_FOUND", f"no child page {page_key!r} in the book")
@@ -287,6 +289,8 @@ def capture(*, book: dict, page_key: str, components: dict[str, dict], pads: lis
         overlay = c.get("overlay")
         if overlay:
             entry["overlay"] = _overlay_to_block(overlay, anchor_at)
+        if designator_centres and d in designator_centres:
+            entry["designator_centre_nm"] = to_block(designator_centres[d], anchor_at)
         parts[d] = entry
     copper_rel = []
     for index, route in enumerate(sorted(copper, key=_route_key)):
@@ -431,13 +435,17 @@ def _instance_object_id(object_id: str, instance: str) -> str:
     return f"{object_id}_{instance}"
 
 
+def _symbol_id(block: dict, instance: str) -> str:
+    return f"REUSE-{_instance_child_id(block, instance)}".upper()
+
+
 def instance_parent_objects(block: dict, instance: str, at: dict, nets: dict[str, str], stub_nm: int,
                             no_erc: Iterable[str] = ()) -> list[dict]:
     """The sheet symbol (bottom-left corner at ``at``), one wire per entry pointing away from the symbol and a net label at
     its end; optional No ERC markers on named nets."""
     sym = copy.deepcopy(block["schematic"]["symbol"])
     child_id = _instance_child_id(block, instance)
-    sid = f"REUSE-{child_id}".upper()
+    sid = _symbol_id(block, instance)
     sym.update({"kind": "sheet_symbol", "id": sid, "at": {"x": at["x"], "y": at["y"]}, "child_sheet": child_id,
                 "designator": f"{block['block_id']}_{instance}".upper(), "file_name": _instance_doc(block, instance)})
     w, h = sym["size"]["w"], sym["size"]["h"]
@@ -508,7 +516,7 @@ def merge_book(target: dict, block: dict, instances: list[dict]) -> dict:
             children.append(inst["child"])
         else:
             children[at] = inst["child"]
-        sid = f"REUSE-{child_id}".upper()
+        sid = _symbol_id(block, inst["instance"])
         stubs = {(o["at"]["x"], o["at"]["y"]) for o in inst["parent_objects"] if o.get("kind") == "net_label"}
         mine = [i for i, o in enumerate(parent["objects"]) if str(o.get("id", "")).startswith(sid)
                 or (o.get("kind") == "no_erc" and (o["at"]["x"], o["at"]["y"]) in stubs)]
@@ -584,6 +592,38 @@ def room_operations(block: dict, instance: str, at_nm: list[int], degrees: int, 
     return ops
 
 
+def silk_placements(block: dict, at_nm: list[int], degrees: int, designators: dict[str, str]) -> list[dict]:
+    """``pcb.silkscreen.apply`` placements that put each new designator where the source had it: same centre relative
+    to the block, text rotated with the block but never upside down (180/270 read as 0/90)."""
+    out = []
+    for source in sorted(block["pcb"]["components"], key=_designator_key):
+        part = block["pcb"]["components"][source]
+        text = (part.get("overlay") or {}).get("designator") or {}
+        if "designator_centre_nm" not in part or text.get("visible") is False:
+            continue
+        rotation = (int(text.get("rotation_udeg", 0)) + degrees * 1_000_000) % 360_000_000
+        if rotation >= 180_000_000:
+            rotation -= 180_000_000
+        row = {"designator": designators[source], "centre_nm": to_target(part["designator_centre_nm"], at_nm, degrees),
+               "rotation_udeg": rotation}
+        for key in ("text_height_nm", "stroke_width_nm"):
+            if key in text:
+                row[key] = int(text[key])
+        out.append(row)
+    return out
+
+
+def read_designator_centres(result: dict) -> dict[str, list[int]]:
+    """``pcb.query`` ``IsDesignator`` records -> owner designator: centre of the text's bounding box (nm)."""
+    out = {}
+    for row in result.get("matches") or []:
+        owner = (row.get("owner") or {}).get("designator")
+        bounds = row.get("bounds_mm")
+        if owner and bounds and len(bounds) == 4:
+            out[owner] = [int(round((bounds[0] + bounds[2]) / 2 * 1_000_000)), int(round((bounds[1] + bounds[3]) / 2 * 1_000_000))]
+    return out
+
+
 def _instance_id(block: dict, instance: str) -> str:
     return re.sub(r"[^A-Za-z0-9_]", "_", f"{block['block_id']}_{instance}").upper()
 
@@ -638,7 +678,7 @@ def plan(block: dict, target_book: dict, *, placements: list[dict], board_design
             taken |= set(designators.values())
         child = instance_child(block, inst, designators, nets)
         parent_objects = instance_parent_objects(block, inst, p["sheet_at"], nets, stub_nm, p.get("no_erc", ()))
-        sid = f"REUSE-{child_id}".upper()
+        sid = _symbol_id(block, inst)
         stubs = {(o["at"]["x"], o["at"]["y"]) for o in parent_objects if o.get("kind") == "net_label"}
         others = [o for o in parent_existing if not str(o.get("id", "")).startswith(sid)
                   and not (o.get("kind") == "no_erc" and (o["at"]["x"], o["at"]["y"]) in stubs)]
@@ -661,6 +701,7 @@ def plan(block: dict, target_book: dict, *, placements: list[dict], board_design
         instances.append({"instance": inst, "designators": designators, "nets": nets, "child": child,
                           "new_on_board": sorted(set(designators.values()) - set(board_components or {}), key=_designator_key),
                           "parent_objects": parent_objects, "at_nm": at_nm, "rotation": degrees,
+                          "silk": silk_placements(block, at_nm, degrees, designators),
                           "joins": sorted({nets[n] for n in nets if n in set(block["schematic"]["power_nets"]) | set(block["schematic"]["ports"])})})
     book = merge_book(target_book, block, instances)
     book_changed = canonical(_comparable(book)) != canonical(_comparable(target_book))
@@ -761,13 +802,15 @@ def live_capture(bridge: Any, *, pcb: str, book: dict, page_key: str, anchor: st
     room = _result(bridge.call("pcb.room.inspect", {"path": pcb, "include_geometry": False}))
     copper = _result(bridge.call("pcb.copper.inspect", {"path": pcb}))
     topology = _result(bridge.call("pcb.routing.topology.inspect", {"path": pcb, "copper_only": True}))
+    texts = _result(bridge.call("pcb.query", {"path": pcb, "expression": "IsDesignator", "limit": 5000}))
     for name, value in (("pcb.room.inspect", room), ("pcb.copper.inspect", copper)):
         if value.get("read_only_unchanged") is not True:
             raise ReuseError("REUSE_SOURCE_NOT_CLEAN", f"{name} did not confirm an unchanged source document",
                              read_only_unchanged=value.get("read_only_unchanged"))
     source = {"pcb_sha256": room.get("sha256"), "book_sha256": sha256_of(book), "page_key": page_key}
     return capture(book=book, page_key=page_key, components=read_components(room), pads=read_pads(copper),
-                   routes=read_routes(topology), anchor=anchor, margin_nm=margin_nm, block_id=block_id, source=source)
+                   routes=read_routes(topology), anchor=anchor, margin_nm=margin_nm, block_id=block_id, source=source,
+                   designator_centres=read_designator_centres(texts))
 
 
 def live_plan(bridge: Any, block: dict, target_book: dict, *, pcb: str, placements: list[dict]) -> dict:
@@ -808,7 +851,11 @@ def live_apply(bridge: Any, stager: Any, reuse_plan: dict, *, pcb: str, project:
     """Apply a sealed plan: sheet book (bound to the project's managed state), ECO, room apply, repour, verify.
 
     Every step is one existing hash-bound native write with its own backup and verified rollback. A step that
-    fails leaves the earlier ones applied; planning again resumes from there (finished steps plan empty)."""
+    fails leaves the earlier ones applied; planning again resumes from there (finished steps plan empty).
+
+    A PrjPcb changed after the book's last apply (e.g. a PcbDoc added to the project) blocks the book with
+    ``PLAN_STALE``. That is never accepted silently: the apply stops with ``REUSE_PROJECT_ACCEPT_REQUIRED`` and names
+    the person-only ``schematic.sheet_book.accept`` (project file only) as the step to take."""
     verify_plan(reuse_plan)
     steps: list[dict] = []
     if reuse_plan.get("empty"):
@@ -829,11 +876,17 @@ def live_apply(bridge: Any, stager: Any, reuse_plan: dict, *, pcb: str, project:
                   "template": template, "log": log}
         # The stored book may carry the bindings of its first apply ("new"): read the project's managed state,
         # bind the book to it and require an empty plan, so the book is proven to be what the sheets show.
+        current = Path(book_path).with_name(Path(book_path).stem + ".current.json")
         state = sheets(bridge, stager, book_path, apply=False, **common)
         hashes = state.get("state_hashes") or {}
-        current = Path(book_path).with_name(Path(book_path).stem + ".current.json")
         write_json(current, bind_book(book, hashes))
         check = sheets(bridge, stager, str(current), apply=False, **common)
+        if project_file_stale(check.get("blockers")):
+            # schematic.sheet_book.accept is a person-only action: the apply names it and stops, it never runs it.
+            raise ReuseError("REUSE_PROJECT_ACCEPT_REQUIRED",
+                             "the PrjPcb changed after the book's last apply (e.g. a document was added); review it, accept "
+                             "the project file with schematic.sheet_book.accept (project: true), then apply again",
+                             blockers=check.get("blockers"))
         if not check.get("empty") or check.get("blockers"):
             raise ReuseError("REUSE_BOOK_NOT_CURRENT", "the target book does not match the project's sheets",
                              pages=check.get("pages"), blockers=check.get("blockers"))
@@ -873,8 +926,21 @@ def live_apply(bridge: Any, stager: Any, reuse_plan: dict, *, pcb: str, project:
     if not check.get("passed"):
         raise ReuseError("REUSE_VERIFY_FAILED", "the placed block does not read back as planned", steps=steps,
                          differences=(check.get("differences") or [])[:16])
+    silk = [row for inst in reuse_plan["instances"] for row in inst.get("silk") or []]
+    if silk:
+        # Designators go where the source had them (the parts are placed and verified by now).
+        placed = _result(bridge.call("pcb.silkscreen.apply", {"path": pcb, "expected_sha256": stager.remote_sha256(pcb),
+                                                               "placements": silk}))
+        steps.append({"step": "silk", "status": placed.get("status"), "placements": len(silk)})
     return {"status": "applied", "plan_sha256": reuse_plan["plan_sha256"], "steps": steps,
             "pcb_sha256": stager.remote_sha256(pcb)}
+
+
+def project_file_stale(blockers: Any) -> bool:
+    """True when the only book blockers say the PrjPcb changed after the last apply."""
+    rows = list(blockers or [])
+    texts = [row.get("message", "") if isinstance(row, dict) else str(row) for row in rows]
+    return bool(rows) and all("PrjPcb changed after managed apply" in text for text in texts)
 
 
 def format_plan(value: dict) -> list[str]:
