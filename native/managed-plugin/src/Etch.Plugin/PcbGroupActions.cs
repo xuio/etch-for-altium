@@ -146,7 +146,7 @@ internal static class PcbGroupActions
 
     internal static object Move(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.groups.move params", "path", "expected_sha256", "designators", "delta_nm", "drc");
+        JsonFields.Only(parameters, "pcb.groups.move params", "path", "expected_sha256", "designators", "delta_nm", "allow_locked", "drc");
         var context = PcbTopologyActions.Open(client, parameters, true);
         PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
         var designators = JsonFields.Strings(parameters, "designators");
@@ -154,6 +154,7 @@ internal static class PcbGroupActions
             throw new ApiException(400, "FIELD_REQUIRED", "designators");
         var delta = parameters.TryGetProperty("delta_nm", out var d) && d.ValueKind == JsonValueKind.Array && d.GetArrayLength() == 2
             ? new[] { d[0].GetInt64(), d[1].GetInt64() } : throw new ApiException(400, "FIELD_REQUIRED", "delta_nm [dx, dy]");
+        var allowLocked = JsonFields.Bool(parameters, "allow_locked", false);
         var native = Components(context.Board);
         var missing = designators.Where(value => !native.ContainsKey(value)).ToArray();
         if (missing.Length != 0)
@@ -162,8 +163,8 @@ internal static class PcbGroupActions
         {
             var now = PcbMirrorActions.Component(native[designator]);
             var at = now["at_nm"]!.AsArray();
-            if (((PCB.IPCB_Group)native[designator]).GetState_PrimitiveLock())
-                throw new ApiException(409, "GROUPS_COMPONENT_LOCKED", designator);
+            if (((PCB.IPCB_Group)native[designator]).GetState_PrimitiveLock() && !allowLocked)
+                throw new ApiException(409, "GROUPS_COMPONENT_LOCKED", designator + " is locked; pass allow_locked to move it (it stays locked).");
             return new JsonObject
             {
                 ["designator"] = designator,
@@ -185,7 +186,16 @@ internal static class PcbGroupActions
             try
             {
                 foreach (var move in moves)
-                    SetPose(native[move["designator"]!.GetValue<string>()], move["to"]!.AsObject());
+                {
+                    var component = native[move["designator"]!.GetValue<string>()];
+                    var group = (PCB.IPCB_Group)component;
+                    var locked = group.GetState_PrimitiveLock();
+                    if (locked)
+                        group.SetState_PrimitiveLock(false);
+                    SetPose(component, move["to"]!.AsObject());
+                    if (locked)
+                        group.SetState_PrimitiveLock(true);
+                }
             }
             finally { context.Server.PostProcess(); }
             PcbTopologyActions.SaveReopen(client, context);
@@ -348,7 +358,7 @@ internal static class PcbGroupActions
         var raw = JsonSerializer.SerializeToNode(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path })), JsonOptions.Default)!.AsObject();
         var byName = (raw["violations"] as JsonArray ?? []).OfType<JsonObject>()
             // Count by rule (description head) and object kinds (violation names are "<serial>: <kinds>").
-            .GroupBy(value => ((value["description"]?.GetValue<string>() ?? "").Split(':', 2)[0].Trim() is { Length: > 0 } rule ? rule + " | " : "")
+            .GroupBy(value => ((value["description"]?.GetValue<string>() ?? "").Split(':', 2)[0] is var head && System.Text.RegularExpressions.Regex.Replace(head, @"\s*\[[^\]]*\]", "").Trim() is { Length: > 0 } rule ? rule + " | " : "")
                 + System.Text.RegularExpressions.Regex.Replace(value["name"]?.GetValue<string>() ?? "?", @"^\d+:\s*", ""), StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count());
         var collision = new JsonObject();

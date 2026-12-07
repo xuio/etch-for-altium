@@ -769,7 +769,7 @@ ACTIONS: dict[str, dict] = {
         "ground_nets": "value", "path": "design-doc", "power_nets": "value",
     }),
     'pcb.groups.move': _d('write-design', {
-        "delta_nm": "value", "designators": "value", "drc": "value", "expected_sha256": "handle", "path": "design-doc",
+        "allow_locked": "value", "delta_nm": "value", "designators": "value", "drc": "value", "expected_sha256": "handle", "path": "design-doc",
     }),
     'pcb.groups.plan': _d('read', {
         "allow_locked": "value", "artifact_path": "output-path", "component_class": "value", "courtyard_layers": "value", "courtyard_margin_mm": "value",

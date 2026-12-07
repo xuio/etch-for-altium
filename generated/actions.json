@@ -2750,12 +2750,13 @@
     },
     {
       "action": "pcb.groups.move",
-      "description": "Translate named components rigidly by a delta (a normal move of a selection, e.g. one group's members) with save/reopen readback, DRC before and after and rollback.",
+      "description": "Translate named components rigidly by a delta (a normal move of a selection, e.g. one group's members; locked parts only with allow_locked and they stay locked) with save/reopen readback, DRC before and after and rollback.",
       "effect": "write-design",
       "family": "pcb-state",
       "maturity": "available",
       "mutating": true,
       "params": {
+        "allow_locked": "value",
         "delta_nm": "value",
         "designators": "value",
         "drc": "value",

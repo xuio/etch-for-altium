@@ -885,7 +885,7 @@ widen what a request may do.
   poses (and the optional classes/rooms) in one transaction, safe-saves, reopens, reads every pose back exactly and
   reports native DRC (with the component-clearance pass) before and after, counted by rule and object kinds. Any
   failure restores the original file (`PCB_GROUPS_APPLY_ROLLED_BACK`). No unions, no locks.
-- `pcb.groups.move`: `path`, `expected_sha256`, `designators`, `delta_nm` `[dx, dy]`, `drc`: a rigid move of the
+- `pcb.groups.move`: `path`, `expected_sha256`, `designators`, `delta_nm` `[dx, dy]`, `allow_locked`, `drc`: a rigid move of the
   named components (the user's "select the group and move it"), with readback, DRC delta and rollback.
 - `pcb.placement.plan`: read-only, deterministic placement proposal. Region: `room` (name; its component-class
   members are the default selection; the room layer picks the side) or `rectangle_nm` `[x1, y1, x2, y2]`; optional
