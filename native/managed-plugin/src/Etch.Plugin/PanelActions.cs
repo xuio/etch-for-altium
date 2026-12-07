@@ -300,7 +300,9 @@ internal static class PanelActions
             }
             if (kind == "ePadObject" && ReadPad((PCB.IPCB_Pad)value) is { } pad)
                 pads.Add(pad);
-            else if (kind == "eTrackObject" && scoreLayer is not null && string.Equals(Compact(RoomActions.LayerName(board, value)), Compact(scoreLayer), StringComparison.OrdinalIgnoreCase))
+            else if (kind == "eTrackObject" && (scoreLayer is null
+                    ? Compact(RoomActions.LayerName(board, value)).StartsWith("Mechanical", StringComparison.OrdinalIgnoreCase)
+                    : string.Equals(Compact(RoomActions.LayerName(board, value)), Compact(scoreLayer), StringComparison.OrdinalIgnoreCase)))
             {
                 var track = (PCB.IPCB_Track)value;
                 lines.Add(new Owned(value, LineKey(NativeUnits.CoordToNanometers(track.GetState_X1()), NativeUnits.CoordToNanometers(track.GetState_Y1()),
