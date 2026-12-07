@@ -1515,7 +1515,8 @@ def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, proje
     if apply and not summary["blockers"] and not summary["empty"]:
         applied = bridge.call("schematic.sheet_book.apply", {
             **params, "expected_plan_hash": summary["plan_hash"],
-            "receipt_path": f"{receipts}\\{stem}.apply-receipt.json"})
+            # One receipt per apply: a fixed name would block the next incremental apply (BOOK_RECEIPT_EXISTS).
+            "receipt_path": f"{receipts}\\{stem}.apply-receipt.{datetime.now(timezone.utc):%Y%m%dT%H%M%S%fZ}.json"})
         applied = applied.get("result", applied)
         summary["applied"] = True
         summary["netlist_match"] = (applied.get("post_harness_netlist") or {}).get("match")
