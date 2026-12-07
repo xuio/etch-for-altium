@@ -435,12 +435,37 @@ def test_banned_symbols_cite_existing_rules():
         assert reason.split(":", 1)[0] in rule_ids, line
 
 
-def test_only_dialog_recovery_may_start_a_process():
-    """BannedSymbols forbids process launching; the single owner-approved exception (2026-12-04) is the
-    dialog recovery helper, which starts a fixed powershell.exe on the plugin's own shipped script."""
+def test_only_the_two_sanctioned_launchers_may_start_a_process():
+    """BannedSymbols forbids process launching; the owner-approved exceptions are exactly two: the dialog recovery
+    helper (2026-12-04, fixed powershell.exe on the plugin's own shipped script) and the Git launcher (2026-12-07,
+    git.exe only, fixed argument lists, no shell, non-interactive, push refused). Any other file is refused."""
     root = Path(__file__).resolve().parents[1] / "native" / "managed-plugin" / "src"
     offenders = sorted(str(path.relative_to(root)) for path in root.rglob("*.cs")
                        if "#pragma warning disable RS0030" in path.read_text(encoding="utf-8", errors="replace"))
-    assert offenders == ["Etch.Plugin/DialogRecovery.cs"]
-    body = (root / "Etch.Plugin" / "DialogRecovery.cs").read_text(encoding="utf-8")
-    assert body.count("#pragma warning disable RS0030") == 1 and body.count("#pragma warning restore RS0030") == 1
+    assert offenders == ["Etch.Plugin/DialogRecovery.cs", "Etch.Plugin/GitProcess.cs"]
+    for name in ("DialogRecovery.cs", "GitProcess.cs"):
+        body = (root / "Etch.Plugin" / name).read_text(encoding="utf-8")
+        assert body.count("#pragma warning disable RS0030") == 1 and body.count("#pragma warning restore RS0030") == 1, name
+    rule = next(r for r in json.loads((root.parent / "native-source-rules.json").read_text(encoding="utf-8"))["rules"]
+                if r["id"] == "plugin-never-starts-processes")
+    assert rule["exclude"] == ["src/Etch.Plugin/DialogRecovery.cs", "src/Etch.Plugin/GitProcess.cs"]
+
+
+def test_git_launcher_is_git_only_fixed_and_never_pushes():
+    """The Git launcher starts one executable named git(.exe), refuses push before a process exists, keeps the
+    non-interactive options and environment fixed, and builds no shell command line."""
+    source = (Path(__file__).resolve().parents[1] / "native" / "managed-plugin" / "src" / "Etch.Plugin" / "GitProcess.cs").read_text(encoding="utf-8")
+    body = source[source.index("#pragma warning disable RS0030"):source.index("#pragma warning restore RS0030")]
+    assert body.count("new ProcessStartInfo(") == 1 and body.count("Process.Start(") == 1
+    assert "UseShellExecute = false" in body and "CreateNoWindow = true" in body and "ArgumentList.Add" in body
+    assert ".Arguments =" not in source and "cmd.exe" not in source and "powershell" not in source.lower()
+    run = source[source.index("internal static GitResult Run("):]
+    assert run.index("Require(exe, args);") < run.index("#pragma warning disable RS0030")
+    subcommands = source[source.index("Subcommands = new"):source.index("};", source.index("Subcommands = new"))]
+    assert '"push"' not in subcommands and '"remote"' not in subcommands
+    assert '"VCS_PUSH_REFUSED"' in source and '"VCS_PROCESS_REFUSED"' in source
+    for fixed in ('"credential.interactive=never"', '["GIT_TERMINAL_PROMPT"] = "0"', '["GCM_INTERACTIVE"] = "never"',
+                  '"ssh -o BatchMode=yes"'):
+        assert fixed in source, fixed
+    core = (Path(__file__).resolve().parents[1] / "native" / "managed-plugin" / "src" / "Etch.Plugin" / "VcsGitCore.cs").read_text(encoding="utf-8")
+    assert "ProcessStartInfo" not in core and "GitProcess.Run(" in core

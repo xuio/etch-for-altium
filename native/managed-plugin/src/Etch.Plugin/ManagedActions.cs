@@ -370,6 +370,8 @@ internal static class ManagedActions
         "vcs.update" => VcsActions.Update(client, parameters),
         "vcs.revert" => VcsActions.Revert(client, parameters),
         "vcs.push" => VcsActions.Push(client, parameters),
+        "vcs.refs.plan" => VcsActions.RefsPlan(client, parameters),
+        "vcs.refs.apply" => VcsActions.RefsApply(client, parameters),
         _ => TestHostDiagnostics.TryRun(client, action, parameters) ?? throw new ApiException(409, "CAPABILITY_NOT_PROMOTED", $"Action {action} has no promoted managed handler.")
     };
 

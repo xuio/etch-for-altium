@@ -1732,6 +1732,16 @@ class ManagedBridge:
         return self.call("vcs.commit", {"project_path": project_path,
             "files": files, "message": message, "stage": stage})
 
+    def vcs_refs_plan(self, project_path: str, operation: str, **fields) -> dict:
+        """Plan a branch/tag/fetch/fast-forward-pull operation (operation: branch.create, branch.switch,
+        branch.delete, tag.create, tag.delete, fetch, pull; fields: name, start_point, target, message, remote)."""
+        return self.call("vcs.refs.plan", {"project_path": project_path, "operation": operation, **fields})
+
+    def vcs_refs_apply(self, project_path: str, operation: str, expected_plan_hash: str, **fields) -> dict:
+        """Apply a reviewed vcs.refs.plan; the host re-plans and refuses a changed plan (VCS_REF_PLAN_STALE)."""
+        return self.call("vcs.refs.apply", {"project_path": project_path, "operation": operation,
+            "expected_plan_hash": expected_plan_hash, **fields})
+
     def visual_inspect(self, path: str, output_directory: str, manifest_path: str,
                        semantic_artifact_path: str, **options) -> dict:
         """Capture native editor evidence and typed semantic state in one Altium job."""

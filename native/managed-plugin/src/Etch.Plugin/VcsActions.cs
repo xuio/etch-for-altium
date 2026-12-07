@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
 using EDP;
@@ -39,7 +40,8 @@ internal static class VcsActions
             ahead = git?.GetAheadCount(),
             behind = git?.GetBehindCount(),
             files = rows,
-            authority = "AD26 typed IVcsManager/IVcsProject/IGitVcsProject readback"
+            git_refs = RefsOrReason(project),
+            authority = "AD26 typed IVcsManager/IVcsProject/IGitVcsProject readback; git_refs from the installed Git CLI (read-only, credentials redacted)"
         };
         return InspectionArtifacts.Complete(parameters, result);
     }
@@ -175,6 +177,150 @@ internal static class VcsActions
             behind = git.GetBehindCount(),
             authority = "AD26 typed IGitVcsProject.Push using the working copy's configured upstream; Push2(string) is an object-id API, not a remote selector"
         };
+    }
+
+    internal static object RefsPlan(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "vcs.refs.plan params", "project_path", "operation", "name", "start_point", "target", "message", "remote");
+        var project = WorkspaceActions.ResolveProject(parameters);
+        return Git(project, core => core.PlanRefs(Request(parameters), new HostDocumentGate(client)));
+    }
+
+    internal static object RefsApply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "vcs.refs.apply params", "project_path", "operation", "name", "start_point", "target", "message", "remote", "expected_plan_hash");
+        var expected = JsonFields.String(parameters, "expected_plan_hash");
+        if (string.IsNullOrWhiteSpace(expected))
+            throw new ApiException(400, "EXPECTED_PLAN_HASH_REQUIRED", "vcs.refs.apply requires expected_plan_hash from vcs.refs.plan.");
+        var project = WorkspaceActions.ResolveProject(parameters);
+        return Git(project, core => core.ApplyRefs(Request(parameters), expected!, new HostDocumentGate(client)));
+    }
+
+    private static object? RefsOrReason(IProject project)
+    {
+        try
+        {
+            return Git(project, core => core.Refs());
+        }
+        catch (ApiException error)
+        {
+            return new { available = false, code = error.Code, reason = error.Message };
+        }
+    }
+
+    private static JsonNode Git(IProject project, Func<VcsGitCore, JsonNode> run)
+    {
+        var root = Path.GetDirectoryName(project.DM_ProjectFullPath())!;
+        ServerConfig.Load().RequireAllowedPath(root);
+        var exe = VcsGitCore.FindGit() ?? throw new ApiException(503, "VCS_GIT_UNAVAILABLE", "No Git executable was found (PATH, Git for Windows default location or ETCH_GIT_EXE); branch, tag, fetch and pull need it.");
+        try
+        {
+            return run(new VcsGitCore(exe, root));
+        }
+        catch (VcsGitRefusal refusal)
+        {
+            throw new ApiException(refusal.Status, refusal.Code, refusal.Message, refusal.Details);
+        }
+    }
+
+    private static JsonObject Request(JsonElement parameters)
+    {
+        return new JsonObject
+        {
+            ["operation"] = JsonFields.String(parameters, "operation"),
+            ["name"] = JsonFields.String(parameters, "name"),
+            ["start_point"] = JsonFields.String(parameters, "start_point"),
+            ["target"] = JsonFields.String(parameters, "target"),
+            ["message"] = JsonFields.String(parameters, "message"),
+            ["remote"] = JsonFields.String(parameters, "remote")
+        };
+    }
+
+    /// <summary>Altium side of a switch or pull: unsaved-change census, open-project check, native close and reopen.</summary>
+    private sealed class HostDocumentGate(IClient client) : IVcsDocumentGate
+    {
+        public IReadOnlyList<string> Modified(string root)
+        {
+            var result = new List<string>();
+            foreach (var document in OpenDocuments())
+                if (document.GetModified() && Within(document.GetFileName() ?? "", root))
+                    result.Add(document.GetFileName()!);
+            return result;
+        }
+
+        public bool IsOpenProject(string path)
+        {
+            var workspace = (IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available."));
+            for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+                if (IWorkspaceHelper.DM_Projects(workspace, index) is { } candidate && Same(candidate.DM_ProjectFullPath(), path))
+                    return true;
+            return false;
+        }
+
+        public IReadOnlyList<(string Path, string Kind)> Close(IReadOnlyCollection<string> paths)
+        {
+            var closed = new List<(string, string)>();
+            foreach (var path in paths)
+            {
+                var document = IClientHelper.GetDocumentByPath(client, path);
+                if (document is null)
+                    continue;
+                if (document.GetModified())
+                {
+                    var reopened = Reopen(closed);
+                    throw new ApiException(409, "VCS_UNSAVED_DOCUMENTS", "An open document has unsaved changes; save or close it first.", new { path, reopened });
+                }
+                var kind = document.GetKind();
+                IClientHelper.CloseDocument(client, document);
+                Pump();
+                if (IClientHelper.GetDocumentByPath(client, path) is not null)
+                {
+                    var reopened = Reopen(closed);
+                    throw new ApiException(422, "VCS_DOCUMENT_CLOSE_FAILED", "Could not close an open document before changing it on disk; nothing was switched and the documents closed so far were reopened.", new { path, reopened });
+                }
+                closed.Add((path, kind));
+            }
+            return closed;
+        }
+
+        public JsonArray Reopen(IReadOnlyList<(string Path, string Kind)> closed)
+        {
+            var rows = new JsonArray();
+            foreach (var (path, kind) in closed)
+            {
+                IServerDocument? document = null;
+                try
+                {
+                    document = File.Exists(path) ? IClientHelper.OpenDocument(client, kind, path) : null;
+                }
+                catch { }
+                Pump();
+                rows.Add(new JsonObject { ["path"] = path, ["kind"] = kind, ["open"] = document is not null, ["modified"] = document?.GetModified(), ["exists"] = File.Exists(path) });
+            }
+            return rows;
+        }
+
+        private IEnumerable<IServerDocument> OpenDocuments()
+        {
+            for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+            {
+                var module = client.GetServerModule(moduleIndex);
+                if (module is null)
+                    continue;
+                for (var documentIndex = 0; documentIndex < module.GetDocumentCount(); documentIndex++)
+                    if (module.GetDocuments(documentIndex) is { } document)
+                        yield return document;
+            }
+        }
+
+        private static void Pump()
+        {
+            for (var index = 0; index < 4; index++)
+            {
+                System.Windows.Forms.Application.DoEvents();
+                Thread.Sleep(15);
+            }
+        }
     }
 
     private static object CommitCore(IProject project, IVcsProject vcs, string[] files, string message, bool stage)
