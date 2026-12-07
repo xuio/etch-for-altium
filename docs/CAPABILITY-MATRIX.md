@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **304**.
+Total actions: **307**.
 
 ## connectivity
 
@@ -199,6 +199,9 @@ Total actions: **304**.
 | `pcb.initialize` | `available` | yes | yes | Create a clean PcbDoc from a native stackup/rule template or, without template_path, through Altium's own new-document route; remove inherited design content, and apply an explicit nanometre board outline with close/reopen verification. |
 | `pcb.inspect` | `available` | no | yes | Inspect board outline, physical bounds, layer stack, rules and controlled-impedance state. |
 | `pcb.maintenance.run` | `available` | yes | yes | Run native all-polygon repour or exact-selection gloss/teardrop maintenance with backup and close/reopen verification. |
+| `pcb.panel.apply` | `available` | yes | yes | Create or converge a panel PcbDoc: native embedded board array, outline with rails, fiducials, tooling holes, V-score lines or routed cutouts; save/reopen readback and project membership. |
+| `pcb.panel.inspect` | `available` | no | yes | Inspect a panel PcbDoc: native embedded board arrays (source document, row/column count and spacing, rotation, mirror, origin mode), outline, fiducials, tooling holes, V-score lines and routed cutouts. |
+| `pcb.panel.plan` | `available` | no | yes | Lay out an N x M panel of a source board (rails, fiducials, tooling holes, V-score or routed tabs) and compare it with the panel PcbDoc; a converged panel plans no changes. |
 | `pcb.query` | `available` | no | yes | Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char), HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged. |
 | `pcb.room.apply` | `available` | yes | yes | Apply a conflict-free hash-bound reusable-room replication plan with rollback and close/reopen verification. |
 | `pcb.room.inspect` | `available` | no | yes | Inspect native block-instance component classes, placements and ownership-tagged layout primitives. |

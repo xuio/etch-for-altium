@@ -1898,6 +1898,32 @@ acknowledges it and the job completes normally. (Under 1.8.1 the job reported
 correctly; a `pcb.stitching.plan` re-check, all `noop`, confirmed the result.)
 The groups stay native: Altium can re-stitch or remove them.
 
+`pcb.panel.inspect/plan/apply` build a fabrication panel of one board as Altium's own embedded board array.
+`path` is the panel PcbDoc (it may not exist yet), `project_path` (optional) the project that gets it as a member,
+and `panel` the layout: `source_path` (the board PcbDoc), `columns`, `rows` (1-50), `gap_nm` between boards
+(default 0), `rotation_deg` (0, 90, 180, 270), `rails: {width_nm (default 5 mm), sides (default bottom, top)}`,
+`rail_gap_nm` (default `gap_nm`), `fiducials: {count (3), diameter_nm (1 mm), mask_opening_nm (2 mm)}`,
+`tooling_holes: {count (4), diameter_nm (1.152 mm)}`, `tab_width_nm` (3 mm), `score_layer` (`Mechanical 1`) and
+`score_width_nm` (0.1 mm). Without gaps the boards touch and the panel gets V-score lines on the score layer at
+every board edge inside the panel; with gaps (at least 1 mm) the channels become board cutouts that keep one
+breakaway tab in the middle of each board edge. A mix of the two is refused (`PANEL_SEPARATION_MIXED`).
+Fiducials (`FID1`..) are top-layer copper dots with a manual solder mask opening and no paste; tooling holes
+(`TH1`..) are non-plated holes. Both sit on the rails at the panel corners (bottom-left, top-left, top-right,
+bottom-right); the fourth fiducial sits further in so the pattern is not symmetric.
+
+The plan returns the computed `layout` (outline, array rectangle, pitch, rails, pads, score lines, cutouts) and
+the changes against the panel document: `create|set|update|replace|delete` for the document, outline, embedded
+board array, pads, score lines, cutouts and project membership. A converged panel plans no changes (`noop: true`).
+Apply takes the plan's `sha256` as `expected_sha256` (`absent` for a new document) and `project_sha256` as
+`expected_project_sha256`; it creates a missing document through the `pcb.initialize` route with the panel
+outline, otherwise resets a changed outline through the `pcb.board_shape.apply` route, then creates or updates the
+`IPCB_EmbeddedBoard` (document path, row/column count, row/column spacing = board pitch, bottom-left origin mode,
+location, rotation), the pads, lines and cutouts, saves, reopens, requires the plan to be empty and adds the panel to
+the project. A failure restores the backup (or removes the new document). The panel owns its free `FID*`/`TH*`
+pads, free tracks on the score layer and its board cutout regions; other objects are left alone and counted as
+`other_objects`. Inspect reads every embedded board array (`document_path`, `rows`, `columns`, `row_spacing_nm`,
+`column_spacing_nm`, location, `rotation_deg`, `mirror`, `origin_mode`, `rect_nm`, `child_board_loaded`).
+
 `pcb.silkscreen.plan/apply` set designator and comment autoposition (`designator`
 / `comment`: `manual|top-left|center-left|bottom-left|top-center|center|
 bottom-center|top-right|center-right|bottom-right`) for all or the named
