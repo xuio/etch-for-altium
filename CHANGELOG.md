@@ -87,6 +87,8 @@ which always share one version number.
 - A rolled-back book apply writes its journal beside the receipt (`*.rolled-back-<UTC>.json`, path in
   `rolled_back_receipt_path`), so a retry in the same folder no longer stops with `BOOK_RECEIPT_EXISTS` and nothing at
   the receipt path claims an apply that was undone.
+- `etch sheets apply` names each apply receipt with its UTC time, so applying the same book again (an incremental
+  apply) no longer stops with `BOOK_RECEIPT_EXISTS` at the fixed receipt path.
 
 - The symbol lint reads `part_data.regulator_channel_groups`: on a regulator the profile names (key = the symbol name
   or one of its tokens, for example `RK806` for `U-RK806-1`), a channel's input rail next to its output (`VCC11` /
