@@ -2232,7 +2232,7 @@ The clearance check runs on the planned geometry: circles for vias and round pad
 contours of regions and polygon pieces, and the bounding box of other shapes (conservative). The gap per pair is the
 dominant native Clearance rule (a matrix rule or a pair without a rule lookup is held to the largest clearance gap on
 the board). Fixes are accepted in order, and each later fix is also checked against the copper of the earlier ones.
-Annular ring on footprint pads is `reported` only (fix it in the footprint library, then update the board from the
+Annular ring on footprint pads with plated holes is `reported` only (fix it in the footprint library, then update the board from the
 library); hole-to-hole and net antennae findings are DRC reports only, nothing is moved.
 
 `pcb.dfm_fix.apply` (`path`, `expected_sha256`, `expected_plan_sha256`, `allow_copper_changes`, optional

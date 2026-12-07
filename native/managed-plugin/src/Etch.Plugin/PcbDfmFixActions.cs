@@ -270,7 +270,8 @@ internal static class PcbDfmFixActions
             AddCopper(id, p, net, round
                 ? new JsonObject { ["layers"] = layers, ["shape"] = "circle", ["x"] = Nm(pad.GetState_XLocation()), ["y"] = Nm(pad.GetState_YLocation()), ["r"] = Nm(pad.GetState_TopXSize()) / 2.0 }
                 : BoxShape(p, layers));
-            if (simple && pad.GetState_HoleSize() > 0 && Unary(board, p, ringKind) is { } ring)
+            // Plated holes only: a non-plated hole has no ring (Altium's DRC skips it too).
+            if (simple && pad.GetState_HoleSize() > 0 && pad.GetState_Plated() && Unary(board, p, ringKind) is { } ring)
                 pads.Add(new JsonObject
                 {
                     ["id"] = id, ["net"] = net, ["pin"] = pad.GetState_Name(),

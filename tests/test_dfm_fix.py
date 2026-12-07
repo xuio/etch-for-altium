@@ -183,6 +183,8 @@ def test_native_apply_is_opt_in_hash_bound_and_rolls_back() -> None:
     assert "mutation" not in plan and "SaveReopen" not in plan and "Backup" not in plan
     # Poured and footprint copper are obstacles, never candidates.
     assert "GetState_InPolygon() || PCB.IPCB_PrimitiveHelper.GetState_Component(p) is not null" in source
+    # Ring findings on pads: plated holes only (non-plated holes have no ring; Altium's DRC skips them).
+    assert "pad.GetState_HoleSize() > 0 && pad.GetState_Plated() &&" in source
 
 
 def test_catalogue_and_dispatch() -> None:
