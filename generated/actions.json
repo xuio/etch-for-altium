@@ -3297,6 +3297,32 @@
       }
     },
     {
+      "action": "project.package.apply",
+      "description": "Bundle a saved project into a new zip: the project file, its documents and project libraries from Altium's project model, optional outputs of an earlier fabrication run, and a deterministic manifest with every file's size and SHA-256; the zip is re-read and hash-checked before it is admitted. Altium's Project Packager is a wizard dialog, so etch builds the bundle itself; no Altium document is written.",
+      "effect": "write-artifact",
+      "family": "output",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "archive_path": "output-path",
+        "library_paths": "design-doc",
+        "outputs_directory": "design-doc",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "project.package.unpack",
+      "description": "Verify a project bundle against its manifest and unpack it into an empty folder inside the work root, refusing entry names that leave the destination; returns the unpacked project path.",
+      "effect": "write-artifact",
+      "family": "output",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "archive_path": "design-doc",
+        "destination": "output-path"
+      }
+    },
+    {
       "action": "project.parameters.apply",
       "description": "Hash-bound create, update, and remove native project variables with save and typed readback.",
       "effect": "write-design",

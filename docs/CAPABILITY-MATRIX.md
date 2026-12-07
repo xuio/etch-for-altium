@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **311**.
+Total actions: **313**.
 
 ## connectivity
 
@@ -169,6 +169,8 @@ Total actions: **311**.
 | `outjob.outputs.plan` | `available` | no | yes | Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, nc-drill): create the OutJob, attach it, bind the project, add or enable outputs; empty when nothing is missing. IPC-2581 is skipped with a warning. |
 | `outjob.run` | `available` | yes | yes | Run any compatible declared container through Altium's native output model (serial IWSM_Outputer generation for folder media; atomic IWSM_OutputMedium generation for PDF/print with recorded synchronous native OutputBatch fallback only after typed rejection), transiently select and restore the prior target with byte-exact OutJob preservation, and require valid project/container/page bindings, fresh nonzero hashed files, expected BOM artifacts and zero new native Messages errors. |
 | `outjob.validate` | `available` | no | yes | Fail closed on unresolved OutJob data sources, invalid BOM configuration, unsupported native page formats, incompatible output containers and stale output paths using native project and output models. |
+| `project.package.apply` | `available` | yes | yes | Bundle a saved project into a new zip: the project file, its documents and project libraries from Altium's project model, optional outputs of an earlier fabrication run, and a deterministic manifest with every file's size and SHA-256; the zip is re-read and hash-checked before it is admitted. Altium's Project Packager is a wizard dialog, so etch builds the bundle itself; no Altium document is written. |
+| `project.package.unpack` | `available` | yes | yes | Verify a project bundle against its manifest and unpack it into an empty folder inside the work root, refusing entry names that leave the destination; returns the unpacked project path. |
 | `release.run` | `available` | yes | yes | Preflight native OutJob source/project/container bindings, generate into a dedicated empty local root, validate exact expected fabrication/assembly products, emit a hash-bound artifact ledger, and restore the authored OutJob variant state and exact native bytes without external publication. |
 | `si_pi.carriers.capture` | `available` | yes | yes | Capture opaque primary IPC-2581 and secondary ODB++ carriers from isolated native Folder Structure media, bound to exact project, PCB, verified managed layer-stack, variant, OutJob and generator-settings hashes; payloads are never parsed or rewritten. |
 

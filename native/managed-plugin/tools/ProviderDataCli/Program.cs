@@ -133,6 +133,30 @@ static int Run(string[] args)
                             item["work_root"]?.GetValue<string>())));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "project-package":
+            {
+                // ProjectPackageCore for the release-bundle tests: a JSON array of {op, ...} steps, one result per step
+                // ({"error": code} for a refusal).
+                var results = new JsonArray();
+                foreach (var step in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    try
+                    {
+                        results.Add((JsonNode?)(step!["op"]!.GetValue<string>() switch
+                        {
+                            "build" => Etch.ProviderData.ProjectPackageCore.Build(step["project"]!.GetValue<string>(),
+                                step["members"]!.AsArray().Select(m => new Etch.ProviderData.ProjectPackageMember(m!["path"]!.GetValue<string>(), m["role"]!.GetValue<string>(), m["kind"]!.GetValue<string>())).ToArray(),
+                                step["outputs"]?.GetValue<string>(), step["archive"]!.GetValue<string>()),
+                            "verify" => Etch.ProviderData.ProjectPackageCore.Verify(step["archive"]!.GetValue<string>()),
+                            "unpack" => Etch.ProviderData.ProjectPackageCore.Unpack(step["archive"]!.GetValue<string>(), step["destination"]!.GetValue<string>()),
+                            "entry" => JsonValue.Create(Etch.ProviderData.ProjectPackageCore.EntryName(step["name"]!.GetValue<string>())),
+                            var other => throw new ArgumentException(other)
+                        }));
+                    }
+                    catch (Etch.ProviderData.ProjectPackageException error) { results.Add((JsonNode?)new JsonObject { ["error"] = error.Code }); }
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "step-semantic-hash":
             {
                 // StepSemanticIdentity.HashFile (the provider's STEP model identity) for a JSON array of file paths;

@@ -208,6 +208,8 @@
     "project.options.apply",
     "project.options.plan",
     "project.options.pull",
+    "project.package.apply",
+    "project.package.unpack",
     "project.parameters.apply",
     "project.parameters.inspect",
     "project.review",

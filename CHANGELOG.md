@@ -167,6 +167,11 @@ which always share one version number.
   returns the document content (connectors, pins, wires and their connected pins, splices, cables, bundles,
   connection points). `etch_for_altium.harness_wiring.plan_from_harnesses` plans the cable between two boards
   from their harness definitions or harness connectors. `render.document` renders WirDoc and LdrDoc sheets.
+- Release bundle: `project.package.apply` zips a saved project (project file, documents and project libraries
+  from Altium's project model, plus the outputs of an earlier fabrication run if given) with a deterministic,
+  hash-checked `manifest.json`; `project.package.unpack` verifies a bundle and unpacks it into an empty work
+  folder, refusing entries that leave it. Altium's Project Packager is a wizard dialog, so etch builds the
+  bundle itself.
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
   existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on
