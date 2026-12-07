@@ -5,6 +5,16 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+
+- Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
+  (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
+  existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on
+  readback. The design export (1.5.0) carries `component_kind` and `pcb_component_kind` for non-standard parts;
+  the net graph, `etch islands` and `etch circuit` treat a part typed Net Tie as a net tie whatever its
+  designator. `etch lint` flags footprints whose copper joins pads but are not typed Net Tie, Net Tie
+  footprints with no joint, and net-tie symbols without the type.
+
 ### Fixed
 
 - `etch setup --connect -` for a named instance stores the instance url `https://<host>:<port>/instances/<id>`

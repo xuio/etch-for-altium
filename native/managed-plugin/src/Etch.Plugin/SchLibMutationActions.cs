@@ -186,6 +186,7 @@ internal static class SchLibMutationActions
         component.SetState_PartCountNoPart0(operation.PartCount);
         component.SetState_DisplayModeCount_Check(operation.DisplayModeCount);
         component.SetState_ShowHiddenPins(operation.ShowHiddenPins);
+        ComponentKinds.Apply(component, operation.ComponentKind);
         // The designator and Comment are registration-owned children of the
         // component factory object.  Configure them before attaching ordinary
         // primitives: doing so later can make AD serialize a second built-in
@@ -695,6 +696,9 @@ internal static class SchLibMutationActions
             throw new ApiException(422, "SCHLIB_PART_COUNT_MISMATCH", operation.Name);
         if (component.GetProperty("display_mode_count").GetInt32() != operation.DisplayModeCount || component.GetProperty("show_hidden_pins").GetBoolean() != operation.ShowHiddenPins || !string.Equals(component.GetProperty("description").GetString(), operation.Description, StringComparison.Ordinal))
             throw new ApiException(422, "SCHLIB_COMPONENT_PROPERTY_MISMATCH", operation.Name);
+        var actualKind = component.TryGetProperty(ComponentKinds.Field, out var kindValue) ? kindValue.GetString() : ComponentKinds.Default;
+        if (!string.Equals(actualKind, operation.ComponentKind, StringComparison.Ordinal))
+            throw new ApiException(422, "SCHLIB_COMPONENT_PROPERTY_MISMATCH", operation.Name, new { field = ComponentKinds.Field, expected = operation.ComponentKind, actual = actualKind });
         var primitives = component.GetProperty("primitives").EnumerateArray().Select(value => value.Clone()).ToArray();
         var unmatched = primitives.ToList();
         foreach (var expected in operation.Primitives)
@@ -928,7 +932,7 @@ internal static class SchLibMutationActions
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var value in operationsValue)
         {
-            JsonFields.Only(value, "SchLib operation", "action", "name", "target_name", "description", "part_count", "display_mode_count", "show_hidden_pins", "implementations", "primitives");
+            JsonFields.Only(value, "SchLib operation", "action", "name", "target_name", "description", "part_count", "display_mode_count", "show_hidden_pins", "implementations", "primitives", ComponentKinds.Field);
             var action = RequiredString(value, "action").ToLowerInvariant();
             if (action is not ("create" or "update" or "delete"))
                 throw new ApiException(400, "INVALID_OPERATION", action);
@@ -993,7 +997,7 @@ internal static class SchLibMutationActions
                 if (action != "update")
                     throw new ApiException(400, "TARGET_NAME_REQUIRES_UPDATE", name);
             }
-            operations.Add(new(action, name, targetName, JsonFields.String(value, "description", "") ?? "", partCount, displayModeCount, Bool(value, "show_hidden_pins", false), implementations, primitives));
+            operations.Add(new(action, name, targetName, JsonFields.String(value, "description", "") ?? "", partCount, displayModeCount, Bool(value, "show_hidden_pins", false), implementations, primitives, ComponentKinds.Requested(value)));
         }
         return new(path, RequiredString(parameters, "expected_sha256"), [.. operations], JsonFields.Bool(parameters, "allow_delete", false));
     }
@@ -1078,7 +1082,7 @@ internal static class SchLibMutationActions
     private static bool Bool(JsonElement value, string name, bool fallback) => JsonFields.Bool(value, name, fallback);
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private sealed record Request(string Path, string ExpectedSha256, Operation[] Operations, bool AllowDelete);
-    private sealed record Operation(string Action, string Name, string? TargetName, string Description, int PartCount, int DisplayModeCount, bool ShowHiddenPins, JsonElement[] Implementations, JsonElement[] Primitives)
+    private sealed record Operation(string Action, string Name, string? TargetName, string Description, int PartCount, int DisplayModeCount, bool ShowHiddenPins, JsonElement[] Implementations, JsonElement[] Primitives, string ComponentKind = ComponentKinds.Default)
     {
         internal string ResultName => TargetName ?? Name;
     }

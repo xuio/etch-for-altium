@@ -790,7 +790,7 @@ internal static class RoomActions
         {
             designator = OverlayDetail(board, value, PCB.IPCB_ComponentHelper.GetState_Name(value), value.GetState_NameOn()),
             comment = OverlayDetail(board, value, PCB.IPCB_ComponentHelper.GetState_Comment(value), value.GetState_CommentOn())
-        });
+        }) { component_kind = ComponentKinds.Token(value) };
     }
     private static object? OverlayDetail(PCB.IPCB_Board? board, PCB.IPCB_Component component, PCB.IPCB_Text? value, bool visible)
     {
@@ -1499,7 +1499,11 @@ internal static class RoomActions
         return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(canonical)))).ToLowerInvariant();
     }
 
-    private sealed record ComponentReadback(string designator, string source_designator, string source_unique_id, string source_hierarchical_path, int channel_offset, long x_nm, long y_nm, double rotation_deg, bool bottom_side, bool locked, string unique_id, object overlay);
+    private sealed record ComponentReadback(string designator, string source_designator, string source_unique_id, string source_hierarchical_path, int channel_offset, long x_nm, long y_nm, double rotation_deg, bool bottom_side, bool locked, string unique_id, object overlay)
+    {
+        /// <summary>The placed component's component type token (<see cref="ComponentKinds"/>).</summary>
+        public string component_kind { get; init; } = ComponentKinds.Default;
+    }
     private sealed record ClassReadback(string name, int member_kind, string[] members, string unique_id);
     private sealed record Verification(bool passed, int checked_operation_count, int difference_count, object[] differences, string? plan_hash, string native_state_hash);
 }

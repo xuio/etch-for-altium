@@ -4,7 +4,9 @@ Nothing here talks to Altium. Inputs used from the export (see ``etch_design.nor
 
 - ``nets``: net name -> ``["DES.pin", ...]``
 - ``components[DES]``: ``comment`` (``=Param`` resolved), ``description``, ``library_reference``,
-  ``footprint``, ``fitted``, ``parameters`` (incl. ``Value`` and the manufacturer part number)
+  ``footprint``, ``fitted``, ``parameters`` (incl. ``Value`` and the manufacturer part number), and
+  ``component_kind`` / ``pcb_component_kind`` (Altium's component type, when not standard: a Net Tie or
+  Jumper type decides the kind before any prefix or keyword)
 
 Each part gets a *kind* (``resistor``, ``capacitor``, ``isolator``, ``connector`` ...) with the reason it
 was chosen, and a value parsed to SI (ohm, farad, henry) where the kind has one. Consumers
@@ -295,10 +297,27 @@ def _prefix(designator: str) -> str:
     return m.group().upper() if m else ""
 
 
+#: Altium component types that decide the kind by themselves (``component_kind`` from the schematic part,
+#: ``pcb_component_kind`` from the placed footprint; see ``etch_design.normalize``).
+_DECLARED_KINDS = {"net_tie": ("net_tie", "Net Tie"), "net_tie_bom": ("net_tie", "Net Tie (In BOM)"),
+                   "jumper": ("jumper", "Jumper")}
+
+
+def _declared_kind(component: dict) -> tuple[str, str] | None:
+    for key, where in (("component_kind", "schematic"), ("pcb_component_kind", "footprint")):
+        hit = _DECLARED_KINDS.get(str(component.get(key) or ""))
+        if hit:
+            return hit[0], f"{where} component type {hit[1]}"
+    return None
+
+
 def classify(designator: str, component: dict, *, override: str | None = None, override_reason: str = "") -> tuple[str, str]:
     """(kind, reason) for one export component; ``override`` (a kind) wins when given."""
     if override:
         return override, override_reason or "override"
+    declared = _declared_kind(component)
+    if declared:
+        return declared
     prefix = _prefix(designator)
     base = next((kind for start, kind in _PREFIX if prefix == start), None)
     base = base or next((kind for start, kind in _PREFIX if len(start) == 1 and prefix[:1] == start), "unknown")

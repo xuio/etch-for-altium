@@ -102,7 +102,7 @@ A resource is `{"address", "kind", "name", "spec"}`. `address` is the stable ide
 
 ## Footprints
 
-`spec` holds `description` and `primitives`. Every primitive has `kind`, `layer` (Altium layer name, for
+`spec` holds `description`, `primitives` and, when it is not `standard`, `component_kind` (below). Every primitive has `kind`, `layer` (Altium layer name, for
 example `TopLayer`, `Mechanical13`, `MultiLayer`) and `unique_id`. `unique_id` is a stable occurrence ID for
 review and matching; it is not part of the hash. Keep it when you copy or edit a primitive.
 
@@ -139,10 +139,26 @@ kinds `../assets/<kind>/` and `assets/<kind>/`; `<library>.assets/` and `<librar
 the library (where `etch pull` puts them); `<library name>.observed.assets/` beside the bundle. If none holds
 every model, the error names the folder `etch pull` would have written.
 
+**Component type.** `component_kind` is Altium's "Component Type" of the footprint (PCB Library panel) or the
+symbol (Properties panel): `standard` (the default, left out of every form, so a library without net ties hashes
+as before), `mechanical`, `graphical`, `net_tie` (Altium's "Net Tie", not in the BOM), `net_tie_bom` ("Net Tie
+(In BOM)"), `standard_no_bom` and `jumper`. Altium's UI names are accepted on input. A net-tie footprint is its
+pads plus copper (a track, arc, fill or region) that joins them; with `component_kind` `net_tie` Altium's DRC
+accepts that joint and reports no short circuit for it, while a short anywhere else is still reported.
+`etch library lint` flags copper that joins pads of different designators on a footprint that is not typed as a
+net tie (`net_tie_component_kind`: an error when every pad is joined or the name says net tie, a warning for a
+partial joint such as a SOT-223 tab), a net-tie footprint with no joint (`net_tie_joint`), and a net-tie symbol
+(prefix `NT`/`NET` or "net tie" in its name or description) without the type (`L-NET-TIE`).
+
+```json
+{ "address": "pcblib.footprint.nettie-0r6", "kind": "footprint", "name": "NETTIE_0R6",
+  "spec": { "description": "Net tie, 0.25 mm track", "component_kind": "net_tie", "primitives": [ ... ] } }
+```
+
 ## Symbols
 
 `spec` holds `description`, `primitives`, `implementations`, and `part_count` (1), `display_mode_count` (1),
-`show_hidden_pins` (false).
+`show_hidden_pins` (false), `component_kind` (`standard`; see Footprints).
 
 An implementation links a footprint: `model_name` and `map_as_string` (pin-to-pad map, for example
 `(1:1),(2:2)`). Written only when they differ from the default: `model_type` (`PCBLIB`), `is_current`
