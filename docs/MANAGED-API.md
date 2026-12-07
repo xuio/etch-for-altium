@@ -2733,14 +2733,22 @@ Pin/part swapping configures the target PCB component's native
 `EnablePinSwapping` state and creates/reads back the exact board-level pin-pair
 topology through `IPCB_PinPairsManager`. Typed normalization remains the first
 route and the installed `DM_CreateECO_SwapPin` stub remains excluded because it
-throws `NotImplementedException`. For the accepted provider the successful
-candidate route is Altium's native `RunManualPinSwapper`: the plugin enters a
-temporary routing context, enables subnet swapping with Shift+C, and selects
-the exact declared pads. Click coordinates come only from `IPCB_Pad` and
-`IPCBGraphicalViewInterface`; the target is the exact process-owned
-`TPCBView_GraphicalForm`. Foreground and visibility are explicit preconditions.
-The bounded input sequence is action-scoped and fully receipted; pixels,
-screen search, clipboard and guessed coordinates are forbidden.
+throws `NotImplementedException`. A swap operation picks one `execution_route`:
+
+- `native-normalize` (default): native pin-swap ECOs from the schematic side.
+- `typed-pad-net`: pin mode only. Exchanges the two pads' nets through
+  `IPCB_Primitive.SetState_Net` inside one PCB server transaction, then the
+  transaction below runs the reverse Design Update. Exact only for unrouted
+  pads: a net with tracks, arcs, vias, fills, regions or polygons stops with
+  `TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED` before any change. This route
+  registers no board pin-pair objects.
+- `native-pin-pairs`: `IPCB_PinPairsManager.SwapPins` over registered pin pairs.
+- `selection-command`: the plugin selects the exact pads through the object API
+  and runs the registered zero-parameter `PinSwapper` command on that selection.
+
+No route sends keyboard or mouse input, moves focus or clicks coordinates. The
+former `computed-coordinate` and `full-interactive` routes are gone; a plan that
+names them is blocked with `SWAP_EXECUTION_ROUTE_UNSUPPORTED`.
 
 After the PCB exchange, apply runs Altium's native reverse Design Update to
 write the net-label swap back to the schematic. The compiled two-member
@@ -2766,8 +2774,9 @@ component-specific PCB swap enablement, exact pin-pair objects, unrouted pads,
 and two labels/two physical pins on each target net. Five fresh forward runs,
 one forward/inverse pair, and the forced `NETLIST_MISMATCH` rollback passed.
 
-This promotion is candidate-only. Production use needs a separate operator
-decision for the exact plan and foreground synthesized-input action class. The
+The `typed-pad-net` route converged forward and inverse on Altium 26.12 on a
+copy of the public NodeMCU fixture (two unrouted pads, reverse update to the
+schematic, exact compiled two-member delta, no dialogs, no focus). The
 automatic swap optimizer is not promoted by this result: its installed native
 surface still exposes no complete typed proposal set before mutation.
 
@@ -3063,6 +3072,7 @@ from the drive root to the target; a failed attribute read refuses):
 | `schematic.sheet_book.apply` | applies, no approval | not allowed |
 | `schematic.sheet_plan.apply` | applies, no approval | sealed `approval_path` |
 | `design.pcb.apply` | applies without ledger or sealed approval; receipt `approval: "candidate-target"` | `approval_ledger_path` plus sealed `approval_path` |
+| `design.annotation_swap.apply` | applies without sealed approval when `approval_path` is absent and the project, board and every derived resource (schematics, `.Annotation`) are candidate targets (else 403 `ANNOTATION_SWAP_APPROVAL_REQUIRED`); receipt `approval: "candidate-target"`, no attribution entry | sealed `approval_path` plus `attribution_ledger_path` |
 
 ### Test-only approvals (development builds only)
 

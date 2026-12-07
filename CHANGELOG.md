@@ -35,6 +35,16 @@ which always share one version number.
 ### Changed
 
 - Security gate: governed candidate interactions also accept the calling instance's own `<work root>\\canaries\\` (plain absolute path, no junctions or links on the way). Other instances' folders and every other path are refused as before.
+- `design.annotation_swap`: new `typed-pad-net` swap route (pin mode, unrouted pads). It exchanges the two pads' nets
+  through the PCB object API and then runs the usual reverse design update and checks. The `computed-coordinate` and
+  `full-interactive` routes, which sent mouse and keyboard input to the PCB editor, are removed; plans that name them
+  are blocked with `SWAP_EXECUTION_ROUTE_UNSUPPORTED`.
+- `design.annotation_swap.apply` follows the candidate-target rule of `design.pcb.apply`: a project below the canaries
+  folder or the daily work root (never below a release root) applies without a sealed approval when none is given; every
+  file the apply writes must be a candidate target, and the receipt records `approval: "candidate-target"`.
+- `design.pin_swap_option.set` with `preference_dialog_probe` no longer opens the Preferences dialog: it reads the
+  `PCB:PinSwap` command state for the board (no dialog, no input) and writes the readout to `preference_result_path`;
+  `preference_dialog_phase` is ignored. Outside an interactive-routing context Altium reports the command as disabled.
 
 ## 1.8.3 - 2026-12-07
 

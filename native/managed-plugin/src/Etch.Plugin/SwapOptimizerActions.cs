@@ -20,7 +20,6 @@ internal static partial class SwapOptimizerActions
     private const string Schema = "org.etch.swap-optimizer-capability";
     private const string Version = "1.0.0";
     private static string ActiveMarker => Path.Combine(ServerConfig.Root, "swap-optimizer-dialog.active");
-    private static string PinSwapPreferencesMarker => Path.Combine(ServerConfig.Root, "pin-swap-preferences.active");
     private static readonly Regex OptimizerName = new(
         @"swap.?optimizer|optimi[sz].*(pin|part).*swap|(pin|part).*swap.*optimi[sz]|auto.*(pin|part).*swap|(pin|part).*swap.*auto",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -146,289 +145,24 @@ internal static partial class SwapOptimizerActions
         });
     }
 
-    private static object ArmPreferencesDialogProbe(IClient client, JsonElement parameters, string projectPath, string pcbPath, JsonObject before, string resultPath)
-    {
-        if (File.Exists(PinSwapPreferencesMarker))
-            throw new ApiException(409, "PREFERENCES_DIALOG_ALREADY_ARMED", "A governed Preferences operation is already armed.");
-        if (File.Exists(resultPath))
-            File.Delete(resultPath);
-        var existing = ProcessWindows().Select(value => value.Handle).ToHashSet();
-        var armedUtc = DateTimeOffset.UtcNow;
-        var expiresUtc = armedUtc.AddSeconds(45);
-        var marker = new JsonObject { { "schema", "org.etch.armed-dialog-token" }, { "version", "1.0.0" }, { "action", "design.pin_swap_option.set" }, { "operation", "probe-interactive-routing-page" }, { "process_id", Environment.ProcessId }, { "candidate_only", true }, { "armed_utc", armedUtc }, { "expires_utc", expiresUtc }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "result_path", resultPath }, { "source_hashes", before.DeepClone() }, { "operator_authorization", "goal:standing-autonomy-2026-08-26" } };
-        Directory.CreateDirectory(Path.GetDirectoryName(PinSwapPreferencesMarker)!);
-        File.WriteAllBytes(PinSwapPreferencesMarker, JsonSerializer.SerializeToUtf8Bytes(marker, JsonOptions.Indented));
-        _ = Task.Run(() =>
-        {
-            var result = new JsonObject { { "schema", "org.etch.pin-swap-preference-dialog-result" }, { "version", "1.0.0" }, { "status", "failed" }, { "armed_utc", armedUtc }, { "completed_utc", null }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "source_hashes_before", before.DeepClone() }, { "operator_authorization", "goal:standing-autonomy-2026-08-26" } };
-            var deadline = expiresUtc;
-            IntPtr target = IntPtr.Zero;
-            while (DateTimeOffset.UtcNow < deadline)
-            {
-                target = ProcessWindows().Where(value => !existing.Contains(value.Handle)).Select(value => value.Handle).FirstOrDefault(handle => WindowTitle(handle).Contains("Preferences", StringComparison.OrdinalIgnoreCase));
-                if (target != IntPtr.Zero)
-                    break;
-                Thread.Sleep(25);
-            }
-            try
-            {
-                if (target == IntPtr.Zero)
-                    throw new InvalidOperationException("PREFERENCES_DIALOG_NOT_FOUND_BEFORE_TOKEN_EXPIRY");
-                Thread.Sleep(2000);
-                var root = AutomationElement.FromHandle(target);
-                var page = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TreeNode Interactive Routing")) ?? throw new InvalidOperationException("PREFERENCES_INTERACTIVE_ROUTING_PAGE_NOT_FOUND");
-                var pageHostBefore = PreferencesPageHost(root);
-                var activationMethod = "none";
-                if (page.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selection))
-                {
-                    ((SelectionItemPattern)selection).Select();
-                    activationMethod = "SelectionItemPattern.Select";
-                    Thread.Sleep(500);
-                }
-                var pageHostAfter = PreferencesPageHost(root);
-                if (pageHostAfter == pageHostBefore && TryLegacyDefaultAction(page))
-                {
-                    activationMethod = "LegacyIAccessiblePattern.DoDefaultAction";
-                    Thread.Sleep(750);
-                    pageHostAfter = PreferencesPageHost(root);
-                }
-                if (pageHostAfter == pageHostBefore && page.TryGetCurrentPattern(InvokePattern.Pattern, out var pageInvoke))
-                {
-                    ((InvokePattern)pageInvoke).Invoke();
-                    activationMethod = "InvokePattern.Invoke";
-                    Thread.Sleep(750);
-                    pageHostAfter = PreferencesPageHost(root);
-                }
-                JsonObject? computedNavigation = null;
-                JsonObject? computedClick = null;
-                if (pageHostAfter == pageHostBefore)
-                {
-                    var tree = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "PagesTree")) ?? throw new InvalidOperationException("PREFERENCES_PAGE_TREE_NOT_FOUND");
-                    var treeHandle = new IntPtr(tree.Current.NativeWindowHandle);
-                    if (treeHandle == IntPtr.Zero)
-                        throw new InvalidOperationException("PREFERENCES_PAGE_TREE_HANDLE_UNAVAILABLE");
-                    var search = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "SearchEdit"));
-                    var delivered = false;
-                    if (search is not null && search.TryGetCurrentPattern(ValuePattern.Pattern, out var searchValue))
-                    {
-                        ((ValuePattern)searchValue).SetValue("Interactive Routing");
-                        Thread.Sleep(750);
-                        delivered = PostTargetedKey(treeHandle, 0x24) && PostTargetedKey(treeHandle, 0x0D);
-                        computedNavigation = new JsonObject { { "search_automation_id", "SearchEdit" }, { "search_value", "Interactive Routing" }, { "target_automation_id", "PagesTree" }, { "target_native_handle", treeHandle.ToInt64() }, { "node_automation_id", "TreeNode Interactive Routing" }, { "basis", "exact UIA search control value followed by HOME/ENTER on the filtered process-owned tree" }, { "all_messages_posted", delivered }, { "message_sequence", "ValuePattern.SetValue plus process-owned WM_KEYDOWN/WM_KEYUP via PostMessage; no global input" } };
-                        activationMethod = "exact Preferences search plus process-owned filtered-tree key messages";
-                        Thread.Sleep(3000);
-                        pageHostAfter = PreferencesPageHost(root);
-                    }
-                    if (pageHostAfter == pageHostBefore)
-                    {
-                        var items = tree.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
-                        var targetIndex = -1;
-                        for (var itemIndex = 0; itemIndex < items.Count; itemIndex++)
-                        {
-                            if (items[itemIndex].Current.AutomationId == "TreeNode Interactive Routing")
-                            {
-                                targetIndex = itemIndex;
-                                break;
-                            }
-                        }
-                        if (targetIndex < 0)
-                            throw new InvalidOperationException("PREFERENCES_PAGE_NODE_ORDINAL_UNAVAILABLE");
-                        delivered = PostTargetedKey(treeHandle, 0x24);
-                        Thread.Sleep(250);
-                        for (var downIndex = 0; downIndex < targetIndex; downIndex++)
-                        {
-                            delivered = PostTargetedKey(treeHandle, 0x28) && delivered;
-                            Thread.Sleep(5);
-                        }
-                        delivered = PostTargetedKey(treeHandle, 0x0D) && delivered;
-                        computedNavigation = new JsonObject { { "target_automation_id", "PagesTree" }, { "target_native_handle", treeHandle.ToInt64() }, { "node_automation_id", "TreeNode Interactive Routing" }, { "basis", "exact target ordinal in the process-owned UIA ListItem sequence after search fallback" }, { "home", true }, { "down_count", targetIndex }, { "enter", true }, { "all_messages_posted", delivered }, { "message_sequence", "process-owned WM_KEYDOWN/WM_KEYUP via PostMessage; no global input" } };
-                        activationMethod = "process-owned HWND key messages from exact UIA target ordinal";
-                        Thread.Sleep(5000);
-                        pageHostAfter = PreferencesPageHost(root);
-                    }
-                    if (pageHostAfter == pageHostBefore)
-                    {
-                        var bounds = page.Current.BoundingRectangle;
-                        if (!bounds.IsEmpty && !double.IsNaN(bounds.Left) && !double.IsNaN(bounds.Top))
-                        {
-                            var screenPoint = new NativePoint { X = checked((int)Math.Round(bounds.Left + bounds.Width / 2)), Y = checked((int)Math.Round(bounds.Top + bounds.Height / 2)) };
-                            var clientPoint = screenPoint;
-                            if (!ScreenToClient(treeHandle, ref clientPoint))
-                                throw new InvalidOperationException("PREFERENCES_PAGE_COORDINATE_CONVERSION_FAILED");
-                            var packed = new IntPtr((clientPoint.X & 0xffff) | ((clientPoint.Y & 0xffff) << 16));
-                            var down = SendMessageTimeout(treeHandle, 0x0201, new UIntPtr(1), packed, 2, 1000, out _);
-                            var up = SendMessageTimeout(treeHandle, 0x0202, UIntPtr.Zero, packed, 2, 1000, out _);
-                            computedClick = new JsonObject { { "target_automation_id", "PagesTree" }, { "target_native_handle", treeHandle.ToInt64() }, { "node_automation_id", "TreeNode Interactive Routing" }, { "basis", "center of exact UIA node bounding rectangle converted from screen to target-client coordinates" }, { "screen_x", screenPoint.X }, { "screen_y", screenPoint.Y }, { "client_x", clientPoint.X }, { "client_y", clientPoint.Y }, { "down_delivered", down != IntPtr.Zero }, { "up_delivered", up != IntPtr.Zero }, { "message_sequence", "WM_LBUTTONDOWN/WM_LBUTTONUP via SendMessageTimeout" } };
-                            activationMethod = "process-owned HWND mouse messages at UIA-computed point";
-                            Thread.Sleep(1000);
-                            pageHostAfter = PreferencesPageHost(root);
-                        }
-                    }
-                }
-                if (string.IsNullOrWhiteSpace(pageHostAfter) || pageHostAfter == pageHostBefore)
-                    throw new InvalidOperationException("PREFERENCES_PAGE_ACTIVATION_FAILED:" + pageHostBefore);
-                page = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TreeNode Interactive Routing")) ?? page;
-                var selectionReadback = page.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selected) && ((SelectionItemPattern)selected).Current.IsSelected;
-                var elements = root.FindAll(TreeScope.Descendants, new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.RadioButton), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)));
-                var rows = new JsonArray();
-                for (var index = 0; index < elements.Count; index++)
-                {
-                    try
-                    {
-                        var current = elements[index].Current;
-                        if (!string.IsNullOrWhiteSpace(current.Name))
-                            rows.Add(new JsonObject { { "index", index }, { "automation_id", current.AutomationId ?? "" }, { "name", current.Name ?? "" }, { "class", current.ClassName ?? "" }, { "control_type", current.ControlType?.ProgrammaticName ?? "" }, { "framework", current.FrameworkId ?? "" }, { "enabled", current.IsEnabled }, { "offscreen", current.IsOffscreen }, { "native_handle", current.NativeWindowHandle } });
-                    }
-                    catch (ElementNotAvailableException) { }
-                }
-                var evidence = new JsonObject { { "window_handle", target.ToInt64() }, { "class", WindowClass(target) }, { "title", WindowTitle(target) }, { "selected_page_requested", "Interactive Routing" }, { "page_host_before", pageHostBefore }, { "page_host_after", pageHostAfter }, { "activation_method", activationMethod }, { "computed_navigation", computedNavigation }, { "computed_click", computedClick }, { "selection_item_readback", selectionReadback }, { "elements", rows }, { "dismiss_method", "UIA InvokePattern on exact btnCancel; WM_CLOSE only as bounded recovery" }, { "focus_required", false }, { "global_input", false }, { "coordinates", computedClick is not null }, { "pixels", false } };
-                var cancel = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "btnCancel"));
-                if (cancel is null || !cancel.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke))
-                    throw new InvalidOperationException("PREFERENCES_CANCEL_INVOKE_UNAVAILABLE");
-                ((InvokePattern)invoke).Invoke();
-                var closeDeadline = DateTimeOffset.UtcNow.AddSeconds(3);
-                while (IsWindow(target) && DateTimeOffset.UtcNow < closeDeadline)
-                    Thread.Sleep(20);
-                if (IsWindow(target))
-                    PostMessage(target, 0x0010, IntPtr.Zero, IntPtr.Zero);
-                evidence["dismissed"] = !IsWindow(target);
-                if (IsWindow(target))
-                    throw new InvalidOperationException("PREFERENCES_DIALOG_DISMISS_TIMEOUT");
-                result["status"] = "succeeded";
-                result["dialog"] = evidence;
-            }
-            catch (Exception error) { if (IsWindow(target)) { PostMessage(target, 0x0010, IntPtr.Zero, IntPtr.Zero); var closeDeadline = DateTimeOffset.UtcNow.AddSeconds(3); while (IsWindow(target) && DateTimeOffset.UtcNow < closeDeadline) Thread.Sleep(20); } result["error"] = error.GetBaseException().Message; result["dismissed_after_failure"] = !IsWindow(target); }
-            finally
-            {
-                result["completed_utc"] = DateTimeOffset.UtcNow;
-                result["content_hash"] = ProviderDocuments.QualifiedHash(result);
-                try
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(resultPath)!);
-                    var temporary = resultPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                    File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(result, JsonOptions.Indented));
-                    File.Move(temporary, resultPath, true);
-                }
-                finally { try { if (File.Exists(PinSwapPreferencesMarker)) File.Delete(PinSwapPreferencesMarker); } catch { } }
-            }
-        });
-        var commandParameters = "";
-        NativeProcessPolicy.Dispatch(client, "Client:SetupPreferences", ref commandParameters, null);
-        var canonical = new JsonObject { { "status", "armed" }, { "native_command", "Client:SetupPreferences" }, { "result_path", resultPath }, { "armed_utc", armedUtc }, { "expires_utc", expiresUtc }, { "mutation_attempted", false }, { "candidate_only", true }, { "operator_authorization", "goal:standing-autonomy-2026-08-26" }, { "authority", "native command queued on the Altium thread plus a short-lived exact candidate token; collection proves the process-owned UIA result after the main thread is released" } };
-        canonical["content_hash"] = ProviderDocuments.QualifiedHash(canonical);
-        return InspectionArtifacts.Complete(parameters, new JsonObject { { "schema", "org.etch.pin-swap-preference-dialog-arm" }, { "version", "1.0.0" }, { "canonical", canonical }, { "content_hash", canonical["content_hash"]!.DeepClone() } });
-    }
-
-    private static object CollectPreferencesDialogProbe(JsonElement parameters, string projectPath, string pcbPath, JsonObject before, string resultPath)
-    {
-        if (!File.Exists(resultPath))
-            throw new ApiException(409, "PREFERENCES_DIALOG_RESULT_PENDING", "The governed Preferences result is not available yet.", new
-            {
-                result_path = resultPath,
-                marker_armed = File.Exists(PinSwapPreferencesMarker)
-            });
-        JsonNode result;
-        try
-        {
-            result = JsonNode.Parse(File.ReadAllBytes(resultPath)) ?? throw new InvalidDataException("empty result");
-        }
-        catch (Exception error) { throw new ApiException(422, "PREFERENCES_DIALOG_RESULT_INVALID", error.Message); }
-        var status = result["status"]?.GetValue<string>();
-        if (status != "succeeded")
-            throw new ApiException(422, "PREFERENCES_DIALOG_PROBE_FAILED", result["error"]?.GetValue<string>() ?? "unknown governed dialog failure", new
-            {
-                result_path = resultPath,
-                result
-            });
-        var after = new JsonObject { { "project_sha256", "sha256:" + Hash(projectPath) }, { "pcb_sha256", "sha256:" + Hash(pcbPath) } };
-        var expected = result["source_hashes_before"] as JsonObject ?? throw new ApiException(422, "PREFERENCES_DIALOG_RESULT_INVALID", "The governed Preferences result omitted its source hash preconditions.");
-        var expectedProject = expected["project_sha256"]?.GetValue<string>();
-        var expectedPcb = expected["pcb_sha256"]?.GetValue<string>();
-        if (after["project_sha256"]?.GetValue<string>() != expectedProject || after["pcb_sha256"]?.GetValue<string>() != expectedPcb)
-            throw new ApiException(422, "PREFERENCES_DIALOG_PROBE_MUTATED_NATIVE_FILES", "Read-only Preferences discovery changed candidate bytes.", new
-            {
-                before = expected,
-                after
-            });
-        var canonical = new JsonObject { { "status", "interactive-routing-page-observed-dismissed" }, { "native_command", "Client:SetupPreferences" }, { "dialog_result", result.DeepClone() }, { "mutation_attempted", false }, { "candidate_only", true }, { "operator_authorization", "goal:standing-autonomy-2026-08-26" }, { "authority", "native command plus exact process-owned HWND/UI Automation page selection/census and Cancel; asynchronous two-phase handling releases Altium's main thread; no focus, global input, coordinates or pixels" } };
-        canonical["content_hash"] = ProviderDocuments.QualifiedHash(canonical);
-        return InspectionArtifacts.Complete(parameters, new JsonObject { { "schema", "org.etch.pin-swap-preference-dialog-probe" }, { "version", "1.1.0" }, { "canonical", canonical }, { "content_hash", canonical["content_hash"]!.DeepClone() }, { "advisory", new JsonObject { { "project_path", projectPath }, { "pcb_path", pcbPath }, { "source_hashes", after } } } });
-    }
-
-    private static (IntPtr Handle, string Title)[] ProcessWindows()
-    {
-        var rows = new List<(IntPtr, string)>();
-        EnumWindows((handle, _) => { GetWindowThreadProcessId(handle, out var owner); if (owner == (uint)Environment.ProcessId && IsWindowVisible(handle)) rows.Add((handle, WindowTitle(handle))); return true; }, IntPtr.Zero);
-        return rows.ToArray();
-    }
-    private static string PreferencesPageHost(AutomationElement root)
-    {
-        var hosts = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "TServerExternalFormComponentRefCount"));
-        var values = new List<string>();
-        for (var index = 0; index < hosts.Count; index++)
-        {
-            try
-            {
-                var name = hosts[index].Current.Name;
-                if (!string.IsNullOrWhiteSpace(name))
-                    values.Add(name);
-            }
-            catch (ElementNotAvailableException) { }
-        }
-        return string.Join("|", values.Order(StringComparer.Ordinal));
-    }
-    private static bool TryLegacyDefaultAction(AutomationElement element)
-    {
-        var pattern = AutomationPattern.LookupById(10018);
-        if (pattern is null || !element.TryGetCurrentPattern(pattern, out var value) || value is null)
-            return false;
-        var method = value.GetType().GetMethod("DoDefaultAction", BindingFlags.Public | BindingFlags.Instance); // public-member-reflection
-        if (method is null)
-            return false;
-        method.Invoke(value, null);
-        return true;
-    }
-    private static bool PostTargetedKey(IntPtr handle, uint virtualKey)
-    {
-        var key = new IntPtr(unchecked((long)virtualKey));
-        return PostMessage(handle, 0x0100, key, IntPtr.Zero) && PostMessage(handle, 0x0101, key, IntPtr.Zero);
-    }
-    private static string WindowClass(IntPtr handle)
-    {
-        var value = new StringBuilder(256);
-        _ = GetClassName(handle, value, value.Capacity);
-        return value.ToString();
-    }
-    private static string WindowTitle(IntPtr handle)
-    {
-        var value = new StringBuilder(512);
-        _ = GetWindowText(handle, value, value.Capacity);
-        return value.ToString();
-    }
     private delegate bool WindowCallback(IntPtr handle, IntPtr parameter);
-    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, IntPtr parameter);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr handle, out uint processId);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr handle);
-    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr handle);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr handle, StringBuilder value, int count);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr handle, StringBuilder value, int count);
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
     {
         internal int X; internal int Y;
     }
-    [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr handle, ref NativePoint point);
-    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SendMessageTimeout(IntPtr handle, uint message, UIntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
 
     internal static object PinSwapOption(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "design.pin_swap_option.set params", "project_path", "pcb_path", "checked", "component_designators", "source_unique_ids", "preference_dialog_probe", "preference_dialog_phase", "preference_result_path", "artifact_path");
         var config = ServerConfig.Load();
         var pcbPath = config.RequireAllowedPath(Required(parameters, "pcb_path"));
-        if (!EtchPaths.HasRootSegment(pcbPath, "canaries"))   // anchored at a work root, not any folder named canaries
+        var readOnly = JsonFields.Bool(parameters, "preference_dialog_probe", false);
+        // The option readout writes nothing, so it takes any candidate target (canaries or the daily work root);
+        // the setter stays restricted to the anchored canaries folder.
+        if (readOnly ? !ServerConfig.IsCandidateOrDaily(pcbPath) : !EtchPaths.HasRootSegment(pcbPath, "canaries"))   // anchored at a work root, not any folder named canaries
             throw new ApiException(403, "PIN_SWAP_OPTION_CANDIDATE_ONLY", "The native option setter is restricted to disposable candidate documents.");
-        if (JsonFields.Bool(parameters, "preference_dialog_probe", false))
+        if (readOnly)
         {
             var projectPath = config.RequireAllowedPath(Required(parameters, "project_path"));
             var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
@@ -438,13 +172,17 @@ internal static partial class SwapOptimizerActions
             var sourceBefore = new JsonObject { { "project_sha256", "sha256:" + Hash(projectPath) }, { "pcb_sha256", "sha256:" + Hash(pcbPath) } };
             var resultPath = config.RequireAllowedPath(Required(parameters, "preference_result_path"));
             OutputFolderCore.RefuseDesignFile(resultPath, "preference_result_path");
-            var phase = JsonFields.String(parameters, "preference_dialog_phase") ?? "arm";
-            return phase switch
-            {
-                "arm" => ArmPreferencesDialogProbe(client, parameters, projectPath, pcbPath, sourceBefore, resultPath),
-                "collect" => CollectPreferencesDialogProbe(parameters, projectPath, pcbPath, sourceBefore, resultPath),
-                _ => throw new ApiException(400, "PREFERENCES_DIALOG_PHASE_INVALID", phase)
-            };
+            // The global option is read through the typed command state; the former Preferences-dialog walk is gone.
+            // preference_dialog_phase is accepted for compatibility and ignored.
+            var readout = new JsonObject { { "status", "read" }, { "pin_swap_option", AnnotationSwapActions.PinSwapOptionReadout(client, pcbPath) }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "source_hashes_before", sourceBefore.DeepClone() }, { "mutation_attempted", false }, { "dialog_opened", false } };
+            readout["source_hashes_after"] = new JsonObject { { "project_sha256", "sha256:" + Hash(projectPath) }, { "pcb_sha256", "sha256:" + Hash(pcbPath) } };
+            if (!JsonNode.DeepEquals(readout["source_hashes_before"], readout["source_hashes_after"]))
+                throw new ApiException(409, "PIN_SWAP_OPTION_READ_MUTATED_SOURCE", "Reading the pin-swap option changed a source file.");
+            readout["content_hash"] = ProviderDocuments.QualifiedHash(readout);
+            var readoutDocument = new JsonObject { { "schema", "org.etch.pin-swap-option-readout" }, { "version", "2.0.0" }, { "canonical", readout }, { "content_hash", readout["content_hash"]!.DeepClone() } };
+            Directory.CreateDirectory(Path.GetDirectoryName(resultPath)!);
+            File.WriteAllBytes(resultPath, JsonSerializer.SerializeToUtf8Bytes(readoutDocument, JsonOptions.Indented));
+            return InspectionArtifacts.Complete(parameters, readoutDocument);
         }
         if (!parameters.TryGetProperty("checked", out var desiredValue) || desiredValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new ApiException(400, "FIELD_REQUIRED", "checked");
