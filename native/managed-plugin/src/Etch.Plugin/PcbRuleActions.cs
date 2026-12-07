@@ -382,7 +382,7 @@ internal static class PcbRuleActions
         _ => (object)new { }
     };
     private static object WidthProperties(PCB.IPCB_MaxMinWidthConstraint value, PCB.IV7_Layer layer) => new { min_nm = Nm(value.GetState_MinWidth(layer)), preferred_nm = Nm(value.GetState_FavoredWidth(layer)), max_nm = Nm(value.GetState_MaxWidth(layer)), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance(), check_connected_copper = value.GetState_CheckConnectedCopper() };
-    private static object DifferentialProperties(PCB.IPCB_DifferentialPairsRoutingRule value, PCB.IV7_Layer layer) => new { min_width_nm = Nm(value.GetState_MinWidth(layer)), preferred_width_nm = Nm(value.GetState_PreferedWidth(layer)), max_width_nm = Nm(value.GetState_MaxWidth(layer)), min_gap_nm = Nm(value.GetState_MinGap(layer)), preferred_gap_nm = Nm(value.GetState_PreferedGap(layer)), max_gap_nm = Nm(value.GetState_MaxGap(layer)), max_uncoupled_nm = Nm(value.GetState_MaxUncoupledLength()), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance() };
+    internal static object DifferentialProperties(PCB.IPCB_DifferentialPairsRoutingRule value, PCB.IV7_Layer layer) => new { min_width_nm = Nm(value.GetState_MinWidth(layer)), preferred_width_nm = Nm(value.GetState_PreferedWidth(layer)), max_width_nm = Nm(value.GetState_MaxWidth(layer)), min_gap_nm = Nm(value.GetState_MinGap(layer)), preferred_gap_nm = Nm(value.GetState_PreferedGap(layer)), max_gap_nm = Nm(value.GetState_MaxGap(layer)), max_uncoupled_nm = Nm(value.GetState_MaxUncoupledLength()), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance() };
     private static object TestPointProperties(PCB.IPCB_TestPointStyleRule value) => new { under_components = value.GetState_TestpointUnderComponent(), min_size_nm = Nm(value.GetState_MinSize()), max_size_nm = Nm(value.GetState_MaxSize()), preferred_size_nm = Nm(value.GetState_PreferedSize()), min_hole_nm = Nm(value.GetState_MinHoleSize()), max_hole_nm = Nm(value.GetState_MaxHoleSize()), preferred_hole_nm = Nm(value.GetState_PreferedHoleSize()), use_grid = value.GetState_UseGrid(), grid_nm = Nm(value.GetState_TestpointGrid()), grid_tolerance_nm = Nm(value.GetState_GridTolerance()), min_spacing_nm = Nm(value.GetState_MinSpacing()), component_clearance_nm = Nm(value.GetState_CompBodyClearance()), board_edge_clearance_nm = Nm(value.GetState_BoardEdgeClearance()) };
     private static object ComponentClearanceProperties(PCB.IPCB_Rule value)
     {
@@ -460,7 +460,7 @@ internal static class PcbRuleActions
         _ => []
     };
     private static long Nm(int value) => NativeUnits.CoordToNanometers(value);
-    private static PCB.IV7_Layer[] SignalLayers(PCB.IPCB_Board board)
+    internal static PCB.IV7_Layer[] SignalLayers(PCB.IPCB_Board board)
     {
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
         var result = new List<PCB.IV7_Layer>();

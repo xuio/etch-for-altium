@@ -1898,6 +1898,41 @@ acknowledges it and the job completes normally. (Under 1.8.1 the job reported
 correctly; a `pcb.stitching.plan` re-check, all `noop`, confirmed the result.)
 The groups stay native: Altium can re-stitch or remove them.
 
+`pcb.diff_pairs.plan/apply` make native differential pairs from nets.
+`patterns: ["_P/_N", "+/-", "_DP/_DN", ...]` (any two different suffixes joined by
+`/`) pair every net that ends with the first suffix with the same stem plus the
+second; the pair is named after the stem (`USB_D+`/`USB_D-` gives `USB_D`).
+`pairs: [{name, positive_net, negative_net, present (true)}]` adds explicit pairs
+(name optional when a suffix rule names it) or, with `present: false`, deletes a
+pair by name or by both nets. Explicit entries win over pattern matches; with
+patterns, delete by the nets or by the pattern's name so the re-plan stays empty.
+`class_name` collects the desired pairs in one differential-pair class (members
+of deleted pairs leave it, other members stay). Names compare case-insensitively.
+The plan is read-only: `create|update|delete|noop` per pair (`update` reasons
+`name` (an explicit name renames), `polarity` (swapped legs), `nets`), the class
+change, `unpaired_candidates` (look-alike net pairs under the three standard
+rules plus the requested ones that no pair covers), `single_legs` (a suffix net
+whose partner is missing) and `blockers` (`NET_NOT_FOUND`, `PAIR_NETS_IDENTICAL`,
+`PAIR_NAME_REQUIRED`, `NET_IN_TWO_PAIRS`, `DUPLICATE_PAIR_NAME`,
+`NET_ALREADY_PAIRED`, `PAIR_NAME_TAKEN` for a pattern name held by another pair,
+`PAIR_BOTH_KEPT_AND_DELETED`). `pairs` reports every native pair with its nets,
+classes and the dominant Differential Pairs Routing rule
+(`FindDominantRuleForObject`: name, scope, enabled, width/gap on the first signal
+layer, impedance) plus findings `PAIR_RULE_MISSING`,
+`PAIR_RULE_DEFAULT_SCOPE_ONLY` (only the board-wide `All` rule applies),
+`PAIR_RULE_DISABLED` and `PAIR_RULE_NOT_FROM_IMPEDANCE_PROFILE` (the stack has
+differential impedance profiles but the rule is not impedance-driven). Apply
+takes `expected_sha256` (the plan's `sha256`), refuses a blocked plan
+(`DIFF_PAIRS_PLAN_BLOCKED`), returns `noop` when nothing changes, otherwise
+writes the pairs (`PCBObjectFactory(eDifferentialPairObject)`,
+`IPCB_DifferentialPairHelper.SetState_PositiveNet/NegativeNet`) and the class,
+saves, reopens and requires an empty re-plan; any failure restores the backup
+(`PCB_DIFF_PAIRS_ROLLED_BACK`). Pair rules themselves are set with
+`pcb.rules.apply` or `pcb.routing.constraints.apply` (scope
+`InDifferentialPairClass('<class>')`). A P/N swap at a connector pin is a pin swap
+(`design.annotation_swap.apply`); schematic diff-pair directives reach the board
+through the ECO (`pcb.eco.plan`).
+
 `pcb.silkscreen.plan/apply` set designator and comment autoposition (`designator`
 / `comment`: `manual|top-left|center-left|bottom-left|top-center|center|
 bottom-center|top-right|center-right|bottom-right`) for all or the named

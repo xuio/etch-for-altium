@@ -27,6 +27,14 @@ static int Run(string[] args)
         if (OleStreamCommands.TryRun(args[0], options, out var oleExit)) return oleExit;
         switch (args[0])
         {
+            case "diff-pairs-plan":
+            {
+                // DiffPairCore.Compute (pcb.diff_pairs.plan) for a JSON array of requests; one plan object per request.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "etch-path-check":
             {
                 // Path-guard facts for one path (anchored root guards).

@@ -16,6 +16,12 @@ which always share one version number.
 
 ### Added
 
+- Differential pairs from nets: `pcb.diff_pairs.plan` / `pcb.diff_pairs.apply` create, rename, re-pole and delete
+  native differential pairs from suffix patterns (`_P/_N`, `+/-`, `_DP/_DN` or any pair of suffixes) and explicit net
+  pairs, with one optional differential-pair class. The plan also lists look-alike nets that no pair covers, single
+  legs, and each pair's dominant Differential Pairs Routing rule with findings (missing, board-wide default only,
+  disabled, not driven by a differential impedance profile). Apply is hash-bound, saves, reopens and re-plans to
+  empty, and restores the file on any mismatch.
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
   existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on

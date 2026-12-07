@@ -255,6 +255,8 @@ internal static class ManagedActions
         "pcb.unions.create" => PcbBoardFinishActions.UnionsCreate(client, parameters),
         "pcb.stitching.inspect" => PcbBoardFinishActions.StitchingInspect(client, parameters),
         "pcb.stitching.plan" => PcbBoardFinishActions.StitchingPlan(client, parameters),
+        "pcb.diff_pairs.plan" => PcbDiffPairActions.Plan(client, parameters),
+        "pcb.diff_pairs.apply" => PcbDiffPairActions.Apply(client, parameters),
         "pcb.stitching.apply" => PcbBoardFinishActions.StitchingApply(client, parameters),
         "pcb.silkscreen.plan" => PcbBoardFinishActions.SilkscreenPlan(client, parameters),
         "pcb.silkscreen.apply" => PcbBoardFinishActions.SilkscreenApply(client, parameters),

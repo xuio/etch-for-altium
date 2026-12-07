@@ -296,6 +296,14 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/PcbDiffPairActions.cs|as|PCB.IPCB_DifferentialPair": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbDiffPairActions.cs|is|PCB.IPCB_MasterLayerStack2": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/PcbDocumentResources.cs|is|PCB.IPCB_RealPlacementGuide": {
       "count": 1,
       "category": "known-unguarded"
