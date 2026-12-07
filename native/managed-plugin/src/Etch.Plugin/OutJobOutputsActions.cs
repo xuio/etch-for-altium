@@ -382,9 +382,13 @@ internal static class OutJobOutputsActions
 
     private static WS_Interfaces.IWSM_Outputer? Match(List<WS_Interfaces.IWSM_Outputer> outputers, Wanted want)
     {
-        var hits = outputers.Where(value => Same(value.DM_GeneratorName(), want.Preset.Generator) && value.DM_ViewName().Equals(want.View, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var hits = outputers.Where(value => (Same(value.DM_GeneratorName(), want.Preset.Generator) || (ReadbackNames.TryGetValue(want.Preset.Generator, out var alias) && Same(value.DM_GeneratorName(), alias)))
+            && value.DM_ViewName().Equals(want.View, StringComparison.OrdinalIgnoreCase)).ToArray();
         return hits.Length > 1 ? throw new ApiException(409, "OUTJOB_OUTPUT_AMBIGUOUS", want.View) : hits.FirstOrDefault();
     }
+
+    /// <summary>Factory generator names that a created outputer reports under another name (26.12: BOM_PartType reads back as BOM).</summary>
+    private static readonly Dictionary<string, string> ReadbackNames = new(StringComparer.OrdinalIgnoreCase) { ["BOM_PartType"] = "BOM" };
 
     /// <summary>Generator identity ignoring case and spaces (the factory takes "Gerber X2"; readback may spell it without the space).</summary>
     private static bool Same(string? native, string preset) => string.Equals((native ?? "").Replace(" ", ""), preset.Replace(" ", ""), StringComparison.OrdinalIgnoreCase);
