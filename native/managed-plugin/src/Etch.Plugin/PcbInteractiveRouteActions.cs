@@ -218,6 +218,23 @@ internal static class PcbInteractiveRouteActions
                     throw new ApiException(409, "ROUTER_NO_UNROUTED_CONNECTIONS", string.Join(",", routedNets));
                 break;
             }
+            case "gloss" or "retrace" when JsonFields.String(parameters, "route_id") is null:
+            {
+                // Direct-placement batches (etch pcb route apply) own their copper under hashed ids of managed_prefix:
+                // gloss/retrace the owned tracks and arcs of 1..8 nets of that prefix.
+                if (!parameters.TryGetProperty("nets", out var spec) || spec.ValueKind != JsonValueKind.Array || spec.GetArrayLength() is < 1 or > 8)
+                    throw new ApiException(400, "ROUTER_NETS_REQUIRED", "route_id, or nets: 1..8 net names whose copper managed_prefix owns.");
+                var wanted = spec.EnumerateArray().Select(v => v.GetString() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var v in objects.Where(v => RoomActions.Family(v) is "track" or "arc" && PcbTopologyActions.IsOwnedBy(v, prefix) && wanted.Contains(RoomActions.NetName(v) ?? "")))
+                {
+                    targets.Add(v);
+                    previouslyOwned.Add(v.GetState_UnionIndex());
+                    routedNets.Add(RoomActions.NetName(v)!);
+                }
+                if (targets.Count == 0)
+                    throw new ApiException(404, "ROUTER_OWNED_ROUTE_NOT_FOUND", string.Join(",", wanted));
+                break;
+            }
             default:
             {
                 var routeId = PcbTopologyActions.Required(parameters, "route_id");
@@ -240,17 +257,22 @@ internal static class PcbInteractiveRouteActions
         }
         var drcBefore = Drc(client, context.Path);
         var backup = PcbTopologyActions.Backup(context.Path);
-        // Selection by UniqueId, never by primitive reference: gloss/retrace replace the selected tracks, so references
-        // taken before the command are destroyed afterwards ("Object accessed after being destroyed").
-        var targetIds = targets.Select(v => v.GetState_UniqueId()).Where(v => !string.IsNullOrEmpty(v)).ToHashSet(StringComparer.Ordinal);
+        // No primitive reference is used after the command: gloss/retrace replace the selected tracks, so references
+        // taken before it are destroyed afterwards ("Object accessed after being destroyed"). The targets are selected
+        // through their references before the command (route copper often has no UniqueId); afterwards the selection
+        // is cleared and the caller's previous selection restored by a fresh board iteration.
         var originallySelected = new HashSet<string>(StringComparer.Ordinal);
+        var selectedCount = 0;
         object? dispatch = null;
         try
         {
             var before = RouteSnapshot(board);
             var document = IClientHelper.GetDocumentByPath(client, context.Path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", context.Path);
             ForegroundLease.ShowDocument(client, document);
-            PcbAdvancedActions.SetSelection(board, context.Path, targetIds, originallySelected);
+            PcbAdvancedActions.SetSelection(board, context.Path, new HashSet<string>(StringComparer.Ordinal), originallySelected);
+            foreach (var value in targets)
+                value.SetState_Selected(true);
+            selectedCount = targets.Count;
             targets.Clear();
             var started = DateTimeOffset.UtcNow;
             try
@@ -268,7 +290,7 @@ internal static class PcbInteractiveRouteActions
                 }
                 catch (Exception) { /* the selection is cosmetic; the copper diff below decides */ }
             }
-            dispatch = new { process = command.Process, parameters = command.Parameters, selected = targetIds.Count, elapsed_ms = (long)(DateTimeOffset.UtcNow - started).TotalMilliseconds };
+            dispatch = new { process = command.Process, parameters = command.Parameters, selected = selectedCount, elapsed_ms = (long)(DateTimeOffset.UtcNow - started).TotalMilliseconds };
             var current = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var after = RouteSnapshot(current);
             var created = after.Where(pair => !before.ContainsKey(pair.Key)).Select(pair => pair.Value).ToList();

@@ -2227,8 +2227,18 @@ the dominant width rule's min..max and unrouted connections; the same sums per n
 the edge-to-edge gaps of parallel segments (concentric arcs included). Pour pieces and internal planes are not counted.
 Return-path or plane-gap crossings are not computed (listed in `not_computed`). The width, clearance, via and
 differential-pair rule values used come back in `rules` (`include_rules: false` skips them).
-`pcb.routing.process.apply` selects its targets and restores the previous selection by UniqueId, never by a primitive
-reference taken before the command: gloss and retrace replace the selected tracks.
+`pcb.routing.context` obstacles leave out only the nets the caller routes (`nets`, `net_class`, components); copper of
+nets that merely have a connection inside `area_mm` is listed. Poured copper (polygon pieces) is left out of the
+context obstacles and of `pcb.routing.paths.check` unless `include_pours` is true, because a repour after the write
+moves it clear of the new copper (`etch pcb route apply --repour`). A batch's `defaults.via` or a path's `via`
+(`diameter_mm`, `hole_mm`) now sets the via size of its via markers; without it the net's routing via rule applies.
+`pcb.routing.process.apply` never touches a primitive reference after the router command (gloss and retrace replace
+the selected tracks): the targets are selected through their references before it, and afterwards the selection is
+cleared and the previous one restored by a fresh iteration. Gloss and retrace also take `nets` (1..8) instead of
+`route_id`: the owned tracks and arcs of `managed_prefix` on those nets, i.e. copper written by
+`etch pcb route apply` (that copper usually has no UniqueId). Copper that the command splits keeps the ownership
+index of the track it replaced, so a later `etch pcb route apply` of that batch sees two primitives for one id: plan
+it again with `--replace`.
 `pcb.routing.topology.inspect/apply` provides
 hash-bound desired state for native tracks, arcs and explicit-span vias, plus
 ownership- or UniqueID-addressed native net reconnect. `UnionIndex` is the

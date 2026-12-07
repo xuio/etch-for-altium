@@ -403,7 +403,9 @@ def expand(spec: dict[str, Any], rules: Rules) -> tuple[list[dict[str, Any]], li
             for r, marker, from_layer, to_layer in vias:
                 centre = expand_corners(runs[r][1], style, bend)
                 at = offset_polyline(centre, member["offset"])[-1] if len(centre) >= 2 else centre[-1]
-                d, h = rules.via_of(member["net"])
+                # Via size: the marker, else the path's or the batch defaults' "via", else the net's routing via rule.
+                given = path.get("via") or defaults.get("via") or {}
+                d, h = (given["diameter_mm"], given["hole_mm"]) if isinstance(given, dict) and given.get("diameter_mm") and given.get("hole_mm") else rules.via_of(member["net"])
                 span = marker.get("span") or [None, None]
                 out.append({"kind": "via", "path": pid, "net": member["net"], "at": at, "diameter": marker.get("diameter_mm") or d,
                             "hole": marker.get("hole_mm") or h, "start_layer": span[0], "stop_layer": span[1], "from": from_layer, "to": to_layer})
@@ -565,7 +567,9 @@ def drc_delta(before: dict[str, Any], after: dict[str, Any], *, limit: int = 50)
         if "|unrouted|" in key:
             net = key.split("|unrouted|", 1)[1]
             unrouted[net] = [kb.get(key, 0), ka.get(key, 0)]
+    by_rule = Counter(row["rule"] for row in added)
     return {"before": len(rows_b), "after": len(rows_a), "added_count": len(added), "removed_count": len(removed),
+            "added_by_rule": dict(sorted(by_rule.items())),
             "added": added[:limit], "removed": removed[:limit],
             "unrouted_by_net": {n: v for n, v in sorted(unrouted.items()) if v[0] != v[1]},
             "unrouted_total": [sum(v[0] for v in unrouted.values()), sum(v[1] for v in unrouted.values())]}
@@ -654,7 +658,11 @@ def apply_lines(value: dict[str, Any]) -> list[str]:
     d = value.get("drc")
     if d:
         lines.append(f"drc {d['before']} -> {d['after']} rows: +{d['added_count']} -{d['removed_count']}; unrouted {d['unrouted_total'][0]} -> {d['unrouted_total'][1]}")
-        lines += [f"  + {row['rule']}: {row['descriptor']}" for row in d["added"]]
+        from collections import Counter
+        grouped = Counter((row["rule"], row["descriptor"]) for row in d["added"])
+        lines += [f"  + {rule}: {text}" + (f" (x{n})" if n > 1 else "") for (rule, text), n in grouped.items()]
+        if d["added_count"] > len(d["added"]):
+            lines.append(f"  + ... {d['added_count'] - len(d['added'])} more; added by rule: {d.get('added_by_rule')}")
         lines += [f"  unrouted {net}: {a} -> {b}" for net, (a, b) in d["unrouted_by_net"].items()]
     q = value.get("quality")
     if q:

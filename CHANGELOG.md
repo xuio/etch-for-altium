@@ -14,8 +14,11 @@ which always share one version number.
   unrouted connections per net before and after, and the quality rows of the batch's nets; `--repour` repours first.
   `pcb.routing.context` reads several components in one call (`components`), and `etch pcb route plan` reads all
   escape components at once instead of one call per component.
-  `pcb.routing.process.apply` selects and restores by UniqueId instead of holding primitive references across the
-  router command (gloss and retrace replace the selected tracks).
+  `pcb.routing.process.apply` no longer touches a primitive reference after the router command (gloss and retrace
+  replace the selected tracks), and gloss/retrace take `nets` to work on the copper a direct-placement batch owns.
+  Context obstacles now list the copper of nets that only have a connection in the area, poured copper is left out
+  of the context obstacles and the path check unless `include_pours` is set, and a batch's `defaults.via` size is
+  applied to its via markers.
 
 - Routing helpers for a caller that routes itself (etch does not route; it checks and expands paths the caller
   chooses). `pcb.routing.context` (read-only) returns the unrouted connections with pad positions, the dominant

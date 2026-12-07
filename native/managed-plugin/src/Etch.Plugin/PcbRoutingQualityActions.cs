@@ -106,7 +106,7 @@ internal static partial class PcbRoutingPathActions
                     var other = Dist(x, y, b.X1, b.Y1) <= JoinToleranceNm ? 0 : Dist(x, y, b.X2, b.Y2) <= JoinToleranceNm ? 1 : -1;
                     if (other < 0)
                     {
-                        met |= DistanceTo(b, x, y) <= b.Width / 2 + JoinToleranceNm;
+                        met |= DistanceTo(b, x, y) <= (a.Width + b.Width) / 2 + JoinToleranceNm;   // copper overlap
                         continue;
                     }
                     met = true;
@@ -125,9 +125,9 @@ internal static partial class PcbRoutingPathActions
                     if (Math.Abs(a.Width - b.Width) > 1)
                         neckdowns++;
                 }
-                met |= vias.Any(v => Dist(x, y, v.X, v.Y) <= v.Radius + JoinToleranceNm)
+                met |= vias.Any(v => Dist(x, y, v.X, v.Y) <= v.Radius + a.Width / 2 + JoinToleranceNm)
                     || pads.Any(p => (p.Layer is null || string.Equals(p.Layer, a.Layer, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase))
-                        && Dist(x, y, p.X, p.Y) <= p.Radius + JoinToleranceNm);
+                        && Dist(x, y, p.X, p.Y) <= p.Radius + a.Width / 2 + JoinToleranceNm);
                 if (!met)
                     stubs++;
             }
@@ -345,7 +345,7 @@ internal static partial class PcbRoutingPathActions
             ["classes"] = Table(["class", "nets", "routed_nets", "length", "manhattan", "ratio", "vias", "corners", "acute", "stubs", "neckdowns", "width_out_of_rule", "unrouted"], classRows),
             ["pairs"] = Table(["pair", "positive", "negative", "length_p", "length_n", "skew", "coupled", "coupled_fraction", "gap_min", "gap_max"], pairRows),
             ["not_computed"] = new JsonArray("return_path_plane_gap_crossings"),
-            ["definitions"] = "length = tracks + arcs of the net (pours, planes excluded); manhattan = L1 minimum spanning tree over the net's pad centres; ratio = length / manhattan; corner = a join of two segment ends on one layer whose direction turns by more than 0.5 degrees (acute: inside angle below 89.5); stub = a track or arc end that meets no other copper end or body, via or pad of the net on its layer; neckdown = a join between different widths; width_out_of_rule = segments outside the dominant width rule's min..max; unrouted = ratsnest connections after a connectivity refresh; gaps are edge to edge.",
+            ["definitions"] = "length = tracks + arcs of the net (pours, planes excluded); manhattan = L1 minimum spanning tree over the net's pad centres; ratio = length / manhattan; corner = a join of two segment ends on one layer whose direction turns by more than 0.5 degrees (acute: inside angle below 89.5); stub = a track or arc end whose copper overlaps no other track, arc, via or pad of the net on its layer; neckdown = a join between different widths; width_out_of_rule = segments outside the dominant width rule's min..max; unrouted = ratsnest connections after a connectivity refresh; gaps are edge to edge.",
         };
         if (rules is not null)
             result["rules"] = rules;

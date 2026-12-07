@@ -27,7 +27,7 @@ internal static partial class PcbRoutingPathActions
 
     internal static object Context(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.routing.context params", "path", "nets", "net_class", "component", "components", "area_mm", "include", "max_rows");
+        JsonFields.Only(parameters, "pcb.routing.context params", "path", "nets", "net_class", "component", "components", "area_mm", "include", "include_pours", "max_rows");
         var (path, document, guard, server, board) = OpenReadOnly(client, parameters, "pcb.routing.context");
         var include = parameters.TryGetProperty("include", out _) ? JsonFields.Strings(parameters, "include").ToHashSet(StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(["connections", "rules", "layers", "obstacles", "pads"], StringComparer.OrdinalIgnoreCase);
@@ -74,6 +74,10 @@ internal static partial class PcbRoutingPathActions
         }
         if (selected.Count == 0 && area is null)
             throw new ApiException(400, "SELECTION_REQUIRED", "Give nets, net_class, component or area_mm.");
+        // Obstacles leave out only the nets the caller routes (explicit selection); nets that merely have a connection
+        // inside area_mm are other copper the caller must route around.
+        var routing = new HashSet<string>(selected, StringComparer.OrdinalIgnoreCase);
+        var pours = JsonFields.Bool(parameters, "include_pours", false);
 
         // The ratsnest is only needed for connections (or an area selection); a pads/rules/layers read skips the refresh.
         if (include.Contains("connections") || area is not null)
@@ -128,7 +132,7 @@ internal static partial class PcbRoutingPathActions
             if (box is not null)
             {
                 var abs = new[] { box[0] + origin[0], box[1] + origin[1], box[2] + origin[0], box[3] + origin[1] };
-                var rows = CopperOf(board, objects).Where(c => (c.Net is null || !selected.Contains(c.Net)) && Overlaps(c.Box, abs, 0))
+                var rows = CopperOf(board, objects, pours).Where(c => (c.Net is null || !routing.Contains(c.Net)) && Overlaps(c.Box, abs, 0))
                     .Select(c => new object?[] { c.Kind, c.Net, c.Layer, R(c.Box[0] - origin[0]), R(c.Box[1] - origin[1]), R(c.Box[2] - origin[0]), R(c.Box[3] - origin[1]), c.Kind == "pad" ? c.Label : null }).ToArray();
                 result["obstacles"] = Table(["kind", "net", "layer", "l", "b", "r", "t", "ref"], rows.Take(maxRows), rows.Length);
                 result["obstacle_area_mm"] = new JsonArray(R(box[0]), R(box[1]), R(box[2]), R(box[3]));
@@ -140,7 +144,7 @@ internal static partial class PcbRoutingPathActions
 
     internal static object Check(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.routing.paths.check params", "path", "primitives", "ignore_prefix", "max_violations");
+        JsonFields.Only(parameters, "pcb.routing.paths.check params", "path", "primitives", "ignore_prefix", "max_violations", "include_pours");
         var (path, _, guard, server, board) = OpenReadOnly(client, parameters, "pcb.routing.paths.check");
         var maxViolations = JsonFields.Int(parameters, "max_violations", 200);
         var ignore = JsonFields.String(parameters, "ignore_prefix");
@@ -162,7 +166,9 @@ internal static partial class PcbRoutingPathActions
             var primitive = Detached(server, board, family, "CHK" + planned.Count.ToString("X5"), props, nets);
             planned.Add((JsonFields.String(spec, "group") ?? "", JsonFields.String(spec, "id") ?? "", primitive, net, RoomActions.LayerName(board, primitive), Box(primitive)));
         }
-        var copper = CopperOf(board, PcbTopologyActions.Objects(board))
+        // Poured copper (polygon pieces) is left out unless include_pours: a repour after the write moves it clear of the
+        // new copper. Fixed regions, fills, tracks, arcs, vias and pads are always checked.
+        var copper = CopperOf(board, PcbTopologyActions.Objects(board), JsonFields.Bool(parameters, "include_pours", false))
             .Where(c => ignore is null || !PcbTopologyActions.IsOwnedBy(c.Primitive, ignore)).ToArray();
         var margin = MaxClearanceNm(board);
         var clearance = AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance");
@@ -321,10 +327,12 @@ internal static partial class PcbRoutingPathActions
         };
     }
 
-    static IEnumerable<Copper> CopperOf(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects)
+    static IEnumerable<Copper> CopperOf(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, bool includePours = true)
     {
         foreach (var p in objects)
         {
+            if (!includePours && p.GetState_InPolygon())
+                continue;
             var kind = AltiumEnum.NameOf((PCB.TObjectId)p.Internal_GetState_ObjectID()) switch
             {
                 "eTrackObject" => "track", "eArcObject" => "arc", "eViaObject" => "via", "ePadObject" => "pad", "eFillObject" => "fill",

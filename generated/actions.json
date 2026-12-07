@@ -3114,6 +3114,7 @@
         "component": "value",
         "components": "value",
         "include": "value",
+        "include_pours": "value",
         "max_rows": "value",
         "net_class": "value",
         "nets": "value",
@@ -3156,6 +3157,7 @@
       "mutating": false,
       "params": {
         "ignore_prefix": "value",
+        "include_pours": "value",
         "max_violations": "value",
         "path": "design-doc",
         "primitives": "value"

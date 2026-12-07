@@ -746,8 +746,8 @@ ACTIONS: dict[str, dict] = {
         "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc", "reconnect": "value",
         "routes": "value",
     }),
-    'pcb.routing.context': _d('read', {"area_mm": "value", "component": "value", "components": "value", "include": "value", "max_rows": "value", "net_class": "value", "nets": "value", "path": "design-doc"}),
-    'pcb.routing.paths.check': _d('read', {"ignore_prefix": "value", "max_violations": "value", "path": "design-doc", "primitives": "value"}),
+    'pcb.routing.context': _d('read', {"area_mm": "value", "component": "value", "components": "value", "include": "value", "include_pours": "value", "max_rows": "value", "net_class": "value", "nets": "value", "path": "design-doc"}),
+    'pcb.routing.paths.check': _d('read', {"ignore_prefix": "value", "include_pours": "value", "max_violations": "value", "path": "design-doc", "primitives": "value"}),
     'pcb.routing.quality': _d('read', {"area_mm": "value", "include_rules": "value", "max_rows": "value", "net_class": "value", "nets": "value", "pairs": "value", "path": "design-doc"}),
     'pcb.routing.topology.inspect': _d('read', {
         "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",

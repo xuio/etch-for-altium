@@ -105,7 +105,29 @@ def test_context_takes_several_components_and_skips_the_ratsnest_when_not_asked(
     assert 'if (include.Contains("connections") || area is not null)' in source
 
 
-def test_router_process_selects_by_unique_id_not_by_reference():
+def test_router_process_never_touches_a_reference_after_the_command():
     source = (PLUGIN / "PcbInteractiveRouteActions.cs").read_text(encoding="utf-8")
-    assert "PcbAdvancedActions.SetSelection(board, context.Path, targetIds, originallySelected)" in source
-    assert "value.SetState_Selected(true)" not in source
+    assert "PcbAdvancedActions.SetSelection(board, context.Path, new HashSet<string>(StringComparer.Ordinal), originallySelected)" in source
+    assert "PcbAdvancedActions.SetSelection(fresh, context.Path, originallySelected, null)" in source
+    assert "value.SetState_Selected(false)" not in source       # no reference is touched after the command
+    assert 'case "gloss" or "retrace" when JsonFields.String(parameters, "route_id") is null:' in source
+
+
+def test_batch_default_via_size_applies_to_via_markers():
+    from test_routing_paths import CONTEXT
+    pieces, _ = rp.expand({"batch": "v", "defaults": {"via": {"diameter_mm": 0.6, "hole_mm": 0.3}},
+                           "paths": [{"id": "a", "net": "SIG", "layer": "Top Layer",
+                                      "points": [[0, 0], {"via": [1, 0], "layer": "Bottom Layer"}, [2, 0]]}]}, rp.Rules(CONTEXT))
+    via = next(p for p in pieces if p["kind"] == "via")
+    assert (via["diameter"], via["hole"]) == (0.6, 0.3)
+    pieces, _ = rp.expand({"batch": "v", "paths": [{"id": "a", "net": "SIG", "layer": "Top Layer",
+                                                     "points": [[0, 0], {"via": [1, 0], "layer": "Bottom Layer"}, [2, 0]]}]}, rp.Rules(CONTEXT))
+    assert next(p for p in pieces if p["kind"] == "via")["diameter"] == 0.45      # the net's routing via rule
+
+
+def test_obstacles_and_check_leave_pours_out_and_keep_area_nets():
+    source = (PLUGIN / "PcbRoutingPathActions.cs").read_text(encoding="utf-8")
+    assert "var routing = new HashSet<string>(selected, StringComparer.OrdinalIgnoreCase);" in source
+    assert "!routing.Contains(c.Net)" in source
+    assert "if (!includePours && p.GetState_InPolygon())" in source
+    assert 'JsonFields.Bool(parameters, "include_pours", false)' in source
