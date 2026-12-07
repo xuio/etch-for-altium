@@ -81,14 +81,18 @@ internal static class PcbKeepoutState
         }
     }
 
-    internal static void Apply(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, Action setter)
+    internal static void Apply(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, IReadOnlySet<string> deleteAddresses,
+        IEnumerable<JsonObject> observed, Action setter)
     {
         var desired = resources.ToDictionary(resource => Prefix + Required(resource, "address")["pcb/keepout/".Length..], StringComparer.Ordinal);
-        // Keepouts are an explicit replace collection. Adoption therefore starts
-        // from the complete observed collection and replaces it atomically; this
-        // is the only safe way to retire pre-provider primitives that have no UID.
-        // A footprint's own keepouts belong to its component (observed, never managed here): leave them in place.
-        var existing = PcbRuleActions.Objects(board).Where(value => IsKeepout(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null).ToArray();
+        var managed = resources.Select(resource => Required(resource, "address")).ToHashSet(StringComparer.Ordinal);
+        // Each native board keepout gets the address the plan saw (the observed pull's identity rules). A managed one is
+        // rewritten and a planned delete is removed; every other keepout (observed only) stays exactly as it is.
+        // A footprint's own keepouts belong to their component (observed, never managed here): leave them in place.
+        var prior = PcbMirrorCodec.KeepoutPrior(observed);
+        var existing = PcbRuleActions.Objects(board).Where(value => IsKeepout(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null)
+            .Where(value => PcbMirrorCodec.KeepoutAddress(Snapshot(board, value), prior).Address is var address
+                && (managed.Contains(address) || deleteAddresses.Contains(address))).ToArray();
         foreach (var stale in existing)
         {
             board.RemovePCBObject(stale);

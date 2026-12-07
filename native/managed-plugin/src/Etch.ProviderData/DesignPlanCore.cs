@@ -97,8 +97,11 @@ public static class DesignPlanCore
         {
             var resourceType = before["resource_type"]?.GetValue<string>() ?? "";
             var managedOwned = before["ownership"]?.GetValue<string>() == "managed"
-                && resourceType is "polygon" or "room" or "class";
+                && resourceType is "polygon" or "room" or "class" or "keepout";
             if ((!replaceCollections.Contains(resourceType) && !managedOwned) || desired.ContainsKey(address))
+                continue;
+            // A footprint's own keepout belongs to its component; the keepout writer never removes it.
+            if (resourceType == "keepout" && before["altium"]?["component_key"] is not null)
                 continue;
             var beforeHash = DesignMerkle.QualifiedHash(before);
             var risk = Risk(resourceType);
@@ -273,6 +276,10 @@ public static class DesignPlanCore
     private static JsonArray Changes(JsonObject? before, JsonObject after)
     {
         var ignored = after["ignore_changes"]?.AsArray().Select(value => value!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
+        // A keepout's native identity (UnionIndex/UniqueID provenance) is provider-owned: the writer derives it from the
+        // address and never reads it, so a difference there is no change (the Python twin design_plan agrees).
+        if (after["resource_type"]?.GetValue<string>() == "keepout")
+            ignored.Add("/altium/properties");
         var changes = new JsonArray();
         Walk("/spec", before?["spec"], after["spec"], ignored, changes);
         Walk("/altium", before?["altium"], after["altium"], ignored, changes);

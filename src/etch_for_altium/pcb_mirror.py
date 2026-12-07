@@ -443,9 +443,14 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
     for keepout in sorted(snapshot.get("keepouts", []), key=lambda row: qualified_hash(row)):
         unique_id = keepout.get("unique_id", "")
         ownership_index = keepout.get("ownership_index", 0)
-        managed_address = (f"pcb/keepout/u-{ownership_index:08x}" if ownership_index & 0x7fff0000 == 0x6B4F0000
-                           else prior_keepout_ownership.get(ownership_index))
+        # A provider UnionIndex keeps the prior address that owns it (a keepout written for a pulled k- address reads back
+        # under that address), else names its u- address (the C# twin PcbMirrorCodec.KeepoutAddress agrees).
+        managed_address = prior_keepout_ownership.get(ownership_index) or (
+            f"pcb/keepout/u-{ownership_index:08x}" if ownership_index & 0x7fff0000 == 0x6B4F0000 else None)
         address = managed_address or prior_keepout.get(unique_id) or _mint("pcb/keepout/k-", _canonical_seed(keepout))
+        # A provider-written board keepout is managed (removing it from the desired state deletes it); a footprint's own
+        # keepout always belongs to its component.
+        ownership = "managed" if managed_address and not keepout.get("component_key") else "observe"
         resource = _resource(address, "keepout", {
             "family": keepout.get("family"), "source_mode": keepout.get("source_mode"),
             "keepout_class": keepout.get("keepout_class"), "layer_id": keepout.get("layer_id"),
@@ -459,6 +464,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         # A footprint keepout carries its component's key (it moves with the component); board keepouts carry none.
         if keepout.get("component_key"):
             resource["altium"]["component_key"] = keepout["component_key"]
+        resource["ownership"] = ownership
         resources.append(resource)
 
     for route in sorted(snapshot.get("routes", []), key=lambda r: r.get("net_name", "").lower()):

@@ -970,14 +970,19 @@ widen what a request may do.
   is unavailable and fails before mutation. Application-global hotspot,
   snap-to-object, axis/angular and per-object-class preferences, plus guide
   names/locks/arbitrary angles, are not represented as PcbDoc fields. The
-  `keepouts` collection is a complete managed replace collection for native
-  track, arc, fill and region exclusion geometry. It preserves exact layer
+  `keepouts` collection covers native track, arc, fill and region exclusion
+  geometry; once any keepout is managed, board keepouts missing from the
+  desired state are planned deletes. The writer rewrites managed keepouts and
+  removes planned deletes only: board keepouts the desired state observes and
+  a footprint's own keepouts stay untouched. It preserves exact layer
   identity, locked state, typed geometry (including region hole contours),
   distinguishes canonical Keep-Out-layer primitives from off-layer
   `IsKeepout` primitives, and records routing versus placement class. A
   reserved provider `UnionIndex` namespace makes created resource addresses
-  self-describing after native save/reopen; unmanaged imports retain semantic
-  identities until explicit adoption. Keepout rule effects and violation
+  self-describing after native save/reopen (they read back `managed`; an
+  adopted pulled keepout keeps its address); unmanaged imports retain semantic
+  identities until explicit adoption. A keepout's `altium.properties`
+  (identity provenance) are provider-owned and never a plan change. Keepout rule effects and violation
   evaluation remain Altium-owned derived state. Mechanical bodies and
   back-drill definitions remain reviewable observe-only resources. The common
   `etch release plan`

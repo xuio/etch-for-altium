@@ -172,6 +172,8 @@ internal static class DesignPcbStateActions
         if (polygonManagerAffected && polygonManagerResource is null)
             throw new ApiException(422, "POLYGON_MANAGER_DELETE_UNSUPPORTED", "pcb/polygon-manager/main");
         var keepoutsAffected = operationAddresses.Any(address => address.StartsWith("pcb/keepout/", StringComparison.Ordinal));
+        var keepoutDeleteAddresses = operations.Where(operation => operation["action"]?.GetValue<string>() == "delete")
+            .Select(operation => operation["address"]!.GetValue<string>()).Where(address => address.StartsWith("pcb/keepout/", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         var keepoutResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "keepout" && resource["ownership"]?.GetValue<string>() == "managed")
             .OrderBy(resource => resource["address"]!.GetValue<string>(), StringComparer.Ordinal).ToArray();
         ValidateDifferentialPairs(differentialPairResources, desiredIndex);
@@ -255,7 +257,7 @@ internal static class DesignPcbStateActions
                         FinalizePolygonShelving(polygonManagerState.Value.Polygons, polygonManagerState.Value.Shelved, () => Fault(ref setters, faultAfter));
                 }
                 if (keepoutsAffected)
-                    PcbKeepoutState.Apply(board, server, keepoutResources, () => Fault(ref setters, faultAfter));
+                    PcbKeepoutState.Apply(board, server, keepoutResources, keepoutDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter));
             }
             finally { server.PostProcess(); }
             // A component moved through its X/Y state keeps (and the save writes) its nets' connection lines at the old
