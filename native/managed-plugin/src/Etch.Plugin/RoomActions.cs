@@ -200,7 +200,7 @@ internal static class RoomActions
                 }
                 phase = "component-classes";
                 foreach (var pair in members)
-                    UpsertComponentClass(server, board, primitives, pair.Key, pair.Value);
+                    applied.Add(BindInstanceClass(server, board, primitives, pair.Key, pair.Value));
                 if (topologyChanged)
                 {
                     // The validation materialises a connection object for every unrouted connection on the board; the save
@@ -449,8 +449,39 @@ internal static class RoomActions
                 });
         }
         var classes = primitives.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>().ToArray();
+        var componentClasses = ComponentClasses(primitives);
         foreach (var pair in expectedClasses)
         {
+            var sheet = SheetClass(componentClasses, pair.Key, pair.Value.ToHashSet(StringComparer.OrdinalIgnoreCase));
+            if (sheet is not null)
+            {
+                // The ECO's sheet class holds the instance: no BLK_ class beside it, and every room of that class
+                // encloses the placed parts.
+                if (componentClasses.Any(value => (value.GetState_Name() ?? "").Equals("BLK_" + pair.Key, StringComparison.OrdinalIgnoreCase)))
+                    differences.Add(new
+                    {
+                        address = "BLK_" + pair.Key,
+                        code = "component-class-duplicate",
+                        sheet_class = sheet.GetState_Name()
+                    });
+                var parts = primitives.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).Cast<PCB.IPCB_Component>()
+                    .Where(value => pair.Value.Contains(Designator(value), StringComparer.OrdinalIgnoreCase)).ToArray();
+                var outline = RoomOutline(parts);
+                foreach (var room in SheetRooms(board, sheet.GetState_Name() ?? ""))
+                {
+                    var box = PCB.IPCB_PrimitiveHelper.BoundingRectangle(room);
+                    if (box.X1 > outline[0].X || box.Y1 > outline[0].Y || box.X2 < outline[2].X || box.Y2 < outline[2].Y)
+                        differences.Add(new
+                        {
+                            address = room.GetState_Name(),
+                            code = "room-does-not-enclose-instance",
+                            sheet_class = sheet.GetState_Name(),
+                            room_bounds_nm = new[] { box.X1, box.Y1, box.X2, box.Y2 }.Select(value => NativeUnits.CoordToNanometers(value)).ToArray(),
+                            parts_bounds_nm = new[] { outline[0].X, outline[0].Y, outline[2].X, outline[2].Y }.Select(value => NativeUnits.CoordToNanometers(value)).ToArray()
+                        });
+                }
+                continue;
+            }
             var expectedName = "BLK_" + pair.Key;
             var objectClass = classes.FirstOrDefault(value => (value.GetState_Name() ?? "").Equals(expectedName, StringComparison.OrdinalIgnoreCase));
             if (objectClass is null)
@@ -668,6 +699,99 @@ internal static class RoomActions
         primitive.SetState_Moveable(!JsonFields.Bool(props, "locked", false));
         return primitive;
     }
+
+    /// <summary>
+    /// The instance's component class. When the ECO already made a class for the instance's sheet (exactly the
+    /// instance's parts), that class is the instance's class: etch adds no class of its own (the ECO comparator would
+    /// list it as an extra class), removes the one an earlier apply made, and moves each room Altium made for the sheet
+    /// class onto the placed parts. Without such a class (no sheet, or class generation off) etch keeps its BLK_ class.
+    /// </summary>
+    private static object BindInstanceClass(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, PCB.IPCB_Primitive[] initial, string instance, List<PCB.IPCB_Component> components)
+    {
+        var parts = components.Distinct().ToList();
+        var designators = parts.Select(Designator).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var classes = ComponentClasses(initial);
+        var sheet = SheetClass(classes, instance, designators);
+        if (sheet is null)
+        {
+            UpsertComponentClass(server, board, initial, instance, parts);
+            return new { address = "BLK_" + instance, family = "component-class", component_class = "BLK_" + instance, source = "etch" };
+        }
+        var own = classes.Where(value => (value.GetState_Name() ?? "").Equals("BLK_" + instance, StringComparison.OrdinalIgnoreCase)
+            && (value.GetState_UniqueId() ?? "").Equals("room-class:" + instance, StringComparison.Ordinal)).ToArray();
+        foreach (var value in own)
+            board.RemovePCBObject(value);
+        var rooms = SheetRooms(board, sheet.GetState_Name() ?? "");
+        var outline = RoomOutline(parts);
+        foreach (var room in rooms)
+        {
+            room.SetState_PointCount(outline.Length);
+            for (var index = 0; index < outline.Length; index++)
+                PCB.IPCB_ConfinementConstraintHelper.SetState_Segments(room, index, new PCB.PolySegment
+                {
+                    Kind = AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"),
+                    Vx = outline[index].X,
+                    Vy = outline[index].Y
+                });
+        }
+        return new
+        {
+            address = sheet.GetState_Name(),
+            family = "component-class",
+            component_class = sheet.GetState_Name(),
+            source = "eco-sheet",
+            removed_etch_classes = own.Length,
+            rooms = rooms.Select(value => value.GetState_Name()).ToArray(),
+            room_bounds_nm = rooms.Length == 0 ? null : new[] { outline[0].X, outline[0].Y, outline[2].X, outline[2].Y }.Select(value => NativeUnits.CoordToNanometers(value)).ToArray()
+        };
+    }
+
+    private static string Designator(PCB.IPCB_Component component) => PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? component.GetState_SourceDesignator() ?? "";
+
+    private static PCB.IPCB_ObjectClass[] ComponentClasses(PCB.IPCB_Primitive[] primitives) => primitives
+        .Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>()
+        .Where(value => PCB.IPCB_ObjectClassHelper.GetState_MemberKind(value) == AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component")).ToArray();
+
+    /// <summary>The ECO's class for the instance's sheet: a component class with exactly the instance's parts (not
+    /// etch's BLK_ class); the one named like the instance wins when several match.</summary>
+    internal static PCB.IPCB_ObjectClass? SheetClass(PCB.IPCB_ObjectClass[] classes, string instance, ISet<string> designators)
+    {
+        if (designators.Count == 0)
+            return null;
+        var matches = classes.Where(value => !(value.GetState_Name() ?? "").StartsWith("BLK_", StringComparison.OrdinalIgnoreCase))
+            .Where(value =>
+            {
+                var count = ((PCB.IPCB_ObjectClass2)value).GetState_MembersCount();
+                var names = Enumerable.Range(0, count).Select(value.GetState_MemberName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return names.SetEquals(designators);
+            }).OrderBy(value => (value.GetState_Name() ?? "").Equals(instance, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase).ToArray();
+        return matches.FirstOrDefault();
+    }
+
+    internal static PCB.IPCB_ConfinementConstraint[] SheetRooms(PCB.IPCB_Board board, string className)
+    {
+        var scope = "InComponentClass('" + className + "')";
+        return PcbRuleActions.Rules(board).Where(value => PCB.IPCB_RuleHelper.GetState_RuleKind(value) == AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint"))
+            .Cast<PCB.IPCB_ConfinementConstraint>()
+            .Where(value => string.Equals((value.GetState_Scope1Expression() ?? "").Replace(" ", ""), scope.Replace(" ", ""), StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+    }
+
+    /// <summary>Rectangle around the parts' own primitives (no designator/comment text) plus a 0.5 mm margin, counter-clockwise.</summary>
+    internal static (int X, int Y)[] RoomOutline(IEnumerable<PCB.IPCB_Component> parts)
+    {
+        int x1 = int.MaxValue, y1 = int.MaxValue, x2 = int.MinValue, y2 = int.MinValue;
+        foreach (var part in parts)
+        {
+            var box = McadActions.FootprintBounds(part);
+            (x1, y1, x2, y2) = (Math.Min(x1, box.X1), Math.Min(y1, box.Y1), Math.Max(x2, box.X2), Math.Max(y2, box.Y2));
+        }
+        var margin = NativeUnits.NanometersToCoord(RoomMarginNm);
+        return [(x1 - margin, y1 - margin), (x2 + margin, y1 - margin), (x2 + margin, y2 + margin), (x1 - margin, y2 + margin)];
+    }
+
+    internal const long RoomMarginNm = 500_000;
 
     private static void UpsertComponentClass(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, PCB.IPCB_Primitive[] initial, string instance, List<PCB.IPCB_Component> components)
     {

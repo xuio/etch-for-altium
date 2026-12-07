@@ -219,3 +219,23 @@ def test_the_host_eco_compiles_with_every_sheet_loaded_and_closes_only_what_it_l
 def test_live_apply_runs_the_plain_eco():
     import etch_for_altium.etch_reuse as module
     assert not hasattr(module, "eco_with_loaded_sheets")
+
+
+def test_the_room_apply_uses_the_eco_sheet_class_and_moves_its_room():
+    """No etch class beside the ECO's sheet class (a later ECO would list it as an extra class); the sheet's ECO room is
+    moved onto the placed parts; only an instance without a sheet class gets a BLK_ class."""
+    cs = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/RoomActions.cs").read_text()
+    apply = cs[cs.index("internal static object Apply("):cs.index("internal static object ApplyCutouts(")]
+    assert "BindInstanceClass(server, board, primitives, pair.Key, pair.Value)" in apply
+    assert "UpsertComponentClass(" not in apply
+    bind = cs[cs.index("private static object BindInstanceClass("):cs.index("private static string Designator(")]
+    assert bind.index("SheetClass(classes, instance, designators)") < bind.index("UpsertComponentClass(")
+    assert '"room-class:" + instance' in bind and "board.RemovePCBObject(value)" in bind   # only etch's own class goes
+    assert "SheetRooms(board, sheet.GetState_Name()" in bind and "SetState_Segments(room" in bind
+    sheet = cs[cs.index("internal static PCB.IPCB_ObjectClass? SheetClass("):cs.index("internal static PCB.IPCB_ConfinementConstraint[] SheetRooms(")]
+    assert 'StartsWith("BLK_"' in sheet and "SetEquals(designators)" in sheet
+    outline = cs[cs.index("internal static (int X, int Y)[] RoomOutline("):cs.index("internal const long RoomMarginNm")]
+    assert "McadActions.FootprintBounds(part)" in outline                                 # no designator/comment text
+    verify = cs[cs.index("private static Verification VerifyCore("):cs.index("private static PCB.IPCB_Component ApplyComponent(")]
+    assert '"component-class-duplicate"' in verify and '"room-does-not-enclose-instance"' in verify
+    assert verify.index("SheetClass(componentClasses") < verify.index('var expectedName = "BLK_" + pair.Key')

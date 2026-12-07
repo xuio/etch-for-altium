@@ -16,7 +16,9 @@ Placing it (``plan``) is deterministic and offline apart from read-only target r
   is already in the target book keeps the designators it has;
 - block nets are renamed by the instance's net map (block port nets -> target nets; power nets too);
 - the PCB part is a ``pcb.room.apply`` plan: component placements (anchor + 0/90/180/270 rotation) and the
-  copper, each primitive owned through its address, one ``BLK_<instance>`` component class per instance.
+  copper, each primitive owned through its address. The instance's component class is the one Altium's ECO makes for
+  its child sheet (the host moves that sheet's ECO room onto the placed parts); only an instance without such a class
+  gets an etch ``BLK_<instance>`` class.
 
 ``apply`` runs the existing hash-bound native writes in order (sheet book, ECO, room apply, repour) and verifies
 with ``pcb.room.verify``; a second ``plan`` against the result is empty.

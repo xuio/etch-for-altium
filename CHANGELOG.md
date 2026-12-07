@@ -28,7 +28,10 @@ which always share one version number.
   anchor part, and the block's own copper (copper that leaves the block is cut at the last block pad it passes; stubs
   that end in nothing are dropped). `plan` places it once per instance: its own child sheet and sheet symbol (with net
   labels and optional No ERC markers), next free designators (an instance already in the book keeps its own), a net
-  map, and a `pcb.room.apply` plan (anchor position, 0/90/180/270 rotation, copper, one `BLK_<instance>` class).
+  map, and a `pcb.room.apply` plan (anchor position, 0/90/180/270 rotation, copper). Each instance uses the component
+  class the ECO made for its child sheet, and an ECO room of that class is moved onto the placed parts, so a later ECO
+  shows no extra classes and DRC no Room Definition rows; only an instance without a sheet class gets a `BLK_<instance>`
+  class.
   Overlaps on the sheet or the board are conflicts. `apply` runs the sheet book (bound to the project's managed state),
   the ECO, the room apply, a repour, `pcb.room.verify` and a silkscreen pass that puts the new designators where the
   source had them; a second plan is empty. A project file changed since the book's last apply stops the apply

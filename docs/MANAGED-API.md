@@ -3512,7 +3512,15 @@ the block, never upside down).
 to the project's managed state (`etch sheets plan` state hashes; the stored book must then plan empty) and applied
 through `schematic.sheet_book.apply`, followed by the ECO. Then `pcb.room.apply` (backup-first, close/reopen readback,
 `allow_replace_owned`; `allow_locked_components` only for parts the plan's ECO created, or with `--allow-locked`),
-`pcb.maintenance.run repour-all` and `pcb.room.verify`. Every step is one hash-bound native write with its own
+`pcb.maintenance.run repour-all` and `pcb.room.verify`. The instance's component class is the one Altium's ECO made
+for the instance's child sheet (a component class with exactly the instance's parts, the one named like the instance
+first): `pcb.room.apply` adds no `BLK_<instance>` class beside it (the ECO comparator would list it as an "Extra
+Component Class" in every later ECO), removes the `BLK_<instance>` class an earlier apply made, and moves every room
+scoped `InComponentClass('<sheet class>')` that the ECO made for that sheet onto the placed parts (a rectangle around
+the parts' own primitives, designator and comment text excluded, plus 0.5 mm). Whether the ECO makes such rooms is the
+project's per-sheet class-generation option; etch makes none. `pcb.room.verify` then checks the sheet class (members,
+no `BLK_` class beside it) and that each of its rooms encloses the parts. Only an instance without such a class (no
+sheet, or class generation off) gets etch's own `BLK_<instance>` class, as before. Every step is one hash-bound native write with its own
 verified rollback; when a later step fails, the earlier ones stay applied and a new plan resumes. A project file
 changed after the last sheet apply (for example a PcbDoc added) blocks the book with `PLAN_STALE`. The apply never
 accepts it: it stops with `REUSE_PROJECT_ACCEPT_REQUIRED` and names the person-only
