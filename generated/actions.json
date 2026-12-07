@@ -3153,7 +3153,7 @@
     },
     {
       "action": "project.constraint_manager.migrate",
-      "description": "One-way migration of a classic-rules project to the Constraint Manager through Altium's own migration; refuses without confirm_migration=true and a matching project hash, backs up the project folder, saves, reads the rule system back from the project and every PcbDoc, restores the folder on failure.",
+      "description": "One-way migration to the Constraint Manager, only with confirm_migration=true and a matching hash. Scope project (default): Altium's own project migration; backs up the project folder, saves, reads the rule system back from the project and every PcbDoc, restores the folder on failure. Scope board: one PcbDoc of a Constraint Manager project on a candidate target, through Altium's registered Constraint Manager commands (open the board's Constraint Manager, save it); any dialog fails the action; backs up the folder, saves, reads the board back from a fresh open (Constraint Manager, constraint data, rules equal to the classic rules it had) and restores the folder on any mismatch.",
       "effect": "write-design",
       "family": "project",
       "maturity": "available",
@@ -3161,7 +3161,9 @@
       "params": {
         "confirm_migration": "restricted-flag",
         "expected_sha256": "handle",
-        "project_path": "design-doc"
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "scope": "value"
       }
     },
     {

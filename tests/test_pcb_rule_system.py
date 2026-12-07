@@ -86,3 +86,61 @@ def test_registered_in_catalogue_dispatch_worker_and_mcp():
     migrate = ACTIONS["project.constraint_manager.migrate"]
     assert migrate["effect"] == "write-design"
     assert migrate["params"]["confirm_migration"] == "restricted-flag"
+
+
+BOARD = (PLUGIN / "PcbBoardConstraintMigration.cs").read_text()
+
+
+def test_board_scope_is_dispatched_and_other_scopes_refused():
+    migrate = _between(SOURCE, "internal static object Migrate(", "private static string[] PcbPaths(")
+    assert 'if (scope == "board")\n            return PcbBoardConstraintMigration.Migrate(client, parameters);' in migrate
+    assert '"SCOPE_INVALID"' in migrate
+    assert migrate.index('"SCOPE_INVALID"') < migrate.index("DM_MigrateToConstraintManagerFlow()")
+    assert "PcbBoardConstraintMigration.cs" in (ROOT / "src/Etch.Worker/Etch.Worker.csproj").read_text()
+
+
+def test_board_migration_guards_run_before_any_change():
+    body = _between(BOARD, "internal static object Migrate(", "private sealed record BoardSnapshot(")
+    first_change = body.index("Directory.CreateDirectory(backup);")
+    for guard in ('"MIGRATION_CONFIRM_REQUIRED"', '"CANDIDATE_TARGET_REQUIRED"', "ServerConfig.IsCandidateOrDaily(path)",
+                  '"NATIVE_STATE_STALE"', '"BOARD_NOT_IN_PROJECT"', '"UNSAVED_DOCUMENT_CHANGES"', '"PROJECT_NOT_CONSTRAINT_MANAGER"',
+                  'status = "already_constraint_manager"'):
+        assert body.index(guard) < first_change, guard
+    assert body.index("confirm.ValueKind != JsonValueKind.True") < body.index("config.RequireAllowedPath")
+
+
+def test_board_migration_uses_altiums_registered_commands_under_a_no_dialog_session():
+    body = _between(BOARD, "internal static object Migrate(", "private sealed record BoardSnapshot(")
+    assert 'OpenProcess = "ConstraintsManager:OpenPcbConstraintsManager"' in BOARD
+    assert 'SaveProcess = "ConstraintsManager:Save"' in BOARD
+    session = body.index("ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, NoDialogs")
+    assert session < body.index("NativeProcessPolicy.Dispatch(client, OpenProcess") < body.index("NativeProcessPolicy.Dispatch(client, SaveProcess")
+    # The only declaration is deferred and never handled: every dialog is unknown and fails the action.
+    assert "Deferred: true)]" in BOARD and "HandleDeclared(" not in BOARD
+    for forbidden in ("SetState_UseConstraintManager", "SetState_ConstraintManagerData", "ReOverlay", "SendInput", "PostMessage",
+                      "File.WriteAllBytes", "File.WriteAllText", "ControlActivation", "wsm.Save"):
+        assert forbidden not in BOARD, forbidden
+
+
+def test_board_migration_reads_back_from_a_fresh_open_and_restores_on_mismatch():
+    body = _between(BOARD, "internal static object Migrate(", "private sealed record BoardSnapshot(")
+    reopen = body.index("after = Snapshot(OpenBoard(client, path));")
+    assert body.index("PcbRuleActions.Close(client, path);") < reopen
+    for check in ("after.RuleSystem != PcbRuleSystem.ConstraintManager", "after.Data.Length == 0",
+                  "after.RulesSha256 != before.RulesSha256", "advanced.Except(after.RuleNames"):
+        assert reopen < body.index(check), check
+    assert '"CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK"' in body and "Restore(client, folder, backup, filesBefore, path, project);" in body
+    restore = _between(BOARD, "private static void Restore(", "private static object Describe(")
+    assert "File.Copy(Path.Combine(backup, file), Path.Combine(folder, file), true);" in restore
+
+
+def test_advanced_rule_names_come_from_the_constraint_document():
+    assert 'element.Name.LocalName == "RuleData"' in BOARD
+    assert "data.TrimStart('\\uFEFF')" in BOARD
+    assert '"CONSTRAINT_DATA_UNREADABLE"' in BOARD
+
+
+def test_board_scope_params_in_mcp():
+    migrate = ACTIONS["project.constraint_manager.migrate"]
+    assert migrate["params"]["scope"] == "value"
+    assert migrate["params"]["path"] == "design-doc"

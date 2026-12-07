@@ -170,6 +170,12 @@ which always share one version number.
   `project.constraint_manager.migrate` runs Altium's own one-way project migration only with
   `confirm_migration: true` and a matching project hash, with a backup and readback. etch never switches a
   project or board on its own, and new projects stay classic.
+- Constraint Manager board migration: `project.constraint_manager.migrate` takes `scope: "board"` (`path`,
+  `project_path`, `expected_sha256` of the PcbDoc, `confirm_migration: true`) and moves one board of a Constraint
+  Manager project to the Constraint Manager through Altium's own Constraint Manager commands (open the board's
+  Constraint Manager, save it). Candidate targets only; any dialog fails the action; the project folder is backed
+  up, the board is read back from a fresh open (Constraint Manager, constraint data, the same rules as before) and
+  the folder is restored on any mismatch. A second call on a migrated board changes nothing.
 
 ### Fixed
 

@@ -794,7 +794,8 @@ ACTIONS: dict[str, dict] = {
     }),
     'project.inspect': _d('read', {}),
     'project.constraint_manager.migrate': _d('write-design', {
-        "confirm_migration": "restricted-flag", "expected_sha256": "handle", "project_path": "design-doc",
+        "confirm_migration": "restricted-flag", "expected_sha256": "handle", "path": "design-doc",
+        "project_path": "design-doc", "scope": "value",
     }),
     'project.options.apply': _d('write-design', {
         "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",

@@ -11,7 +11,7 @@ namespace Etch.Plugin;
 /// IPCB_BoardEx.GetState_UseConstraintManager and its project through IProjectProperties.DM_ConstraintManagerFlow.
 /// etch never switches a board or project between the two on its own: the classic rule writers refuse a
 /// Constraint Manager board, and the one-way migration runs only through project.constraint_manager.migrate
-/// with an explicit confirm flag.
+/// (scope project, or scope board for one PcbDoc) with an explicit confirm flag.
 /// </summary>
 internal static class PcbRuleSystem
 {
@@ -104,8 +104,8 @@ internal static class PcbRuleSystem
             path,
             sha256 = sha,
             rule_system = Of(board),
-            // Altium's project migration switches the project only; each board keeps classic rules until Altium
-            // itself migrates it (its Constraint Manager UI). etch reports that state and never completes it.
+            // Altium's project migration switches the project only; each board keeps classic rules until it is migrated
+            // on its own (project.constraint_manager.migrate with scope=board).
             board_migration_pending = project is not null && projectSystem == ConstraintManager && !UsesConstraintManager(board),
             board_constraint_data = new
             {
@@ -219,7 +219,12 @@ internal static class PcbRuleSystem
     /// IDXPProject.DM_MigrateToConstraintManagerFlow, saves, and reads the rule system back from every PcbDoc.</summary>
     internal static object Migrate(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, MigrateAction + " params", "project_path", "expected_sha256", "confirm_migration");
+        var scope = JsonFields.String(parameters, "scope") ?? "project";
+        if (scope == "board")
+            return PcbBoardConstraintMigration.Migrate(client, parameters);
+        if (scope != "project")
+            throw new ApiException(400, "SCOPE_INVALID", "scope must be project or board.", new { scope });
+        JsonFields.Only(parameters, MigrateAction + " params", "scope", "project_path", "expected_sha256", "confirm_migration");
         if (!parameters.TryGetProperty("confirm_migration", out var confirm) || confirm.ValueKind != JsonValueKind.True)
             throw new ApiException(400, "MIGRATION_CONFIRM_REQUIRED",
                 "Migration to the Constraint Manager is one-way in Altium; pass confirm_migration=true to run it.");
@@ -275,7 +280,7 @@ internal static class PcbRuleSystem
             before,
             after,
             boards_pending = after.boards.Count(row => JsonSerializer.SerializeToElement(row, JsonOptions.Default).GetProperty("rule_system").GetString() == Classic),
-            note = "Altium's project migration switches the project; each PcbDoc keeps its classic rules until Altium migrates it in its own Constraint Manager UI. etch does not switch boards.",
+            note = "Altium's project migration switches the project; each PcbDoc keeps its classic rules until it is migrated with scope=board.",
             files_changed = filesAfter.Where(pair => !filesBefore.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             files_removed = filesBefore.Keys.Where(key => !filesAfter.ContainsKey(key)).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             backup,

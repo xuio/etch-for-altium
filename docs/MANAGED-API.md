@@ -3197,8 +3197,36 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   (`422 CONSTRAINT_MIGRATION_ROLLED_BACK`). Result: `status` (`migrated`, `not_migrated`,
   `already_constraint_manager`), `before` and `after` (project and per-board rule system), `boards_pending`,
   `files_changed`, `files_removed`, `backup`. On 26.12 the call switches the project only: each PcbDoc keeps its
-  classic rules (`boards_pending`) until Altium migrates it in its own Constraint Manager. Altium has no way back
-  to classic rules. In restricted mode `confirm_migration` makes the call a user step.
+  classic rules (`boards_pending`) until it is migrated with `scope: "board"` (below). Altium has no way back
+  to classic rules. In restricted mode `confirm_migration` makes the call a user step. `scope` is `project`
+  (the default) or `board`; anything else fails with `400 SCOPE_INVALID`.
+- `project.constraint_manager.migrate` with `scope: "board"` (`path` of the PcbDoc, `project_path`,
+  `expected_sha256` of the PcbDoc, `confirm_migration: true`) moves one board of a Constraint Manager project to
+  the Constraint Manager. Altium has no typed call for this step (the public `IPCB_BoardEx.SetState_UseConstraintManager`
+  only flips the flag and imports nothing, so etch never uses it). etch runs Altium's own registered Constraint
+  Manager commands through `IProcessLauncher.SendMessage`, the same ones its menus run:
+  `ConstraintsManager:OpenPcbConstraintsManager` on the shown board opens its Constraint Manager document
+  (`<board>.CmPcbDoc`), and `ConstraintsManager:Save` writes it into the board. On 26.12 neither command shows a
+  dialog. Both run inside an action dialog session that declares no usable dialog, so any dialog that appears
+  (and every sign-in, account or licence window) is closed without pressing anything and fails the action.
+  Guards, all before anything changes: `400 MIGRATION_CONFIRM_REQUIRED`; `403 CANDIDATE_TARGET_REQUIRED` unless
+  the PcbDoc is a candidate target (below `<work root>\canaries\` or the daily work root, never a release root;
+  the same anchored rule as `design.pcb.apply`); `409 NATIVE_STATE_STALE`; `409 BOARD_NOT_IN_PROJECT`;
+  `409 UNSAVED_DOCUMENT_CHANGES` (board or project); `409 PROJECT_NOT_CONSTRAINT_MANAGER` (migrate the project
+  first). A board that already uses the Constraint Manager returns `already_constraint_manager` and changes
+  nothing. Otherwise the project folder is backed up under `.etch-backups/constraint-board-migration-<time>`,
+  the two commands run, the board is saved, its Constraint Manager document and the board are closed, and the
+  board is read back from a fresh open: it must use the Constraint Manager, carry constraint data, keep exactly
+  the classic rules it had (the `pcb.rules.apply`-shaped rule list, hashed, including the kinds etch cannot
+  write) and every rule the constraint data records (`RuleData` names of its `ConstraintDocument`) must exist on
+  the board. Then the project file is saved if Altium marked it changed. Any failure or mismatch restores the
+  folder byte-exact and fails with `422 CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK` (inner `code`, `details`,
+  `dialogs`). Result: `status: migrated`, `before` and `after` (`rule_system`, `rule_count`, `rules_sha256`,
+  `constraint_data_length`, `constraint_data_sha256`), `rules_equal_classic_rules`, `advanced_constraint_rules`,
+  `dialogs`, `files_changed`, `files_removed`, `backup`, `sha256`. Observed on 26.12 with a default rule set:
+  while the Constraint Manager document is open Altium hides the `SilkToBoardRegionClearance` rule from the
+  board; after the save and a fresh open the board has all its classic rules again, and the constraint data
+  records the four fanout rules as advanced constraints.
 
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 
