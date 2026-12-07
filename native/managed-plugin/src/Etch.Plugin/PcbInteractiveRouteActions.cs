@@ -12,8 +12,9 @@ namespace Etch.Plugin;
 /// Altium's router, driven three ways (H83 order). <c>inspect</c> reads the public router preferences;
 /// <c>pcb.routing.process.apply</c> runs fanout, ActiveRoute, gloss or retrace as process calls on a native selection;
 /// <c>pcb.routing.interactive.plan/apply</c> drives the interactive router (PCB:AdvancedRoute and its pair and multi
-/// variants, which take their path only from cursor picks) through exactly the caller's picks: window messages to
-/// the canvas by default (no system cursor, no foreground), the hands-off notice and input guard always on. Candidate
+/// variants, which take their path only from cursor picks) through exactly the caller's picks: system input under the
+/// shared foreground lease (26.12 reads the cursor for picks; canvas messages make no copper), the hands-off notice
+/// and input guard always on. Candidate
 /// roots only; the copper Altium creates is adopted as etch-owned (topology UnionIndex band of <c>managed_prefix</c>),
 /// checked by a DRC delta, saved and re-read after close/reopen; any failure restores the hash-bound pre-state and
 /// the router preferences.
@@ -201,7 +202,7 @@ internal static class PcbInteractiveRouteActions
         var corner = JsonFields.String(parameters, "corner_style");
         if (corner is not null && !CornerStyles.ContainsKey(corner))
             throw new ApiException(400, "ROUTER_CORNER_STYLE_UNSUPPORTED", corner, new { supported = CornerStyles.Keys });
-        var transport = (JsonFields.String(parameters, "input") ?? "window-messages") switch
+        var transport = (JsonFields.String(parameters, "input") ?? "system-input") switch
         {
             "window-messages" => CanvasTransport.WindowMessages,
             "window-messages-sent" => CanvasTransport.WindowMessagesSent,
