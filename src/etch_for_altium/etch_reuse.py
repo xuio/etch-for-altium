@@ -796,6 +796,26 @@ def _result(value: dict) -> dict:
     return value.get("result", value) if isinstance(value, dict) else value
 
 
+def eco_with_loaded_sheets(bridge: Any, stager: Any, project: str, *, pcb: str, log: Log,
+                           eco: Callable[..., dict]) -> dict:
+    """Run the ECO with every schematic sheet of the project loaded, then close the project again.
+
+    When the sheet book adds two child sheets from the same template in one apply, Altium keeps a stale view of
+    the second one for as long as the sheet is not loaded: a project compile that relies on that view (a
+    hidden or registered project, which is what the ECO uses when the project is not open) reports "Missing
+    child sheet" for it and leaves its parts out of the ECO. Opening the project the way an operator does
+    (``workspace.open_project``: shown, every sheet loaded, compiled) makes the compile read the saved
+    sheets. The project is closed again afterwards, also when the ECO fails."""
+    _result(bridge.call("workspace.open_project", {"project_path": project, "compile": True}))
+    try:
+        return eco(bridge, stager, project, pcb=pcb, apply=True, log=log)
+    finally:
+        try:
+            bridge.call("workspace.close_project", {"project_path": project})
+        except Exception as error:  # the ECO's own result or error stays the one that is reported
+            log(f"closing {project} after the ECO failed: {error}")
+
+
 def live_capture(bridge: Any, *, pcb: str, book: dict, page_key: str, anchor: str, block_id: str | None = None,
                  margin_nm: int = 1_500_000) -> dict:
     """Read the source board (three read-only actions) and capture the block."""
@@ -901,7 +921,7 @@ def live_apply(bridge: Any, stager: Any, reuse_plan: dict, *, pcb: str, project:
                       "book": str(local)})
         if applied.get("blockers") or not applied.get("applied") or applied.get("netlist_match") is False:
             raise ReuseError("REUSE_SHEETS_FAILED", "the sheet book did not apply cleanly", steps=steps)
-        summary = eco(bridge, stager, project, pcb=pcb, apply=True, log=log)
+        summary = eco_with_loaded_sheets(bridge, stager, project, pcb=pcb, log=log, eco=eco)
         steps.append({"step": "eco", "applied": summary.get("applied"), "selected": summary.get("selected"),
                       "blockers": summary.get("blockers")})
         if summary.get("blockers"):

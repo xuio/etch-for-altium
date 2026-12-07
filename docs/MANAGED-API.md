@@ -3499,9 +3499,11 @@ entry, the netlist rows, next
 free designators (book and board; an instance already in the book keeps its own) and `pcb.room.apply` operations
 (component placements and copper, addresses `reuse/<block>/<instance>/...`). Sheet and board overlaps are conflicts
 and make the plan not applicable. The book merge is order-preserving and idempotent. With an unchanged book the plan
-runs `pcb.room.verify`; a passing verify makes the plan `empty`. Known limit: with two new instances in one apply, the compile
-reports "Missing child sheet" for the second sheet symbol (its SchDoc is in the project and loaded), so only the first
-instance reaches the ECO (cause still open; ids that differ within their first eight characters did not change it). Each placed part keeps the centre of its source designator text (read
+runs `pcb.room.verify`; a passing verify makes the plan `empty`. The ECO runs with the target project opened the way an operator opens it (`workspace.open_project`: shown, every
+sheet loaded, compiled) and closes it again afterwards, also when the ECO fails: when one apply adds two child sheets
+from the same template, Altium's view of the second sheet stays stale while that sheet is not loaded (no parts, no
+ports), so a compile of the hidden or registered project reports "Missing child sheet" for it and its parts never
+reach the ECO. Each placed part keeps the centre of its source designator text (read
 with `pcb.query IsDesignator` at capture); the plan turns these into `pcb.silkscreen.apply` placements (rotated with
 the block, never upside down).
 

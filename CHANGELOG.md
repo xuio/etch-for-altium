@@ -32,8 +32,9 @@ which always share one version number.
   Overlaps on the sheet or the board are conflicts. `apply` runs the sheet book (bound to the project's managed state),
   the ECO, the room apply, a repour, `pcb.room.verify` and a silkscreen pass that puts the new designators where the
   source had them; a second plan is empty. A project file changed since the book's last apply stops the apply
-  (`REUSE_PROJECT_ACCEPT_REQUIRED`) and names the person-only project-file accept; the apply never runs it.
-  No new host action.
+  (`REUSE_PROJECT_ACCEPT_REQUIRED`) and names the person-only project-file accept; the apply never runs it. The ECO
+  runs with the project opened and every sheet loaded, so two new instances in one apply both reach the board. No new
+  host action.
 
 ### Fixed
 

@@ -194,3 +194,31 @@ def test_changed_project_file_stops_the_apply_and_names_the_accept(tmp_path):
                      sheets=sheets, eco=lambda *a, **k: {})
     assert error.value.code == "REUSE_PROJECT_ACCEPT_REQUIRED" and "schematic.sheet_book.accept" in str(error.value)
     assert bridge.calls == []
+
+
+def test_eco_runs_with_every_sheet_loaded_and_closes_the_project():
+    bridge = _Bridge()
+    seen = []
+
+    def eco(b, stager, project, **kwargs):
+        seen.append([a for a, _ in b.calls])
+        assert kwargs["apply"] is True and kwargs["pcb"] == "X\\b.PcbDoc"
+        return {"applied": True, "selected": 3, "blockers": []}
+
+    out = r.eco_with_loaded_sheets(bridge, _Stager(), "X\\p.PrjPcb", pcb="X\\b.PcbDoc", log=lambda _: None, eco=eco)
+    assert out["applied"] is True
+    assert seen == [["workspace.open_project"]]
+    assert bridge.calls == [("workspace.open_project", {"project_path": "X\\p.PrjPcb", "compile": True}),
+                            ("workspace.close_project", {"project_path": "X\\p.PrjPcb"})]
+
+
+def test_a_failing_eco_still_closes_the_project_and_keeps_its_error():
+    bridge = _Bridge()
+
+    def eco(*_, **__):
+        raise r.ReuseError("NATIVE_ECO_EXECUTION_REJECTED", "rejected")
+
+    with pytest.raises(r.ReuseError) as error:
+        r.eco_with_loaded_sheets(bridge, _Stager(), "X\\p.PrjPcb", pcb="X\\b.PcbDoc", log=lambda _: None, eco=eco)
+    assert error.value.code == "NATIVE_ECO_EXECUTION_REJECTED"
+    assert [a for a, _ in bridge.calls] == ["workspace.open_project", "workspace.close_project"]
