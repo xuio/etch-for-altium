@@ -1,0 +1,60 @@
+[IBIS Ver]      5.0
+[File Name]     etch_demo_buffer.ibs
+[File Rev]      1.0
+[Date]          2026-12-07
+[Source]        Synthetic test model written for etch; not measured silicon.
+[Notes]         Minimal 3.3 V push-pull buffer for model-assignment tests only.
+[Disclaimer]    Not for simulation of any real part.
+[Copyright]     etch contributors, MIT-0
+|
+[Component]     ETCH_DEMO_BUF
+[Manufacturer]  etch
+[Package]
+| variable      typ        min        max
+R_pkg           0.20       0.15       0.25
+L_pkg           3.0nH      2.5nH      3.5nH
+C_pkg           0.5pF      0.4pF      0.6pF
+|
+[Pin]   signal_name   model_name
+1       VIN           POWER
+2       GND           GND
+3       EN            DEMO_IN
+4       OUT           DEMO_OUT
+5       NC1           NC
+|
+[Model]         DEMO_IN
+Model_type      Input
+Polarity        Non-Inverting
+Vinl = 0.8V
+Vinh = 2.0V
+C_comp          2.0pF      1.8pF      2.2pF
+[Voltage Range] 3.3V       3.0V       3.6V
+[GND Clamp]
+| Voltage   I(typ)     I(min)     I(max)
+-3.30       -100.0mA   -90.0mA    -110.0mA
+0.00        0.0mA      0.0mA      0.0mA
+3.30        0.0mA      0.0mA      0.0mA
+|
+[Model]         DEMO_OUT
+Model_type      I/O
+Polarity        Non-Inverting
+Vinl = 0.8V
+Vinh = 2.0V
+C_comp          3.0pF      2.7pF      3.3pF
+[Voltage Range] 3.3V       3.0V       3.6V
+[Pulldown]
+| Voltage   I(typ)     I(min)     I(max)
+-3.30       -60.0mA    -50.0mA    -70.0mA
+0.00        0.0mA      0.0mA      0.0mA
+3.30        60.0mA     50.0mA     70.0mA
+[Pullup]
+| Voltage   I(typ)     I(min)     I(max)
+-3.30       60.0mA     50.0mA     70.0mA
+0.00        0.0mA      0.0mA      0.0mA
+3.30        -60.0mA    -50.0mA    -70.0mA
+[Ramp]
+| variable  typ              min              max
+dV/dt_r     1.65/0.5n        1.50/0.6n        1.80/0.4n
+dV/dt_f     1.65/0.5n        1.50/0.6n        1.80/0.4n
+|
+[End]

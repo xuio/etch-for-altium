@@ -14,7 +14,7 @@ from typing import Any
 
 from .etch_product import env_get, env_has
 from . import etch_cli_ux as ux
-from . import etch_actions, etch_board, etch_circuit, etch_daily, etch_design, etch_islands, etch_mcad, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
+from . import etch_actions, etch_board, etch_ibis, etch_circuit, etch_daily, etch_design, etch_islands, etch_mcad, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
 from .etch_client import _print, url_given
 from .managed_bridge import JobDetached, JobInterrupted, JobWaitTimeout, ManagedBridgeError
 from .schematic_state import DRC_NOT_IN_DOMAIN
@@ -826,6 +826,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     describe_p = sub.add_parser("describe", help="Params (types, required, defaults, allowed values), errors and an example call for one action; no host")
     describe_p.add_argument("action")
     describe_p.add_argument("--json", action="store_true")
+    ibis_p = sub.add_parser("ibis-check", help="Check an IBIS file on this machine: components, models, pin table and "
+                                              "pin-map mismatches against a symbol's pins; no host")
+    ibis_p.add_argument("file", help="the .ibs file")
+    ibis_p.add_argument("--component", help="IBIS [Component] name (required when the file has several)")
+    ibis_p.add_argument("--pins", help="the symbol's pin designators, comma-separated (e.g. 1,2,3,4,5)")
+    ibis_p.add_argument("--json", action="store_true")
     describe_warning_p = sub.add_parser("describe-warning", help="Full text of a warning printed as a short code "
                                                                   "(e.g. SNAP-LIBS-3f2a1c); no host")
     describe_warning_p.add_argument("code")
@@ -1607,6 +1613,18 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     ux.ErrorFormat.configure(args)
     args.url_explicit = url_given(effective_argv) or env_has("ETCH_URL")
     args.command = _command_path(args)
+    if args.command == "ibis-check":
+        try:
+            result = etch_ibis.check(args.file, component=args.component,
+                                     pins=[pin.strip() for pin in args.pins.split(",") if pin.strip()] if args.pins else None)
+        except (OSError, ValueError) as error:
+            print(f"etch ibis-check: {error}", file=sys.stderr)
+            return 2
+        if args.json or not sys.stdout.isatty():
+            _print(result)
+        else:
+            print("\n".join(etch_ibis.format_check(result)))
+        return 0 if result["ok"] else 1
     if args.command == "completion":
         shell = args.shell or ux.detect_shell()
         if shell is None:
