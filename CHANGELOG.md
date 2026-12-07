@@ -7,6 +7,13 @@ which always share one version number.
 
 ### Added
 
+- Dialog identity for WinForms windows (for example Altium's KiCad Import Wizard): a window class drops its per-process
+  suffix (`WindowsForms10.Window.8.app.0.<hash>_r<n>_ad<n>` becomes `WindowsForms10.Window.8.app`), the designer control
+  names become the stable names, control ids (window handles) are left out, and a declared WinForms window is matched
+  only after two captures at least 250 ms apart have the same structure (at most 3 s). A declared control's class may be
+  given without the suffix. Every other window is recognised exactly as before. Nothing new is admitted: each window
+  still needs its own audited profile.
+
 - `etch dev reload` auto-recycle: on a dev install (`developmentWorkerReload: true`), a reload that finds the worker
   reload budget exhausted asks the instance's watchdog for a planned recycle (only once Altium is idle; not counted as
   an unexpected exit), waits until the new X2 reports the staged worker hash and writes an

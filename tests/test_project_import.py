@@ -93,4 +93,4 @@ def test_import_wizard_row_selection_uses_the_tree_lists_input_and_reads_it_back
 
 def test_kicad_stays_refused_with_the_mapped_reason():
     unproven = SOURCE[SOURCE.index("Unproven = new("):SOURCE.index("private static readonly string[] DesignExtensions")]
-    assert "separate KiCad Import Wizard window" in unproven and "file dialog" in unproven
+    assert "separate WinForms window, the KiCad Import Wizard" in unproven and "file dialog" in unproven and "host plugin built with that rule" in unproven

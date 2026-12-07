@@ -609,6 +609,16 @@ internal static class DialogPolicyMonitor
         var running = _dispatcher?.DialogRunningAction;
         if (string.IsNullOrWhiteSpace(running)) return false;
         if (DialogStructuralIdentity.Denied(fingerprint.ClassName, fingerprint.Title)) return false;
+        // A WinForms form is matched only on a settled capture (two equal captures >= 250 ms apart).
+        if (DialogStructuralIdentity.IsWinFormsForm(fingerprint.ClassName))
+        {
+            if (!WinFormsSettle.Run<DialogWindowFingerprint>(fingerprint, () => IsWindow(window) && IsWindowVisible(window) ? CaptureFingerprint(window) : null,
+                    value => JsonSerializer.SerializeToElement(value, JsonOptions.Default), () => DateTimeOffset.UtcNow, Thread.Sleep, out var settled))
+                return false;
+            fingerprint = settled;
+            fingerprintHash = HashFingerprint(settled);
+            if (DialogStructuralIdentity.Denied(fingerprint.ClassName, fingerprint.Title)) return false;
+        }
         var content = JsonSerializer.SerializeToElement(fingerprint, JsonOptions.Default);
         var matches = new List<(string Path, string SessionId, DateTimeOffset ExpiresUtc, DialogStructuralIdentity.Profile Identity, string ControlClass, string ControlText, string Alias)>();
         foreach (var path in Directory.EnumerateFiles(root, "*.json", SearchOption.TopDirectoryOnly))
@@ -642,8 +652,8 @@ internal static class DialogPolicyMonitor
                     var declaredCount = route is "UiaInvoke" or "MenuItemMouse"
                         ? fingerprint.AutomationElements.Count(element => (route == "MenuItemMouse"
                             ? DialogStructuralIdentity.IsMenuItemTarget(fingerprint.ClassName, element.ControlType)
-                            : DialogStructuralIdentity.IsUiaInvokeTarget(fingerprint.ClassName, element.ControlType)) && element.ClassName == controlClass && element.Name == controlText)
-                        : fingerprint.Controls.Count(control => control.ClassName == controlClass && control.Text == controlText);
+                            : DialogStructuralIdentity.IsUiaInvokeTarget(fingerprint.ClassName, element.ControlType)) && DialogStructuralIdentity.SameControlClass(element.ClassName, controlClass) && element.Name == controlText)
+                        : fingerprint.Controls.Count(control => DialogStructuralIdentity.SameControlClass(control.ClassName, controlClass) && control.Text == controlText);
                     if (declaredCount != 1)
                         continue;
                     // A declared menu is identified by its complete entry list, so its other entries
