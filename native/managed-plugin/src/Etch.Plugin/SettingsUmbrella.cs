@@ -177,7 +177,7 @@ internal static class SettingsUmbrella
         var backup = Load("backups", backupInfo["id"]?.GetValue<string>(), BackupSchema);
         if (backup["content_hash"]?.GetValue<string>() != backupInfo["content_hash"]?.GetValue<string>())
             throw new ApiException(409, "SETTINGS_BACKUP_MISMATCH", "The backup does not match the receipt.");
-        var saved = (backup["settings"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToDictionary(row => (row["section"]!.GetValue<string>(), row["key"]!.GetValue<string>()), row => row["value"]);
+        var saved = (backup["settings"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToDictionary(row => (row["section"]!.GetValue<string>(), row["key"]!.GetValue<string>()), row => row["current"]);
         var changes = (receipt["changes"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(row =>
         {
             var section = row["section"]!.GetValue<string>();
@@ -205,7 +205,8 @@ internal static class SettingsUmbrella
         return result;
     }
 
-    /// <summary><c>settings.export</c>: a portable profile of every reviewed, writable scalar.</summary>
+    /// <summary><c>settings.export</c>: a portable profile of every reviewed, writable scalar (rows carry "current", since the
+    /// canonical document hash reserves "value" for strings).</summary>
     internal static object Export(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "settings.export params", "sections");
@@ -241,7 +242,7 @@ internal static class SettingsUmbrella
                 skipped.Add($"{section}/{key}");
                 continue;
             }
-            changes.Add((section, key, Element(row["value"])));
+            changes.Add((section, key, Element(row["current"])));
         }
         return BuildPlan(client, changes, "profile:" + profile["content_hash"]!.GetValue<string>(), skipped);
     }
@@ -318,7 +319,7 @@ internal static class SettingsUmbrella
     private static JsonArray Rows(IClient client, Func<(string Section, string Key, string Type, object? Value, object? Default, bool Writable), bool> filter) =>
         new(SettingsActions.Rows(client, null).Where(filter).Select(row => (JsonNode)new JsonObject
         {
-            ["section"] = row.Section, ["key"] = row.Key, ["type"] = row.Type, ["value"] = Node(row.Value)
+            ["section"] = row.Section, ["key"] = row.Key, ["type"] = row.Type, ["current"] = Node(row.Value)
         }).ToArray());
 
     /// <summary>etch's own typed export of every reviewed key, written before any change (Altium's SaveSettingsToFiles writes nothing here).</summary>
