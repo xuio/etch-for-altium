@@ -5,14 +5,15 @@ which always share one version number.
 
 ## Unreleased
 
+## 1.8.3 - 2026-12-07
+
+### Added
+
 - Added `altium.settings.census`: a read-only, build-stamped census of the Altium preference surface (all Advanced Settings names behind a fail-closed deny filter, typed PCB/schematic preference getter/setter pairs, options-manager key names).
 - Added `altium.settings.backup_probe` (diagnostic): probes Altium's own preference save/load; on 26.12 it writes no file yet.
 - Added the `settings.*` family: `settings.inspect` (values with risk, tier and effect), `settings.plan` (hash-bound), `settings.apply` (typed backup of every reviewed key, expected-value write, readback, full rollback, receipt; R2 items need an operator approval, restart-effect items need `accept_restart`), `settings.restore` (from a receipt), and `settings.export`/`settings.import` (a portable profile; import only plans). Project and document settings route to their typed writers. `altium.settings.get/apply` stay as aliases.
 - The reviewed preference catalogue now covers every non-denied scalar Advanced Setting (295), every typed PCB editor scalar pair including the colours (97) and the schematic preferences (58); interactive-routing state is classified as state, not a preference. Three more Advanced Settings are denied (remote debugging, exception reporting).
 - `altium.settings.apply` accepts `allow_other_altium` and reports other running Altium processes; `UI.UseActiveBar` is now a reviewed Advanced Setting (setting it to false hides the schematic Active Bar that blocked highlight captures).
-
-### Added
-
 - Dialog identity for WinForms windows (for example Altium's KiCad Import Wizard): a window class drops its per-process
   suffix (`WindowsForms10.Window.8.app.0.<hash>_r<n>_ad<n>` becomes `WindowsForms10.Window.8.app`), the designer control
   names become the stable names, control ids (window handles) are left out, and a declared WinForms window is matched
@@ -111,103 +112,6 @@ which always share one version number.
   schematic sheet of the project first and closes again only the sheets it loaded. A project that is not open could
   compile against a stale view of a sheet that was not loaded (seen with two child sheets added from one template in
   one apply), and the ECO then planned to remove that sheet's parts from the board.
-
-### Fixed
-
-- A post-job check failure no longer hides what a writing action did. When the document lifecycle check (for
-  example an Altium error dialog during the job) or the native Messages check failed after the action had returned,
-  the job reported only that error, while the files on disk were already changed and the action's receipt, journal
-  and verification were lost. The job still fails (never success), and its error now says
-  `action_outcome: committed_unverified`, keeps the action's own result (or its job result file), lists the receipt
-  and journal paths it names and every declared target file with its change and SHA-256, and reports the rollback
-  decision: never automatic; use the action's own rollback with the named journal, or revert through version
-  control. `NATIVE_MESSAGES_ERROR` no longer claims `result_preserved: true` for a result it dropped. Read-only
-  actions are unchanged.
-- `etch sheets apply`: a new hierarchical book now compiles the same way for every later read. The project file the
-  scaffold seeds only lists the documents; Altium's shown compile resolved the child sheet from it, but its background
-  project load (used by export, check and the other read actions) reported "Missing child-sheet", unmatched sheet
-  entries and no cross-sheet nets. The apply now lets Altium save the project after the netlist check.
-- `etch sheets` refuses a sheet template whose snap grid does not divide 100 mil (for example a metric ISO template)
-  in the plan, with `TEMPLATE_GRID_INCOMPATIBLE`, instead of rolling back after the whole apply with "Off grid"
-  errors.
-- A rolled-back book apply writes its journal beside the receipt (`*.rolled-back-<UTC>.json`, path in
-  `rolled_back_receipt_path`), so a retry in the same folder no longer stops with `BOOK_RECEIPT_EXISTS` and nothing at
-  the receipt path claims an apply that was undone.
-- `etch sheets apply` names each apply receipt with its UTC time, so applying the same book again (an incremental
-  apply) no longer stops with `BOOK_RECEIPT_EXISTS` at the fixed receipt path.
-- SchDoc canvas captures (whole sheet, and the baseline, highlight and restored frames of a SchDoc highlight) wait for
-  the editor layout to settle after the capture panels hide, then fit the whole sheet to the canvas, so the frame no
-  longer catches a half-moved canvas or a sheet cut off at the left and right. The PNG keeps the canvas's aspect ratio
-  (no black side bands). A `RENDER_CANVAS_OBSCURED` refusal now names what covered or clipped the canvas (window
-  class, owner, screen rect, or the crop against the visible client area), and `etch render` keeps the host's error
-  code and details in `manifest.json`.
-- The symbol lint reads `part_data.regulator_channel_groups`: on a regulator the profile names (key = the symbol name
-  or one of its tokens, for example `RK806` for `U-RK806-1`), a channel's input rail next to its output (`VCC11` /
-  `PLDO1`) and channels of one family (`PLDO2` / `PLDO3`) are one source group, not separate rails that need an empty
-  row. A signal next to a channel is still found.
-- A highlighted SchDoc render (`etch render <SchDoc> --query ...`) looks for Altium's own View -> Toolbars -> Active Bar
-  entry (read at runtime through the GUI manager) and, when the entry exists, hides the Schematic editor's Active Bar for
-  its captures and always toggles it back, verified by readback; an unproven restore fails
-  `ACTIVE_BAR_RESTORE_UNPROVEN`. The capture, and a `RENDER_CANVAS_OBSCURED` refusal, carry an `active_bar` receipt
-  (route, menu entries seen, state before, hidden, restored, the `UI.UseActiveBar` advanced setting).
-- `design.pcb.apply`: a keepout or polygon whose desired `layer_name` spells the layer differently from Altium
-  (`Keep Out Layer`, `Multi Layer`) no longer shows as a change. The board plan, and with it the convergence check
-  after apply (second plan empty), compares layer names by the same spelling rule the writers use (spaces and `-`
-  ignored, case-insensitive); before, the apply wrote the right layer and then failed `DESIGN_CONVERGENCE_FAILED`.
-  Pulled state keeps Altium's spelling.
-- `design.pcb.apply`: a desired keepout that omits `layer_id` (optional, deprecated, never used by the writer) or
-  carries a stale one no longer shows as a change. The board plan, in both planner copies, ignores a keepout's
-  `layer_id` and its derived `layer_kind`; the layer is compared by `layer_name`, so a real layer move is still one
-  change. Before, such a keepout failed `DESIGN_CONVERGENCE_FAILED` after apply. Polygons keep comparing `layer_id`.
-- `etch render <PcbDoc|PrjPcb> --options '{"views":["isometric"]}'` rendered 2D and dropped the views without a word.
-  The views now reach Altium's render (new flag `--views`, same names: 2d, top, bottom, front, back, left, right,
-  isometric; it also works for PcbLib renders). Any other `--options` key on a document render is refused with a clear
-  error instead of being ignored, as are 3D views combined with `--part`, `--region`, `--violation` or a highlight
-  focus, and 3D views on a SchDoc. The MCP `etch_render` tool takes `views` too.
-- `etch board pull` writes the mask and silk manufacturing rules (`MinimumSolderMaskSliver`,
-  `SilkToSolderMaskClearance`, `SilkToSilkClearance`) under Altium's kind names with readable lengths
-  (`min_sliver`, `gap`) like every other rule kind; `etch board apply` reads them back in any spelling.
-- `scripts/build_demo_board.py` accepts the completed project file into the sheet book's state after adding the
-  PcbDoc and PcbLib, so a later sheet-book plan on the demo no longer reports `PLAN_STALE`.
-- `bom.plan` now diffs each update against the saved source component (`changes`, `change_count`), so a second plan
-  of an applied state is empty and `bom.apply` of it writes nothing (`status: "unchanged"`). Before, every apply
-  re-saved the sheets even when nothing changed. Only sheets with a change are saved.
-- Altium 26.12 answers every .NET type test on its objects (`is`, `as`, type patterns) with "yes"; only a later call
-  on the wrong kind fails with "Interface not supported". Code that told kinds apart that way now checks Altium's
-  object id first (new `AltiumCast` helper): diagnostic resolution of PCB messages, pad/via/polygon lookups in PCB
-  construction, split-plane readback, testpoint side of pads, via-template profiles and mirror checks, footprint
-  pad state, and the ECO object identity fields (pins, parts, nets). A source test lists every remaining type test
-  on an Altium interface with the reason its kind is already fixed (`native/managed-plugin/altium-type-tests.json`).
-- `pcb.connectivity.apply` `assign-primitive-net` now keeps the net on a pad that had none. Altium saves a
-  primitive's net from the net's member list; setting the net alone left the pad outside every net, so the save
-  dropped it and the apply rolled back with `CONNECTIVITY_READBACK_MISMATCH`. The apply now adds the primitive to the
-  net, re-analyses the old and new nets before the save (`reanalyzed_nets` in the result) so a fresh open leaves the
-  board unmodified, and a readback mismatch reports `expected_net` and `actual_net`.
-- A read-only inspection (`etch export`, `etch diff`, `pcb.connectivity.inspect`) right after any
-  `pcb.connectivity.apply` or `pcb.component_links.apply` on a board with an unrouted connection failed with
-  `READ_ONLY_INSPECTION_MUTATED_FILE`. Altium's connectivity validation turns every unrouted connection into a
-  connection-line object, and the save wrote them; on the next open Altium rebuilt them and marked the board
-  modified. The apply now re-analyses every net that has a connection line before the save (listed in
-  `reanalyzed_nets`), so the next open stays unmodified for every operation kind.
-- The same unmodified next open for `pcb.room.apply`, `pcb.cutouts.apply` and `pcb.teardrops.apply` on a board with
-  an unrouted connection: they ran the same connectivity validation before their save and left the next read-only
-  inspection failing with `READ_ONLY_INSPECTION_MUTATED_FILE`. Every writer that validates connectivity now goes
-  through one shared pre-save step that re-analyses the nets with a connection line (listed in `reanalyzed_nets`; new
-  in the `pcb.teardrops.apply` result). A source test keeps any other writer from calling the validation directly.
-- `pcb.room.apply` and `pcb.cutouts.apply` accepted a layer spelled `Multi Layer` (or `Keep Out Layer`) but compared
-  the readback exactly against Altium's `Multi-Layer` and rolled back a correct write with `ROOM_READBACK_MISMATCH`
-  (`layer-mismatch`). PCB writers now use one layer-name rule (spaces and `-` ignored, case-insensitive) for the layer
-  lookup and for every readback compare (room and cutout geometry, component overlay text, split planes, teardrop
-  regions); results keep Altium's spelling.
-- `etch outputs --outjob NAME` with a bare file name now always means the project's own OutJob (in the project's
-  folder on the host), also for a project given by its host path; before, the name reached the host unchanged and
-  resolved against the worker's working directory (`PATH_NOT_ALLOWED`).
-- `outjob.outputs.apply` accepts `expected_project_sha256`, `expected_sha256` and `expected_plan_sha256` in both
-  printed forms (bare hex or `sha256:` + hex, any case). One shared normalization (`FileSha256.Matches`) now backs
-  this check and the library schema and symbol placement hash checks.
-
-### Added
-
 - ActiveBOM document data: `bom.activebom.inspect`, `bom.activebom.plan` and `bom.activebom.apply` read and write a
   BomDoc through Altium's typed BOM manager: custom columns, per-line custom column values and line numbers from a
   desired state. The plan is bound to the BomDoc bytes; apply backs up, saves, reopens, reads back and rolls back on
@@ -339,8 +243,139 @@ which always share one version number.
   board migration admits it, only after the Constraint Manager document starts closing, and presses only Close;
   the result reports it in `dialog_absorbed` and success still requires the full fresh-open readback.
 
+### Changed
+
+- Worker reload ceiling: `workerReloadBudget` now defaults to 16 and accepts 1..32 (was 1..8). The old limit of eight
+  was never a native limit: a live run held 46 retained worker generations with compile, inspect, render, native
+  write and doctor jobs between reloads, without a fault. A reload with any generation retained is also refused
+  (`WORKER_RESTART_REQUIRED`, `details.reason: memory-ceiling`) while X2 is over `lifecycleMemoryCeilingBytes`.
+
+- Default designator prefixes follow the part class (drawing profile etch-default 1.2.0): connectors use `X`
+  (was `J`/`P`/`CN`), LEDs `LED` (not `D`), crystals and oscillators `Y` (never `QZ`); mounting holes `BH`, single-pin
+  test electrodes `TE`, transformers `T` and ferrite beads `FB` are approved defaults. The symbol lint and the component
+  IR check warn on another prefix and name the profile key; a project profile may keep its own prefixes. Existing
+  designs are not renamed. The demo board and the connector golden fixture use `X1`-`X3` and `LED1`.
+
+- Bootstrap pins are supplies: `BST`/`BTST` of any electrical type, and `BOOT` when Power or Passive (an MCU `BOOT0`
+  strap input stays a signal), belong on the left edge (`symbol.pin_semantics.bootstrap_pins`; a house profile may
+  give them another role).
+- No via-mask seed library is built in or read any more: the worker always makes the seed in memory, and an Altium
+  that refuses it answers `PROVIDER_VIA_SEED_SYNTHESIS_FAILED`.
+- Builds: the Altium reference set also carries `Extensions\Draftsman\Altium.Designer.PcbDrawing.dll` from Altium
+  26.12.2.9, pinned by sha256 (`etch_product.ALTIUM_DRAFTSMAN_SHA256`). `build-plugin.ps1` passes it to the compiler,
+  and `-Release` refuses a set without it or with another file.
+- `outjob.activebom.create` and `bom.apply` are promoted to `available`. Both were proven end to end on Altium 26.12
+  on a fresh copy of the demo project: the BomDoc is created and attached, a second `bom.apply` of an applied state
+  is `unchanged` and saves nothing, and a fresh open stays unmodified. `bom.apply`'s `variant_updates` route stays
+  seed-only: outside a `canaries` folder it is now refused before any sheet is written
+  (`BOM_VARIANT_UPDATES_CANARY_ONLY`); use `design.variant.plan/apply` for managed variants.
+- `pcb.import` with `format` `idf` or `ipc-2581` now refuses before the PcbDoc is opened, focused or backed up, and
+  `details.native_route` says which native route Altium 26.12 has (IDF: the "IDF Board" import entry, which needs a
+  modal file dialog; IPC-2581: no importer installed). A project format (`kicad`, `eagle`, `orcad`, `pads`, ...) is
+  answered with its ImporterManager controller in `details.project_importer`. docs/MANAGED-API.md has the import route
+  table.
+
+- `pcb.connectivity.plan` and `pcb.connectivity.apply` refuse `assign-primitive-net` for a pad that still has copper
+  on its old net touching it (tracks, arcs, vias, fills, regions or pour pieces): moving it would short the two nets,
+  and the copper would stay on the old net. The refusal is `CONNECTIVITY_PRIMITIVE_HAS_ROUTED_COPPER` (422), raised
+  before anything is written. Its details give the pad, the old and new nets, and the touching copper (count, count
+  per kind, layers, unique ids), with a hint to re-net or remove that copper first. Copper re-netted earlier in the
+  same job does not count. Pads without copper on their old net can still be re-assigned.
+- The bundled maintainer known-good list is serial 5 (the signed list published with 1.8.2).
+
 ### Fixed
 
+- A post-job check failure no longer hides what a writing action did. When the document lifecycle check (for
+  example an Altium error dialog during the job) or the native Messages check failed after the action had returned,
+  the job reported only that error, while the files on disk were already changed and the action's receipt, journal
+  and verification were lost. The job still fails (never success), and its error now says
+  `action_outcome: committed_unverified`, keeps the action's own result (or its job result file), lists the receipt
+  and journal paths it names and every declared target file with its change and SHA-256, and reports the rollback
+  decision: never automatic; use the action's own rollback with the named journal, or revert through version
+  control. `NATIVE_MESSAGES_ERROR` no longer claims `result_preserved: true` for a result it dropped. Read-only
+  actions are unchanged.
+- `etch sheets apply`: a new hierarchical book now compiles the same way for every later read. The project file the
+  scaffold seeds only lists the documents; Altium's shown compile resolved the child sheet from it, but its background
+  project load (used by export, check and the other read actions) reported "Missing child-sheet", unmatched sheet
+  entries and no cross-sheet nets. The apply now lets Altium save the project after the netlist check.
+- `etch sheets` refuses a sheet template whose snap grid does not divide 100 mil (for example a metric ISO template)
+  in the plan, with `TEMPLATE_GRID_INCOMPATIBLE`, instead of rolling back after the whole apply with "Off grid"
+  errors.
+- A rolled-back book apply writes its journal beside the receipt (`*.rolled-back-<UTC>.json`, path in
+  `rolled_back_receipt_path`), so a retry in the same folder no longer stops with `BOOK_RECEIPT_EXISTS` and nothing at
+  the receipt path claims an apply that was undone.
+- `etch sheets apply` names each apply receipt with its UTC time, so applying the same book again (an incremental
+  apply) no longer stops with `BOOK_RECEIPT_EXISTS` at the fixed receipt path.
+- SchDoc canvas captures (whole sheet, and the baseline, highlight and restored frames of a SchDoc highlight) wait for
+  the editor layout to settle after the capture panels hide, then fit the whole sheet to the canvas, so the frame no
+  longer catches a half-moved canvas or a sheet cut off at the left and right. The PNG keeps the canvas's aspect ratio
+  (no black side bands). A `RENDER_CANVAS_OBSCURED` refusal now names what covered or clipped the canvas (window
+  class, owner, screen rect, or the crop against the visible client area), and `etch render` keeps the host's error
+  code and details in `manifest.json`.
+- The symbol lint reads `part_data.regulator_channel_groups`: on a regulator the profile names (key = the symbol name
+  or one of its tokens, for example `RK806` for `U-RK806-1`), a channel's input rail next to its output (`VCC11` /
+  `PLDO1`) and channels of one family (`PLDO2` / `PLDO3`) are one source group, not separate rails that need an empty
+  row. A signal next to a channel is still found.
+- A highlighted SchDoc render (`etch render <SchDoc> --query ...`) looks for Altium's own View -> Toolbars -> Active Bar
+  entry (read at runtime through the GUI manager) and, when the entry exists, hides the Schematic editor's Active Bar for
+  its captures and always toggles it back, verified by readback; an unproven restore fails
+  `ACTIVE_BAR_RESTORE_UNPROVEN`. The capture, and a `RENDER_CANVAS_OBSCURED` refusal, carry an `active_bar` receipt
+  (route, menu entries seen, state before, hidden, restored, the `UI.UseActiveBar` advanced setting).
+- `design.pcb.apply`: a keepout or polygon whose desired `layer_name` spells the layer differently from Altium
+  (`Keep Out Layer`, `Multi Layer`) no longer shows as a change. The board plan, and with it the convergence check
+  after apply (second plan empty), compares layer names by the same spelling rule the writers use (spaces and `-`
+  ignored, case-insensitive); before, the apply wrote the right layer and then failed `DESIGN_CONVERGENCE_FAILED`.
+  Pulled state keeps Altium's spelling.
+- `design.pcb.apply`: a desired keepout that omits `layer_id` (optional, deprecated, never used by the writer) or
+  carries a stale one no longer shows as a change. The board plan, in both planner copies, ignores a keepout's
+  `layer_id` and its derived `layer_kind`; the layer is compared by `layer_name`, so a real layer move is still one
+  change. Before, such a keepout failed `DESIGN_CONVERGENCE_FAILED` after apply. Polygons keep comparing `layer_id`.
+- `etch render <PcbDoc|PrjPcb> --options '{"views":["isometric"]}'` rendered 2D and dropped the views without a word.
+  The views now reach Altium's render (new flag `--views`, same names: 2d, top, bottom, front, back, left, right,
+  isometric; it also works for PcbLib renders). Any other `--options` key on a document render is refused with a clear
+  error instead of being ignored, as are 3D views combined with `--part`, `--region`, `--violation` or a highlight
+  focus, and 3D views on a SchDoc. The MCP `etch_render` tool takes `views` too.
+- `etch board pull` writes the mask and silk manufacturing rules (`MinimumSolderMaskSliver`,
+  `SilkToSolderMaskClearance`, `SilkToSilkClearance`) under Altium's kind names with readable lengths
+  (`min_sliver`, `gap`) like every other rule kind; `etch board apply` reads them back in any spelling.
+- `scripts/build_demo_board.py` accepts the completed project file into the sheet book's state after adding the
+  PcbDoc and PcbLib, so a later sheet-book plan on the demo no longer reports `PLAN_STALE`.
+- `bom.plan` now diffs each update against the saved source component (`changes`, `change_count`), so a second plan
+  of an applied state is empty and `bom.apply` of it writes nothing (`status: "unchanged"`). Before, every apply
+  re-saved the sheets even when nothing changed. Only sheets with a change are saved.
+- Altium 26.12 answers every .NET type test on its objects (`is`, `as`, type patterns) with "yes"; only a later call
+  on the wrong kind fails with "Interface not supported". Code that told kinds apart that way now checks Altium's
+  object id first (new `AltiumCast` helper): diagnostic resolution of PCB messages, pad/via/polygon lookups in PCB
+  construction, split-plane readback, testpoint side of pads, via-template profiles and mirror checks, footprint
+  pad state, and the ECO object identity fields (pins, parts, nets). A source test lists every remaining type test
+  on an Altium interface with the reason its kind is already fixed (`native/managed-plugin/altium-type-tests.json`).
+- `pcb.connectivity.apply` `assign-primitive-net` now keeps the net on a pad that had none. Altium saves a
+  primitive's net from the net's member list; setting the net alone left the pad outside every net, so the save
+  dropped it and the apply rolled back with `CONNECTIVITY_READBACK_MISMATCH`. The apply now adds the primitive to the
+  net, re-analyses the old and new nets before the save (`reanalyzed_nets` in the result) so a fresh open leaves the
+  board unmodified, and a readback mismatch reports `expected_net` and `actual_net`.
+- A read-only inspection (`etch export`, `etch diff`, `pcb.connectivity.inspect`) right after any
+  `pcb.connectivity.apply` or `pcb.component_links.apply` on a board with an unrouted connection failed with
+  `READ_ONLY_INSPECTION_MUTATED_FILE`. Altium's connectivity validation turns every unrouted connection into a
+  connection-line object, and the save wrote them; on the next open Altium rebuilt them and marked the board
+  modified. The apply now re-analyses every net that has a connection line before the save (listed in
+  `reanalyzed_nets`), so the next open stays unmodified for every operation kind.
+- The same unmodified next open for `pcb.room.apply`, `pcb.cutouts.apply` and `pcb.teardrops.apply` on a board with
+  an unrouted connection: they ran the same connectivity validation before their save and left the next read-only
+  inspection failing with `READ_ONLY_INSPECTION_MUTATED_FILE`. Every writer that validates connectivity now goes
+  through one shared pre-save step that re-analyses the nets with a connection line (listed in `reanalyzed_nets`; new
+  in the `pcb.teardrops.apply` result). A source test keeps any other writer from calling the validation directly.
+- `pcb.room.apply` and `pcb.cutouts.apply` accepted a layer spelled `Multi Layer` (or `Keep Out Layer`) but compared
+  the readback exactly against Altium's `Multi-Layer` and rolled back a correct write with `ROOM_READBACK_MISMATCH`
+  (`layer-mismatch`). PCB writers now use one layer-name rule (spaces and `-` ignored, case-insensitive) for the layer
+  lookup and for every readback compare (room and cutout geometry, component overlay text, split planes, teardrop
+  regions); results keep Altium's spelling.
+- `etch outputs --outjob NAME` with a bare file name now always means the project's own OutJob (in the project's
+  folder on the host), also for a project given by its host path; before, the name reached the host unchanged and
+  resolved against the worker's working directory (`PATH_NOT_ALLOWED`).
+- `outjob.outputs.apply` accepts `expected_project_sha256`, `expected_sha256` and `expected_plan_sha256` in both
+  printed forms (bare hex or `sha256:` + hex, any case). One shared normalization (`FileSha256.Matches`) now backs
+  this check and the library schema and symbol placement hash checks.
 - PCB board-state apply: adding, changing or deleting a board keepout now converges. The readback of a keepout the
   apply wrote carried its native identity details (UnionIndex provenance) under `altium.properties`, which the desired
   resource does not have, so the second plan always blocked on the new keepout and the apply rolled back. Keepout
@@ -407,45 +442,12 @@ which always share one version number.
   and failing commands say so and name the https listener to use until Altium restarts. The client never switches
   transports by itself.
 
-### Changed
+### Known issues
 
-- Worker reload ceiling: `workerReloadBudget` now defaults to 16 and accepts 1..32 (was 1..8). The old limit of eight
-  was never a native limit: a live run held 46 retained worker generations with compile, inspect, render, native
-  write and doctor jobs between reloads, without a fault. A reload with any generation retained is also refused
-  (`WORKER_RESTART_REQUIRED`, `details.reason: memory-ceiling`) while X2 is over `lifecycleMemoryCeilingBytes`.
-
-- Default designator prefixes follow the part class (drawing profile etch-default 1.2.0): connectors use `X`
-  (was `J`/`P`/`CN`), LEDs `LED` (not `D`), crystals and oscillators `Y` (never `QZ`); mounting holes `BH`, single-pin
-  test electrodes `TE`, transformers `T` and ferrite beads `FB` are approved defaults. The symbol lint and the component
-  IR check warn on another prefix and name the profile key; a project profile may keep its own prefixes. Existing
-  designs are not renamed. The demo board and the connector golden fixture use `X1`-`X3` and `LED1`.
-
-- Bootstrap pins are supplies: `BST`/`BTST` of any electrical type, and `BOOT` when Power or Passive (an MCU `BOOT0`
-  strap input stays a signal), belong on the left edge (`symbol.pin_semantics.bootstrap_pins`; a house profile may
-  give them another role).
-- No via-mask seed library is built in or read any more: the worker always makes the seed in memory, and an Altium
-  that refuses it answers `PROVIDER_VIA_SEED_SYNTHESIS_FAILED`.
-- Builds: the Altium reference set also carries `Extensions\Draftsman\Altium.Designer.PcbDrawing.dll` from Altium
-  26.12.2.9, pinned by sha256 (`etch_product.ALTIUM_DRAFTSMAN_SHA256`). `build-plugin.ps1` passes it to the compiler,
-  and `-Release` refuses a set without it or with another file.
-- `outjob.activebom.create` and `bom.apply` are promoted to `available`. Both were proven end to end on Altium 26.12
-  on a fresh copy of the demo project: the BomDoc is created and attached, a second `bom.apply` of an applied state
-  is `unchanged` and saves nothing, and a fresh open stays unmodified. `bom.apply`'s `variant_updates` route stays
-  seed-only: outside a `canaries` folder it is now refused before any sheet is written
-  (`BOM_VARIANT_UPDATES_CANARY_ONLY`); use `design.variant.plan/apply` for managed variants.
-- `pcb.import` with `format` `idf` or `ipc-2581` now refuses before the PcbDoc is opened, focused or backed up, and
-  `details.native_route` says which native route Altium 26.12 has (IDF: the "IDF Board" import entry, which needs a
-  modal file dialog; IPC-2581: no importer installed). A project format (`kicad`, `eagle`, `orcad`, `pads`, ...) is
-  answered with its ImporterManager controller in `details.project_importer`. docs/MANAGED-API.md has the import route
-  table.
-
-- `pcb.connectivity.plan` and `pcb.connectivity.apply` refuse `assign-primitive-net` for a pad that still has copper
-  on its old net touching it (tracks, arcs, vias, fills, regions or pour pieces): moving it would short the two nets,
-  and the copper would stay on the old net. The refusal is `CONNECTIVITY_PRIMITIVE_HAS_ROUTED_COPPER` (422), raised
-  before anything is written. Its details give the pad, the old and new nets, and the touching copper (count, count
-  per kind, layers, unique ids), with a hint to re-net or remove that copper first. Copper re-netted earlier in the
-  same job does not count. Pads without copper on their old net can still be re-assigned.
-- The bundled maintainer known-good list is serial 5 (the signed list published with 1.8.2).
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
 
 ## 1.8.2 - 2026-12-07
 
