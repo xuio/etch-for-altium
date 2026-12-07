@@ -22,6 +22,7 @@ which always share one version number.
   `plane-connect` (`connect_style` relief/direct/none, expansion, relief width, entries, air gap) and
   `plane-clearance` (`gap_nm`); `etch board pull/apply` carries them as `RoutingViaStyle`, `PowerPlaneConnectStyle`
   and `PowerPlaneClearance`.
+- Added `pcb.routing.interactive.inspect` (read-only router preferences) and `pcb.routing.process.apply`: fanout of one component, ActiveRoute on the connections of 1 to 8 nets, and gloss or retrace of one owned route. Each runs as an Altium process call on a selection made through the API, with no keyboard or mouse input. The new copper becomes etch-owned and is checked by a DRC delta and a save/reopen readback. Any failure restores the board.
 
 ### Fixed
 
@@ -30,6 +31,10 @@ which always share one version number.
   ids are allocated in ordinal order and a taken item moves to the next free one, so thousands of routes per prefix
   get distinct ownership indices. Ids without a collision keep the index they always had, so existing tags stay
   readable. A repeated id is still refused.
+
+### Changed
+
+- Security gate: governed candidate interactions also accept the calling instance's own `<work root>\\canaries\\` (plain absolute path, no junctions or links on the way). Other instances' folders and every other path are refused as before.
 
 ## 1.8.3 - 2026-12-07
 

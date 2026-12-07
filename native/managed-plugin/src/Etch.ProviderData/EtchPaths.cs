@@ -80,6 +80,19 @@ public static class EtchPaths
         return !(releaseRoots ?? DefaultReleaseRoots).Select(PlainAbsolute).Any(root => root is not null && (Below(full, root) || full.Equals(root, StringComparison.OrdinalIgnoreCase)));
     }
 
+    /// <summary>Governed interactive candidate below the calling instance's own <c>&lt;work root&gt;\canaries\</c> (H82):
+    /// both paths plain absolute (no <c>..</c>, <c>.</c>, stream or device form), the target strictly below that
+    /// folder, and no existing segment from the drive root down to the target a reparse point (fails closed).
+    /// Another instance's work root never matches because only the caller's own root is passed in.</summary>
+    public static bool IsOwnInstanceCanary(string? path, string? ownWorkRoot, Func<string, FileAttributes?> attributes)
+    {
+        var full = PlainAbsolute(path);
+        var root = PlainAbsolute(ownWorkRoot);
+        if (full is null || root is null || !Below(full, root + "\\canaries"))
+            return false;
+        return !HasReparseSegment(full, attributes);
+    }
+
     /// <summary><c>X:\a\b</c> with no empty, <c>.</c>, <c>..</c>, dot/space-tail or colon segment; null otherwise.</summary>
     public static string? PlainAbsolute(string? path)
     {

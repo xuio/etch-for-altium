@@ -1,0 +1,386 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using DXP;
+
+namespace Etch.Plugin;
+
+/// <summary>
+/// Router census and Altium's router commands as process calls (H83: no keyboard or mouse input).
+/// <c>inspect</c> reads the public router preferences; <c>pcb.routing.process.apply</c> runs fanout, ActiveRoute,
+/// gloss or retrace on a native selection. The interactive router itself (PCB:AdvancedRoute and its pair and
+/// multi variants) takes its path only from cursor input and has no parameter for a path or a conflict mode, so
+/// it is not driven. Process calls run on candidate roots only; the copper Altium creates is adopted as etch-owned
+/// (topology UnionIndex band of <c>managed_prefix</c>), checked by a DRC delta, saved and re-read after
+/// close/reopen; any failure restores the hash-bound pre-state.
+/// </summary>
+internal static class PcbInteractiveRouteActions
+{
+    private const string Version = "1.0.0";
+    private const string Directive = "goal:standing-autonomy-2026-08-26";
+
+    /// <summary>Altium's <c>TAdvancedRouteMode</c> order (Advpcb RTTI): the index written to the preference.</summary>
+    internal static readonly string[] ConflictModes =
+        ["ignore", "walkaround", "push", "hug-and-push", "stop-at-first", "autoroute-current-layer", "autoroute-multi-layer"];
+
+    /// <summary>Corner styles of the public <c>IPCB_InteractiveRoutingOptions.PlaceTrackMode</c> (TPlaceTrackMode).</summary>
+    internal static readonly Dictionary<string, string> CornerStyles = new(StringComparer.Ordinal)
+    {
+        ["any-angle"] = "ePlaceTrackAny", ["90"] = "ePlaceTrack9090", ["45"] = "ePlaceTrack4590", ["90-arc"] = "ePlaceTrack90Arc"
+    };
+
+    internal static readonly Dictionary<string, string> Processes = new(StringComparer.Ordinal)
+    {
+        ["route"] = "PCB:AdvancedRoute", ["diff-pair"] = "PCB:AdvancedDiffPairRoute", ["multi"] = "PCB:AdvancedMultiRoute"
+    };
+
+    private static readonly Regex RouterKey = new("rout|track|corner|gloss|push|hug|obstac|via|plow|walk|conflict|smart|arc", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex RouteModeKey = new(@"(^|\.)RouteMode$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    // ---------------------------------------------------------------- inspect
+
+    /// <summary><c>pcb.routing.interactive.inspect</c>: read-only router preference census (no document needed).</summary>
+    internal static object Inspect(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.routing.interactive.inspect params", "all_keys");
+        var all = JsonFields.Bool(parameters, "all_keys", false);
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+        var prefs = Prefs.Read(server);
+        return new
+        {
+            schema = "org.etch.pcb-interactive-router-preferences",
+            version = Version,
+            conflict_mode = prefs.ConflictMode() ?? LegacyName(prefs.LegacyMode),
+            conflict_mode_store = prefs.ModeStore() ?? new { store = "legacy-typed", key = "InteractiveRouteMode", raw = prefs.LegacyMode.ToString(CultureInfo.InvariantCulture) },
+            corner_style = CornerName(prefs.PlaceTrackMode),
+            place_track_mode = prefs.PlaceTrackMode,
+            legacy_interactive_route_mode = prefs.LegacyMode,
+            stores = prefs.Stores.ToDictionary(pair => pair.Key, pair => Filter(pair.Value, all)),
+            conflict_modes = ConflictModes,
+            corner_styles = CornerStyles.Keys.ToArray(),
+            processes = Processes,
+            authority = "public IPCB_SystemOptions / IPCB_InteractiveRoutingOptions Export_ToParameters and typed getters; read-only"
+        };
+    }
+
+    private static Dictionary<string, string> Filter(string export, bool all) =>
+        Parse(export).Where(pair => all || RouterKey.IsMatch(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+
+    internal static List<KeyValuePair<string, string>> Parse(string export)
+    {
+        var rows = new List<KeyValuePair<string, string>>();
+        foreach (var item in (export ?? "").Split('|'))
+        {
+            var cut = item.IndexOf('=');
+            if (cut > 0)
+                rows.Add(new(item[..cut].Trim(), item[(cut + 1)..]));
+        }
+        return rows;
+    }
+
+    private static string? LegacyName(int mode) => mode switch { 0 => "ignore", 1 => "walkaround", 2 => "push", _ => null };
+
+    private static PCB.TPlaceTrackMode CornerValue(string corner) => corner switch
+    {
+        "any-angle" => AltiumEnum.Value<PCB.TPlaceTrackMode>("ePlaceTrackAny"),
+        "90" => AltiumEnum.Value<PCB.TPlaceTrackMode>("ePlaceTrack9090"),
+        "45" => AltiumEnum.Value<PCB.TPlaceTrackMode>("ePlaceTrack4590"),
+        "90-arc" => AltiumEnum.Value<PCB.TPlaceTrackMode>("ePlaceTrack90Arc"),
+        _ => throw new ApiException(400, "ROUTER_CORNER_STYLE_UNSUPPORTED", corner)
+    };
+
+    private static string? CornerName(int mode) =>
+        CornerStyles.Keys.FirstOrDefault(key => (int)CornerValue(key) == mode);
+
+    /// <summary>Router preference snapshot over the public option objects.</summary>
+    private sealed class Prefs
+    {
+        internal required Dictionary<string, string> Stores { get; init; }
+        internal int PlaceTrackMode { get; init; }
+        internal int LegacyMode { get; init; }
+
+        internal static Prefs Read(PCB.IPCB_ServerInterface server)
+        {
+            var system = PCB.IPCB_ServerInterfaceHelper.GetState_SystemOptions(server) ?? throw new ApiException(503, "PCB_SYSTEM_OPTIONS_UNAVAILABLE", "");
+            var routing = PCB.IPCB_ServerInterfaceHelper.GetState_InteractiveRoutingOptions(server) ?? throw new ApiException(503, "PCB_ROUTING_OPTIONS_UNAVAILABLE", "");
+            string a = "", b = "", c = "";
+            system.Export_ToParameters(ref a);
+            routing.Export_ToParameters(ref b);
+            routing.Export_ToParameters_GeneralOptions(ref c);
+            return new Prefs
+            {
+                Stores = new(StringComparer.Ordinal) { ["system"] = a, ["interactive_routing"] = b, ["interactive_routing_general"] = c },
+                PlaceTrackMode = (int)PCB.IPCB_InteractiveRoutingOptionsHelper.GetState_PlaceTrackMode(routing),
+                LegacyMode = (int)PCB.IPCB_SystemOptionsHelper.GetState_InteractiveRouteMode(system)
+            };
+        }
+
+        /// <summary>The single store whose export carries the advanced-router RouteMode key, or null.</summary>
+        internal (string Store, string Key, string Value)? ModeEntry()
+        {
+            foreach (var store in new[] { "system", "interactive_routing" })
+                foreach (var pair in Parse(Stores[store]).Where(pair => RouteModeKey.IsMatch(pair.Key)))
+                    return (store, pair.Key, pair.Value);
+            return null;
+        }
+
+        internal object? ModeStore() => ModeEntry() is { } entry ? new { store = entry.Store, key = entry.Key, raw = entry.Value } : null;
+
+        internal string? ConflictMode() =>
+            ModeEntry() is { } entry && int.TryParse(entry.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) && index >= 0 && index < ConflictModes.Length ? ConflictModes[index] : null;
+    }
+
+    private static Dictionary<string, PCB.IPCB_Pad> PadIndex(PCB.IPCB_Board board)
+    {
+        var pads = new Dictionary<string, PCB.IPCB_Pad>(StringComparer.OrdinalIgnoreCase);
+        foreach (var value in PcbTopologyActions.Objects(board).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) == "ePadObject"))
+        {
+            var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(value);
+            if (owner is null)
+                continue;
+            var designator = PCB.IPCB_ComponentHelper.GetState_Name(owner)?.GetState_Text() ?? owner.GetState_SourceDesignator();
+            var pad = (PCB.IPCB_Pad)value;
+            pads.TryAdd($"{designator}-{pad.GetState_Name()}", pad);
+        }
+        return pads;
+    }
+
+    // ---------------------------------------------------------------- native router process calls (H83)
+
+    /// <summary>Altium router commands run as process calls on a native selection: no keyboard or mouse input.</summary>
+    internal static readonly Dictionary<string, (string Process, string Parameters)> Operations = new(StringComparer.Ordinal)
+    {
+        ["fanout"] = ("PCB:Fanout", "Action=Selected"),
+        ["activeroute"] = ("ActiveRouteOptions:ActiveRouteCmd", "Action=SelectedPrims|UpdateCaption=False"),
+        ["gloss"] = ("PCB:Gloss", "Track=True"),
+        ["retrace"] = ("PCB:Retrace", "Track=True")
+    };
+
+    private static readonly string[] ProcessFields = ["path", "expected_sha256", "managed_prefix", "id", "operation", "component", "nets", "route_id", "allow_drc_delta", "allow_other_copper_changes"];
+
+    /// <summary><c>pcb.routing.process.apply</c>: one Altium router command on exactly the caller's selection
+    /// (fanout: one component; activeroute: the connections of 1..8 nets; gloss/retrace: the owned copper of one
+    /// earlier route id). Candidate roots only; the new copper is adopted as etch-owned, DRC delta, save/reopen
+    /// readback, rollback on failure. Whole-board commands are not reachable.</summary>
+    internal static object ProcessApply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.routing.process.apply params", ProcessFields);
+        var context = PcbTopologyActions.Open(client, parameters, true);
+        var normalized = Path.GetFullPath(context.Path).Replace('/', '\\');
+        if (!ServerConfig.Load().IsGovernedCandidatePath(normalized))
+            throw new ApiException(403, "GOVERNED_INTERACTIVE_CANDIDATE_REQUIRED", "Router process calls run on candidate roots only.", new { path = normalized });
+        PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
+        var prefix = PcbTopologyActions.Required(parameters, "managed_prefix");
+        if (prefix.Length < 3)
+            throw new ApiException(400, "MANAGED_PREFIX_TOO_SHORT", prefix);
+        var id = PcbTopologyActions.Required(parameters, "id");
+        var operation = PcbTopologyActions.Required(parameters, "operation");
+        if (!Operations.TryGetValue(operation, out var command))
+            throw new ApiException(400, "ROUTER_OPERATION_UNSUPPORTED", operation, new { supported = Operations.Keys });
+        var board = context.Board;
+        var objects = PcbTopologyActions.Objects(board);
+        if (objects.Any(value => value.GetState_UnionIndex() == PcbTopologyActions.OwnershipIndex(prefix, ItemId(id, 0))))
+            throw new ApiException(409, "ROUTER_ROUTE_ID_EXISTS", id);
+        var targets = new List<PCB.IPCB_Primitive>();
+        var routedNets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var previouslyOwned = new HashSet<int>();
+        switch (operation)
+        {
+            case "fanout":
+            {
+                var designator = PcbTopologyActions.Required(parameters, "component");
+                var matches = objects.Where(v => AltiumEnum.NameOf((PCB.TObjectId)v.Internal_GetState_ObjectID()) == "eComponentObject")
+                    .Cast<PCB.IPCB_Component>().Where(c => string.Equals(PCB.IPCB_ComponentHelper.GetState_Name(c)?.GetState_Text(), designator, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (matches.Length != 1)
+                    throw new ApiException(404, "ROUTER_COMPONENT_NOT_FOUND", designator, new { matches = matches.Length });
+                targets.Add(matches[0]);
+                foreach (var pad in PadIndex(board).Where(p => p.Key.StartsWith(designator + "-", StringComparison.OrdinalIgnoreCase)))
+                    if (RoomActions.NetName(pad.Value) is { } net)
+                        routedNets.Add(net);
+                break;
+            }
+            case "activeroute":
+            {
+                if (!parameters.TryGetProperty("nets", out var spec) || spec.ValueKind != JsonValueKind.Array || spec.GetArrayLength() is < 1 or > 8)
+                    throw new ApiException(400, "ROUTER_NETS_REQUIRED", "nets: 1..8 net names (never the whole board).");
+                var known = PcbTopologyActions.Nets(board);
+                foreach (var item in spec.EnumerateArray())
+                    if (item.GetString() is not { } name || !known.ContainsKey(name))
+                        throw new ApiException(404, "ROUTER_NET_NOT_FOUND", item.ToString());
+                    else
+                        routedNets.Add(name);
+                // The board iterator does not return ratsnest connections (26.12 live): select the nets' pads instead.
+                targets.AddRange(objects.Where(v => AltiumEnum.NameOf((PCB.TObjectId)v.Internal_GetState_ObjectID()) is "eConnectionObject" or "ePadObject" && routedNets.Contains(RoomActions.NetName(v) ?? "")));
+                if (targets.Count == 0)
+                    throw new ApiException(409, "ROUTER_NO_UNROUTED_CONNECTIONS", string.Join(",", routedNets));
+                break;
+            }
+            default:
+            {
+                var routeId = PcbTopologyActions.Required(parameters, "route_id");
+                for (var n = 0; n < 1000; n++)
+                {
+                    var index = PcbTopologyActions.OwnershipIndex(prefix, ItemId(routeId, n));
+                    var owned = objects.Where(v => v.GetState_UnionIndex() == index).ToArray();
+                    if (owned.Length == 0)
+                        break;
+                    targets.AddRange(owned.Where(v => RoomActions.Family(v) is "track" or "arc"));
+                    previouslyOwned.Add(index);
+                    foreach (var v in owned)
+                        if (RoomActions.NetName(v) is { } net)
+                            routedNets.Add(net);
+                }
+                if (targets.Count == 0)
+                    throw new ApiException(404, "ROUTER_OWNED_ROUTE_NOT_FOUND", routeId);
+                break;
+            }
+        }
+        var drcBefore = Drc(client, context.Path);
+        var backup = PcbTopologyActions.Backup(context.Path);
+        var selected = objects.Where(v => v.GetState_Selected()).ToList();
+        object? dispatch = null;
+        try
+        {
+            var before = RouteSnapshot(board);
+            var document = IClientHelper.GetDocumentByPath(client, context.Path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", context.Path);
+            ForegroundLease.ShowDocument(client, document);
+            foreach (var value in selected)
+                value.SetState_Selected(false);
+            foreach (var value in targets)
+                value.SetState_Selected(true);
+            var started = DateTimeOffset.UtcNow;
+            try
+            {
+                var processParameters = command.Parameters;
+                NativeProcessPolicy.DispatchGovernedCandidate(client, command.Process, ref processParameters, IClientHelper.GetCurrentView(client), context.Path, Directive);
+                System.Windows.Forms.Application.DoEvents();
+            }
+            finally
+            {
+                foreach (var value in targets)
+                    try { value.SetState_Selected(false); } catch (Exception) { /* rewritten by the command */ }
+                foreach (var value in selected)
+                    try { value.SetState_Selected(true); } catch (Exception) { }
+            }
+            dispatch = new { process = command.Process, parameters = command.Parameters, selected = targets.Count, elapsed_ms = (long)(DateTimeOffset.UtcNow - started).TotalMilliseconds };
+            var current = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+            var after = RouteSnapshot(current);
+            var created = after.Where(pair => !before.ContainsKey(pair.Key)).Select(pair => pair.Value).ToList();
+            var removed = before.Where(pair => !after.ContainsKey(pair.Key)).Select(pair => pair.Value).ToList();
+            var foreignCreated = created.Where(c => !routedNets.Contains(c.Net ?? "")).ToList();
+            var foreignRemoved = removed.Where(r => !routedNets.Contains(r.Net ?? "") || (r.Union != 0 && (r.Union & unchecked((int)0x7FFF0000)) != PcbTopologyActions.OwnershipNamespace(prefix))).ToList();
+            var keptOwned = previouslyOwned.Where(index => after.Values.Any(r => r.Union == index)).Count();
+            var change = new
+            {
+                created = created.Select(c => c.Detail).ToArray(),
+                removed = removed.Select(r => r.Detail).ToArray(),
+                other_net_created = foreignCreated.Count,
+                other_or_owned_removed = foreignRemoved.Count,
+                owned_items_before = previouslyOwned.Count,
+                owned_items_still_present = keptOwned,
+                created_already_owned = created.Count(c => c.Union != 0 && (c.Union & unchecked((int)0x7FFF0000)) == PcbTopologyActions.OwnershipNamespace(prefix))
+            };
+            if (created.Count == 0)
+                throw new ApiException(422, "ROUTER_CREATED_NO_COPPER", "The router command finished without new copper.", new { dispatch, change });
+            if ((foreignCreated.Count > 0 || foreignRemoved.Count > 0) && !JsonFields.Bool(parameters, "allow_other_copper_changes", false))
+                throw new ApiException(409, "ROUTER_CHANGED_OTHER_COPPER", "The router changed copper outside the selection's nets or owned copper of another prefix.", new { change });
+            var ordered = created.Where(c => c.Union == 0 || (c.Union & unchecked((int)0x7FFF0000)) != PcbTopologyActions.OwnershipNamespace(prefix))
+                .OrderBy(c => c.Family, StringComparer.Ordinal).ThenBy(c => c.Net, StringComparer.Ordinal).ThenBy(c => c.Key, StringComparer.Ordinal).ToList();
+            var taken = PcbTopologyActions.Objects(current).Select(v => v.GetState_UnionIndex()).Where(v => v != 0).ToHashSet();
+            var adopted = new List<object>();
+            var ownership = new Dictionary<int, string>();
+            context.Server.PreProcess();
+            try
+            {
+                for (var n = 0; n < ordered.Count; n++)
+                {
+                    var itemId = ItemId(id, n);
+                    var index = PcbTopologyActions.OwnershipIndex(prefix, itemId);
+                    if (taken.Contains(index) || !ownership.TryAdd(index, ordered[n].Key))
+                        throw new ApiException(409, "ROUTE_OWNERSHIP_COLLISION", itemId);
+                    ordered[n].Primitive.SetState_UnionIndex(index);
+                    adopted.Add(new { id = itemId, ownership_index = index, family = ordered[n].Family, net_name = ordered[n].Net, stable_id = ordered[n].Key });
+                }
+            }
+            finally { context.Server.PostProcess(); }
+            PcbTopologyActions.SaveReopen(client, context);
+            var persisted = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+            var readback = RouteSnapshot(persisted);
+            var differences = ownership.Where(pair => readback.Values.Count(r => r.Union == pair.Key && r.Key == pair.Value) != 1)
+                .Select(pair => (object)new { ownership_index = pair.Key, expected_stable_id = pair.Value }).ToList();
+            if (differences.Count > 0)
+                throw new ApiException(422, "ROUTING_READBACK_MISMATCH", "Adopted router copper did not survive save/close/reopen.", new { differences });
+            var drcAfter = Drc(client, context.Path);
+            var delta = DrcDelta(drcBefore, drcAfter);
+            if (delta.Added.Count > 0 && !JsonFields.Bool(parameters, "allow_drc_delta", false))
+                throw new ApiException(422, "ROUTER_DRC_DELTA", "The router copper added DRC violations; allow_drc_delta is false.", new { added = delta.Added, removed_count = delta.Removed.Count });
+            return new
+            {
+                status = "applied",
+                schema = "org.etch.pcb-routing-process",
+                version = Version,
+                path = context.Path,
+                backup,
+                input_sha256 = PcbTopologyActions.Required(parameters, "expected_sha256"),
+                output_sha256 = HashFile(context.Path),
+                operation,
+                dispatch,
+                change,
+                adopted,
+                drc_delta = new { before = Count(drcBefore), after = Count(drcAfter), added = delta.Added, removed = delta.Removed },
+                authority = "Altium router command as a governed process call on a native API selection (no input events); copper adopted into the topology UnionIndex band; safe-save close/reopen readback; typed batch DRC delta"
+            };
+        }
+        catch (Exception error)
+        {
+            if (IClientHelper.GetDocumentByPath(client, context.Path) is { } open)
+                open.SetModified(false);
+            PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_ROUTING_PROCESS_ROLLED_BACK");
+            throw;
+        }
+    }
+
+    internal static string ItemId(string id, int n) => id + "/" + n.ToString("D3", CultureInfo.InvariantCulture);
+
+    private sealed record RoutePrim(string Key, string Family, string? Net, int Union, PCB.IPCB_Primitive Primitive, object Detail);
+
+    /// <summary>Tracks, arcs and vias by deterministic geometry id (+ occurrence number for exact duplicates).</summary>
+    private static Dictionary<string, RoutePrim> RouteSnapshot(PCB.IPCB_Board board)
+    {
+        var result = new Dictionary<string, RoutePrim>(StringComparer.Ordinal);
+        foreach (var value in PcbTopologyActions.Objects(board))
+        {
+            var family = RoomActions.Family(value);
+            if (family is not ("track" or "arc" or "via"))
+                continue;
+            var baseKey = (RoomActions.StableId(value) ?? "?") + ":" + RoomActions.NetName(value);
+            var key = baseKey;
+            for (var n = 1; result.ContainsKey(key); n++)
+                key = baseKey + "#" + n.ToString(CultureInfo.InvariantCulture);
+            result[key] = new(key, family, RoomActions.NetName(value), value.GetState_UnionIndex(), value, RoomActions.PrimitiveDetail(board, value));
+        }
+        return result;
+    }
+
+    private static string HashFile(string path) => ProviderData.FileSha256.Hex(path);
+
+    private static JsonObject Drc(IClient client, string path) =>
+        JsonSerializer.SerializeToNode(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path, collision_check = false }, JsonOptions.Default)), JsonOptions.Default) as JsonObject
+        ?? throw new ApiException(500, "DRC_RESULT_INVALID", path);
+
+    private static object Count(JsonObject drc) => new { drc_passed = drc["drc_passed"]?.DeepClone(), native_violation_count = drc["native_violation_count"]?.DeepClone() };
+
+    private static (List<JsonNode> Added, List<JsonNode> Removed) DrcDelta(JsonObject before, JsonObject after)
+    {
+        static List<JsonNode> Rows(JsonObject drc) => (drc["violations"] as JsonArray ?? []).Where(row => row is not null).Select(row => row!).ToList();
+        var a = Rows(before).GroupBy(row => row.ToJsonString()).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var b = Rows(after).GroupBy(row => row.ToJsonString()).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var added = Rows(after).GroupBy(row => row.ToJsonString()).SelectMany(g => g.Take(Math.Max(0, g.Count() - a.GetValueOrDefault(g.Key)))).Select(row => row.DeepClone()).Take(50).ToList();
+        var removed = Rows(before).GroupBy(row => row.ToJsonString()).SelectMany(g => g.Take(Math.Max(0, g.Count() - b.GetValueOrDefault(g.Key)))).Select(row => row.DeepClone()).Take(50).ToList();
+        return (added, removed);
+    }
+
+}

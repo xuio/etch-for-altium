@@ -3066,6 +3066,17 @@
       }
     },
     {
+      "action": "pcb.routing.interactive.inspect",
+      "description": "Read-only interactive router preferences: the typed legacy conflict mode, the corner style and the router-related exported option keys (the session conflict mode is not in any public option).",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "all_keys": "value"
+      }
+    },
+    {
       "action": "pcb.routing.paths.check",
       "description": "Read-only check of planned tracks, arcs and vias (built in memory, never added) against the board's copper and each other with the dominant clearance rule (enabled + scope + ActualCheck); returns only the violations with location and rule.",
       "effect": "read",
@@ -3077,6 +3088,26 @@
         "max_violations": "value",
         "path": "design-doc",
         "primitives": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.process.apply",
+      "description": "Candidate roots only: run one Altium router command as a process call on a native selection, no input events (fanout of one component, ActiveRoute on the connections of 1..8 nets, gloss or retrace of one owned route); adopt the new copper as etch-owned, DRC delta, save/reopen readback, rollback on failure.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "allow_drc_delta": "value",
+        "allow_other_copper_changes": "value",
+        "component": "value",
+        "expected_sha256": "handle",
+        "id": "value",
+        "managed_prefix": "value",
+        "nets": "value",
+        "operation": "value",
+        "path": "design-doc",
+        "route_id": "value"
       }
     },
     {
