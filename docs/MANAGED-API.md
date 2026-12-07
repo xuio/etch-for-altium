@@ -3723,11 +3723,16 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   `dialog_absorbed`).
   Known Altium 26.12 behaviour: after the board's Constraint Manager document closes, Altium can show its own
   error dialog (class `TShowException`, title `Error`, "The given key 'Advanced' was not present in the
-  dictionary.") at a varying moment. That one dialog is an operator-approved entry of the dialog-policy
-  registry (`altium-constraint-manager-advanced-key-error-close`) and the action's only declared dialog: it is
-  admitted only from the moment etch starts closing the Constraint Manager document (and in the rollback after
-  it), only when its full content fingerprint (class, title, the complete message text and every control) equals
-  the registry's recorded one, and only its Close button is pressed. Each such dialog is reported in
+  dictionary.") at a varying moment, in two forms: with a Close button, or as a crash report whose only button is
+  "Send and Close". Each form is an operator-approved entry of the dialog-policy registry
+  (`altium-constraint-manager-advanced-key-error-close`, `altium-constraint-manager-advanced-key-error-send-variant-close`)
+  and these two are the action's only declared dialogs: each is admitted only from the moment etch starts closing
+  the Constraint Manager document (and in the rollback after it), only when its full content fingerprint (class,
+  title, the complete message text and every control) equals the registry's recorded one. The first form is closed
+  with its Close button; the crash-report form is closed with `WM_CLOSE` to the window, and its "Send and Close"
+  button is never pressed (no report is sent). The recorded fingerprints are read from the installed registry next
+  to the host plugin (the file the dialog monitor loads), never from the worker's shadow copy or a lane folder; a
+  missing registry fails closed with `CONSTRAINT_DIALOG_POLICY_MISSING`. Each such dialog is reported in
   `dialog_absorbed` (`policy_id`, `fingerprint_sha256`, `phase`); it does not trip the dialog hard stop. The
   fresh-open readback and the project save after the reopen still decide success. Any other dialog, or this one
   at another moment or with any other text, class or title, is closed unpressed and the folder is restored. Result: `status: migrated`, `before` and `after` (`rule_system`, `rule_count`, `rules_sha256`,

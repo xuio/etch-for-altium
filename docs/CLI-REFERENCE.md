@@ -368,17 +368,18 @@ Project snapshot v1.1 remains compatible for existing callers.
 ## Blocking dialogs
 
 Every etch verb (and every MCP daily tool) watches the host's dialog guard while it waits for a
-job, and when a submit is refused because a dialog blocks Altium. A blocking dialog is dismissed
-through the plugin API action `system.dialog.dismiss` (`POST /v1/dialog-policy/dismiss`, token +
-signature like every request): the plugin starts its own shipped `dismiss-altium-dialog.ps1` as a
-separate, hidden, time-bounded helper process in Altium's desktop session. The client sends only the
-latched dialog's title and class (they must match the incident the plugin reported); the helper
-screenshots the screen and the dialog (into `~/.cache/etch/dialogs/`) and posts WM_CLOSE to that
-exact process-owned window only (never buttons, keys or mouse; account/license dialogs are never
-touched), then the guard latch is cleared. This works the same in local and remote mode and needs
-no ssh. The job itself usually ends with an error (the dialog interrupted it); the dialog's text is
-in the screenshot.
-`etch dialog dismiss` does the same by hand; `ETCH_AUTO_DISMISS_DIALOGS=0` turns it off.
+job, and when a submit is refused because a dialog blocks Altium. By default etch only reports such a
+dialog (fail fast: the host latched it because no approved policy admits it in that context) and the
+refused job fails with the guard's error; it never closes the dialog on its own.
+`etch dialog dismiss` closes it by hand through the plugin API action `system.dialog.dismiss`
+(`POST /v1/dialog-policy/dismiss`, token + signature like every request): the plugin starts its own
+shipped `dismiss-altium-dialog.ps1` as a separate, hidden, time-bounded helper process in Altium's
+desktop session. The client sends only the latched dialog's title and class (they must match the
+incident the plugin reported); the helper screenshots the screen and the dialog (into
+`~/.cache/etch/dialogs/`) and posts WM_CLOSE to that exact process-owned window only (never buttons,
+keys or mouse; account/license dialogs are never touched), then the guard latch is cleared. This
+works the same in local and remote mode and needs no ssh. `ETCH_AUTO_DISMISS_DIALOGS=1` makes every
+verb dismiss automatically, as before 1.8.3; `ETCH_AUTO_DISMISS_DIALOGS=0` turns the watch off.
 
 **Sign-in windows.** etch never triggers, uses or completes an Altium 365 / account sign-in. A window whose
 title or class looks like a sign-in (sign in, log in, Altium 365, account, Workspace login) is cancelled or

@@ -51,7 +51,7 @@ def dialog(bridge: ManagedBridge, action: str) -> dict:
         return bridge._request("POST", "/v1/dialog-policy/clear", {})
     if action == "dismiss":
         from . import etch_dialogs
-        watch = etch_dialogs.DialogWatch(etch_daily.load_settings().state_dir, log=lambda line: None)
+        watch = etch_dialogs.DialogWatch(etch_daily.load_settings().state_dir, log=lambda line: None, dismiss=True)
         watch.bridge = bridge
         result = watch(True)
         return result or {"status": "no blocking dialog"}

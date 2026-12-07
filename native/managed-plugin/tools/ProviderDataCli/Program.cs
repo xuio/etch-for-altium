@@ -535,6 +535,15 @@ static int Run(string[] args)
                 var result=raw["action_result"];
                 Console.WriteLine(new JsonObject{{"applies",applies},{"details",applies?PostJobOutcomeCore.Details(raw["action"]?.GetValue<string>()??"",raw["check_details"],result,raw["result_spilled"]?.GetValue<bool>()??false,result,starts,nows):null}}.ToJsonString());return 0;
             }
+            case "dialog-registry-locate":
+            {
+                // Input: {loaded:[{name,location}], existing:[paths], refused_roots?:[paths]} -> {path}.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var loaded=(raw["loaded"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["name"]?.GetValue<string>(),item["location"]?.GetValue<string>())).ToArray();
+                var existing=new HashSet<string>((raw["existing"] as JsonArray??[]).Select(item=>item!.GetValue<string>()),StringComparer.OrdinalIgnoreCase);
+                var refused=raw["refused_roots"] is JsonArray roots?roots.Select(item=>item!.GetValue<string>()).ToArray():null;
+                Console.WriteLine(new JsonObject{{"path",DialogRegistryLocator.Resolve(loaded,existing.Contains,refused)}}.ToJsonString());return 0;
+            }
             case "lifecycle-try-hash":
             {
                 var hash=DocumentLifecycleCore.TryFileSha256(Required(options,"path"));

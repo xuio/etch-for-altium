@@ -1,4 +1,7 @@
-"""Detect and dismiss Altium dialogs that block host jobs (owner 2026-09-27: etch may close them).
+"""Detect Altium dialogs that block host jobs, report them, and dismiss one only on explicit request.
+
+Fail fast: a dialog the host latched is not admitted in its context, so by default etch only reports it
+(``etch dialog dismiss`` closes it by hand; ``ETCH_AUTO_DISMISS_DIALOGS=1`` restores automatic dismissal).
 
 The host's dialog guard latches ("operator-attention") when an unknown modal dialog appears and
 refuses new jobs until it is gone. :class:`DialogWatch` checks the guard while etch waits for a job
@@ -11,7 +14,8 @@ use the API (one path, no ssh, no scheduled task, nothing copied). Only a plugin
 route falls back to the previous helper path: run locally (local mode) or, for developers with a
 configured ssh target, over ssh. Denied account/license forms are left to the in-process deny/cancel
 policy and their latch is never cleared here. Recovery does not authorize or verify the failed action.
-Screenshots land in ``<state_dir>/dialogs/``. Set ``ETCH_AUTO_DISMISS_DIALOGS=0`` to turn this off.
+Screenshots land in ``<state_dir>/dialogs/``. ``ETCH_AUTO_DISMISS_DIALOGS``: unset = report only (default),
+``1`` = dismiss automatically, ``0`` = neither watch nor report.
 """
 from __future__ import annotations
 
@@ -41,7 +45,13 @@ DENIED_DIALOG = re.compile(r"license|licensing|sign[\s_-]*in|signin|account|alti
 
 
 def enabled() -> bool:
-    return os.environ.get("ETCH_AUTO_DISMISS_DIALOGS", "1") not in ("0", "false", "no")
+    """The guard is watched (and reported) unless ``ETCH_AUTO_DISMISS_DIALOGS`` is 0/false/no."""
+    return os.environ.get("ETCH_AUTO_DISMISS_DIALOGS", "") not in ("0", "false", "no")
+
+
+def auto_dismiss() -> bool:
+    """Automatic dismissal is opt-in (``ETCH_AUTO_DISMISS_DIALOGS=1``); the default only reports (fail fast)."""
+    return os.environ.get("ETCH_AUTO_DISMISS_DIALOGS", "") in ("1", "true", "yes")
 
 
 def _ssh_target() -> str:
@@ -200,8 +210,11 @@ def _dismiss_legacy(bridge: Any, target: dict, incident: dict, state_dir: Path) 
 class DialogWatch:
     """Bridge ``dialog_handler``: throttled guard check; dismiss a latched dialog once per incident."""
 
-    def __init__(self, state_dir: Path, *, log: Callable[[str], None] | None = None, interval_s: float = 6.0):
+    def __init__(self, state_dir: Path, *, log: Callable[[str], None] | None = None, interval_s: float = 6.0,
+                 dismiss: bool | None = None):
         self.bridge: Any = None
+        self.dismiss = auto_dismiss() if dismiss is None else dismiss
+        self.reported: set[str] = set()
         self.state_dir = state_dir
         self.log = log or (lambda line: print("etch: " + line, file=sys.stderr))
         self.interval_s = interval_s
@@ -218,6 +231,14 @@ class DialogWatch:
             return None
         incident = state.get("last_incident") or {}
         key = str(incident.get("receiptPath") or incident.get("observedUtc"))
+        if not self.dismiss:
+            # Report only: the dialog was not admitted in its context; etch never closes it on its own.
+            if key not in self.reported:
+                self.reported.add(key)
+                self.log(f"Altium dialog '{incident.get('dialogTitle')}' ({incident.get('dialogClass')}) is blocking the host "
+                         f"({incident.get('classification') or incident.get('code') or 'latched'}); etch does not close it. "
+                         "Close it in Altium, or run `etch dialog dismiss`.")
+            return None
         if self.tries.get(key, 0) >= 2:                       # do not loop on a dialog we cannot close
             return None
         self.tries[key] = self.tries.get(key, 0) + 1

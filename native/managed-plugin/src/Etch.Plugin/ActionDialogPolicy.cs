@@ -43,7 +43,10 @@ internal static class ActionDialogPolicy
         /// <summary>Left-button down/up messages posted to a popup menu window at the centre of its one
         /// menu item with this class and caption (UI Automation bounds). Only in popup menu windows, for
         /// items whose UI Automation Invoke does not run the command (Rules Editor tree menu).</summary>
-        MenuItemMouse
+        MenuItemMouse,
+        /// <summary><c>WM_CLOSE</c> to the dialog window itself; the declared control is never touched. It only
+        /// anchors the exact structure (for example Altium's crash-report error, whose one button is "Send and Close").</summary>
+        WindowClose
     }
 
     /// <summary>A named step the action runs on the matched dialog before its control is pressed
@@ -316,6 +319,11 @@ internal static class ActionDialogPolicy
             if (DialogStructuralIdentity.CanonicalClass(fingerprint.ClassName) != lease.ClassName || DialogStructuralIdentity.NormalizeTitle(fingerprint.Title, lease) != lease.NormalizedTitle) return null;
             var candidates = AllowList.Where(value => DialogStructuralIdentity.Require(value.IdentityAlias).Sha256 == lease.Sha256 &&
                 (preferred is null ? !value.Deferred : value.ControlClass == preferred.ControlClass && value.ControlText == preferred.ControlText)).ToArray();
+            // Several declarations may share one audited structure (the same dialog with another button caption):
+            // the one whose named control is present exactly once wins; none or several stay unknown.
+            if (candidates.Length > 1)
+                candidates = candidates.Where(value => fingerprint.Controls.Count(control =>
+                    DialogStructuralIdentity.SameControlClass(control.ClassName, value.ControlClass) && control.Text == value.ControlText) == 1).ToArray();
             return candidates.Length == 1 ? candidates[0] : null;
         }
 
@@ -736,6 +744,12 @@ internal static class ActionDialogPolicy
         {
             if (activation == ControlActivation.MenuItemMouse)
                 return await ActivateMenuItem(window, target).ConfigureAwait(false);
+            if (activation == ControlActivation.WindowClose)
+            {
+                var posted = PostMessage(window, WmClose, 0, 0);
+                await System.Threading.Tasks.Task.Delay(250, Stop.Token).ConfigureAwait(false);
+                return (posted, false, "WM_CLOSE_DECLARED");
+            }
             bool ChildModal() => IsWindow(window) && (!IsWindowEnabled(window) || !target.Enabled);
             if (activation == ControlActivation.UiaInvoke)
             {

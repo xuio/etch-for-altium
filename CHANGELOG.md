@@ -245,6 +245,9 @@ which always share one version number.
 
 ### Changed
 
+- Blocking dialogs: the CLI and the MCP daily tools now only report a dialog the host latched (it was not admitted
+  in its context) and no longer close it on their own. `etch dialog dismiss` closes it by hand;
+  `ETCH_AUTO_DISMISS_DIALOGS=1` restores automatic dismissal.
 - Worker reload ceiling: `workerReloadBudget` now defaults to 16 and accepts 1..32 (was 1..8). The old limit of eight
   was never a native limit: a live run held 46 retained worker generations with compile, inspect, render, native
   write and doctor jobs between reloads, without a fault. A reload with any generation retained is also refused
@@ -285,6 +288,12 @@ which always share one version number.
 
 ### Fixed
 
+- `project.constraint_manager.migrate` (board scope) in a release install: the check of Altium's 'Advanced' error
+  dialog reads the installed dialog-policy registry next to the host plugin. The worker runs from its shadow copy,
+  which holds no registry, so every admitted dialog failed with `CONSTRAINT_DIALOG_POLICY_MISSING` and the migration
+  rolled back. A missing registry still fails closed.
+- The same migration also admits that error in its crash-report form (only button "Send and Close"): exact recorded
+  fingerprint, same scope, closed with `WM_CLOSE` to the window; the Send button is never pressed.
 - A post-job check failure no longer hides what a writing action did. When the document lifecycle check (for
   example an Altium error dialog during the job) or the native Messages check failed after the action had returned,
   the job reported only that error, while the files on disk were already changed and the action's receipt, journal

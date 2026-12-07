@@ -1311,7 +1311,11 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
         var action = value.GetProperty("action");
         JsonFields.Only(action, "dialog policy action", "kind", "control_path", "control_id", "control_class", "control_text", "message", "fallback", "timeout_ms");
         var actionKind = JsonFields.String(action, "kind") ?? "";
-        if (actionKind is not ("invoke-button" or "delegate-active-action") || JsonFields.String(action, "message") != "BM_CLICK" || JsonFields.String(action, "fallback") != "WM_CLOSE")
+        // A delegation names how the owning action closes the window: BM_CLICK on its control, or WM_CLOSE to the window
+        // itself (the control is then never touched). invoke-button presses only through BM_CLICK.
+        var actionMessage = JsonFields.String(action, "message");
+        if (actionKind is not ("invoke-button" or "delegate-active-action") || JsonFields.String(action, "fallback") != "WM_CLOSE" ||
+            !(actionMessage == "BM_CLICK" || (actionKind == "delegate-active-action" && actionMessage == "WM_CLOSE")))
             throw new InvalidDataException("Dialog policy action must be bounded invoke-button or an exact active-action delegation with WM_CLOSE recovery.");
         var timeout = action.GetProperty("timeout_ms").GetInt32();
         if (timeout is < 250 or > 5000)

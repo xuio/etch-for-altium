@@ -27,6 +27,10 @@ internal static class PcbBoardConstraintMigration
     /// Constraint Manager document closes ("The given key 'Advanced' was not present in the dictionary.").</summary>
     internal const string AdvancedKeyErrorPolicyId = "altium-constraint-manager-advanced-key-error-close";
     internal const string AdvancedKeyErrorAlias = "sha256:45cf2c943b64c448427e68f22e0cddccfafd5a2ce77bf17c955a2178284464dd";
+    /// <summary>Operator-approved registry policy (2026-12-07 [H87]) for the same error in its crash-report form, whose
+    /// only button is "Send and Close": etch never presses it; it closes the window with WM_CLOSE (no report is sent).</summary>
+    internal const string AdvancedKeyErrorSendVariantPolicyId = "altium-constraint-manager-advanced-key-error-send-variant-close";
+    internal const string AdvancedKeyErrorSendVariantAlias = "sha256:5d581130fb5c6782af4123509f41ae7015dc6b5e0a81f90b141747ea403e51e6";
 
     // Admitted only once etch starts closing the board's Constraint Manager document (and in the rollback after it).
     private static volatile bool _admitAdvancedKeyError;
@@ -37,38 +41,64 @@ internal static class PcbBoardConstraintMigration
     // (class, title, full message text, every control) before etch presses Close. Any other dialog is unknown:
     // closed unpressed, action failed and the folder restored.
     private static readonly ActionDialogPolicy.Allow[] AdvancedKeyErrorOnly =
-        [new(AdvancedKeyErrorAlias, "TShowException", "Error", "TXPSplitButton", "Close", Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyError))];
+        [new(AdvancedKeyErrorAlias, "TShowException", "Error", "TXPSplitButton", "Close", Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyError)),
+         new(AdvancedKeyErrorSendVariantAlias, "TShowException", "Error", "TXPSplitButton", "Send and Close",
+             Activation: ActionDialogPolicy.ControlActivation.WindowClose, Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyErrorSendVariant))];
 
     /// <summary>Accept the window only inside the approved scope and only when its full content fingerprint equals
     /// the registry policy's recorded fingerprint; anything else throws, so the dialog is closed unpressed.</summary>
-    internal static string VerifyAdvancedKeyError(nint window)
+    internal static string VerifyAdvancedKeyError(nint window) =>
+        VerifyAdmitted(window, AdvancedKeyErrorPolicyId, AdvancedKeyErrorAlias, "Close");
+
+    /// <summary>The crash-report form of the same error: same scope and exact-fingerprint rule; closed with WM_CLOSE,
+    /// never through its "Send and Close" button.</summary>
+    internal static string VerifyAdvancedKeyErrorSendVariant(nint window) =>
+        VerifyAdmitted(window, AdvancedKeyErrorSendVariantPolicyId, AdvancedKeyErrorSendVariantAlias, "WM_CLOSE");
+
+    private static string VerifyAdmitted(nint window, string policyId, string alias, string control)
     {
         if (!_admitAdvancedKeyError)
             throw new ApiException(422, "CONSTRAINT_DIALOG_OUT_OF_SCOPE", "Altium's error dialog appeared before the Constraint Manager document closed.", new { phase = _phase });
-        var registered = RegistryFingerprint(AdvancedKeyErrorPolicyId)
-            ?? throw new ApiException(422, "CONSTRAINT_DIALOG_POLICY_MISSING", AdvancedKeyErrorPolicyId);
+        var registered = RegistryFingerprint(policyId)
+            ?? throw new ApiException(422, "CONSTRAINT_DIALOG_POLICY_MISSING", policyId);
         var observed = ActionDialogPolicy.ContentSha256(window);
-        if (!AdvancedKeyErrorMatches(observed, registered))
+        if (!AdvancedKeyErrorMatches(observed, registered, alias))
             throw new ApiException(422, "CONSTRAINT_DIALOG_FINGERPRINT_MISMATCH", "The error dialog's content is not the operator-approved one.", new { observed, registered });
-        Absorbed.Enqueue(new { status = "dialog_absorbed", policy_id = AdvancedKeyErrorPolicyId, fingerprint_sha256 = observed, phase = _phase, control = "Close", observed_utc = DateTimeOffset.UtcNow });
+        Absorbed.Enqueue(new { status = "dialog_absorbed", policy_id = policyId, fingerprint_sha256 = observed, phase = _phase, control, observed_utc = DateTimeOffset.UtcNow });
         return "exact:" + observed;
     }
 
-    /// <summary>The recorded content fingerprint of one policy in the deployed dialog-policy registry (the file the
-    /// dialog monitor loads and validates next to the plugin), or null when the file or the policy is absent.</summary>
+    /// <summary>The recorded content fingerprint of one policy in the installed dialog-policy registry (the file the
+    /// dialog monitor loads, next to the host plugin; never the worker's shadow folder or a lane/candidate folder), or
+    /// null when the file or the policy is absent.</summary>
     private static string? RegistryFingerprint(string id)
     {
-        var file = Path.Combine(Path.GetDirectoryName(typeof(PcbBoardConstraintMigration).Assembly.Location) ?? "", "dialog-policy-registry.json");
-        if (!File.Exists(file)) return null;
+        var file = Etch.ProviderData.DialogRegistryLocator.Resolve(LoadedAssemblies(), File.Exists);
+        if (file is null) return null;
         using var document = JsonDocument.Parse(File.ReadAllBytes(file));
         foreach (var policy in document.RootElement.GetProperty("policies").EnumerateArray())
             if (policy.GetProperty("id").GetString() == id) return policy.GetProperty("fingerprint_sha256").GetString();
         return null;
     }
 
+    private static IEnumerable<(string? Name, string? Location)> LoadedAssemblies()
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            if (assembly.IsDynamic) continue;
+            string? location;
+            try { location = assembly.Location; }
+            catch (NotSupportedException) { continue; }
+            yield return (assembly.GetName().Name, location);
+        }
+    }
+
     /// <summary>Exact match only: the observed content hash, the registry policy hash and the recorded alias are one value.</summary>
     internal static bool AdvancedKeyErrorMatches(string observed, string registered) =>
-        string.Equals(observed, registered, StringComparison.Ordinal) && string.Equals(registered, AdvancedKeyErrorAlias, StringComparison.Ordinal);
+        AdvancedKeyErrorMatches(observed, registered, AdvancedKeyErrorAlias);
+
+    internal static bool AdvancedKeyErrorMatches(string observed, string registered, string alias) =>
+        string.Equals(observed, registered, StringComparison.Ordinal) && string.Equals(registered, alias, StringComparison.Ordinal);
 
     internal static object Migrate(IClient client, JsonElement parameters)
     {

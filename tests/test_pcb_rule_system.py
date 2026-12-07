@@ -120,12 +120,20 @@ def test_board_migration_uses_altiums_registered_commands_under_one_declared_dia
     assert body.index("NativeProcessPolicy.Dispatch(client, CloseProcess") < body.index("CloseBoardWithConstraintViews(client, path);")
     # Exactly one declaration: Altium's own error, pressed only on Close, only after an exact registry fingerprint check.
     declared = _between(BOARD, "AdvancedKeyErrorOnly =", "internal static string VerifyAdvancedKeyError(")
-    assert declared.count("new(") == 2 and '"TShowException", "Error", "TXPSplitButton", "Close"' in declared
+    # Two declarations of the same dialog: the H67 form pressed only on Close, the H87 crash-report form closed only
+    # with WM_CLOSE (its "Send and Close" button is never pressed); both after an exact registry fingerprint check.
+    assert declared.count("new(") == 4 and '"TShowException", "Error", "TXPSplitButton", "Close"' in declared
     assert 'Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyError)' in declared
+    send = declared[declared.index("AdvancedKeyErrorSendVariantAlias"):]
+    assert '"TShowException", "Error", "TXPSplitButton", "Send and Close"' in send
+    assert "Activation: ActionDialogPolicy.ControlActivation.WindowClose" in send
+    assert 'Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyErrorSendVariant)' in send
     assert "Deferred" not in declared and "HandleDeclared(" not in BOARD
     for forbidden in ("SetState_UseConstraintManager", "SetState_ConstraintManagerData", "ReOverlay", "SendInput", "PostMessage",
-                      "File.WriteAllBytes", "File.WriteAllText", "ControlActivation", "wsm.Save"):
+                      "File.WriteAllBytes", "File.WriteAllText", "wsm.Save"):
         assert forbidden not in BOARD, forbidden
+    # The only activation the board code names is the WM_CLOSE of the crash-report form (no button press).
+    assert BOARD.count("ControlActivation") == 1 and "ControlActivation.WindowClose" in BOARD
 
 
 def test_board_migration_admits_the_error_only_after_the_constraint_manager_document_closes():
