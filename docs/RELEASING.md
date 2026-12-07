@@ -16,6 +16,8 @@ into the wheel and attests every asset. What the attestations prove: [SECURITY.m
    zip runs on every supported Altium (26.12 and later; `etch_product.ALTIUM_MINIMUM_SUPPORTED`). `-AltiumRefs` names a folder with that Altium's `X2.EXE` and `System`
    folder copied from an Altium 26.10.1.5 installation (default `ETCH_ALTIUM_REFS`, else
    `C:\Etch\altium-refs\26.10.1.5`); it stays outside the repository because Altium's binaries are proprietary.
+   The set also holds `Extensions\Draftsman\Altium.Designer.PcbDrawing.dll` from Altium 26.12.2.9 (Draftsman is an
+   extension, not in `System`); `-Release` checks its sha256 against `etch_product.ALTIUM_DRAFTSMAN_SHA256`.
    `build-plugin.ps1 -Release` stops with a clear message when the set is missing, incomplete or another Altium
    version, and `etch plugin package --release` refuses a build whose surface manifest says it compiled against
    anything else (`PACKAGE_ALTIUM_REFS`). The zip records `altium_compiled_against`.

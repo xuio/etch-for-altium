@@ -37,6 +37,24 @@ NOT_SELF_TESTABLE = {
 }
 
 
+#: Families the maintainers prove by hand on the release build and put on the maintainer list
+#: (``scripts/make_altium_compat_list.py --proven``), with the routes that proof covers and the documented limits.
+MAINTAINER_PROVEN = {
+    "harness-multiboard": {
+        "routes": ["harness.apply", "multiboard.apply", "multiboard.assembly.apply"],
+        "limits": ["the self test covers the family only when multi-board writes are on; otherwise the hand proof "
+                   "on scratch copies is the evidence"],
+    },
+    "draftsman": {
+        "routes": ["design.draftsman.drawing.plan", "design.draftsman.drawing.apply", "design.draftsman.drawing.export"],
+        "limits": ["generated tables (BOM, drill table, layer-stack legend) only on the first sheet "
+                   "(DRAFTSMAN_TABLE_FIRST_SHEET_ONLY): assembly and fabrication drawings are separate single-sheet documents",
+                   "a new fabrication view draws only the board outline",
+                   "Altium prints the drill table's Plated column with fixed Russian yes/no words",
+                   "no title block or sheet template"],
+    },
+}
+
 class CaseSkipped(RuntimeError):
     """A case that cannot run on this host for a stated reason (``skipped(reason)``, never ``failed``)."""
 

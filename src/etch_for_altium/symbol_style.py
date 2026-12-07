@@ -64,6 +64,11 @@ class Rules:
         self.unused_separate = bool(s["grouping"]["unused_pin_classes_have_separate_contiguous_groups"])
         nc = s["pin_semantics"]["nc_pins"]
         self.nc_name, self.nc_electrical, self.nc_visible = re.compile(nc["name_regex"]), nc["electrical_type"], bool(nc["visible"])
+        boot = s["pin_semantics"].get("bootstrap_pins") or {}
+        self.bootstrap_role = str(boot.get("role", "supply"))
+        self.bootstrap_name = re.compile(boot["name_regex"]) if boot.get("name_regex") else None
+        self.bootstrap_power_name = re.compile(boot["power_or_passive_name_regex"]) if boot.get("power_or_passive_name_regex") else None
+        self.regulator_channel_groups = dict(p.get("part_data.regulator_channel_groups", {}) or {})
         prefixes = s["designator_prefixes"]
         self.connector_prefixes = tuple(prefixes["connector_prefixes"])
         self.legacy_connector_prefixes = tuple(p for p in prefixes.get("legacy_connector_prefixes") or ()
@@ -124,6 +129,21 @@ class Rules:
         want = self.class_prefixes.get(cls)
         if want is None or prefix == want: return None
         return f"{cls} prefix {prefix or '-'} is not {want} (symbol.designator_prefixes.by_class.{cls})"
+
+    def regulator_channels(self, symbol: str) -> re.Pattern | None:
+        """Channel-pin pattern of a regulator named in ``part_data.regulator_channel_groups`` (key = the symbol name or
+        one of its ``-``/``_`` tokens, e.g. ``RK806`` for ``U-RK806-1``). The value names the channel families: a list,
+        ``{"channels": [...]}``, or text whose upper-case words are the families ("preserve source BUCK/PLDO/NLDO
+        groups"). A channel pin is a family name plus its number (PLDO1, NLDO_4)."""
+        for key, value in self.regulator_channel_groups.items():
+            if not (key.upper() == symbol.upper() or re.search(rf"(^|[-_]){re.escape(key)}($|[-_])", symbol, re.I)):
+                continue
+            if isinstance(value, dict): families = value.get("channels") or []
+            elif isinstance(value, list): families = value
+            else: families = re.findall(r"\b[A-Z][A-Z0-9]*[A-Z]\b", str(value))
+            families = [str(f).upper() for f in families] or ["BUCK", "DCDC", "LDO", "PLDO", "NLDO"]
+            return re.compile(r"^(" + "|".join(map(re.escape, families)) + r")_?\d+$")
+        return None
 
     def reviewed_minimum(self, symbol: str, part: int) -> int:
         value = self.profile.exception_value(f"{symbol}:{part}", "symbol.body.minimum_width_mil")

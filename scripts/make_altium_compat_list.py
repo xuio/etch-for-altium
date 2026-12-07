@@ -18,6 +18,9 @@ One entry per Altium build, for one etch version and one etch build (its Altium 
 - ``--surface-manifest`` (sha256 of the uncompressed JSON, as the plugin reports it) or ``--surface-sha256``: the
   built etch's Altium surface, the same value ``GET /v1/altium-compat`` reports as ``surface_sha256``. That is the
   worker's manifest (``Etch.Worker`` build output), not the plugin project's.
+- ``--proven FAMILIES``: families the maintainers proved by hand on this build (comma list; only names in
+  ``etch_upgrade_families.MAINTAINER_PROVEN``: harness-multiboard, draftsman). They are added to every entry built in
+  this run, and the entry records them with their documented limits under ``hand_proven``.
 - ``--previous``: the last published list. The new serial is one above its serial, and its entries for other
   etch versions or Altium builds are carried over (``--no-carry`` drops them). Without it the serial is 1.
 
@@ -39,6 +42,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from etch_for_altium import etch_compat  # noqa: E402
+from etch_for_altium.etch_upgrade_families import MAINTAINER_PROVEN  # noqa: E402
 
 RECEIPT_SCHEMA = "org.etch.upgrade-selftest-receipt"
 SURFACE_SCHEMA = "org.etch.altium-surface"
@@ -113,8 +117,22 @@ def _key(entry: dict) -> tuple:
     return entry.get("etch_version"), entry.get("altium_version"), tuple(sorted((entry.get("altium_modules_sha256") or {}).items()))
 
 
+def with_proven(entry: dict, proven: list[str]) -> dict:
+    """``entry`` plus the hand-proven families (``--proven``) and their documented limits."""
+    unknown = sorted(set(proven) - set(MAINTAINER_PROVEN))
+    if unknown:
+        raise ListError(f"--proven names {', '.join(unknown)}: only {', '.join(sorted(MAINTAINER_PROVEN))} have a "
+                        "documented hand proof (etch_upgrade_families.MAINTAINER_PROVEN)")
+    if not proven:
+        return entry
+    return {**entry, "families": sorted(set(entry["families"]) | set(proven)),
+            "hand_proven": {name: {"routes": list(MAINTAINER_PROVEN[name]["routes"]),
+                                   "limits": list(MAINTAINER_PROVEN[name]["limits"])} for name in sorted(set(proven))}}
+
+
 def build_list(*, etch_version: str, surface_sha256: str, sources: list[tuple], module_names: list[str] | None = None,
-               previous: dict | None = None, carry: bool = True, issued_utc: str | None = None) -> dict:
+               previous: dict | None = None, carry: bool = True, issued_utc: str | None = None,
+               proven: list[str] | None = None) -> dict:
     """The list document. ``sources`` = ``("receipt", path)`` / ``("manual", version, system_dir, families)``."""
     surface = _check_sha(surface_sha256, "the surface sha256")
     names = list(module_names or [])
@@ -128,7 +146,7 @@ def build_list(*, etch_version: str, surface_sha256: str, sources: list[tuple], 
                 names = next((sorted(e["altium_modules_sha256"]) for e in previous.get("entries") or []
                               if isinstance(e, dict) and e.get("altium_modules_sha256")), [])
             entry = entry_from_system(source[1], Path(source[2]), source[3], names)
-        built.append({"etch_version": etch_version, "etch_surface_sha256": surface, **entry})
+        built.append({"etch_version": etch_version, "etch_surface_sha256": surface, **with_proven(entry, proven or [])})
     if not built:
         raise ListError("give at least one --receipt or --manual entry")
     keys = [_key(entry) for entry in built]
@@ -174,6 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     surface.add_argument("--surface-sha256")
     parser.add_argument("--receipt", action=_Source, metavar="RECEIPT")
     parser.add_argument("--manual", action=_Source, nargs=3, metavar=("VERSION", "SYSTEM_DIR", "FAMILIES"))
+    parser.add_argument("--proven", default="", help="comma list of hand-proven families (MAINTAINER_PROVEN)")
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--no-carry", action="store_true", help="do not carry over the previous list's other entries")
     parser.add_argument("--issued-utc", help="default: today, 00:00:00Z")
@@ -187,7 +206,8 @@ def main(argv: list[str] | None = None) -> int:
             sha = args.surface_sha256
         previous = check(args.previous.read_bytes()) if args.previous else None
         doc = build_list(etch_version=args.etch_version, surface_sha256=sha, sources=args.sources, module_names=names,
-                         previous=previous, carry=not args.no_carry, issued_utc=args.issued_utc)
+                         previous=previous, carry=not args.no_carry, issued_utc=args.issued_utc,
+                         proven=[name.strip() for name in args.proven.split(",") if name.strip()])
         data = render(doc)
         check(data)
     except (ListError, etch_compat.CompatError, OSError, ValueError) as exc:

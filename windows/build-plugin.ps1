@@ -29,6 +29,14 @@ if (-not $Dotnet -or -not (Test-Path -LiteralPath $Dotnet)) {
 # etch_product.ALTIUM_COMPILE_TARGET (tests check it).
 $CompileTarget = '26.10.1.5'
 $refsHelp = "Copy X2.EXE and the System folder of Altium $CompileTarget to C:\Etch\altium-refs\$CompileTarget (or pass -AltiumRefs <folder> / set ETCH_ALTIUM_REFS); see docs/RELEASING.md."
+# Draftsman is an Altium extension, not part of System. Its document-model assembly is pinned on its own: the
+# reference set also carries Extensions\Draftsman\Altium.Designer.PcbDrawing.dll copied from Altium $DraftsmanTarget
+# (the extension's file version says nothing, so the pin is its sha256). Keep both equal to
+# etch_product.ALTIUM_DRAFTSMAN_REFERENCE / ALTIUM_DRAFTSMAN_SHA256 (tests check it).
+$DraftsmanTarget = '26.12.2.9'
+$DraftsmanSha256 = 'c3d578334439087903d2ec8a32b158870c881d31ce376d53a8a13fe7b3c35e0f'
+$draftsmanHelp = "Copy Extensions\Draftsman\Altium.Designer.PcbDrawing.dll of Altium $DraftsmanTarget into the reference set (<set>\Extensions\Draftsman\); see docs/RELEASING.md."
+$draftsmanArgs = @()
 if ($AltiumRefs -and $AltiumSystem) { throw '-AltiumRefs and -AltiumSystem exclude each other.' }
 if (-not $AltiumRefs -and -not $AltiumSystem) {
     if ($env:ETCH_ALTIUM_REFS) { $AltiumRefs = $env:ETCH_ALTIUM_REFS }
@@ -46,6 +54,17 @@ if ($AltiumRefs) {
         throw "A release build compiles against Altium $CompileTarget; the reference set '$AltiumRefs' is Altium $refsVersion. $refsHelp"
     }
     Write-Host "Compiling against the Altium $refsVersion reference set in $AltiumRefs"
+    $draftsman = Join-Path $AltiumRefs 'Extensions\Draftsman\Altium.Designer.PcbDrawing.dll'
+    if (Test-Path -LiteralPath $draftsman) {
+        $draftsmanSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $draftsman).Hash.ToLowerInvariant()
+        if ($Release -and $draftsmanSha -ne $DraftsmanSha256) {
+            throw "The reference set's Draftsman extension ($draftsman) is not the pinned one of Altium $DraftsmanTarget (sha256 $draftsmanSha). $draftsmanHelp"
+        }
+        $draftsmanArgs = @("-p:EtchDraftsmanAssembly=$draftsman")
+        Write-Host "Draftsman extension: $draftsman"
+    } elseif ($Release) {
+        throw "A release build compiles against the pinned Draftsman extension of Altium $DraftsmanTarget, and the reference set has none. $draftsmanHelp"
+    }
 } elseif ($Release) {
     throw "A release build compiles against the pinned Altium $CompileTarget reference set, not an installed Altium, and none was found. $refsHelp"
 }
@@ -59,7 +78,7 @@ if (-not (Test-Path -LiteralPath $project)) { throw "Project not found: $project
 # Single-node build without the persistent Roslyn build server: keeps memory use low next to a running Altium.
 # --no-incremental: the reloadable worker links source files from the plugin project, and MSBuild does not
 # always notice an edit to a linked file. A stale worker would advertise a hash that does not match its source.
-& $Dotnet build $project -c Release --no-incremental --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:AltiumSystem=$AltiumSystem -p:RestoreIgnoreFailedSources=true "-p:EtchReleaseBuild=$(if($Release){'true'}else{'false'})"
+& $Dotnet build $project -c Release --no-incremental --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:AltiumSystem=$AltiumSystem -p:RestoreIgnoreFailedSources=true "-p:EtchReleaseBuild=$(if($Release){'true'}else{'false'})" @draftsmanArgs
 if ($LASTEXITCODE -ne 0) { throw "Managed plugin build failed with exit code $LASTEXITCODE" }
 $output = Join-Path (Split-Path -Parent $project) 'bin\Release\net8.0-windows'
 Get-ChildItem -LiteralPath $output -File | Select-Object Name,Length,@{n='sha256';e={(Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()}}

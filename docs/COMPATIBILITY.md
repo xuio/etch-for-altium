@@ -57,4 +57,5 @@ release: [ALTIUM-UPDATES.md](ALTIUM-UPDATES.md).
 - **Source builds and via-mask seeds.** Fixed after 1.8.1: the via state that needed a seed library (paste off,
   solder mask manual 2.5 mil, tented top and bottom) is made in memory, so a plugin built from a source checkout
   runs those `library.apply` steps too. With 1.8.1 and older source builds they fail with
-  `PROVIDER_VIA_SEED_RESOURCE_MISSING`; release zips are not affected.
+  `PROVIDER_VIA_SEED_RESOURCE_MISSING`; release zips are not affected. Since then no seed library is built in at
+  all: an Altium that refuses the in-memory seed answers `PROVIDER_VIA_SEED_SYNTHESIS_FAILED`.

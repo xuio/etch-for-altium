@@ -894,8 +894,6 @@ internal static class LibraryMutationActions
 
     private const string ProviderPadSeedResource = "Etch.ProviderPadMaskSeeds.PcbLib";
     private const string ProviderPadSeedSha256 = "dae27acac62b339f0030dc5eed16dc1d2ead92f31f0076ec5b7ccab93e951966";
-    private const string ProviderViaSeedResource = "Etch.ProviderViaMaskSeeds.PcbLib";
-    private const string ProviderViaSeedSha256 = "a650c6aeeb913e08618e6e00a65e47eae39d0d0acbd1074e719608fade8c88a4";
 
     private static IReadOnlyDictionary<PadSeedKey, PCB.IPCB_Pad> CapturePadSeeds(PCB.IPCB_ServerInterface server, PCB.IPCB_Library library)
     {
@@ -1000,45 +998,16 @@ internal static class LibraryMutationActions
         var required = new ViaSeedKey(false, AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask"), 0, AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"), 25000, true, true, false);
         if (!result.ContainsKey(required) && SynthesizeViaSeed(server, required) is { } synthesized)
             result.Add(required, synthesized);
-        // Fallback for an Altium that does not publish the factory via cache: the embedded seed library, when built in.
+        // No seed library exists any more: an Altium that does not publish the factory via cache cannot take this state.
         if (!result.ContainsKey(required))
-        {
-            var assembly = typeof(LibraryMutationActions).Assembly;
-            using var embedded = assembly.GetManifestResourceStream(ProviderViaSeedResource) ?? throw new ApiException(500, "PROVIDER_VIA_SEED_RESOURCE_MISSING", ProviderViaSeedResource);
-            using var memory = new MemoryStream();
-            embedded.CopyTo(memory);
-            var bytes = memory.ToArray();
-            var actual = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-            if (!actual.Equals(ProviderViaSeedSha256, StringComparison.Ordinal))
-                throw new ApiException(500, "PROVIDER_VIA_SEED_HASH_MISMATCH", "Embedded native via seed failed its content hash.", new
-                {
-                    expected = ProviderViaSeedSha256,
-                    actual
-                });
-            var root = Path.Combine(EtchPaths.ProgramDataProductRoot, "provider-assets");
-            Directory.CreateDirectory(root);
-            var path = Path.Combine(root, ProviderViaSeedSha256 + ".PcbLib");
-            if (!File.Exists(path) || !HashFile(path).Equals(ProviderViaSeedSha256, StringComparison.Ordinal))
-            {
-                var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                File.WriteAllBytes(temporary, bytes);
-                File.Move(temporary, path, true);
-            }
-            var provider = PCB.IPCB_ServerInterfaceHelper.LoadPCBLibraryFromFile(server, path) ?? throw new ApiException(500, "PROVIDER_VIA_SEED_LOAD_FAILED", path);
-            // As with pad cache seeds, the replicated via retains lazy native
-            // serializer state owned by this source library. Keep the compact
-            // provider loaded for the Altium session.
-            Capture(provider);
-            if (!result.ContainsKey(required))
-                throw new ApiException(500, "PROVIDER_VIA_SEED_STATE_MISSING", "Embedded native via seed does not expose the promised mask/tenting state.");
-        }
+            throw new ApiException(500, "PROVIDER_VIA_SEED_SYNTHESIS_FAILED", "This Altium does not accept the native via mask/tenting seed (factory via cache); the via state cannot be written.");
         return result;
     }
 
     /// <summary>The via mask/tenting seed made in memory. A factory via that no component owns yet publishes
     /// IPCB_Via.Cache: the manual solder-mask expansion goes there first, then the modes, the paste flag and tenting
     /// (a mode change rebuilds the projected fields). Null when this Altium refuses any step or the state does not
-    /// read back exactly; the caller then falls back to the embedded seed library.</summary>
+    /// read back exactly; the caller then refuses the step (PROVIDER_VIA_SEED_SYNTHESIS_FAILED).</summary>
     private static PCB.IPCB_Via? SynthesizeViaSeed(PCB.IPCB_ServerInterface server, ViaSeedKey required)
     {
         try

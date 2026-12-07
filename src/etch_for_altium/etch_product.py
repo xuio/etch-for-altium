@@ -35,6 +35,11 @@ PLUGIN_BUILD_OUTPUT = f"{PLUGIN_PROJECT_DIR}/bin/Release/net8.0-windows"
 #: The oldest supported Altium: every release compiles against its reference set (windows/build-plugin.ps1 keeps the
 #: same value) and runs on it and on every later supported Altium.
 ALTIUM_COMPILE_TARGET = "26.10.1.5"
+#: Draftsman is an Altium extension outside System: the reference set also carries
+#: ``Extensions/Draftsman/Altium.Designer.PcbDrawing.dll`` from this Altium, pinned by its sha256 (its file version is
+#: a constant 1.0.0.0). windows/build-plugin.ps1 keeps the same values; a release build refuses another file.
+ALTIUM_DRAFTSMAN_REFERENCE = "26.12.2.9"
+ALTIUM_DRAFTSMAN_SHA256 = "c3d578334439087903d2ec8a32b158870c881d31ce376d53a8a13fe7b3c35e0f"
 #: The oldest Altium etch supports (major.minor). The build still compiles against ALTIUM_COMPILE_TARGET's reference
 #: set (an internal build detail); on an older Altium setup refuses, doctor fails and no new qualification is recorded.
 ALTIUM_MINIMUM_SUPPORTED = "26.12"
