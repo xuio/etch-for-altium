@@ -2395,6 +2395,33 @@ Altium's *Update From Libraries* as a hash-bound plan/apply pair, typed SDK call
 - `schematic.library.make {path, output_path}` writes a new SchLib with every symbol the SchDoc's project uses
   (`ISch_Document.CreateLibraryFromProject`, quiet).
 
+### Multi-channel design (`schematic.channels.*`, preview)
+
+- `schematic.channels.inspect {project_path, artifact_path?}` compiles the project and returns the naming options
+  (`room_naming_style`, `designator_format`, `room_level_separator`), each sheet symbol as the compiler lists it (a
+  repeated symbol once per channel: `DIG1`, `DIG2`, same unique ID) and, per physical document, the channel index,
+  prefix and parts with their physical designators (for example `R1_DIG1`).
+- `schematic.channels.plan {project_path, desired}` with `desired = {channels: [{document, stable_id, name, first,
+  last} | {document, stable_id, single: true}], naming: {...}, rooms: {"Channel.SchDoc": true}}` compares the
+  sheet-symbol designator text, the project options and, per child sheet named in `rooms`, its class generation
+  (Project Options » Class Generation: a component class per channel with rooms; read and set through the public
+  `IWSM_Project.DM_DocumentClassGenerationOptions`). `.apply` takes the same fields plus `expected_plan_hash`,
+  writes the `ISch_SheetName` text, sets the options through `IWSM_Project`, saves, re-plans (must be empty) and
+  compiles. After a Repeat change it closes the sheets, reloads the project from the saved files and checks the
+  compiled channel count; any failure restores the SchDoc and PrjPcb backups and drops the in-memory project.
+- A Repeat change reloads the project, which would close documents someone has open: apply refuses first with
+  `CHANNELS_PROJECT_DOCUMENTS_OPEN` (409, the open file names) before any write. Option-only changes (naming, rooms)
+  keep the loaded project and work with the documents open.
+- Lifecycle: a SchDoc of a loaded multi-channel project comes up modified from the open alone (the repeated child and
+  its parent; files unchanged; the compile itself changes nothing), and the host cannot fingerprint it because
+  component model primitives (`eImplementation`, `eImplementationMap`) have no bounding rectangle. The channel
+  actions therefore open the sheets before loading the project and never reopen them inside it.
+- Proven on Altium 26.12: Repeat(DIG,1,2) to (DIG,1,3) applies with 3 compiled channels and an empty second plan;
+  the rooms option toggles off and on with empty second plans. Then the ECO from the schematic (`etch eco --apply`)
+  adds one component class and one room per channel, named by the channel options (rooms `CH1`, `CH2`, class `CH1` =
+  `D1_CH1`, `R1_CH1`, `TP1_CH1`, `TP2_CH1`); `pcb.rooms.inspect` reads them back. `examples/demo-channels` holds the
+  two-sheet demo book (`scripts/generate_channels_book.py`).
+
 ### Try a pin swap in memory (`design.annotation_swap.trial`)
 
 `design.annotation_swap.trial` runs an unblocked, hash-bound `native-normalize`

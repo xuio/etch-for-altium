@@ -883,6 +883,11 @@ ACTIONS: dict[str, dict] = {
         "instances": "value", "path": "design-doc",
     }),
     'schematic.block.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'schematic.channels.apply': _d('write-design', {
+        "desired": "value", "expected_plan_hash": "handle", "project_path": "design-doc",
+    }),
+    'schematic.channels.inspect': _d('read', {"artifact_path": "output-path", "project_path": "design-doc"}),
+    'schematic.channels.plan': _d('read', {"artifact_path": "output-path", "desired": "value", "project_path": "design-doc"}),
     'schematic.check': _d('write-host', {
         "artifact_path": "output-path", "capture_directory": "output-path", "close_project_after": "write-flag",
         "contract_path": "input-path", "index_path": "input-path", "path": "design-doc", "report_path": "output-path",

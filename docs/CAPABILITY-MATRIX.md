@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **307**.
+Total actions: **310**.
 
 ## connectivity
 
@@ -314,6 +314,9 @@ Total actions: **307**.
 | `schematic.apply` | `available` | yes | yes | Backup-first SchDoc wire/bus/label/port/power/graphic authoring with safe-save, close/reopen read-back and rollback; T/Y junctions are persisted as wire topology by schematic.sheet_plan.apply. |
 | `schematic.block.apply` | `available` | yes | yes | Create or update native reusable/hierarchical block instances with rollback and close/reopen readback. |
 | `schematic.block.inspect` | `available` | no | yes | Inspect native reusable and hierarchical sheet symbols, entries and parameters. |
+| `schematic.channels.apply` | `available` | yes | yes | Apply a hash-bound channels plan (sheet-symbol Repeat designators, project channel naming), compile, empty second plan, compiled channel readback, rollback. |
+| `schematic.channels.inspect` | `available` | no | yes | Compile a multi-channel project and read back its Repeat() sheet symbols, channel naming options and compiled channels (physical designators per channel). |
+| `schematic.channels.plan` | `available` | no | yes | Multi-channel plan: Repeat(name,first,last) on sheet symbols and the project channel/room naming options against the live project. |
 | `schematic.component_links.apply` | `available` | yes | yes | Relocate native SchDoc component source and footprint links with rollback and readback. |
 | `schematic.component_links.inspect` | `available` | no | yes | Inspect native source-library and footprint datafile links on SchDoc components. |
 | `schematic.component_links.plan` | `available` | no | yes | Hash-bound plan for relocating SchDoc component source and footprint library links. |

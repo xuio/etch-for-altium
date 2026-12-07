@@ -143,8 +143,15 @@ internal static class OpenedModifiedDocuments
                     text.Append(value.Internal_GetState_ObjectId()).Append('|').Append(value.GetState_UniqueId()).Append('|');
                     if (value is SCH.ISch_GraphicalObject graphical)
                     {
-                        var box = SCH.ISch_GraphicalObjectHelper.BoundingRectangle(graphical);
-                        text.Append(box.X1).Append(',').Append(box.Y1).Append(',').Append(box.X2).Append(',').Append(box.Y2);
+                        // Some primitives have no bounding rectangle (BoundingRectangle throws "Interface not supported",
+                        // live 2026-12-07 on a repeated-channel project); a fixed marker keeps the fingerprint
+                        // deterministic instead of making the whole document unverifiable.
+                        try
+                        {
+                            var box = SCH.ISch_GraphicalObjectHelper.BoundingRectangle(graphical);
+                            text.Append(box.X1).Append(',').Append(box.Y1).Append(',').Append(box.X2).Append(',').Append(box.Y2);
+                        }
+                        catch (System.Runtime.InteropServices.COMException) { text.Append("no-bounds"); }
                     }
                     text.Append('\n');
                 }
