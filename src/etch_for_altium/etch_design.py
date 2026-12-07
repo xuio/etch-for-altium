@@ -33,8 +33,8 @@ VERSION = "1.6.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BO
 # 1.6.0: components carry "pin_types" (pin -> Altium pin electrical type: "Input", "IO", "Output", "OpenCollector",
 # "Passive", "HiZ", "OpenEmitter", "Power") when the compiled connectivity reports it; "classes" carries
 # "schematic_differential_pairs" and "project" carries "variant_variations" (variant -> designator -> kind/alternate)
-# when the readback reports them; "project" carries "sheet_hierarchy" (SchDoc -> child SchDocs) and "compile"
-# (compiled, needs_compile, violation_count of the project scope). Older exports
+# when the readback reports them; "project" carries "sheet_hierarchy" (SchDoc -> child SchDocs, from the compiled
+# connectivity) and "compile" (compiled, needs_compile, violation_count, when a readback carries them). Older exports
 # simply lack these keys.
 DIFF_SCHEMA = "org.etch.design-diff"
 #: 1.3.0: component parameter changes are per parameter ({"added", "removed", "changed"}), rotations compare mod 360
@@ -250,7 +250,7 @@ def normalize(state: dict) -> dict:
                     "variants": sorted(row.get("name") or row.get("description") or "" for row in (project.get("variants") or {}).get("variants") or []),
                     "documents": sorted(_basename(row.get("path") if isinstance(row, dict) else row) for row in project.get("documents") or []),
                     **({"variant_variations": variations} if (variations := _variant_variations(project)) else {}),
-                    **({"sheet_hierarchy": tree} if (tree := _sheet_hierarchy(project)) else {}),
+                    **({"sheet_hierarchy": tree} if (tree := _sheet_hierarchy(schematic)) else {}),
                     **({"compile": {key: project[key] for key in ("compiled", "needs_compile", "violation_count") if key in project}}
                        if any(key in project for key in ("compiled", "needs_compile", "violation_count")) else {})},
         "components": dict(sorted(components.items(), key=lambda pair: _natural(pair[0]))),
@@ -302,11 +302,10 @@ def _variant_variations(project: dict) -> dict:
     return dict(sorted(result.items()))
 
 
-def _sheet_hierarchy(project: dict) -> dict:
-    """SchDoc name -> the SchDoc names its sheet symbols reference, for project readbacks that report ``child_documents``."""
-    rows = [row for row in project.get("documents") or [] if isinstance(row, dict) and "child_documents" in row]
-    return {_basename(row.get("path")): sorted(row.get("child_documents") or []) for row in
-            sorted(rows, key=lambda row: str(_basename(row.get("path")))) if str(row.get("path") or "").lower().endswith(".schdoc")}
+def _sheet_hierarchy(schematic: dict) -> dict:
+    """SchDoc name -> the SchDoc names its sheet symbols reference, from the compiled connectivity ``sheet_hierarchy``."""
+    return {_basename(row.get("sheet")): sorted(row.get("children") or []) for row in schematic.get("sheet_hierarchy") or []
+            if isinstance(row, dict) and row.get("sheet")}
 
 
 def _variation_kind(value: Any) -> str:

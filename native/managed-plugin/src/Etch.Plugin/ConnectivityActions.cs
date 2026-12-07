@@ -112,6 +112,7 @@ internal static class ConnectivityActions
             net_classes = netClasses,
             component_classes = componentClasses,
             differential_pairs = DifferentialPairs(document),
+            sheet_hierarchy = SheetHierarchy(project),
             authority = "AD26 compiled EDP flattened document; schematic edits remain wires/labels/ports/directives rather than synthetic net objects"
         };
     }
@@ -387,6 +388,27 @@ internal static class ConnectivityActions
                 backup
             });
         }
+    }
+
+    /// <summary>Each logical SchDoc of the project with the file names of the sheets its sheet symbols reference
+    /// (IDocument.DM_ChildDocuments of the compiled project), sorted. Lives in the connectivity result because design-state
+    /// scope values drop non-physical document rows.</summary>
+    private static object[] SheetHierarchy(IProject project)
+    {
+        var rows = new SortedDictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < project.DM_LogicalDocumentCount(); index++)
+        {
+            var document = IProjectHelper.DM_LogicalDocuments(project, index);
+            var name = Path.GetFileName(document?.DM_FullPath() ?? "");
+            if (document is null || !name.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var children = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var child = 0; child < document.DM_ChildDocumentCount(); child++)
+                if (Path.GetFileName(document.DM_ChildDocuments(child)?.DM_FullPath()) is { Length: > 0 } childName)
+                    children.Add(childName);
+            rows[name] = [.. children];
+        }
+        return rows.Select(row => (object)new { sheet = row.Key, children = row.Value }).ToArray();
     }
 
     /// <summary>Compiled differential pairs (positive/negative net names) of the flattened document, sorted.</summary>

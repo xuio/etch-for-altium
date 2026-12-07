@@ -209,8 +209,6 @@ def test_export_without_pin_types_says_so():
 def test_normalize_carries_pin_types_pairs_variations_hierarchy_and_compile_state():
     state = {"project_path": "C:/w/Demo.PrjPcb", "scope_values": {
         "project": {"compiled": True, "needs_compile": True, "violation_count": 3,
-                    "documents": [{"path": "C:/w/Top.SchDoc", "child_documents": ["Child.SchDoc"]},
-                                  {"path": "C:/w/Child.SchDoc", "child_documents": []}, {"path": "C:/w/Demo.PcbDoc"}],
                     "variants": {"variants": [{"name": "Lite", "variations": [
                         {"designator": "R2", "kind": "eVariation_NotFitted", "alternate_part": ""},
                         {"designator": "U1", "kind": "eVariation_Alternate", "alternate_part": "MCU-LITE"}]}, {"name": "Old"}]}},
@@ -218,7 +216,8 @@ def test_normalize_carries_pin_types_pairs_variations_hierarchy_and_compile_stat
             "nets": [{"name": "EN", "pins": [{"designator": "U1", "pin": "1", "pin_name": "EN", "electrical": "eElectricInput"},
                                              {"designator": "U2", "pin": "3", "electrical": "eElectricOpenCollector"}]}],
             "parts": [{"designator": "U1"}, {"designator": "U2"}],
-            "differential_pairs": [{"positive_net": "D_P", "negative_net": "D_N"}]}}}}
+            "differential_pairs": [{"positive_net": "D_P", "negative_net": "D_N"}],
+            "sheet_hierarchy": [{"sheet": "Child.SchDoc", "children": []}, {"sheet": "Top.SchDoc", "children": ["Child.SchDoc"]}]}}}}
     document = etch_design.normalize(state)
     assert document["version"] == "1.6.0"
     assert document["components"]["U1"]["pin_types"] == {"1": "Input"}

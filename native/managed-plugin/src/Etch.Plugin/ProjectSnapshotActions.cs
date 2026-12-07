@@ -37,16 +37,6 @@ internal static class ProjectSnapshotActions
         return SnapshotCore(client, parameters, project, true);
     }
 
-    /// <summary>File names of the sheets this logical document's sheet symbols reference (the compiled hierarchy), sorted.</summary>
-    private static string[] ChildDocuments(IDocument document)
-    {
-        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (var index = 0; index < document.DM_ChildDocumentCount(); index++)
-            if (System.IO.Path.GetFileName(document.DM_ChildDocuments(index)?.DM_FullPath()) is { Length: > 0 } name)
-                names.Add(name);
-        return [.. names];
-    }
-
     private static object SnapshotCore(IClient client, JsonElement parameters, EDP.IProject project, bool compiled)
     {
         var documents = new List<object>();
@@ -73,8 +63,7 @@ internal static class ProjectSnapshotActions
                 net_count = document.DM_NetCount(),
                 port_count = document.DM_PortCount(),
                 harness_connector_count = document.DM_HarnessConnectorCount(),
-                harness_net_count = document.DM_HarnessNetCount(),
-                child_documents = ChildDocuments(document)
+                harness_net_count = document.DM_HarnessNetCount()
             });
         }
         var projectRequest = JsonSerializer.SerializeToElement(new

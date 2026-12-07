@@ -2802,12 +2802,13 @@ The export reads these fields from the compiled model:
   the flattened document's `DM_DifferentialPairs`).
 - `variant.inspect` / the `project` scope: each variant carries `variations` (`designator`, `kind` from
   `DM_VariationKind`, `alternate_part`).
-- project snapshot documents carry `child_documents`, the file names of the sheets their sheet symbols reference
-  (`IDocument.DM_ChildDocuments`).
+- the same connectivity result carries `sheet_hierarchy`: each logical SchDoc with the file names of the sheets its
+  sheet symbols reference (`IDocument.DM_ChildDocuments`).
 
 The export writes these to `components[*].pin_types`, `classes.schematic_differential_pairs`,
-`project.variant_variations` and `project.sheet_hierarchy`. It also writes `project.compile` (`compiled`,
-`needs_compile`, `violation_count`), and `etch summary` reports `stale` from it. Older exports lack these keys.
+`project.variant_variations` and `project.sheet_hierarchy`. `project.compile` (`compiled`, `needs_compile`,
+`violation_count`) is written only when a readback carries it; design-state scope values drop these observation
+fields, so a live export has none and `etch summary` reports `stale: null`. Older exports lack these keys.
 In that case, driver filters and the hierarchy return a note instead of an answer.
 
 `etch erc-config` reads the existing `project.options.pull`, which uses the typed project option getters
