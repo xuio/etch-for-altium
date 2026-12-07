@@ -615,7 +615,7 @@ internal static class DesignPcbStateActions
         var library = PCB.IPCB_BoardHelper.GetState_PadViaLibrary(board) ?? throw new ApiException(422, "PAD_VIA_LIBRARY_UNAVAILABLE", "");
         var manager = PCB.IPCB_ServerInterfaceHelper.GetState_PadViaLibraryManager(server) ?? throw new ApiException(422, "PAD_VIA_LIBRARY_MANAGER_UNAVAILABLE", "");
         var existing = Enumerable.Range(0, library.GetState_Count()).Select(index => PCB.IPCB_PadViaLibraryHelper.GetState_Template(library, index))
-            .Where(value => value is PCB.IPCB_ViaTemplate).ToDictionary(value => value.GetState_TemplateName() ?? "", StringComparer.OrdinalIgnoreCase);
+            .Where(value => AltiumCast.ViaTemplate(value) is not null).ToDictionary(value => value.GetState_TemplateName() ?? "", StringComparer.OrdinalIgnoreCase);
         var layerStack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
         var layers = NativeLayers(layerStack).ToDictionary(LayerId);
         foreach (var resource in resources)
@@ -629,7 +629,7 @@ internal static class DesignPcbStateActions
                 PCB.IPCB_PadViaLibraryHelper.AddTemplate_1(library, template);
                 setter();
             }
-            if (template is not PCB.IPCB_ViaTemplate via)
+            if (AltiumCast.ViaTemplate(template) is not { } via)
                 throw new ApiException(422, "VIA_PROFILE_TYPE_MISMATCH", name);
             template.SetState_TemplateName(name);
             template.SetState_TemplateDescription(spec["description"]?.GetValue<string>() ?? "");

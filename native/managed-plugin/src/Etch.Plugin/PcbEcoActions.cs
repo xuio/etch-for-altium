@@ -808,27 +808,44 @@ internal static partial class PcbEcoActions
             if (!string.IsNullOrWhiteSpace(text))
                 fields[prefix + "_" + name] = text.Trim();
         }
-        if (value is EDP.INetItem pin)
+        // Type tests on Altium objects always succeed, so each typed read runs into a staging map and only a read
+        // that Altium accepted (no "Interface not supported") is kept.
+        var staged = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        void Stage(string name, string? text)
         {
-            Put("unique_id", pin.DM_FullUniqueId());
-            Put("designator", pin.DM_FullPhysicalPartDesignator());
-            Put("terminal", pin.DM_PinNumber());
-            if (pin.Internal_DM_OwnerNetLogical() is EDP.INet net)
-                Put("net_name", net.DM_NetName());
-            return;
+            if (!string.IsNullOrWhiteSpace(text))
+                staged[name] = text;
         }
-        if (value is EDP.IPart part)
+        bool Typed(Action read)
         {
-            Put("unique_id", part.DM_UniqueId());
-            Put("source_unique_id", part.DM_SourceUniqueId());
-            Put("designator", part.DM_FullPhysicalDesignator() ?? part.DM_PhysicalDesignator());
-            return;
+            staged.Clear();
+            if (!AltiumCast.TryTyped(read))
+                return false;
+            foreach (var pair in staged)
+                Put(pair.Key, pair.Value);
+            return true;
         }
-        if (value is EDP.INet nativeNet)
+        var raw = (object)value;
+        if (Typed(() =>
         {
-            Put("net_name", nativeNet.DM_NetName());
+            var pin = (EDP.INetItem)raw;
+            Stage("unique_id", pin.DM_FullUniqueId());
+            Stage("designator", pin.DM_FullPhysicalPartDesignator());
+            Stage("terminal", pin.DM_PinNumber());
+            if (pin.Internal_DM_OwnerNetLogical() is { } net)
+                Stage("net_name", ((EDP.INet)(object)net).DM_NetName());
+        }))
             return;
-        }
+        if (Typed(() =>
+        {
+            var part = (EDP.IPart)raw;
+            Stage("unique_id", part.DM_UniqueId());
+            Stage("source_unique_id", part.DM_SourceUniqueId());
+            Stage("designator", part.DM_FullPhysicalDesignator() ?? part.DM_PhysicalDesignator());
+        }))
+            return;
+        if (Typed(() => Stage("net_name", ((EDP.INet)raw).DM_NetName())))
+            return;
         foreach (var pair in new[] { ("DM_UniqueId", "unique_id"), ("DM_FullUniqueId", "unique_id"), ("DM_SourceUniqueId", "source_unique_id"), ("DM_FullPhysicalPartDesignator", "designator"), ("DM_PhysicalDesignator", "designator"), ("DM_SourceDesignator", "designator"), ("DM_PinNumber", "terminal"), ("DM_NetName", "net_name"), ("DM_FullNetName", "net_name") })
         {
             try

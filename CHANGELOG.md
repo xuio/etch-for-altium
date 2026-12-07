@@ -5,6 +5,15 @@ which always share one version number.
 
 ## Unreleased
 
+### Fixed
+
+- Altium 26.12 answers every .NET type test on its objects (`is`, `as`, type patterns) with "yes"; only a later call
+  on the wrong kind fails with "Interface not supported". Code that told kinds apart that way now checks Altium's
+  object id first (new `AltiumCast` helper): diagnostic resolution of PCB messages, pad/via/polygon lookups in PCB
+  construction, split-plane readback, testpoint side of pads, via-template profiles and mirror checks, footprint
+  pad state, and the ECO object identity fields (pins, parts, nets). A source test lists every remaining type test
+  on an Altium interface with the reason its kind is already fixed (`native/managed-plugin/altium-type-tests.json`).
+
 ### Added
 
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR

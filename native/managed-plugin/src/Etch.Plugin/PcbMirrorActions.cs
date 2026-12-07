@@ -355,7 +355,7 @@ internal static class PcbMirrorActions
         for (var index = 0; index < library.GetState_Count(); index++)
         {
             var template = PCB.IPCB_PadViaLibraryHelper.GetState_Template(library, index);
-            if (template is not PCB.IPCB_ViaTemplate via)
+            if (AltiumCast.ViaTemplate(template) is not { } via)
                 continue;
             var stack = new JsonArray();
             for (var stackIndex = 0; stackIndex < via.StackDataCount(); stackIndex++)
