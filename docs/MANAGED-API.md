@@ -3035,6 +3035,7 @@ from the drive root to the target; a failed attribute read refuses):
 | `schematic.sheet_book.apply` | applies, no approval | not allowed |
 | `schematic.sheet_plan.apply` | applies, no approval | sealed `approval_path` |
 | `design.pcb.apply` | applies without ledger or sealed approval; receipt `approval: "candidate-target"` | `approval_ledger_path` plus sealed `approval_path` |
+| `design.annotation_swap.apply` | applies without sealed approval when `approval_path` is absent and the project, board and every derived resource (schematics, `.Annotation`) are candidate targets (else 403 `ANNOTATION_SWAP_APPROVAL_REQUIRED`); receipt `approval: "candidate-target"`, no attribution entry | sealed `approval_path` plus `attribution_ledger_path` |
 
 ### Test-only approvals (development builds only)
 

@@ -78,6 +78,12 @@ internal static partial class AnnotationSwapActions
             throw new ApiException(400, "SAVE_ROUTE_INVALID", "safe-file-save|native-save-prompt");
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
         var expected = Required(parameters, "expected_plan_hash");
+        // Candidate-target rule (as design.pcb.apply, ServerConfig.IsCandidateOrDaily): a project pair below
+        // <work root>\canaries\ or below the daily work root, never below a release root, applies without the
+        // sealed approval when none is supplied; every derived resource must pass the same test and the receipt
+        // says approval=candidate-target. A release-root target keeps the sealed approval unchanged.
+        var candidateTarget = !testOnly && !ApprovalAttributionActions.InComposite && !parameters.TryGetProperty("approval_path", out _)
+            && ServerConfig.IsCandidateOrDaily(projectPath) && ServerConfig.IsCandidateOrDaily(pcbPath);
         if (testOnly)
             TestHostApproval.Preflight(parameters);
         else
@@ -136,9 +142,11 @@ internal static partial class AnnotationSwapActions
                 target_only_difference_count = preflightSummary.TargetOnly,
                 artifact_path = preflightArtifact
             });
-        var attribution = testOnly ? TestHostApproval.Require(parameters, saved) : ApprovalAttributionActions.Require(parameters, saved);
+        var attribution = candidateTarget ? null : testOnly ? TestHostApproval.Require(parameters, saved) : ApprovalAttributionActions.Require(parameters, saved);
         var physicalRequested = operations.Any(IsPhysicalAnnotation);
         var resources = Resources(initial.Project, projectPath, pcbPath, physicalRequested);
+        if (candidateTarget)
+            RequireCandidateResources(resources);
         if (testOnly)
             TestHostApproval.RequireCanaryResources(resources);
         RequireClean(client, resources);
@@ -162,7 +170,7 @@ internal static partial class AnnotationSwapActions
         }, JsonOptions.Default)), JsonOptions.Default) as JsonObject ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "Native preflight DRC returned an invalid receipt.");
         var nativeSyncActionCount = 0;
         var journal = new JsonObject { { "schema", "org.etch.annotation-swap-transaction-journal" }, { "version", Version }, { "status", "prepared" }, { "plan_hash", expected }, { "execution_route", executionRoute.Route }, { "execution_command", executionRoute.Command }, { "preflight_sync_summary", new JsonObject { { "direction", pcbOriginRoute ? "update-schematic" : "update-pcb" }, { "difference_count", preflightDifferences }, { "total_native_difference_count", preflightSummary.Total }, { "source_actionable_difference_count", preflightSummary.SourceActionable }, { "target_only_difference_count", preflightSummary.TargetOnly }, { "artifact_path", preflightArtifact } } }, { "resources", new JsonArray(backups.Select(entry => (JsonNode?)new JsonObject { { "path", entry.Path }, { "existed", entry.Existed }, { "backup", entry.BackupPath }, { "sha256", entry.Sha256 is null ? null : "sha256:" + entry.Sha256 } }).ToArray()) }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
-        if (attribution.TestOnly)
+        if (attribution?.TestOnly == true)
         {
             journal["test_only"] = true;
             journal["test_instance_id"] = attribution.TestInstanceId;
@@ -368,14 +376,18 @@ internal static partial class AnnotationSwapActions
                 AutomationModule.RetainNativeDependencyPaths(resources.Where(path => path.EndsWith(".Annotation", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)).ToArray());
             var after = resources.Where(File.Exists).ToDictionary(path => path, Hash, StringComparer.OrdinalIgnoreCase);
             var receipt = new JsonObject { { "schema", "org.etch.annotation-swap-apply-receipt" }, { "version", Version }, { "status", "converged" }, { "plan_hash", expected }, { "schematic_update_method", updateMethod }, { "fixture_health", fixtureHealth.DeepClone() }, { "verification_level", saved["verification_level"]!.DeepClone() }, { "native_execute_return", true }, { "native_modification_count", modificationCount }, { "native_pcb_sync_action_count", nativeSyncActionCount }, { "preflight_sync_difference_count", preflightDifferences }, { "preflight_sync_total_native_difference_count", preflightSummary.Total }, { "preflight_sync_source_actionable_difference_count", preflightSummary.SourceActionable }, { "preflight_sync_target_only_difference_count", preflightSummary.TargetOnly }, { "expected_netlist_delta", expectedCanonical.DeepClone() }, { "actual_netlist_delta", actualDelta.DeepClone() }, { "swap_pcb_pad_net_delta", swapDelta.DeepClone() }, { "link_verification", "passed" }, { "post_annotation_sync_direction", pcbOriginRoute ? "update-schematic" : "update-pcb" }, { "post_annotation_sync_difference_count", syncDifferences }, { "post_annotation_sync_total_native_difference_count", syncSummary.Total }, { "post_annotation_sync_source_actionable_difference_count", syncSummary.SourceActionable }, { "post_annotation_sync_target_only_difference_count", syncSummary.TargetOnly }, { "native_drc_preflight", preflightDrc.DeepClone() }, { "native_drc", drcJson }, { "native_drc_gate", drcGate.DeepClone() }, { "physical_annotation_requested", physicalRequested }, { "governed_modal_allowed", physicalRequested }, { "native_authority", Authority }, { "resources_after", new JsonArray(after.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(pair => (JsonNode?)new JsonObject { { "path", pair.Key }, { "sha256", "sha256:" + pair.Value } }).ToArray()) }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
-            ApprovalAttributionActions.Attach(receipt, attribution);
+            if (attribution is not null)
+                ApprovalAttributionActions.Attach(receipt, attribution);
+            else
+                receipt["approval"] = "candidate-target";
             Write(receiptPath, receipt);
             journal["status"] = "complete";
             journal["receipt_path"] = receiptPath;
             journal["receipt_hash"] = receipt["content_hash"]!.DeepClone();
             journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             Write(journalPath, journal);
-            ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
+            if (attribution is not null)
+                ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
             return new
             {
                 status = "converged",
@@ -2222,6 +2234,18 @@ internal static partial class AnnotationSwapActions
     }
 
     private static string[] Resources(IProject project, string projectPath, string pcbPath, bool physical) => new[] { projectPath, pcbPath }.Concat(PcbEcoActions.SchematicDocumentSources(project).Select(value => value.Path)).Concat(physical ? [Path.ChangeExtension(projectPath, ".Annotation")] : []).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+    /// <summary>The candidate-target exception holds only when every resource the transaction writes is itself a
+    /// candidate target (no schematic or annotation file below a release root).</summary>
+    private static void RequireCandidateResources(string[] resources)
+    {
+        var outside = resources.Where(path => !ServerConfig.IsCandidateOrDaily(path)).ToArray();
+        if (outside.Length != 0)
+            throw new ApiException(403, "ANNOTATION_SWAP_APPROVAL_REQUIRED", "A resource lies outside the candidate targets; supply approval_path.", new
+            {
+                resources = outside
+            });
+    }
+
     private static void RequireClean(IClient client, string[] resources)
     {
         var dirty = resources.Where(path => IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true).ToArray();

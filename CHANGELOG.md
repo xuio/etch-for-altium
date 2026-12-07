@@ -17,6 +17,9 @@ which always share one version number.
   through the PCB object API and then runs the usual reverse design update and checks. The `computed-coordinate` and
   `full-interactive` routes, which sent mouse and keyboard input to the PCB editor, are removed; plans that name them
   are blocked with `SWAP_EXECUTION_ROUTE_UNSUPPORTED`.
+- `design.annotation_swap.apply` follows the candidate-target rule of `design.pcb.apply`: a project below the canaries
+  folder or the daily work root (never below a release root) applies without a sealed approval when none is given; every
+  file the apply writes must be a candidate target, and the receipt records `approval: "candidate-target"`.
 
 ### Added
 

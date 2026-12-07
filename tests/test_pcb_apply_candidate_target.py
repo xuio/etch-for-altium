@@ -115,3 +115,22 @@ def test_the_runtime_wrapper_adds_no_follow_and_fails_closed():
     # Apply checks and then uses the same path string (no re-resolution between check and use).
     pcb = (PLUGIN / "DesignPcbStateActions.cs").read_text(encoding="utf-8")
     assert "ServerConfig.IsCandidateOrDaily(input.Path)" in pcb and "ServerConfig.IsCandidateOrDaily(Path." not in pcb
+
+
+def test_annotation_swap_apply_takes_the_same_candidate_rule_for_every_resource():
+    source = (PLUGIN / "AnnotationSwapActions.cs").read_text(encoding="utf-8")
+    apply = source[source.index("internal static object Apply("):source.index("internal static object Trial(")]
+    assert ('var candidateTarget = !testOnly && !ApprovalAttributionActions.InComposite '
+            '&& !parameters.TryGetProperty("approval_path", out _)\n'
+            '            && ServerConfig.IsCandidateOrDaily(projectPath) && ServerConfig.IsCandidateOrDaily(pcbPath);') in apply
+    # The sealed route stays for everything else; a supplied approval is always checked.
+    assert ("var attribution = candidateTarget ? null : testOnly ? TestHostApproval.Require(parameters, saved) "
+            ": ApprovalAttributionActions.Require(parameters, saved);") in apply
+    # Every derived resource (schematics, .Annotation) must itself be a candidate, before RequireClean/backup.
+    assert apply.index("RequireCandidateResources(resources);") < apply.index("RequireClean(client, resources);")
+    helper = source[source.index("private static void RequireCandidateResources("):]
+    helper = helper[:helper.index("private static void RequireClean(")]
+    assert "!ServerConfig.IsCandidateOrDaily(path)" in helper and '"ANNOTATION_SWAP_APPROVAL_REQUIRED"' in helper
+    # The receipt names the exception; attribution is attached and committed only on the sealed route.
+    assert 'receipt["approval"] = "candidate-target";' in apply
+    assert "if (attribution is not null)\n                ApprovalAttributionActions.Commit(" in apply
