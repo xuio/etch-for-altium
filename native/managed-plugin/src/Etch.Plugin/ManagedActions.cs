@@ -263,8 +263,6 @@ internal static class ManagedActions
         "pcb.routing.topology.apply" => PcbTopologyActions.RoutingApply(client, parameters),
         "pcb.routing.interactive.inspect" => PcbInteractiveRouteActions.Inspect(client, parameters),
         "pcb.routing.process.apply" => PcbInteractiveRouteActions.ProcessApply(client, parameters),
-        "pcb.routing.interactive.plan" => PcbInteractiveRouteActions.Plan(client, parameters),
-        "pcb.routing.interactive.apply" => PcbInteractiveRouteActions.Apply(client, parameters),
         "pcb.routing.tuning.plan" => PcbTuningActions.Plan(client, parameters),
         "pcb.routing.tuning.apply" => PcbTuningActions.Apply(client, parameters),
         "pcb.planes.inspect" => PcbTopologyActions.PlanesInspect(client, parameters),

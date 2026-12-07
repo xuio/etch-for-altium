@@ -17,9 +17,7 @@ def test_governed_candidates_run_only_under_host_scratch_roots_and_never_on_owne
     assert "|| EtchPaths.IsOwnInstanceCanary(normalized, InstanceConfiguration.WorkRoot, LinkAttributes)) && !IsProtectedPath(normalized)" in config
     assert '"goal:standing-autonomy-2026-08-26"' in governed
     assert '!GovernedRouterProcesses.Contains(process) && !process.StartsWith("PinSwapper:"' in governed
-    routers = source[source.index("GovernedRouterProcesses = new("):source.index("GovernedInputRouterProcesses = new(")]
+    routers = source[source.index("GovernedRouterProcesses = new("):source.index("private static readonly HashSet<string> ExcludedActions")]
     for process in ("PCB:ManualRoute", "PCB:Fanout", "ActiveRouteOptions:ActiveRouteCmd", "PCB:Gloss", "PCB:Retrace"):
         assert f'"{process}"' in routers
     assert "PCB:Autoroute" not in routers and "AutorouteEx" not in routers and "AdvancedRoute" not in routers
-    inputs = source[source.index("GovernedInputRouterProcesses = new("):source.index("private static readonly HashSet<string> ExcludedActions")]
-    assert "Autoroute" not in inputs and "if (!CanvasInput.SessionActive)" in governed

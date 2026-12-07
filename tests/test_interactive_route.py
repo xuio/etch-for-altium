@@ -1,5 +1,5 @@
 """Source assertions for the router census, pcb.routing.process.apply (router commands as process calls on a native
-selection) and pcb.routing.interactive.plan/apply (the interactive router fed through the hands-off input session)."""
+selection; no keyboard or mouse input) and the reusable hands-off input session (CanvasInput)."""
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
@@ -54,40 +54,14 @@ def test_new_copper_is_adopted_checked_and_rolled_back_on_failure():
 def test_inspect_is_read_only():
     inspect = _body("internal static object Inspect(", "private static Dictionary<string, string> Filter(")
     assert "SetState_" not in inspect and "Import_FromParameters" not in inspect
-    plan = _body("internal static object Plan(", "internal static object Apply(")
-    assert "SetState_" not in plan and "new CanvasInput(" not in plan and "Dispatch" not in plan
+    assert "pcb.routing.interactive.apply" not in SOURCE and "new CanvasInput(" not in SOURCE
 
 
-INTERACTIVE = _body("internal static object Apply(", "private static JsonObject SetPrefs(")
-DRIVE = _body("private static JsonObject Drive(", "// ---------------------------------------------------------------- native router process calls")
-
-
-def test_interactive_apply_is_candidate_hash_bound_and_rolls_back():
-    assert INTERACTIVE.index("IsGovernedCandidatePath") < INTERACTIVE.index("Backup(")
-    assert 'PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"))' in INTERACTIVE
-    for code in ("ROUTER_CREATED_NO_COPPER", "ROUTER_CHANGED_OTHER_COPPER", "ROUTING_READBACK_MISMATCH", "ROUTER_DRC_DELTA",
-                 "ROUTER_PREFERENCE_RESTORE_FAILED", "ROUTER_ROUTE_ID_EXISTS"):
-        assert code in INTERACTIVE
-    # preferences are restored on every path (finally), then checked
-    assert "finally { restored = RestorePrefs(server, original); prefsRestored = restored; }" in INTERACTIVE
-    rollback = INTERACTIVE[INTERACTIVE.rindex("catch (Exception error)"):]
-    assert rollback.index("SetModified(false)") < rollback.index('"PCB_INTERACTIVE_ROUTE_ROLLED_BACK"')
-
-
-def test_interactive_router_only_inside_a_hands_off_session_and_never_autorouting():
-    assert DRIVE.index("using (var input = new CanvasInput(") < DRIVE.index("NativeProcessPolicy.DispatchGovernedCandidate(")
-    # abort -> the drive throws (and Apply rolls back); termination never uses SendInput after an abort
-    assert '"HANDS_OFF_INPUT_ABORTED"' in DRIVE
-    assert "input.Aborted || input.Transport == CanvasTransport.WindowMessages || !input.MainOwnsForeground()" in DRIVE
-    request = _body("private static Request ReadRequest(", "internal static object Plan(")
-    assert "autoroute modes" in request and "LegacyModes.ContainsKey(mode) && !SessionModes.Contains(mode)" in request
-    assert "nets.Count > 16" in request and "ROUTER_MULTI_SELECTION_REQUIRED" in request
-    # session-only modes are verified, never blind: unreadable -> abort
-    assert 'input.Abort("conflict-mode-unreadable")' in DRIVE and 'input.Abort("conflict-mode-not-reached")' in DRIVE
-    routers = POLICY[POLICY.index("GovernedInputRouterProcesses = new("):POLICY.index("private static readonly HashSet<string> ExcludedActions")]
-    assert '"PCB:AdvancedRoute", "PCB:AdvancedDiffPairRoute", "PCB:AdvancedMultiRoute"' in routers
-    assert "Autoroute" not in routers and "Situs" not in routers
-    assert "if (!CanvasInput.SessionActive)" in POLICY and '"GOVERNED_INPUT_SESSION_REQUIRED"' in POLICY
+def test_interactive_router_is_not_reachable():
+    # Owner decision: no interactive-router automation; routing goes through direct track placement.
+    routers = POLICY[POLICY.index("GovernedRouterProcesses = new("):POLICY.index("private static readonly HashSet<string> ExcludedActions")]
+    assert "AdvancedRoute" not in routers and "Autoroute" not in routers
+    assert '"PCB:AdvancedRoute", "PCB:AdvancedDiffPairRoute", "PCB:AdvancedMultiRoute"' in POLICY[POLICY.index("InteractiveProcesses = new("):]
 
 
 def test_hands_off_notice_and_real_input_guard():
@@ -101,6 +75,8 @@ def test_hands_off_notice_and_real_input_guard():
     # one desktop, one cursor: SystemInput holds the cross-instance foreground lease; cursor and foreground restored
     assert "if (transport == CanvasTransport.SystemInput)\n            ForegroundLease.Acquire();" in INPUT
     assert "_ = SetCursorPos(_cursorBefore.X, _cursorBefore.Y);" in INPUT and "SetForegroundWindow(_foregroundBefore)" in INPUT
+    # SystemInput is serialised: the session has no transport of its own beyond these two
+    assert "internal enum CanvasTransport" in INPUT
     # window messages go to the process-owned canvas child, never a screen point of another process
     assert "ChildWindowFromPointEx(handle, point" in INPUT and "WindowFromPoint(" not in INPUT
 

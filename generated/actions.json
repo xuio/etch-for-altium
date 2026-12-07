@@ -3049,31 +3049,6 @@
       }
     },
     {
-      "action": "pcb.routing.interactive.apply",
-      "description": "Candidate roots only: drive Altium's interactive router (single, differential pair or multi) through exactly the caller's picks, as window messages to the canvas by default (no system cursor); a hands-off notice with a Stop button is shown and real mouse or keyboard input aborts; router preferences restored; new copper adopted as etch-owned, DRC delta, save/reopen readback, rollback on failure.",
-      "effect": "write-design",
-      "family": "routing",
-      "maturity": "available",
-      "mutating": true,
-      "params": {
-        "allow_drc_delta": "value",
-        "allow_other_copper_changes": "value",
-        "also_nets": "value",
-        "conflict_mode": "value",
-        "corner_style": "value",
-        "expected_sha256": "handle",
-        "id": "value",
-        "input": "value",
-        "managed_prefix": "value",
-        "net": "value",
-        "path": "design-doc",
-        "points": "value",
-        "process": "value",
-        "select_pads": "value",
-        "settle_ms": "value"
-      }
-    },
-    {
       "action": "pcb.routing.interactive.inspect",
       "description": "Read-only interactive router preferences: the typed legacy conflict mode, the corner style and the router-related exported option keys (the session conflict mode is not in any public option).",
       "effect": "read",
@@ -3082,31 +3057,6 @@
       "mutating": false,
       "params": {
         "all_keys": "value"
-      }
-    },
-    {
-      "action": "pcb.routing.interactive.plan",
-      "description": "Read-only: validate an interactive route request (start pad, waypoints, layer changes, conflict mode, corner style, pair or bus members) and report the input route that apply would use; no input is sent.",
-      "effect": "read",
-      "family": "routing",
-      "maturity": "available",
-      "mutating": false,
-      "params": {
-        "allow_drc_delta": "value",
-        "allow_other_copper_changes": "value",
-        "also_nets": "value",
-        "conflict_mode": "value",
-        "corner_style": "value",
-        "expected_sha256": "handle",
-        "id": "value",
-        "input": "value",
-        "managed_prefix": "value",
-        "net": "value",
-        "path": "design-doc",
-        "points": "value",
-        "process": "value",
-        "select_pads": "value",
-        "settle_ms": "value"
       }
     },
     {

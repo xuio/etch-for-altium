@@ -2273,32 +2273,6 @@ present. The board is then saved, closed and reopened, the adopted copper is rea
 and after: added violations fail the call unless `allow_drc_delta` is true. Any failure restores the original file
 (`PCB_ROUTING_PROCESS_ROLLED_BACK`). Whole-board commands (Situs, route all, fanout all) cannot be reached.
 
-`pcb.routing.interactive.plan/apply` drive Altium's interactive router (`process`: `route` = `PCB:AdvancedRoute`,
-`diff-pair` = `PCB:AdvancedDiffPairRoute`, `multi` = `PCB:AdvancedMultiRoute`) through exactly the caller's picks.
-That router takes its path only from cursor picks (no process parameter carries a path), so this is the one place
-where etch feeds input events into Altium. `points` (2 to 64) are `{pad: "R3-1"}` or `{at_nm: [x, y]}`, optionally
-`layer_change_after: true` (numpad `*`: next signal layer with a via); the first point must be a pad of `net`.
-`also_nets` declares the other nets the call may touch (the second leg of a pair, the bus members); `select_pads`
-(multi) selects the start pads of the bus. `conflict_mode` is `ignore`, `walkaround` or `push` (typed
-`InteractiveRouteMode`, set before the session and restored after) or `hug-and-push` / `stop-at-first` (cycled
-inside the session with Shift+R and read back; when the mode cannot be read the call stops). Autoroute modes are
-not accepted. `corner_style` is `any-angle`, `90`, `45` or `90-arc` (`PlaceTrackMode`, restored after). Width and
-via come from the board rules. `input` is `system-input` (the default: synthetic input with the real cursor) or
-`window-messages` / `window-messages-sent` (posted or sent to the canvas, no system cursor; Altium 26.12 reads the
-cursor position for its picks, so these make no copper there and the call fails with `ROUTER_CREATED_NO_COPPER`).
-Hug-and-push and stop-at-first are reached only when they are enabled in the router's own preferences; when the
-cycle does not reach them the call stops with `HANDS_OFF_INPUT_ABORTED` (`conflict-mode-not-reached`). The plan is read-only and reports the input route and the blockers.
-
-While apply runs, a topmost notice that never takes focus asks the user not to touch the mouse or keyboard, with a
-Stop button. Any real mouse or keyboard event (an event without the injected flag) or the Stop button stops the
-input at once, sends no further synthetic input, and the call fails with `HANDS_OFF_INPUT_ABORTED` after the board
-is restored. `system-input` holds the foreground lease that all etch instances on the machine share (one desktop,
-one cursor), needs Altium in the foreground, and puts the cursor and the foreground window back afterwards. The new
-tracks, arcs and vias become `<id>/<n>` in the topology ownership band of `managed_prefix` and are checked like
-`pcb.routing.process.apply` (other copper, save/close/reopen readback, DRC delta keyed by rule and descriptor);
-any failure restores the file (`PCB_INTERACTIVE_ROUTE_ROLLED_BACK`). The result carries the picks, the events,
-the notice, the session mode reads and the cursor/foreground restoration.
-
 Governed candidate paths are below `C:\Etch\canaries\` or `C:\Etch\candidates\`, or below the calling instance's
 own `<work root>\canaries\`. That last form must be a plain absolute path with no `..`, and no folder on the way may
 be a junction or symbolic link. Every other path is refused with `GOVERNED_INTERACTIVE_CANDIDATE_REQUIRED`.

@@ -6,7 +6,9 @@ using System.Windows.Forms;
 
 namespace Etch.Plugin;
 
-/// <summary>How etch feeds an interactive PCB command (H83 level 3, only where no object-API or process-call route exists).</summary>
+/// <summary>How a click-driven feature feeds an Altium canvas (H83 level 3, only where no object-API or process-call route
+/// exists). Measured on 26.12 (PCB interactive router): Altium takes pick positions from the cursor, so window messages
+/// (posted or sent) reach key handling but make no picks; SystemInput does.</summary>
 internal enum CanvasTransport
 {
     /// <summary>Window messages posted to the exact process-owned canvas HWND: no system cursor, no foreground, no global input.</summary>
@@ -22,7 +24,7 @@ internal sealed record CanvasEvent(string Kind, int ClientX, int ClientY, uint C
 internal sealed record CanvasWindowInfo(IntPtr Handle, string ClassName, int Width, int Height);
 
 /// <summary>
-/// One input session on one PCB canvas: the transport (window messages or SendInput), the hands-off notice (a
+/// One input session on one Altium canvas (reusable by any click-driven feature): the transport (window messages or SendInput), the hands-off notice (a
 /// topmost, non-activating, unowned window with a Stop button) and the guard that aborts on real user input
 /// (low-level hooks: any mouse or keyboard event without the injected flag, or the Stop button). Cursor position
 /// and the foreground window are restored on dispose. Everything is in process; nothing reads pixels or the clipboard.
