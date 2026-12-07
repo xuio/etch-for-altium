@@ -2830,7 +2830,9 @@ it hidden through Altium's own View -> Toolbars -> Active Bar entry. Altium buil
 (`PLClient:ViewToolsMenuToolbar_N`); the entry is read through the GUI manager (process launcher info, else the Toolbars
 menu's action items) and its own process and parameters are dispatched through the process policy (else its action item
 is executed); no dialog allow-list is declared, so any dialog meets the global dialog monitor, which blocks unknown
-dialogs. The same entry shows the bar again in a `finally` block. The state is read back (visible bar windows over the
+dialogs. The same entry shows the bar again in a `finally` block. Altium 26.12's Schematic Toolbars menu has no
+Active Bar entry; there nothing is toggled and the receipt lists the entries seen (the Active Bar is then turned off with
+the Advanced Settings key `UI.UseActiveBar`, applied by Altium at its next start). The state is read back (visible bar windows over the
 canvas) before, after hiding and after restoring; the capture carries
 `active_bar`, and a bar that does not cover the canvas again fails `422 ACTIVE_BAR_RESTORE_UNPROVEN`. The capture's
 `highlight` block reports `match_count`, `matched_ids` and `matched_records` (≤64, shared
