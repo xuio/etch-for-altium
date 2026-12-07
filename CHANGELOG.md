@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- Multi-channel design (preview): `schematic.channels.inspect` compiles a project and reads back its repeated sheet
+  symbols, the Multi-Channel naming options and the compiled channels (physical designators per channel);
+  `schematic.channels.plan/apply` set `Repeat(name,first,last)` on a sheet symbol and the channel naming options
+  (room naming style, designator format, room level separator) with a hash-bound plan, empty second plan and
+  rollback. Inspect and plan are proven on Altium 26.12; apply is not yet (see MANAGED-API).
+
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
   existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on

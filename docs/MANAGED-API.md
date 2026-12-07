@@ -2241,6 +2241,25 @@ Altium's *Update From Libraries* as a hash-bound plan/apply pair, typed SDK call
 - `schematic.library.make {path, output_path}` writes a new SchLib with every symbol the SchDoc's project uses
   (`ISch_Document.CreateLibraryFromProject`, quiet).
 
+### Multi-channel design (`schematic.channels.*`, preview)
+
+- `schematic.channels.inspect {project_path, artifact_path?}` compiles the project and returns the naming options
+  (`room_naming_style`, `designator_format`, `room_level_separator`), each sheet symbol as the compiler lists it (a
+  repeated symbol once per channel: `DIG1`, `DIG2`, same unique ID) and, per physical document, the channel index,
+  prefix and parts with their physical designators (for example `R1_DIG1`).
+- `schematic.channels.plan {project_path, desired}` with `desired = {channels: [{document, stable_id, name, first,
+  last} | {document, stable_id, single: true}], naming: {...}}` compares the sheet-symbol designator text and the
+  project options. `.apply` takes the same fields plus `expected_plan_hash`, writes the `ISch_SheetName` text, sets
+  the options through `IWSM_Project`, saves, re-plans (must be empty), reloads the project, compiles and checks the
+  compiled channel count; any failure restores the SchDoc and PrjPcb backups.
+- Lifecycle: a SchDoc of a loaded multi-channel project comes up modified from the open alone (the repeated child and
+  its parent; files unchanged; the compile itself changes nothing), and the host cannot fingerprint it because
+  component model primitives (`eImplementation`, `eImplementationMap`) have no bounding rectangle. The channel
+  actions therefore open the sheets before loading the project and never reopen them inside it.
+- Known gap: on 26.12 the compile after apply still expanded the old channel count (apply rolls back with
+  `CHANNELS_COMPILED_COUNT_MISMATCH`); the project-reload step is not live-proven yet. Rooms and component classes per
+  channel go to the PCB through the ECO route.
+
 ### Try a pin swap in memory (`design.annotation_swap.trial`)
 
 `design.annotation_swap.trial` runs an unblocked, hash-bound `native-normalize`
