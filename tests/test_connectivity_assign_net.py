@@ -39,7 +39,7 @@ def test_touched_nets_are_reanalysed_before_the_save():
     source = (PLUGIN / "ConnectivityActions.cs").read_text(encoding="utf-8")
     body = _section(source, "internal static object Apply(", "private static object[] Classes(")
     validate = body.index("board.ConnectivelyValidateNets();")
-    analyse = body.index("reanalyzedNets = PcbConnectionLines.ReanalyzeNetsNamed(board, touchedNets);", validate)
+    analyse = body.index("reanalyzedNets = PcbConnectionLines.ReanalyzeNetsNamed(board, touchedNets.Concat(PcbConnectionLines.NetsWithConnectionLines(board)));", validate)
     post = body.index("server.PostProcess();", analyse)
     save = body.index('document.DoSafeFileSave("");', post)
     assert validate < analyse < post < save

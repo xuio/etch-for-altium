@@ -26,6 +26,12 @@ which always share one version number.
   dropped it and the apply rolled back with `CONNECTIVITY_READBACK_MISMATCH`. The apply now adds the primitive to the
   net, re-analyses the old and new nets before the save (`reanalyzed_nets` in the result) so a fresh open leaves the
   board unmodified, and a readback mismatch reports `expected_net` and `actual_net`.
+- A read-only inspection (`etch export`, `etch diff`, `pcb.connectivity.inspect`) right after any
+  `pcb.connectivity.apply` or `pcb.component_links.apply` on a board with an unrouted connection failed with
+  `READ_ONLY_INSPECTION_MUTATED_FILE`. Altium's connectivity validation turns every unrouted connection into a
+  connection-line object, and the save wrote them; on the next open Altium rebuilt them and marked the board
+  modified. The apply now re-analyses every net that has a connection line before the save (listed in
+  `reanalyzed_nets`), so the next open stays unmodified for every operation kind.
 
 ### Added
 
@@ -124,6 +130,12 @@ which always share one version number.
 
 ### Changed
 
+- `pcb.connectivity.plan` and `pcb.connectivity.apply` refuse `assign-primitive-net` for a pad that still has copper
+  on its old net touching it (tracks, arcs, vias, fills, regions or pour pieces): moving it would short the two nets,
+  and the copper would stay on the old net. The refusal is `CONNECTIVITY_PRIMITIVE_HAS_ROUTED_COPPER` (422), raised
+  before anything is written. Its details give the pad, the old and new nets, and the touching copper (count, count
+  per kind, layers, unique ids), with a hint to re-net or remove that copper first. Copper re-netted earlier in the
+  same job does not count. Pads without copper on their old net can still be re-assigned.
 - The bundled maintainer known-good list is serial 5 (the signed list published with 1.8.2).
 
 ## 1.8.2 - 2026-12-07
