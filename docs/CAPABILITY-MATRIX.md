@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **322**.
+Total actions: **323**.
 
 ## connectivity
 
@@ -320,6 +320,7 @@ Total actions: **322**.
 | `design.annotation_swap.inspect` | `available` | no | **release only** | Mirror compiled annotation state plus native pin/part/gate swap eligibility without mutation. |
 | `design.annotation_swap.plan` | `available` | no | **release only** | Persist an ELEVATED hash-bound plan containing only caller-declared annotation moves, exact swap pin pairs and the expected compiled-netlist delta. |
 | `design.annotation_swap.trial` | `available-experimental` | yes | **release only** | Try an unblocked hash-bound native-normalize pin-swap plan in memory: native NormalizePinSwaps/ExecuteChanges, compile without save, exact compiled delta, then discard every modified document through Altium's own save prompt (declared Don’t Save / Save None then OK) and prove cold byte equality plus a same-path cold re-plan (plan hash and compiled netlist); every rollback runs the same in-memory oracle and reports SWAP_TRIAL_ROLLBACK_FAILED when Altium still holds the change; never persists. |
+| `fpga.pins.compare` | `available` | no | yes | Compare a vendor FPGA pin-constraint file (XDC, PDC, CST, LPF) with the FPGA part's pins and nets in the compiled schematic; read-only. |
 | `logical.connectivity.apply` | `available` | yes | yes | Materialize approved logical intent as native ports, sheet entries, harnesses and derived wires, then compile. |
 | `logical.connectivity.plan` | `available` | no | yes | Host-side hash-bound plan of managed logical connectivity; derived wire geometry is not a plan key. |
 | `sch.query` | `available` | no | yes | Run Altium's schematic query language on a SchDoc (current-document scope, Refresh(false), never applied): PCB-dialect preflight with suggestion, Cancel-only parser-prompt fallback (SCH_QUERY_INVALID); matches as shared object records joined by UniqueId plus lengths/line-width enum; source hash unchanged. |

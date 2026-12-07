@@ -1,0 +1,6 @@
+# I/O constraints
+set_io -port_name clk -pin_name A1 -fixed true -DIRECTION INPUT -io_std LVCMOS33
+set_io -port_name {led[0]} -pin_name A2 -fixed true -DIRECTION OUTPUT
+set_io {led[1]} -pinname B1 -fixed yes -iostd LVCMOS33
+set_io -port_name uart_tx -pin_name B2 -fixed true
+set_io -port_name uart_rx -pin_name C1 -fixed true

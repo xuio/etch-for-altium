@@ -198,6 +198,10 @@ which always share one version number.
   legs, and each pair's dominant Differential Pairs Routing rule with findings (missing, board-wide default only,
   disabled, not driven by a differential impedance profile). Apply is hash-bound, saves, reopens and re-plans to
   empty, and restores the file on any mismatch.
+- `fpga.pins.compare` (read-only): checks a vendor FPGA pin-constraint file (XDC, PDC, Gowin CST or Lattice LPF)
+  against the FPGA part's pins and nets in the compiled schematic. It lists mismatched pins (a swapped pair points
+  at each other), pins only in the file, signal pins the file does not assign, and pins assigned twice. Bus ports
+  `name[n]` map to the bus-member net `nameN`; names compare case-insensitively; `net_map` covers renamed ports.
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
   existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on

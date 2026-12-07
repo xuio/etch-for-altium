@@ -59,6 +59,7 @@
     "design.workspace.pull",
     "design.workspace.query",
     "diagnostic.resolve",
+    "fpga.pins.compare",
     "harness.apply",
     "harness.document.create",
     "harness.document.inspect",

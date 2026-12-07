@@ -995,6 +995,23 @@
       "params": {}
     },
     {
+      "action": "fpga.pins.compare",
+      "description": "Compare a vendor FPGA pin-constraint file (XDC, PDC, CST, LPF) with the FPGA part's pins and nets in the compiled schematic; read-only.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "compile": "value",
+        "constraint_path": "input-path",
+        "designator": "value",
+        "format": "value",
+        "net_map": "value",
+        "project_path": "design-doc"
+      }
+    },
+    {
       "action": "harness.apply",
       "description": "Create native signal-harness and harness-connector objects (entries on the left, right, top or bottom; side 0-3) from explicit connectivity IR, with side readback; Altium rejects non-durable entry fields.",
       "effect": "write-design",

@@ -271,6 +271,17 @@ static int Run(string[] args)
                 var missing = MaintenanceSelection.Missing(spec["requested"]!.AsArray().Select(item => item!.GetValue<string>()), found);
                 Console.WriteLine(new JsonObject { ["needed"] = MaintenanceSelection.Needed(spec["operation"]!.GetValue<string>()), ["missing"] = new JsonArray(missing.Select(value => (JsonNode?)value).ToArray()) }.ToJsonString()); return 0;
             }
+            case "fpga-pins-compare":
+            {
+                // FpgaPinCompareCore: --constraint FILE [--format F] --spec {"designator","pins":[...],"net_map":{}}; --spec omitted prints the parse.
+                var constraintPath = Required(options, "constraint");
+                var format = FpgaPinCompareCore.FormatFor(constraintPath, options.TryGetValue("format", out var formats) ? formats[0] : null)
+                    ?? throw new ArgumentException("Unknown constraint format.");
+                var parsed = FpgaPinCompareCore.Parse(File.ReadAllText(constraintPath), format);
+                if (!options.ContainsKey("spec")) { Console.WriteLine(parsed.ToJsonString()); return 0; }
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(FpgaPinCompareCore.Compare(spec["designator"]!.GetValue<string>(), parsed, spec["pins"]!.AsArray(), spec["net_map"] as JsonObject).ToJsonString()); return 0;
+            }
             case "config-fingerprint":
             {
                 // Secret-free server.json fingerprint (ConfigFileCache.Fingerprint) for a JSON array of texts.

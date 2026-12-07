@@ -945,6 +945,10 @@ ACTIONS: dict[str, dict] = {
     'schematic.connectivity.inspect': _d('read', {
         "artifact_path": "output-path", "compile": "value", "project_path": "design-doc",
     }),
+    'fpga.pins.compare': _d('read', {
+        "artifact_path": "output-path", "compile": "value", "constraint_path": "input-path", "designator": "value",
+        "format": "value", "net_map": "value", "project_path": "design-doc",
+    }),
     'schematic.document.set-sheet': _d('write-design', {
         "custom_height_nm": "value", "custom_width_nm": "value", "expected_sha256": "handle", "orientation": "value",
         "path": "design-doc", "style": "value", "use_custom": "value",

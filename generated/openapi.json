@@ -168,6 +168,7 @@
               "draftsman.export_pdf",
               "draftsman.initialize",
               "draftsman.inspect",
+              "fpga.pins.compare",
               "harness.apply",
               "harness.document.create",
               "harness.document.inspect",
