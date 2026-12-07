@@ -56,12 +56,9 @@ public static class PcbMirrorCodec
         var priorComponent = IndexPrior(prior.Values, "component", resource => resource["spec"]?["source_link"]?["correlation_key"]?.GetValue<string>());
         var priorNet = IndexPrior(prior.Values, "net", resource => EndpointKey(resource["spec"]?["endpoint_addresses"]?.AsArray().Select(item => item!.GetValue<string>()) ?? []));
         var priorPolygon = IndexPrior(prior.Values, "polygon", resource => resource["spec"]?["name"]?.GetValue<string>());
-        var priorKeepout = IndexPrior(prior.Values, "keepout", resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>());
         var priorClass = IndexPrior(prior.Values, "class", resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>());
         var priorRoom = IndexPrior(prior.Values, "room", resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>());
-        var priorKeepoutOwnership = prior.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "keepout")
-            .GroupBy(resource => KeepoutOwnershipIndex(resource["address"]!.GetValue<string>()))
-            .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single()["address"]!.GetValue<string>());
+        var keepoutPrior = KeepoutPrior(prior.Values);
         var ambiguousPriorNetKeys = prior.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "net")
             .Select(resource => EndpointKey(resource["spec"]?["endpoint_addresses"]?.AsArray().Select(item => item!.GetValue<string>()) ?? []))
             .Where(key => key.Length > 0).GroupBy(key => key, StringComparer.Ordinal).Where(group => group.Count() > 1)
@@ -520,9 +517,12 @@ public static class PcbMirrorCodec
         {
             var uniqueId = keepout["unique_id"]?.GetValue<string>() ?? "";
             var ownershipIndex = keepout["ownership_index"]?.GetValue<int>() ?? 0;
-            var managedAddress = IsKeepoutOwnershipIndex(ownershipIndex) ? "pcb/keepout/u-" + ownershipIndex.ToString("x8") : priorKeepoutOwnership.GetValueOrDefault(ownershipIndex);
-            var address = managedAddress ?? (uniqueId.Length > 0 ? priorKeepout.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/keepout/k-", keepout.ToJsonString());
-            var keepoutResource = Resource(address, "keepout", "observe", new JsonObject
+            var (address, providerOwned) = KeepoutAddress(keepout, keepoutPrior);
+            var managedAddress = providerOwned ? address : null;
+            // A board keepout written by the provider (durable UnionIndex) is managed, like an etch room or class: removing
+            // it from the desired state deletes it. A footprint's own keepout always belongs to its component.
+            var keepoutOwnership = providerOwned && keepout["component_key"]?.GetValue<string>() is not { Length: > 0 } ? "managed" : "observe";
+            var keepoutResource = Resource(address, "keepout", keepoutOwnership, new JsonObject
             {
                 ["family"] = keepout["family"]?.DeepClone(),
                 ["source_mode"] = keepout["source_mode"]?.DeepClone(),
@@ -676,6 +676,30 @@ public static class PcbMirrorCodec
         if (item == 0)
             item = 1;
         return unchecked((int)0x6B4F0000) | item;
+    }
+    /// <summary>Prior keepout identities: the provider UnionIndex each prior address owns (unambiguous ones only) and native UniqueIDs.</summary>
+    public static (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) KeepoutPrior(IEnumerable<JsonObject> prior)
+    {
+        var keepouts = prior.Where(resource => resource["resource_type"]?.GetValue<string>() == "keepout" && resource["address"] is JsonValue).ToArray();
+        var ownership = keepouts.GroupBy(resource => KeepoutOwnershipIndex(resource["address"]!.GetValue<string>()))
+            .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single()["address"]!.GetValue<string>());
+        return (ownership, IndexPrior(keepouts, "keepout", resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>()));
+    }
+
+    /// <summary>
+    /// The mirror address of a native keepout snapshot row. A provider UnionIndex keeps the prior address that owns it (so a
+    /// keepout written for a pulled k- address reads back under that address), else names its u- address; then the prior
+    /// native UniqueID; then a semantic mint of the row. ProviderOwned is true for the UnionIndex cases.
+    /// </summary>
+    public static (string Address, bool ProviderOwned) KeepoutAddress(JsonObject keepout, (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) prior)
+    {
+        var uniqueId = keepout["unique_id"]?.GetValue<string>() ?? "";
+        var ownershipIndex = keepout["ownership_index"]?.GetValue<int>() ?? 0;
+        var managed = prior.Ownership.GetValueOrDefault(ownershipIndex)
+            ?? (IsKeepoutOwnershipIndex(ownershipIndex) ? "pcb/keepout/u-" + ownershipIndex.ToString("x8") : null);
+        if (managed is not null)
+            return (managed, true);
+        return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/keepout/k-", keepout.ToJsonString()), false);
     }
     private static bool IsKeepoutOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x6B4F0000);
     private static string Escape(string value) => Uri.EscapeDataString(value.Normalize(NormalizationForm.FormC)).Replace("%", "~", StringComparison.Ordinal).ToLowerInvariant();
