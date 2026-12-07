@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **304**.
+Total actions: **307**.
 
 ## connectivity
 
@@ -403,6 +403,9 @@ Total actions: **304**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `bom.activebom.apply` | `available-experimental` | yes | yes | Apply an ActiveBOM plan through the typed SDK BOM manager with backup, save, reopen readback and rollback. |
+| `bom.activebom.inspect` | `available-experimental` | no | yes | Read an ActiveBOM document: line items, custom columns and values, line numbers, part choices and options; no supplier data is requested. |
+| `bom.activebom.plan` | `available-experimental` | no | yes | Plan hash-bound ActiveBOM custom columns, per-line custom column values and line numbers from a desired state. |
 | `bom.apply` | `canary-required` | yes | yes | Seed-only BOM/source writer while its optional variant-update route awaits its variant write ratchet. |
 | `bom.diff` | `available` | no | yes | Compare canonical BOM artifacts by stable designator identity. |
 | `bom.export` | `available` | no | yes | Export canonical JSON/CSV or JLC-compatible CSV; native XLSX/PDF are delegated to OutJobs. |

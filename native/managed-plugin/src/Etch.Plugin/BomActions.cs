@@ -168,14 +168,22 @@ internal static class BomActions
         var documents = updates.Select(u => u.SourcePath).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => new { path = p, sha256 = Hash(p), modified = IClientHelper.GetDocumentByPath(client, p)?.GetModified() ?? false }).ToArray();
         if (documents.Any(d => d.modified))
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "BOM source documents must be saved before planning.", documents);
+        // Unchanged-detect: diff every update against the saved source component (loaded read-only for the plan), so a
+        // second plan of an applied desired state has zero changes and apply writes nothing.
+        foreach (var p in documents)
+            _ = IClientHelper.GetDocumentByPath(client, p.path) ?? IClientHelper.OpenDocument(client, "SCH", p.path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", p.path);
+        var changes = updates.Select(u => SourceChanges(u)).ToArray();
+        var changeCount = changes.Sum(c => c.Set.Count + c.Remove.Length) + (parameters.TryGetProperty("variant_updates", out var vu) && vu.ValueKind == JsonValueKind.Array ? vu.GetArrayLength() : 0);
         var plan = new
         {
             schema = "org.etch.bom-plan",
-            version = "2.0.0",
+            version = "2.1.0",
             project_path = path,
             project_sha256 = Hash(path),
             documents,
             updates = updates.Select(u => new { u.SourcePath, u.SourceUniqueId, u.Designator, u.Parameters, u.RemoveParameters }).ToArray(),
+            changes = changes.Select(c => new { designator = c.Designator, set = c.Set, remove = c.Remove }).ToArray(),
+            change_count = changeCount,
             variant_name = JsonFields.String(parameters, "variant_name"),
             variant_updates = parameters.TryGetProperty("variant_updates", out var variants) ? variants.Clone() : JsonDocument.Parse("[]").RootElement.Clone(),
             derived_fields_immutable = new[] { "quantity", "designators", "group_id" },
@@ -185,6 +193,7 @@ internal static class BomActions
         {
             plan,
             plan_hash = CanonicalJson.Hash(plan),
+            change_count = changeCount,
             applicable = documents.All(d => !d.modified),
             authority = "hash-bound native SchDoc component-parameter and project-variant plan"
         };
@@ -202,9 +211,13 @@ internal static class BomActions
                 expected = Required(parameters, "expected_plan_hash"),
                 actual
             });
+        if (plan.GetProperty("change_count").GetInt32() == 0)
+            return new { status = "unchanged", plan_hash = actual, change_count = 0, authority = "bom.plan unchanged-detect: every update already matches the saved source components; nothing was written" };
         var project = WorkspaceActions.ResolveProject(parameters);
         var projectPath = project.DM_ProjectFullPath();
-        var updates = Updates(parameters);
+        // Only updates that change something are written; documents without changes are not saved.
+        var pending = plan.GetProperty("plan").GetProperty("changes").EnumerateArray().Select(c => c.GetProperty("set").EnumerateObject().Any() || c.GetProperty("remove").GetArrayLength() > 0).ToArray();
+        var updates = Updates(parameters).Where((_, i) => pending[i]).ToArray();
         var paths = updates.Select(u => u.SourcePath).Distinct(StringComparer.OrdinalIgnoreCase).Append(projectPath).ToArray();
         var backups = paths.ToDictionary(p => p, p => Backup(p), StringComparer.OrdinalIgnoreCase);
         var before = paths.ToDictionary(p => p, Hash, StringComparer.OrdinalIgnoreCase);
@@ -360,6 +373,15 @@ internal static class BomActions
             if (existing.TryGetValue(name, out var parameters))
                 foreach (var p in parameters)
                     component.RemoveSchObject(p);
+    }
+    private static SourceChange SourceChanges(Update update)
+    {
+        var current = SourceParameters(update.SourcePath, update.SourceUniqueId, update.Designator) ?? throw new ApiException(404, "BOM_SOURCE_COMPONENT_NOT_FOUND", update.Designator, new { update.SourcePath, update.SourceUniqueId });
+        var set = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in update.Parameters)
+            if (!current.Parameters.TryGetValue(pair.Key, out var value) || value != pair.Value)
+                set[pair.Key] = pair.Value;
+        return new(update.Designator, set, update.RemoveParameters.Where(current.Parameters.ContainsKey).ToArray());
     }
     private static SourceParameterState? SourceParameters(string path, string uniqueId, string designator)
     {
@@ -578,5 +600,6 @@ internal static class BomActions
         }
     }
     private sealed record Part(string Designator, string LogicalDesignator, string UniqueId, string UniqueIdPath, string SourcePath, string SourceUniqueId, string SourceDesignator, string LibraryReference, string SourceLibrary, string Footprint, string Description, bool Fitted, string Alternate, SortedDictionary<string, string> Parameters);
+    private sealed record SourceChange(string Designator, SortedDictionary<string, string> Set, string[] Remove);
     private sealed record SourceParameterState(string UniqueId, string Designator, SortedDictionary<string, string> Parameters); private sealed record Variation(bool Fitted, string Alternate); private sealed record Update(string SourcePath, string SourceUniqueId, string Designator, SortedDictionary<string, string> Parameters, string[] RemoveParameters);
 }

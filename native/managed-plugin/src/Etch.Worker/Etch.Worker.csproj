@@ -57,6 +57,8 @@
     <Compile Include="..\Etch.Plugin\QuietAltium.cs" Link="QuietAltium.cs" />
     <Compile Include="..\Etch.Plugin\WorkActions.cs" Link="WorkActions.cs" />
     <Compile Include="..\Etch.Plugin\WarmProject.cs" Link="WarmProject.cs" />
+    <Compile Include="..\Etch.Plugin\ActiveBomActions.cs" Link="ActiveBomActions.cs" />
+    <Compile Include="..\Etch.Plugin\ActiveBomPlan.cs" Link="ActiveBomPlan.cs" />
     <Compile Include="..\Etch.Plugin\BomActions.cs" Link="BomActions.cs" />
     <Compile Include="..\Etch.Plugin\BomValidationActions.cs" Link="BomValidationActions.cs" />
     <Compile Include="..\Etch.Plugin\CamBitmapDialogDriver.cs" Link="CamBitmapDialogDriver.cs" />
