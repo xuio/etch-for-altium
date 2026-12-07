@@ -29,8 +29,8 @@ internal static class ChannelActions
         JsonFields.Only(parameters, "schematic.channels.inspect params", "project_path", "artifact_path");
         var projectPath = ProjectPath(parameters);
         var project = WorkspaceActions.ResolveProject(parameters);
-        var compile = Compile(client, project, projectPath, false);
-        var result = Compiled(project, projectPath);
+        var compile = Stage("compile", () => Compile(client, project, projectPath, false));
+        var result = Stage("compiled-readback", () => Compiled(project, projectPath));
         result["compile"] = compile;
         return InspectionArtifacts.Complete(parameters, result);
     }
@@ -40,8 +40,9 @@ internal static class ChannelActions
         JsonFields.Only(parameters, "schematic.channels.plan params", "project_path", "desired", "artifact_path");
         var projectPath = ProjectPath(parameters);
         var desired = Desired(parameters);
+        var sheets = ObservedSheets(client, projectPath, desired);
         var project = WorkspaceActions.ResolveProject(parameters);
-        var plan = BuildPlan(client, project, projectPath, desired);
+        var plan = BuildPlan(client, project, projectPath, desired, sheets);
         return InspectionArtifacts.Complete(parameters, new
         {
             plan,
@@ -58,11 +59,12 @@ internal static class ChannelActions
         var projectPath = ProjectPath(parameters);
         var desired = Desired(parameters);
         var expected = JsonFields.String(parameters, "expected_plan_hash") is { Length: > 0 } value ? value : throw new ApiException(400, "FIELD_REQUIRED", "expected_plan_hash");
+        var sheets = ObservedSheets(client, projectPath, desired);
         var project = WorkspaceActions.ResolveProject(parameters);
         var projectDocument = IProjectHelper.DM_ServerDocument(project);
         if (projectDocument is not null && projectDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to change channels of a project with unsaved changes.", new { path = projectPath });
-        var plan = BuildPlan(client, project, projectPath, desired);
+        var plan = BuildPlan(client, project, projectPath, desired, sheets);
         var planHash = plan["content_hash"]!.GetValue<string>();
         if (!FixedHash(expected, planHash))
             throw new ApiException(409, "CHANNELS_PLAN_STALE", "The channels plan no longer matches the project.", new { expected, actual = planHash });
@@ -125,12 +127,23 @@ internal static class ChannelActions
                 finally { wsm.EndUpdate(); }
                 wsm.Save();
             }
-            phase = "compile";
-            var compile = Compile(client, project, projectPath, true);
             phase = "readback";
-            var second = BuildPlan(client, project, projectPath, desired);
+            var second = BuildPlan(client, project, projectPath, desired, ObservedSheets(client, projectPath, desired));
             if (second["operations"]!.AsArray().Count != 0)
                 throw new ApiException(422, "CHANNELS_SECOND_PLAN_NOT_EMPTY", "The project did not converge to the desired channels.", second["operations"]!.DeepClone());
+            // The compiler keeps the channel expansion of an open sheet (live: Repeat(DIG,1,2) -> (DIG,1,3) saved, still
+            // 2 channels compiled). Close the saved sheets so the compile loads them from disk; this also keeps them
+            // from being reopened inside the loaded project, where the open alone marks them modified.
+            phase = "close-sheets";
+            foreach (var path in documents)
+                ReusableBlockActions.ClosePath(client, path);
+            // The loaded project keeps the old expansion even after the sheets close (live: still 2 channels); reload
+            // the project from the saved files before compiling.
+            phase = "reload-project";
+            ((IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available."))).DM_CloseProject(projectPath);
+            project = WorkspaceActions.ResolveProject(parameters);
+            phase = "compile";
+            var compile = Compile(client, project, projectPath, true);
             var compiled = Compiled(project, projectPath);
             var mismatch = ChannelCountMismatch(operations, compiled);
             if (mismatch.Count != 0)
@@ -173,9 +186,9 @@ internal static class ChannelActions
 
     // ---------------------------------------------------------------- plan
 
-    private static JsonObject BuildPlan(IClient client, IProject project, string projectPath, JsonObject desired)
+    private static JsonObject BuildPlan(IClient client, IProject project, string projectPath, JsonObject desired, JsonArray sheets)
     {
-        var observed = Observed(client, project, projectPath, desired);
+        var observed = new JsonObject { { "channels", sheets.DeepClone() }, { "naming", Naming(project) } };
         var (operations, blockers) = ChannelPlanCore.Diff(desired, observed);
         // The core works on file names; the host resolves them back to the project's document paths.
         var paths = observed["channels"]!.AsArray().OfType<JsonObject>().ToDictionary(row => row["document"]!.GetValue<string>() + "|" + row["stable_id"]!.GetValue<string>(), row => row["path"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase);
@@ -194,25 +207,28 @@ internal static class ChannelActions
 
     /// <summary>Sheet symbols of the documents the desired state names (read natively from the SchDoc) and the
     /// project's channel naming options.</summary>
-    private static JsonObject Observed(IClient client, IProject project, string projectPath, JsonObject desired)
+    /// <remarks>The sheets are opened BEFORE the project is loaded: a SchDoc of a loaded multi-channel project comes up
+    /// modified from the open alone (live 2026-12-07: Top and the repeated child, file unchanged), while the same SchDoc
+    /// opened as a free document does not. The documents are resolved in the project folder.</remarks>
+    private static JsonArray ObservedSheets(IClient client, string projectPath, JsonObject desired)
     {
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
-        var projectDocuments = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
-            .OfType<string>().Where(path => path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var folder = Path.GetDirectoryName(projectPath)!;
         var named = (desired["channels"] as JsonArray ?? []).OfType<JsonObject>().Select(row => row["document"]?.GetValue<string>() ?? "").Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var rows = new JsonArray();
         foreach (var leaf in named)
         {
-            var path = projectDocuments.FirstOrDefault(value => ChannelPlanCore.LeafName(value).Equals(ChannelPlanCore.LeafName(leaf), StringComparison.OrdinalIgnoreCase));
-            if (path is null)
+            var path = Path.Combine(folder, ChannelPlanCore.LeafName(leaf));
+            if (!path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
                 continue; // the core reports CHANNEL_SHEET_SYMBOL_NOT_FOUND
+            path = ServerConfig.Load().RequireAllowedPath(path);
             AutomationModule.LeaseDocumentPaths([path]);
-            var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+            var document = OpenedModifiedDocuments.Open(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
             var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
             foreach (var (stableId, name) in SheetNames(schematic).OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 rows.Add(new JsonObject { { "document", ChannelPlanCore.LeafName(path) }, { "path", path }, { "stable_id", stableId }, { "designator", name.GetState_Text() ?? "" } });
         }
-        return new JsonObject { { "channels", rows }, { "naming", Naming(project) } };
+        return rows;
     }
 
     private static Dictionary<string, SCH.ISch_SheetName> SheetNames(SCH.ISch_Document schematic)
@@ -238,24 +254,71 @@ internal static class ChannelActions
 
     // ---------------------------------------------------------------- compile and compiled readback
 
-    /// <summary>DM_Compile with a census of the documents Altium marks modified while compiling (the multi-channel
-    /// lifecycle question). <paramref name="saveProjectTransient"/> is reserved for apply.</summary>
-    private static JsonObject Compile(IClient client, IProject project, string projectPath, bool saveProjectTransient)
+    /// <summary>DM_Compile with a census of what the compile changes in memory. The project's SchDocs are opened first
+    /// (the compile loads them anyway), each one's primitives are snapshot (kind, unique ID, owner, text, bounds) before
+    /// and after, and every document Altium marks modified during the compile is reported with the primitives that
+    /// changed. <paramref name="apply"/> is false for the read-only inspect.</summary>
+    private static JsonObject Compile(IClient client, IProject project, string projectPath, bool apply)
     {
         var sources = PcbEcoActions.SchematicDocumentSources(project);
         AutomationModule.LeaseDocumentPaths(sources.Select(value => value.Path).Append(projectPath).ToArray());
+        var hashes = sources.ToDictionary(value => value.Path, value => DocumentLifecycleCore.TryFileSha256(value.Path), StringComparer.OrdinalIgnoreCase);
         var before = ModifiedCensus(client, project, projectPath);
+        // Only sheets already open are snapshot; the compile itself loads the others without opening them in the client.
+        var snapshots = sources.Where(value => IClientHelper.GetDocumentByPath(client, value.Path) is not null).ToDictionary(value => value.Path, value => Snapshot(value.Path), StringComparer.OrdinalIgnoreCase);
         project.DM_ClearViolations();
         if (!project.DM_Compile())
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed.", new { violation_count = project.DM_ViolationCount() });
         var after = ModifiedCensus(client, project, projectPath);
         var flipped = after.Where(pair => pair.Value && !(before.TryGetValue(pair.Key, out var was) && was)).Select(pair => pair.Key).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        return new JsonObject
+        var rows = new JsonArray();
+        foreach (var path in flipped)
         {
-            { "violation_count", project.DM_ViolationCount() },
-            { "modified_by_compile", new JsonArray(flipped.Select(path => (JsonNode?)new JsonObject { { "document", ChannelPlanCore.LeafName(path) }, { "sha256_unchanged", true } }).ToArray()) }
-        };
+            var changes = snapshots.TryGetValue(path, out var old) ? SnapshotDiff(old, Snapshot(path)) : new JsonArray();
+            var unchangedOnDisk = hashes.TryGetValue(path, out var hash) && hash is not null && hash == DocumentLifecycleCore.TryFileSha256(path);
+            rows.Add(new JsonObject { { "document", ChannelPlanCore.LeafName(path) }, { "file_unchanged", unchangedOnDisk }, { "changed_primitive_count", changes.Count }, { "changed_primitives", new JsonArray(changes.Take(40).Select(value => value?.DeepClone()).ToArray()) } });
+        }
+        var unbounded = snapshots.Values.SelectMany(map => map.Where(pair => pair.Value.EndsWith("|no-bounds", StringComparison.Ordinal)).Select(pair => pair.Key.Split('|')[0])).Distinct().Order(StringComparer.Ordinal);
+        var openedModified = sources.Where(value => before.TryGetValue(value.Path, out var was) && was).Select(value => (JsonNode?)ChannelPlanCore.LeafName(value.Path)).ToArray();
+        return new JsonObject { { "violation_count", project.DM_ViolationCount() }, { "modified_by_open", new JsonArray(openedModified) }, { "modified_by_compile", rows }, { "primitive_kinds_without_bounds", new JsonArray(unbounded.Select(kind => (JsonNode?)kind).ToArray()) } };
     }
+
+    /// <summary>Primitive key (object kind, unique ID, owner unique ID, index among equal keys) -> text and bounds.</summary>
+    private static Dictionary<string, string> Snapshot(string path)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (SCH.GlobalVars.SchServer is not { } server || SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) is not { } schematic)
+            return map;
+        void Add(SCH.ISch_BasicContainer value, string owner)
+        {
+            var kind = AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId());
+            var key = kind + "|" + (value.GetState_UniqueId() ?? "") + "|" + owner;
+            var n = 0;
+            while (map.ContainsKey(key + "#" + n)) n++;
+            string text;
+            try { text = value.GetState_Text() ?? ""; } catch (System.Runtime.InteropServices.COMException) { text = ""; }
+            var bounds = "";
+            try
+            {
+                if (value is SCH.ISch_GraphicalObject graphical && SCH.ISch_GraphicalObjectHelper.BoundingRectangle(graphical) is { } box)
+                    bounds = box.X1 + "," + box.Y1 + "," + box.X2 + "," + box.Y2;
+            }
+            catch (System.Runtime.InteropServices.COMException) { bounds = "no-bounds"; }
+            map[key + "#" + n] = text + "|" + bounds;
+        }
+        foreach (var root in ReusableBlockActions.RootObjects(schematic))
+        {
+            Add(root, "");
+            if (AltiumEnum.NameOf((SCH.TObjectId)root.Internal_GetState_ObjectId()) is "eSchComponent" or "eSheetSymbol" or "eSheetEntry" or "eHarnessConnector")
+                foreach (var child in ReusableBlockActions.ChildObjects(root))
+                    Add(child, root.GetState_UniqueId() ?? "");
+        }
+        return map;
+    }
+
+    private static JsonArray SnapshotDiff(Dictionary<string, string> before, Dictionary<string, string> after) =>
+        new(before.Keys.Union(after.Keys).Where(key => !before.TryGetValue(key, out var a) || !after.TryGetValue(key, out var b) || a != b).Order(StringComparer.Ordinal)
+            .Select(key => (JsonNode?)new JsonObject { { "key", key }, { "before", before.GetValueOrDefault(key) }, { "after", after.GetValueOrDefault(key) } }).ToArray());
 
     private static Dictionary<string, bool> ModifiedCensus(IClient client, IProject project, string projectPath)
     {
@@ -280,8 +343,7 @@ internal static class ChannelActions
             for (var s = 0; s < logical.DM_SheetSymbolCount(); s++)
                 if (IDocumentHelper.DM_SheetSymbols(logical, s) is { } symbol)
                 {
-                    var repeat = ChannelPlanCore.ParseRepeat(symbol.DM_LogicalDesignator());
-                    symbols.Add(new JsonObject { { "stable_id", symbol.DM_UniqueId() ?? "" }, { "designator", symbol.DM_LogicalDesignator() ?? "" }, { "file_name", symbol.DM_SheetSymbolFileName() ?? "" }, { "child_sheet_count", symbol.DM_ChildSheetCount() }, { "channel_count", repeat?.Count ?? 1 } });
+                    symbols.Add(new JsonObject { { "stable_id", symbol.DM_UniqueId() ?? "" }, { "designator", symbol.DM_LogicalDesignator() ?? "" }, { "file_name", symbol.DM_SheetSymbolFileName() ?? "" } });
                 }
             var channels = new JsonArray();
             for (var p = 0; p < logical.DM_PhysicalDocumentCount(); p++)
@@ -310,16 +372,18 @@ internal static class ChannelActions
         return new JsonObject { { "schema", InspectSchema }, { "version", Version }, { "project", ChannelPlanCore.LeafName(projectPath) }, { "naming", Naming(project) }, { "sheets", sheets } };
     }
 
+    /// <summary>The compiler lists a repeated sheet symbol once per channel (DM_LogicalDesignator "DIG1", "DIG2", ...;
+    /// same unique ID), so the compiled channel count is the number of rows with that unique ID.</summary>
     private static JsonArray ChannelCountMismatch(JsonObject[] operations, JsonObject compiled)
     {
         var mismatch = new JsonArray();
+        var rows = compiled["sheets"]!.AsArray().OfType<JsonObject>().SelectMany(sheet => sheet["sheet_symbols"]!.AsArray().OfType<JsonObject>()).ToArray();
         foreach (var op in operations.Where(op => op["kind"]!.GetValue<string>() == "sheet-symbol-repeat"))
         {
-            var symbol = compiled["sheets"]!.AsArray().OfType<JsonObject>().SelectMany(sheet => sheet["sheet_symbols"]!.AsArray().OfType<JsonObject>())
-                .FirstOrDefault(row => row["stable_id"]!.GetValue<string>().Equals(op["stable_id"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase));
+            var count = rows.Count(row => row["stable_id"]!.GetValue<string>().Equals(op["stable_id"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase));
             var want = op["channel_count_after"]!.GetValue<int>();
-            if (symbol is null || symbol["channel_count"]!.GetValue<int>() != want)
-                mismatch.Add(new JsonObject { { "stable_id", op["stable_id"]!.DeepClone() }, { "expected", want }, { "compiled", symbol?["channel_count"]?.DeepClone() } });
+            if (count != want)
+                mismatch.Add(new JsonObject { { "stable_id", op["stable_id"]!.DeepClone() }, { "expected", want }, { "compiled", count } });
         }
         return mismatch;
     }
@@ -350,5 +414,15 @@ internal static class ChannelActions
     }
 
     private static string Hash(string path) => FileSha256.Hex(path);
+
+    /// <summary>Name the step when a native call fails with a bare COM error ("Interface not supported").</summary>
+    private static T Stage<T>(string name, Func<T> step)
+    {
+        try { return step(); }
+        catch (Exception error) when (error is not ApiException)
+        {
+            throw new ApiException(422, "CHANNELS_NATIVE_STEP_FAILED", name + ": " + error.Message, new { step = name, type = error.GetType().Name, at = error.StackTrace?.Split('\n').FirstOrDefault(line => line.Contains("ChannelActions"))?.Trim() });
+        }
+    }
     private static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
 }
