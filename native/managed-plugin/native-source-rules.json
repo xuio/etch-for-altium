@@ -926,9 +926,9 @@
       ],
       "scope": "Apply",
       "patterns": [
-        "if\\(topologyChanged\\)\\{[^{}]*\\.ConnectivelyValidateNets\\(\\)"
+        "if\\(topologyChanged\\)\\{[^{}]*PcbConnectionLines\\.ValidateNetsForSave\\(board,"
       ],
-      "reason": "IPCB_Board.ConnectivelyValidateNets re-derives connectivity and detaches compiled nets from pads when nothing topological changed; room apply may call it only after it created or removed routed primitives (topologyChanged).",
+      "reason": "IPCB_Board.ConnectivelyValidateNets re-derives connectivity and detaches compiled nets from pads when nothing topological changed; room apply may call it only after it created or removed routed primitives (topologyChanged), through the shared pre-save step PcbConnectionLines.ValidateNetsForSave.",
       "source": "1376ec940 fix(etch): converge managed pcb placement state"
     },
     {

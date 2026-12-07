@@ -57,6 +57,17 @@ internal static class PcbConnectionLines
         return names.ToArray();
     }
 
+    /// <summary>The only way a PcbDoc writer may call IPCB_Board.ConnectivelyValidateNets before its save: validates, then
+    /// runs AnalyzeNet on the touched nets plus every net that owns a connection object (NetsWithConnectionLines), so the
+    /// saved file holds no connection object that the next open's refresh would replace (which sets the modified flag and
+    /// fails the next read-only inspection). Returns the analysed net names, sorted. The read-only refresh in
+    /// ConnectivityActions.RefreshConnectivity never saves and is the one other caller.</summary>
+    internal static string[] ValidateNetsForSave(PCB.IPCB_Board board, IEnumerable<string> touchedNets)
+    {
+        board.ConnectivelyValidateNets();
+        return ReanalyzeNetsNamed(board, touchedNets.Concat(NetsWithConnectionLines(board)));
+    }
+
     /// <summary>ReanalyzeNetsOf for the components with these designators (none: nothing analysed).</summary>
     internal static string[] ReanalyzeNetsOfDesignators(PCB.IPCB_Board board, IEnumerable<string> designators)
     {

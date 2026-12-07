@@ -221,7 +221,7 @@ def test_room_and_footprint_movers_analyse_their_components_nets_before_the_save
     body = _section(room, "internal static object Apply(", "catch (Exception applyError)")
     placed = body.index('placed.Add(RequiredString(properties, "designator"));')
     post = body.index("catch { if (preprocessed) server.PostProcess(); throw; }", placed)
-    analyse = body.index("reanalyzedNets = PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed);", post)
+    analyse = body.index("PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed)", post)
     save = body.index('document.DoSafeFileSave("");', analyse)
     assert placed < post < analyse < save
     assert "reanalyzed_nets = reanalyzedNets," in body[save:]
