@@ -25,7 +25,7 @@ SCHEMA = "org.etch.drawing-profile"
 VERSION = "1.0.0"
 DEFAULT = "etch-default"
 PROJECT_FILE = Path(".etch") / "profile.json"
-SECTIONS = ("symbol", "sheet", "footprint", "model3d", "naming", "clone_import", "gates")
+SECTIONS = ("symbol", "sheet", "footprint", "model3d", "naming", "clone_import", "board", "gates")
 _BUILTIN_DIR = Path(__file__).resolve().parent / "profiles"
 _MAX_DEPTH = 8
 
@@ -192,3 +192,15 @@ def leaf_keys(value: Any, prefix: str = "") -> list[str]:
             out += leaf_keys(item, f"{prefix}.{key}" if prefix else key)
         return out
     return [prefix]
+
+
+def designator_auto(profile: DrawingProfile | None = None) -> dict:
+    """The ``auto`` object of pcb.silkscreen.plan/apply from ``board.designator`` (mm in the profile, nm on the wire)."""
+    profile = profile or active()
+    rule = profile.get("board.designator")
+    nm = lambda key: round(float(rule[key]) * 1_000_000)  # noqa: E731
+    return {"text_height_nm": nm("text_height_mm"), "stroke_width_nm": nm("stroke_width_mm"),
+            "rotations_deg": list(rule["rotations_deg"]), "positions": list(rule["positions"]),
+            "courtyard_gap_nm": nm("courtyard_gap_mm"), "silk_to_silk_nm": nm("silk_to_silk_mm"),
+            "silk_to_mask_nm": nm("silk_to_mask_mm"), "board_edge_nm": nm("board_edge_mm"),
+            "inside_body_fallback": bool(rule["inside_body_fallback"]), "use_board_rules": bool(rule["use_board_rules"])}

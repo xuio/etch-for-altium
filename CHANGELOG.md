@@ -14,6 +14,13 @@ which always share one version number.
   the net graph, `etch islands` and `etch circuit` treat a part typed Net Tie as a net tie whatever its
   designator. `etch lint` flags footprints whose copper joins pads but are not typed Net Tie, Net Tie
   footprints with no joint, and net-tie symbols without the type.
+- `pcb.silkscreen.plan/apply` `auto`: collision-free designator placement on the overlay of each component's side.
+  Profile constants (`board.designator`): text size and stroke, rotations and a fixed position order outside the
+  courtyard, a body-centre fallback for dense parts, and silk-to-silk, silk-to-mask and board-edge gaps raised to the
+  board's silk rules. Parts without a clear place are reported, never overlapped. The plan lints the current and the
+  planned designators with Altium's rule names (`Silk To Solder Mask Clearance`, `Silk To Silk Clearance`). Apply
+  measures the texts at the profile size, re-plans after save/reopen and fails on any move or lint row.
+  The result is deterministic: a second plan is all `noop`.
 
 ### Fixed
 

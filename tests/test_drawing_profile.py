@@ -11,7 +11,7 @@ from etch_for_altium.symbol_style import (Group, Part, Pin, SymbolStyleError, bo
                                           to_bundle_resource)
 
 ROOT = Path(__file__).resolve().parents[1]
-SECTIONS = ("precedence", "rule_classes", "symbol", "sheet", "footprint", "model3d", "naming", "clone_import", "gates")
+SECTIONS = ("precedence", "rule_classes", "symbol", "sheet", "footprint", "model3d", "naming", "clone_import", "board", "gates")
 
 
 def _write(path: Path, document: dict) -> Path:

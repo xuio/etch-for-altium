@@ -519,6 +519,13 @@ static int Run(string[] args)
                 try{var result=CopperGeometryCore.Build(raw,CopperGeometryCore.ParseFilter(raw["filter"]?.AsObject()??new JsonObject()));Console.WriteLine(result.ToJsonString());return 0;}
                 catch(CopperGeometryCore.FilterException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
             }
+            case "silk-place":
+            case "silk-check":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{JsonNode result=args[0]=="silk-place"?SilkPlacementCore.Place(raw):SilkPlacementCore.Check(raw);Console.WriteLine(result.ToJsonString());return 0;}
+                catch(SilkPlacementCore.InputException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
             case "status":
             {
                 var result=ProjectStatusCore.Build(ProviderDocuments.Read(Required(options,"input")),BoolOption(options,"cached-only"));

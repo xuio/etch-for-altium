@@ -1,7 +1,9 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Etch.ProviderData;
 using DXP;
 
 namespace Etch.Plugin;
@@ -426,9 +428,10 @@ internal static class PcbBoardFinishActions
 
     internal static object SilkscreenPlan(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.silkscreen.plan params", "path", "designator", "comment", "components", "clip", "placements");
+        JsonFields.Only(parameters, "pcb.silkscreen.plan params", "path", "designator", "comment", "components", "clip", "placements", "auto");
         var context = PcbTopologyActions.Open(client, parameters);
         var request = SilkRequest(parameters);
+        var auto = request.Auto is null ? null : AutoPlace(context.Board, request, null);
         return new
         {
             schema = "org.etch.pcb-silkscreen-plan",
@@ -436,23 +439,70 @@ internal static class PcbBoardFinishActions
             path = context.Path,
             sha256 = PcbTopologyActions.Hash(context.Path),
             changes = PlanSilk(context.Board, request),
-            placements = PlanPlacements(context.Board, request),
+            placements = auto is null ? PlanPlacements(context.Board, request) : PlanPlacements(context.Board, request with { Placements = auto.Placements }, AutoTolerance),
+            auto = auto?.Report,
             clip = request.Clip is null ? null : new { requested = request.Clip, current = ClipState(context.Board) },
-            authority = "AD26 IPCB_Component name/comment autoposition readback, designator text bounds and IPCB_SilkscreenClipperSettings"
+            authority = "AD26 IPCB_Component name/comment autoposition readback, designator text bounds and IPCB_SilkscreenClipperSettings; auto: board iterator geometry (BoundingRectangle, layer, owner, mask mode/tenting, silk/mask rules) placed by SilkPlacementCore"
         };
     }
 
     internal static object SilkscreenApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.silkscreen.apply params", "path", "expected_sha256", "designator", "comment", "components", "clip", "autoposition_route", "placements");
+        JsonFields.Only(parameters, "pcb.silkscreen.apply params", "path", "expected_sha256", "designator", "comment", "components", "clip", "autoposition_route", "placements", "auto");
         var setRoute = JsonFields.String(parameters, "autoposition_route", "change") == "set";
         var context = PcbTopologyActions.Open(client, parameters, true);
         PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
         var request = SilkRequest(parameters);
         var plan = PlanSilk(context.Board, request);
         var backup = PcbTopologyActions.Backup(context.Path);
+        AutoResult? auto = null;
         try
         {
+            if (request.Auto is not null)
+            {
+                // Bring every target designator to manual autoposition, the profile size and stroke at its current
+                // centre and rotation, measuring its unrotated box on the way; then place from those measured boxes.
+                var measured = new Dictionary<string, long[]>(StringComparer.OrdinalIgnoreCase);
+                var settings = AutoSettings(context.Board, request.Auto).Parsed;
+                context.Server.PreProcess();
+                try
+                {
+                    foreach (var component in Components(context.Board, request.Components))
+                    {
+                        var text = PCB.IPCB_ComponentHelper.GetState_Name(component);
+                        if (text is null || !component.GetState_NameOn())
+                            continue;
+                        var raw = (RT_PCB.IPCB_Component)(object)component;
+                        var rectangular = (PCB.IPCB_RectangularPrimitive)text;
+                        // The text box follows a size change only after EndModify: measure between modify blocks.
+                        var centre = TextCentre(text);
+                        var rotation = rectangular.GetState_Rotation();
+                        component.BeginModify();
+                        raw.ChangeNameAutoposition(AutoPos("eAutoPos_Manual"));
+                        text.BeginModify();
+                        text.SetState_Size(NativeUnits.NanometersToCoord(settings.TextHeightNm));
+                        text.SetState_Width(NativeUnits.NanometersToCoord(settings.StrokeWidthNm));
+                        rectangular.SetState_Rotation(0);
+                        text.EndModify();
+                        component.EndModify();
+                        var box = Rect((PCB.IPCB_Primitive)text);
+                        measured[DesignatorOf(component)] = [Ceil10(box[2] - box[0]), Ceil10(box[3] - box[1])];
+                        component.BeginModify();
+                        text.BeginModify();
+                        rectangular.SetState_Rotation(rotation);
+                        text.EndModify();
+                        var now = TextCentre(text);
+                        text.BeginModify();
+                        ((PCB.IPCB_Primitive)text).MoveByXY(centre[0] - now[0], centre[1] - now[1]);
+                        text.EndModify();
+                        component.EndModify();
+                        ((PCB.IPCB_Primitive)text).GraphicallyInvalidate();
+                    }
+                }
+                finally { context.Server.PostProcess(); }
+                auto = AutoPlace(context.Board, request, measured);
+                request = request with { Placements = auto.Placements };
+            }
             context.Server.PreProcess();
             try
             {
@@ -498,7 +548,10 @@ internal static class PcbBoardFinishActions
                             text.SetState_Width(NativeUnits.NanometersToCoord(stroke));
                         if (placement.RotationUdeg is { } rotation)
                             ((PCB.IPCB_RectangularPrimitive)text).SetState_Rotation(rotation / 1_000_000.0);
+                        // Size changes reach the text box only after EndModify: measure the centre between modify blocks.
+                        text.EndModify();
                         var centre = TextCentre(text);
+                        text.BeginModify();
                         ((PCB.IPCB_Primitive)text).MoveByXY(NativeUnits.NanometersToCoord(placement.CentreNm[0]) - centre[0], NativeUnits.NanometersToCoord(placement.CentreNm[1]) - centre[1]);
                         text.EndModify();
                         component.EndModify();
@@ -534,10 +587,22 @@ internal static class PcbBoardFinishActions
             }
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+            var tolerance = auto is null ? 2_000 : AutoTolerance;
             var residual = PlanSilk(reopened, request).Where(change => change.Op != "noop").Cast<object>()
-                .Concat(PlanPlacements(reopened, request).Where(change => change.Op != "noop")).ToArray();
+                .Concat(PlanPlacements(reopened, request, tolerance).Where(change => change.Op != "noop")).ToArray();
             if (residual.Length > 0)
                 throw new ApiException(422, "SILKSCREEN_READBACK_MISMATCH", "Autoposition did not survive save/reopen.", new { residual });
+            if (auto is not null)
+            {
+                // The re-plan from the reopened board must find the same places, and the placed texts must lint clean.
+                var replan = AutoPlace(reopened, request with { Placements = [] }, null);
+                var moved = PlanPlacements(reopened, request with { Placements = replan.Placements }, AutoTolerance).Where(change => change.Op != "noop").ToArray();
+                var placedNames = auto.Placements.Select(value => value.Designator).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var rows = replan.CurrentCheck.Where(row => placedNames.Contains(row!["designator"]!.GetValue<string>())).Select(row => row!.DeepClone()).ToArray();
+                if (moved.Length > 0 || rows.Length > 0)
+                    throw new ApiException(422, "SILKSCREEN_AUTO_READBACK", "The reopened board does not re-plan to the applied designator places, or a placed designator breaks a silk gap.", new { moved, check = new JsonArray(rows) });
+                auto = auto with { Report = replan.Report };
+            }
             return new
             {
                 status = "applied",
@@ -546,7 +611,8 @@ internal static class PcbBoardFinishActions
                 input_sha256 = PcbTopologyActions.Required(parameters, "expected_sha256"),
                 output_sha256 = PcbTopologyActions.Hash(context.Path),
                 changes = plan,
-                placements = PlanPlacements(reopened, request),
+                placements = PlanPlacements(reopened, request, tolerance),
+                auto = auto?.Report,
                 clip = request.Clip is null ? null : ClipState(reopened),
                 authority = "AD26 IPCB_Component.ChangeNameAutoposition/ChangeCommentAutoposition, designator text rotation + MoveByXY at manual autoposition, IPCB_BoardEx2.ClipSilkscreenObjects; save/close/reopen readback"
             };
@@ -555,7 +621,7 @@ internal static class PcbBoardFinishActions
     }
 
     internal sealed record ClipRequest(long DistanceToMaskNm, long MinimumLengthNm, long DistanceToBoardNm, bool MoveText, bool IncludeLocked, bool UseRules, string SilkRegions);
-    internal sealed record SilkRequestRecord(string? Designator, string? Comment, HashSet<string>? Components, ClipRequest? Clip, PlacementRequest[] Placements);
+    internal sealed record SilkRequestRecord(string? Designator, string? Comment, HashSet<string>? Components, ClipRequest? Clip, PlacementRequest[] Placements, JsonObject? Auto = null);
     internal sealed record PlacementRequest(string Designator, long[] CentreNm, long? RotationUdeg, long? TextHeightNm, long? StrokeWidthNm);
     internal sealed record PlacementChange(string Op, string Designator, long[] CentreFromNm, long[] CentreToNm, double RotationFromDeg, double? RotationToDeg, string AutopositionFrom);
 
@@ -568,7 +634,7 @@ internal static class PcbBoardFinishActions
 
     /// <summary>One row per requested placement: noop when the designator is at manual autoposition, its bounding-box
     /// centre is within 2 µm of the request and the rotation matches.</summary>
-    private static PlacementChange[] PlanPlacements(PCB.IPCB_Board board, SilkRequestRecord request) => request.Placements.Select(placement =>
+    private static PlacementChange[] PlanPlacements(PCB.IPCB_Board board, SilkRequestRecord request, long toleranceNm = 2_000) => request.Placements.Select(placement =>
     {
         var component = Components(board, new HashSet<string>([placement.Designator], StringComparer.OrdinalIgnoreCase))[0];
         var raw = (RT_PCB.IPCB_Component)(object)component;
@@ -577,7 +643,7 @@ internal static class PcbBoardFinishActions
         long[] from = [NativeUnits.CoordToNanometers(centre[0]), NativeUnits.CoordToNanometers(centre[1])];
         var rotation = ((PCB.IPCB_RectangularPrimitive)text).GetState_Rotation();
         var autopos = AltiumEnum.NameOf(raw.GetState_NameAutoPos());
-        var same = autopos == "eAutoPos_Manual" && Math.Abs(from[0] - placement.CentreNm[0]) <= 2_000 && Math.Abs(from[1] - placement.CentreNm[1]) <= 2_000
+        var same = autopos == "eAutoPos_Manual" && Math.Abs(from[0] - placement.CentreNm[0]) <= toleranceNm && Math.Abs(from[1] - placement.CentreNm[1]) <= toleranceNm
             && (placement.RotationUdeg is null || Math.Abs(((rotation - placement.RotationUdeg.Value / 1_000_000.0) % 360 + 360) % 360) < 0.001)
             && (placement.TextHeightNm is null || Math.Abs(NativeUnits.CoordToNanometers(text.GetState_Size()) - placement.TextHeightNm.Value) <= 10)
             && (placement.StrokeWidthNm is null || Math.Abs(NativeUnits.CoordToNanometers(text.GetState_Width()) - placement.StrokeWidthNm.Value) <= 10);
@@ -647,12 +713,262 @@ internal static class PcbBoardFinishActions
                 placements.Add(new PlacementRequest(designator, [at[0].GetInt64(), at[1].GetInt64()], rotation, height, stroke));
             }
         }
-        var request = new SilkRequestRecord(Position("designator"), Position("comment"), components, clip, [.. placements]);
-        if (request.Designator is null && request.Comment is null && request.Clip is null && request.Placements.Length == 0)
-            throw new ApiException(400, "SILKSCREEN_NOTHING_REQUESTED", "Name designator, comment, clip or placements.");
+        JsonObject? auto = null;
+        if (parameters.TryGetProperty("auto", out var autoSpec))
+        {
+            if (autoSpec.ValueKind != JsonValueKind.Object)
+                throw new ApiException(400, "INVALID_FIELD_TYPE", "auto must be an object (an empty object takes every default).");
+            auto = JsonNode.Parse(autoSpec.GetRawText())!.AsObject();
+            _ = ParseAutoSettings(auto);
+        }
+        var request = new SilkRequestRecord(Position("designator"), Position("comment"), components, clip, [.. placements], auto);
+        if (request.Designator is null && request.Comment is null && request.Clip is null && request.Placements.Length == 0 && request.Auto is null)
+            throw new ApiException(400, "SILKSCREEN_NOTHING_REQUESTED", "Name designator, comment, clip, placements or auto.");
+        if (request.Auto is not null && (request.Designator is not null || request.Comment is not null || request.Placements.Length > 0))
+            throw new ApiException(400, "SILKSCREEN_AUTO_CONFLICT", "auto places the designators itself: do not combine it with designator, comment or placements.");
         if (request.Components is not null && request.Placements.Any(value => request.Components.Contains(value.Designator)) && request.Designator is not null)
             throw new ApiException(400, "PLACEMENT_AUTOPOSITION_CONFLICT", "A component cannot get both an autoposition and an explicit placement in one call.");
         return request;
+    }
+
+    // ------------------------------------------------------------------ auto designator placement
+
+    /// <summary>An auto placement counts as unchanged within 25 µm: re-measuring a rotated stroke text moves its box by a few µm.</summary>
+    internal const long AutoTolerance = 25_000;
+    private static long Ceil10(long nm) => (nm + 9_999) / 10_000 * 10_000;
+    internal sealed record AutoResult(PlacementRequest[] Placements, JsonArray CurrentCheck, JsonObject Report);
+    internal sealed record AutoSettingsRecord(JsonObject Effective, SilkPlacementCore.Settings Parsed, long MaskExpansionNm, bool UseBoardRules);
+
+    private static SilkPlacementCore.Settings ParseAutoSettings(JsonObject auto)
+    {
+        var core = (JsonObject)auto.DeepClone();
+        core.Remove("use_board_rules");
+        try { return SilkPlacementCore.ParseSettings(core); }
+        catch (SilkPlacementCore.InputException error) { throw new ApiException(400, error.Code, error.Message); }
+        catch (Exception error) when (error is InvalidOperationException or FormatException) { throw new ApiException(400, "SILK_AUTO_FIELD_TYPE", error.Message); }
+    }
+
+    /// <summary>The requested settings, with the silk gaps raised to the largest enabled Altium Silk To Silk / Silk To
+    /// Solder Mask Clearance rule (use_board_rules, default true) and the largest Solder Mask Expansion rule for pads
+    /// and vias whose expansion follows the rules.</summary>
+    private static AutoSettingsRecord AutoSettings(PCB.IPCB_Board board, JsonObject auto)
+    {
+        var parsed = ParseAutoSettings(auto);
+        var useRules = auto["use_board_rules"]?.GetValue<bool>() ?? true;
+        long silk = parsed.SilkToSilkNm, mask = parsed.SilkToMaskNm, expansion = 0;
+        foreach (var rule in PcbRuleActions.Rules(board))
+        {
+            var kind = PCB.IPCB_RuleHelper.GetState_RuleKind(rule);
+            if (kind == AltiumEnum.Value<PCB.TRuleKind>("eRule_SolderMaskExpansion"))
+                expansion = Math.Max(expansion, NativeUnits.CoordToNanometers(((PCB.IPCB_SolderMaskExpansionRule)rule).GetState_Expansion()));
+            else if (useRules && rule.GetState_DRCEnabled() && kind == AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSilkClearance"))
+                silk = Math.Max(silk, NativeUnits.CoordToNanometers(((PCB.IPCB_SilkToSilkClearanceRule)rule).GetState_SilkToSilkClearance()));
+            else if (useRules && rule.GetState_DRCEnabled() && kind == AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSolderMaskClearance"))
+                mask = Math.Max(mask, NativeUnits.CoordToNanometers(((PCB.IPCB_SilkToSolderMaskClearanceRule)rule).GetState_SilkToMaskGap()));
+        }
+        var effective = (JsonObject)auto.DeepClone();
+        effective.Remove("use_board_rules");
+        effective["silk_to_silk_nm"] = silk;
+        effective["silk_to_mask_nm"] = mask;
+        return new(effective, SilkPlacementCore.ParseSettings(effective), expansion, useRules);
+    }
+
+    private static long[] Rect(PCB.IPCB_Primitive primitive)
+    {
+        var r = PCB.IPCB_PrimitiveHelper.BoundingRectangle(primitive);
+        return [NativeUnits.CoordToNanometers(r.X1), NativeUnits.CoordToNanometers(r.Y1), NativeUnits.CoordToNanometers(r.X2), NativeUnits.CoordToNanometers(r.Y2)];
+    }
+
+    private static void Union(Dictionary<string, long[]> map, string key, long[] r)
+        => map[key] = map.TryGetValue(key, out var a) ? [Math.Min(a[0], r[0]), Math.Min(a[1], r[1]), Math.Max(a[2], r[2]), Math.Max(a[3], r[3])] : r;
+
+    private static JsonObject Obstacle(string side, string kind, long[] r, string? owner, string what)
+        => new() { ["side"] = side, ["kind"] = kind, ["box_nm"] = new JsonArray(r[0], r[1], r[2], r[3]), ["owner"] = owner, ["what"] = what };
+
+    private static string DesignatorOf(PCB.IPCB_Component component) => PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? "";
+
+    /// <summary>Unrotated text box [w, h] at the profile size: measured when the text already has that size and stroke,
+    /// otherwise scaled from the measured box by the height ratio (marked "scaled"; apply measures it exactly).</summary>
+    private static (long[] Dims, string Source) TextDims(PCB.IPCB_Text text, SilkPlacementCore.Settings settings)
+    {
+        var r = Rect((PCB.IPCB_Primitive)text);
+        double bw = r[2] - r[0], bh = r[3] - r[1];
+        var angle = ((((PCB.IPCB_RectangularPrimitive)text).GetState_Rotation() % 180) + 180) % 180 * Math.PI / 180;
+        double c = Math.Abs(Math.Cos(angle)), s = Math.Abs(Math.Sin(angle)), det = c * c - s * s, w, h;
+        if (Math.Abs(det) < 0.2)
+        {
+            // Near 45°: the box does not separate width and height; estimate from the character height.
+            h = NativeUnits.CoordToNanometers(text.GetState_Size());
+            w = Math.Max(h, Math.Max(bw, bh) * 1.414 - h);
+        }
+        else
+        {
+            w = (bw * c - bh * s) / det;
+            h = (bh * c - bw * s) / det;
+        }
+        var size = NativeUnits.CoordToNanometers(text.GetState_Size());
+        var stroke = NativeUnits.CoordToNanometers(text.GetState_Width());
+        if (Math.Abs(size - settings.TextHeightNm) <= 10 && Math.Abs(stroke - settings.StrokeWidthNm) <= 10)
+            return ([Ceil10((long)Math.Round(w)), Ceil10((long)Math.Round(h))], "measured");
+        var factor = (double)settings.TextHeightNm / Math.Max(1, size);
+        return ([Ceil10((long)Math.Round(w * factor)), Ceil10((long)Math.Round(h * factor))], "scaled");
+    }
+
+    /// <summary>Gathers the core input from the board iterator and places the target designators. Obstacles per side:
+    /// silkscreen (every overlay object except the target designators and hidden designator/comment texts), solder mask
+    /// openings (pads and vias by tenting and mask mode, plus objects on the solder layers) and every component's extent
+    /// (its primitives without designator/comment text). measured: exact boxes from apply, else measured or scaled.</summary>
+    private static AutoResult AutoPlace(PCB.IPCB_Board board, SilkRequestRecord request, Dictionary<string, long[]>? measured)
+    {
+        var settings = AutoSettings(board, request.Auto!);
+        var targets = Components(board, request.Components);
+        var targetNames = targets.Select(DesignatorOf).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var all = Components(board, null);
+        var componentId = (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject");
+        var textId = (int)AltiumEnum.Value<PCB.TObjectId>("eTextObject");
+        var padId = (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject");
+        var viaId = (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject");
+        var bodyId = (int)AltiumEnum.Value<PCB.TObjectId>("eComponentBodyObject");
+        var topOverlay = AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopOverlay");
+        var bottomOverlay = AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomOverlay");
+        var topSolder = AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopSolder");
+        var bottomSolder = AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomSolder");
+        var topLayer = AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer");
+        var bottomLayer = AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
+        var multiLayer = AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer");
+        var noMask = (int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask");
+        var manualMask = (int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual");
+        var extent = new Dictionary<string, long[]>(StringComparer.OrdinalIgnoreCase);
+        var body = new Dictionary<string, long[]>(StringComparer.OrdinalIgnoreCase);
+        var obstacles = new JsonArray();
+        foreach (var primitive in PcbTopologyActions.Objects(board))
+        {
+            var id = primitive.Internal_GetState_ObjectID();
+            if (id == componentId)
+                continue;
+            PCB.TV6_Layer layer;
+            try { layer = PCB.IPCB_PrimitiveHelper.GetState_Layer(primitive); }
+            catch (Exception error) when (error is COMException or InvalidCastException) { continue; }
+            PCB.IPCB_Component? owner = null;
+            try { owner = PCB.IPCB_PrimitiveHelper.GetState_Component(primitive); }
+            catch (Exception error) when (error is COMException or InvalidCastException) { }
+            var ownerName = owner is null ? null : DesignatorOf(owner);
+            var text = id == textId ? (PCB.IPCB_Text)primitive : null;
+            var isName = text is not null && owner is not null && text.IsDesignator();
+            var isComment = text is not null && owner is not null && text.IsComment();
+            var overlay = layer == topOverlay ? "top" : layer == bottomOverlay ? "bottom" : null;
+            var solder = layer == topSolder ? "top" : layer == bottomSolder ? "bottom" : null;
+            var copper = id == padId || id == viaId;
+            if (overlay is null && solder is null && !copper && ownerName is null)
+                continue;
+            long[] r;
+            try { r = Rect(primitive); }
+            catch (COMException) { continue; }
+            if (ownerName is not null && !isName && !isComment)
+            {
+                Union(extent, ownerName, r);
+                if (id == bodyId)
+                    Union(body, ownerName, r);
+            }
+            if (overlay is not null)
+            {
+                if ((isName && (targetNames.Contains(ownerName!) || !owner!.GetState_NameOn())) || (isComment && !owner!.GetState_CommentOn()))
+                    continue;
+                var what = isName ? "designator " + ownerName : isComment ? "comment " + ownerName : ownerName is null ? "free silk" : "silk of " + ownerName;
+                obstacles.Add(Obstacle(overlay, "silk", r, ownerName, what));
+            }
+            else if (solder is not null)
+                obstacles.Add(Obstacle(solder, "mask", r, ownerName, "solder mask object" + (ownerName is null ? "" : " of " + ownerName)));
+            else if (copper)
+            {
+                var primitive2 = (PCB.IPCB_Primitive2)primitive;
+                var mode = (int)PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode(primitive2);
+                if (mode == noMask)
+                    continue;
+                var grow = mode == manualMask ? NativeUnits.CoordToNanometers(primitive2.GetState_SolderMaskExpansion()) : settings.MaskExpansionNm;
+                long[] opening = [r[0] - grow, r[1] - grow, r[2] + grow, r[3] + grow];
+                bool tentTop, tentBottom;
+                string[] sides;
+                if (id == padId)
+                {
+                    var pad = (PCB.IPCB_Pad)primitive;
+                    (tentTop, tentBottom) = (pad.GetState_IsTenting_Top(), pad.GetState_IsTenting_Bottom());
+                    sides = layer == topLayer ? ["top"] : layer == bottomLayer ? ["bottom"] : layer == multiLayer ? ["top", "bottom"] : [];
+                }
+                else
+                {
+                    var via = (PCB.IPCB_Via)primitive;
+                    (tentTop, tentBottom) = (via.GetState_IsTenting_Top(), via.GetState_IsTenting_Bottom());
+                    sides = ["top", "bottom"];
+                }
+                var name = id == padId ? "pad " + (ownerName is null ? "" : ownerName + "-") + ((PCB.IPCB_Pad)primitive).GetState_Name() : "via";
+                foreach (var side in sides)
+                    if (!(side == "top" ? tentTop : tentBottom))
+                        obstacles.Add(Obstacle(side, "mask", opening, ownerName, name));
+            }
+        }
+        var components = new JsonArray();
+        var skipped = new JsonArray();
+        var texts = new JsonArray();
+        var sources = new JsonObject();
+        foreach (var component in all)
+        {
+            var name = DesignatorOf(component);
+            var placement = PcbMirrorActions.Component(component);
+            var side = placement["side"]?.GetValue<string>() == "bottom" ? "bottom" : "top";
+            if (!extent.TryGetValue(name, out var box))
+                box = Rect((PCB.IPCB_Primitive)component);
+            obstacles.Add(Obstacle(side, "extent", box, name, "component " + name));
+            if (!targetNames.Contains(name))
+                continue;
+            var text = PCB.IPCB_ComponentHelper.GetState_Name(component);
+            if (text is null || !component.GetState_NameOn())
+            {
+                skipped.Add(new JsonObject { ["designator"] = name, ["reason"] = "designator hidden" });
+                continue;
+            }
+            var textLayer = PCB.IPCB_PrimitiveHelper.GetState_Layer((PCB.IPCB_Primitive)text);
+            var textSide = textLayer == bottomOverlay ? "bottom" : textLayer == topOverlay ? "top" : side;
+            var (dims, source) = measured is not null && measured.TryGetValue(name, out var exact) ? (exact, "measured") : TextDims(text, settings.Parsed);
+            sources[name] = source;
+            components.Add(new JsonObject
+            {
+                ["designator"] = name, ["side"] = textSide, ["extent_nm"] = new JsonArray(box[0], box[1], box[2], box[3]),
+                ["body_nm"] = body.TryGetValue(name, out var b) ? new JsonArray(b[0], b[1], b[2], b[3]) : null, ["text_nm"] = new JsonArray(dims[0], dims[1])
+            });
+            var current = Rect((PCB.IPCB_Primitive)text);
+            texts.Add(new JsonObject { ["designator"] = name, ["side"] = textSide, ["box_nm"] = new JsonArray(current[0], current[1], current[2], current[3]) });
+        }
+        var contours = PcbCopperActions.OutlineRaw(board)["contours"]?.AsArray() ?? [];
+        var outline = contours.FirstOrDefault(contour => contour?["is_hole"]?.GetValue<bool>() != true)?["points_nm"]?.DeepClone();
+        var input = new JsonObject { ["settings"] = settings.Effective.DeepClone(), ["outline_nm"] = outline, ["components"] = components, ["obstacles"] = obstacles };
+        JsonObject core;
+        JsonArray check;
+        try
+        {
+            core = SilkPlacementCore.Place(input);
+            check = SilkPlacementCore.Check(new JsonObject { ["settings"] = settings.Effective.DeepClone(), ["outline_nm"] = outline?.DeepClone(), ["obstacles"] = obstacles.DeepClone(), ["texts"] = texts });
+        }
+        catch (SilkPlacementCore.InputException error) { throw new ApiException(422, error.Code, error.Message); }
+        var placements = core["placements"]!.AsArray().Select(row => new PlacementRequest(row!["designator"]!.GetValue<string>(),
+            [row["centre_nm"]![0]!.GetValue<long>(), row["centre_nm"]![1]!.GetValue<long>()], row["rotation_deg"]!.GetValue<int>() * 1_000_000L,
+            settings.Parsed.TextHeightNm, settings.Parsed.StrokeWidthNm)).ToArray();
+        var report = new JsonObject
+        {
+            ["schema"] = "org.etch.pcb-silkscreen-auto",
+            ["settings"] = core["settings"]!.DeepClone(),
+            ["use_board_rules"] = settings.UseBoardRules,
+            ["solder_mask_expansion_rule_nm"] = settings.MaskExpansionNm,
+            ["placements"] = core["placements"]!.DeepClone(),
+            ["unplaceable"] = core["unplaceable"]!.DeepClone(),
+            ["skipped"] = skipped,
+            ["text_box_source"] = sources,
+            ["check_current"] = check.DeepClone(),
+            ["check_planned"] = core["check"]!.DeepClone(),
+            ["obstacle_count"] = obstacles.Count,
+            ["outline"] = outline is null ? "unavailable: board edge not checked" : "board outline contour"
+        };
+        return new AutoResult(placements, check, report);
     }
 
     private static PCB.IPCB_Component[] Components(PCB.IPCB_Board board, HashSet<string>? names)
