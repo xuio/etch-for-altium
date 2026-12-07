@@ -2765,12 +2765,13 @@
     },
     {
       "action": "pcb.groups.plan",
-      "description": "Read-only hash-bound placement of accepted groups: each satellite beside the anchor pin it serves (two-pin parts turned so the shared-net pad faces the pin), courtyards apart, groups dropped side by side into a caller-given rectangle (on or off the board); locked parts are never moved; optional component class and confinement room per group.",
+      "description": "Read-only hash-bound placement of accepted groups: each satellite beside the anchor pin it serves (two-pin parts turned so the shared-net pad faces the pin), courtyards apart, groups dropped side by side into a caller-given rectangle (on or off the board); locked parts move only with allow_locked and stay locked; optional component class and confinement room per group.",
       "effect": "read",
       "family": "pcb-state",
       "maturity": "available",
       "mutating": false,
       "params": {
+        "allow_locked": "value",
         "artifact_path": "output-path",
         "component_class": "value",
         "courtyard_layers": "value",

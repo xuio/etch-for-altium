@@ -36,7 +36,7 @@ internal static class PcbGroupActions
     internal static object Plan(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.groups.plan params", "path", "groups", "rectangle_nm", "gap_mm", "group_gap_mm", "grid_mm", "component_class", "room",
-            "courtyard_layers", "courtyard_margin_mm", "artifact_path");
+            "allow_locked", "courtyard_layers", "courtyard_margin_mm", "artifact_path");
         if (!parameters.TryGetProperty("groups", out var groups) || groups.ValueKind != JsonValueKind.Array)
             throw new ApiException(400, "FIELD_REQUIRED", "groups (array of {name, anchor, members}) is required.");
         if (!parameters.TryGetProperty("rectangle_nm", out var rectangle) || rectangle.ValueKind != JsonValueKind.Array)
@@ -52,6 +52,7 @@ internal static class PcbGroupActions
             ["grid_nm"] = Nm(JsonFields.Double(parameters, "grid_mm", 0.05)),
             ["component_class"] = JsonFields.Bool(parameters, "component_class", false) || JsonFields.Bool(parameters, "room", false),
             ["room"] = JsonFields.Bool(parameters, "room", false),
+            ["allow_locked"] = JsonFields.Bool(parameters, "allow_locked", false),
             ["native_sha256"] = "sha256:" + guard.HashBefore
         };
         JsonObject result;
@@ -101,11 +102,16 @@ internal static class PcbGroupActions
                     var component = native.GetValueOrDefault(designator) ?? throw new ApiException(404, "PCB_COMPONENT_NOT_FOUND", designator);
                     var group = (PCB.IPCB_Group)component;
                     var now = PcbMirrorActions.Component(component);
-                    if (group.GetState_PrimitiveLock())
+                    var locked = group.GetState_PrimitiveLock();
+                    if (locked && plan["allow_locked"]?.GetValue<bool>() != true)
                         throw new ApiException(409, "GROUPS_COMPONENT_LOCKED", designator);
                     if (now["at_nm"]!.ToJsonString() != move["from"]!["at_nm"]!.ToJsonString() || now["rotation_udeg"]!.GetValue<long>() != move["from"]!["rotation_udeg"]!.GetValue<long>())
                         throw new ApiException(409, "GROUPS_COMPONENT_MOVED_SINCE_PLAN", designator);
+                    if (locked)
+                        group.SetState_PrimitiveLock(false);
                     SetPose(component, move["to"]!.AsObject());
+                    if (locked)
+                        group.SetState_PrimitiveLock(true);
                 }
                 if (plan["component_class"]?.GetValue<bool>() == true)
                     foreach (var group in groups)

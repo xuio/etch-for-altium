@@ -772,7 +772,7 @@ ACTIONS: dict[str, dict] = {
         "delta_nm": "value", "designators": "value", "drc": "value", "expected_sha256": "handle", "path": "design-doc",
     }),
     'pcb.groups.plan': _d('read', {
-        "artifact_path": "output-path", "component_class": "value", "courtyard_layers": "value", "courtyard_margin_mm": "value",
+        "allow_locked": "value", "artifact_path": "output-path", "component_class": "value", "courtyard_layers": "value", "courtyard_margin_mm": "value",
         "gap_mm": "value", "grid_mm": "value", "group_gap_mm": "value", "groups": "value", "path": "design-doc",
         "rectangle_nm": "value", "room": "value",
     }),

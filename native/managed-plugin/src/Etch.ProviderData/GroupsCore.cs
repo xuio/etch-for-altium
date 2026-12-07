@@ -89,6 +89,7 @@ public static class GroupsCore
             part.Farads = ParseFarads(part.Comment);
 
         var assigned = new Dictionary<string, (string Anchor, Member Member)>(StringComparer.Ordinal);
+        var ambiguous = new Dictionary<string, string>(StringComparer.Ordinal);
         bool Free(DPart part) => !assigned.ContainsKey(part.Designator) && part.Kind is not ("ic" or "connector");
         void Assign(string anchor, DPart part, string role, string? target, string? pin, string reason) =>
             assigned[part.Designator] = (anchor, new Member(part.Designator, role, target, pin, reason));
@@ -156,7 +157,10 @@ public static class GroupsCore
         // 3. Connector protection and filtering: parts on a connector pin net.
         foreach (var connector in connectors)
         {
-            var nets = connector.Nets.Where(net => !Ground(net)).ToHashSet(StringComparer.Ordinal);
+            // A connector-local net: not ground, and not a board-wide rail (a rail pin of the connector is local only when
+            // the rail is small, e.g. VBUS before its fuse or regulator).
+            var nets = connector.Nets.Where(net => !Ground(net) && (!Power(net) || On(net).Count() <= 6)).ToHashSet(StringComparer.Ordinal);
+            bool ReachesIc(string net) => On(net).Any(entry => entry.Part.Kind == "ic");
             var guards = new List<DPart>();
             foreach (var part in parts.Values.Where(Free).OrderBy(part => part.Designator, NaturalOrder))
             {
@@ -170,8 +174,9 @@ public static class GroupsCore
                     "fuse" => "protection",
                     "ferrite" => "filter",
                     "choke" => "filter",
-                    "capacitor" when part.Nets.Any(Ground) && !Power(shared[0]) => "filter",
-                    "resistor" when part.Pins.Length == 2 && OtherNet(part, shared[0]) is { } far && (Ground(far) || Power(far)) && !Power(shared[0]) => "termination",
+                    // A capacitor or pull resistor on a net that runs straight to an IC pin belongs to that IC (step 6).
+                    "capacitor" when part.Nets.Any(Ground) && !Power(shared[0]) && !ReachesIc(shared[0]) => "filter",
+                    "resistor" when part.Pins.Length == 2 && OtherNet(part, shared[0]) is { } far && (Ground(far) || Power(far)) && !Power(shared[0]) && !ReachesIc(shared[0]) => "termination",
                     _ => null
                 };
                 if (role is null)
@@ -210,6 +215,12 @@ public static class GroupsCore
             var used = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var cap in rail)
             {
+                // A cap whose own block has no user of the rail, on a rail shared by several blocks: no honest choice.
+                if (!slots.Any(s => s.user.Block == cap.Block) && slots.Select(s => s.user.Block).Distinct().Count() > 1)
+                {
+                    ambiguous[cap.Designator] = $"rail {rail.Key} is shared by blocks {string.Join(", ", slots.Select(s => s.user.Block).Distinct().Order(StringComparer.Ordinal))} and none is the part's own block";
+                    continue;
+                }
                 (DPart user, string Name) slot;
                 string why;
                 if (cap.Farads is >= 1e-6)
@@ -232,7 +243,7 @@ public static class GroupsCore
         }
 
         // 6. Pull-ups, pull-downs, series parts and filters on an IC pin.
-        foreach (var part in twoPins.Where(part => part.Kind is "resistor" or "capacitor" or "ferrite" && Free(part)))
+        foreach (var part in twoPins.Where(part => part.Kind is "resistor" or "capacitor" or "ferrite" && Free(part) && !ambiguous.ContainsKey(part.Designator)))
         {
             var nets = part.Pins.Select(pin => pin.Net).ToArray();
             if (nets.Any(net => net.Length == 0))
@@ -246,6 +257,13 @@ public static class GroupsCore
                 .Select(hit => ((DPart ic, string pin, string net)?)hit).FirstOrDefault();
             if (best is not { } hit)
                 continue;
+            var blocks = (signals.Length > 0 ? signals : nets.Where(net => !Ground(net)).ToArray())
+                .SelectMany(net => On(net).Where(entry => entry.Part.Kind == "ic").Select(entry => entry.Part.Block)).Distinct().ToArray();
+            if (hit.ic.Block != part.Block && blocks.Length > 1)
+            {
+                ambiguous[part.Designator] = $"its nets reach ICs in blocks {string.Join(", ", blocks.Order(StringComparer.Ordinal))} and none is the part's own block";
+                continue;
+            }
             var role = rails.Length == 1 ? (part.Kind == "capacitor" ? "filter" : Ground(rails[0]) ? "pull-down" : "pull-up")
                 : signals.Length == 2 ? "series" : part.Kind == "ferrite" ? "filter" : "passive";
             var anchor = assigned.TryGetValue(hit.ic.Designator, out var host) ? host.Anchor : hit.ic.Designator;
@@ -278,7 +296,7 @@ public static class GroupsCore
         var anchors = assigned.Values.Select(value => value.Anchor).ToHashSet(StringComparer.Ordinal);
         var unassigned = parts.Values.Where(part => !assigned.ContainsKey(part.Designator) && !anchors.Contains(part.Designator))
             .OrderBy(part => part.Designator, NaturalOrder)
-            .Select(part => (JsonNode?)new JsonObject { ["designator"] = part.Designator, ["kind"] = part.Kind, ["block"] = part.Block, ["reason"] = UnassignedReason(part) }).ToArray();
+            .Select(part => (JsonNode?)new JsonObject { ["designator"] = part.Designator, ["kind"] = part.Kind, ["block"] = part.Block, ["reason"] = ambiguous.TryGetValue(part.Designator, out var why) ? why : UnassignedReason(part) }).ToArray();
         return new JsonObject
         {
             ["schema"] = DeriveSchema,
@@ -405,6 +423,7 @@ public static class GroupsCore
         var gap = Long(input, "gap_nm", 200_000);
         var groupGap = Long(input, "group_gap_nm", 2_000_000);
         var grid = Math.Max(1, Long(input, "grid_nm", 50_000));
+        var allowLocked = input["allow_locked"]?.GetValue<bool>() ?? false;
         var rect = (input["rectangle_nm"] as JsonArray ?? throw new GroupsException("GROUPS_REGION_REQUIRED", "rectangle_nm [x1, y1, x2, y2] is required."))
             .Select(node => node!.GetValue<long>()).ToArray();
         if (rect.Length != 4 || rect[2] <= rect[0] || rect[3] <= rect[1])
@@ -446,8 +465,8 @@ public static class GroupsCore
                     throw new GroupsException("GROUPS_COMPONENT_NOT_FOUND", designator);
                 if (!seen.Add(designator))
                     throw new GroupsException("GROUPS_COMPONENT_IN_TWO_GROUPS", designator);
-                if (part.Locked)
-                    throw new GroupsException("GROUPS_COMPONENT_LOCKED", $"{designator} is locked; locked parts are never moved (unlock it or drop it from the group).");
+                if (part.Locked && !allowLocked)
+                    throw new GroupsException("GROUPS_COMPONENT_LOCKED", $"{designator} is locked; locked parts move only with allow_locked (they stay locked) - or drop it from the group.");
             }
             laid.Add((name, anchorName, [], Arrange(parts, anchorName, members, gap, grid)));
             laid[^1] = laid[^1] with { Parts = members.Select(member => parts[member.Designator]).Prepend(parts[anchorName]).ToArray() };
@@ -478,6 +497,7 @@ public static class GroupsCore
                 {
                     ["designator"] = part.Designator,
                     ["group"] = name,
+                    ["locked"] = part.Locked,
                     ["from"] = new JsonObject { ["at_nm"] = new JsonArray(part.X, part.Y), ["rotation_udeg"] = part.Rotation, ["side"] = part.Side },
                     ["to"] = new JsonObject { ["at_nm"] = new JsonArray(part.LX + ox, part.LY + oy), ["rotation_udeg"] = rotation, ["side"] = part.Side }
                 });
@@ -499,6 +519,7 @@ public static class GroupsCore
             ["native_sha256"] = input["native_sha256"]?.GetValue<string>(),
             ["rectangle_nm"] = new JsonArray(rect.Select(value => (JsonNode?)value).ToArray()),
             ["options"] = new JsonObject { ["gap_nm"] = gap, ["group_gap_nm"] = groupGap, ["grid_nm"] = grid },
+            ["allow_locked"] = allowLocked,
             ["component_class"] = input["component_class"]?.GetValue<bool>() ?? false,
             ["room"] = input["room"]?.GetValue<bool>() ?? false,
             ["groups"] = groupsOut,
@@ -513,7 +534,7 @@ public static class GroupsCore
     public static string PlanHash(JsonObject plan)
     {
         var body = new JsonObject();
-        foreach (var field in new[] { "schema", "version", "native_sha256", "component_class", "room", "groups", "moves" })
+        foreach (var field in new[] { "schema", "version", "native_sha256", "allow_locked", "component_class", "room", "groups", "moves" })
             body[field] = plan[field]?.DeepClone();
         return "sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body.ToJsonString()))).ToLowerInvariant();
     }

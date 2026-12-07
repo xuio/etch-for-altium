@@ -56,9 +56,10 @@ def board():
         two("C3", "12pF", "OSC_IN", "GND", block="MCU"),
         two("C4", "12pF", "OSC_OUT", "GND", block="MCU"),
         two("R1", "10k", "+3V3", "NRST", block="MCU"),
+        two("C5", "100nF", "NRST", "GND", block="MCU"),
         two("D1", "LED green", "LED_A", "LED_K", block="MCU"),
         two("R2", "1k", "+3V3", "LED_A", block="MCU"),
-        comp("J1", "USB-C", [("A4", "VBUS", -2, 1), ("A6", "USB_DP", -1, 1), ("A7", "USB_DM", 0, 1), ("A1", "GND", 1, 1)], size=(9, 7), block="USB"),
+        comp("J1", "USB-C", [("A4", "VBUS", -2, 1), ("A6", "USB_DP", -1, 1), ("A7", "USB_DM", 0, 1), ("A1", "GND", 1, 1), ("A8", "NRST", 2, 1)], size=(9, 7), block="USB"),
         comp("U3", "USBLC6-2SC6", [("1", "USB_DP", -1, 0.5), ("2", "GND", 0, 0.5), ("3", "USB_DM", 1, 0.5), ("5", "VBUS", 0, -0.5)], size=(3, 2), block="USB"),
         two("FB1", "600R", "VBUS", "VIN", block="USB"),
         comp("H1", "M3", [("1", "", 0, 0)], size=(6, 6), block="Main"),
@@ -93,6 +94,7 @@ def test_derive_groups_satellites_by_rule(tmp_path):
         "R2": ("D1", "led-resistor", "D1", "1"),
         "R1": ("U1", "pull-up", "U1", "6"),
         "R12": ("U2", "pull-up", "U2", "6"),
+        "C5": ("U1", "filter", "U1", "6"),
     }
     for designator, (anchor, role, target, pin) in expect.items():
         got_anchor, m = member(result, designator)
@@ -180,6 +182,8 @@ def test_plan_refuses_locked_and_duplicate_members(tmp_path):
     next(c for c in comps if c["designator"] == "C1")["locked"] = True
     groups = derived(tmp_path)["groups"]
     assert "GROUPS_COMPONENT_LOCKED" in run("groups-plan", plan_input(groups, comps=comps), tmp_path)["error"]
+    allowed = run("groups-plan", dict(plan_input(groups, comps=comps), allow_locked=True), tmp_path)
+    assert next(m for m in allowed["moves"] if m["designator"] == "C1")["locked"] is True
     twice = groups + [{"name": "again", "anchor": "U1", "members": []}]
     assert "GROUPS_COMPONENT_IN_TWO_GROUPS" in run("groups-plan", plan_input(twice), tmp_path)["error"]
 
@@ -197,3 +201,16 @@ def test_capacitance_parser(text, farads, tmp_path):
     result = run("groups-derive", {"components": comps}, tmp_path)
     bulk = "bulk" in member(result, "C1")[1]["reason"]
     assert bulk == (farads >= 1e-6)
+
+
+def test_cross_block_parts_stay_unassigned_when_ambiguous(tmp_path):
+    """Multichannel: a capacitor in the top block on a rail that feeds one IC per channel has no honest owner."""
+    opamp = [("1", "OUT", 0, 0), ("4", "GND", 1, 0), ("5", "+3V3", 2, 0), ("3", "IN", 3, 0)]
+    comps = [comp("U1A", "OPA", [(n, net + ("A" if net in ("OUT", "IN") else ""), dx, dy) for n, net, dx, dy in opamp], size=(4, 2), block="CH1"),
+             comp("U1B", "OPA", [(n, net + ("B" if net in ("OUT", "IN") else ""), dx, dy) for n, net, dx, dy in opamp], size=(4, 2), block="CH2"),
+             two("C5A", "100nF", "+3V3", "GND", block="CH1"), two("C5B", "100nF", "+3V3", "GND", block="CH2"),
+             two("C1", "100nF", "+3V3", "GND", block="Top")]
+    result = run("groups-derive", {"components": comps}, tmp_path)
+    assert member(result, "C5A")[0] == "U1A" and member(result, "C5B")[0] == "U1B"
+    c1 = next(u for u in result["unassigned"] if u["designator"] == "C1")
+    assert "shared by blocks CH1, CH2" in c1["reason"]
