@@ -791,6 +791,9 @@ ACTIONS: dict[str, dict] = {
     'project.documents.add': _d('write-design', {
         "expected_project_sha256": "handle", "paths": "design-doc", "project_path": "design-doc",
     }),
+    'project.import': _d('write-design', {
+        "format": "value", "output_directory": "output-path", "project_name": "value", "source_paths": "design-doc",
+    }),
     'project.inspect': _d('read', {}),
     'project.options.apply': _d('write-design', {
         "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",

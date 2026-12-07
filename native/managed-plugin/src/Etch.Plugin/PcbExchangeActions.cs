@@ -26,7 +26,7 @@ internal static class PcbExchangeActions
     // DXF has a headless parser; the rest stay guarded until a dialog-free native route is proven on the host.
     private static readonly Dictionary<string, object> NativeImportRoutes = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["idf"] = new { route = "PCB:Import entry 'IDF Board' (LoadIDF filter)", headless = false, reason = "the menu entry asks for the file in a modal dialog; the ImporterManager has no IDF controller and no typed IDF importer interface exists" },
+        ["idf"] = new { route = "PCB:Import entry 'IDF Board' (LoadIDF filter)", headless = false, reason = "the menu entry asks for the file in a modal dialog and the ImporterManager has no IDF controller; the typed RT_Workspace.IImportDocument.FileImport exists, but on 26.12 it raises a modal Warning while it imports, so it is not headless" },
         ["ipc-2581"] = new { route = "none", headless = false, reason = "no IPC-2581 importer is installed; IPC-2581 is export-only through an OutJob" }
     };
     // Formats Altium imports as a whole new project through an ImporterManager controller (the Import Wizard).
@@ -124,7 +124,7 @@ internal static class PcbExchangeActions
             {
                 supported = ImportCommands.Keys,
                 project_importer = ProjectImporterControllers.TryGetValue(format, out var controller)
-                    ? new { controller, route = "ImporterManager controller (Import Wizard); it creates a new Altium project rather than editing a PcbDoc", probe = "pcb.exchange.discover probe_paths" }
+                    ? new { controller, route = "ImporterManager controller; it creates a new Altium project rather than editing a PcbDoc", action = ProjectImportActions.Controllers.ContainsKey(format) ? "project.import" : null, probe = "pcb.exchange.discover probe_paths" }
                     : null
             });
         var source = ServerConfig.Load().RequireAllowedPath(Required(parameters, "source_path"));
