@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 COMMON = ROOT / "examples" / "test-boards" / "ipc-common"
+CHIP_PREFIXES = ("RESC", "CAPC", "LEDC", "INDC")
 
 
 def load(names: set[str]) -> tuple[list[dict], dict[str, str]]:
@@ -31,7 +32,13 @@ def load(names: set[str]) -> tuple[list[dict], dict[str, str]]:
             # A test-board footprint carries no .Designator string (the board places the reference text).
             resource["spec"]["primitives"] = [p for p in resource["spec"]["primitives"]
                                               if not (p["kind"] == "text" and ".designator" in str(p.get("text", "")).lower())]
+            chip = resource["name"].startswith(CHIP_PREFIXES)
             for p in resource["spec"]["primitives"]:
+                if chip and p["kind"] == "pad":
+                    # Chip passives keep square-corner lands (footprint.square_corner_chip_sizes); the generator's
+                    # 25 % rounded rectangles also read back in a different pad mode on this host.
+                    p["shape"] = "rectangular"
+                    p.pop("corner_radius", None)
                 # Pulled ids are derived from the primitive and repeat across footprints of one generated library
                 # (the 0603 C and LED lands); the target library assigns its own.
                 p.pop("unique_id", None)

@@ -322,11 +322,10 @@
       "y2": "-0.5135mm"
      },
      {
-      "corner_radius": "0.1125mm",
       "designator": "2",
       "kind": "pad",
       "layer": "Top Layer",
-      "shape": "roundedrectangular",
+      "shape": "rectangular",
       "x": "0.775mm",
       "x_size": "0.9mm",
       "y": "0mm",
@@ -351,11 +350,10 @@
       "y2": "0.725mm"
      },
      {
-      "corner_radius": "0.1125mm",
       "designator": "1",
       "kind": "pad",
       "layer": "Top Layer",
-      "shape": "roundedrectangular",
+      "shape": "rectangular",
       "x": "-0.775mm",
       "x_size": "0.9mm",
       "y": "0mm",
@@ -469,11 +467,10 @@
       "y2": "0mm"
      },
      {
-      "corner_radius": "0.103124mm",
       "designator": "1",
       "kind": "pad",
       "layer": "Top Layer",
-      "shape": "roundedrectangular",
+      "shape": "rectangular",
       "x": "-0.8125mm",
       "x_size": "0.825mm",
       "y": "0mm",
@@ -533,11 +530,10 @@
       "y2": "0.725mm"
      },
      {
-      "corner_radius": "0.103124mm",
       "designator": "2",
       "kind": "pad",
       "layer": "Top Layer",
-      "shape": "roundedrectangular",
+      "shape": "rectangular",
       "x": "0.8125mm",
       "x_size": "0.825mm",
       "y": "0mm",
@@ -590,11 +586,10 @@
       "y2": "0.45mm"
      },
      {
-      "corner_radius": "0.1mm",
       "designator": "1",
       "kind": "pad",
       "layer": "Top Layer",
-      "shape": "roundedrectangular",
+      "shape": "rectangular",
       "x": "-0.8mm",
       "x_size": "0.8mm",
       "y": "0mm",
@@ -644,11 +639,10 @@
       "y2": "0.699999mm"
      },
      {
-      "corner_radius": "0.1mm",
       "designator": "2",
       "kind": "pad",
       "layer": "Top Layer",
-      "shape": "roundedrectangular",
+      "shape": "rectangular",
       "x": "0.799998mm",
       "x_size": "0.8mm",
       "y": "0mm",
