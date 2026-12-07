@@ -347,7 +347,9 @@ internal static class PcbGroupActions
     {
         var raw = JsonSerializer.SerializeToNode(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path })), JsonOptions.Default)!.AsObject();
         var byName = (raw["violations"] as JsonArray ?? []).OfType<JsonObject>()
-            .GroupBy(value => value["name"]?.GetValue<string>() ?? "?", StringComparer.Ordinal)
+            // Count by rule (description head) and object kinds (violation names are "<serial>: <kinds>").
+            .GroupBy(value => ((value["description"]?.GetValue<string>() ?? "").Split(':', 2)[0].Trim() is { Length: > 0 } rule ? rule + " | " : "")
+                + System.Text.RegularExpressions.Regex.Replace(value["name"]?.GetValue<string>() ?? "?", @"^\d+:\s*", ""), StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count());
         var collision = new JsonObject();
         if (raw["collision"] is JsonObject block)
