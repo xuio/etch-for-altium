@@ -39,3 +39,47 @@ def test_no_writer_compares_a_readback_layer_name_exactly():
     assert "!RenderLayerResolver.SameLayerName(layer, LayerName(board, text))" in room
     topology = _read("PcbTopologyActions.cs")
     assert topology.count("RenderLayerResolver.SameLayerName(") == 2
+
+
+# design.pcb.apply: a desired keepout or polygon names its layer (layer_name). The keepout writer looks it up with the
+# shared key (RoomActions.SetLayer), and the board plan, which also proves convergence (second plan empty), compares the
+# desired spelling with Altium's readback by the same rule. Output (the pull) keeps Altium's spelling.
+CORE = ROOT / "native/managed-plugin/src/Etch.ProviderData"
+
+
+def _keepout(layer_name: str) -> dict:
+    return {"resource_type": "keepout", "spec": {"family": "track", "layer_id": 56, "layer_name": layer_name, "locked": False}}
+
+
+def test_plan_treats_layer_name_spellings_as_one_layer():
+    from etch_for_altium.design_plan import _changes, _same_layer_name
+
+    observed = _keepout("Keep-Out Layer")
+    for spelling in ("Keep Out Layer", "keepoutlayer", "KEEP-OUT LAYER", "Keep-Out Layer"):
+        assert _changes(observed, _keepout(spelling)) == []
+    assert _changes({"spec": {"layer_name": "Multi-Layer"}}, {"spec": {"layer_name": "Multi Layer"}}) == []
+    moved = _changes(_keepout("Keep-Out Layer"), _keepout("Top Layer"))
+    assert moved == [{"path": "/spec/layer_name", "before": "Keep-Out Layer", "after": "Top Layer"}]
+    # '_' is significant, other fields keep exact compare, and only layer_name paths use the rule.
+    assert not _same_layer_name("/spec/layer_name", "Mid_Layer1", "MidLayer1")
+    assert not _same_layer_name("/spec/name", "Keep Out", "Keep-Out")
+    assert not _same_layer_name("/spec/layer_name", "Mechanical 1", "Mechanical 11")
+    assert not _same_layer_name("/spec/layer_name", None, "Top Layer")
+
+
+def test_dotnet_planner_and_writers_share_one_layer_name_rule():
+    rule = (CORE / "PcbLayerNames.cs").read_text(encoding="utf-8")
+    assert 'public static string Key(string layer) => layer.Replace(" ", "").Replace("-", "").ToLowerInvariant();' in rule
+    resolver = _read("RenderLayerResolver.cs")
+    assert "internal static string NameKey(string layer) => Etch.ProviderData.PcbLayerNames.Key(layer);" in resolver
+    assert "Etch.ProviderData.PcbLayerNames.Same(requested, actual);" in resolver
+    core = (CORE / "DesignPlanCore.cs").read_text(encoding="utf-8")
+    assert "SameNativeLength(path, before, after) || SameLayerName(path, before, after)" in core
+    assert 'path.EndsWith("/layer_name", StringComparison.Ordinal)' in core
+    assert "PcbLayerNames.Same(left.GetValue<string>(), right.GetValue<string>())" in core
+    # The keepout writer hands layer_name to the shared geometry writer (SetLayer, the shared key), never a raw compare.
+    keepout = _read("PcbKeepoutState.cs")
+    assert 'props["layer"] = spec["layer_name"]?.DeepClone();' in keepout and "RoomActions.CreateGeometry(" in keepout
+    assert not re.search(r'Equals\([^)]*layer_name', keepout)
+    linked = (ROOT / "native/managed-plugin/tools/RenderLayerTests/RenderLayerTests.csproj").read_text(encoding="utf-8")
+    assert "PcbLayerNames.cs" in linked

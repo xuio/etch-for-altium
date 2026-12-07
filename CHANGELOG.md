@@ -26,6 +26,11 @@ which always share one version number.
 
 ### Fixed
 
+- `design.pcb.apply`: a keepout or polygon whose desired `layer_name` spells the layer differently from Altium
+  (`Keep Out Layer`, `Multi Layer`) no longer shows as a change. The board plan, and with it the convergence check
+  after apply (second plan empty), compares layer names by the same spelling rule the writers use (spaces and `-`
+  ignored, case-insensitive); before, the apply wrote the right layer and then failed `DESIGN_CONVERGENCE_FAILED`.
+  Pulled state keeps Altium's spelling.
 - `etch board pull` writes the mask and silk manufacturing rules (`MinimumSolderMaskSliver`,
   `SilkToSolderMaskClearance`, `SilkToSilkClearance`) under Altium's kind names with readable lengths
   (`min_sliver`, `gap`) like every other rule kind; `etch board apply` reads them back in any spelling.
