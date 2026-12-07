@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -75,47 +74,8 @@ internal sealed class VcsGitCore
     /// <summary>Replace user-info (user, password, token) in every URL in <paramref name="text"/> with ***.</summary>
     internal static string Redact(string? text) => text is null ? "" : UrlCredentials.Replace(text, match => match.Groups["scheme"].Value + "***@");
 
-    internal GitResult Run(params string[] args)
-    {
-        var start = new ProcessStartInfo(_exe)
-        {
-            WorkingDirectory = Root,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
-        // Non-interactive: never prompt for credentials, never open a credential-manager or sign-in window.
-        foreach (var option in new[] { "credential.interactive=never", "core.askPass=", "core.quotePath=false", "advice.detachedHead=false" })
-        {
-            start.ArgumentList.Add("-c");
-            start.ArgumentList.Add(option);
-        }
-        foreach (var arg in args)
-            start.ArgumentList.Add(arg);
-        start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        start.Environment["GCM_INTERACTIVE"] = "never";
-        start.Environment["GIT_ASKPASS"] = "";
-        start.Environment["SSH_ASKPASS"] = "";
-        start.Environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes";
-        start.Environment["GIT_OPTIONAL_LOCKS"] = "0";
-        start.Environment["LC_ALL"] = "C";
-        start.Environment["GIT_EDITOR"] = "true";
-        using var process = Process.Start(start) ?? throw new VcsGitRefusal(503, "VCS_GIT_START_FAILED", "The Git executable did not start.");
-        process.StandardInput.Close();
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit((int)_timeout.TotalMilliseconds))
-        {
-            try { process.Kill(entireProcessTree: true); } catch { }
-            throw new VcsGitRefusal(504, "VCS_GIT_TIMEOUT", $"git {args.FirstOrDefault()} did not finish within {_timeout.TotalSeconds:0} s.");
-        }
-        process.WaitForExit();
-        return new GitResult(process.ExitCode, stdout.Result, stderr.Result);
-    }
+    /// <summary>Run one allow-listed Git call through <see cref="GitProcess"/> (the sanctioned process exception).</summary>
+    internal GitResult Run(params string[] args) => GitProcess.Run(_exe, Root, _timeout, args);
 
     private string Must(string code, params string[] args)
     {

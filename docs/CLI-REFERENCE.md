@@ -440,7 +440,9 @@ via-stitching fill is acknowledged with its OK button by `pcb.stitching.apply` a
   proof that an Altium operation started, completed, or succeeded.
 - The API is bearer-authenticated, action-allowlisted, schema-validated and
   confined to configured filesystem roots. There is no remote shell, generic
-  process launcher or arbitrary script endpoint.
+  process launcher or arbitrary script endpoint. The only processes the plugin
+  starts are the two fixed exceptions listed in MANAGED-API (dialog recovery and
+  the non-interactive Git ref launcher, which never pushes).
 - Productive Altium jobs are serialized. Durable job state, idempotency keys,
   checkpoints, hashes and results live in SQLite.
 - PcbLib images come directly from the active **PcbLib editor**. They are not

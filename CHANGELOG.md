@@ -30,6 +30,9 @@ which always share one version number.
   pull close and reopen only the changed open documents. Runs the installed Git non-interactively with credentials
   redacted; push stays on the guarded native route. `vcs.inspect` adds a read-only `git_refs` block (branches,
   tags, remotes, upstream, ahead/behind).
+- Git is the second named exception to the plugin's no-process rule, next to dialog recovery: one launcher starts only
+  `git.exe` with fixed argument lists from the ref core, no shell, non-interactive, credentials redacted, allow-listed
+  subcommands; push, other executables and helper-program options are refused before a process starts.
 - `etch diff --review DIR`: one review artifact for two revisions of a board: `review.html` + `review.json` +
   Altium renders (2D with the changed parts and nets highlighted by Altium's own dim highlight, the Bottom Layer,
   3D isometric) of both boards, the semantic diff summary, the copper route delta and the DRC delta from Altium's

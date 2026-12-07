@@ -70,6 +70,22 @@ try
     Case("refs: remotes listed with credentials redacted", text.Contains("https://***@example.invalid/vault.git") && !text.Contains("s3cr3t") && !text.Contains("alice"), text);
     Case("redact: user and password in any URL", VcsGitCore.Redact("fatal: https://u:p@h/x and ssh://git@h2/y") == "fatal: https://***@h/x and ssh://***@h2/y");
     Case("redact: plain paths and scp-style untouched", VcsGitCore.Redact(@"C:\r\remote.git git@host:x.git") == @"C:\r\remote.git git@host:x.git");
+    // Process exception scope: git only, allow-listed subcommands, never push, refused before any process starts.
+    var launched = Path.Combine(root, "launched.txt");
+    var shell = OperatingSystem.IsWindows() ? @"C:\Windows\System32\cmd.exe" : "/bin/sh";
+    Case("launcher: any other executable refused", Refused(() => GitProcess.Run(shell, root, TimeSpan.FromSeconds(5), ["-c", "echo x > " + launched])) == "VCS_PROCESS_REFUSED" && !File.Exists(launched));
+    Case("launcher: powershell refused", Refused(() => GitProcess.Run("powershell.exe", root, TimeSpan.FromSeconds(5), ["status"])) == "VCS_PROCESS_REFUSED");
+    Case("launcher: git-named lookalike refused", Refused(() => GitProcess.Run(Path.Combine(root, "git.cmd"), root, TimeSpan.FromSeconds(5), ["status"])) == "VCS_PROCESS_REFUSED");
+    Case("launcher: push refused", Refused(() => GitProcess.Run(git, work, TimeSpan.FromSeconds(5), ["push", "origin", "main"])) == "VCS_PUSH_REFUSED");
+    Case("launcher: PUSH (any case) refused", Refused(() => GitProcess.Run(git, work, TimeSpan.FromSeconds(5), ["Push"])) == "VCS_PUSH_REFUSED");
+    Case("launcher: send-pack refused", Refused(() => GitProcess.Run(git, work, TimeSpan.FromSeconds(5), ["send-pack", bare])) == "VCS_PUSH_REFUSED");
+    Case("launcher: core push via Run refused", Refused(() => new VcsGitCore(git, project).Run("push")) == "VCS_PUSH_REFUSED");
+    Case("launcher: subcommand outside allow-list refused", Refused(() => GitProcess.Run(git, work, TimeSpan.FromSeconds(5), ["remote", "add", "x", bare])) == "VCS_GIT_SUBCOMMAND_REFUSED");
+    Case("launcher: leading -c refused", Refused(() => GitProcess.Run(git, work, TimeSpan.FromSeconds(5), ["-c", "core.sshCommand=x", "fetch"])) == "VCS_GIT_SUBCOMMAND_REFUSED");
+    Case("launcher: upload-pack helper refused", Refused(() => GitProcess.Run(git, work, TimeSpan.FromSeconds(5), ["fetch", "--upload-pack=touch " + launched, "origin"])) == "VCS_GIT_SUBCOMMAND_REFUSED" && !File.Exists(launched));
+    Case("launcher: config write refused", Refused(() => GitProcess.Run(git, work, TimeSpan.FromSeconds(5), ["config", "core.sshCommand", "x"])) == "VCS_GIT_SUBCOMMAND_REFUSED");
+    Case("launcher: config read allowed", GitProcess.Run(git, work, TimeSpan.FromSeconds(5), ["config", "user.name"]).Out.Trim() == "Test");
+    Case("launcher: allow-list has no push", !GitProcess.Subcommands.Contains("push") && !GitProcess.Subcommands.Contains("remote"));
     Case("not a working copy: typed refusal", Refused(() => new VcsGitCore(git, root).Refs()) == "VCS_NOT_A_GIT_WORKING_COPY");
 
     // ------------------------------------------------------------ plan validation

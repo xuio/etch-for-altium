@@ -13,5 +13,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\Etch.Plugin\VcsGitCore.cs" Link="VcsGitCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\GitProcess.cs" Link="GitProcess.cs" />
   </ItemGroup>
 </Project>

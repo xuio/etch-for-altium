@@ -66,10 +66,15 @@ def test_ref_core_never_pushes_merges_or_rebases():
     assert verbs == {"for-each-ref", "status", "diff", "branch", "tag", "fetch", "switch", "merge", "rev-parse",
                      "symbolic-ref", "rev-list", "config", "merge-base", "show-ref", "check-ref-format"}, verbs
     assert '"merge", "--ff-only"' in core  # the only merge is a fast-forward
+    launcher = (SRC / "GitProcess.cs").read_text(encoding="utf-8")
+    allowed = set(re.findall(r'"([a-z-]+)"', launcher[launcher.index("Subcommands = new"):launcher.index("};", launcher.index("Subcommands = new"))]))
+    assert allowed == verbs, allowed ^ verbs  # the launcher's allow-list is exactly what the core runs
 
 
 def test_every_git_call_is_non_interactive():
     core = (SRC / "VcsGitCore.cs").read_text(encoding="utf-8")
+    assert "GitProcess.Run(" in core and "ProcessStartInfo" not in core  # the only launcher is GitProcess
+    core = (SRC / "GitProcess.cs").read_text(encoding="utf-8")
     for needle in ('"GIT_TERMINAL_PROMPT"] = "0"', '"GCM_INTERACTIVE"] = "never"', "credential.interactive=never",
                    "BatchMode=yes", "UseShellExecute = false", "ArgumentList.Add"):
         assert needle in core
