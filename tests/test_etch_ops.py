@@ -150,6 +150,29 @@ def test_outputs_downloads_fresh_files_below_the_output_directory(tmp_path):
     assert result["output_directory"] == out
 
 
+@pytest.mark.parametrize("project", ["C:\\w\\p\\x.PrjPcb", "local"])
+def test_outputs_bare_outjob_name_is_the_projects_own_never_the_cwd(tmp_path, monkeypatch, project):
+    bridge = RecordingBridge({"outjob.run": {"files": []}})
+    if project == "local":
+        board = tmp_path / "board"
+        board.mkdir()
+        (board / "x.PrjPcb").write_text("")
+        monkeypatch.setattr(etch_ops, "_native_project", lambda stager, path: ("C:\\w\\p\\x.PrjPcb", "C:\\w\\p", board))
+        project = str(board / "x.PrjPcb")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "Fab.OutJob").write_text("a cwd file must not win")       # not staged, not used
+    result = etch_ops.outputs(bridge, NoStage(), project, "Fab.OutJob", medium="Fabrication", kind="folder",
+                              destination=tmp_path / "out")
+    assert result["outjob"] == "C:\\w\\p\\Fab.OutJob" and bridge.calls[0][1]["path"] == "C:\\w\\p\\Fab.OutJob"
+    assert result["output_directory"] == "C:\\w\\p\\.etch-outputs\\Fab"
+
+
+def test_outputs_bare_name_predicate():
+    assert etch_ops._bare_name("Fab.OutJob")
+    for path in ("./Fab.OutJob", "out/Fab.OutJob", "C:\\w\\Fab.OutJob", "C:Fab.OutJob", "", "..", "."):
+        assert not etch_ops._bare_name(path)
+
+
 def test_ipc_generates_by_default_and_downloads_libraries(tmp_path):
     bridge = RecordingBridge({"ipc_footprint.batch": {"session_id": "s1"},
                               "/v1/ipc-sessions/s1": {"status": "succeeded",

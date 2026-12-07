@@ -63,17 +63,17 @@ internal static class OutJobOutputsActions
         var (project, path, wanted, warnings) = Inputs(parameters);
         var projectPath = project.DM_ProjectFullPath();
         var projectBefore = Sha256File(projectPath);
-        if (JsonFields.String(parameters, "expected_project_sha256") is { Length: > 0 } expectedProject && !expectedProject.Equals(projectBefore, StringComparison.OrdinalIgnoreCase))
+        if (JsonFields.String(parameters, "expected_project_sha256") is { Length: > 0 } expectedProject && !Etch.ProviderData.FileSha256.Matches(expectedProject, projectBefore))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project changed after inspection.", new { expected = expectedProject, actual = projectBefore });
         var exists = File.Exists(path);
         var outjobBefore = exists ? Sha256File(path) : null;
         var expectedOutJob = JsonFields.String(parameters, "expected_sha256");
         if (exists && string.IsNullOrEmpty(expectedOutJob)) throw new ApiException(400, "FIELD_REQUIRED", "expected_sha256 (the OutJob exists)");
-        if (exists && !expectedOutJob!.Equals(outjobBefore, StringComparison.OrdinalIgnoreCase))
+        if (exists && !Etch.ProviderData.FileSha256.Matches(expectedOutJob, outjobBefore))
             throw new ApiException(409, "NATIVE_STATE_STALE", "OutJob changed after inspection.", new { expected = expectedOutJob, actual = outjobBefore });
         var plan = BuildPlan(client, project, path, wanted, out _);
         var planSha = PlanSha(plan);
-        if (JsonFields.String(parameters, "expected_plan_sha256") is { Length: > 0 } expectedPlan && !expectedPlan.Equals(planSha, StringComparison.OrdinalIgnoreCase))
+        if (JsonFields.String(parameters, "expected_plan_sha256") is { Length: > 0 } expectedPlan && !Etch.ProviderData.FileSha256.Matches(expectedPlan, planSha))
             throw new ApiException(409, "OUTJOB_OUTPUTS_PLAN_STALE", "The plan differs from the planned one.", new { expected = expectedPlan, actual = planSha });
         if (plan.Count == 0)
         {
