@@ -17,6 +17,17 @@ which always share one version number.
 
 ### Fixed
 
+- PCB board-state apply: moving a component whose footprint carries its own copper (for example a net-tie joint)
+  no longer fails with `UNRELATED_BOARD_CHURN`. Route segments that belong to a footprint are tagged with the
+  component's key in the pulled IR (codec 2.5.4), and the retention check counts the moved components' own
+  footprint copper as expected (listed as `component_footprint_changes` in the result and receipt); any other
+  change outside the plan still fails. The error now names the changed resources and, per resource, the
+  changed JSON pointers with before and after values (bounded in size).
+- PCB connectivity read (`pcb.connectivity.inspect`, the PCB scopes of `etch export`): after an in-memory
+  connectivity refresh the board is walked again, so the read no longer fails with "Object accessed after being
+  destroyed" (seen on the first export after a DRC or a restored apply).
+- `scripts/build_demo_board.py` prints the full structured error of a failed action.
+
 - `etch setup --connect -` for a named instance stores the instance url `https://<host>:<port>/instances/<id>`
   (it stored the host's base url, so the profile reached the default instance and `etch doctor` refused it).
   Connection lines from older hosts (base url plus `instance=<id>`) and lines whose url already carries the

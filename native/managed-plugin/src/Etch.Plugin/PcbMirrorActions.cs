@@ -531,6 +531,10 @@ internal static class PcbMirrorActions
                 common["stop_layer"] = LayerName(board, PCB.IPCB_ViaHelper.GetState_HighLayer(via));
                 break;
         }
+        // A footprint's own copper (e.g. a net-tie joint) moves with its component: tag it so a placement apply can
+        // tell it from board routing. Board routing carries no tag, so its geometry hashes as before.
+        if (PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) is { } owner)
+            common["altium"] = new JsonObject { ["component_key"] = ComponentKey(owner) };
         return common;
     }
 

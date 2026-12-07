@@ -82,7 +82,7 @@ class Build:
         try:
             result = self.bridge.call(action, params)
         except ManagedBridgeError as error:
-            raise SystemExit(f"{action} failed: {json.dumps(getattr(error, 'body', None) or str(error))[:4000]}")
+            raise SystemExit(f"{action} failed: {json.dumps(error.payload or str(error))[:8000]}")
         return self.record(step, "action", action, result)
 
     def cli(self, step: str, *argv: str) -> dict:

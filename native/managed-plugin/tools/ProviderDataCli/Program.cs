@@ -513,6 +513,22 @@ static int Run(string[] args)
                 };
                 Console.WriteLine(output.ToJsonString());return 0;
             }
+            case "design-churn":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                Dictionary<string,JsonObject> Map(string key)=>(raw[key]?.AsObject()??new JsonObject()).ToDictionary(pair=>pair.Key,pair=>pair.Value!.AsObject(),StringComparer.Ordinal);
+                var before=Map("before");var after=Map("after");
+                var operations=(raw["operations"]?.AsArray()??[]).Select(v=>v!.GetValue<string>()).ToArray();
+                var affected=operations.ToHashSet(StringComparer.Ordinal);
+                var keys=DesignChurnCore.OperationComponentKeys(before,operations);
+                var (expected,unrelated)=DesignChurnCore.Classify(before,after,affected,keys,DesignMerkle.QualifiedHash);
+                Console.WriteLine(new JsonObject{
+                    ["component_keys"]=new JsonArray(keys.Order(StringComparer.Ordinal).Select(v=>(JsonNode?)v).ToArray()),
+                    ["expected"]=new JsonArray(expected.Select(v=>(JsonNode?)v).ToArray()),
+                    ["unrelated"]=new JsonArray(unrelated.Select(v=>(JsonNode?)v).ToArray()),
+                    ["detail"]=DesignChurnCore.Describe(unrelated,before,after,DesignMerkle.QualifiedHash)}.ToJsonString());
+                return 0;
+            }
             case "copper-shape":
             {
                 var raw=ProviderDocuments.Read(Required(options,"input"));

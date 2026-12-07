@@ -186,7 +186,6 @@ internal static class DesignPcbStateActions
             PcbKeepoutState.Validate(keepoutResources);
         ValidateRules(ruleResources);
 
-        var beforeResourceHashes = ResourceHashes(observedCollections);
         var backup = journalPath + ".native.bak";
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
         File.Copy(input.Path, backup, true);
@@ -290,13 +289,15 @@ internal static class DesignPcbStateActions
                         summary = secondPlan["summary"]?.DeepClone(),
                         blockers = secondPlan["blockers"]?.DeepClone()
                     });
-            var afterResourceHashes = ResourceHashes(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
-            var unrelated = UnrelatedChanges(beforeResourceHashes, afterResourceHashes, affectedAddresses);
+            // A moved component carries its own footprint copper with it: route segments tagged with the component's
+            // key are expected to change; anything else outside the operation set is churn and fails the apply.
+            var afterIndex = Index(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
+            var componentKeys = DesignChurnCore.OperationComponentKeys(observedIndex, operationAddresses);
+            var (footprintChanges, unrelated) = DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, RetentionHash);
             if (unrelated.Length != 0)
-                throw new ApiException(422, "UNRELATED_BOARD_CHURN", "PcbDoc board-setup apply changed unrelated IR resources.", new
-                {
-                    changes = unrelated
-                });
+                throw new ApiException(422, "UNRELATED_BOARD_CHURN", $"PcbDoc board-setup apply changed {unrelated.Length} unrelated IR resource(s): "
+                    + string.Join(", ", unrelated.Take(3)) + (unrelated.Length > 3 ? ", ..." : "") + ".",
+                    DesignChurnCore.Describe(unrelated, observedIndex, afterIndex, RetentionHash));
 
             var receipt = new JsonObject
             {
@@ -311,6 +312,7 @@ internal static class DesignPcbStateActions
                 ["second_plan_hash"] = secondPlan["content_hash"]?.DeepClone(),
                 ["second_plan_empty"] = true,
                 ["unrelated_resource_changes"] = new JsonArray(),
+                ["component_footprint_changes"] = new JsonArray(footprintChanges.Select(value => (JsonNode?)value).ToArray()),
                 ["rollback_exercised"] = false,
                 ["native_polygon_repour_count"] = polygonRepourCount,
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
@@ -335,6 +337,7 @@ internal static class DesignPcbStateActions
                 second_plan_hash = secondPlan["content_hash"]?.GetValue<string>(),
                 second_plan_empty = true,
                 unrelated_resource_changes = 0,
+                component_footprint_changes = footprintChanges,
                 receipt_path = receiptPath,
                 native_polygon_repour_count = polygonRepourCount,
                 journal_path = journalPath,
@@ -1581,7 +1584,6 @@ internal static class DesignPcbStateActions
             throw new ApiException(500, "INJECTED_FAULT", "Deliberate board-state rollback fault after first native setter.");
     }
     private static Dictionary<string, JsonObject> Index(JsonObject collections) => collections.SelectMany(pair => pair.Value?.AsArray().OfType<JsonObject>() ?? []).ToDictionary(resource => resource["address"]!.GetValue<string>(), resource => resource, StringComparer.Ordinal);
-    private static Dictionary<string, string> ResourceHashes(JsonObject collections) => Index(collections).ToDictionary(pair => pair.Key, pair => RetentionHash(pair.Value), StringComparer.Ordinal);
     private static string RetentionHash(JsonObject resource)
     {
         var copy = resource.DeepClone().AsObject();
@@ -1614,7 +1616,6 @@ internal static class DesignPcbStateActions
         else if (parent is JsonArray arrayParent && int.TryParse(segments[^1], out var offset) && offset >= 0 && offset < arrayParent.Count)
             arrayParent.RemoveAt(offset);
     }
-    private static object[] UnrelatedChanges(Dictionary<string, string> before, Dictionary<string, string> after, HashSet<string> affected) => before.Keys.Union(after.Keys, StringComparer.Ordinal).Where(address => !affected.Contains(address) && before.GetValueOrDefault(address) != after.GetValueOrDefault(address)).Order(StringComparer.Ordinal).Select(address => (object)new { address, before_hash = before.GetValueOrDefault(address), after_hash = after.GetValueOrDefault(address) }).ToArray();
     private static void StampWrite(string path, JsonObject value)
     {
         value.Remove("content_hash");
