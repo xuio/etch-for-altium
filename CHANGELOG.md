@@ -5,6 +5,24 @@ which always share one version number.
 
 ## Unreleased
 
+- `pcb.routing.topology.apply` refuses a track whose two ends land on the same native coordinate before anything is
+  written (`ZERO_LENGTH_TRACK`, with the route ids). Altium does not save such a track, so the apply used to roll back
+  after the save with `ROUTING_READBACK_MISMATCH`.
+- `pcb.panel.plan` reports `expected_sha256` (the file hash, or `absent` with `creates_document: true` when apply will
+  create the panel document); the refusal for a wrong hash on a missing panel says what to pass.
+- Object records (`pcb.query` and the other C6 reads, schema 1.2.0): a PCB child (pad, body, text) reports
+  `owner.physical_designator`, the owner's annotated designator (for example `R4_CHB` on a multi-channel board);
+  `owner.designator` stays the source designator.
+- `design.draftsman.drawing.plan` returns `plan_hash` (the value apply takes as `expected_plan_hash`), like the other
+  plan/apply pairs; `content_hash` stays.
+- `design.pcb.apply` layer stacks: `LAYER_ROLE_MISMATCH` names the expected role (`internal-plane` for
+  `eV6_InternalPlane1..16`, else `signal`) and the `plane_net_address` rule; a lossy re-export caused by a plane net
+  without an address carries a hint. MANAGED-API has an example for a layer-count change.
+- A connectivity operation for differential pairs points to `pcb.diff_pairs.plan/apply`.
+- IPC batch footprints: `DepopulateBalls`/`RepopulateBalls` on a BGA/LGA row need `MatrixType` `SD` (Altium's
+  generator ignores them for a full matrix and kept the ball), refused at input as `IPC_DEPOPULATE_NEEDS_SD_MATRIX`;
+  a full matrix whose `PinCount` is not `Nmax` is `IPC_FULL_MATRIX_PIN_COUNT_MISMATCH`. New depopulate canary.
+
 - Added `altium.settings.census`: a read-only, build-stamped census of the Altium preference surface (all Advanced Settings names behind a fail-closed deny filter, typed PCB/schematic preference getter/setter pairs, options-manager key names).
 - Added `altium.settings.backup_probe` (diagnostic): probes Altium's own preference save/load; on 26.12 it writes no file yet.
 - Added the `settings.*` family: `settings.inspect` (values with risk, tier and effect), `settings.plan` (hash-bound), `settings.apply` (typed backup of every reviewed key, expected-value write, readback, full rollback, receipt; R2 items need an operator approval, restart-effect items need `accept_restart`), `settings.restore` (from a receipt), and `settings.export`/`settings.import` (a portable profile; import only plans). Project and document settings route to their typed writers. `altium.settings.get/apply` stay as aliases.

@@ -1532,7 +1532,11 @@ internal static class DesignPcbStateActions
                 dielectric.SetState_DielectricMaterial(Required(dielectricSpec, "material"));
                 dielectric.SetState_DielectricHeight(NativeUnits.NanometersToCoord(Positive(dielectricSpec, "height_nm")));
                 dielectric.SetState_DielectricConstant(Positive(dielectricSpec, "dielectric_constant_ppm") / 1_000_000d);
-                dielectric.SetState_DielectricLossTangent(NonNegative(dielectricSpec, "loss_tangent_ppb") / 1_000_000_000d);
+                var lossTangent = NonNegative(dielectricSpec, "loss_tangent_ppb") / 1_000_000_000d;
+                dielectric.SetState_DielectricLossTangent(lossTangent);
+                if (Math.Abs(dielectric.GetState_DielectricLossTangent() - lossTangent) > 1e-12)
+                    throw new ApiException(422, "LOSS_TANGENT_NOT_WRITABLE", $"Altium kept loss tangent {dielectric.GetState_DielectricLossTangent()} on '{Required(spec, "name")}' after etch wrote {lossTangent}.",
+                        new { layer = Required(spec, "name"), written = lossTangent, read_back = dielectric.GetState_DielectricLossTangent(), stage = "in-memory" });
                 PCB.IPCB_DielectricLayerHelper.SetState_DielectricType(dielectric, (PCB.TDielectricType)RequiredInt(dielectricSpec, "type"));
                 dielectric.SetState_IsStiffener(dielectricSpec["is_stiffener"]?.GetValue<bool>() ?? false);
                 setter();
