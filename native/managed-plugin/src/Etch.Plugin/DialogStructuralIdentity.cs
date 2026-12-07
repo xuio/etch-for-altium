@@ -96,9 +96,24 @@ internal static class DialogStructuralIdentity
     /// <c>HwndWrapper[&lt;domain&gt;;;&lt;guid&gt;]</c> with a new GUID in every Altium process.</summary>
     internal static string CanonicalClass(string className)
     {
+        var winForms = WinFormsSuffixClass.Match(className);
+        if (winForms.Success) return $"WindowsForms10.{winForms.Groups["kind"].Value}.app";
         var match = WpfHostClass.Match(className);
         return match.Success ? $"HwndWrapper[{match.Groups["domain"].Value};;*]" : className;
     }
+
+    // A WinForms class carries the app-domain suffix of the process that registered it
+    // (WindowsForms10.Window.8.app.0.1320344_r3_ad1). Identity uses the class without it
+    // (WindowsForms10.Window.8.app); no other class is rewritten.
+    private static readonly Regex WinFormsSuffixClass = new(@"^WindowsForms10\.(?<kind>[A-Za-z]+(?:\.[0-9a-f]+)?)\.app\.0\.[0-9a-f]+_r[0-9]+_ad[0-9]+$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    /// <summary>A window whose class is a WinForms class with its app-domain suffix (the KiCad Import Wizard form).</summary>
+    internal static bool IsWinFormsForm(string className) => WinFormsSuffixClass.IsMatch(className);
+
+    /// <summary>The raw class of a captured control is the declared control class: equal, or for a WinForms
+    /// control the same class without its app-domain suffix. Every other class compares exactly as before.</summary>
+    internal static bool SameControlClass(string raw, string declared) =>
+        raw == declared || (IsWinFormsForm(raw) && CanonicalClass(raw) == declared);
 
     internal static bool IsWpfWindow(string className) => CanonicalClass(className).StartsWith("HwndWrapper[", StringComparison.Ordinal);
 
@@ -161,6 +176,9 @@ internal static class DialogStructuralIdentity
         // Paths are class ancestry, not sibling enumeration indices. Duplicate
         // identical entries and scrollbar adornments are order/state irrelevant.
         var controls = content.GetProperty("controls").EnumerateArray().ToArray();
+        // WinForms: classes without their app-domain suffix, and no control id (WinForms ids are window handles).
+        var winForms = IsWinFormsForm(Text(content, "className"));
+        string Kind(string value) => winForms ? CanonicalClass(value) : value;
         var byPath = controls.ToDictionary(value => Text(value, "path"));
         var rows = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var control in controls)
@@ -178,15 +196,26 @@ internal static class DialogStructuralIdentity
                 path = path[..path.LastIndexOf('/')];
                 if (!byPath.TryGetValue(path, out var ancestor)) throw new InvalidDataException("DIALOG_STRUCTURE_PARENT_PATH_MISSING");
                 var ancestorClass = Text(ancestor, "className");
-                if (!Adornments.Contains(ancestorClass)) ancestors.Insert(0, ancestorClass);
+                if (!Adornments.Contains(ancestorClass)) ancestors.Insert(0, Kind(ancestorClass));
             }
-            var id = control.TryGetProperty("controlId", out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number is > 0 and <= ushort.MaxValue ? number.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+            var id = winForms ? "" : control.TryGetProperty("controlId", out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number is > 0 and <= ushort.MaxValue ? number.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
             // Button captions are stable names, not their enabled/checked state.
             // All other displayed text is excluded. Declared control is checked
             // independently for exact class/caption immediately before activation.
             var name = kind.Contains("Btn", StringComparison.Ordinal) || kind is "Button" or "TVistaSpeedButton" ? Text(control, "text") : "";
-            rows.Add(JsonSerializer.Serialize(new[] { kind, id, string.Join("/", ancestors), name }));
+            rows.Add(JsonSerializer.Serialize(new[] { Kind(kind), id, string.Join("/", ancestors), name }));
         }
+        // A WinForms form's stable names are its designer control names (UI Automation ids such as
+        // ImporterWizardForm_KiCad, button_Next, treeList_DesignFiles); list/tree rows stay content.
+        // Only WinForms forms get these rows, so every other profile is unchanged.
+        if (winForms && content.TryGetProperty("automationElements", out var forms))
+            foreach (var element in forms.EnumerateArray())
+            {
+                var id = Text(element, "automationId");
+                if (Text(element, "frameworkId") != "WinForm" || id.Length == 0 ||
+                    Text(element, "controlType") is "ControlType.TreeItem" or "ControlType.ListItem" or "ControlType.DataItem") continue;
+                rows.Add(JsonSerializer.Serialize(new[] { "winforms-name", Text(element, "controlType"), CanonicalClass(Text(element, "className")), id }));
+            }
         // Include available stable Delphi/Win32 component names. Virtual tree,
         // list and grid rows are not controls and cannot supply identity. UIA
         // ordering/paths and displayed names remain audit-only.
@@ -220,7 +249,7 @@ internal static class DialogStructuralIdentity
                 if (Text(element, "frameworkId") != "Win32" || kind.Length == 0 || id.Length == 0 ||
                     Adornments.Contains(kind) || Text(element, "controlType") is "ControlType.TreeItem" or "ControlType.ListItem" or "ControlType.DataItem") continue;
                 if (Text(content, "className") == "TForm_DesignRules" && kind == "TXPBitBtn" && id == "Button_AddRule") continue;
-                rows.Add(JsonSerializer.Serialize(new[] { "stable-name", kind, id }));
+                rows.Add(JsonSerializer.Serialize(new[] { "stable-name", Kind(kind), id }));
             }
         return rows.ToArray();
     }
@@ -259,6 +288,49 @@ internal static class DialogStructuralIdentity
     }
 
     internal static string Text(JsonElement value, string key) => value.TryGetProperty(key, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() ?? "" : "";
+}
+
+/// <summary>A WinForms form creates its child windows after it is shown, so its first captures differ
+/// (6 rows in one capture, 10 in the next). Its structure is used only when two captures at least
+/// <see cref="Gap"/> apart have the same class, title and skeleton, within <see cref="Timeout"/>.
+/// Pure: it only re-captures; it never presses, closes or types. Any other window is returned
+/// unchanged on the first capture, without a re-capture.</summary>
+internal static class WinFormsSettle
+{
+    internal static readonly TimeSpan Gap = TimeSpan.FromMilliseconds(250);
+    internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
+
+    internal static bool Run<T>(T first, Func<T?> capture, Func<T, JsonElement> content, Func<DateTimeOffset> clock, Action<TimeSpan> sleep, out T last) where T : class
+    {
+        last = first;
+        var element = content(first);
+        if (!DialogStructuralIdentity.IsWinFormsForm(DialogStructuralIdentity.Text(element, "className"))) return true;
+        var start = clock();
+        var previous = Shape(element);
+        var previousUtc = start;
+        while (clock() - start < Timeout)
+        {
+            sleep(Gap);
+            if (capture() is not { } next) return false;
+            last = next;
+            var now = clock();
+            var shape = Shape(content(next));
+            if (shape is not null && previous is not null && now - previousUtc >= Gap && shape.SequenceEqual(previous, StringComparer.Ordinal)) return true;
+            previous = shape;
+            previousUtc = now;
+        }
+        return false;
+    }
+
+    /// <summary>True only for a settled WinForms capture (or any other window) that matches <paramref name="profile"/>.</summary>
+    internal static bool Matches<T>(DialogStructuralIdentity.Profile profile, T first, Func<T?> capture, Func<T, JsonElement> content, Func<DateTimeOffset> clock, Action<TimeSpan> sleep, out T last) where T : class =>
+        Run(first, capture, content, clock, sleep, out last) && DialogStructuralIdentity.Matches(profile, content(last));
+
+    private static string[]? Shape(JsonElement content)
+    {
+        try { return [DialogStructuralIdentity.Text(content, "className"), DialogStructuralIdentity.Text(content, "title"), .. DialogStructuralIdentity.Skeleton(content)]; }
+        catch (Exception error) when (error is InvalidDataException or KeyNotFoundException or InvalidOperationException) { return null; }
+    }
 }
 
 /// <summary>Bounded drawing-race settle for a dialog whose class and normalized title are EXACTLY
@@ -379,7 +451,7 @@ internal static class DialogPrivacy
         {
             var cells = JsonSerializer.Deserialize<string[]>(row) ?? [];
             // The caption/name cell of a row: buttons [kind,id,ancestors,caption], wpf-button/menu-item [tag,class,name].
-            var index = cells.Length == 4 && cells[0] != "wpf-name" ? 3 : cells.Length == 3 && cells[0] is "wpf-button" or "menu-item" ? 2 : -1;
+            var index = cells.Length == 4 && cells[0] is not ("wpf-name" or "winforms-name") ? 3 : cells.Length == 3 && cells[0] is "wpf-button" or "menu-item" ? 2 : -1;
             if (index >= 0)
             {
                 var clean = PublicText(cells[index]);
@@ -388,7 +460,7 @@ internal static class DialogPrivacy
             return JsonSerializer.Serialize(cells);
         }).ToArray();
         var buttons = rows.Select(row => JsonSerializer.Deserialize<string[]>(row) ?? [])
-            .Select(cells => cells.Length == 4 && cells[0] != "wpf-name" ? cells[3] : cells.Length == 3 && cells[0] is "wpf-button" or "menu-item" ? cells[2] : "")
+            .Select(cells => cells.Length == 4 && cells[0] is not ("wpf-name" or "winforms-name") ? cells[3] : cells.Length == 3 && cells[0] is "wpf-button" or "menu-item" ? cells[2] : "")
             .Where(value => value.Length != 0).Distinct().Order(StringComparer.Ordinal).ToArray();
         int Count(string key) => content.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0;
         return new Dictionary<string, object?>

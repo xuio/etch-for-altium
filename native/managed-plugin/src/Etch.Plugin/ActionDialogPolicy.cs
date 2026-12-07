@@ -255,6 +255,10 @@ internal static class ActionDialogPolicy
                             continue;
                         }
                         // A deferred declaration is left for the action's own HandleDeclared call.
+                        // A WinForms form is classified on a settled capture (its child windows appear after it is shown).
+                        if (DialogStructuralIdentity.IsWinFormsForm(current.ClassName))
+                            _ = WinFormsSettle.Run<ActionWindowFingerprint>(current, () => IsWindow(window.Handle) && IsWindowVisible(window.Handle) ? CaptureFingerprint(window.Handle) : null,
+                                value => JsonSerializer.SerializeToElement(value, JsonOptions.Default), () => DateTimeOffset.UtcNow, Thread.Sleep, out current);
                         if (Denied(current.ClassName + "\n" + current.Title) || !AllowList.Any(value => value.Deferred && StructureMatches(value, current)))
                             handlers[window.Handle] = HandleSafe(window.Handle);
                     }
@@ -296,6 +300,11 @@ internal static class ActionDialogPolicy
             if (process != Environment.ProcessId || GetAncestor(window, 2) != window) return null;
             if (!Leases.TryGetValue(window, out var lease))
             {
+                // A WinForms form gets a lease only from a settled capture.
+                if (DialogStructuralIdentity.IsWinFormsForm(fingerprint.ClassName) &&
+                    !WinFormsSettle.Run<ActionWindowFingerprint>(fingerprint, () => IsWindow(window) && IsWindowVisible(window) ? CaptureFingerprint(window) : null,
+                        value => JsonSerializer.SerializeToElement(value, JsonOptions.Default), () => DateTimeOffset.UtcNow, Thread.Sleep, out fingerprint))
+                    return null;
                 var structures = AllowList.Where(value => StructureMatches(value, fingerprint))
                     .Select(value => DialogStructuralIdentity.Require(value.IdentityAlias)).DistinctBy(value => value.Sha256).ToArray();
                 if (structures.Length != 1) return null;
@@ -815,13 +824,13 @@ internal static class ActionDialogPolicy
                 var windowClass = fingerprint.ClassName;
                 bool IsTarget(string type, string kind, string name) => (activation == ControlActivation.MenuItemMouse
                     ? DialogStructuralIdentity.IsMenuItemTarget(windowClass, type)
-                    : DialogStructuralIdentity.IsUiaInvokeTarget(windowClass, type)) && kind == controlClass && name == controlText;
+                    : DialogStructuralIdentity.IsUiaInvokeTarget(windowClass, type)) && DialogStructuralIdentity.SameControlClass(kind, controlClass) && name == controlText;
                 if (fingerprint.AutomationElements.Count(value => IsTarget(value.ControlType, value.ClassName, value.Name)) != 1)
                     return null;
                 var live = DialogAutomationCapture.Descendants(window).Elements.Where(value => IsTarget(value.ControlType, value.ClassName, value.Name)).ToArray();
                 return live.Length == 1 ? new(live[0].Path, 0, live[0].Native) : null;
             }
-            var named = fingerprint.Controls.Where(value => value.ClassName == controlClass && value.Text == controlText).ToArray();
+            var named = fingerprint.Controls.Where(value => DialogStructuralIdentity.SameControlClass(value.ClassName, controlClass) && value.Text == controlText).ToArray();
             if (named.Length != 1) return null;
             var handle = ResolveControl(window, named[0].Path);
             return handle == 0 ? null : new(named[0].Path, handle, null);
