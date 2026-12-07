@@ -26,7 +26,7 @@ namespace Etch.Plugin;
 internal static class PcbCollisionActions
 {
     internal const string Schema = "org.etch.pcb-collision-check";
-    internal const string Version = "1.0.0";
+    internal const string Version = "1.1.0";
     internal const int DefaultCollisionMaxViolations = 10000;
     internal const int DefaultMaxPairs = 20000;
     internal const string ComponentBodyMode = "component-body";
@@ -345,7 +345,7 @@ internal static class PcbCollisionActions
 
     internal static object Check(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.collision.check params", "path", "pairs", "scope", "max_pairs", "artifact_path");
+        JsonFields.Only(parameters, "pcb.collision.check params", "path", "pairs", "scope", "max_pairs", "artifact_path", "include_free_bodies");
         var path = ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "path")
             ?? throw new ApiException(400, "PATH_REQUIRED", "pcb.collision.check requires params.path."));
         if (!path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
@@ -356,6 +356,9 @@ internal static class PcbCollisionActions
         if (scope != "aabb")
             throw new ApiException(400, "COLLISION_SCOPE_UNSUPPORTED", "scope must be \"aabb\".", new { scope });
         var declared = DeclaredPairs(parameters);
+        var includeFree = JsonFields.Bool(parameters, "include_free_bodies", false);
+        if (includeFree && declared is not null)
+            throw new ApiException(400, "COLLISION_FREE_BODIES_NEED_AABB", "include_free_bodies works in aabb mode only (no declared pairs).");
         var maxPairs = JsonFields.Int(parameters, "max_pairs", DefaultMaxPairs);
         if (maxPairs < 1)
             throw new ApiException(400, "COLLISION_MAX_PAIRS_INVALID", "max_pairs must be at least 1.", new { max_pairs = maxPairs });
@@ -397,8 +400,15 @@ internal static class PcbCollisionActions
                             candidates.Add((parts[i], parts[j]));
                 totalPairs = (long)parts.Count * (parts.Count - 1) / 2;
             }
-            if (candidates.Count > maxPairs)
-                throw new ApiException(422, "COLLISION_SCOPE_TOO_LARGE", "Candidate pair count exceeds max_pairs; no partial verdict is returned.", new { candidate_count = candidates.Count, max_pairs = maxPairs });
+            // Free 3D bodies (no owning component, e.g. an enclosure model): component x body pairs.
+            List<PCB.IPCB_Primitive> freeBodies = includeFree ? objects.Where(EnclosureActions.IsFreeBody).ToList() : [];
+            var freeCandidates = new List<(Part Part, PCB.IPCB_Primitive Body)>();
+            foreach (var body in freeBodies)
+                foreach (var part in parts)
+                    if (Gap(part.Box, Bounds(body)) <= expansionInternal)
+                        freeCandidates.Add((part, (PCB.IPCB_Primitive)body));
+            if (candidates.Count + freeCandidates.Count > maxPairs)
+                throw new ApiException(422, "COLLISION_SCOPE_TOO_LARGE", "Candidate pair count exceeds max_pairs; no partial verdict is returned.", new { candidate_count = candidates.Count + freeCandidates.Count, max_pairs = maxPairs });
 
             var timer = System.Diagnostics.Stopwatch.StartNew();
             var rows = new List<object>();
@@ -428,6 +438,35 @@ internal static class PcbCollisionActions
                     aabb_gap_lower_bound_mm = NativeUnits.CoordToMillimeters((long)Math.Floor(Gap(a.Box, b.Box)))
                 });
             }
+            var freeRows = new List<object>();
+            var freeHits = new List<object>();
+            foreach (var (part, body) in freeCandidates)
+            {
+                var gate = GeometryDistanceActions.GatedActualCheck(board, part.Component, body, AltiumEnum.Value<PCB.TRuleKind>("eRule_ComponentClearance"), "COLLISION_CHECK_MUTATED");
+                if (gate.Rule is null)
+                    missingRule++;
+                else if (!gate.Applicable)
+                    notApplicable++;
+                if (gate.Violation is not null)
+                {
+                    colliding++;
+                    freeHits.Add(new { designator = part.Designator, body_identifier = body.GetState_Identifier(), body_unique_id = Empty(body.GetState_UniqueId()) });
+                }
+                freeRows.Add(new
+                {
+                    first = ObjectRecords.Pcb(board, part.Component, path, sha),
+                    second = ObjectRecords.Pcb(board, body, path, sha),
+                    body_identifier = body.GetState_Identifier(),
+                    rule = gate.Rule is null ? null : Describe(gate.Rule),
+                    enabled = gate.Rule is null ? (bool?)null : gate.Enabled,
+                    binary_scope = gate.Rule is null ? (bool?)null : gate.InScope,
+                    applicable = gate.Applicable,
+                    reason = gate.Reason,
+                    verdict = !gate.Applicable ? "not_applicable" : gate.Violation is null ? "no_violation" : "violation",
+                    violation = gate.Violation is null ? null : Violation(gate.Violation),
+                    aabb_gap_lower_bound_mm = NativeUnits.CoordToMillimeters((long)Math.Floor(Gap(part.Box, Bounds(body))))
+                });
+            }
             var result = new
             {
                 schema = Schema,
@@ -444,6 +483,10 @@ internal static class PcbCollisionActions
                 not_applicable_pair_count = notApplicable,
                 missing_rule_pair_count = missingRule,
                 pairs = rows,
+                free_body_count = includeFree ? freeBodies.Count : (int?)null,
+                free_body_candidate_count = includeFree ? freeCandidates.Count : (int?)null,
+                free_body_pairs = includeFree ? freeRows : null,
+                free_body_collisions = includeFree ? freeHits : null,
                 rules,
                 warnings = RuleWarnings(rules),
                 planner = new

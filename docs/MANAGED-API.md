@@ -3115,6 +3115,39 @@ etch settings get [--engine] [key ...]
 etch settings set [section/]key=value ... [--dry-run]
 ```
 
+### Enclosure bodies (`pcb.enclosure.plan`, `pcb.enclosure.apply`, schema `org.etch.pcb-enclosure` 1.0.0)
+
+An enclosure STEP model goes onto a board as a free 3D body (a component body with no owning component), so
+Altium's Component Clearance rule checks every part against the housing. Route: `PCBObjectFactory(eComponentBodyObject)`,
+`IPCB_ComponentBodyHelper.ModelFactory_FromFilename` + `SetModel` (no import dialog), `IPCB_Model` origin and
+`SetState(rx, ry, rz, dz)`, `SetEmbed(true)`, `SetState_FromModel`, then the standoff; `IPCB_Board.AddPCBObject` /
+`RemovePCBObject`. Ownership: identifier `enclosure:<id>` plus the MCAD union-index tag of kind `enclosure`;
+`pcb.mcad.apply` never touches these bodies and enclosure apply never touches other bodies.
+
+Desired body: `id` (1-32 chars), `step_path` (`.step`/`.stp`, inside an allowed root and inside the board's
+folder; no reparse points), `at_nm` `[x, y]` from the board origin (default `[0, 0]`), `rotation_deg`
+`[rx, ry, rz]`, `z_nm` (model dz), `standoff_nm`, `layer` (default `Mechanical 13`), `opacity` (0..1). The model's
+own frame is used as is: z = 0 is the board surface of the body's layer side.
+
+`pcb.enclosure.plan {path, bodies}` is read-only (read guard; the modified flag is never reset) and returns
+`ops` (`create`, `replace` with `differences`, `remove`), the current `bodies` readback (layer, `at_nm`,
+`rotation_deg`, `z_nm`, `standoff_nm`, `overall_height_nm`, `opacity`, model `checksum`/`embedded`/`file_name`,
+`bounds_nm`), `changed` and `plan_sha256` (canonical hash of the board hash, the ops and the desired rows). The
+STEP identity is the native model checksum of a headless load into a detached body; the file SHA-256 is reported
+too. `bodies: []` plans the removal of every etch-owned enclosure body.
+
+`pcb.enclosure.apply {path, bodies, expected_sha256, plan_sha256}` re-plans, refuses `NATIVE_STATE_STALE`,
+`UNSAVED_DOCUMENT_CHANGES` and `ENCLOSURE_PLAN_STALE`, returns `status: "unchanged"` without saving when the plan
+is empty, and otherwise writes a backup, applies, saves, closes and reopens, and requires an empty re-plan
+(`ENCLOSURE_READBACK_MISMATCH`, then `PCB_ENCLOSURE_APPLY_ROLLED_BACK` with the original bytes restored).
+
+Collision: `pcb.collision.check {include_free_bodies: true}` (aabb mode only; `COLLISION_FREE_BODIES_NEED_AABB`
+with declared pairs) adds `free_body_count`, `free_body_candidate_count`, `free_body_pairs` (component record,
+body record, `body_identifier`, gated native verdict) and `free_body_collisions` (`designator`,
+`body_identifier`); colliding free-body pairs count in `colliding_pair_count` and `verdict`. The dedicated
+Component Clearance pass of `pcb.drc` reports the same part-versus-body violations. A board whose batch rule set
+leaves Component Clearance out shows no violation in `render.document drc: true`; use `pcb.drc` for the verdict.
+
 ### Multi-board collision validation 3.0.0 and enclosure STEP parts
 
 Design rule: `multiboard.assembly.validate` gates `passed` on an

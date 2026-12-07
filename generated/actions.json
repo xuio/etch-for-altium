@@ -2071,6 +2071,7 @@
       "mutating": false,
       "params": {
         "artifact_path": "output-path",
+        "include_free_bodies": "value",
         "max_pairs": "value",
         "pairs": "value",
         "path": "design-doc",
@@ -2375,6 +2376,32 @@
         "report_path": "output-path",
         "second_report_path": "output-path",
         "selected_difference_ids": "handle"
+      }
+    },
+    {
+      "action": "pcb.enclosure.apply",
+      "description": "Apply a pcb.enclosure.plan (plan_sha256 + expected_sha256): add, replace or remove the etch-owned free enclosure bodies with backup, rollback and a forced close/reopen re-plan that must be empty; other bodies are never touched.",
+      "effect": "write-design",
+      "family": "import-export",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "bodies": "value",
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "plan_sha256": "handle"
+      }
+    },
+    {
+      "action": "pcb.enclosure.plan",
+      "description": "Plan enclosure STEP models as etch-owned free 3D bodies on a board (identifier enclosure:<id>, board-origin nm, model rotation, z, standoff, layer, opacity): hash-bound create/replace/remove ops against a headless model-factory load of each STEP inside the board folder; empty plan when the board already matches.",
+      "effect": "read",
+      "family": "import-export",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "bodies": "value",
+        "path": "design-doc"
       }
     },
     {

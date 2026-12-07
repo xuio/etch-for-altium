@@ -266,6 +266,8 @@ internal static class ManagedActions
         "pcb.board_setup.inspect" => BoardSetupActions.Inspect(client, parameters),
         "pcb.mcad.inspect" => McadActions.Inspect(client, parameters),
         "pcb.mcad.apply" => McadActions.Apply(client, parameters),
+        "pcb.enclosure.plan" => EnclosureActions.PlanAction(client, parameters),
+        "pcb.enclosure.apply" => EnclosureActions.Apply(client, parameters),
         "pcb.mcad.export_step" => McadActions.ExportStep(client, parameters),
         "pcb.routing.constraints.apply" => PcbRuleActions.Apply(client, parameters),
         "pcb.mechanical.validate" => PcbAdvancedActions.ValidateMechanical(client, parameters),
