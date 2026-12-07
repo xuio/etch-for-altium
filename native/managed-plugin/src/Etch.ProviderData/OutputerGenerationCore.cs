@@ -68,7 +68,7 @@ public static class OutputerGenerationCore
     /// </summary>
     public static string AllPadHolesOverride(string configuredRecord) => PadHoleFlags.Replace(configuredRecord, "$1=True");
 
-    /// <summary>First and last V7 layer id of the copper range (signal layers 0x0100xxxx, bottom and internal planes
+    /// <summary>First and last V7 layer id of the copper range (signal layers and bottom 0x0100xxxx, internal planes
     /// 0x0101xxxx).</summary>
     private const long CopperFirst = 0x01000000, CopperLast = 0x0101FFFF;
 
@@ -90,6 +90,29 @@ public static class OutputerGenerationCore
         var copper = copperV7Ids.Where(IsCopper).Distinct().Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "~1");
         fields[index] = "Plot.Set=" + string.Join(",", header.Concat(copper).Concat(kept));
         return string.Join("|", fields);
+    }
+
+    /// <summary>
+    /// The plot-set id of one copper layer: the native V7 id when it lies in the copper range, else derived from the
+    /// layer's V6 id the way Altium's stock records number copper (top 0x01000001, mid signal layer n 0x01000000+n,
+    /// bottom 0x0100FFFF, internal plane k 0x01010000+k).
+    /// </summary>
+    public static long GerberLayerId(int v6, int top, int bottom, int plane1, long? native)
+    {
+        if (native is { } value && IsCopper(value))
+            return value;
+        if (v6 == bottom) return 0x0100FFFF;
+        if (v6 >= top && v6 < bottom) return 0x01000000 + (v6 - top + 1);
+        return 0x01010000 + (v6 - plane1 + 1);
+    }
+
+    /// <summary>True for a zero-byte file Altium's ODB generator writes by design: any file inside an <c>odb</c> folder
+    /// (empty features/attribute files of an ODB++ tree) and the <c>*_netlist.rep</c> report next to it.</summary>
+    public static bool IsOdbEmptyByDesign(string relativePath)
+    {
+        var parts = relativePath.Replace('/', '\\').Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 1 && parts[..^1].Any(part => part.Equals("odb", StringComparison.OrdinalIgnoreCase))
+            || (parts.Length > 0 && parts[^1].EndsWith("_netlist.rep", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The V7 layer ids a Gerber record plots (<c>~1</c> entries of its plot set).</summary>

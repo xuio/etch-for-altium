@@ -107,3 +107,15 @@ def test_new_gerber_outputs_plot_exactly_the_boards_copper_layers():
     assert row["record"].endswith("|Record=GerberView|SoftwareArcs=False")
     # A two-layer board drops the stock record's mid layers; non-copper ids passed as copper are ignored.
     assert _gerber([16777217, 16842751, 16973830])["plotted"] == [16777217, 16842751, 16973830, 16908289]
+
+
+def test_copper_plot_ids_follow_altiums_stock_numbering_unless_the_native_id_is_already_one():
+    rows = [{"v6": 1}, {"v6": 2}, {"v6": 3}, {"v6": 32}, {"v6": 39}, {"v6": 40}, {"v6": 2, "native": 16777218}, {"v6": 1, "native": 7}]
+    ids = run_json("outputer-generation-check", {"records": [], "v6_layers": rows})["gerber_layer_ids"]
+    assert ids == [16777217, 16777218, 16777219, 16842751, 16842753, 16842754, 16777218, 16777217]
+
+
+def test_odb_empty_files_are_accepted_only_inside_the_odb_tree_and_its_netlist_report():
+    paths = ["odb\\steps\\pcb\\layers\\comp_+_top\\features", "board_netlist.rep", "odb", "Board.GTL", "x\\Board.GBL"]
+    assert run_json("outputer-generation-check", {"records": [], "odb_paths": paths})["odb_empty_by_design"] == \
+        [True, True, False, False, False]

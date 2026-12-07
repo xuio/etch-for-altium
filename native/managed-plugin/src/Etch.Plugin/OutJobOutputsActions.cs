@@ -166,6 +166,7 @@ internal static class OutJobOutputsActions
                 project_backup = projectBackup,
                 outjob_backup = outjobBackup,
                 outputs,
+                gerber_copper_layers = LastCopperLayers.ToArray(),
                 authority = "IClient.OpenNewDocument (new OutJob), IProject.DM_AddSourceDocument, IWSM_OutputJobDocument.CreateOutputer, IWSM_OutputJob.AddConfiguration/SetProject, IWSM_Outputer.SetDocumentPath/EnableForOutputMedium, native safe-save, close/reopen readback and an empty re-plan"
             });
         }
@@ -197,6 +198,10 @@ internal static class OutJobOutputsActions
         return Etch.ProviderData.OutputerGenerationCore.GerberRecordWithCopper(record, copper) ?? record;
     }
 
+    /// <summary>The copper layers of the last Gerber record built (V6 id, native V7 id, plot-set id), for the apply result.</summary>
+    [ThreadStatic] private static List<object>? lastCopperLayers;
+    private static List<object> LastCopperLayers => lastCopperLayers ??= [];
+
     /// <summary>The V7 ids of the board's copper layers (top, mid signal layers, internal planes, bottom) in stack order.</summary>
     internal static long[] CopperLayerIds(IClient client, string boardPath)
     {
@@ -213,12 +218,17 @@ internal static class OutJobOutputsActions
             int top = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"), bottom = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
             int plane1 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1"), plane16 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
             var ids = new List<long>();
+            LastCopperLayers.Clear();
             for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
             {
                 var v6 = (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
                 var copper = (v6 >= top && v6 <= bottom) || (v6 >= plane1 && v6 <= plane16);
-                if (copper && layer is PCB.IPCB_LayerObject legacy)
-                    ids.Add(Convert.ToInt64(PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy).GetID()));
+                if (!copper)
+                    continue;
+                long? native = layer is PCB.IPCB_LayerObject legacy ? Convert.ToInt64(PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy).GetID()) : null;
+                var id = Etch.ProviderData.OutputerGenerationCore.GerberLayerId(v6, top, bottom, plane1, native);
+                LastCopperLayers.Add(new { v6, native_id = native, plot_id = id });
+                ids.Add(id);
             }
             if (ids.Count < 2) throw new ApiException(422, "BOARD_COPPER_LAYERS_UNREADABLE", boardPath, new { ids });
             return [.. ids];

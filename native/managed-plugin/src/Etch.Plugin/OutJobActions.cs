@@ -1514,7 +1514,13 @@ internal static class OutJobActions
             });
         // Gerber's aperture-macro library (<board>-macro.APR_LIB) is empty by design when no
         // aperture macros are used; every other zero-byte artifact still invalidates the run.
-        var emptyByDesign = files.Where(value => value.bytes == 0 && value.path.EndsWith(".APR_LIB", StringComparison.OrdinalIgnoreCase)).Select(value => value.path).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+        // ODB++ writes empty entity files (a layer's "features" with no objects on it, empty attribute lists) and an empty
+        // netlist report when the board has nothing for them; these are part of the format, so a medium that runs
+        // Altium's ODB generator accepts zero-byte files inside its odb tree and its *_netlist.rep report.
+        var odb = configuredOutputs.Any(value => string.Equals(value.Native.DM_GeneratorName(), "ODB", StringComparison.OrdinalIgnoreCase));
+        var emptyByDesign = files.Where(value => value.bytes == 0 && (value.path.EndsWith(".APR_LIB", StringComparison.OrdinalIgnoreCase)
+                || (odb && Etch.ProviderData.OutputerGenerationCore.IsOdbEmptyByDesign(Path.GetRelativePath(outputDirectory, value.path)))))
+            .Select(value => value.path).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
         var zeroByteFiles = files.Where(value => value.bytes == 0 && !emptyByDesign.Contains(value.path)).Select(value => value.path).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
         if (zeroByteFiles.Length > 0)
             throw new ApiException(422, "ZERO_BYTE_OUTPUT", "Native generation produced one or more zero-byte artifacts. The release is invalid and no artifact may be removed or patched after generation.", new

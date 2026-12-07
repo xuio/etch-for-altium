@@ -237,7 +237,9 @@ static int Run(string[] args)
                     ["broken_exporter"] = BrokenExporterChecks(spec["failures"]?.AsArray()),
                     ["gerber"] = spec["gerber"] is JsonObject gerber
                         ? GerberCheck(gerber["record"]!.GetValue<string>(), gerber["copper"]!.AsArray().Select(value => value!.GetValue<long>()).ToArray())
-                        : null
+                        : null,
+                    ["odb_empty_by_design"] = new JsonArray((spec["odb_paths"]?.AsArray() ?? []).Select(value => (JsonNode?)OutputerGenerationCore.IsOdbEmptyByDesign(value!.GetValue<string>())).ToArray()),
+                    ["gerber_layer_ids"] = new JsonArray((spec["v6_layers"]?.AsArray() ?? []).Select(value => (JsonNode?)OutputerGenerationCore.GerberLayerId(value!["v6"]!.GetValue<int>(), 1, 32, 39, value["native"]?.GetValue<long>())).ToArray())
                 }.ToJsonString()); return 0;
             }
             case "process-parameter-check":
