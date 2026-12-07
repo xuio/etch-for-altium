@@ -196,29 +196,26 @@ def test_changed_project_file_stops_the_apply_and_names_the_accept(tmp_path):
     assert bridge.calls == []
 
 
-def test_eco_runs_with_every_sheet_loaded_and_closes_the_project():
-    bridge = _Bridge()
-    seen = []
+def test_the_host_eco_compiles_with_every_sheet_loaded_and_closes_only_what_it_loaded():
+    from pathlib import Path
+    cs = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbEcoActions.cs").read_text()
+    guard = cs[cs.index("internal sealed class SchematicSourcesLoaded"):cs.index("internal static void Close(IClient client")]
+    assert "DM_LoadDocument()" in guard and "LeaseDocumentPaths" in guard
+    assert "if (source.DM_DocumentIsLoaded())" in guard and "if (!openBefore)" in guard   # never the person's sheets
+    assert "GetModified()" in guard                                                       # a modified sheet is not closed
+    plan = cs[cs.index("internal static object Plan("):cs.index("internal static object Preview(")]
+    assert plan.index("new SchematicSourcesLoaded(client, project)") < plan.index("project.DM_Compile()")
+    preview = cs[cs.index("private static object PreviewCore"):cs.index("internal static object Apply(")]
+    assert preview.index("new SchematicSourcesLoaded(client, project)") < preview.index("project.DM_Compile()")
+    apply = cs[cs.index("internal static object Apply("):cs.index("internal static object[] Describe(")]
+    assert apply.index("new SchematicSourcesLoaded(client,") < apply.index("Plan(client,") < apply.index("project.DM_Compile()")
+    state = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbEcoStateActions.cs").read_text()
+    plan = state[state.index("internal static object Plan("):state.index("internal static object Apply(")]
+    assert plan.index("using var sheets = LoadSheets(") < plan.index("Compare(client,")   # pcb.eco.plan
+    apply = state[state.index("internal static object Apply("):state.index("private static NativeComparison Compare(")]
+    assert apply.index("using var sheets = LoadSheets(") < apply.index("Compare(client,") < apply.index("DM_Compile()")
 
-    def eco(b, stager, project, **kwargs):
-        seen.append([a for a, _ in b.calls])
-        assert kwargs["apply"] is True and kwargs["pcb"] == "X\\b.PcbDoc"
-        return {"applied": True, "selected": 3, "blockers": []}
 
-    out = r.eco_with_loaded_sheets(bridge, _Stager(), "X\\p.PrjPcb", pcb="X\\b.PcbDoc", log=lambda _: None, eco=eco)
-    assert out["applied"] is True
-    assert seen == [["workspace.open_project"]]
-    assert bridge.calls == [("workspace.open_project", {"project_path": "X\\p.PrjPcb", "compile": True}),
-                            ("workspace.close_project", {"project_path": "X\\p.PrjPcb"})]
-
-
-def test_a_failing_eco_still_closes_the_project_and_keeps_its_error():
-    bridge = _Bridge()
-
-    def eco(*_, **__):
-        raise r.ReuseError("NATIVE_ECO_EXECUTION_REJECTED", "rejected")
-
-    with pytest.raises(r.ReuseError) as error:
-        r.eco_with_loaded_sheets(bridge, _Stager(), "X\\p.PrjPcb", pcb="X\\b.PcbDoc", log=lambda _: None, eco=eco)
-    assert error.value.code == "NATIVE_ECO_EXECUTION_REJECTED"
-    assert [a for a, _ in bridge.calls] == ["workspace.open_project", "workspace.close_project"]
+def test_live_apply_runs_the_plain_eco():
+    import etch_for_altium.etch_reuse as module
+    assert not hasattr(module, "eco_with_loaded_sheets")

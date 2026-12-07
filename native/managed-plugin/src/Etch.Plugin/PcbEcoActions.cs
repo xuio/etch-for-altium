@@ -341,6 +341,7 @@ internal static partial class PcbEcoActions
             throw new ApiException(404, "PCBDOC_NOT_FOUND", pcbPath);
         RequireHash(projectPath, RequiredString(parameters, "expected_project_sha256"));
         RequireHash(pcbPath, RequiredString(parameters, "expected_pcb_sha256"));
+        using var sheets = new SchematicSourcesLoaded(client, project);
         project.DM_ClearViolations();
         var compiled = project.DM_Compile();
         var documents = new List<object>();
@@ -455,6 +456,7 @@ internal static partial class PcbEcoActions
             });
         RequireHash(projectPath, RequiredString(parameters, "expected_project_sha256"));
         RequireHash(pcbPath, RequiredString(parameters, "expected_pcb_sha256"));
+        using var sheets = compile ? new SchematicSourcesLoaded(client, project) : null;
         if (compile)
         {
             project.DM_ClearViolations();
@@ -508,6 +510,8 @@ internal static partial class PcbEcoActions
         JsonFields.Only(parameters, "pcb.eco_from_schematic params", "project_path", "pcb_path", "expected_project_sha256", "expected_pcb_sha256", "expected_plan_hash", "expected_preview_hash", "selected_difference_indices", "selected_difference_ids", "denied_difference_kinds", "policy");
         var projectPath = RequiredString(parameters, "project_path");
         var pcbPath = RequiredString(parameters, "pcb_path");
+        // Every sheet stays loaded from the plan through the post-ECO compile; etch closes only the sheets it loaded.
+        using var sheets = new SchematicSourcesLoaded(client, WorkspaceActions.ResolveProject(parameters));
         using var planned = JsonDocument.Parse(JsonSerializer.Serialize(Plan(client, JsonSerializer.SerializeToElement(new
         {
             project_path = projectPath,
@@ -950,6 +954,60 @@ internal static partial class PcbEcoActions
                 artifact_path = artifactPath
             });
     }
+    /// <summary>
+    /// Loads every schematic logical document of the project before the ECO compile and closes again, on dispose,
+    /// only the sheets this call loaded. A project that is resolved hidden (not open) compiles against Altium's view
+    /// of its sheets; for a sheet that is not loaded that view can be stale (seen live: the second of two child
+    /// sheets added from the same template in one sheet apply shows 0 parts and the compile reports "Missing child
+    /// sheet"), and the ECO would then plan to remove its parts. A loaded sheet always compiles from its real content.
+    /// Sheets the person already had open, or that were already loaded, are left alone.
+    /// </summary>
+    internal sealed class SchematicSourcesLoaded : IDisposable
+    {
+        private readonly IClient _client;
+        private readonly List<string> _loaded = new();
+
+        internal SchematicSourcesLoaded(IClient client, EDP.IProject project)
+        {
+            _client = client;
+            for (var index = 0; index < project.DM_LogicalDocumentCount(); index++)
+            {
+                var source = IProjectHelper.DM_LogicalDocuments(project, index);
+                if (source is null || !source.DM_DocumentKind().Equals("SCH", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var path = source.DM_FullPath();
+                AutomationModule.LeaseDocumentPaths([path]);
+                if (source.DM_DocumentIsLoaded())
+                    continue;
+                var openBefore = IClientHelper.GetDocumentByPath(client, path) is not null;
+                if (!source.DM_LoadDocument())
+                {
+                    Dispose();
+                    throw new ApiException(422, "PROJECT_SOURCE_LOAD_FAILED", path);
+                }
+                if (!openBefore)
+                    _loaded.Add(path);
+            }
+        }
+
+        /// <summary>Sheets this call loaded (the ones it closes again).</summary>
+        internal IReadOnlyList<string> Loaded => _loaded;
+
+        public void Dispose()
+        {
+            foreach (var path in _loaded)
+            {
+                // A sheet the load left modified is not discarded here: the job lifecycle reports and handles it.
+                var document = IClientHelper.GetDocumentByPath(_client, path);
+                if (document is null || document.GetModified())
+                    continue;
+                try { IClientHelper.CloseDocument(_client, document); }
+                catch { /* the job lifecycle closes or reports what is still open */ }
+            }
+            _loaded.Clear();
+        }
+    }
+
     internal static void Close(IClient client, string path)
     {
         for (var attempt = 0; attempt < 3; attempt++)

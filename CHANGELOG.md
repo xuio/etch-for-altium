@@ -33,8 +33,11 @@ which always share one version number.
   the ECO, the room apply, a repour, `pcb.room.verify` and a silkscreen pass that puts the new designators where the
   source had them; a second plan is empty. A project file changed since the book's last apply stops the apply
   (`REUSE_PROJECT_ACCEPT_REQUIRED`) and names the person-only project-file accept; the apply never runs it. The ECO
-  runs with the project opened and every sheet loaded, so two new instances in one apply both reach the board. No new
-  host action.
+  compiles with every sheet loaded, so two new instances in one apply both reach the board. No new host action.
+- ECO (`pcb.eco.plan`, `pcb.eco_from_schematic`, `pcb.eco.preview`, `design.sync.check`): the compile loads every
+  schematic sheet of the project first and closes again only the sheets it loaded. A project that is not open could
+  compile against a stale view of a sheet that was not loaded (seen with two child sheets added from one template in
+  one apply), and the ECO then planned to remove that sheet's parts from the board.
 
 ### Fixed
 

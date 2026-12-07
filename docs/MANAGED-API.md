@@ -2211,7 +2211,9 @@ does not synthesize component, net, class, or room changes and never calls the
 modal `Action_CreateECOs` preview path.
 
 `pcb.eco.plan` persists the complete difference set (addressed by synchronization IDs) with
-project, PCB, every SchDoc, policy, and provider hashes. Apply reproduces that
+project, PCB, every SchDoc, policy, and provider hashes. Plan and apply load every
+schematic sheet of the project before they compile (a sheet that is not loaded can
+compile from a stale view) and close again only the sheets they loaded. Apply reproduces that
 plan, requires an ELEVATED Part-B approval, backs up the complete project-pair
 resource set, journals before mutation, runs the native translation/execution,
 saves and reopens the PCB, compiles, rejects unrelated resource churn, and
@@ -3499,11 +3501,10 @@ entry, the netlist rows, next
 free designators (book and board; an instance already in the book keeps its own) and `pcb.room.apply` operations
 (component placements and copper, addresses `reuse/<block>/<instance>/...`). Sheet and board overlaps are conflicts
 and make the plan not applicable. The book merge is order-preserving and idempotent. With an unchanged book the plan
-runs `pcb.room.verify`; a passing verify makes the plan `empty`. The ECO runs with the target project opened the way an operator opens it (`workspace.open_project`: shown, every
-sheet loaded, compiled) and closes it again afterwards, also when the ECO fails: when one apply adds two child sheets
-from the same template, Altium's view of the second sheet stays stale while that sheet is not loaded (no parts, no
-ports), so a compile of the hidden or registered project reports "Missing child sheet" for it and its parts never
-reach the ECO. Each placed part keeps the centre of its source designator text (read
+runs `pcb.room.verify`; a passing verify makes the plan `empty`. The ECO compiles with every sheet of the project loaded (the host loads them, also when the project is not open, and
+closes again only the sheets it loaded): when one apply adds two child sheets from the same template, Altium's view
+of the second sheet stays stale while that sheet is not loaded (no parts, no ports), so a compile against that view
+reports "Missing child sheet" for it and the ECO would plan to remove its parts. Each placed part keeps the centre of its source designator text (read
 with `pcb.query IsDesignator` at capture); the plan turns these into `pcb.silkscreen.apply` placements (rotated with
 the block, never upside down).
 
