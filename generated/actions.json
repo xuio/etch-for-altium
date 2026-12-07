@@ -4355,6 +4355,41 @@
       }
     },
     {
+      "action": "vcs.refs.apply",
+      "description": "Apply a reviewed vcs.refs.plan with the installed Git CLI (non-interactive, credentials redacted); switch and pull close and reopen the changed open documents natively, pull never merges or rebases.",
+      "effect": "write-host",
+      "family": "vcs",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_plan_hash": "handle",
+        "message": "value",
+        "name": "value",
+        "operation": "value",
+        "project_path": "design-doc",
+        "remote": "value",
+        "start_point": "value",
+        "target": "value"
+      }
+    },
+    {
+      "action": "vcs.refs.plan",
+      "description": "Plan a hash-bound branch create/switch/delete, annotated tag create/delete, fetch or fast-forward-only pull; reports typed refusals (dirty tree, unsaved or open project documents, unmerged branch, existing ref).",
+      "effect": "read",
+      "family": "vcs",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "message": "value",
+        "name": "value",
+        "operation": "value",
+        "project_path": "design-doc",
+        "remote": "value",
+        "start_point": "value",
+        "target": "value"
+      }
+    },
+    {
       "action": "vcs.revert",
       "description": "Revert selected project files through Altium's typed native VCS project API.",
       "effect": "write-design",
