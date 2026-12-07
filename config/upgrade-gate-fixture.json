@@ -139,6 +139,8 @@
     "pcb.construction.apply",
     "pcb.copper.inspect",
     "pcb.cutouts.apply",
+    "pcb.dfm_fix.apply",
+    "pcb.dfm_fix.plan",
     "pcb.drc",
     "pcb.drill_pairs.apply",
     "pcb.drill_pairs.inspect",

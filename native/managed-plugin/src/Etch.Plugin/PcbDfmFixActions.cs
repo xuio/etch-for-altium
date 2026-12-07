@@ -163,8 +163,8 @@ internal static class PcbDfmFixActions
         chamfer.SetState_X2(NativeUnits.NanometersToCoord(end[0]!.GetValue<long>()));
         chamfer.SetState_Y2(NativeUnits.NanometersToCoord(end[1]!.GetValue<long>()));
         chamfer.SetState_Width(NativeUnits.NanometersToCoord(add["width_nm"]!.GetValue<long>()));
-        if (((PCB.IPCB_Primitive)first!).Internal_GetState_Net() is PCB.IPCB_Net net)
-            primitive.SetState_Net(net);
+        if (((PCB.IPCB_Primitive)first!).Internal_GetState_Net() is { } net)
+            primitive.SetState_Net((PCB.IPCB_Net)net);
         context.Board.AddPCBObject(primitive);
         primitive.GraphicallyInvalidate();
         return primitive;
@@ -180,7 +180,7 @@ internal static class PcbDfmFixActions
         var angleKind = AltiumEnum.Value<PCB.TRuleKind>("eRule_AcuteAngle");
         var viaStyleKind = AltiumEnum.Value<PCB.TRuleKind>("eRule_RoutingViaStyle");
         var clearanceKind = AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance");
-        snap.MaxGapNm = PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eRuleObject")).OfType<PCB.IPCB_Rule>()
+        snap.MaxGapNm = PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eRuleObject")).Cast<PCB.IPCB_Rule>()
             .Where(r => PCB.IPCB_RuleHelper.GetState_RuleKind(r) == clearanceKind && r.GetState_DRCEnabled())
             .Select(r => (double)NativeUnits.CoordToNanometers(((PCB.IPCB_ClearanceConstraint)r).GetState_Gap())).DefaultIfEmpty(0).Max();
         var vias = new JsonArray();
@@ -294,7 +294,8 @@ internal static class PcbDfmFixActions
             {
                 if (otherId == id || (otherNet is not null && otherNet == net) || !Near(box, otherBox, snap.MaxGapNm + grow))
                     continue;
-                var rule = board.Internal_FindDominantRuleForObjectPair(p, other, (int)clearanceKind) as PCB.IPCB_Rule;
+                var found = board.Internal_FindDominantRuleForObjectPair(p, other, (int)clearanceKind);
+                var rule = found is null ? null : (PCB.IPCB_Rule)found;
                 var applies = rule is not null && rule.GetState_DRCEnabled() && ((RT_PCB.IPCB_Rule)(object)rule).CheckBinaryScope((RT_PCB.IPCB_Primitive)(object)p, (RT_PCB.IPCB_Primitive)(object)other);
                 // A matrix clearance rule can hold object pairs to more than its base gap: held to the largest gap instead.
                 clearances[id + "|" + otherId] = !applies ? null
@@ -305,9 +306,14 @@ internal static class PcbDfmFixActions
         return snap;
     }
 
-    static PCB.IPCB_Rule? Unary(PCB.IPCB_Board board, PCB.IPCB_Primitive p, PCB.TRuleKind kind) =>
-        board.Internal_FindDominantRuleForObject(p, (int)kind) is PCB.IPCB_Rule rule && rule.GetState_DRCEnabled()
-            && ((RT_PCB.IPCB_Rule)(object)rule).CheckUnaryScope((RT_PCB.IPCB_Primitive)(object)p) ? rule : null;
+    static PCB.IPCB_Rule? Unary(PCB.IPCB_Board board, PCB.IPCB_Primitive p, PCB.TRuleKind kind)
+    {
+        var found = board.Internal_FindDominantRuleForObject(p, (int)kind);
+        if (found is null)
+            return null;
+        var rule = (PCB.IPCB_Rule)found;
+        return rule.GetState_DRCEnabled() && ((RT_PCB.IPCB_Rule)(object)rule).CheckUnaryScope((RT_PCB.IPCB_Primitive)(object)p) ? rule : null;
+    }
 
     static IEnumerable<PCB.IPCB_Primitive> Kind(PCB.IPCB_Board board, PCB.TObjectId kind) => PcbRuleActions.ObjectsOfKind(board, kind);
 
