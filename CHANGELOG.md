@@ -182,6 +182,16 @@ which always share one version number.
   accepted on the first sheet only (`DRAFTSMAN_TABLE_FIRST_SHEET_ONLY`). Notes take `width_mm`.
 - `design.draftsman.drawing.export` writes all sheets of a saved Draftsman drawing to one PDF through the typed silent
   PDF export, without dialogs and without changing the drawing.
+- Enclosure bodies for clearance checks: `pcb.enclosure.plan` and `pcb.enclosure.apply` place an enclosure STEP
+  model on a board as an etch-owned free 3D body (identifier `enclosure:<id>`; position in nanometres from the
+  board origin, model rotation, z, standoff, layer, opacity). The model loads headless through the body model
+  factory and is embedded in the board; the STEP must sit in the board's folder. The plan is bound to the board
+  hash and the model checksum, an unchanged board plans empty, an empty list removes the bodies, and apply keeps a
+  backup, rolls back on failure and re-plans empty after a forced close and reopen. `pcb.collision.check
+  include_free_bodies: true` adds part-versus-body pairs and names the colliding parts in
+  `free_body_collisions` (collision check record 1.1.0). `scripts/generate_demo_enclosure.py` writes a demo
+  enclosure for the demo board with one deliberate intrusion.
+
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
   existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on

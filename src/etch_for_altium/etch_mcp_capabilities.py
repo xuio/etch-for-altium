@@ -557,8 +557,8 @@ ACTIONS: dict[str, dict] = {
         "path": "design-doc", "vertices_nm": "value",
     }),
     'pcb.collision.check': _d('read', {
-        "artifact_path": "output-path", "max_pairs": "value", "pairs": "value", "path": "design-doc",
-        "scope": "value",
+        "artifact_path": "output-path", "include_free_bodies": "value", "max_pairs": "value", "pairs": "value",
+        "path": "design-doc", "scope": "value",
     }),
     'pcb.component_links.apply': _d('write-design', {
         "expected_plan_hash": "handle", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
@@ -670,6 +670,10 @@ ACTIONS: dict[str, dict] = {
     'pcb.maintenance.run': _d('write-design', {
         "expected_sha256": "handle", "operation": "value", "path": "design-doc", "selected_unique_ids": "handle",
     }),
+    'pcb.enclosure.apply': _d('write-design', {
+        "bodies": "value", "expected_sha256": "handle", "path": "design-doc", "plan_sha256": "handle",
+    }),
+    'pcb.enclosure.plan': _d('read', {"bodies": "value", "path": "design-doc"}),
     'pcb.mcad.apply': _d('write-design', {
         "cutouts": "value", "expected_sha256": "handle", "height_zones": "value", "holes": "value",
         "keepouts": "value", "outline": "value", "path": "design-doc",

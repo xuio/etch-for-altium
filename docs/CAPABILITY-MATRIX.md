@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **318**.
+Total actions: **320**.
 
 ## connectivity
 
@@ -79,6 +79,8 @@ Total actions: **318**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `pcb.enclosure.apply` | `available` | yes | yes | Apply a pcb.enclosure.plan (plan_sha256 + expected_sha256): add, replace or remove the etch-owned free enclosure bodies with backup, rollback and a forced close/reopen re-plan that must be empty; other bodies are never touched. |
+| `pcb.enclosure.plan` | `available` | no | yes | Plan enclosure STEP models as etch-owned free 3D bodies on a board (identifier enclosure:<id>, board-origin nm, model rotation, z, standoff, layer, opacity): hash-bound create/replace/remove ops against a headless model-factory load of each STEP inside the board folder; empty plan when the board already matches. |
 | `pcb.exchange.discover` | `available` | no | yes | Inventory installed ImporterManager controllers, document kinds and native headless-file interfaces without opening a dialog. |
 | `pcb.export` | `available-native-guarded` | no | yes | Run installed native DXF/IDF/STEP exporters or route manufacturing exchange formats through a native OutJob. |
 | `pcb.import` | `available-native-guarded` | yes | yes | Import DXF headlessly through Altium.Dxf plus typed IPCB factories, or run installed IDF/IPC-2581 importers, with explicit units/layers, rollback and PcbDoc readback. |

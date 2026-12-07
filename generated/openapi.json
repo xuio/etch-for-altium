@@ -263,6 +263,8 @@
               "pcb.eco.plan",
               "pcb.eco.preview",
               "pcb.eco_from_schematic",
+              "pcb.enclosure.apply",
+              "pcb.enclosure.plan",
               "pcb.exchange.discover",
               "pcb.export",
               "pcb.footprints_update.apply",
