@@ -19,22 +19,29 @@ internal static class DialogStructuralIdentity
     private static readonly HashSet<string> Adornments = new(StringComparer.Ordinal) { "ScrollBar", "TThemedScrollBar", "tooltips_class32" };
 
     // Checked against raw class/title BEFORE normalization, profile lookup or a lease.
-    internal static bool Denied(string className, string title) => Regex.IsMatch(className + "\n" + title,
-        @"license|licensing|sign[\s_-]*in|signin|\blog[\s_-]*in\b|\blogin\b|\ba365\b|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)) || CamelSignIn(className);
+    internal static bool Denied(string className, string title) => DialogTextMatch.Deny(className + "\n" + title, DeniedPattern) || CamelSignIn(className);
+
+    internal const string DeniedPattern = @"license|licensing|sign[\s_-]*in|signin|\blog[\s_-]*in\b|\blogin\b|\ba365\b|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)";
+    internal const string SignInPattern = @"\bsign[\s_-]*in\b|\bsignin\b|\blog[\s_-]*in\b|\blogin\b|\ba365\b|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)|account";
+    internal const string CamelDeniedPattern = @"Sign_?[Ii]n|Log_?[Ii]n|A365|Account|Licen[cs]";
+    internal const string CamelSignInPattern = @"Sign_?[Ii]n|Log_?[Ii]n|A365|Account";
+
+    /// <summary>Precompile the deny patterns (the monitor calls this once at start).</summary>
+    internal static void WarmDenyPatterns()
+    {
+        DialogTextMatch.Warm([DeniedPattern, SignInPattern]);
+        DialogTextMatch.Warm([CamelDeniedPattern, CamelSignInPattern], ignoreCase: false);
+    }
 
     // Form class names are CamelCase without word breaks (TEnterpriseSignInForm, TA365LoginDlg).
-    private static bool CamelSignIn(string className) =>
-        Regex.IsMatch(className, @"Sign_?[Ii]n|Log_?[Ii]n|A365|Account|Licen[cs]", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    private static bool CamelSignIn(string className) => DialogTextMatch.Deny(className, CamelDeniedPattern, ignoreCase: false);
 
     // Altium 365 / account sign-in (owner rule 2026-12-06): etch never triggers, uses or completes a sign-in.
     // A matching window is cancelled/closed without typing and the job fails fast with SignInCode.
     internal const string SignInCode = "ALTIUM_SIGN_IN_REQUIRED";
     internal const string SignInMessage = "Altium opened an Altium 365 / account sign-in window. etch never signs in: it closed the window without typing anything and stopped this job. Sign in yourself in Altium only if you want to, then run the job again.";
-    internal static bool SignIn(string className, string title) => Regex.IsMatch(className + "\n" + title,
-        @"\bsign[\s_-]*in\b|\bsignin\b|\blog[\s_-]*in\b|\blogin\b|\ba365\b|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)|account",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100))
-        || Regex.IsMatch(className, @"Sign_?[Ii]n|Log_?[Ii]n|A365|Account", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    internal static bool SignIn(string className, string title) => DialogTextMatch.Deny(className + "\n" + title, SignInPattern)
+        || DialogTextMatch.Deny(className, CamelSignInPattern, ignoreCase: false);
 
     // A WinForms window class carries a per-build app-domain suffix: WindowsForms10.Window.8.app.0.1320344_r3_ad1.
     private static readonly Regex WinFormsClass = new(@"^WindowsForms10\.(?<kind>[A-Za-z0-9]+(\.[0-9a-f]+)?)\.app\.[0-9]+\.[0-9a-f]+(_r[0-9]+_ad[0-9]+)?$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
@@ -163,7 +170,7 @@ internal static class DialogStructuralIdentity
         if (profile.TitlePattern is null) return title;
         // A per-dialog, fully anchored pattern is mandatory; no generic digit/file stripping.
         if (!profile.TitlePattern.StartsWith('^') || !profile.TitlePattern.EndsWith('$')) throw new InvalidDataException("DIALOG_STRUCTURE_TITLE_PATTERN_UNBOUNDED");
-        return Regex.IsMatch(title, profile.TitlePattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)) ? profile.NormalizedTitle : null;
+        return DialogTextMatch.Allow(title, profile.TitlePattern, ignoreCase: false) ? profile.NormalizedTitle : null;
     }
 
     internal static Profile FromContent(JsonElement content, string? normalizedTitle = null, string? titlePattern = null) =>

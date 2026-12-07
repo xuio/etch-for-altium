@@ -204,8 +204,9 @@ internal static class PcbInteractiveRouteActions
         var transport = (JsonFields.String(parameters, "input") ?? "window-messages") switch
         {
             "window-messages" => CanvasTransport.WindowMessages,
+            "window-messages-sent" => CanvasTransport.WindowMessagesSent,
             "system-input" => CanvasTransport.SystemInput,
-            var other => throw new ApiException(400, "ROUTER_INPUT_UNSUPPORTED", other, new { supported = new[] { "window-messages", "system-input" } })
+            var other => throw new ApiException(400, "ROUTER_INPUT_UNSUPPORTED", other, new { supported = new[] { "window-messages", "window-messages-sent", "system-input" } })
         };
         var pads = PadIndex(board);
         if (!parameters.TryGetProperty("points", out var spec) || spec.ValueKind != JsonValueKind.Array || spec.GetArrayLength() < 2 || spec.GetArrayLength() > 64)
@@ -276,7 +277,7 @@ internal static class PcbInteractiveRouteActions
             conflict_mode_route = request.ConflictMode is null ? "unchanged" : LegacyModes.ContainsKey(request.ConflictMode) ? "typed InteractiveRouteMode before the session" : "in-session Shift+R cycle verified on the status bar",
             corner_style = request.CornerStyle ?? CornerName(prefs.PlaceTrackMode),
             select_pads = request.SelectPads,
-            input = request.Transport == CanvasTransport.WindowMessages ? "window-messages" : "system-input",
+            input = InputName(request.Transport),
             uses_system_cursor = request.Transport == CanvasTransport.SystemInput,
             hands_off_notice = true,
             blockers = candidate ? Array.Empty<string>() : ["GOVERNED_INTERACTIVE_CANDIDATE_REQUIRED"],
@@ -390,7 +391,7 @@ internal static class PcbInteractiveRouteActions
                 adopted,
                 drc_delta = new { before = Count(drcBefore), after = Count(drcAfter), added = delta.Added, removed = delta.Removed },
                 authority = "Altium's own interactive router entered through the governed candidate dispatcher; picks at PCBLocationToClient points fed as " +
-                    (request.Transport == CanvasTransport.WindowMessages ? "window messages to the canvas (no system cursor)" : "SendInput under the cross-instance foreground lease") +
+                    (request.Transport == CanvasTransport.SystemInput ? "SendInput under the cross-instance foreground lease" : "window messages to the canvas (no system cursor)") +
                     "; hands-off notice + real-input guard; copper adopted into the topology UnionIndex band; safe-save close/reopen readback; typed batch DRC delta"
             };
         }
@@ -480,6 +481,13 @@ internal static class PcbInteractiveRouteActions
         return result;
     }
 
+    private static string InputName(CanvasTransport transport) => transport switch
+    {
+        CanvasTransport.WindowMessages => "window-messages",
+        CanvasTransport.WindowMessagesSent => "window-messages-sent",
+        _ => "system-input"
+    };
+
     private sealed record Pick(int Index, string Label, long BoardX, long BoardY, int ClientX, int ClientY);
 
     private static JsonObject Drive(IClient client, PcbTopologyActions.Context context, Request request)
@@ -520,6 +528,27 @@ internal static class PcbInteractiveRouteActions
         foreach (var pad in selectedForRoute)
             pad.SetState_Selected(true);
         var statusBefore = CanvasInput.StatusTexts();
+        var uiDispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        var systemOptions = PCB.IPCB_ServerInterfaceHelper.GetState_SystemOptions(context.Server) ?? throw new ApiException(503, "PCB_SYSTEM_OPTIONS_UNAVAILABLE", "");
+        var modeReads = new JsonArray();
+        // The session conflict mode: the typed preference read on the UI thread while the router runs (bounded wait),
+        // else a status-bar panel; null = unreadable (session-only modes then fail closed).
+        string? SessionMode(string when)
+        {
+            int? raw = null;
+            try
+            {
+                raw = uiDispatcher.Invoke<int?>(() => (int)PCB.IPCB_SystemOptionsHelper.GetState_InteractiveRouteMode(systemOptions),
+                    System.Windows.Threading.DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromSeconds(2));
+            }
+            catch (Exception) { raw = null; }
+            var texts = CanvasInput.StatusTexts();
+            var status = StatusMode(texts);
+            var typed = raw is { } value && value >= 0 && value < ConflictModes.Length ? ConflictModes[value] : null;
+            lock (modeReads)
+                modeReads.Add(new JsonObject { ["when"] = when, ["typed_raw"] = raw, ["typed_mode"] = typed, ["status_mode"] = status, ["status_texts"] = texts.Count });
+            return status ?? typed;
+        }
         var statusSamples = new JsonArray();
         var cursorSamples = new JsonArray();
         string? stopReason = null;
@@ -571,6 +600,7 @@ internal static class PcbInteractiveRouteActions
                         Thread.Sleep(settle);
                         if (i == 0)
                         {
+                            _ = SessionMode("after-start-pick");
                             var texts = CanvasInput.StatusTexts();
                             lock (statusSamples)
                                 statusSamples.Add(new JsonObject { ["after_pick"] = 0, ["texts"] = new JsonArray(texts.Select(t => (JsonNode?)t).ToArray()), ["mode"] = StatusMode(texts) });
@@ -579,7 +609,7 @@ internal static class PcbInteractiveRouteActions
                                 var reached = false;
                                 for (var n = 0; n < 8 && !reached; n++)
                                 {
-                                    var mode = StatusMode(CanvasInput.StatusTexts());
+                                    var mode = SessionMode("cycle-" + n);
                                     if (mode is null) { input.Abort("conflict-mode-unreadable"); break; }
                                     if (mode == wanted) { reached = true; break; }
                                     input.Key(0x52, shift: true);   // Shift+R: next conflict mode of this session
@@ -661,13 +691,14 @@ internal static class PcbInteractiveRouteActions
         var evidence = new JsonObject
         {
             ["process"] = Processes[request.Process],
-            ["input"] = request.Transport == CanvasTransport.WindowMessages ? "window-messages" : "system-input",
+            ["input"] = InputName(request.Transport),
             ["uses_system_cursor"] = request.Transport == CanvasTransport.SystemInput,
             ["canvas"] = new JsonObject { ["class"] = canvas.ClassName, ["width"] = canvas.Width, ["height"] = canvas.Height, ["native_width"] = width, ["native_height"] = height },
             ["picks"] = JsonSerializer.SerializeToNode(picks.Select(p => new { p.Index, p.Label, board_nm = new[] { p.BoardX, p.BoardY }, client = new[] { p.ClientX, p.ClientY } }), JsonOptions.Default),
             ["cursor_samples"] = cursorSamples,
             ["status_before"] = new JsonArray(statusBefore.Select(t => (JsonNode?)t).ToArray()),
             ["status_samples"] = statusSamples,
+            ["session_mode_reads"] = modeReads,
             ["events"] = JsonSerializer.SerializeToNode(gestureEvents.Select(e => new { e.Kind, e.ClientX, e.ClientY, e.Code, e.Delivered, e.UnixMs }), JsonOptions.Default),
             ["hands_off_notice"] = noticeEvidence,
             ["window_facts"] = JsonSerializer.SerializeToNode(windowFacts, JsonOptions.Default),

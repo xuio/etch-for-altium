@@ -11,6 +11,8 @@ internal enum CanvasTransport
 {
     /// <summary>Window messages posted to the exact process-owned canvas HWND: no system cursor, no foreground, no global input.</summary>
     WindowMessages,
+    /// <summary>Research variant: the same messages sent (SendMessageTimeout) instead of posted.</summary>
+    WindowMessagesSent,
     /// <summary>SendInput with the real cursor: needs the foreground and the cross-instance foreground lease (one desktop, one cursor).</summary>
     SystemInput
 }
@@ -87,7 +89,7 @@ internal sealed class CanvasInput : IDisposable
     internal void Move(int x, int y)
     {
         ThrowIfAborted();
-        if (Transport == CanvasTransport.WindowMessages)
+        if (Transport != CanvasTransport.SystemInput)
             Post(0x0200, IntPtr.Zero, x, y, "move");
         else
             SendMouse(x, y, 0x8000 | 0x4000 | 0x0001, "sendinput-move");
@@ -96,7 +98,7 @@ internal sealed class CanvasInput : IDisposable
     internal void Click(int x, int y, bool right = false)
     {
         ThrowIfAborted();
-        if (Transport == CanvasTransport.WindowMessages)
+        if (Transport != CanvasTransport.SystemInput)
         {
             Post(0x0200, IntPtr.Zero, x, y, "move");
             Post(right ? 0x0204u : 0x0201u, new IntPtr(right ? 2 : 1), x, y, right ? "right-down" : "left-down");
@@ -214,7 +216,9 @@ internal sealed class CanvasInput : IDisposable
     {
         var (target, tx, ty, _) = InputTarget(x, y);
         var lParam = new IntPtr((ty << 16) | (tx & 0xffff));
-        var posted = PostMessage(target, message, wParam, lParam);
+        var posted = Transport == CanvasTransport.WindowMessagesSent
+            ? SendMessageTimeout(target, message, wParam, lParam, 0x0002, 2000, out _) != IntPtr.Zero
+            : PostMessage(target, message, wParam, lParam);
         Events.Enqueue(new(kind, x, y, message, posted, Now()));
         if (!posted)
             throw new ApiException(422, "CANVAS_MESSAGE_NOT_POSTED", kind);

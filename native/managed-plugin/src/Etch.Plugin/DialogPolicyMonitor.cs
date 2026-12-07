@@ -811,7 +811,7 @@ internal static class DialogPolicyMonitor
             .Where(value => !string.IsNullOrWhiteSpace(value)).ToArray();
         var captured = string.Join("\n", fields);
         foreach (var rule in registry.TextRules.HardDenylist)
-            if (rule.Patterns.Any(pattern => RuleMatch(captured, pattern)))
+            if (rule.Patterns.Any(pattern => DialogTextMatch.Deny(captured, pattern)))
                 return new(true, false, rule.Id, 0);
         var buttons = fingerprint.Controls.Where(value => value.ClassName.Contains("Btn", StringComparison.OrdinalIgnoreCase) || value.ClassName.Contains("Button", StringComparison.OrdinalIgnoreCase)).ToArray();
         if (buttons.Length != 1)
@@ -829,7 +829,7 @@ internal static class DialogPolicyMonitor
                 continue;
             if (!ValidateCandidateMarker(rule.MarkerPath, running))
                 continue;
-            if ((rule.AllowEmpty && semantic.Length == 0) || rule.InformationalPatterns.Any(pattern => RuleMatch(semanticText, pattern)))
+            if ((rule.AllowEmpty && semantic.Length == 0) || rule.InformationalPatterns.Any(pattern => DialogTextMatch.Allow(semanticText, pattern)))
                 return new(false, true, rule.Id, rule.TimeoutMs);
         }
         return new(false, false, "", 0);
@@ -852,10 +852,7 @@ internal static class DialogPolicyMonitor
 
     /// <summary>True when <paramref name="value"/> matches a hard denylist rule, or no registry is loaded.</summary>
     private static bool TextDenied(string value) =>
-        _registry is not { } registry || registry.TextRules.HardDenylist.Any(rule => rule.Patterns.Any(pattern => RuleMatch(value, pattern)));
-
-    private static bool RuleMatch(string value, string pattern) => Regex.IsMatch(value, pattern,
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
+        _registry is not { } registry || registry.TextRules.HardDenylist.Any(rule => rule.Patterns.Any(pattern => DialogTextMatch.Deny(value, pattern)));
 
     private static DialogActionResult InvokeFingerprintBoundAck(IntPtr window, DialogWindowFingerprint fingerprint, int timeoutMs)
     {
@@ -1291,8 +1288,10 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
         {
             if (string.IsNullOrWhiteSpace(pattern) || pattern.Length > 256)
                 throw new InvalidDataException("Dialog text-rule regex patterns must be nonempty and at most 256 characters.");
-            _ = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
+            _ = DialogTextMatch.Compile(pattern);
         }
+        DialogTextMatch.Warm(deny.SelectMany(rule => rule.Patterns).Concat(safe.SelectMany(rule => rule.InformationalPatterns)));
+        DialogStructuralIdentity.WarmDenyPatterns();
         if (safe.Any(rule => rule.FingerprintSha256.Length == 0 || rule.FingerprintSha256.Any(hash => !Regex.IsMatch(hash, "^sha256:[0-9a-f]{64}$", RegexOptions.CultureInvariant)) || rule.RequiredActions.Length == 0 || rule.RequiredActions.Any(string.IsNullOrWhiteSpace) || string.IsNullOrWhiteSpace(rule.MarkerPath) || rule.TimeoutMs is < 250 or > 5000 || rule.OperatorApproval.ApprovedBy != "operator" || rule.OperatorApproval.ApprovedDate != "2026-08-29"))
             throw new InvalidDataException("Safe-ack rules require exact fingerprints, bounded candidate actions/markers and the 2026-08-29 operator approval.");
         return new(deny, safe);
