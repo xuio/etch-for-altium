@@ -380,6 +380,18 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/RenderActiveBar.cs|is not|RT_ClientServerInterface.IExternalActionItemList": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderActiveBar.cs|is not|RT_ClientServerInterface.IInternalOptions": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderActiveBar.cs|is not|RT_ClientServerInterface.IProcessLauncherInfo": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/RenderHighlight.cs|is not|SCH.ISch_GraphicalObject": {
       "count": 1,
       "category": "id-checked"
