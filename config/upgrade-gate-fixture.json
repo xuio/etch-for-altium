@@ -162,6 +162,7 @@
     "pcb.mcad.export_step",
     "pcb.mcad.inspect",
     "pcb.mechanical.validate",
+    "pcb.placement.plan",
     "pcb.planes.apply",
     "pcb.planes.inspect",
     "pcb.query",

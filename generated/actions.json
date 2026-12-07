@@ -2619,6 +2619,27 @@
       }
     },
     {
+      "action": "pcb.placement.plan",
+      "description": "Read-only deterministic placement proposal for named components or a room's members inside the room or a rectangle: courtyards never overlap, parts stay inside the room and board and off keepouts, grid snap, connected parts close, decoupling capacitors at their IC pin, locked parts never moved; returns design.pcb.apply pose edits and a ratsnest score. Mode native scores Altium's Arrange Within Room on a scratch copy.",
+      "effect": "read",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "courtyard_layers": "value",
+        "courtyard_margin_mm": "value",
+        "designators": "value",
+        "gap_mm": "value",
+        "grid_mm": "value",
+        "mode": "value",
+        "path": "design-doc",
+        "rectangle_nm": "value",
+        "room": "value",
+        "rotations": "value"
+      }
+    },
+    {
       "action": "pcb.planes.apply",
       "description": "Manage internal planes and ownership-scoped split planes with exact rollback/readback; explicit teardrop topology uses pcb.teardrops.apply.",
       "effect": "write-design",

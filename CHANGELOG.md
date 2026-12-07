@@ -16,6 +16,13 @@ which always share one version number.
 
 ### Added
 
+- `pcb.placement.plan`: read-only placement proposal for named components or a room's members, inside the room or
+  a rectangle. Courtyards (courtyard layer, else pads and bodies plus the courtyard margin) never overlap, parts stay
+  inside the room and the board and off keepouts, origins snap to the grid, connected parts stay close, decoupling
+  capacitors go next to their IC's supply pin and locked parts never move. The result lists pose edits for
+  `design.pcb.plan`/`design.pcb.apply` (`placement_moves.apply_placement_moves` writes them into a pulled bundle)
+  plus a ratsnest score. Planning an applied result again proposes no change. `mode: "native"` scores Altium's own
+  Arrange Within Room, run on a scratch copy, for comparison.
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
   existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on

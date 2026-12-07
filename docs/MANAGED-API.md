@@ -794,6 +794,25 @@ widen what a request may do.
   XY remain observe-only; incomplete endpoints and identity ambiguity block
   management. The operator form is `etch pull Board.PcbDoc --bundle DIR`.
 - `pcb.components.inspect`: read-only exact component-placement inspection.
+- `pcb.placement.plan`: read-only, deterministic placement proposal. Region: `room` (name; its component-class
+  members are the default selection; the room layer picks the side) or `rectangle_nm` `[x1, y1, x2, y2]`; optional
+  `designators`, `grid_mm` (default 0.5, relative to the board origin), `gap_mm` (default 0, courtyard to courtyard),
+  `courtyard_layers` (default `["Mechanical 15"]`, the profile's `footprint.layers.courtyard`),
+  `courtyard_margin_mm` (default 0.25: the fallback courtyard is the pads and 3D bodies grown by it),
+  `rotations` (`any` = 0/90/180/270, bottom side current and +180; `keep`) and `mode` (`planner` default, `native`).
+  The planner places greedily in connectivity order (largest, most connected parts first; a two-pin capacitor between
+  a ground net and an IC supply net follows its IC and is pulled to that pin; connectors are pulled to the region
+  edge), then swaps pairs while the Manhattan ratsnest drops. Hard constraints: no courtyard overlap (gap), inside
+  the region and the board outline, off board keepouts; locked, unselected and other-side parts stay put and are
+  obstacles. An already legal placement that the plan does not beat by more than 1 % is kept, so a replan of an
+  applied plan is `no-change`. Output (`org.etch.pcb-placement-plan`): `status` (`planned`, `no-change`,
+  `infeasible` with `unplaced`), `moves` (`designator`, `address`, `from`, `to` on Altium's coordinate lattice),
+  `decoupling`, `locked_not_moved`, `courtyards` (layer or fallback per part), the board's component clearance rules
+  and `score` (`ratsnest_before_mm`, `ratsnest_after_mm`, `overlaps_before/after`, `outside_region_after`, `swaps`).
+  Apply: write the moves into a `design.pcb.pull` bundle (`etch_for_altium.placement_moves.apply_placement_moves`,
+  which refuses stale `from` poses) and run `design.pcb.plan`/`design.pcb.apply`. `mode: "native"` copies the board
+  to a scratch PcbDoc beside it, runs `IPCB_ConfinementConstraint.ArrangeComponents` there, closes and deletes the
+  copy, and scores Altium's result the same way (`native_arranged`); the target is never written.
   It returns integer-nanometre XY, normalized microdegree rotation, side,
   primitive lock, source-correlation identity and containing-room addresses
   from typed native component classes. Optional designator selection is exact;

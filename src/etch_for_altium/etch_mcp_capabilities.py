@@ -713,6 +713,11 @@ ACTIONS: dict[str, dict] = {
         "expected_sha256": "handle", "mode": "value", "path": "design-doc", "rules_file": "output-path",
     }),
     'pcb.stackup.apply': _d('write-design', {"expected_sha256": "handle", "layers": "value", "path": "design-doc"}),
+    'pcb.placement.plan': _d('read', {
+        "artifact_path": "output-path", "courtyard_layers": "value", "courtyard_margin_mm": "value", "designators": "value",
+        "gap_mm": "value", "grid_mm": "value", "mode": "value", "path": "design-doc", "rectangle_nm": "value", "room": "value",
+        "rotations": "value",
+    }),
     'pcb.silkscreen.apply': _d('write-design', {
         "autoposition_route": "value", "clip": "value", "comment": "value", "components": "value", "designator": "value",
         "expected_sha256": "handle", "path": "design-doc", "placements": "value",

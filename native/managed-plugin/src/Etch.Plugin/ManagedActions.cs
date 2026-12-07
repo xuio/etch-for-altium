@@ -257,6 +257,7 @@ internal static class ManagedActions
         "pcb.stitching.plan" => PcbBoardFinishActions.StitchingPlan(client, parameters),
         "pcb.stitching.apply" => PcbBoardFinishActions.StitchingApply(client, parameters),
         "pcb.silkscreen.plan" => PcbBoardFinishActions.SilkscreenPlan(client, parameters),
+        "pcb.placement.plan" => PcbPlacementActions.Plan(client, parameters),
         "pcb.silkscreen.apply" => PcbBoardFinishActions.SilkscreenApply(client, parameters),
         "pcb.testpoints.inspect" => PcbTopologyActions.TestpointsInspect(client, parameters),
         "pcb.testpoints.allocate" => PcbTopologyActions.TestpointsAllocate(client, parameters),
