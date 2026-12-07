@@ -40,6 +40,12 @@ which always share one version number.
 - `pcb.rules.apply` takes `batch_check` (rule kinds that must be in the board's batch DRC set, add-only, read back
   after reopen). The demo board puts Component Clearance into its batch set, so a 3D collision shows as a DRC
   violation in Altium's view and in `render.document drc`.
+- `etch cam compare PCB [--fab DIR] [--ipc356 FILE]`: read-only netlist compare of copper against the board's
+  pads (or an IPC-D-356 file). Copper is the fab package (RS-274X Gerber copper + Excellon NC drill, clear polarity
+  honoured) or the board's copper database; the result lists opens (pad groups, nearest pads, closest copper
+  approach), shorts (nets, pads and where their copper touches), pads without copper and floating copper islands,
+  deterministic, with input files named by base name and SHA-256 only. Exit 0 match, 1 differences,
+  3 indeterminate. Client side only (one `pcb.copper.inspect` read); no new host action.
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
   existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on
