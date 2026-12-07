@@ -1,5 +1,6 @@
 from __future__ import annotations
 import contextlib as _contextlib
+from .dialog_privacy import scrub as scrub_dialog_text
 from .etch_product import env_get
 
 """Authenticated client for the HTTP server hosted inside the Altium extension."""
@@ -104,7 +105,8 @@ SIGN_IN_MESSAGE = ("Altium opened an Altium 365 / account sign-in window. etch n
 class ManagedBridgeError(RuntimeError):
     def __init__(self, status: int, payload: dict):
         self.status = status
-        self.payload = payload
+        # An older host's unknown-dialog error carries the window's whole capture: keep structure only.
+        self.payload = scrub_dialog_text(payload) if isinstance(payload, dict) else payload
         error = payload.get("error", payload)
         super().__init__(error.get("message", str(error)))
 
@@ -934,7 +936,10 @@ class ManagedBridge:
         delay = max(0.0, self.poll_initial_s)
         try:
             with _profiled("client.wait_job"):
-                return self._wait_job(job_id, started, limit, delay)
+                job = self._wait_job(job_id, started, limit, delay)
+                if isinstance(job, dict) and isinstance(job.get("error"), dict):
+                    job = dict(job, error=scrub_dialog_text(job["error"]))   # structure only, never window text
+                return job
         finally:
             finish = getattr(self.on_poll, "finish", None)
             if callable(finish):

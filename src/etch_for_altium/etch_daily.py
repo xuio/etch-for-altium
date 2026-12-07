@@ -232,6 +232,11 @@ def error_hint(exc: BaseException, *, url: str = DEFAULT_URL, timeout: float = 3
     if isinstance(exc, ManagedBridgeError):
         error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
         code = error.get("code") if isinstance(error, dict) else None
+        if exc.status in (0, 503) and code in ("CONNECTION_ERROR", "HTTP_ERROR"):
+            settings = _settings_or_none()
+            if _is_local(settings) and (hint := etch_platform.unregistered_loopback_hint(
+                    getattr(settings, "url", None), getattr(settings, "server_config", None))):
+                return hint
         if exc.status == 0 and code == "CONNECTION_ERROR":
             return connection_hint(url)
         if exc.status in (401, 403) and code in (None, "UNAUTHORIZED", "AUTHENTICATION_REQUIRED", "INVALID_TOKEN", "HTTP_ERROR"):

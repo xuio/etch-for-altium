@@ -84,6 +84,9 @@ internal static class ActionDialogPolicy
     {
         public string? StructuralIdentitySha256 { get; init; }
         public string? DeclaredIdentityAlias { get; init; }
+        /// <summary>In-process only (for example the parser prompt's message): never serialized into a
+        /// result, receipt or log. Outside the process a window is described by <see cref="DialogPrivacy"/>.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
         public object? ContentFingerprint { get; init; }
         public long WindowHandle { get; init; }
         /// <summary>Drawing-race settle of this window (driver side): milliseconds from the first
@@ -94,6 +97,9 @@ internal static class ActionDialogPolicy
         public string[]? TransientStructureSha256 { get; init; }
         /// <summary>The independent monitor's own settle before it acknowledged this window, if any.</summary>
         public int? MonitorSettleMs { get; init; }
+        /// <summary>Captures after the monitor's acknowledgement that did not match yet (the dialog was repainting)
+        /// before the one that did; null when the first one matched.</summary>
+        public int? AckRechecks { get; init; }
     }
 
     internal static bool StructureMatches(string alias, object content) => DialogStructuralIdentity.Matches(DialogStructuralIdentity.Require(alias), JsonSerializer.SerializeToElement(content, JsonOptions.Default));
@@ -141,6 +147,7 @@ internal static class ActionDialogPolicy
         private readonly ConcurrentDictionary<nint, DialogStructuralIdentity.Profile> Leases = new();
         private readonly ConcurrentDictionary<nint, (int? SettleMs, string[] Transient)> Settles = new();
         private readonly ConcurrentDictionary<nint, int> MonitorSettles = new();
+        private readonly ConcurrentDictionary<nint, int> AckRechecks = new();
 
         internal Session(string action, Allow[] allowList, TimeSpan timeout)
         {
@@ -303,12 +310,15 @@ internal static class ActionDialogPolicy
             return candidates.Length == 1 ? candidates[0] : null;
         }
 
+        // An undeclared or denied window's title is free text: only its public form is recorded.
         private void Enqueue(Event value, ActionWindowFingerprint content, Allow? declared, nint window) => Events.Enqueue(value with {
+            DialogTitle = declared is null ? DialogPrivacy.PublicText(value.DialogTitle) : value.DialogTitle,
             StructuralIdentitySha256 = declared is null ? null : DialogStructuralIdentity.Require(declared.IdentityAlias).Sha256,
             DeclaredIdentityAlias = declared?.IdentityAlias, ContentFingerprint = content, WindowHandle = window.ToInt64(),
             SettleMs = Settles.TryGetValue(window, out var settle) ? settle.SettleMs : null,
             TransientStructureSha256 = Settles.TryGetValue(window, out var transient) ? transient.Transient : null,
-            MonitorSettleMs = MonitorSettles.TryGetValue(window, out var monitor) ? monitor : null
+            MonitorSettleMs = MonitorSettles.TryGetValue(window, out var monitor) ? monitor : null,
+            AckRechecks = AckRechecks.TryGetValue(window, out var rechecks) ? rechecks : null
         });
 
         /// <summary>Windows disables a dialog while its own modal child (for example a selector or a
@@ -388,7 +398,9 @@ internal static class ActionDialogPolicy
                     await System.Threading.Tasks.Task.Delay(15, Stop.Token).ConfigureAwait(false);
                 var closed = !IsWindow(window);
                 Enqueue(new(closed ? "unknown-closed" : "unknown-close-failed", hash, fingerprint.ClassName, fingerprint.Title, null, null, null, posted ? "WM_CLOSE" : "WM_CLOSE_REJECTED", observed, DateTimeOffset.UtcNow), fingerprint, null, window);
-                Failure ??= new ApiException(422, closed ? "ACTION_DIALOG_UNKNOWN" : "ACTION_DIALOG_UNKNOWN_CLOSE_FAILED", fingerprint.Title, new { fingerprint_sha256 = hash, fingerprint });
+                // Structure only: an unknown window (a file dialog's folder list, an edit value) never leaves the process.
+                Failure ??= new ApiException(422, closed ? "ACTION_DIALOG_UNKNOWN" : "ACTION_DIALOG_UNKNOWN_CLOSE_FAILED", DialogPrivacy.PublicText(fingerprint.Title),
+                    DialogPrivacy.PublicIdentity(JsonSerializer.SerializeToElement(fingerprint, JsonOptions.Default), hash));
                 return;
             }
             if (!Usable(NamedControl(window, fingerprint, allowed.ControlClass, allowed.ControlText, allowed.Activation), allowed))
@@ -399,9 +411,15 @@ internal static class ActionDialogPolicy
             }
             // The monitor confirms independently after its own full capture, which takes several
             // seconds on large dialogs; wait long enough, but bounded.
-            if (!WaitForDelegation(window, allowed, TimeSpan.FromSeconds(30)))
+            var delegation = WaitForDelegation(window, allowed, TimeSpan.FromSeconds(30));
+            if (delegation.Rechecks > 0) AckRechecks[window] = delegation.Rechecks; else AckRechecks.TryRemove(window, out _);
+            if (!delegation.Acknowledged)
             {
-                Abandon(window, new ApiException(422, "ACTION_DIALOG_DELEGATION_NOT_ACKNOWLEDGED", allowed.ControlText, new { fingerprint_sha256 = hash, window_handle = window.ToInt64() }));
+                Abandon(window, new ApiException(422, "ACTION_DIALOG_DELEGATION_NOT_ACKNOWLEDGED", allowed.ControlText, new
+                {
+                    fingerprint_sha256 = hash, window_handle = window.ToInt64(), outcome = delegation.Outcome, waited_ms = delegation.WaitedMs,
+                    rechecks = delegation.Rechecks, last_mismatch_structure_sha256 = delegation.LastMismatchStructureSha256
+                }));
                 return;
             }
             var preparation = "";
@@ -658,7 +676,7 @@ internal static class ActionDialogPolicy
                     content = CaptureFingerprint(window);
                     if (Denied(content.ClassName + "\n" + content.Title))
                     {
-                        Abandon(window, new ApiException(403, DialogStructuralIdentity.DeniedCode(content.ClassName, content.Title), DialogStructuralIdentity.DeniedMessage(content.ClassName, content.Title, content.Title), new { dialog_class = content.ClassName, dialog_title = content.Title }));
+                        Abandon(window, new ApiException(403, DialogStructuralIdentity.DeniedCode(content.ClassName, content.Title), DialogStructuralIdentity.DeniedMessage(content.ClassName, content.Title, DialogPrivacy.PublicText(content.Title)), new { dialog_class = content.ClassName, dialog_title = DialogPrivacy.PublicText(content.Title) }));
                         return null;
                     }
                     followUp = NamedControl(window, content, declared.ControlClass, declared.ControlText, declared.Activation);
@@ -700,7 +718,7 @@ internal static class ActionDialogPolicy
             if (IsWindow(window)) _ = PostMessage(window, WmClose, 0, 0);
             var control = cancel.Length == 1 ? cancel[0] : null;
             Enqueue(new("denied-cancelled", hash, fingerprint.ClassName, fingerprint.Title, control?.Path, control?.ClassName, control?.Text, action, observed, DateTimeOffset.UtcNow), fingerprint, null, window);
-            Failure ??= new ApiException(403, DialogStructuralIdentity.DeniedCode(fingerprint.ClassName, fingerprint.Title), DialogStructuralIdentity.DeniedMessage(fingerprint.ClassName, fingerprint.Title, fingerprint.Title), new { dialog_class = fingerprint.ClassName, dialog_title = fingerprint.Title });
+            Failure ??= new ApiException(403, DialogStructuralIdentity.DeniedCode(fingerprint.ClassName, fingerprint.Title), DialogStructuralIdentity.DeniedMessage(fingerprint.ClassName, fingerprint.Title, DialogPrivacy.PublicText(fingerprint.Title)), new { dialog_class = fingerprint.ClassName, dialog_title = DialogPrivacy.PublicText(fingerprint.Title) });
             return Task.CompletedTask;
         }
 
@@ -809,11 +827,23 @@ internal static class ActionDialogPolicy
             return handle == 0 ? null : new(named[0].Path, handle, null);
         }
 
+        /// <summary>Outcome of <see cref="WaitForDelegation"/>: <c>acknowledged</c>, <c>not-acknowledged</c> (no
+        /// acknowledgement before the deadline), <c>acknowledged-not-matching</c> (acknowledged, but no later
+        /// capture matched the declared structure and control), <c>expired</c>, <c>window-gone</c>,
+        /// <c>session-stopped</c> or <c>invalid</c>. <c>Rechecks</c> counts captures after the acknowledgement that
+        /// did not match yet (a repaint); <c>LastMismatchStructureSha256</c> is the last such structure.</summary>
+        internal sealed record DelegationWait(bool Acknowledged, string Outcome, int WaitedMs, int Rechecks, string? LastMismatchStructureSha256);
+
         /// <summary>Wait for <see cref="DialogPolicyMonitor"/>'s independent acknowledgement of this exact episode.</summary>
-        internal bool WaitForDelegation(nint window, Allow allowed, TimeSpan timeout)
+        internal DelegationWait WaitForDelegation(nint window, Allow allowed, TimeSpan timeout)
         {
             var path = ExpectationPath + ".delegated-" + window.ToInt64().ToString() + ".json";
-            var deadline = DateTimeOffset.UtcNow + timeout;
+            var started = DateTimeOffset.UtcNow;
+            var deadline = started + timeout;
+            var acknowledged = false;
+            var rechecks = 0;
+            string? lastMismatch = null;
+            DelegationWait Result(string outcome) => new(outcome == "acknowledged", outcome, (int)(DateTimeOffset.UtcNow - started).TotalMilliseconds, rechecks, lastMismatch);
             while (!Stop.IsCancellationRequested && DateTimeOffset.UtcNow < deadline)
             {
                 try
@@ -828,21 +858,31 @@ internal static class ActionDialogPolicy
                         Structures(allowed).Any(profile => profile.Sha256 == root.GetProperty("structural_identity_sha256").GetString()) &&
                         root.GetProperty("allowed_controls").EnumerateArray().Any(value => value.GetProperty("control_class").GetString() == allowed.ControlClass && value.GetProperty("control_text").GetString() == allowed.ControlText))
                     {
-                        if (root.GetProperty("expires_utc").GetDateTimeOffset() <= DateTimeOffset.UtcNow) return false;
+                        if (root.GetProperty("expires_utc").GetDateTimeOffset() <= DateTimeOffset.UtcNow) return Result("expired");
+                        acknowledged = true;
                         if (root.TryGetProperty("settle_ms", out var monitorSettle) && monitorSettle.ValueKind == JsonValueKind.Number)
                             MonitorSettles[window] = monitorSettle.GetInt32();
                         else
                             MonitorSettles.TryRemove(window, out _);
+                        // A capture taken while the dialog repaints (a large selector filling its rows) may not
+                        // match for a moment. One such capture used to fail the episode; it is re-checked until
+                        // the deadline instead. Nothing is pressed unless a capture matches.
                         var current = CaptureFingerprint(window);
-                        return StructureMatches(allowed, current) && Match(window, current, allowed) is not null;
+                        if (StructureMatches(allowed, current) && Match(window, current, allowed) is not null) return Result("acknowledged");
+                        if (!IsWindow(window)) return Result("window-gone");
+                        rechecks++;
+                        try { lastMismatch = DialogStructuralIdentity.FromContent(JsonSerializer.SerializeToElement(current, JsonOptions.Default)).Sha256; }
+                        catch (InvalidDataException) { lastMismatch = null; }
+                        Thread.Sleep(DialogDeclaredSettle.Interval);
+                        continue;
                     }
                 }
                 catch (IOException) { }      // not written yet
                 catch (JsonException) { }    // partially written
-                catch (KeyNotFoundException) { return false; }
+                catch (KeyNotFoundException) { return Result("invalid"); }
                 Thread.Sleep(10);
             }
-            return false;
+            return Result(Stop.IsCancellationRequested ? "session-stopped" : acknowledged ? "acknowledged-not-matching" : "not-acknowledged");
         }
     }
 

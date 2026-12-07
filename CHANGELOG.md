@@ -29,6 +29,21 @@ which always share one version number.
 - Demo board: the USB-C receptacle land pattern now follows the maker's recommended PCB layout (lands 1.14 mm
   long, outer lands at +/-3.20 and +/-2.40 mm, 0.60 mm locating holes, 0.90 mm shell-slot lands with 1.70/1.40 mm
   slots), and J1 sits with the drawing's PCB edge line on the board edge. The body follows the maker's outline.
+- Dialog privacy: an unknown or denied dialog is reported by its structure only. `ACTION_DIALOG_UNKNOWN` details
+  are now the form class, a redacted title, the structural identity (button captions and stable names), the button
+  set and control counts, never the window's displayed text, edit values or tree/list rows (a Windows file dialog's
+  folder list could name local folders). Dialog incident receipts (schema 2.0.0) carry the same identity and only
+  a count and hash of the native text; health events, the hard-stop summary, the activity sample's popup title, the CAM dialog probe, the save prompt's
+  document-set error and window listings redact titles the same way. The client also reduces a window capture in
+  an error from an older host to that summary before it prints or stores it.
+- Declared dialog acknowledgement no longer flakes on large dialogs (a 76-row rule selector): the host monitor
+  acknowledges a dialog the running action declared on its first matching capture, no longer walks a delegated
+  dialog's native text, and the action's driver keeps re-checking an acknowledged dialog that repaints instead of
+  failing on one capture.
+- Local mode: when the plain loopback listener does not answer (HTTP 503 / refused) because Altium has not
+  registered that prefix since `etch setup --allow-remote` rewrote the listener, `etch doctor` (row `listener`)
+  and failing commands say so and name the https listener to use until Altium restarts. The client never switches
+  transports by itself.
 
 ### Changed
 

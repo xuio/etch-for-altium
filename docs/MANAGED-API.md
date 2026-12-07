@@ -209,9 +209,21 @@ It only enumerates process-owned HWNDs and uses timeout-bounded `BM_CLICK` plus
 the declared `WM_CLOSE` fallback; it does not touch the Altium object model,
 global input, coordinates, pixels, clipboard, focus or foreground state.
 Unknown fingerprints and any policy/precondition mismatch remain open, write a
-native-text/control receipt, fail queued jobs and enter a dispatcher hard stop.
+structure-only receipt, fail queued jobs and enter a dispatcher hard stop.
 Fleet and the review inbox retain that incident even while `/v1/ready` returns
 503. Every approved action writes a BOM-free incident receipt and health event.
+
+**Window text stays in the process.** Errors, incident receipts, health events and
+results describe a window by structure only (`DialogPrivacy`): form class, title
+(paths and file names replaced by `<redacted>`), the structural identity (skeleton,
+button captions and stable names; marked `redacted` when a caption had to be
+redacted), the button set and control counts, plus the content hash. Displayed
+text, edit values, tree/list rows (a Windows file dialog's folder list) and paths
+are never reported; text rules read the native text in process and the receipt
+keeps only its element count and hash. An `ACTION_DIALOG_UNKNOWN` error's
+`structural_identity` is the entry a new profile in
+`config/dialog-structural-identities.json` needs (its `fingerprint_sha256` is the
+alias); a `redacted` one has to be captured on the host.
 
 An action that deliberately opens a native dialog declares it up front with
 `ActionDialogPolicy.Start(action, allowList, timeout)`. Each entry names one

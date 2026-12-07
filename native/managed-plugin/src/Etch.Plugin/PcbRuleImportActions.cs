@@ -146,7 +146,7 @@ internal static class PcbRuleImportActions
                 rules_file_projection = new { primary_records = projection.PrimaryRecords, supplement_records = projection.SupplementRecords, native_silk_region_records = projection.IgnoredKind59Records, selector_rows = projection.Count, selector_rows_sha256 = projection.NamesSha256 },
                 editor_title = editorTitle,
                 oracle,
-                dialogs = events.Select(value => new { value.Status, value.DialogClass, value.DialogTitle, value.ControlClass, value.ControlText, value.Action, value.StructuralIdentitySha256, value.SettleMs, value.MonitorSettleMs, value.TransientStructureSha256 }).ToArray(),
+                dialogs = events.Select(value => new { value.Status, value.DialogClass, value.DialogTitle, value.ControlClass, value.ControlText, value.Action, value.StructuralIdentitySha256, value.SettleMs, value.MonitorSettleMs, value.TransientStructureSha256, value.AckRechecks }).ToArray(),
                 rules_before = Summary(census),
                 rules_after = Summary(cold),
                 census = parameters.TryGetProperty("artifact_path", out _) ? new { before = census, after = cold } : null,
@@ -187,7 +187,7 @@ internal static class PcbRuleImportActions
                 details = api?.Details,
                 restored,
                 backup,
-                dialogs = events.Select(value => new { value.Status, value.DialogClass, value.DialogTitle, value.ControlText, value.Action, value.SettleMs, value.MonitorSettleMs, value.TransientStructureSha256 }).ToArray(),
+                dialogs = events.Select(value => new { value.Status, value.DialogClass, value.DialogTitle, value.ControlText, value.Action, value.SettleMs, value.MonitorSettleMs, value.TransientStructureSha256, value.AckRechecks }).ToArray(),
                 rules_after = after is null ? null : Summary(after)
             });
         }

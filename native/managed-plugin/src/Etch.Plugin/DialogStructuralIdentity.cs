@@ -331,3 +331,81 @@ internal sealed class DialogDeclaredSettle
         }
     }
 }
+
+/// <summary>What of a captured window may leave the process: structure, never free text. Errors, receipts,
+/// health events and evidence carry the form class, a redacted title, the structural identity (its button
+/// captions and stable names) and counts; displayed text, edit values, tree/list rows (for example a file
+/// dialog's folder list) and paths stay inside the process.</summary>
+internal static class DialogPrivacy
+{
+    internal const string Redacted = "<redacted>";
+    private const int MaxText = 120;
+    // A path: drive or UNC prefix (to the end of the line), any token with a backslash, or a token that
+    // starts with a slash. "Import/Export" style labels stay. A file name is a token with an extension.
+    private static readonly Regex PathToken = new(@"(?:[A-Za-z]:[\\/]|\\\\)[^""<>|\r\n]*|[^\s""<>|]*\\[^\s""<>|]*|(?<!\S)/[^\s""<>|]+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    private static readonly Regex FileToken = new(@"[^\s\\/:*?""<>|()\[\]]+\.[A-Za-z][A-Za-z0-9]{1,7}\b", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    /// <summary>A caption or title with paths and file names replaced, control characters folded and the
+    /// length capped. Plain UI labels ("Export", "Select Design Rules") pass unchanged.</summary>
+    internal static string PublicText(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        string text;
+        try { text = FileToken.Replace(PathToken.Replace(value, Redacted), Redacted); }
+        catch (RegexMatchTimeoutException) { return Redacted; }
+        text = Regex.Replace(text, @"\s+", " ").Trim();
+        return text.Length <= MaxText ? text : text[..MaxText] + "…";
+    }
+
+    /// <summary>The structural identity of <paramref name="content"/> (a captured window fingerprint) without
+    /// its free text. <c>structural_identity</c> is the profile a dialog manifest entry needs; when a title or a
+    /// caption had to be redacted it is marked <c>redacted</c> (capture that dialog on the host instead).</summary>
+    internal static Dictionary<string, object?> PublicIdentity(JsonElement content, string? contentSha256 = null)
+    {
+        var className = DialogStructuralIdentity.Text(content, "className");
+        var title = DialogStructuralIdentity.Text(content, "title");
+        var publicTitle = PublicText(title);
+        string[] skeleton;
+        string? structure = null;
+        try
+        {
+            var profile = DialogStructuralIdentity.FromContent(content);
+            structure = profile.Sha256;
+            skeleton = profile.Skeleton;
+        }
+        catch (Exception error) when (error is InvalidDataException or KeyNotFoundException or InvalidOperationException) { skeleton = []; }
+        var redacted = publicTitle != title;
+        var rows = skeleton.Select(row =>
+        {
+            var cells = JsonSerializer.Deserialize<string[]>(row) ?? [];
+            // The caption/name cell of a row: buttons [kind,id,ancestors,caption], wpf-button/menu-item [tag,class,name].
+            var index = cells.Length == 4 && cells[0] != "wpf-name" ? 3 : cells.Length == 3 && cells[0] is "wpf-button" or "menu-item" ? 2 : -1;
+            if (index >= 0)
+            {
+                var clean = PublicText(cells[index]);
+                if (clean != cells[index]) { redacted = true; cells[index] = clean; }
+            }
+            return JsonSerializer.Serialize(cells);
+        }).ToArray();
+        var buttons = rows.Select(row => JsonSerializer.Deserialize<string[]>(row) ?? [])
+            .Select(cells => cells.Length == 4 && cells[0] != "wpf-name" ? cells[3] : cells.Length == 3 && cells[0] is "wpf-button" or "menu-item" ? cells[2] : "")
+            .Where(value => value.Length != 0).Distinct().Order(StringComparer.Ordinal).ToArray();
+        int Count(string key) => content.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0;
+        return new Dictionary<string, object?>
+        {
+            ["dialog_class"] = className,
+            ["dialog_title"] = publicTitle,
+            ["content_sha256"] = contentSha256,
+            ["structural_identity_sha256"] = structure,
+            ["structural_identity"] = new Dictionary<string, object?>
+            {
+                ["class_name"] = DialogStructuralIdentity.CanonicalClass(className), ["normalized_title"] = publicTitle,
+                ["skeleton"] = rows, ["sha256"] = structure, ["redacted"] = redacted
+            },
+            ["buttons"] = buttons,
+            ["control_count"] = Count("controls"),
+            ["automation_element_count"] = Count("automationElements"),
+            ["text_withheld"] = "displayed text, edit values, list/tree rows and paths are not reported"
+        };
+    }
+}
