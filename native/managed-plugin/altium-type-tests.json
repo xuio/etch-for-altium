@@ -212,6 +212,14 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/PanelActions.cs|as|PCB.IPCB_EmbeddedBoard": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PanelActions.cs|as|PCB.IPCB_Pad": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/PcbActions.cs|as|PCB.IPCB_BoardEx2": {
       "count": 1,
       "category": "single-kind-source"
