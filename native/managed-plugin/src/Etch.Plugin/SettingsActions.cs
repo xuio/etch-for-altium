@@ -255,7 +255,10 @@ internal static partial class SettingsActions
             catch (TargetInvocationException error) { throw error.InnerException ?? error; }
             if (value is double number && !double.IsFinite(number))
                 throw new ApiException(409, "SETTINGS_VALUE_NONFINITE", key);
-            var type = method.ReturnType == typeof(bool) ? "bool" : method.ReturnType == typeof(int) ? "int" : "double";
+            // Colours (TColor) come back as uint: carried as int (24-bit values) and converted back on write.
+            if (value is uint colour)
+                value = unchecked((int)colour);
+            var type = method.ReturnType == typeof(bool) ? "bool" : method.ReturnType == typeof(int) || method.ReturnType == typeof(uint) ? "int" : "double";
             yield return new(section, key, type, value, null, null, null, Setter(contract, getter, method.ReturnType) is not null);
         }
     }
@@ -267,7 +270,9 @@ internal static partial class SettingsActions
         {
             var candidate = contract.GetMethods(BindingFlags.Public | BindingFlags.Instance).SingleOrDefault(method =>
                 method.Name == name && method.ReturnType == typeof(void) && method.GetParameters().Length == 1 &&
-                (method.GetParameters()[0].ParameterType == valueType || (valueType == typeof(int) && method.GetParameters()[0].ParameterType.IsEnum)));
+                (method.GetParameters()[0].ParameterType == valueType ||
+                 (valueType == typeof(int) && (method.GetParameters()[0].ParameterType.IsEnum || method.GetParameters()[0].ParameterType == typeof(uint))) ||
+                 (valueType == typeof(uint) && method.GetParameters()[0].ParameterType == typeof(uint))));
             if (candidate is not null)
                 return candidate;
         }
@@ -295,7 +300,7 @@ internal static partial class SettingsActions
         var valueType = setting.Type switch { "bool" => typeof(bool), "int" => typeof(int), _ => typeof(double) };
         var setter = Setter(contract, getter, valueType) ?? throw new ApiException(409, "SETTINGS_KEY_NOT_WRITABLE", setting.Key);
         var parameter = setter.GetParameters()[0].ParameterType;
-        var argument = parameter.IsEnum ? Enum.ToObject(parameter, (int)value!) : value;
+        var argument = parameter.IsEnum ? Enum.ToObject(parameter, (int)value!) : parameter == typeof(uint) ? unchecked((uint)(int)value!) : value;
         try { setter.Invoke(receiver, [argument]); }
         catch (TargetInvocationException error) { throw error.InnerException ?? error; }
     }
