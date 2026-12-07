@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -313,6 +314,6 @@ internal static class SettingsCensus
         public int GetCount() => items.Count;
         public string GetItem(int index) => items[index];
         public int IndexOf(string value) => items.IndexOf(value);
-        public void Add(string value) => items.Add(value);
+        public int Add(string value) { items.Add(value); return items.Count - 1; }
     }
 }
