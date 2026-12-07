@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- Six-layer BGA test board (`examples/test-boards/bga6`): a 196-ball FPGA and a 24-ball HyperBus DRAM, built through
+  etch actions only (libraries, one-sheet schematic, six-layer stack, placement, rules, planes, designators); routing
+  is still open. `to_bundle_resource` now writes multi-part symbols (every part's pins and graphics with their part
+  number, plus `part_count`).
+
 - `etch dev reload` auto-recycle: on a dev install (`developmentWorkerReload: true`), a reload that finds the worker
   reload budget exhausted asks the instance's watchdog for a planned recycle (only once Altium is idle; not counted as
   an unexpected exit), waits until the new X2 reports the staged worker hash and writes an
