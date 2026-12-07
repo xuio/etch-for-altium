@@ -217,6 +217,7 @@ def _plan(violations=(), owned_before=0, spec=None):
 def test_plan_checks_every_primitive_and_ignores_its_own_batch():
     plan, seen = _plan()
     assert seen["ignore"] == "route-b1" and len(seen["primitives"]) == len(plan["routes"]) == 2
+    assert {p["group"] for p in seen["primitives"]} == {"a"}            # "path" would be taken for a file path
     assert plan["plan_sha256"] == rp.plan_hash(plan) and plan["violation_count"] == 0
     assert plan["source"] == {"path": CONTEXT["path"], "sha256": CONTEXT["sha256"]}
 
@@ -299,3 +300,10 @@ def test_via_and_plane_rule_kinds_are_written_and_read_back():
     from etch_for_altium import etch_board
     assert etch_board.RULE_KINDS["plane-clearance"] == "PowerPlaneClearance"
     assert etch_board.RULE_KINDS["routing-via-style"] == "RoutingViaStyle"
+
+
+def test_an_arc_ending_at_zero_degrees_is_written_as_360():
+    pieces = rp.segments([(0, 0), (2, 0), (2, 2)], arc_radius=0.5)
+    routes = rp.routes([{**p, "path": "a", "net": "SIG", "layer": "Top Layer", "width": 0.1} for p in pieces], [0, 0], ("Top Layer", "Bottom Layer"))
+    arc = next(r for r in routes if r["family"] == "arc")["properties"]
+    assert (arc["start_angle_udeg"], arc["end_angle_udeg"]) == (270_000_000, 360_000_000)

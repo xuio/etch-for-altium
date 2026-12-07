@@ -142,7 +142,7 @@ internal static class PcbRoutingPathActions
         var planned = new List<(string Path, string Id, PCB.IPCB_Primitive Primitive, string? Net, string? Layer, long[] Box)>();
         foreach (var spec in list.EnumerateArray())
         {
-            JsonFields.Only(spec, "primitive", "id", "path", "family", "properties");
+            JsonFields.Only(spec, "primitive", "id", "group", "family", "properties");
             var family = JsonFields.String(spec, "family") ?? throw new ApiException(400, "FIELD_REQUIRED", "family");
             if (family is not ("track" or "arc" or "via"))
                 throw new ApiException(400, "ROUTE_FAMILY_UNSUPPORTED", family);
@@ -150,8 +150,8 @@ internal static class PcbRoutingPathActions
             var net = JsonFields.String(props, "net_name");
             if (net is not null && !nets.ContainsKey(net))
                 throw new ApiException(404, "NET_NOT_FOUND", net);
-            var primitive = RoomActions.CreateGeometry(server, board, family, "CHK" + planned.Count.ToString("X5"), props, nets);
-            planned.Add((JsonFields.String(spec, "path") ?? "", JsonFields.String(spec, "id") ?? "", primitive, net, RoomActions.LayerName(board, primitive), Box(primitive)));
+            var primitive = Detached(server, board, family, "CHK" + planned.Count.ToString("X5"), props, nets);
+            planned.Add((JsonFields.String(spec, "group") ?? "", JsonFields.String(spec, "id") ?? "", primitive, net, RoomActions.LayerName(board, primitive), Box(primitive)));
         }
         var copper = CopperOf(board, PcbTopologyActions.Objects(board))
             .Where(c => ignore is null || !PcbTopologyActions.IsOwnedBy(c.Primitive, ignore)).ToArray();
@@ -180,7 +180,7 @@ internal static class PcbRoutingPathActions
                 against,
                 at_mm = new[] { R(at[0]), R(at[1]) },
                 rule = gate.Rule!.GetState_Name(),
-                gap_mm = gate.Rule is PCB.IPCB_ClearanceConstraint c ? R(Nm(c.GetState_Gap())) : (double?)null,
+                gap_mm = R(Nm(((PCB.IPCB_ClearanceConstraint)gate.Rule!).GetState_Gap())),
                 actual_mm = distance is null ? (double?)null : R(distance.Value)
             });
         }
@@ -255,7 +255,12 @@ internal static class PcbRoutingPathActions
         var rows = new List<LayerRow>();
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
             if (layer is PCB.IPCB_ElectricalLayer && layer is PCB.IPCB_LayerObject value)
-                rows.Add(new(value.GetState_LayerName(), PCB.IPCB_LayerObjectHelper.V7_LayerID(value), layer is PCB.IPCB_InternalPlane));
+                {
+                // Plane = V6 id in eV6_InternalPlane1..16 (as DesignPcbStateActions.IsPlane); type tests on Altium objects always succeed.
+                var v6 = (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
+                var plane = v6 >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && v6 <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
+                rows.Add(new(value.GetState_LayerName(), PCB.IPCB_LayerObjectHelper.V7_LayerID(value), plane));
+            }
         return [.. rows];
     }
 
@@ -270,21 +275,23 @@ internal static class PcbRoutingPathActions
         var pairRows = new List<object?[]>();
         if (signal.Length == 0)
             throw new ApiException(422, "SIGNAL_LAYERS_UNAVAILABLE", "");
-        var probeProps = (string? net, string layer) => JsonSerializer.SerializeToElement(new { net_name = net, layer, start_nm = new long[] { 0, 0 }, end_nm = new long[] { 1_000_000, 0 }, width_nm = 100_000 }, JsonOptions.Default);
-        var other = RoomActions.CreateGeometry(server, board, "track", "PRBOTHER", probeProps(null, signal[0].Name), nets);
+        var probeProps = (string? net, string layer) => net is null
+            ? JsonSerializer.SerializeToElement(new { layer, start_nm = new long[] { 0, 0 }, end_nm = new long[] { 1_000_000, 0 }, width_nm = 100_000 }, JsonOptions.Default)
+            : JsonSerializer.SerializeToElement(new { net_name = net, layer, start_nm = new long[] { 0, 0 }, end_nm = new long[] { 1_000_000, 0 }, width_nm = 100_000 }, JsonOptions.Default);
+        var other = Detached(server, board, "track", "PRBOTHER", probeProps(null, signal[0].Name), nets);
         foreach (var net in selected)
         {
             var perLayer = new List<(string Layer, long Min, long Pref, long Max, string Rule)>();
             foreach (var layer in signal)
             {
-                var probe = RoomActions.CreateGeometry(server, board, "track", "PRB", probeProps(net, layer.Name), nets);
-                if (board.Internal_FindDominantRuleForObject(probe, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinWidth")) is PCB.IPCB_MaxMinWidthConstraint width)
+                var probe = Detached(server, board, "track", "PRB", probeProps(net, layer.Name), nets);
+                if (board.Internal_FindDominantRuleForObject(probe, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinWidth")) is { } foundWidth && (PCB.IPCB_MaxMinWidthConstraint)foundWidth is var width)
                     perLayer.Add((layer.Name, Nm(width.GetState_MinWidth(layer.Id)), Nm(width.GetState_FavoredWidth(layer.Id)), Nm(width.GetState_MaxWidth(layer.Id)), ((PCB.IPCB_Rule)width).GetState_Name()));
                 if (layer == signal[0])
                 {
-                    if (board.Internal_FindDominantRuleForObjectPair(probe, other, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance")) is PCB.IPCB_ClearanceConstraint gap)
+                    if (board.Internal_FindDominantRuleForObjectPair(probe, other, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance")) is { } foundGap && (PCB.IPCB_ClearanceConstraint)foundGap is var gap)
                         clearanceRows.Add([net, R(Nm(gap.GetState_Gap())), ((PCB.IPCB_Rule)gap).GetState_Name()]);
-                    if (board.Internal_FindDominantRuleForObject(probe, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_DifferentialPairsRouting")) is PCB.IPCB_DifferentialPairsRoutingRule pair)
+                    if (board.Internal_FindDominantRuleForObject(probe, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_DifferentialPairsRouting")) is { } foundPair && (PCB.IPCB_DifferentialPairsRoutingRule)foundPair is var pair)
                         pairRows.Add([net, R(Nm(pair.GetState_MinWidth(layer.Id))), R(Nm(pair.GetState_PreferedWidth(layer.Id))), R(Nm(pair.GetState_MinGap(layer.Id))), R(Nm(pair.GetState_PreferedGap(layer.Id))), ((PCB.IPCB_Rule)pair).GetState_Name()]);
                 }
             }
@@ -292,8 +299,8 @@ internal static class PcbRoutingPathActions
                 widthRows.Add([net, "*", R(perLayer[0].Min), R(perLayer[0].Pref), R(perLayer[0].Max), perLayer[0].Rule]);
             else
                 widthRows.AddRange(perLayer.Select(w => new object?[] { net, w.Layer, R(w.Min), R(w.Pref), R(w.Max), w.Rule }));
-            var via = RoomActions.CreateGeometry(server, board, "via", "PRBVIA", JsonSerializer.SerializeToElement(new { net_name = net, at_nm = new long[] { 0, 0 }, diameter_nm = 400_000, hole_diameter_nm = 200_000 }, JsonOptions.Default), nets);
-            if (board.Internal_FindDominantRuleForObject(via, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_RoutingViaStyle")) is PCB.IPCB_RoutingViaStyleRule style)
+            var via = Detached(server, board, "via", "PRBVIA", JsonSerializer.SerializeToElement(new { net_name = net, at_nm = new long[] { 0, 0 }, diameter_nm = 400_000, hole_diameter_nm = 200_000 }, JsonOptions.Default), nets);
+            if (board.Internal_FindDominantRuleForObject(via, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_RoutingViaStyle")) is { } foundStyle && (PCB.IPCB_RoutingViaStyleRule)foundStyle is var style)
                 viaRows.Add([net, R(Nm(style.GetState_MinWidth())), R(Nm(style.GetState_PreferedWidth())), R(Nm(style.GetState_MaxWidth())), R(Nm(style.GetState_MinHoleWidth())), R(Nm(style.GetState_PreferedHoleWidth())), R(Nm(style.GetState_MaxHoleWidth())), ((PCB.IPCB_Rule)style).GetState_Name()]);
         }
         return new JsonObject
@@ -317,8 +324,8 @@ internal static class PcbRoutingPathActions
             if (kind is null)
                 continue;
             var layer = RoomActions.LayerName(board, p);
-            if (kind is "track" or "arc" or "fill" or "region" && RoomActions.LayerKind(p) != "copper")
-                continue;
+            if (kind is "track" or "arc" or "fill" or "region" && (RoomActions.LayerKind(p) != "copper" || OnPlane(p)))
+                continue;   // internal-plane copper is negative: vias through it follow the plane clearance rule, not Clearance
             string label;
             if (kind == "pad")
             {
@@ -331,12 +338,28 @@ internal static class PcbRoutingPathActions
         }
     }
 
+    /// <summary>A typed primitive bound to the board (IPCB_Primitive.SetState_Board) but never added to it: the rule engine
+    /// resolves scopes and dominant rules for it while the board's object list and the file stay untouched.</summary>
+    static PCB.IPCB_Primitive Detached(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, string family, string id, JsonElement props, Dictionary<string, PCB.IPCB_Net> nets)
+    {
+        var primitive = RoomActions.CreateGeometry(server, board, family, id, props, nets);
+        PCB.IPCB_PrimitiveHelper.SetState_Board(primitive, board);
+        return primitive;
+    }
+
+    static bool OnPlane(PCB.IPCB_Primitive p)
+    {
+        int id;
+        try { id = p.Internal_GetState_Layer(); } catch (COMException) { return false; }
+        return id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
+    }
+
     static long MaxClearanceNm(PCB.IPCB_Board board)
     {
         long best = 0;
         foreach (var rule in PcbRuleActions.Rules(board))
-            if (rule is PCB.IPCB_ClearanceConstraint gap && rule.GetState_DRCEnabled())
-                best = Math.Max(best, Nm(gap.GetState_Gap()));
+            if (PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance") && rule.GetState_DRCEnabled())
+                best = Math.Max(best, Nm(((PCB.IPCB_ClearanceConstraint)rule).GetState_Gap()));
         return best;
     }
 

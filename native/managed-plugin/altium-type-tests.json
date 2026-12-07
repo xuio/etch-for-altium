@@ -340,6 +340,14 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/PcbRoutingPathActions.cs|is|PCB.IPCB_ElectricalLayer": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRoutingPathActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/PcbRuleActions.cs|is|PCB.IPCB_ElectricalLayer": {
       "count": 1,
       "category": "single-kind-source"

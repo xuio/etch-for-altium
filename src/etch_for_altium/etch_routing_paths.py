@@ -392,9 +392,9 @@ def expand(spec: dict[str, Any], rules: Rules) -> tuple[list[dict[str, Any]], li
                     continue
                 line = offset_polyline(centre, member["offset"])
                 if r == 0 and start_pads:
-                    line = [rules.pad(start_pads[k])[:2]] + line
+                    line = [_point(start_pads[k], rules, f"path {pid} start_pads")[0]] + line
                 if r == len(runs) - 1 and end_pads:
-                    line = line + [rules.pad(end_pads[k])[:2]]
+                    line = line + [_point(end_pads[k], rules, f"path {pid} end_pads")[0]]
                 shift = [member["offset"]] * len(line)
                 width = member["width"] if run_layer == layer or path.get("width_mm") or path.get("pair") or path.get("bus") else rules.width_of(member["net"], run_layer)
                 for piece in segments(line, arc_radius=arc, miter=miter, radius_shift=shift if (path.get("pair") or path.get("bus")) else None,
@@ -450,7 +450,9 @@ def routes(pieces: list[dict[str, Any]], origin: list[int], default_span: tuple[
         elif piece["kind"] == "arc":
             props = {"net_name": piece["net"], "layer": piece["layer"], "center_nm": [_nm(piece["c"][0]) + ox, _nm(piece["c"][1]) + oy],
                      "radius_nm": _nm(piece["r"]), "line_width_nm": _nm(piece["width"]),
-                     "start_angle_udeg": int(round(piece["start"] * 1e6)), "end_angle_udeg": int(round(piece["end"] * 1e6))}
+                     "start_angle_udeg": int(round(piece["start"] * 1e6)),
+                     # Altium stores an end angle of 0 as 360 (save/reopen readback): emit it that way.
+                     "end_angle_udeg": int(round(piece["end"] * 1e6)) or 360_000_000}
         else:
             props = {"net_name": piece["net"], "at_nm": [_nm(piece["at"][0]) + ox, _nm(piece["at"][1]) + oy], "diameter_nm": _nm(piece["diameter"]),
                      "hole_diameter_nm": _nm(piece["hole"]), "start_layer": piece.get("start_layer") or default_span[0],
@@ -476,7 +478,7 @@ def build_plan(spec: dict[str, Any], context: dict[str, Any], check: Callable[[l
     span = (rules.layers[0], rules.layers[-1])
     route_list = routes(pieces, context.get("board_origin_nm") or [0, 0], span)
     owners = assign_ownership(prefix, [r["id"] for r in route_list])
-    checked = check([{"id": r["id"], "path": r["id"].split("/")[0], "family": r["family"], "properties": r["properties"]} for r in route_list], prefix)
+    checked = check([{"id": r["id"], "group": r["id"].split("/")[0], "family": r["family"], "properties": r["properties"]} for r in route_list], prefix)
     violations = checked.get("violations") or []
     value = {
         "schema": PLAN_SCHEMA, "version": PLAN_VERSION,
