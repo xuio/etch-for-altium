@@ -1288,6 +1288,23 @@ widen what a request may do.
   closes and reopens the OutJob for byte-exact restoration, so the action
   reacquires every `IWSM` document/outputer projection before the next carrier.
 
+- `schematic.component_links.{inspect,plan,apply}` also assign a placed
+  part's signal-integrity (IBIS) model. An operation's `si_model` is
+  `{"model_name", "ibis_component", "ibis_file", "description"?, "file_kind"?}`
+  or `null`. Apply replaces every SI implementation of the part by one current
+  implementation of model type `SI` whose single datafile link names the IBIS
+  `[Component]` (entity) and the IBIS file **relative to the SchDoc's folder**
+  (kind `IBIS` unless `file_kind` says otherwise); `null` removes the part's
+  SI implementations. Inspect lists each part's `si_models` (name, description,
+  current flag, datafile links). Plan drops operations that already match and
+  lists them in `unchanged`, so a second plan after apply is empty and an apply
+  with nothing to change returns `status: "unchanged"` without saving. Apply
+  safe-saves, closes, reopens and reads the links back; a mismatch rolls the
+  SchDoc back. Altium's own IBIS import (pin-model conversion), the Signal
+  Integrity setup defaults and the SI analyser run only through Altium's
+  dialogs and panel, so etch does not run SI analysis; it writes the typed
+  assignment and checks the IBIS file on the client (`etch ibis-check`).
+
   **Domain 4 provider status:** `design.outjob.pull`, `design.outjob.plan` and
   `design.outjob.apply` are the promoted Terraform-style authority for saved
   OutJob state. Pull is loss-addressed and native-hash cached. Plan is

@@ -879,6 +879,15 @@ when an unpromoted object type is present. Staged SchDoc writer canaries prove
 wire, junction, net-label, port, power-port and no-connect round trips without
 publishing; productive schematic apply remains blocked for unproven families.
 
+## IBIS file check
+
+`etch ibis-check FILE.ibs [--component NAME] [--pins 1,2,3] [--json]` reads an IBIS file on this machine (no host)
+and prints its `[Component]`, `[Model]`/`[Model Selector]` names and `[Pin]` table size. Errors: a pin whose model
+has no `[Model]` or `[Model Selector]` (`POWER`, `GND`, `NC` and `CIRCUITCALL` are reserved), a pin named twice, and,
+with `--pins`, a symbol pin without an IBIS `[Pin]` row; IBIS pins the symbol lacks are a warning. Exit code 0 when
+clean, 1 with errors, 2 when the file cannot be read. Assign the checked model to a placed part with the `si_model`
+operation of `schematic.component_links.apply` (see MANAGED-API).
+
 ## Symbol style lint
 
 `etch lint LIBRARY.SchLib` pulls Altium's native state of the library and checks every symbol against the

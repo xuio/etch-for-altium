@@ -13,6 +13,11 @@ which always share one version number.
   the focus stands out, the rest dimmed). `--net` alone keeps the net-color highlight and joins the query as
   `InNet(...)` when combined. A SchDoc takes `--query` (schematic query, filter highlight). Names with spaces are
   quoted; a name containing a quote is refused. The MCP `etch_render` tool takes the same fields.
+- IBIS model assignment: `schematic.component_links.{inspect,plan,apply}` read and write a placed part's
+  signal-integrity model (`si_model`: one current `SI` implementation linking the IBIS `[Component]` and the IBIS
+  file relative to the SchDoc; `null` removes it). Plans now leave out operations that already match (listed in
+  `unchanged`), so a second plan is empty and an apply with nothing to change does not save. New host-free verb
+  `etch ibis-check` checks an IBIS file's components, models and pin table against a symbol's pins.
 - `etch diff --review DIR`: one review artifact for two revisions of a board: `review.html` + `review.json` +
   Altium renders (2D with the changed parts and nets highlighted by Altium's own dim highlight, the Bottom Layer,
   3D isometric) of both boards, the semantic diff summary, the copper route delta and the DRC delta from Altium's
