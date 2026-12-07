@@ -112,6 +112,7 @@
     <Compile Include="..\Etch.Plugin\OutJobMirrorActions.cs" Link="OutJobMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobStateActions.cs" Link="OutJobStateActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobOutputsActions.cs" Link="OutJobOutputsActions.cs" />
+    <Compile Include="..\Etch.Plugin\FpgaPinActions.cs" Link="FpgaPinActions.cs" />
     <Compile Include="..\Etch.Plugin\SiPiCarrierActions.cs" Link="SiPiCarrierActions.cs" />
     <Compile Include="..\Etch.Plugin\OccProbeActions.cs" Link="OccProbeActions.cs" />
     <Compile Include="..\Etch.Plugin\PlanLifecycleActions.cs" Link="PlanLifecycleActions.cs" />

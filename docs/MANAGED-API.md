@@ -2241,6 +2241,46 @@ Altium's *Update From Libraries* as a hash-bound plan/apply pair, typed SDK call
 - `schematic.library.make {path, output_path}` writes a new SchLib with every symbol the SchDoc's project uses
   (`ISch_Document.CreateLibraryFromProject`, quiet).
 
+### Compare an FPGA pin-constraint file with the schematic (`fpga.pins.compare`)
+
+Read-only. Params: `project_path`, `designator` (the FPGA part), `constraint_path` (a vendor constraint file inside
+an allowed root), optional `format` (`xdc`, `pdc`, `cst`, `lpf`; default from the extension), optional `net_map`
+(object: port name to net name), optional `compile` (default true), optional `artifact_path`. It compiles the
+project like `schematic.connectivity.inspect`, reads every pin of the part(s) with that physical designator and the
+net each pin is on, and compares them with the pin assignments in the file. It writes nothing to Altium documents.
+
+The file is parsed as text (no Tcl evaluation, variables or loops):
+
+| Format | Pin assignment | I/O standard |
+|---|---|---|
+| XDC (AMD/Xilinx) | `set_property PACKAGE_PIN <pin> [get_ports <port>]`, `set_property -dict {PACKAGE_PIN <pin> ...} [get_ports ...]` | `IOSTANDARD` |
+| PDC (Microchip) | `set_io -port_name <port> -pin_name <pin>` (also `set_io <port> -pinname <pin>`) | `-io_std` / `-iostd` |
+| CST (Gowin) | `IO_LOC "<port>" <pin>;` (differential: first pin only, with a note) | `IO_PORT ... IO_TYPE=` |
+| LPF (Lattice) | `LOCATE COMP "<port>" SITE "<pin>";` | `IOBUF PORT ... IO_TYPE=` |
+
+Wildcard ports and objects other than `get_ports` are reported under `notes`, never guessed.
+
+Port-to-net rule, first hit wins: the `net_map` entry for the exact port name (used alone); the port name itself;
+for a bus element `name[n]`, the Altium bus-member net `name` + `n` (`led[0]` -> `LED0`). Names compare
+case-insensitively; a match that differs only in case has `case_differs: true`. Pin numbers compare
+case-insensitively.
+
+Pin classes: a net with a power port is `power`; a pin on no net, or alone on an auto-named net with no port, is
+`unconnected`; everything else is `signal`. Results (`schema` `org.etch.fpga-pin-compare`, `version` 1.0.0):
+
+- `status`: `match` when there are no mismatches, no one-sided pins and no conflicts, else `mismatch`.
+- `pins`: one row per problem, in pin order. `mismatch` (both sides have the pin, the nets differ;
+  `schematic_pins_for_port` names the pin where the schematic has the expected net, so a swapped pair points at
+  each other), `constraint-only` (`reason` `pin-not-on-part` or `pin-unconnected`), `schematic-only` (a signal pin
+  the file does not assign).
+- `matched_pins`: the matching rows with the rule that matched (`exact`, `bus-index`, `net-map`).
+- `conflicts`: `pin-assigned-twice` and `port-on-several-pins`.
+- `summary`: counts, plus `power_pins`, `unconnected_pins` and `part_pins`.
+- `constraint_sha256`, `project_path`, `constraint_path`, `compiled`.
+
+Altium's public API has no typed route that applies an FPGA pin swap to the schematic; this action reports, it does
+not change pin assignments.
+
 ### Try a pin swap in memory (`design.annotation_swap.trial`)
 
 `design.annotation_swap.trial` runs an unblocked, hash-bound `native-normalize`

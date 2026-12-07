@@ -213,6 +213,7 @@ internal static class ManagedActions
         "pcb.footprints_update.plan" => LibraryUpdateActions.PcbPlan(client, parameters),
         "pcb.footprints_update.apply" => LibraryUpdateActions.PcbApply(client, parameters),
         "schematic.connectivity.inspect" => ConnectivityActions.InspectSchematic(parameters),
+        "fpga.pins.compare" => FpgaPinActions.Compare(parameters),
         "design.annotation_swap.inspect" => AnnotationSwapActions.Inspect(client, parameters),
         "design.annotation_swap.plan" => AnnotationSwapActions.Plan(client, parameters),
         "design.annotation_swap.apply" => AnnotationSwapActions.Apply(client, parameters),
