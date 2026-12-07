@@ -902,7 +902,7 @@ internal static class LibrarySchemaActions
         catch (Exception error) when (error is ArgumentException or System.Text.RegularExpressions.RegexMatchTimeoutException) { throw new ApiException(400, "INVALID_PATTERN", context, new { pattern, error = error.Message }); }
     }
     private static string Required(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
-    private static bool SameHash(string actual, string expected) => actual.Equals(expected.StartsWith("sha256:", StringComparison.Ordinal) ? expected[7..] : expected, StringComparison.OrdinalIgnoreCase);
+    private static bool SameHash(string actual, string expected) => Etch.ProviderData.FileSha256.Matches(expected, actual);
     private static bool SamePath(string left, string right) => Path.GetFullPath(left).Equals(Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
     private static void GuardReplacement(string path, string? expected, string context)
     {

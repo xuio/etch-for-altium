@@ -157,3 +157,20 @@ def test_no_private_byte_hash_copies_remain():
                 copies.append(path.name)
     # StepSemanticIdentity.HashFile is a different hash on purpose: the semantic identity of decoded STEP text.
     assert copies == ["StepSemanticIdentity.cs"]
+
+
+# Every hash-bound check takes an expected hash in both printed forms (bare hex or "sha256:" + hex).
+@pytest.mark.parametrize("expected,matches", [
+    ("a" * 64, True), ("sha256:" + "a" * 64, True), ("SHA256:" + "A" * 64, True), (" sha256:" + "a" * 64 + " ", True),
+    ("b" * 64, False), ("sha256:" + "a" * 63, False), ("", False), ("sha256:", False)])
+def test_expected_hashes_match_in_both_printed_forms(tmp_path, expected, matches):
+    assert run(tmp_path, op="sha256-matches", expected=expected, actual="a" * 64)["matches"] is matches
+
+
+def test_outjob_outputs_apply_and_library_schema_use_the_one_hash_normalization():
+    outputs = source("Etch.Plugin/OutJobOutputsActions.cs")
+    for name in ("expectedProject, projectBefore", "expectedOutJob, outjobBefore", "expectedPlan, planSha"):
+        assert f"Etch.ProviderData.FileSha256.Matches({name})" in outputs
+    assert "StringComparison.OrdinalIgnoreCase))\n            throw new ApiException(409" not in outputs
+    assert "FileSha256.Matches(expected, actual)" in source("Etch.Plugin/LibrarySchemaActions.cs")
+    assert "FileSha256.Bare(value)" in source("Etch.Plugin/SymbolPlacementActions.cs")

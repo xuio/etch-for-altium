@@ -1251,9 +1251,11 @@ def outputs(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, outj
 
     An output whose installed Altium exporter is broken (today: Altium's IPC-2581 extension on some builds) is
     skipped by the plugin with a warning; the warnings are returned and logged loudly. ``strict`` fails instead."""
-    native, directory, local_dir = _native_project(stager, project)
-    if local_dir is not None and "/" not in outjob and "\\" not in outjob and (local_dir / outjob).is_file():
-        native_outjob = f"{directory}\\{outjob}"          # a bare name is the project's own (already staged) OutJob
+    native, directory, _ = _native_project(stager, project)
+    if _bare_name(outjob):
+        # A bare name is the project's own OutJob: resolve it in the project's directory (staged with a local
+        # project, already on the host otherwise), never against the client's or the host worker's cwd.
+        native_outjob = f"{directory}\\{outjob}"
     elif etch_daily.is_local_file(outjob):
         local_outjob = Path(outjob).expanduser().resolve()
         native_outjob = etch_daily.slot_path(stager.settings, local_outjob)
@@ -1281,6 +1283,11 @@ def outputs(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, outj
         downloaded.append({"file": str(target), "bytes": target.stat().st_size})
     return {"project": native, "outjob": native_outjob, "medium": medium, "output_directory": output_directory,
             "files": downloaded, "warnings": warnings}
+
+
+def _bare_name(path: str) -> bool:
+    """True for a plain file name (no directory part, no drive): ``etch outputs --outjob Fab.OutJob``."""
+    return bool(path) and not any(sep in path for sep in ("/", "\\", ":")) and path not in (".", "..")
 
 
 def output_warnings(result: dict) -> list[dict]:

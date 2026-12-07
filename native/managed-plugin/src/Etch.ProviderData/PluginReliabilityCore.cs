@@ -14,6 +14,18 @@ public static class FileSha256
     }
 
     public static string Prefixed(string path) => "sha256:" + Hex(path);
+
+    /// <summary>An expected hash a caller sends back, in either printed form (bare hex or "sha256:" + hex, any case),
+    /// as bare lower-case hex: the one normalization behind every hash-bound check that accepts both forms.</summary>
+    public static string Bare(string value)
+    {
+        var text = value.Trim();
+        return (text.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? text[7..] : text).ToLowerInvariant();
+    }
+
+    /// <summary>True when <paramref name="expected"/> (either printed form) names the same SHA-256 as <paramref name="actual"/>.</summary>
+    public static bool Matches(string? expected, string? actual) =>
+        expected is not null && actual is not null && Bare(expected).Length == 64 && Bare(expected) == Bare(actual);
 }
 
 /// <summary>SDK-free rules behind the plugin reliability fixes, so ProviderDataCli tests can check them.</summary>

@@ -32,6 +32,12 @@ which always share one version number.
   connection-line object, and the save wrote them; on the next open Altium rebuilt them and marked the board
   modified. The apply now re-analyses every net that has a connection line before the save (listed in
   `reanalyzed_nets`), so the next open stays unmodified for every operation kind.
+- `etch outputs --outjob NAME` with a bare file name now always means the project's own OutJob (in the project's
+  folder on the host), also for a project given by its host path; before, the name reached the host unchanged and
+  resolved against the worker's working directory (`PATH_NOT_ALLOWED`).
+- `outjob.outputs.apply` accepts `expected_project_sha256`, `expected_sha256` and `expected_plan_sha256` in both
+  printed forms (bare hex or `sha256:` + hex, any case). One shared normalization (`FileSha256.Matches`) now backs
+  this check and the library schema and symbol placement hash checks.
 
 ### Added
 

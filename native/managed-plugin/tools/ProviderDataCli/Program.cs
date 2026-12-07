@@ -490,6 +490,7 @@ static int Run(string[] args)
                     "bom-template"=>new JsonObject{{"resolved",PluginReliabilityCore.ResolveBomTemplate(S("project")!,S("template"))}},
                     "track-length"=>PluginReliabilityCore.TrackLength(raw["mm"]!.GetValue<double>(),raw["unreadable"]!.GetValue<int>()) is var (mm,why)?new JsonObject{{"mm",mm},{"reason",why}}:new JsonObject(),
                     "file-sha256"=>new JsonObject{{"hex",FileSha256.Hex(S("path")!)},{"prefixed",FileSha256.Prefixed(S("path")!)}},
+                    "sha256-matches"=>new JsonObject{{"matches",FileSha256.Matches(S("expected"),S("actual"))}},
                     "diagnostic-write"=>new JsonObject{{"written",AtomicDiagnosticFile.Write(S("folder")!,S("name")!,S("content")!)}},
                     var op=>throw new ArgumentException("unknown op "+op)
                 };
