@@ -39,7 +39,7 @@ internal static class PanelActions
     internal static object Plan(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.panel.plan params", "path", "project_path", "panel");
-        var (path, project, layout) = Desired(client, parameters);
+        var (path, project, layout, parts) = Desired(client, parameters);
         var exists = File.Exists(path);
         State? state = null;
         if (exists)
@@ -63,6 +63,8 @@ internal static class PanelActions
             layout = PanelLayoutCore.ToJson(layout),
             changes = changes.Select(change => change.Json()).ToArray(),
             noop = changes.Count == 0,
+            // Report only: parts that cross the board outline into a neighbouring board, a rail or out of the panel.
+            part_overhang = PanelLayoutCore.OverhangReport(layout, parts),
             authority = "panel layout (PanelLayoutCore) compared with native IPCB_EmbeddedBoard, board outline and free panel object readback"
         };
     }
@@ -70,7 +72,7 @@ internal static class PanelActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.panel.apply params", "path", "project_path", "panel", "expected_sha256", "expected_project_sha256");
-        var (path, project, layout) = Desired(client, parameters);
+        var (path, project, layout, _) = Desired(client, parameters);
         var expected = PcbTopologyActions.Required(parameters, "expected_sha256");
         var exists = File.Exists(path);
         if (exists)
@@ -177,7 +179,7 @@ internal static class PanelActions
 
     // ------------------------------------------------------------------ desired state
 
-    static (string Path, string? Project, PanelLayoutCore.Layout Layout) Desired(IClient client, JsonElement parameters)
+    static (string Path, string? Project, PanelLayoutCore.Layout Layout, PanelLayoutCore.PartExtent[] Parts) Desired(IClient client, JsonElement parameters)
     {
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(PcbTopologyActions.Required(parameters, "path"));
@@ -197,13 +199,14 @@ internal static class PanelActions
         if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "PANEL_SOURCE_IS_PANEL", "The panel cannot embed itself.");
         spec["source_path"] = source;
-        var (width, height) = SourceSize(client, source);
-        try { return (path, project, PanelLayoutCore.Compute(spec, width, height)); }
+        var (width, height, parts) = SourceGeometry(client, source);
+        try { return (path, project, PanelLayoutCore.Compute(spec, width, height), parts); }
         catch (PanelLayoutException error) { throw new ApiException(400, error.Code, error.Message); }
     }
 
-    /// <summary>The source board's outline bounding box (Altium's own BoundingRectangle of the outline, arcs included).</summary>
-    static (long Width, long Height) SourceSize(IClient client, string source)
+    /// <summary>The source board's outline bounding box (Altium's own BoundingRectangle of the outline, arcs included)
+    /// and each part's extent relative to it.</summary>
+    static (long Width, long Height, PanelLayoutCore.PartExtent[] Parts) SourceGeometry(IClient client, string source)
     {
         AutomationModule.LeaseDocumentPaths([source]);
         var wasOpen = IClientHelper.GetDocumentByPath(client, source) is not null;
@@ -215,13 +218,48 @@ internal static class PanelActions
             var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, source) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", source);
             var outline = PCB.IPCB_BoardHelper.GetState_BoardOutline(board) ?? throw new ApiException(422, "BOARD_OUTLINE_UNAVAILABLE", source);
             var rect = PCB.IPCB_PrimitiveHelper.BoundingRectangle((PCB.IPCB_Primitive)outline);
-            return (NativeUnits.CoordToNanometers(rect.X2 - rect.X1), NativeUnits.CoordToNanometers(rect.Y2 - rect.Y1));
+            var parts = PcbTopologyActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
+                .Select(value => PartExtent((PCB.IPCB_Component)value, rect.X1, rect.Y1)).Where(value => value is not null).Select(value => value!).ToArray();
+            return (NativeUnits.CoordToNanometers(rect.X2 - rect.X1), NativeUnits.CoordToNanometers(rect.Y2 - rect.Y1), parts);
         }
         finally
         {
             if (!wasOpen)
                 PcbActions.ClosePath(client, source);
         }
+    }
+
+    /// <summary>A part's physical extent: its 3D bodies, pads and mechanical-layer lines (courtyard, assembly), not its
+    /// text or silkscreen. Null when the part has none of these.</summary>
+    static PanelLayoutCore.PartExtent? PartExtent(PCB.IPCB_Component component, int originX, int originY)
+    {
+        var group = (PCB.IPCB_Group)component;
+        var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create(group);
+        if (iterator is null)
+            return null;
+        long x1 = long.MaxValue, y1 = long.MaxValue, x2 = long.MinValue, y2 = long.MinValue;
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+            {
+                var kind = AltiumEnum.NameOf((PCB.TObjectId)primitive.Internal_GetState_ObjectID());
+                var counts = kind is "eComponentBodyObject" or "ePadObject"
+                    || (kind is "eTrackObject" or "eArcObject" or "eRegionObject" or "eFillObject" && RoomActions.LayerKind(primitive) == "mechanical");
+                if (!counts)
+                    continue;
+                var r = PCB.IPCB_PrimitiveHelper.BoundingRectangle(primitive);
+                if (r.X1 > r.X2 || r.Y1 > r.Y2)
+                    continue;
+                (x1, y1, x2, y2) = (Math.Min(x1, r.X1), Math.Min(y1, r.Y1), Math.Max(x2, r.X2), Math.Max(y2, r.Y2));
+            }
+        }
+        finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
+        if (x1 > x2)
+            return null;
+        var designator = PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? component.GetState_SourceDesignator() ?? "";
+        long Nm(long coord) => NativeUnits.CoordToNanometers((int)coord);
+        return new PanelLayoutCore.PartExtent(designator, Nm(x1 - originX), Nm(y1 - originY), Nm(x2 - originX), Nm(y2 - originY));
     }
 
     static bool IsMember(string project, string path)
@@ -358,12 +396,15 @@ internal static class PanelActions
     }
 
     /// <summary>Reported, not converged: on 26.12 neither the cache route nor a shrinking manual expansion persists a
-    /// paste-free factory pad (the library writer needs a native seed for that state). True when the pad prints paste: paste enabled and not a manual expansion that shrinks it to nothing.</summary>
+    /// paste-free factory pad. A pad replicated from the library writer's native seed keeps UsePaste=false through
+    /// save/reopen, but Altium's Gerber writer still flashes such a free board pad on the paste layer at full size
+    /// (live: 3 fiducials + 4 tooling holes), so UsePaste is not evidence of "no paste" here. True unless the pad's
+    /// paste is NoMask or a manual expansion that shrinks it to nothing.</summary>
     static bool HasPaste(PCB.IPCB_Pad pad)
     {
         var primitive2 = (PCB.IPCB_Primitive2)pad;
         var mode = PCB.IPCB_Primitive2Helper.GetState_PasteMaskExpansionMode(primitive2);
-        if (mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask") || !primitive2.GetState_PasteMaskEnabled())
+        if (mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask"))
             return false;
         return !(mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual") && 2L * -primitive2.GetState_PasteMaskExpansion() >= pad.GetState_TopXSize());
     }

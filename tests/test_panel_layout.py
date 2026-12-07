@@ -14,10 +14,13 @@ MM = 1_000_000
 BOARD = [40 * MM, 30 * MM]
 
 
-def layout(tmp_path: Path, panel: dict, board: list[int] = BOARD) -> dict:
+def layout(tmp_path: Path, panel: dict, board: list[int] = BOARD, parts: list[dict] | None = None) -> dict:
     assert CLI.exists(), f"Build ProviderDataCli first: {CLI}"
     spec = tmp_path / "panel.json"
-    spec.write_text(json.dumps({"panel": {"source_path": "Board.PcbDoc", **panel}, "board_size_nm": board}))
+    request: dict = {"panel": {"source_path": "Board.PcbDoc", **panel}, "board_size_nm": board}
+    if parts is not None:
+        request["parts"] = parts
+    spec.write_text(json.dumps(request))
     return json.loads(subprocess.check_output(["dotnet", str(CLI), "panel-layout", "--spec", str(spec)], text=True))
 
 
@@ -86,3 +89,53 @@ def test_rotation_swaps_the_board_size(tmp_path: Path) -> None:
 ])
 def test_invalid_panels_are_refused(tmp_path: Path, panel: dict, code: str) -> None:
     assert layout(tmp_path, panel)["error"] == code
+
+
+# A connector that sticks 1.2 mm out of the board's left edge (like a USB-C receptacle), and a part well inside.
+CONNECTOR = {"designator": "J1", "rect_nm": [-1_200_000, 10 * MM, 8 * MM, 19 * MM]}
+INSIDE = {"designator": "U1", "rect_nm": [15 * MM, 10 * MM, 20 * MM, 15 * MM]}
+
+
+def overhang(tmp_path: Path, panel: dict, parts: list[dict] = [CONNECTOR, INSIDE]) -> dict:
+    return layout(tmp_path, panel, parts=parts)["part_overhang"]
+
+
+def test_v_score_reports_a_part_over_the_neighbour_and_off_the_panel(tmp_path: Path) -> None:
+    report = overhang(tmp_path, {"columns": 3, "rows": 2, "rails": {"width_nm": 5 * MM, "sides": ["bottom", "top"]}})
+    assert report["overhangs"] == [
+        {"designator": "J1", "side": "left", "overhang_nm": 1_200_000, "conflict": "neighbour_board", "boards": 4},
+        {"designator": "J1", "side": "left", "overhang_nm": 1_200_000, "conflict": "panel_edge", "boards": 2},
+    ]
+    suggestion = report["suggestion"]
+    assert suggestion["separation"] == "routed"
+    # 1.2 mm rounded up to 0.5 mm; rails added on the side the part overhangs, existing rails kept.
+    assert suggestion["gap_nm"] == 1_500_000 and suggestion["rail_gap_nm"] == 1_500_000
+    assert suggestion["rails"] == {"sides": ["bottom", "top", "left"], "width_nm": 5 * MM}
+
+
+def test_routed_with_enough_gap_and_a_rail_reports_nothing(tmp_path: Path) -> None:
+    report = overhang(tmp_path, {"columns": 3, "rows": 2, "gap_nm": 2 * MM, "rails": {"sides": ["bottom", "top", "left"]}})
+    assert report == {"overhangs": [], "suggestion": None}
+
+
+def test_routed_reports_a_small_gap_and_a_missing_rail(tmp_path: Path) -> None:
+    report = overhang(tmp_path, {"columns": 2, "rows": 2, "gap_nm": MM, "rails": {"sides": ["bottom", "top"]}})
+    assert [(item["conflict"], item["boards"]) for item in report["overhangs"]] == [("neighbour_board", 2), ("panel_edge", 2)]
+    assert report["suggestion"]["gap_nm"] == 1_500_000
+
+
+def test_v_score_rail_on_the_overhanging_side_is_a_rail_conflict(tmp_path: Path) -> None:
+    report = overhang(tmp_path, {"columns": 1, "rows": 1, "rails": {"sides": ["left", "right"]}})
+    assert report["overhangs"] == [{"designator": "J1", "side": "left", "overhang_nm": 1_200_000, "conflict": "rail", "boards": 1}]
+
+
+def test_rotation_moves_the_overhang_to_the_rotated_side(tmp_path: Path) -> None:
+    # 90 degrees counter-clockwise: the board's left edge becomes the bottom edge.
+    report = overhang(tmp_path, {"columns": 1, "rows": 2, "rotation_deg": 90}, [CONNECTOR])
+    assert [(item["side"], item["conflict"], item["boards"]) for item in report["overhangs"]] == [
+        ("bottom", "neighbour_board", 1), ("bottom", "panel_edge", 1)]
+    assert report["suggestion"]["rails"] == {"sides": ["bottom"]}
+
+
+def test_parts_inside_the_outline_report_nothing(tmp_path: Path) -> None:
+    assert overhang(tmp_path, {"columns": 3, "rows": 2}, [INSIDE]) == {"overhangs": [], "suggestion": None}

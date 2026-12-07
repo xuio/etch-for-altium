@@ -243,6 +243,109 @@ public static class PanelLayoutCore
 
     static JsonArray RectJson(Rect rect) => new(rect.X1, rect.Y1, rect.X2, rect.Y2);
 
+    /// <summary>A part's extent (component bodies, pads and courtyard/assembly lines) in the source board's frame:
+    /// origin = bottom-left of the board outline's bounding box, unrotated.</summary>
+    public sealed record PartExtent(string Designator, long X1, long Y1, long X2, long Y2);
+
+    /// <summary>A part that crosses a board edge into something in this layout. Conflict: <c>neighbour_board</c> (the
+    /// gap to the next board is smaller than the overhang), <c>rail</c> (the rail gap is), <c>panel_edge</c> (no rail:
+    /// the part leaves the panel). Boards = how many array positions hit it.</summary>
+    public sealed record Overhang(string Designator, string Side, long Distance, string Conflict, int Boards);
+
+    /// <summary>Part overhang against the layout (report only). Sides are panel sides after the array rotation
+    /// (counter-clockwise, as Altium rotates the embedded board).</summary>
+    public static Overhang[] Overhangs(Layout layout, IEnumerable<PartExtent> parts)
+    {
+        var w = layout.Rotation is 90 or 270 ? layout.BoardHeight : layout.BoardWidth;
+        var h = layout.Rotation is 90 or 270 ? layout.BoardWidth : layout.BoardHeight;
+        var result = new List<Overhang>();
+        foreach (var part in parts)
+        {
+            var (x1, y1, x2, y2) = Rotate(part, layout.Rotation, layout.BoardWidth, layout.BoardHeight);
+            foreach (var (side, distance) in new[] { ("left", -x1), ("right", x2 - w), ("bottom", -y1), ("top", y2 - h) })
+            {
+                if (distance <= 0)
+                    continue;
+                var horizontal = side is "left" or "right";
+                var across = horizontal ? layout.Columns : layout.Rows;
+                var along = horizontal ? layout.Rows : layout.Columns;
+                // Interior edges: every board but the outer one on this side has a neighbour `gap` away.
+                if (across > 1 && layout.Gap < distance)
+                    result.Add(new Overhang(part.Designator, side, distance, "neighbour_board", (across - 1) * along));
+                // The outer board on this side faces a rail (`rail_gap` away) or the panel edge.
+                var rail = side switch
+                {
+                    "left" => layout.Array.X1 > 0,
+                    "right" => layout.Outline.X2 > layout.Array.X2,
+                    "bottom" => layout.Array.Y1 > 0,
+                    _ => layout.Outline.Y2 > layout.Array.Y2
+                };
+                if (!rail)
+                    result.Add(new Overhang(part.Designator, side, distance, "panel_edge", along));
+                else if (layout.RailGap < distance)
+                    result.Add(new Overhang(part.Designator, side, distance, "rail", along));
+            }
+        }
+        return [.. result];
+    }
+
+    /// <summary>The report the plan carries: the overhangs and, when there are any, a routed layout that clears them
+    /// (gaps and rail gaps of at least the largest overhang, rounded up to 0.5 mm, and rails on every side a part
+    /// overhangs). The suggestion is a spec fragment to merge into the panel spec; etch does not apply it.</summary>
+    public static JsonObject OverhangReport(Layout layout, IEnumerable<PartExtent> parts)
+    {
+        var overhangs = Overhangs(layout, parts);
+        JsonObject? suggestion = null;
+        if (overhangs.Length > 0)
+        {
+            var all = Overhangs(layout with { Gap = 0, RailGap = 0 }, parts);
+            var clearance = Math.Max(Mm, (all.Max(value => value.Distance) + Mm / 2 - 1) / (Mm / 2) * (Mm / 2));
+            var sides = new SortedSet<string>(StringComparer.Ordinal);
+            if (layout.Array.Y1 > 0) sides.Add("bottom");
+            if (layout.Outline.Y2 > layout.Array.Y2) sides.Add("top");
+            if (layout.Array.X1 > 0) sides.Add("left");
+            if (layout.Outline.X2 > layout.Array.X2) sides.Add("right");
+            foreach (var value in all.Where(value => value.Conflict != "neighbour_board"))
+                sides.Add(value.Side);
+            var rails = new JsonObject { ["sides"] = new JsonArray(Sides.Where(sides.Contains).Select(side => (JsonNode?)side).ToArray()) };
+            if (layout.Rails.Length > 0)
+                rails["width_nm"] = layout.Rails.Select(rect => Math.Min(rect.X2 - rect.X1, rect.Y2 - rect.Y1)).Max();
+            suggestion = new JsonObject
+            {
+                ["separation"] = "routed",
+                ["gap_nm"] = Math.Max(clearance, layout.Gap),
+                ["rail_gap_nm"] = Math.Max(clearance, layout.RailGap),
+                ["rails"] = rails,
+                ["reason"] = "Parts cross the board outline; a routed panel with at least this gap keeps them clear of the neighbouring board and inside the panel."
+            };
+        }
+        return new JsonObject
+        {
+            ["overhangs"] = new JsonArray(overhangs.Select(value => (JsonNode?)new JsonObject
+            {
+                ["designator"] = value.Designator, ["side"] = value.Side, ["overhang_nm"] = value.Distance,
+                ["conflict"] = value.Conflict, ["boards"] = value.Boards
+            }).ToArray()),
+            ["suggestion"] = suggestion
+        };
+    }
+
+    /// <summary>The extent rotated counter-clockwise about the board's bounding box and moved back into the rotated
+    /// box's frame (bottom-left = origin).</summary>
+    static (long X1, long Y1, long X2, long Y2) Rotate(PartExtent part, int rotation, long width, long height)
+    {
+        (long X, long Y) Point(long x, long y) => rotation switch
+        {
+            90 => (height - y, x),
+            180 => (width - x, height - y),
+            270 => (y, width - x),
+            _ => (x, y)
+        };
+        var a = Point(part.X1, part.Y1);
+        var b = Point(part.X2, part.Y2);
+        return (Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
+    }
+
     static void Only(JsonObject value, string where, string[] allowed)
     {
         foreach (var (key, _) in value)

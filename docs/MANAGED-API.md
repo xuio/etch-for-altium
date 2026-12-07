@@ -1908,9 +1908,19 @@ and `panel` the layout: `source_path` (the board PcbDoc), `columns`, `rows` (1-5
 every board edge inside the panel; with gaps (at least 1 mm) the channels become board cutouts that keep one
 breakaway tab in the middle of each board edge. A mix of the two is refused (`PANEL_SEPARATION_MIXED`).
 Fiducials (`FID1`..) are top-layer copper dots with a manual solder mask opening; tooling holes (`TH1`..) are
-non-plated holes. On 26.12 both still print paste: a paste-free factory pad does not persist (the library writer
-needs a native seed for that state), so the readback reports `paste` and the plan does not converge it. Both sit on the rails at the panel corners (bottom-left, top-left, top-right,
+non-plated holes. On 26.12 both still print paste, so the readback reports `paste` and the plan does not converge
+it: a paste-free factory pad does not persist, and a pad replicated from the library writer's native seed pad keeps
+its paste-disabled flag through save/reopen but is still flashed on the paste Gerber layer at full size. Both sit on the rails at the panel corners (bottom-left, top-left, top-right,
 bottom-right); the fourth fiducial sits further in so the pattern is not symmetric.
+
+The plan also reports, without changing anything, `part_overhang`: every part of the source board whose 3D bodies,
+pads or mechanical-layer lines (courtyard, assembly) cross the board outline into something in this layout,
+`{designator, side, overhang_nm, conflict, boards}` with `conflict` = `neighbour_board` (the gap to the next board
+is smaller than the overhang), `rail` (the rail gap is) or `panel_edge` (no rail on that side: the part leaves the
+panel), and `side` the panel side after the array rotation. When there are any, `suggestion` is a routed layout
+that clears them (`gap_nm` and `rail_gap_nm` of at least the largest overhang rounded up to 0.5 mm, minimum 1 mm,
+and rails on every side a part overhangs) to merge into the panel spec. A V-score panel of a board with an
+edge-mounted connector is reported; a routed panel with a large enough gap and a rail on that side is not.
 
 The plan returns the computed `layout` (outline, array rectangle, pitch, rails, pads, score lines, cutouts) and
 the changes against the panel document: `create|set|update|replace|delete` for the document, outline, embedded
