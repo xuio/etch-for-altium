@@ -364,6 +364,10 @@
       "count": 3,
       "category": "id-checked"
     },
+    "Etch.Plugin/PcbTuningActions.cs|is|PCB.IPCB_ClearanceConstraint": {
+      "count": 1,
+      "category": "id-checked"
+    },
     "Etch.Plugin/ProjectOptionsActions.cs|is not|IProjectProperties": {
       "count": 2,
       "category": "single-kind-source"
