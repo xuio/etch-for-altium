@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
+using EDP;
 using Etch.ProviderData;
 
 namespace Etch.Plugin;

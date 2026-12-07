@@ -9,7 +9,7 @@ namespace Etch.ProviderData;
 /// project's channel naming options (Project Options » Multi-Channel). schematic.channels.plan/apply use it; the
 /// ProviderDataCli "channel-plan" verb runs it offline for the tests.
 /// </summary>
-public static partial class ChannelPlanCore
+public static class ChannelPlanCore
 {
     /// <summary>Room naming styles in Altium's TChannelRoomNamingStyle order (value = index).</summary>
     public static readonly string[] RoomNamingStyles = ["FlatNumericWithNames", "FlatAlphaWithNames", "NumericNamePath", "AlphaNamePath", "MixedNamePath"];
@@ -20,16 +20,14 @@ public static partial class ChannelPlanCore
         public string Text => $"Repeat({Name},{First.ToString(CultureInfo.InvariantCulture)},{Last.ToString(CultureInfo.InvariantCulture)})";
     }
 
-    [GeneratedRegex(@"^\s*repeat\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*(\d{1,4})\s*,\s*(\d{1,4})\s*\)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex RepeatPattern();
-
-    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant)]
-    private static partial Regex NamePattern();
+    // Plain Regex fields, not [GeneratedRegex]: the Altium surface manifest compiles without source generators.
+    private static readonly Regex RepeatRegex = new(@"^\s*repeat\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*(\d{1,4})\s*,\s*(\d{1,4})\s*\)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex NameRegex = new(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant);
 
     /// <summary>The Repeat() of a sheet-symbol designator, or null for a plain (single-channel) sheet symbol.</summary>
     public static Repeat? ParseRepeat(string? designator)
     {
-        var match = RepeatPattern().Match(designator ?? "");
+        var match = RepeatRegex.Match(designator ?? "");
         if (!match.Success)
             return null;
         var first = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
@@ -40,7 +38,7 @@ public static partial class ChannelPlanCore
     /// <summary>Validated desired channel row; null error means valid.</summary>
     public static string? ValidateChannel(string? name, int first, int last)
     {
-        if (string.IsNullOrWhiteSpace(name) || !NamePattern().IsMatch(name))
+        if (string.IsNullOrWhiteSpace(name) || !NameRegex.IsMatch(name))
             return "channel name must be an identifier (letters, digits, underscore; not starting with a digit)";
         if (first < 0 || last < first)
             return "first must be >= 0 and last >= first";
