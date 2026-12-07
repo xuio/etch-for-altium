@@ -72,6 +72,7 @@ Release and evidence:
 
 Lab and internal:
   describe-warning  Full text of a warning printed as a short code
+  cam               CAM checks over the board's copper or its fab package
   update            Updates of the Windows installer install: check, install
   log               Show the plugin's access log
   profile           Optional plugin profiling: start, stop, status, report,...

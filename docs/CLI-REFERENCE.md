@@ -219,6 +219,23 @@ PCB copper questions are one group, `etch pcb`, over one cached copper fetch per
 other nets within a distance), `net` (one net's summary), `clearance`, `distance`, `pair` and
 `reference`. `etch view near DES --within MM` is different: part centre distance from the design export.
 
+`etch cam compare PCB [--fab DIR] [--ipc356 FILE] [--resolution MM] [--json]` is a read-only netlist compare
+(a CAM open/short check). Copper is the fab package in `DIR` (RS-274X copper Gerbers + Excellon NC drill, for
+example from `etch outputs ... --out DIR`) or, without `--fab`, the board's own copper database (one
+`pcb.copper.inspect` fetch). The reference is the board's pads (designator, pin, net, position, copper layers)
+or an IPC-D-356/356A file. Each copper layer is rasterised in drawing order (Gerber clear polarity cuts pours),
+copper pixels are labelled into islands, plated holes and vias join layers, and every pad is located in the
+islands under it. Per net: one island = matched, more = `opens` (pad groups, the nearest pads and the closest
+copper approach between the groups), an island reached by two or more nets = `shorts` (pads per net and, from the
+board database, where the nets' copper touches), a pad with no copper = `unconnected_pads`; islands no pad
+reaches are listed as `floating_islands` (information). Pads without a net count as their own net, so copper
+from a named net onto them is a short. Anything that could hide or invent copper (unsupported Gerber constructs
+such as step-and-repeat or single-quadrant arcs, plane layers, missing layers or drill files, a package that does
+not line up with the board, a raster coarser than 0.05 mm) is an `indeterminate_reasons` entry. Files are named
+by base name and SHA-256 only. Exit 0 = match, 1 = differences, 3 = indeterminate, 2 = usage/input error.
+Altium's own CAMtastic netlist compare is not used: its import, extract and compare commands are dialog-driven
+and its results have no public typed read-back.
+
 MCP: `etch-mcp` uses the same `~/.config/etch` client and the same code as the CLI. By default it lists
 a hybrid surface of 13 tools: direct daily tools (`etch_status`, `etch_pull`, `etch_apply` (library,
 desired, dry_run, require_risk_approval, assets), `etch_check` (project, drc, pcb), `etch_render`
@@ -780,6 +797,9 @@ released visibility flags in a `finally` path.
 `outjob.inspect` normalizes named containers and numbered generators.
 Recognized typed families are Gerber, Gerber X2, ODB++, IPC-2581, NC drill,
 pick-and-place, test-point, BOM, PCB print and schematic print.
+
+To check a generated fab package against the board it came from, run `etch cam compare PCB --fab DIR`
+(netlist compare of the Gerber copper and NC drill against the board's pads; see the `etch pcb` section).
 
 `project.configure_outjob` creates a new `.OutJob`; it never overwrites the
 source or destination. A trusted template must already contain every requested

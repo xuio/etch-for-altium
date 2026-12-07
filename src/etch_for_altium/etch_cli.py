@@ -669,7 +669,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 #: Command groups whose subcommands are dispatched by their full path (`pcb gaps`, `release apply`, ...).
-_PATH_GROUPS = {"pcb": "pcb_command", "release": "release_command", "batch": "batch_command"}
+_PATH_GROUPS = {"pcb": "pcb_command", "cam": "cam_command", "release": "release_command", "batch": "batch_command"}
 _EVIDENCE_PATHS = {"check", "sync-verify", "sync-replay"}
 
 
@@ -1012,6 +1012,19 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     spatial["reference"].add_argument("--reference-nets", required=True,
                                       help="Reference nets: comma list of names/globs or @ground (name-based); copper of any other net is an interruption")
 
+    cam_p = sub.add_parser("cam", help="CAM checks over the board's copper or its fab package (netlist compare)")
+    cam_sub = cam_p.add_subparsers(dest="cam_command", required=True)
+    cam_compare_p = cam_sub.add_parser(
+        "compare", help="Netlist compare: copper (the fab package's Gerber + NC drill, or the board database) against the "
+                        "board's pads or an IPC-D-356 file; lists opens, shorts and pads without copper. Read-only",
+        epilog="exit 0 = match, 1 = differences, 3 = indeterminate (see indeterminate_reasons), 2 = usage/input error")
+    cam_compare_p.add_argument("source", help=spatial_help)
+    cam_compare_p.add_argument("--fab", metavar="DIR", help="Fab package directory (RS-274X copper Gerbers + Excellon drill, "
+                               "e.g. from `etch outputs`); default: the board's own copper database")
+    cam_compare_p.add_argument("--ipc356", metavar="FILE", help="Reference netlist from an IPC-D-356/356A file instead of the board's pads")
+    cam_compare_p.add_argument("--resolution", type=float, metavar="MM", help="Raster resolution in mm (default 0.02)")
+    cam_compare_p.add_argument("--json", action="store_true", help="Full JSON result")
+    cam_compare_p.add_argument("--no-cache", action="store_true", help="Refetch the board geometry even when cached")
     islands_p = sub.add_parser("islands", help="Galvanic islands: net groups without a DC path between them, and the "
                                                "parts (caps, isolators, transformers, high-value resistors) that bridge them")
     islands_p.add_argument("project", nargs="?",
@@ -1720,6 +1733,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 return etch_stitching.run(args, lambda: _bridge(args))
             except (etch_stitching.StitchError, ValueError, OSError, json.JSONDecodeError) as exc:
                 ux.emit_error({"error": {"code": "STITCH_" + type(exc).__name__.upper(), "message": str(exc)}})
+                return 2
+        if args.command.startswith("cam "):
+            from . import etch_cam_compare, etch_spatial
+            try:
+                return etch_cam_compare.run(args, lambda: _bridge(args))
+            except (etch_cam_compare.CamError, etch_spatial.SpatialError, ValueError, OSError, json.JSONDecodeError) as exc:
+                ux.emit_error({"error": {"code": "CAM_" + type(exc).__name__.upper(), "message": str(exc)}})
                 return 2
         if args.command.startswith("pcb "):
             from . import etch_spatial
