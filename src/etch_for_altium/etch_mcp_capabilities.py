@@ -737,6 +737,13 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "differential_constraints": "value", "net_constraints": "value",
         "path": "design-doc", "project_path": "design-doc", "sample_limit": "value",
     }),
+    'pcb.routing.interactive.apply': _d('write-design', {
+        "also_nets": "value", "allow_drc_delta": "value", "allow_other_copper_changes": "value", "conflict_mode": "value", "corner_style": "value", "net": "value", "path": "design-doc", "points": "value", "process": "value", "select_pads": "value", "settle_ms": "value", "expected_sha256": "handle", "id": "value", "managed_prefix": "value",
+    }),
+    'pcb.routing.interactive.inspect': _d('read', {"all_keys": "value"}),
+    'pcb.routing.interactive.plan': _d('read', {
+        "also_nets": "value", "allow_drc_delta": "value", "allow_other_copper_changes": "value", "conflict_mode": "value", "corner_style": "value", "net": "value", "path": "design-doc", "points": "value", "process": "value", "select_pads": "value", "settle_ms": "value",
+    }),
     'pcb.routing.topology.apply': _d('write-design', {
         "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc", "reconnect": "value",
         "routes": "value",

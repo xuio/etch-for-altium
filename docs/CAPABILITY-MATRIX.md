@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **342**.
+Total actions: **345**.
 
 ## connectivity
 
@@ -304,6 +304,9 @@ Total actions: **342**.
 | `pcb.planes.inspect` | `available` | no | yes | Inspect internal-plane assignments, split-plane polygons and native teardrop state. |
 | `pcb.routing.constraints.apply` | `available` | yes | yes | Apply typed width, differential-pair, length, matched-length, stub, clearance and impedance constraints; no autonomous routing. |
 | `pcb.routing.inspect` | `available` | no | yes | Alias of pcb.advanced.inspect (identical payload): inspect native net/differential-pair routed lengths plus pad package length, propagation delay, native From-To topology and compiled xSignal-class membership; endpoint intent is managed through design.pcb while tuning geometry remains observe-only. |
+| `pcb.routing.interactive.apply` | `available` | yes | yes | Candidate roots only: drive Altium's own interactive router (single, differential pair or selected multi-route) through exactly the caller's clicks with the chosen conflict mode and corner style; adopt the new copper as etch-owned, DRC delta, save/reopen readback, rollback on failure, preferences restored. |
+| `pcb.routing.interactive.inspect` | `available` | no | yes | Read-only interactive router preferences: conflict mode (and the public option store that holds it), corner style and the router-related exported option keys. |
+| `pcb.routing.interactive.plan` | `available` | no | yes | Validate an interactive-router gesture (net, start pad, waypoints, target, layer changes, conflict mode, corner style, pair or bus selection) and report blockers; no input is sent. |
 | `pcb.routing.topology.apply` | `available` | yes | yes | Hash-bound desired-state route create/update/delete and native primitive net reconnect while preserving unowned copper. |
 | `pcb.routing.topology.inspect` | `available` | no | yes | Inspect exact native track, arc and via topology with stable identities, layers and nets; every record carries layer_kind (copper\|mechanical\|overlay\|paste\|solder\|keepout\|other; keepout = keepout-flagged or KeepOut-layer tracks/arcs) and optional copper_only (default false) drops non-copper lines such as overlay, mechanical, courtyard and keepouts. Coordinates are absolute; the header reports board_origin_nm. |
 | `pcb.routing.tuning.apply` | `available` | yes | yes | Hash-bound length tuning with explicit native tracks (one etch tuning ownership per net, re-tune in place), polygon repour, save/reopen routed-length readback within tolerance, empty re-plan and no new DRC violations; restores the file otherwise. |

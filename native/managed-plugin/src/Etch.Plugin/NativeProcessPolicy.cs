@@ -17,9 +17,15 @@ internal static class NativeProcessPolicy
     private static readonly HashSet<string> InteractiveProcesses = new(StringComparer.OrdinalIgnoreCase)
     {
         "PCB:ManualRoute", "PCB:InteractiveRouting", "PCB:InteractiveDiffPairRouting",
-        "PCB:InteractiveMultiRouting", "PCB:PlaceTrack", "PCB:PlaceVia", "PCB:Move", "PCB:Drag",
+        "PCB:InteractiveMultiRouting", "PCB:AdvancedRoute", "PCB:AdvancedDiffPairRoute", "PCB:AdvancedMultiRoute", "PCB:PlaceTrack", "PCB:PlaceVia", "PCB:Move", "PCB:Drag",
         "SCH:PlaceWire", "SCH:PlaceBus", "SCH:PlacePort", "SCH:PlaceNetLabel",
         "SCH:PlaceComponent", "SCH:Move", "SCH:Drag"
+    };
+
+    /// <summary>Interactive router commands a governed candidate interaction may enter (exact clicks, bounded, candidate roots only).</summary>
+    private static readonly HashSet<string> GovernedRouterProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PCB:ManualRoute", "PCB:AdvancedRoute", "PCB:AdvancedDiffPairRoute", "PCB:AdvancedMultiRoute"
     };
 
     private static readonly HashSet<string> ExcludedActions = new(StringComparer.Ordinal)
@@ -67,7 +73,7 @@ internal static class NativeProcessPolicy
                 path = normalized,
                 directive
             });
-        if (!process.Equals("PCB:ManualRoute", StringComparison.OrdinalIgnoreCase) && !process.StartsWith("PinSwapper:", StringComparison.OrdinalIgnoreCase))
+        if (!GovernedRouterProcesses.Contains(process) && !process.StartsWith("PinSwapper:", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "GOVERNED_INTERACTIVE_PROCESS_NOT_ENUMERATED", process);
         ((IProcessLauncher)client).SendMessage(process, ref parameters, view);
     }

@@ -3049,6 +3049,62 @@
       }
     },
     {
+      "action": "pcb.routing.interactive.apply",
+      "description": "Candidate roots only: drive Altium's own interactive router (single, differential pair or selected multi-route) through exactly the caller's clicks with the chosen conflict mode and corner style; adopt the new copper as etch-owned, DRC delta, save/reopen readback, rollback on failure, preferences restored.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "allow_drc_delta": "value",
+        "allow_other_copper_changes": "value",
+        "also_nets": "value",
+        "conflict_mode": "value",
+        "corner_style": "value",
+        "expected_sha256": "handle",
+        "id": "value",
+        "managed_prefix": "value",
+        "net": "value",
+        "path": "design-doc",
+        "points": "value",
+        "process": "value",
+        "select_pads": "value",
+        "settle_ms": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.interactive.inspect",
+      "description": "Read-only interactive router preferences: conflict mode (and the public option store that holds it), corner style and the router-related exported option keys.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "all_keys": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.interactive.plan",
+      "description": "Validate an interactive-router gesture (net, start pad, waypoints, target, layer changes, conflict mode, corner style, pair or bus selection) and report blockers; no input is sent.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "allow_drc_delta": "value",
+        "allow_other_copper_changes": "value",
+        "also_nets": "value",
+        "conflict_mode": "value",
+        "corner_style": "value",
+        "net": "value",
+        "path": "design-doc",
+        "points": "value",
+        "process": "value",
+        "select_pads": "value",
+        "settle_ms": "value"
+      }
+    },
+    {
       "action": "pcb.routing.topology.apply",
       "description": "Hash-bound desired-state route create/update/delete and native primitive net reconnect while preserving unowned copper.",
       "effect": "write-design",
