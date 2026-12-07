@@ -1426,6 +1426,16 @@ internal static partial class AnnotationSwapActions
             throw new ApiException(422, "PCB_PIN_SWAP_OPTION_RESTORE_FAILED", "The transaction-scoped native PCB:PinSwap option did not restore exactly.", scope.Evidence.DeepClone());
     }
 
+    /// <summary>Typed readout of the global interactive-routing pin-swap option (PCB:PinSwap command state) for the
+    /// given PCB document, made current through the client API; no dialog and no input.</summary>
+    internal static JsonObject PinSwapOptionReadout(IClient client, string pcbPath)
+    {
+        var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcbPath);
+        ForegroundLease.ShowDocument(client, document);
+        var state = PcbPinSwapCommandState(client);
+        return new JsonObject { { "native_command", "PCB:PinSwap" }, { "enabled", state.Enabled }, { "checked", state.Checked }, { "visible", state.Visible }, { "caption", state.Caption }, { "authority", "IProcessLauncherHelper.GetCommandState on the PCB document made current by IClientHelper.ShowDocument; no dialog, no input" } };
+    }
+
     private static PcbPinSwapState PcbPinSwapCommandState(IClient client)
     {
         var launcher = (IProcessLauncher)client;

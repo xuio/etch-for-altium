@@ -33,3 +33,14 @@ def test_typed_pad_net_route_is_pin_mode_unrouted_and_skips_pin_pair_registratio
     assert 'var registerPinPairs = SwapExecutionRoute(operations).Route != "typed-pad-net";' in SOURCE
     # PCB-origin: the transaction runs the reverse design update to the schematic.
     assert 'var pcbOriginRoute = executionRoute.Route is "typed-pad-net"' in SOURCE
+
+
+def test_pin_swap_option_reads_the_global_option_through_command_state_not_the_preferences_dialog():
+    optimizer = (ROOT / "native/managed-plugin/src/Etch.Plugin/SwapOptimizerActions.cs").read_text()
+    for forbidden in ("Client:SetupPreferences", "AutomationElement", "SelectionItemPattern", "InvokePattern",
+                      "ValuePattern", "PostMessage", "SendMessageTimeout", "DllImport"):
+        assert forbidden not in optimizer, forbidden
+    assert "AnnotationSwapActions.PinSwapOptionReadout(client, pcbPath)" in optimizer
+    readout = SOURCE[SOURCE.index("internal static JsonObject PinSwapOptionReadout("):]
+    readout = readout[:readout.index("private static PcbPinSwapState PcbPinSwapCommandState(")]
+    assert "PcbPinSwapCommandState(client)" in readout and "ForegroundLease.ShowDocument(client, document)" in readout

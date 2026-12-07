@@ -20,6 +20,9 @@ which always share one version number.
 - `design.annotation_swap.apply` follows the candidate-target rule of `design.pcb.apply`: a project below the canaries
   folder or the daily work root (never below a release root) applies without a sealed approval when none is given; every
   file the apply writes must be a candidate target, and the receipt records `approval: "candidate-target"`.
+- `design.pin_swap_option.set` with `preference_dialog_probe` no longer opens the Preferences dialog: it reads the
+  `PCB:PinSwap` command state for the board (no dialog, no input) and writes the readout to `preference_result_path`;
+  `preference_dialog_phase` is ignored. Outside an interactive-routing context Altium reports the command as disabled.
 
 ### Added
 
