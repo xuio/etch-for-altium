@@ -48,3 +48,23 @@ def test_differential_pair_connectivity_op_points_to_the_diff_pairs_actions():
     source = (POC / "ConnectivityActions.cs").read_text()
     validate = _body(source, "private static void ValidateOperations(", "private static void ValidateTargets(")
     assert "pcb.diff_pairs.plan / pcb.diff_pairs.apply" in validate
+
+
+def test_ball_matrix_depopulation_needs_the_selective_matrix_type():
+    source = (POC / "IpcFootprintActions.cs").read_text()
+    read = source[source.index("private static IpcItem[] ReadInputFile("):source.index("internal static void CheckBallMatrix(")]
+    assert read.index("CheckBallMatrix(contract.Token, fields, path, lines[lineIndex].line);") < read.index("items.Add(new IpcItem(")
+    check = source[source.index("internal static void CheckBallMatrix("):]
+    check = check[:check.index("\n    }\n") ]
+    assert '"IPC_DEPOPULATE_NEEDS_SD_MATRIX"' in check and 'matrix != "SD"' in check
+    assert '"IPC_FULL_MATRIX_PIN_COUNT_MISMATCH"' in check
+
+
+def test_depopulate_canary_is_a_selective_matrix_one_ball_short():
+    import csv
+    rows = list(csv.reader((ROOT / "fixtures/ipc/depopulate-canary/BGA-depopulate-A1.csv").read_text().splitlines()))
+    assert rows[0][0] == "BGA"
+    header, row = rows[1], dict(zip(rows[1], rows[2]))
+    assert header == rows[1] and len(rows[2]) == len(header)
+    assert row["MatrixType"] == "SD" and row["DepopulateBalls"] == "A1"
+    assert int(row["Nmax"]) == int(row["Rows"]) * int(row["Columns"]) == int(row["PinCount"]) + 1
