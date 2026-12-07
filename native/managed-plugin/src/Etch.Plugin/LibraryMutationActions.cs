@@ -1621,6 +1621,11 @@ internal static class LibraryMutationActions
             // AD build uses a non-legacy layer identity for a free SMD pad.
             rawPad2.SetState_StackCRUsePercentOnLayer(rawLayer, false);
             rawPad2.SetState_StackCRSizeOnLayer(rawLayer, corner);
+            // A Simple pad (the plan's pad_mode 0, as Altium's own footprint
+            // wizard writes rounded pads) keeps the top-layer corner radius
+            // when the mode is switched back after the stack writes.
+            if (JsonFields.Int(item, "pad_mode", 0) == 0)
+                rawPad2.SetState_Mode(AltiumEnum.Value<RT_PCB.TPadMode>("ePadMode_Simple"));
             rawPad2.InvalidateSizeShape();
             rawPad2.ReValidateSizeShape();
         }
