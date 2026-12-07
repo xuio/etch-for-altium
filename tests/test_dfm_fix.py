@@ -187,8 +187,8 @@ def test_native_apply_is_opt_in_hash_bound_and_rolls_back() -> None:
 
 def test_catalogue_and_dispatch() -> None:
     catalogue = (PLUGIN / "CapabilityCatalog.cs").read_text(encoding="utf-8")
-    assert 'new("pcb.dfm_fix.plan", "validation", "available", false,' in catalogue
-    assert 'new("pcb.dfm_fix.apply", "validation", "available", true,' in catalogue
+    assert 'new("pcb.dfm_fix.plan", "pcb", "available", false,' in catalogue
+    assert 'new("pcb.dfm_fix.apply", "pcb", "available", true,' in catalogue
     dispatch = (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
     assert '"pcb.dfm_fix.plan" => PcbDfmFixActions.Plan(client, parameters)' in dispatch
     assert '"pcb.dfm_fix.apply" => PcbDfmFixActions.Apply(client, parameters)' in dispatch

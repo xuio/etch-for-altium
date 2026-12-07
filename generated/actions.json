@@ -2261,7 +2261,7 @@
       "action": "pcb.dfm_fix.apply",
       "description": "Apply reviewed DFM fixes only with allow_copper_changes=true, the file hash and the plan hash; typed via/track writers, native clearance ActualCheck on the new copper before save, save/reopen re-plan (fixed findings gone, nothing new) and rollback.",
       "effect": "write-design",
-      "family": "validation",
+      "family": "pcb",
       "maturity": "available",
       "mutating": true,
       "params": {
@@ -2276,7 +2276,7 @@
       "action": "pcb.dfm_fix.plan",
       "description": "Plan opt-in DFM copper fixes from the board's own rules: annular ring (grow a simple via land) and acute angle (miter a two-track corner); every fix is checked against the clearance, angle, ring and via-style rules on the planned geometry and refused when it could create a new violation, short or open. Footprint pads are reported only.",
       "effect": "read",
-      "family": "validation",
+      "family": "pcb",
       "maturity": "available",
       "mutating": false,
       "params": {
