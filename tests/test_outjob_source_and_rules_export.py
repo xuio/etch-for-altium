@@ -12,9 +12,11 @@ IMPORT = (PLUGIN / "PcbRuleImportActions.cs").read_text(encoding="utf-8")
 
 def test_pcb_outputs_store_the_project_relative_pcb_document():
     assert 'PcbSource = "[PCB Document]"' in OUTPUTS
-    stored = OUTPUTS[OUTPUTS.index("private static string StoredSource"):OUTPUTS.index("private static string ProjectBoard")]
+    stored = OUTPUTS[OUTPUTS.index("private static string StoredSource"):OUTPUTS.index("private static string[] ProjectBoards")]
     assert 'return "";' in stored and "DM_FullPath" not in stored
-    assert "match.SetDocumentPath(StoredSource(project, want.Preset));" in OUTPUTS
+    assert "match.SetDocumentPath(StoredSource(project, want));" in OUTPUTS
+    # An explicit outputs[].source (a project with a board and its panel) is stored as that board's full path.
+    assert "if (want.Board is not null) return want.Board;" in stored
     assert "Path.GetFileName(boards[0])" not in OUTPUTS
 
 
