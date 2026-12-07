@@ -77,6 +77,17 @@ which always share one version number.
 
 ### Fixed
 
+- `etch sheets apply`: a new hierarchical book now compiles the same way for every later read. The project file the
+  scaffold seeds only lists the documents; Altium's shown compile resolved the child sheet from it, but its background
+  project load (used by export, check and the other read actions) reported "Missing child-sheet", unmatched sheet
+  entries and no cross-sheet nets. The apply now lets Altium save the project after the netlist check.
+- `etch sheets` refuses a sheet template whose snap grid does not divide 100 mil (for example a metric ISO template)
+  in the plan, with `TEMPLATE_GRID_INCOMPATIBLE`, instead of rolling back after the whole apply with "Off grid"
+  errors.
+- A rolled-back book apply writes its journal beside the receipt (`*.rolled-back-<UTC>.json`, path in
+  `rolled_back_receipt_path`), so a retry in the same folder no longer stops with `BOOK_RECEIPT_EXISTS` and nothing at
+  the receipt path claims an apply that was undone.
+
 - The symbol lint reads `part_data.regulator_channel_groups`: on a regulator the profile names (key = the symbol name
   or one of its tokens, for example `RK806` for `U-RK806-1`), a channel's input rail next to its output (`VCC11` /
   `PLDO1`) and channels of one family (`PLDO2` / `PLDO3`) are one source group, not separate rails that need an empty

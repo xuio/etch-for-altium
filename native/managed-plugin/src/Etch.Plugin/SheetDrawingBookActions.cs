@@ -96,7 +96,11 @@ internal static class SheetDrawingBookActions
                 if (!templatePath.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(templatePath))
                     blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "The declared blank SchDoc template is absent or has the wrong extension."));
                 else
+                {
                     templateHash = HashFile(templatePath);
+                    if (TemplateGridBlocker(templatePath) is { } gridBlocker)
+                        blockers.Add(gridBlocker);
+                }
             }
             if (newBook && Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
                 blockers.Add(Blocker("DESTINATION_NOT_EMPTY", "A new-book scaffold requires an empty target directory."));
@@ -451,6 +455,12 @@ internal static class SheetDrawingBookActions
             journal["post_harness_netlist"] = finalNetlist.DeepClone();
             if (finalNetlist["match"]?.GetValue<bool>() != true)
                 throw new ApiException(422, "NETLIST_MISMATCH", "Post-harness compiled pin-net graph differs from the book plan.", finalNetlist);
+            // The scaffold seeds the PrjPcb as a plain document list. Altium's shown compile above resolves the sheet
+            // hierarchy from it, but its background (hidden) project load, which every later read uses, does not:
+            // "Missing child-sheet ... in Symbol ...", unmatched sheet entries, no cross-sheet nets. Let Altium save
+            // the verified project itself once, after the netlist check and before the state records its hash.
+            journal["phase"] = "project-save";
+            journal["project_save"] = SaveProjectNatively(projectPath);
             journal["phase"] = "state";
             var documents = new JsonObject();
             foreach (var pair in pagePaths.OrderBy(value => value.Key, StringComparer.Ordinal))
@@ -538,14 +548,77 @@ internal static class SheetDrawingBookActions
                     : null
             };
             journal["rollback_errors"] = new JsonArray(rollbackErrors.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
+            // A rolled-back apply keeps its journal for the record, but never at receipt_path: that path names the
+            // receipt of a completed apply, and a file there would block a retry (BOOK_RECEIPT_EXISTS).
             if (receiptPath is not null)
-                ProviderDocuments.Write(receiptPath, journal);
+            {
+                var rolledBack = RolledBackReceiptPath(receiptPath, DateTimeOffset.UtcNow);
+                journal["rolled_back_receipt_path"] = rolledBack;
+                ProviderDocuments.Write(rolledBack, journal);
+            }
             throw new ApiException(rollbackErrors.Count == 0 ? 422 : 500, rollbackErrors.Count == 0 ? "BOOK_APPLY_ROLLED_BACK" : "BOOK_ROLLBACK_FAILED",
                 rollbackErrors.Count == 0 ? "Candidate book apply failed; the target directory was restored byte-exactly." : "Candidate book apply and rollback failed.", journal);
         }
     }
 
     private static JsonObject Blocker(string code, string message) => new() { ["code"] = code, ["message"] = message };
+
+    private static JsonObject SaveProjectNatively(string projectPath)
+    {
+        var before = HashFile(projectPath);
+        var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
+        {
+            project_path = projectPath
+        }, JsonOptions.Default));
+        var serverDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
+        serverDocument.SetModified(true);
+        if (!serverDocument.DoSafeFileSave(""))
+            throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
+        return new JsonObject { ["before_sha256"] = before, ["after_sha256"] = HashFile(projectPath) };
+    }
+
+    internal static string RolledBackReceiptPath(string receiptPath, DateTimeOffset utc)
+    {
+        var directory = Path.GetDirectoryName(receiptPath)!;
+        var stem = Path.GetFileNameWithoutExtension(receiptPath) + ".rolled-back-" + utc.UtcDateTime.ToString("yyyyMMdd'T'HHmmssfff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        var extension = Path.GetExtension(receiptPath);
+        var candidate = Path.Combine(directory, stem + extension);
+        for (var index = 2; File.Exists(candidate); index++)
+            candidate = Path.Combine(directory, stem + "-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + extension);
+        return candidate;
+    }
+
+    // The book places every part, port and label hotspot on Altium's 100-mil grid (see BOOK_UNIT_CONTRACT_MISMATCH).
+    // A template whose snap grid does not divide 100 mil (a metric template such as ISO A3 Landscape) makes Altium's
+    // compile report every placed object "Off grid", and the apply rolls back only after all its work. Read the
+    // template's snap grid natively in the plan and refuse it there, before any change.
+    internal const long BookGridCoord = 1_000_000;
+
+    internal static string? TemplateGridMessage(long snapGridCoord) =>
+        snapGridCoord > 0 && BookGridCoord % snapGridCoord == 0
+            ? null
+            : "The sheet template's snap grid is " + (snapGridCoord / 10_000.0).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) +
+              " mil (" + (snapGridCoord * 0.00000254).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + " mm). " +
+              "The book places parts and labels on a 100 mil grid, so Altium would report them off grid and the apply would roll back. " +
+              "Use a template whose snap grid divides 100 mil (for example ANSI B Landscape), or set the template's snap grid to 100 mil.";
+
+    private static JsonObject? TemplateGridBlocker(string templatePath)
+    {
+        var client = DXP.GlobalVars.Client ?? throw new ApiException(503, "CLIENT_UNAVAILABLE", "Altium client is unavailable.");
+        var wasOpen = IClientHelper.GetDocumentByPath(client, templatePath) is not null;
+        try
+        {
+            _ = IClientHelper.OpenDocument(client, "SCH", templatePath) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", templatePath);
+            var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+            var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, templatePath) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", templatePath);
+            return TemplateGridMessage(schematic.GetState_SnapGridSize()) is { } message ? Blocker("TEMPLATE_GRID_INCOMPATIBLE", message) : null;
+        }
+        finally
+        {
+            if (!wasOpen && IClientHelper.GetDocumentByPath(client, templatePath) is { } open)
+                IClientHelper.CloseDocument(client, open);
+        }
+    }
     private static JsonObject VerifyCompiledSources(JsonObject compile, IReadOnlyDictionary<string, string> pagePaths)
     {
         var census = compile["native_census"] as JsonObject ?? throw new ApiException(422, "BOOK_COMPILE_CENSUS_MISSING", "Native project compile did not return its source-document census.");
