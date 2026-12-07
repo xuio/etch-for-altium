@@ -52,8 +52,8 @@ internal static class PcbInteractiveRouteActions
         {
             schema = "org.etch.pcb-interactive-router-preferences",
             version = Version,
-            conflict_mode = prefs.ConflictMode(),
-            conflict_mode_store = prefs.ModeStore(),
+            conflict_mode = prefs.ConflictMode() ?? LegacyName(prefs.LegacyMode),
+            conflict_mode_store = prefs.ModeStore() ?? new { store = "legacy-typed", key = "InteractiveRouteMode", raw = prefs.LegacyMode.ToString(CultureInfo.InvariantCulture) },
             corner_style = CornerName(prefs.PlaceTrackMode),
             place_track_mode = prefs.PlaceTrackMode,
             legacy_interactive_route_mode = prefs.LegacyMode,
@@ -106,6 +106,8 @@ internal static class PcbInteractiveRouteActions
         "90-arc" => AltiumEnum.Value<PCB.TPlaceTrackMode>("ePlaceTrack90Arc"),
         _ => throw new ApiException(400, "ROUTER_CORNER_STYLE_UNSUPPORTED", corner)
     };
+
+    private static string? LegacyName(int mode) => mode switch { 0 => "ignore", 1 => "walkaround", 2 => "push", _ => null };
 
     private static string? CornerName(int mode) =>
         CornerStyles.Keys.FirstOrDefault(key => (int)CornerValue(key) == mode);
@@ -168,7 +170,25 @@ internal static class PcbInteractiveRouteActions
         var evidence = new JsonObject();
         if (mode is not null)
         {
-            var entry = original.ModeEntry() ?? throw new ApiException(409, "ROUTER_CONFLICT_MODE_STORE_UNAVAILABLE", "No public option export carries the interactive router's RouteMode key; the mode is not set through keyboard cycling.");
+            if (original.ModeEntry() is null)
+            {
+                // 26.12: no public export carries the advanced router's RouteMode; the typed legacy
+                // IPCB_SystemOptions.InteractiveRouteMode (Ignore/Avoid/Push) is the only public writer.
+                var legacy = mode switch { "ignore" => 0, "walkaround" => 1, "push" => 2, _ => -1 };
+                if (legacy < 0)
+                    throw new ApiException(409, "ROUTER_CONFLICT_MODE_STORE_UNAVAILABLE", "No public option carries this router conflict mode; it is not set through keyboard cycling.", new { mode, settable = new[] { "ignore", "walkaround", "push" } });
+                var system = PCB.IPCB_ServerInterfaceHelper.GetState_SystemOptions(server) ?? throw new ApiException(503, "PCB_SYSTEM_OPTIONS_UNAVAILABLE", "");
+                PCB.IPCB_SystemOptionsHelper.SetState_InteractiveRouteMode(system, (PCB.TInteractiveRouteMode)legacy);
+                var read = (int)PCB.IPCB_SystemOptionsHelper.GetState_InteractiveRouteMode(system);
+                if (read != legacy)
+                    throw new ApiException(422, "ROUTER_PREFERENCE_READBACK_MISMATCH", "InteractiveRouteMode", new { expected = legacy, actual = read });
+                evidence["conflict_mode"] = new JsonObject { ["store"] = "legacy-typed", ["key"] = "InteractiveRouteMode", ["before"] = original.LegacyMode, ["set"] = read };
+                mode = null;
+            }
+        }
+        if (mode is not null)
+        {
+            var entry = original.ModeEntry()!.Value;
             if (!int.TryParse(entry.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
                 throw new ApiException(409, "ROUTER_CONFLICT_MODE_FORMAT_UNKNOWN", entry.Key, new { raw = entry.Value });
             var index = Array.IndexOf(ConflictModes, mode).ToString(CultureInfo.InvariantCulture);
@@ -203,12 +223,17 @@ internal static class PcbInteractiveRouteActions
             if (now.Stores[store] != original.Stores[store])
                 ImportStore(server, store, original.Stores[store]);
         var routing = PCB.IPCB_ServerInterfaceHelper.GetState_InteractiveRoutingOptions(server) ?? throw new ApiException(503, "PCB_ROUTING_OPTIONS_UNAVAILABLE", "");
+        var systemOptions = PCB.IPCB_ServerInterfaceHelper.GetState_SystemOptions(server) ?? throw new ApiException(503, "PCB_SYSTEM_OPTIONS_UNAVAILABLE", "");
+        if ((int)PCB.IPCB_SystemOptionsHelper.GetState_InteractiveRouteMode(systemOptions) != original.LegacyMode)
+            PCB.IPCB_SystemOptionsHelper.SetState_InteractiveRouteMode(systemOptions, (PCB.TInteractiveRouteMode)original.LegacyMode);
         if ((int)PCB.IPCB_InteractiveRoutingOptionsHelper.GetState_PlaceTrackMode(routing) != original.PlaceTrackMode)
             PCB.IPCB_InteractiveRoutingOptionsHelper.SetState_PlaceTrackMode(routing, (PCB.TPlaceTrackMode)original.PlaceTrackMode);
         var after = Prefs.Read(server);
         var differences = new[] { "system", "interactive_routing" }.SelectMany(store => Differences(Parse(original.Stores[store]), Parse(after.Stores[store])).Select(d => store + ":" + d)).ToList();
         if (after.PlaceTrackMode != original.PlaceTrackMode)
             differences.Add("PlaceTrackMode");
+        if (after.LegacyMode != original.LegacyMode)
+            differences.Add("InteractiveRouteMode");
         if (differences.Count > 0)
             throw new ApiException(500, "ROUTER_PREFERENCE_RESTORE_FAILED", "Router preferences differ from the pre-call state.", new { differences });
         return new { restored = true, conflict_mode = after.ConflictMode(), place_track_mode = after.PlaceTrackMode };
@@ -433,7 +458,7 @@ internal static class PcbInteractiveRouteActions
                 input_sha256 = PcbTopologyActions.Required(parameters, "expected_sha256"),
                 output_sha256 = HashFile(context.Path),
                 process = Processes[request.Process],
-                conflict_mode = request.ConflictMode ?? original.ConflictMode(),
+                conflict_mode = request.ConflictMode ?? original.ConflictMode() ?? LegacyName(original.LegacyMode),
                 corner_style = request.CornerStyle ?? CornerName(original.PlaceTrackMode),
                 preferences_set = prefsSet,
                 preferences_restored = prefsRestored,
