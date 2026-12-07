@@ -219,12 +219,14 @@ internal static class PcbRuleSystem
     /// IDXPProject.DM_MigrateToConstraintManagerFlow, saves, and reads the rule system back from every PcbDoc.</summary>
     internal static object Migrate(IClient client, JsonElement parameters)
     {
+        JsonFields.Only(parameters, MigrateAction + " params", "scope", "path", "project_path", "expected_sha256", "confirm_migration");
         var scope = JsonFields.String(parameters, "scope") ?? "project";
         if (scope == "board")
             return PcbBoardConstraintMigration.Migrate(client, parameters);
         if (scope != "project")
             throw new ApiException(400, "SCOPE_INVALID", "scope must be project or board.", new { scope });
-        JsonFields.Only(parameters, MigrateAction + " params", "scope", "project_path", "expected_sha256", "confirm_migration");
+        if (parameters.TryGetProperty("path", out _))
+            throw new ApiException(400, "SCOPE_INVALID", "path names a board; pass scope=board to migrate one board.");
         if (!parameters.TryGetProperty("confirm_migration", out var confirm) || confirm.ValueKind != JsonValueKind.True)
             throw new ApiException(400, "MIGRATION_CONFIRM_REQUIRED",
                 "Migration to the Constraint Manager is one-way in Altium; pass confirm_migration=true to run it.");

@@ -3199,7 +3199,7 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   `files_changed`, `files_removed`, `backup`. On 26.12 the call switches the project only: each PcbDoc keeps its
   classic rules (`boards_pending`) until it is migrated with `scope: "board"` (below). Altium has no way back
   to classic rules. In restricted mode `confirm_migration` makes the call a user step. `scope` is `project`
-  (the default) or `board`; anything else fails with `400 SCOPE_INVALID`.
+  (the default) or `board`; anything else, or a `path` without `scope: "board"`, fails with `400 SCOPE_INVALID`.
 - `project.constraint_manager.migrate` with `scope: "board"` (`path` of the PcbDoc, `project_path`,
   `expected_sha256` of the PcbDoc, `confirm_migration: true`) moves one board of a Constraint Manager project to
   the Constraint Manager. Altium has no typed call for this step (the public `IPCB_BoardEx.SetState_UseConstraintManager`
