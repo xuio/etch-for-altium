@@ -53,6 +53,8 @@ RULE_KINDS = {
     "testpoint-style": "TestPointStyle", "assembly-testpoint-style": "AssyTestPointStyle",
     "testpoint-usage": "TestPointUsage", "assembly-testpoint-usage": "AssyTestPointUsage",
     "smd-to-corner": "SMDToCorner", "smd-to-plane": "SMDToPlane", "max-min-height": "MaxMinHeight",
+    "minimum-annular-ring": "MinimumAnnularRing", "hole-to-hole-clearance": "HoleToHoleClearance",
+    "net-antennae": "NetAntennae", "acute-angle": "AcuteAngle",
 }
 _KIND_KEYS = {re.sub(r"[^a-z0-9]", "", spelling.lower()): writer
               for writer, altium in RULE_KINDS.items() for spelling in (writer, altium, "eRule_" + altium)}

@@ -12,6 +12,11 @@ which always share one version number.
   3D isometric) of both boards, the semantic diff summary, the copper route delta and the DRC delta from Altium's
   batch DRC. Deterministic file names, no host or local paths, six PNGs at most. `etch diff --against OTHER.PrjPcb`
   compares two projects (for example a copy with a planned change) instead of git revisions.
+- `pcb.rules.apply` writes the manufacturing (DFM) rules Minimum Annular Ring (`minimum-annular-ring`), Hole To Hole
+  Clearance (`hole-to-hole-clearance`), Net Antennae (`net-antennae`) and Acute Angle (`acute-angle`, the acid-trap
+  check) through Altium's typed rule objects: add, edit in place, remove, close/reopen readback and `batch_check`, the
+  same as the other kinds. `etch board pull`/`apply` carry them, and a re-plan after apply is empty. They report through
+  DRC only; copper is never changed to fix a finding. Board Outline Clearance stays read-only (no public setter).
 
 ### Fixed
 
