@@ -8,7 +8,7 @@ namespace Etch.Plugin;
 /// <summary>Harness Design documents: wiring diagrams (*.WirDoc) and layout drawings (*.LdrDoc). Both are document kinds of
 /// the schematic server (Advsch.ins EditorWindowKind HarnessWiringDiagram / HarnessLayoutDrawing). Public routes only:
 /// Altium's own new-document route (OpenNewDocument + native save-as), typed project membership, and read-only object
-/// iteration where the schematic API exposes the document. No content authoring: the SDK has no typed harness-drawing API.</summary>
+/// iteration where the schematic API exposes the document. Wiring diagram content is written by HarnessWiringActions.</summary>
 internal static class HarnessDocumentActions
 {
     private static readonly Dictionary<string, (string Kind, string Extension)> Kinds = new(StringComparer.Ordinal)
@@ -56,7 +56,7 @@ internal static class HarnessDocumentActions
             bytes = new FileInfo(path).Length,
             project = attached,
             readback = InspectCore(client, path),
-            authority = $"DXP.IClient.OpenNewDocument({kind.Kind}) + IServerDocument.DoSafeChangeFileNameAndSave; content authoring has no public API"
+            authority = $"DXP.IClient.OpenNewDocument({kind.Kind}) + IServerDocument.DoSafeChangeFileNameAndSave"
         };
     }
 
@@ -78,9 +78,13 @@ internal static class HarnessDocumentActions
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, kind.Value.Kind, path)
             ?? throw new ApiException(422, "HARNESS_DOCUMENT_OPEN_FAILED", path, new { kind = kind.Value.Kind });
         // Read what the public schematic API exposes about this document kind; null when it is not an ISch_Document.
-        var schematic = SCH.GlobalVars.SchServer is { } server ? SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) : null;
+        var errors = new List<string>();
+        SCH.ISch_Document? schematic = null;
+        try { schematic = SCH.GlobalVars.SchServer is { } server ? SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) : null; }
+        catch (Exception error) { errors.Add("schematic-document: " + error.GetType().Name + ": " + error.Message); }
         var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         if (schematic is not null)
+        try
         {
             var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "HARNESS_DOCUMENT_ITERATOR_UNAVAILABLE", path);
             try
@@ -93,6 +97,16 @@ internal static class HarnessDocumentActions
             }
             finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
         }
+        catch (Exception error) { errors.Add("object-counts: " + error.GetType().Name + ": " + error.Message); }
+        object? sheet = null;
+        HarnessContent? content = null;
+        if (schematic is not null)
+        {
+            try { sheet = RenderActions.DescribeSchDocSheet(schematic); }
+            catch (Exception error) { errors.Add("sheet: " + error.GetType().Name + ": " + error.Message); }
+            try { content = HarnessWiringActions.ReadContent(schematic, kind.Value.Kind); }
+            catch (Exception error) { errors.Add("content: " + error.GetType().Name + ": " + error.Message); }
+        }
         return new
         {
             schema = "org.etch.harness-document",
@@ -103,9 +117,11 @@ internal static class HarnessDocumentActions
             modified = document.GetModified(),
             sha256 = Etch.ProviderData.FileSha256.Hex(path),
             schematic_api = schematic is not null,
-            sheet = schematic is null ? null : RenderActions.DescribeSchDocSheet(schematic),
+            sheet,
             object_counts = counts,
             object_count = counts.Values.Sum(),
+            content,
+            read_errors = errors,
             authority = schematic is null ? "IServerDocument only (the schematic API does not expose this document)" : "ISch_Document object iteration (read-only)"
         };
     }

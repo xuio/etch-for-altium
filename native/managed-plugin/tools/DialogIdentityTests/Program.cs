@@ -298,6 +298,101 @@ var menu = JsonSerializer.SerializeToElement(new
 });
 var menuIdentity = JsonSerializer.Serialize(DialogPrivacy.PublicIdentity(menu));
 Check("privacy_menu_item_file_redacted", !menuIdentity.Contains(Secret, StringComparison.Ordinal) && menuIdentity.Contains("\"redacted\":true", StringComparison.Ordinal));
+// Import Wizard start page: audited structure (stable component names included) with exactly one unique
+// XP bit button the driver may name. No Yes/No "Confirm" is declared: the wizard never answers one.
+var wizardStart = DialogStructuralIdentity.Require("sha256:88f59a876a6ad32f276d8378149baee20fbc62710cc3fa953e4345a46134c2a5");
+Check("import_wizard_start_profile", wizardStart.ClassName == "TImporterManagerForm" && wizardStart.NormalizedTitle == "Import Wizard" &&
+    wizardStart.Skeleton.Count(row => row == "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Next\"]") == 1 &&
+    wizardStart.Skeleton.Contains("[\"stable-name\",\"TXPTabSheet\",\"Sheet_Start\"]"));
+var wizardConfirmDeclared = true;
+try { _ = DialogStructuralIdentity.Require("sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb"); }
+catch (System.IO.InvalidDataException) { wizardConfirmDeclared = false; }
+Check("import_wizard_declares_no_confirm", !wizardConfirmDeclared);
+// WinForms forms (KiCad Import Wizard): the app-domain suffix of every class is dropped, the designer
+// control names are stable-name rows, and the structure is used only after two equal captures >= 250 ms apart.
+JsonElement KiCad(string suffix = "0.1320344_r3_ad1", bool settled = true, string form = "ImporterWizardForm_KiCad", bool extraButton = false, string title = "KiCad Import Wizard")
+{
+    string W(string kind) => "WindowsForms10." + kind + ".app." + suffix;
+    var controls = new List<object> {
+        new { path = "0", className = W("Window.8"), text = "", controlId = (int?)15875992 },
+        new { path = "0/0", className = W("Window.8"), text = "", controlId = (int?)11937196 },
+        new { path = "0/0/0", className = W("Window.b"), text = "&Cancel", controlId = (int?)9058808 },
+        new { path = "0/0/1", className = W("Window.b"), text = "< &Back", controlId = (int?)16723702 },
+        new { path = "0/0/2", className = W("Window.b"), text = "&Next >", controlId = (int?)26164764 },
+        new { path = "0/0/3", className = W("Window.b"), text = "&Finish", controlId = (int?)40000 } };
+    if (settled)
+        controls.AddRange(new object[] {
+            new { path = "0/1", className = W("Window.8"), text = "", controlId = (int?)7677478 },
+            new { path = "0/1/0", className = W("Window.8"), text = "", controlId = (int?)26950198 },
+            new { path = "0/1/0/0", className = W("Window.b"), text = "Add", controlId = (int?)9968544 } });
+    if (extraButton)
+        controls.Add(new { path = "0/0/4", className = W("Window.b"), text = "&Help", controlId = (int?)1234567 });
+    var automation = new List<object> {
+        new { path = "0", controlType = "ControlType.Pane", className = W("Window.8"), name = "", automationId = "main_TableLayoutPanel", frameworkId = "WinForm" },
+        new { path = "1", controlType = "ControlType.Button", className = W("Window.b"), name = "Next >", automationId = "button_Next", frameworkId = "WinForm" },
+        new { path = "2", controlType = "ControlType.Tree", className = W("Window.8"), name = "Add KiCad designs", automationId = "treeList_DesignFiles", frameworkId = "WinForm" },
+        new { path = "3", controlType = "ControlType.TreeItem", className = "", name = "C:\\Etch\\board.kicad_pcb", automationId = "row_0", frameworkId = "WinForm" },
+        new { path = "4", controlType = "ControlType.MenuBar", className = "", name = "System Menu Bar", automationId = form, frameworkId = "WinForm" },
+        new { path = "5", controlType = "ControlType.Button", className = "", name = "Remove", automationId = "", frameworkId = "" } };
+    if (extraButton)
+        automation.Add(new { path = "6", controlType = "ControlType.Button", className = W("Window.b"), name = "Help", automationId = "button_Help", frameworkId = "WinForm" });
+    return JsonSerializer.SerializeToElement(new { className = W("Window.8"), title, controls, automationElements = automation });
+}
+var kicad = DialogStructuralIdentity.FromContent(KiCad());
+Check("winforms_class_canonical", DialogStructuralIdentity.CanonicalClass("WindowsForms10.Window.8.app.0.1320344_r3_ad1") == "WindowsForms10.Window.8.app" &&
+    DialogStructuralIdentity.CanonicalClass("WindowsForms10.BUTTON.app.0.2bf8098_r9_ad1") == "WindowsForms10.BUTTON.app" && kicad.ClassName == "WindowsForms10.Window.8.app");
+Check("winforms_class_only_exact_shape", DialogStructuralIdentity.CanonicalClass("WindowsForms10.Window.8.app.0.1320344") == "WindowsForms10.Window.8.app.0.1320344" &&
+    DialogStructuralIdentity.CanonicalClass("XWindowsForms10.Window.8.app.0.1320344_r3_ad1") == "XWindowsForms10.Window.8.app.0.1320344_r3_ad1" &&
+    DialogStructuralIdentity.CanonicalClass("TImporterManagerForm") == "TImporterManagerForm" && !DialogStructuralIdentity.IsWinFormsForm("TImporterManagerForm"));
+Check("winforms_skeleton_has_no_suffix_or_handle_ids", kicad.Skeleton.All(row => !row.Contains("1320344", StringComparison.Ordinal) && !row.Contains("40000", StringComparison.Ordinal)));
+Check("winforms_stable_names", kicad.Skeleton.Contains("[\"winforms-name\",\"ControlType.Button\",\"WindowsForms10.Window.b.app\",\"button_Next\"]") &&
+    kicad.Skeleton.Contains("[\"winforms-name\",\"ControlType.MenuBar\",\"\",\"ImporterWizardForm_KiCad\"]") &&
+    kicad.Skeleton.Contains("[\"winforms-name\",\"ControlType.Tree\",\"WindowsForms10.Window.8.app\",\"treeList_DesignFiles\"]") &&
+    !kicad.Skeleton.Any(row => row.Contains("row_0", StringComparison.Ordinal) || row.Contains("board", StringComparison.Ordinal)));
+Check("winforms_suffix_variant_matches", DialogStructuralIdentity.Matches(kicad, KiCad(suffix: "0.2bf8098_r9_ad1")) && DialogStructuralIdentity.Matches(kicad, KiCad(suffix: "0.1320344_r12_ad3")));
+Check("winforms_other_controls_do_not_match", !DialogStructuralIdentity.Matches(kicad, KiCad(extraButton: true)) && !DialogStructuralIdentity.Matches(kicad, KiCad(settled: false)));
+Check("winforms_other_form_name_does_not_match", !DialogStructuralIdentity.Matches(kicad, KiCad(form: "ImporterWizardForm_Eagle")));
+Check("winforms_other_title_does_not_match", !DialogStructuralIdentity.Matches(kicad, KiCad(title: "Eagle Import Wizard")));
+Check("winforms_control_class_rule", DialogStructuralIdentity.SameControlClass("WindowsForms10.Window.b.app.0.2bf8098_r9_ad1", "WindowsForms10.Window.b.app") &&
+    !DialogStructuralIdentity.SameControlClass("WindowsForms10.Window.b.app.0.2bf8098_r9_ad1", "WindowsForms10.Window.8.app") &&
+    DialogStructuralIdentity.SameControlClass("TXPBitBtn", "TXPBitBtn") && !DialogStructuralIdentity.SameControlClass("TXPBitBtnX", "TXPBitBtn") &&
+    !DialogStructuralIdentity.SameControlClass("TXPBitBtn", "TXPBitBtn.app"));
+Check("winforms_privacy_names_are_not_captions", !((string[])DialogPrivacy.PublicIdentity(KiCad())["buttons"]!).Any(value => value.Contains('_')));
+// Settle with a fake clock: captures are returned in order; the clock advances by each sleep.
+bool SettleKiCad(Box[] captures, out Box last, out int captured, Box? first = null)
+{
+    var now = DateTimeOffset.UnixEpoch;
+    var index = 0;
+    var result = WinFormsSettle.Run<Box>(first ?? captures[index++], () => index < captures.Length ? captures[index++] : null, box => box.Content, () => now, step => now += step, out last);
+    captured = index;
+    return result;
+}
+var partial = new Box(KiCad(settled: false));
+var full = new Box(KiCad());
+Check("winforms_settle_after_two_equal_captures", SettleKiCad([partial, full, full], out var settledLast, out _) && DialogStructuralIdentity.Matches(kicad, settledLast.Content));
+{
+    // The first capture already has the declared structure, but the next one differs: not matched.
+    var flipClock = DateTimeOffset.UnixEpoch;
+    var flips = 0;
+    var unsettled = WinFormsSettle.Matches<Box>(kicad, full, () => flips++ % 2 == 0 ? partial : full, box => box.Content, () => flipClock, step => flipClock += step, out _);
+    Check("winforms_unsettled_not_matched", DialogStructuralIdentity.Matches(kicad, full.Content) && !unsettled);
+}
+{
+    var flip = 0;
+    var clock = DateTimeOffset.UnixEpoch;
+    var alternating = WinFormsSettle.Matches<Box>(kicad, new Box(KiCad(settled: false)), () => new Box(KiCad(settled: flip++ % 2 == 0)), box => box.Content, () => clock, step => clock += step, out _);
+    Check("winforms_alternating_never_settles", !alternating && clock - DateTimeOffset.UnixEpoch >= WinFormsSettle.Timeout);
+    var single = WinFormsSettle.Matches<Box>(kicad, full, () => null, box => box.Content, () => clock, step => clock += step, out _);
+    Check("winforms_single_capture_not_matched", !single);
+    var noGap = 0;
+    var fast = WinFormsSettle.Run<Box>(full, () => full, box => box.Content, () => DateTimeOffset.UnixEpoch.AddMilliseconds(noGap++ * 10), _ => { }, out _);
+    Check("winforms_captures_closer_than_gap_not_settled", !fast);
+}
+{
+    var calls = 0;
+    var rules = new Box(Content("Rules", "", ""));
+    Check("non_winforms_settle_is_a_no_op", WinFormsSettle.Run<Box>(rules, () => { calls++; return rules; }, box => box.Content, () => DateTimeOffset.UnixEpoch, _ => calls++, out var same) && calls == 0 && ReferenceEquals(same, rules));
+}
 Console.WriteLine(JsonSerializer.Serialize(new { passed = passed.Count, failed = 0, cases = passed }));
 
 sealed record Box(JsonElement Content);

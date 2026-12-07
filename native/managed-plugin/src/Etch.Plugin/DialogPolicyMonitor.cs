@@ -609,6 +609,16 @@ internal static class DialogPolicyMonitor
         var running = _dispatcher?.DialogRunningAction;
         if (string.IsNullOrWhiteSpace(running)) return false;
         if (DialogStructuralIdentity.Denied(fingerprint.ClassName, fingerprint.Title)) return false;
+        // A WinForms form is matched only on a settled capture (two equal captures >= 250 ms apart).
+        if (DialogStructuralIdentity.IsWinFormsForm(fingerprint.ClassName))
+        {
+            if (!WinFormsSettle.Run<DialogWindowFingerprint>(fingerprint, () => IsWindow(window) && IsWindowVisible(window) ? CaptureFingerprint(window) : null,
+                    value => JsonSerializer.SerializeToElement(value, JsonOptions.Default), () => DateTimeOffset.UtcNow, Thread.Sleep, out var settled))
+                return false;
+            fingerprint = settled;
+            fingerprintHash = HashFingerprint(settled);
+            if (DialogStructuralIdentity.Denied(fingerprint.ClassName, fingerprint.Title)) return false;
+        }
         var content = JsonSerializer.SerializeToElement(fingerprint, JsonOptions.Default);
         var matches = new List<(string Path, string SessionId, DateTimeOffset ExpiresUtc, DialogStructuralIdentity.Profile Identity, string ControlClass, string ControlText, string Alias)>();
         foreach (var path in Directory.EnumerateFiles(root, "*.json", SearchOption.TopDirectoryOnly))
@@ -642,8 +652,8 @@ internal static class DialogPolicyMonitor
                     var declaredCount = route is "UiaInvoke" or "MenuItemMouse"
                         ? fingerprint.AutomationElements.Count(element => (route == "MenuItemMouse"
                             ? DialogStructuralIdentity.IsMenuItemTarget(fingerprint.ClassName, element.ControlType)
-                            : DialogStructuralIdentity.IsUiaInvokeTarget(fingerprint.ClassName, element.ControlType)) && element.ClassName == controlClass && element.Name == controlText)
-                        : fingerprint.Controls.Count(control => control.ClassName == controlClass && control.Text == controlText);
+                            : DialogStructuralIdentity.IsUiaInvokeTarget(fingerprint.ClassName, element.ControlType)) && DialogStructuralIdentity.SameControlClass(element.ClassName, controlClass) && element.Name == controlText)
+                        : fingerprint.Controls.Count(control => DialogStructuralIdentity.SameControlClass(control.ClassName, controlClass) && control.Text == controlText);
                     if (declaredCount != 1)
                         continue;
                     // A declared menu is identified by its complete entry list, so its other entries
@@ -1301,7 +1311,11 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
         var action = value.GetProperty("action");
         JsonFields.Only(action, "dialog policy action", "kind", "control_path", "control_id", "control_class", "control_text", "message", "fallback", "timeout_ms");
         var actionKind = JsonFields.String(action, "kind") ?? "";
-        if (actionKind is not ("invoke-button" or "delegate-active-action") || JsonFields.String(action, "message") != "BM_CLICK" || JsonFields.String(action, "fallback") != "WM_CLOSE")
+        // A delegation names how the owning action closes the window: BM_CLICK on its control, or WM_CLOSE to the window
+        // itself (the control is then never touched). invoke-button presses only through BM_CLICK.
+        var actionMessage = JsonFields.String(action, "message");
+        if (actionKind is not ("invoke-button" or "delegate-active-action") || JsonFields.String(action, "fallback") != "WM_CLOSE" ||
+            !(actionMessage == "BM_CLICK" || (actionKind == "delegate-active-action" && actionMessage == "WM_CLOSE")))
             throw new InvalidDataException("Dialog policy action must be bounded invoke-button or an exact active-action delegation with WM_CLOSE recovery.");
         var timeout = action.GetProperty("timeout_ms").GetInt32();
         if (timeout is < 250 or > 5000)
@@ -1329,7 +1343,7 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
         var approval = value.GetProperty("operator_approval");
         JsonFields.Only(approval, "dialog policy operator_approval", "approved_date", "ruling", "approved_by");
         var approvalValue = new DialogOperatorApproval(JsonFields.String(approval, "approved_date") ?? "", JsonFields.String(approval, "ruling") ?? "", JsonFields.String(approval, "approved_by") ?? "");
-        if (approvalValue.ApprovedBy != "operator" || approvalValue.ApprovedDate is not ("2026-08-23" or "2026-08-24" or "2026-08-25" or "2026-08-26") || string.IsNullOrWhiteSpace(approvalValue.Ruling))
+        if (approvalValue.ApprovedBy != "operator" || approvalValue.ApprovedDate is not ("2026-08-23" or "2026-08-24" or "2026-08-25" or "2026-08-26" or "2026-12-07") || string.IsNullOrWhiteSpace(approvalValue.Ruling))
             throw new InvalidDataException("Every dialog policy requires an explicit operator approval record.");
         var safety = value.GetProperty("safety");
         JsonFields.Only(safety, "dialog policy safety", "scope", "data_affecting", "discarded_data", "justification", "production_behavior");

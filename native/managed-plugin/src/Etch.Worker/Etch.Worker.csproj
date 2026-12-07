@@ -14,6 +14,19 @@
     <AltiumSystem Condition="'$(AltiumSystem)' == ''">C:\Program Files\Altium\AD26\System</AltiumSystem>
     <DefineConstants>$(DefineConstants);WORKER_EMBED_SCHEMA_MIGRATION;ETCH_WORKER</DefineConstants>
   </PropertyGroup>
+  <!-- Draftsman ships as an extension, not in System. Its document model types are metadata-public; the typed drawing
+       route (DraftsmanDrawingActions) compiles only when the extension assembly is present next to the given System. -->
+  <PropertyGroup>
+    <EtchDraftsmanAssembly Condition="'$(EtchDraftsmanAssembly)' == ''">$(AltiumSystem)\..\Extensions\Draftsman\Altium.Designer.PcbDrawing.dll</EtchDraftsmanAssembly>
+    <!-- A reference set holding System only: fall back to the installed Altium's extension (net8 metadata; extensions
+         live under ProgramData\Altium\Altium Designer {install id}\Extensions). -->
+    <_EtchDraftsmanInstalled Condition="!Exists('$(EtchDraftsmanAssembly)') And '$(ProgramData)' != '' And Exists('$(ProgramData)\Altium')">$([System.IO.Directory]::GetFiles('$(ProgramData)\Altium', 'Altium.Designer.PcbDrawing.dll', System.IO.SearchOption.AllDirectories))</_EtchDraftsmanInstalled>
+    <EtchDraftsmanAssembly Condition="!Exists('$(EtchDraftsmanAssembly)') And '$(_EtchDraftsmanInstalled)' != ''">$([System.Text.RegularExpressions.Regex]::Match('$(_EtchDraftsmanInstalled)', '[^;]+').Value)</EtchDraftsmanAssembly>
+    <DefineConstants Condition="Exists('$(EtchDraftsmanAssembly)')">$(DefineConstants);ETCH_DRAFTSMAN_TYPED</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(EtchDraftsmanAssembly)')">
+    <Reference Include="Altium.Designer.PcbDrawing"><HintPath>$(EtchDraftsmanAssembly)</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Etch.ProviderData\Etch.ProviderData.csproj" />
     <Reference Include="Altium.SDK"><HintPath>$(AltiumSystem)\Altium.SDK.dll</HintPath><Private>false</Private></Reference>
@@ -57,6 +70,8 @@
     <Compile Include="..\Etch.Plugin\QuietAltium.cs" Link="QuietAltium.cs" />
     <Compile Include="..\Etch.Plugin\WorkActions.cs" Link="WorkActions.cs" />
     <Compile Include="..\Etch.Plugin\WarmProject.cs" Link="WarmProject.cs" />
+    <Compile Include="..\Etch.Plugin\ActiveBomActions.cs" Link="ActiveBomActions.cs" />
+    <Compile Include="..\Etch.Plugin\ActiveBomPlan.cs" Link="ActiveBomPlan.cs" />
     <Compile Include="..\Etch.Plugin\BomActions.cs" Link="BomActions.cs" />
     <Compile Include="..\Etch.Plugin\BomValidationActions.cs" Link="BomValidationActions.cs" />
     <Compile Include="..\Etch.Plugin\CamBitmapDialogDriver.cs" Link="CamBitmapDialogDriver.cs" />
@@ -68,6 +83,7 @@
     <Compile Include="..\Etch.Plugin\ConnectivityActions.cs" Link="ConnectivityActions.cs" />
     <Compile Include="..\Etch.Plugin\DraftsmanMirrorActions.cs" Link="DraftsmanMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\DraftsmanStateActions.cs" Link="DraftsmanStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\DraftsmanDrawingActions.cs" Link="DraftsmanDrawingActions.cs" />
     <Compile Include="..\Etch.Plugin\DiagnosticActions.cs" Link="DiagnosticActions.cs" />
     <Compile Include="..\Etch.Plugin\CrossProbeActions.cs" Link="CrossProbeActions.cs" />
     <Compile Include="..\Etch.Plugin\SwapOptimizerActions.cs" Link="SwapOptimizerActions.cs" />
@@ -98,6 +114,8 @@
     <Compile Include="..\Etch.Plugin\MultiBoardAssemblyActions.cs" Link="MultiBoardAssemblyActions.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardBrepCheck.cs" Link="MultiBoardBrepCheck.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardProjectActions.cs" Link="MultiBoardProjectActions.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectImportActions.cs" Link="ProjectImportActions.cs" />
+    <Compile Include="..\Etch.Plugin\ImportWizardDriver.cs" Link="ImportWizardDriver.cs" />
     <Compile Include="..\Etch.Plugin\NativeDxfImport.cs" Link="NativeDxfImport.cs" />
     <Compile Include="..\Etch.Plugin\NativeProcessPolicy.cs" Link="NativeProcessPolicy.cs" />
     <Compile Include="..\Etch.Plugin\NativeUnits.cs" Link="NativeUnits.cs" />
@@ -108,10 +126,12 @@
     <Compile Include="..\Etch.Plugin\QueryActions.cs" Link="QueryActions.cs" />
     <Compile Include="..\Etch.Plugin\GeometryDistanceActions.cs" Link="GeometryDistanceActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCollisionActions.cs" Link="PcbCollisionActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbPlacementActions.cs" Link="PcbPlacementActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobActions.cs" Link="OutJobActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobMirrorActions.cs" Link="OutJobMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobStateActions.cs" Link="OutJobStateActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobOutputsActions.cs" Link="OutJobOutputsActions.cs" />
+    <Compile Include="..\Etch.Plugin\FpgaPinActions.cs" Link="FpgaPinActions.cs" />
     <Compile Include="..\Etch.Plugin\SiPiCarrierActions.cs" Link="SiPiCarrierActions.cs" />
     <Compile Include="..\Etch.Plugin\OccProbeActions.cs" Link="OccProbeActions.cs" />
     <Compile Include="..\Etch.Plugin\PlanLifecycleActions.cs" Link="PlanLifecycleActions.cs" />
@@ -120,6 +140,7 @@
     <Compile Include="$(EtchReOverlayDir)plugin\TestHostApproval.cs" Link="TestHostApproval.cs" Condition="'$(EtchTestHostApprovals)' == 'true'" />
     <Compile Include="..\Etch.Plugin\TestHostApprovalPublic.cs" Link="TestHostApprovalPublic.cs" Condition="'$(EtchTestHostApprovals)' != 'true'" />
     <Compile Include="..\Etch.Plugin\ReleaseActions.cs" Link="ReleaseActions.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectPackageActions.cs" Link="ProjectPackageActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbActions.cs" Link="PcbActions.cs" />
     <Compile Include="..\Etch.Plugin\DrcCollisionCore.cs" Link="DrcCollisionCore.cs" />
     <Compile Include="..\Etch.Plugin\PcbCensusActions.cs" Link="PcbCensusActions.cs" />
@@ -133,6 +154,7 @@
     <Compile Include="..\Etch.Plugin\DesignPcbStateActions.cs" Link="DesignPcbStateActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectScaffoldActions.cs" Link="ProjectScaffoldActions.cs" />
     <Compile Include="..\Etch.Plugin\HarnessDocumentActions.cs" Link="HarnessDocumentActions.cs" />
+    <Compile Include="..\Etch.Plugin\HarnessWiringActions.cs" Link="HarnessWiringActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectOptionsActions.cs" Link="ProjectOptionsActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectConvergenceActions.cs" Link="ProjectConvergenceActions.cs" />
     <Compile Include="..\Etch.Plugin\LogicalConnectivityActions.cs" Link="LogicalConnectivityActions.cs" />
@@ -144,6 +166,7 @@
     <Compile Include="..\Etch.Plugin\PcbDrillActions.cs" Link="PcbDrillActions.cs" />
     <Compile Include="..\Etch.Plugin\BoardSetupActions.cs" Link="BoardSetupActions.cs" />
     <Compile Include="..\Etch.Plugin\McadActions.cs" Link="McadActions.cs" />
+    <Compile Include="..\Etch.Plugin\EnclosureActions.cs" Link="EnclosureActions.cs" />
     <Compile Include="..\Etch.Plugin\OutputerGeneration.cs" Link="OutputerGeneration.cs" />
     <Compile Include="..\Etch.Plugin\ProjectSave.cs" Link="ProjectSave.cs" />
     <Compile Include="..\Etch.Plugin\PcbEcoActions.cs" Link="PcbEcoActions.cs" />
@@ -151,12 +174,18 @@
     <Compile Include="..\Etch.Plugin\PcbExchangeActions.cs" Link="PcbExchangeActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbGridActions.cs" Link="PcbGridActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleActions.cs" Link="PcbRuleActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbDfmFixActions.cs" Link="PcbDfmFixActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleImportActions.cs" Link="PcbRuleImportActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbRuleSystem.cs" Link="PcbRuleSystem.cs" />
+    <Compile Include="..\Etch.Plugin\PcbBoardConstraintMigration.cs" Link="PcbBoardConstraintMigration.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleExportActions.cs" Link="PcbRuleExportActions.cs" />
     <Compile Include="..\Etch.Plugin\RulFileProjection.cs" Link="RulFileProjection.cs" />
     <Compile Include="..\Etch.Plugin\PcbStackupActions.cs" Link="PcbStackupActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbTopologyActions.cs" Link="PcbTopologyActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbTuningActions.cs" Link="PcbTuningActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbBoardFinishActions.cs" Link="PcbBoardFinishActions.cs" />
+    <Compile Include="..\Etch.Plugin\PanelActions.cs" Link="PanelActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbDiffPairActions.cs" Link="PcbDiffPairActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderActions.cs" Link="RenderActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderSpeedCore.cs" Link="RenderSpeedCore.cs" />
     <Compile Include="..\Etch.Plugin\RenderHighlight.cs" Link="RenderHighlight.cs" />
@@ -164,6 +193,7 @@
     <Compile Include="..\Etch.Plugin\RenderSchRegionMath.cs" Link="RenderSchRegionMath.cs" />
     <Compile Include="..\Etch.Plugin\SchSvgText.cs" Link="SchSvgText.cs" />
     <Compile Include="..\Etch.Plugin\RenderSchSheet.cs" Link="RenderSchSheet.cs" />
+    <Compile Include="..\Etch.Plugin\RenderActiveBar.cs" Link="RenderActiveBar.cs" />
     <Compile Include="..\Etch.Plugin\RenderNetComposite.cs" Link="RenderNetComposite.cs" />
     <Compile Include="..\Etch.Plugin\RenderStyle.cs" Link="RenderStyle.cs" />
     <Compile Include="..\Etch.Plugin\RenderLayerMapping.cs" Link="RenderLayerMapping.cs" />
@@ -173,7 +203,10 @@
     <Compile Include="..\Etch.Plugin\ProjectReviewActions.cs" Link="ProjectReviewActions.cs" />
     <Compile Include="..\Etch.Plugin\SchematicTopologyActions.cs" Link="SchematicTopologyActions.cs" />
     <Compile Include="..\Etch.Plugin\VcsActions.cs" Link="VcsActions.cs" />
+    <Compile Include="..\Etch.Plugin\VcsGitCore.cs" Link="VcsGitCore.cs" />
+    <Compile Include="..\Etch.Plugin\GitProcess.cs" Link="GitProcess.cs" />
     <Compile Include="..\Etch.Plugin\ReusableBlockActions.cs" Link="ReusableBlockActions.cs" />
+    <Compile Include="..\Etch.Plugin\ChannelActions.cs" Link="ChannelActions.cs" />
     <Compile Include="..\Etch.Plugin\RoomActions.cs" Link="RoomActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoomStateActions.cs" Link="PcbRoomStateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbComponentStateActions.cs" Link="PcbComponentStateActions.cs" />
@@ -192,6 +225,9 @@
     <Compile Include="..\Etch.Plugin\LibraryUpdateActions.cs" Link="LibraryUpdateActions.cs" />
     <Compile Include="..\Etch.Plugin\ServerConfig.cs" Link="ServerConfig.cs" />
     <Compile Include="..\Etch.Plugin\SettingsActions.cs" Link="SettingsActions.cs" />
+    <Compile Include="..\Etch.Plugin\SettingsCensus.cs" Link="SettingsCensus.cs" />
+    <Compile Include="..\Etch.Plugin\SettingsCatalogue.cs" Link="SettingsCatalogue.cs" />
+    <Compile Include="..\Etch.Plugin\SettingsUmbrella.cs" Link="SettingsUmbrella.cs" />
     <Compile Include="..\Etch.Plugin\InstanceConfiguration.cs" Link="InstanceConfiguration.cs" />
     <Compile Include="..\Etch.Plugin\ForegroundLease.cs" Link="ForegroundLease.cs" />
     <Compile Include="..\Etch.Plugin\VariantActions.cs" Link="VariantActions.cs" />

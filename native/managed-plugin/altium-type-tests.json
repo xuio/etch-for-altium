@@ -40,6 +40,10 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/ChannelActions.cs|is|SCH.ISch_GraphicalObject": {
+      "count": 1,
+      "category": "known-unguarded"
+    },
     "Etch.Plugin/ConnectivityActions.cs|as|PCB.IPCB_Net": {
       "count": 1,
       "category": "single-kind-source"
@@ -77,6 +81,10 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/DesignPcbStateActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/EnclosureActions.cs|as|PCB.IPCB_ComponentBody": {
       "count": 1,
       "category": "single-kind-source"
     },
@@ -212,6 +220,14 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/PanelActions.cs|as|PCB.IPCB_EmbeddedBoard": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PanelActions.cs|as|PCB.IPCB_Pad": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/PcbActions.cs|as|PCB.IPCB_BoardEx2": {
       "count": 1,
       "category": "single-kind-source"
@@ -296,6 +312,14 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/PcbDiffPairActions.cs|as|PCB.IPCB_DifferentialPair": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbDiffPairActions.cs|is|PCB.IPCB_MasterLayerStack2": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/PcbDocumentResources.cs|is|PCB.IPCB_RealPlacementGuide": {
       "count": 1,
       "category": "known-unguarded"
@@ -321,6 +345,10 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/PcbRuleActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRuleSystem.cs|is|RT_Workspace.IProjectProperties": {
       "count": 1,
       "category": "single-kind-source"
     },
@@ -352,6 +380,10 @@
       "count": 3,
       "category": "id-checked"
     },
+    "Etch.Plugin/PcbTuningActions.cs|is|PCB.IPCB_ClearanceConstraint": {
+      "count": 1,
+      "category": "id-checked"
+    },
     "Etch.Plugin/ProjectOptionsActions.cs|is not|IProjectProperties": {
       "count": 2,
       "category": "single-kind-source"
@@ -377,6 +409,18 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/RenderActions.cs|as|SCH.ISch_Lib": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderActiveBar.cs|is not|RT_ClientServerInterface.IExternalActionItemList": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderActiveBar.cs|is not|RT_ClientServerInterface.IInternalOptions": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderActiveBar.cs|is not|RT_ClientServerInterface.IProcessLauncherInfo": {
       "count": 1,
       "category": "single-kind-source"
     },
@@ -533,6 +577,18 @@
       "category": "single-kind-source"
     },
     "Etch.Worker/WorkerEntry.cs|as|IClient": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SettingsCensus.cs|as|DXP.IInternalOptions": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SettingsCensus.cs|is not|DXP.IOptionsManager": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SettingsCensus.cs|is not|DXP.IOptionsReader": {
       "count": 1,
       "category": "single-kind-source"
     }

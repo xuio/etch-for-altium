@@ -53,10 +53,10 @@ def test_apply_without_changes_does_not_touch_the_host():
 
 
 def test_native_side_reads_only_the_reviewed_catalog_and_denies_account_names_first():
-    source = NATIVE.read_text()
+    source = NATIVE.read_text() + (NATIVE.parent / "SettingsCatalogue.cs").read_text()
     assert source.count('"PCB.Rules.RuleSets"') == 2          # catalog + engine set
     assert "System.MBAEngine.UseOpenCascade" in source
-    assert "if (DeniedName.IsMatch(key) || !options.OptionExists(key))" in source
+    assert "if (SettingsCensus.Denied(key) || !options.OptionExists(key))" in source
     assert "license|licence|licensing" in source and "workspace" in source and "altium.?365" in source
     assert "_ => (null, null)   // strings need their own semantic review" in source
     for forbidden in ("Registry", "DXPPrf", "File.Write", "BindingFlags.NonPublic"):

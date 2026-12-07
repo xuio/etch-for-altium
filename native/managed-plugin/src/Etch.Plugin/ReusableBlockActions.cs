@@ -385,8 +385,8 @@ internal static class ReusableBlockActions
         NativeUnits.NanometersToCoord(y);
         return [x, y];
     }
-    private static SCH.ISch_BasicContainer[] RootObjects(SCH.ISch_Document schematic) => ChildObjects(schematic);
-    private static SCH.ISch_BasicContainer[] ChildObjects(SCH.ISch_BasicContainer container)
+    internal static SCH.ISch_BasicContainer[] RootObjects(SCH.ISch_Document schematic) => ChildObjects(schematic);
+    internal static SCH.ISch_BasicContainer[] ChildObjects(SCH.ISch_BasicContainer container)
     {
         var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(container) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", container.GetState_UniqueId());
         var values = new List<SCH.ISch_BasicContainer>();
@@ -408,7 +408,7 @@ internal static class ReusableBlockActions
         return path;
     }
     private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? field.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
-    private static string Backup(string path)
+    internal static string Backup(string path)
     {
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
@@ -416,7 +416,7 @@ internal static class ReusableBlockActions
         File.Copy(path, backup, false);
         return backup;
     }
-    private static void ClosePath(IClient client, string path)
+    internal static void ClosePath(IClient client, string path)
     {
         for (var attempt = 0; attempt < 3; attempt++)
         {

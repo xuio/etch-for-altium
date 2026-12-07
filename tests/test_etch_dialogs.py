@@ -19,12 +19,32 @@ def test_watch_dismisses_latched_dialog_once_per_incident(tmp_path, monkeypatch)
     calls = []
     monkeypatch.setattr(etch_dialogs, "dismiss", lambda bridge, found, state_dir: calls.append(found) or
                         {"title": "Error", "class": "TMessageForm", "results": ["found=1"], "screenshots": [], "cleared": True})
-    watch = etch_dialogs.DialogWatch(tmp_path, log=lambda line: None, interval_s=0)
+    watch = etch_dialogs.DialogWatch(tmp_path, log=lambda line: None, interval_s=0, dismiss=True)
     watch.bridge = FakeBridge([{"status": "operator-attention", "last_incident": incident}])
     assert watch(False)["cleared"] is True
     watch(True)
     assert watch(True) is None                      # a dialog we cannot close is not retried forever
     assert len(calls) == 2
+
+
+def test_watch_only_reports_by_default_and_dismisses_only_when_opted_in(tmp_path, monkeypatch):
+    # Fail fast: a latched dialog was not admitted in its context, so etch reports it and never closes it on its own.
+    incident = {"dialogTitle": "Error", "dialogClass": "TShowException", "receiptPath": "r2", "classification": "blocked-context"}
+    calls, lines = [], []
+    monkeypatch.setattr(etch_dialogs, "dismiss", lambda bridge, found, state_dir: calls.append(found) or {})
+    monkeypatch.delenv("ETCH_AUTO_DISMISS_DIALOGS", raising=False)
+    assert etch_dialogs.enabled() and not etch_dialogs.auto_dismiss()
+    watch = etch_dialogs.DialogWatch(tmp_path, log=lines.append, interval_s=0)
+    watch.bridge = FakeBridge([{"status": "operator-attention", "last_incident": incident}])
+    assert watch(True) is None and watch(True) is None
+    assert calls == [] and len(lines) == 1 and "does not close it" in lines[0] and "etch dialog dismiss" in lines[0]
+    monkeypatch.setenv("ETCH_AUTO_DISMISS_DIALOGS", "1")
+    assert etch_dialogs.auto_dismiss() and etch_dialogs.DialogWatch(tmp_path).dismiss
+    monkeypatch.setenv("ETCH_AUTO_DISMISS_DIALOGS", "0")
+    assert not etch_dialogs.enabled()
+    # `etch dialog dismiss` is the explicit operator request and still closes.
+    ops = (Path(etch_dialogs.__file__).parent / "etch_ops.py").read_text(encoding="utf-8")
+    assert "DialogWatch(etch_daily.load_settings().state_dir, log=lambda line: None, dismiss=True)" in ops
 
 
 def test_watch_is_quiet_when_ready_and_throttled(tmp_path):

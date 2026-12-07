@@ -27,6 +27,14 @@ static int Run(string[] args)
         if (OleStreamCommands.TryRun(args[0], options, out var oleExit)) return oleExit;
         switch (args[0])
         {
+            case "diff-pairs-plan":
+            {
+                // DiffPairCore.Compute (pcb.diff_pairs.plan) for a JSON array of requests; one plan object per request.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "etch-path-check":
             {
                 // Path-guard facts for one path (anchored root guards).
@@ -91,6 +99,24 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "draftsman-drawing-plan":
+            {
+                // DraftsmanDrawingCore for a JSON array of cases {desired, observed?, native_sha256?, project_path?, pcb_path?}
+                // -> the plan, or {error} when the spec is invalid.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    try
+                    {
+                        var desired = Etch.ProviderData.DraftsmanDrawingCore.Normalize(item!["desired"]!.AsObject());
+                        results.Add(Etch.ProviderData.DraftsmanDrawingCore.Plan("C:\\work\\Drawing.PcbDwf", desired, Etch.ProviderData.ProviderDocuments.QualifiedHash(desired),
+                            item["native_sha256"]?.GetValue<string>(), item["observed"]?.DeepClone() as JsonObject, item["project_path"]?.GetValue<string>(), item["pcb_path"]?.GetValue<string>()));
+                    }
+                    catch (Etch.ProviderData.DraftsmanDrawingRefusal refusal) { results.Add(new JsonObject { ["error"] = refusal.Message, ["code"] = refusal.Code }); }
+                    catch (InvalidDataException error) { results.Add(new JsonObject { ["error"] = error.Message }); }
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "schlib-placeholder-check":
             {
                 // SchLibPlaceholderCore for a JSON array of cases: {initialized: [{name, spec}]} -> {initialized, placeholder};
@@ -133,6 +159,30 @@ static int Run(string[] args)
                             item["work_root"]?.GetValue<string>())));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "project-package":
+            {
+                // ProjectPackageCore for the release-bundle tests: a JSON array of {op, ...} steps, one result per step
+                // ({"error": code} for a refusal).
+                var results = new JsonArray();
+                foreach (var step in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    try
+                    {
+                        results.Add((JsonNode?)(step!["op"]!.GetValue<string>() switch
+                        {
+                            "build" => Etch.ProviderData.ProjectPackageCore.Build(step["project"]!.GetValue<string>(),
+                                step["members"]!.AsArray().Select(m => new Etch.ProviderData.ProjectPackageMember(m!["path"]!.GetValue<string>(), m["role"]!.GetValue<string>(), m["kind"]!.GetValue<string>())).ToArray(),
+                                step["outputs"]?.GetValue<string>(), step["archive"]!.GetValue<string>()),
+                            "verify" => Etch.ProviderData.ProjectPackageCore.Verify(step["archive"]!.GetValue<string>()),
+                            "unpack" => Etch.ProviderData.ProjectPackageCore.Unpack(step["archive"]!.GetValue<string>(), step["destination"]!.GetValue<string>()),
+                            "entry" => JsonValue.Create(Etch.ProviderData.ProjectPackageCore.EntryName(step["name"]!.GetValue<string>())),
+                            var other => throw new ArgumentException(other)
+                        }));
+                    }
+                    catch (Etch.ProviderData.ProjectPackageException error) { results.Add((JsonNode?)new JsonObject { ["error"] = error.Code }); }
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "step-semantic-hash":
             {
                 // StepSemanticIdentity.HashFile (the provider's STEP model identity) for a JSON array of file paths;
@@ -141,6 +191,15 @@ static int Run(string[] args)
                 foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
                     results.Add((JsonNode?)Etch.Plugin.StepSemanticIdentity.HashFile(item!.GetValue<string>()));
                 Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "channel-plan":
+            {
+                // ChannelPlanCore (schematic.channels.plan) for {"desired":{...},"observed":{...},"parse":[designators]}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var (operations, blockers) = Etch.ProviderData.ChannelPlanCore.Diff(spec["desired"]!.AsObject(), spec["observed"]!.AsObject());
+                var parsed = new JsonArray((spec["parse"] as JsonArray ?? []).Select(item => Etch.ProviderData.ChannelPlanCore.ParseRepeat(item?.GetValue<string>()) is { } repeat
+                    ? (JsonNode?)new JsonObject { { "name", repeat.Name }, { "first", repeat.First }, { "last", repeat.Last }, { "count", repeat.Count }, { "text", repeat.Text } } : null).ToArray());
+                Console.WriteLine(new JsonObject { { "operations", operations }, { "blockers", blockers }, { "parsed", parsed } }.ToJsonString()); return 0;
             }
             case "outputer-generation-check":
             {
@@ -183,6 +242,27 @@ static int Run(string[] args)
                 var projected = DesignMerkle.IrNumbers(JsonNode.Parse(File.ReadAllText(Required(options, "spec"))));
                 Console.WriteLine(new JsonObject { ["value"] = projected, ["content_hash"] = DesignMerkle.QualifiedHash(projected!) }.ToJsonString()); return 0;
             }
+            case "panel-layout":
+            {
+                // PanelLayoutCore for {"panel": {...}, "board_size_nm": [w, h]}; layout errors print {"error": code}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var size = spec["board_size_nm"]!.AsArray();
+                // Optional "parts": [{"designator", "rect_nm": [x1, y1, x2, y2]}] adds the part overhang report.
+                try
+                {
+                    var computed = PanelLayoutCore.Compute(spec["panel"]!.AsObject(), size[0]!.GetValue<long>(), size[1]!.GetValue<long>());
+                    var json = PanelLayoutCore.ToJson(computed);
+                    if (spec["parts"] is JsonArray parts)
+                        json["part_overhang"] = PanelLayoutCore.OverhangReport(computed, parts.Select(part =>
+                        {
+                            var rect = part!["rect_nm"]!.AsArray().Select(value => value!.GetValue<long>()).ToArray();
+                            return new PanelLayoutCore.PartExtent(part["designator"]!.GetValue<string>(), rect[0], rect[1], rect[2], rect[3]);
+                        }));
+                    Console.WriteLine(json.ToJsonString());
+                }
+                catch (PanelLayoutException error) { Console.WriteLine(new JsonObject { ["error"] = error.Code, ["message"] = error.Message }.ToJsonString()); }
+                return 0;
+            }
             case "maintenance-selection":
             {
                 // MaintenanceSelection policy for {"operation","requested":[ids],"found":[ids]}.
@@ -190,6 +270,17 @@ static int Run(string[] args)
                 var found = spec["found"]!.AsArray().Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
                 var missing = MaintenanceSelection.Missing(spec["requested"]!.AsArray().Select(item => item!.GetValue<string>()), found);
                 Console.WriteLine(new JsonObject { ["needed"] = MaintenanceSelection.Needed(spec["operation"]!.GetValue<string>()), ["missing"] = new JsonArray(missing.Select(value => (JsonNode?)value).ToArray()) }.ToJsonString()); return 0;
+            }
+            case "fpga-pins-compare":
+            {
+                // FpgaPinCompareCore: --constraint FILE [--format F] --spec {"designator","pins":[...],"net_map":{}}; --spec omitted prints the parse.
+                var constraintPath = Required(options, "constraint");
+                var format = FpgaPinCompareCore.FormatFor(constraintPath, options.TryGetValue("format", out var formats) ? formats[0] : null)
+                    ?? throw new ArgumentException("Unknown constraint format.");
+                var parsed = FpgaPinCompareCore.Parse(File.ReadAllText(constraintPath), format);
+                if (!options.ContainsKey("spec")) { Console.WriteLine(parsed.ToJsonString()); return 0; }
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(FpgaPinCompareCore.Compare(spec["designator"]!.GetValue<string>(), parsed, spec["pins"]!.AsArray(), spec["net_map"] as JsonObject).ToJsonString()); return 0;
             }
             case "config-fingerprint":
             {
@@ -433,6 +524,26 @@ static int Run(string[] args)
                 var refusal=DocumentLifecycleCore.OpenedModifiedRefusal(raw["open_at_job_start"]?.GetValue<bool>()??throw new ArgumentException("open_at_job_start required"),raw["action_mutating"]?.GetValue<bool?>(),raw["hash_at_open"]?.GetValue<string>(),raw["hash_now"]?.GetValue<string>(),raw["fingerprint_at_open"]?.GetValue<string>(),raw["fingerprint_now"]?.GetValue<string>());
                 Console.WriteLine(new JsonObject{{"close_without_saving",refusal is null},{"refusal",refusal},{"ownership",refusal is null?DocumentLifecycleCore.OpenedModifiedDiscarded:null}}.ToJsonString());return 0;
             }
+            case "post-job-outcome":
+            {
+                // Input: {action, check_details, action_result, result_spilled, starts:[{path,existed,length,last_write_utc}],
+                // nows:[{path,exists,length,last_write_utc,sha256}], mutating, action_returned}.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var starts=(raw["starts"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new PostJobOutcomeCore.FileAtStart(item["path"]!.GetValue<string>(),item["existed"]!.GetValue<bool>(),item["length"]?.GetValue<long>()??0,item["last_write_utc"]?.GetValue<DateTime>()??default)).ToArray();
+                var nows=(raw["nows"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new PostJobOutcomeCore.FileNow(item["path"]!.GetValue<string>(),item["exists"]!.GetValue<bool>(),item["length"]?.GetValue<long>()??0,item["last_write_utc"]?.GetValue<DateTime>()??default,item["sha256"]?.GetValue<string>())).ToArray();
+                var applies=PostJobOutcomeCore.Applies(raw["mutating"]?.GetValue<bool?>(),raw["action_returned"]?.GetValue<bool>()??false);
+                var result=raw["action_result"];
+                Console.WriteLine(new JsonObject{{"applies",applies},{"details",applies?PostJobOutcomeCore.Details(raw["action"]?.GetValue<string>()??"",raw["check_details"],result,raw["result_spilled"]?.GetValue<bool>()??false,result,starts,nows):null}}.ToJsonString());return 0;
+            }
+            case "dialog-registry-locate":
+            {
+                // Input: {loaded:[{name,location}], existing:[paths], refused_roots?:[paths]} -> {path}.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var loaded=(raw["loaded"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["name"]?.GetValue<string>(),item["location"]?.GetValue<string>())).ToArray();
+                var existing=new HashSet<string>((raw["existing"] as JsonArray??[]).Select(item=>item!.GetValue<string>()),StringComparer.OrdinalIgnoreCase);
+                var refused=raw["refused_roots"] is JsonArray roots?roots.Select(item=>item!.GetValue<string>()).ToArray():null;
+                Console.WriteLine(new JsonObject{{"path",DialogRegistryLocator.Resolve(loaded,existing.Contains,refused)}}.ToJsonString());return 0;
+            }
             case "lifecycle-try-hash":
             {
                 var hash=DocumentLifecycleCore.TryFileSha256(Required(options,"path"));
@@ -477,6 +588,21 @@ static int Run(string[] args)
                 var output=new JsonObject();
                 if(raw["zone"] is JsonObject z){var (zone,reason)=SchZoneMath.Zone(z["x_mils"]!.GetValue<double>(),z["y_mils"]!.GetValue<double>(),z["width_mils"]!.GetValue<double>(),z["height_mils"]!.GetValue<double>(),z["columns"]!.GetValue<int>(),z["rows"]!.GetValue<int>(),z["margin_mils"]!.GetValue<double>());output["zone"]=zone;output["zone_reason"]=reason;}
                 if(raw["region_frame"] is JsonObject f){long[] L(string k)=>f[k]!.AsArray().Select(v=>v!.GetValue<long>()).ToArray();output["looks_absolute"]=RegionFrameCore.LooksAbsolute(L("region_nm"),L("origin_nm"),L("board_bounds_nm"));}
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
+            case "dfm-fix":
+            {
+                // DfmFixCore (pure): {"op": "plan"|"gate"|"simulate", "snapshot": {...}, "plan": {...}, ...}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var snapshot=raw["snapshot"] as JsonObject??new JsonObject();
+                string[]? Ids(string k)=>raw[k] is JsonArray a?a.Select(n=>n!.GetValue<string>()).ToArray():null;
+                JsonObject output=(raw["op"]?.GetValue<string>()) switch
+                {
+                    "plan"=>DfmFixCore.Plan(snapshot),
+                    "gate"=>DfmFixCore.ApplyGate(raw["allow_copper_changes"]?.GetValue<bool>(),raw["expected_plan_sha256"]?.GetValue<string>(),DfmFixCore.Plan(snapshot),Ids("fixes")) is var g?new JsonObject{{"status",g.Status},{"code",g.Code},{"selected",new JsonArray(g.Selected.Select(x=>(JsonNode?)x).ToArray())}}:new JsonObject(),
+                    "simulate"=>DfmFixCore.Simulate(snapshot,DfmFixCore.Plan(snapshot),Ids("fixes")??[]),
+                    var op=>throw new ArgumentException("unknown op "+op)
+                };
                 Console.WriteLine(output.ToJsonString());return 0;
             }
             case "plugin-reliability":
@@ -547,11 +673,32 @@ static int Run(string[] args)
                     ["detail"]=DesignChurnCore.Describe(unrelated,before,after,DesignMerkle.QualifiedHash)}.ToJsonString());
                 return 0;
             }
+            case "meander-plan":
+            {
+                // MeanderCore.Plan (pcb.routing.tuning geometry) for a JSON array of requests; one result object per request.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)MeanderCore.ToJson(MeanderCore.Plan(MeanderCore.FromJson(item!.AsObject()))));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "copper-shape":
             {
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 try{var result=CopperGeometryCore.Build(raw,CopperGeometryCore.ParseFilter(raw["filter"]?.AsObject()??new JsonObject()));Console.WriteLine(result.ToJsonString());return 0;}
                 catch(CopperGeometryCore.FilterException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
+            case "silk-place":
+            case "silk-check":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{JsonNode result=args[0]=="silk-place"?SilkPlacementCore.Place(raw):SilkPlacementCore.Check(raw);Console.WriteLine(result.ToJsonString());return 0;}
+                catch(SilkPlacementCore.InputException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
+            case "placement-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{Console.WriteLine(PlacementPlanCore.Build(raw).ToJsonString());return 0;}
+                catch(PlacementPlanCore.PlanException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
             }
             case "status":
             {

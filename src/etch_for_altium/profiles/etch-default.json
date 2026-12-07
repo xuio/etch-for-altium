@@ -767,6 +767,32 @@
   "exact_clone_symbols": [],
   "autopositioned_text_location_is_derived": true
  },
+ "board": {
+  "designator": {
+   "text_height_mm": 1.0,
+   "stroke_width_mm": 0.15,
+   "rotations_deg": [
+    0,
+    90
+   ],
+   "positions": [
+    "top",
+    "bottom",
+    "left",
+    "right",
+    "top-left",
+    "top-right",
+    "bottom-left",
+    "bottom-right"
+   ],
+   "courtyard_gap_mm": 0.1,
+   "silk_to_silk_mm": 0.15,
+   "silk_to_mask_mm": 0.1,
+   "board_edge_mm": 0.2,
+   "inside_body_fallback": true,
+   "use_board_rules": true
+  }
+ },
  "gates": {
   "required": [
    "datasheet_pin_map_before_style",

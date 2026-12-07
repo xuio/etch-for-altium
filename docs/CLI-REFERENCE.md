@@ -368,17 +368,18 @@ Project snapshot v1.1 remains compatible for existing callers.
 ## Blocking dialogs
 
 Every etch verb (and every MCP daily tool) watches the host's dialog guard while it waits for a
-job, and when a submit is refused because a dialog blocks Altium. A blocking dialog is dismissed
-through the plugin API action `system.dialog.dismiss` (`POST /v1/dialog-policy/dismiss`, token +
-signature like every request): the plugin starts its own shipped `dismiss-altium-dialog.ps1` as a
-separate, hidden, time-bounded helper process in Altium's desktop session. The client sends only the
-latched dialog's title and class (they must match the incident the plugin reported); the helper
-screenshots the screen and the dialog (into `~/.cache/etch/dialogs/`) and posts WM_CLOSE to that
-exact process-owned window only (never buttons, keys or mouse; account/license dialogs are never
-touched), then the guard latch is cleared. This works the same in local and remote mode and needs
-no ssh. The job itself usually ends with an error (the dialog interrupted it); the dialog's text is
-in the screenshot.
-`etch dialog dismiss` does the same by hand; `ETCH_AUTO_DISMISS_DIALOGS=0` turns it off.
+job, and when a submit is refused because a dialog blocks Altium. By default etch only reports such a
+dialog (fail fast: the host latched it because no approved policy admits it in that context) and the
+refused job fails with the guard's error; it never closes the dialog on its own.
+`etch dialog dismiss` closes it by hand through the plugin API action `system.dialog.dismiss`
+(`POST /v1/dialog-policy/dismiss`, token + signature like every request): the plugin starts its own
+shipped `dismiss-altium-dialog.ps1` as a separate, hidden, time-bounded helper process in Altium's
+desktop session. The client sends only the latched dialog's title and class (they must match the
+incident the plugin reported); the helper screenshots the screen and the dialog (into
+`~/.cache/etch/dialogs/`) and posts WM_CLOSE to that exact process-owned window only (never buttons,
+keys or mouse; account/license dialogs are never touched), then the guard latch is cleared. This
+works the same in local and remote mode and needs no ssh. `ETCH_AUTO_DISMISS_DIALOGS=1` makes every
+verb dismiss automatically, as before 1.8.3; `ETCH_AUTO_DISMISS_DIALOGS=0` turns the watch off.
 
 **Sign-in windows.** etch never triggers, uses or completes an Altium 365 / account sign-in. A window whose
 title or class looks like a sign-in (sign in, log in, Altium 365, account, Workspace login) is cancelled or
@@ -444,7 +445,9 @@ via-stitching fill is acknowledged with its OK button by `pcb.stitching.apply` a
   proof that an Altium operation started, completed, or succeeded.
 - The API is bearer-authenticated, action-allowlisted, schema-validated and
   confined to configured filesystem roots. There is no remote shell, generic
-  process launcher or arbitrary script endpoint.
+  process launcher or arbitrary script endpoint. The only processes the plugin
+  starts are the two fixed exceptions listed in MANAGED-API (dialog recovery and
+  the non-interactive Git ref launcher, which never pushes).
 - Productive Altium jobs are serialized. Durable job state, idempotency keys,
   checkpoints, hashes and results live in SQLite.
 - PcbLib images come directly from the active **PcbLib editor**. They are not
@@ -976,11 +979,44 @@ save/readback.
 
 `vcs.initialize`, `vcs.stage`, `vcs.commit`, `vcs.inspect`, `vcs.revert`,
 `vcs.update` and `vcs.push` drive Altium's installed Git provider and typed VCS
-objects; they never shell out to Git. Local repository creation, explicit
+objects; they never shell out to Git (only the read-only `git_refs` block of
+`vcs.inspect` does). Local repository creation, explicit
 stage/commit, modified-file detection and revert have a disposable native canary
 receipt (under `C:\Etch\evidence` on the host). Update and implicit push fail
 immediately with `VCS_REMOTE_REQUIRED` when the project has no upstream.
 The native provider rejects local bare and non-bare push targets, so remote
 update/push stay guarded until validated against an authorized SSH/HTTPS
 upstream.
+
+Branches, tags, fetch and pull: Altium's typed VCS API has no ref operations, so
+`vcs.refs.plan` / `vcs.refs.apply` run the installed Git executable (PATH, the Git
+for Windows default location, or `ETCH_GIT_EXE`) with a fixed argument list, no
+shell, and no prompts (no credential or sign-in window can appear; a remote that
+needs credentials fails with a typed error). Remote URLs and Git errors never carry
+credentials (`https://***@host/...`). `vcs.inspect` adds a read-only `git_refs`
+block: current branch, HEAD, upstream with ahead/behind, branches, tags (annotated
+or not) and remotes.
+
+```bash
+etch call vcs.refs.plan --params '{"project_path": "C:/work/demo/Demo.PrjPcb", "operation": "branch.create", "name": "rev-b"}'
+etch call vcs.refs.apply --params '{"project_path": "C:/work/demo/Demo.PrjPcb", "operation": "branch.create", "name": "rev-b", "expected_plan_hash": "<plan_hash>"}'
+```
+
+| `operation` | Fields | Refuses with |
+|---|---|---|
+| `branch.create` | `name`, optional `start_point` (default HEAD) | `VCS_BRANCH_EXISTS`, `VCS_REF_NAME_INVALID` |
+| `branch.switch` | `name` | `VCS_WORKING_TREE_DIRTY`, `VCS_UNSAVED_DOCUMENTS`, `VCS_CHANGES_OPEN_PROJECT_FILE`, `VCS_ALREADY_ON_BRANCH` |
+| `branch.delete` | `name` | `VCS_BRANCH_IS_CURRENT`, `VCS_BRANCH_NOT_MERGED` (no force delete) |
+| `tag.create` | `name`, `message` (annotated only), optional `target` | `VCS_TAG_EXISTS` (tags are never moved), `VCS_GIT_IDENTITY_REQUIRED` |
+| `tag.delete` | `name` | `VCS_TAG_NOT_FOUND` |
+| `fetch` | optional `remote` (default: the branch's upstream remote, then `origin`) | `VCS_REMOTE_NOT_FOUND`, `VCS_FETCH_FAILED` |
+| `pull` | none (the current branch's upstream) | `VCS_NO_UPSTREAM`, `VCS_PULL_NOT_FAST_FORWARD`, plus the switch refusals |
+
+The plan reports `applicable` and a typed `refusal` instead of failing; apply re-plans
+and refuses a changed plan with `VCS_REF_PLAN_STALE`. A switch or pull closes only
+the open documents whose files change, runs Git, and reopens them natively (the
+result lists each reopened document with its modified flag). Untracked files do not
+block a switch. Pull fetches and then only fast-forwards: it never merges, rebases
+or pushes, and a diverged branch is refused with nothing in the working copy changed.
+`vcs.push` is unchanged and stays on the guarded native route.
 

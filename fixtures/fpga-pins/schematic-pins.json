@@ -1,0 +1,8 @@
+{"designator": "U1", "pins": [
+  {"pin": "A1", "pin_name": "IO_A1", "net": "CLK", "kind": "signal"},
+  {"pin": "A2", "pin_name": "IO_A2", "net": "LED0", "kind": "signal"},
+  {"pin": "B1", "pin_name": "IO_B1", "net": "LED1", "kind": "signal"},
+  {"pin": "B2", "pin_name": "IO_B2", "net": "uart_tx", "kind": "signal"},
+  {"pin": "C1", "pin_name": "IO_C1", "net": "uart_rx", "kind": "signal"},
+  {"pin": "C2", "pin_name": "GND", "net": "GND", "kind": "power"},
+  {"pin": "D1", "pin_name": "IO_D1", "net": null, "kind": "unconnected"}]}

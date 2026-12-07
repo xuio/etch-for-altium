@@ -98,3 +98,36 @@ def test_overlay_build_has_no_active_bar_advisory(monkeypatch):
 def test_setup_prints_the_advisory_once():
     source = (ROOT / "src/etch_for_altium/etch_setup.py").read_text(encoding="utf-8")
     assert source.count("if advisory := active_bar_advisory(") == 2   # install path and --skip-plugin path, once each
+
+
+def test_sch_highlight_hides_and_always_restores_the_active_bar():
+    """Owner D12: the SchDoc highlight hides the Active Bar through Altium's public toolbar toggle for the captures only,
+    restores it in a finally block, refuses when the restore is unproven, and never moves the window itself."""
+    bar = (POC / "RenderActiveBar.cs").read_text(encoding="utf-8")
+    # Route: Altium's runtime View -> Toolbars -> Active Bar entry, read through the public GUI manager.
+    assert '"PLClient:ViewToolsMenuToolbar_"' in bar and "Internal_GetProcessLauncherInfoByID" in bar
+    assert "Internal_GetActionListFromTree" in bar and "GetServerCommand()" in bar and "GetParameters()" in bar
+    assert "RunProcess(client, command, route.Parameters" in bar and "route.Item!.Execute()" in bar
+    assert "ActionDialogPolicy.Start(" not in bar   # an empty allow-list is invalid
+    assert '"UI.UseActiveBar"' in bar and "WriteBoolean" not in bar   # the fallback key is only read
+    assert "ShowWindow(" not in bar and "SendMessage(" not in bar and "PostMessage(" not in bar
+    assert "if (scope.before == 0)" in bar and "WaitFor(before)" in bar
+    highlight = (POC / "RenderHighlight.cs").read_text(encoding="utf-8")
+    sch = highlight[highlight.index("private static object RenderHighlightedSch("):highlight.index("private static JsonObject CaptureHighlightedSch(")]
+    assert sch.index("ActiveBarScope.Hide(client)") < sch.index("CaptureHighlightedSch(") < sch.index("        finally\n")
+    assert "activeBar.Restore();" in sch[sch.index("        finally\n"):]
+    assert '"ACTIVE_BAR_RESTORE_UNPROVEN"' in sch and 'node["active_bar"]' in sch
+    worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+    assert "RenderActiveBar.cs" in worker
+
+
+def test_active_bar_toggle_dialogs_fall_to_the_fail_fast_global_monitor():
+    """The toggle declares no dialog allow-list and presses nothing itself; a dialog it raised meets the global monitor,
+    whose unknown-dialog path blocks (hard stop for the operator) without activating any control."""
+    bar = (POC / "RenderActiveBar.cs").read_text(encoding="utf-8")
+    for pressing in ("BM_CLICK", "WM_CLOSE", "InvokePattern", "ActionDialogPolicy", "Allow("):
+        assert pressing not in bar
+    monitor = (POC / "DialogPolicyMonitor.cs").read_text(encoding="utf-8")
+    unknown = monitor[monitor.index('WriteIncident("blocked-unknown", "DIALOG_POLICY_UNKNOWN"'):]
+    unknown = unknown[:unknown.index("return;")]
+    assert 'Block("DIALOG_POLICY_UNKNOWN"' in unknown and "Invoke" not in unknown

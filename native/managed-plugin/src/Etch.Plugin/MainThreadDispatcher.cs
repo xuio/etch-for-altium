@@ -505,6 +505,10 @@ internal sealed class MainThreadDispatcher
             ActionCapability? capability = null;
             IDisposable? selfWriteLease = null;
             DocumentLifecycleSession? lifecycle = null;
+            // Set once the action's own call returned: a later failure (lifecycle, Messages) is a post-job failure and,
+            // for a writing action, keeps the action's result (PostJobOutcomeCore: committed_unverified, never success).
+            var actionReturned = false;
+            Etch.ProviderData.PostJobOutcomeCore.FileAtStart[] filesAtStart = [];
             try
             {
                 capability = ReloadableWorkerHost.FindCapability(job.Action)!;
@@ -518,6 +522,8 @@ internal sealed class MainThreadDispatcher
                 if (capability.Mutating)
                     UpgradeGateState.RequireCurrent(job.Action);
                 job.DocumentLease = DocumentLease.Acquire(job, capability.Mutating);
+                if (capability.Mutating)
+                    filesAtStart = PostJobEvidence.Snapshot(job.Params);
                 lifecycle = DocumentLifecycleSession.Begin(job, _client);
                 job.TimingsMs["dispatch_preflight"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                 stage.Restart();
@@ -549,6 +555,7 @@ internal sealed class MainThreadDispatcher
                 job.TimingsMs["native_action"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                 stage.Restart();
                 nativeResult = result;   // serialized on the completion lane ("job.serialize" span there)
+                actionReturned = true;
                 if (validationRun is not null) NativeBindings.EndValidation(validationRun, true);
             }
             catch (Exception ex)
@@ -599,7 +606,7 @@ internal sealed class MainThreadDispatcher
                             action = job.Action,
                             new_error_count = job.Messages.Delta.NewErrorCount,
                             message_artifact = job.Messages.Artifact?.Path,
-                            result_preserved = true
+                            result_preserved = Etch.ProviderData.PostJobOutcomeCore.Applies(capability?.Mutating, actionReturned)
                         });
                     }
                     if (capability?.Mutating == true && outcome == "succeeded")
@@ -623,8 +630,11 @@ internal sealed class MainThreadDispatcher
                 var mutating = capability?.Mutating == true;
                 var finalOutcome = outcome;
                 var result = finalOutcome == "succeeded" ? nativeResult : null;
+                // A post-job check failed after a writing action returned: the result is kept in the error, not dropped.
+                var preserved = finalOutcome != "succeeded" && Etch.ProviderData.PostJobOutcomeCore.Applies(capability?.Mutating, actionReturned) ? nativeResult : null;
+                var starts = filesAtStart;
                 var milliseconds = elapsed.Elapsed.TotalMilliseconds;
-                _completions.Enqueue(() => Complete(job, followers, finalOutcome, result, mutating, milliseconds));
+                _completions.Enqueue(() => Complete(job, followers, finalOutcome, result, mutating, milliseconds, preserved, starts));
                 Volatile.Write(ref _currentActivity, null);
             }
         }
@@ -633,7 +643,7 @@ internal sealed class MainThreadDispatcher
     /// <summary>Completion lane (one ordered background consumer): result bytes and spill file, terminal journal before
     /// the terminal state, the event, the access-log row, then the coalesced followers. Output bytes are the ones the
     /// UI thread produced before 1.8 (same serializer, same object).</summary>
-    private void Complete(ManagedJob job, ManagedJob[] followers, string outcome, object? result, bool mutating, double milliseconds)
+    private void Complete(ManagedJob job, ManagedJob[] followers, string outcome, object? result, bool mutating, double milliseconds, object? preserved = null, Etch.ProviderData.PostJobOutcomeCore.FileAtStart[]? filesAtStart = null)
     {
         // "job.complete" (completion lane): what used to be the end of the UI thread's "job.finalize";
         // "job.serialize" keeps its meaning (the result's JSON bytes and spill file), now off the UI thread.
@@ -667,6 +677,18 @@ internal sealed class MainThreadDispatcher
                     action_ran = true
                 });
                 JobErrorLog.Write(job.Id, "error", ex.ToString());
+            }
+        }
+        if (outcome != "succeeded" && preserved is not null && job.Error is { } postJobError)
+        {
+            // The action returned and may have written; a post-job check failed. The job stays failed, and its error
+            // keeps the action's own result, evidence paths, declared files (hash, change) and the rollback decision.
+            using var preserveSpan = Prof.Span("job.preserve_result", action);
+            try { job.Error = postJobError with { Details = PostJobEvidence.Details(job, postJobError, preserved, filesAtStart ?? [], MaxSingleResultBytes) }; }
+            catch (Exception ex)
+            {
+                JobErrorLog.Write(job.Id, "post-job-evidence", ex.ToString());
+                job.Error = postJobError with { Details = PostJobEvidence.Minimal(postJobError, ex.GetType().Name) };
             }
         }
         job.CompletedUtc = DateTimeOffset.UtcNow;

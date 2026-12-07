@@ -864,7 +864,10 @@ internal static class PcbActions
         var canonical = JsonSerializer.Serialize(payload);
         return new Snapshot(payload.path, payload.board_file_name, payload.layers, payload.rules, payload.board_outline, payload.board_dimensions, payload.board_content_bounds,
             payload.impedance_profiles, payload.impedance_rule_constraints, payload.physical_plausibility,
-            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant(), payload.authority);
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant(), payload.authority)
+        {
+            rule_system = PcbRuleSystem.Of(board)
+        };
     }
 
     private static BoardOutlineReadback InspectBoardOutline(PCB.IPCB_Board board)
@@ -972,6 +975,11 @@ internal static class PcbActions
         }
         return count == 0 ? new(0, typeCounts, new object[0], 0, 0, 0, 0) : new(count, typeCounts, [.. samples], minX, minY, maxX, maxY);
     }
+
+    internal static void ClosePath(IClient client, string path) => ClosePcbPath(client, path);
+
+    /// <summary>The native state hash pcb.board_shape.apply guards with (expected_native_hash).</summary>
+    internal static string NativeStateHash(string path, PCB.IPCB_Board board) => BuildSnapshot(path, board).native_state_hash;
 
     private static void ClosePcbPath(IClient client, string path)
     {
@@ -1454,5 +1462,9 @@ internal static class PcbActions
     private sealed record OutlineDimensionsReadback(long width_internal, long height_internal, double width_mm, double height_mm);
     private sealed record ContentBoundsReadback(int ObjectCount, Dictionary<string, int> ObjectTypeCounts, object[] ObjectSamples, long X1, long Y1, long X2, long Y2);
     private sealed record PhysicalPlausibilityReadback(bool plausible, string[] warnings);
-    private sealed record Snapshot(string path, string board_file_name, object[] layers, RuleReadback[] rules, BoardOutlineReadback board_outline, OutlineDimensionsReadback board_dimensions, object board_content_bounds, object[] impedance_profiles, RuleReadback[] impedance_rule_constraints, PhysicalPlausibilityReadback physical_plausibility, string native_state_hash, string authority);
+    private sealed record Snapshot(string path, string board_file_name, object[] layers, RuleReadback[] rules, BoardOutlineReadback board_outline, OutlineDimensionsReadback board_dimensions, object board_content_bounds, object[] impedance_profiles, RuleReadback[] impedance_rule_constraints, PhysicalPlausibilityReadback physical_plausibility, string native_state_hash, string authority)
+    {
+        /// <summary>classic | constraint_manager (IPCB_BoardEx.GetState_UseConstraintManager); outside native_state_hash.</summary>
+        public string? rule_system { get; init; }
+    }
 }

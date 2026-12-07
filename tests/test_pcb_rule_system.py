@@ -1,0 +1,176 @@
+"""Classic rules versus the Constraint Manager (PcbRuleSystem.cs): detect, read, refuse, migrate only on confirm."""
+from pathlib import Path
+
+from etch_for_altium.etch_mcp_capabilities import ACTIONS
+
+ROOT = Path(__file__).resolve().parents[1] / "native/managed-plugin"
+PLUGIN = ROOT / "src/Etch.Plugin"
+SOURCE = (PLUGIN / "PcbRuleSystem.cs").read_text()
+
+
+def _between(text: str, start: str, end: str) -> str:
+    return text[text.index(start):text.index(end, text.index(start))]
+
+
+def test_detection_uses_typed_board_and_project_switches():
+    assert "((RT_PCB.IPCB_BoardEx)(object)board).GetState_UseConstraintManager()" in SOURCE
+    assert "properties.DM_ConstraintManagerFlow()" in SOURCE
+    assert 'internal const string Classic = "classic";' in SOURCE
+    assert 'internal const string ConstraintManager = "constraint_manager";' in SOURCE
+
+
+def test_etch_never_switches_a_board_or_project_by_itself():
+    # Only the confirmed migration calls Altium's switch, and no board setter is used anywhere.
+    for path in PLUGIN.glob("*.cs"):
+        text = path.read_text()
+        assert "SetState_UseConstraintManager" not in text, path.name
+        assert "SetIsConstraintManagerFlowEnabled" not in text, path.name
+        if path.name != "PcbRuleSystem.cs":
+            assert "DM_MigrateToConstraintManagerFlow" not in text, path.name
+    for forbidden in ("ReOverlay", "File.WriteAllBytes", "File.WriteAllText", "SendInput", "PostMessage"):
+        assert forbidden not in SOURCE, forbidden
+
+
+def test_inspect_is_read_only_and_checks_the_file():
+    inspect = _between(SOURCE, "internal static object Inspect(", "internal static object ProjectReadback(")
+    for forbidden in ("DoSafeFileSave", "SetModified", "SetState_", "AddOrUpdate", "Remove"):
+        assert forbidden not in inspect, forbidden
+    assert 'throw new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", path);' in inspect
+    assert "board_migration_pending" in inspect
+
+
+def test_migration_needs_literal_true_confirm_and_hash_and_backs_up():
+    migrate = _between(SOURCE, "internal static object Migrate(", "private static string[] PcbPaths(")
+    confirm = migrate.index("confirm.ValueKind != JsonValueKind.True")
+    assert confirm < migrate.index("DM_MigrateToConstraintManagerFlow()")
+    assert '"MIGRATION_CONFIRM_REQUIRED"' in migrate
+    assert '"NATIVE_STATE_STALE"' in migrate
+    assert migrate.index("File.Copy(Path.Combine(folder, file), Path.Combine(backup, file), false)") < migrate.index(
+        "DM_MigrateToConstraintManagerFlow()")
+    assert '"CONSTRAINT_MIGRATION_ROLLED_BACK"' in migrate and "Restore(client, folder, backup" in migrate
+    assert 'status = "already_constraint_manager"' in migrate
+
+
+def test_every_classic_rule_writer_refuses_a_constraint_manager_board():
+    rules = (PLUGIN / "PcbRuleActions.cs").read_text()
+    apply = _between(rules, "internal static object Apply(", "var server = PCB.GlobalVars.PCBServer")
+    assert 'PcbRuleSystem.RequireClassic(board, "pcb.rules.apply", path);' in apply
+    for name in ("PcbRuleImportActions.cs", "PcbRuleExportActions.cs"):
+        text = (PLUGIN / name).read_text()
+        guard = text.index("PcbRuleSystem.RequireClassicAt(client, path, Action);")
+        assert guard < text.index("ForegroundLease.Acquire();"), name
+    design = (PLUGIN / "DesignPcbStateActions.cs").read_text()
+    guard = design.index('PcbRuleSystem.RequireClassic(board, "design.pcb.apply", input.Path);')
+    assert design.index("if (ruleResources.Length > 0)") < guard < design.index("ApplyRules(board, server, ruleResources")
+    assert 'RefusalCode = "PCB_RULE_SYSTEM_CONSTRAINT_MANAGER"' in SOURCE
+
+
+def test_inspect_actions_report_the_rule_system():
+    assert "rule_system = PcbRuleSystem.Of(board)," in (PLUGIN / "BoardSetupActions.cs").read_text()
+    pcb = (PLUGIN / "PcbActions.cs").read_text()
+    snapshot = _between(pcb, "var canonical = JsonSerializer.Serialize(payload);", "private static BoardOutlineReadback")
+    # Outside the native_state_hash: the canonical payload is hashed before rule_system is set.
+    assert "rule_system = PcbRuleSystem.Of(board)" in snapshot
+    assert "rule_system = PcbRuleSystem.ProjectRuleSystem(project)," in (PLUGIN / "ProjectScaffoldActions.cs").read_text()
+
+
+def test_registered_in_catalogue_dispatch_worker_and_mcp():
+    catalogue = (PLUGIN / "CapabilityCatalog.cs").read_text()
+    assert 'new("pcb.constraints.inspect", "pcb", "available", false,' in catalogue
+    assert 'new("project.constraint_manager.migrate", "project", "available", true,' in catalogue
+    dispatch = (PLUGIN / "ManagedActions.cs").read_text()
+    assert '"pcb.constraints.inspect" => PcbRuleSystem.Inspect(client, parameters),' in dispatch
+    assert '"project.constraint_manager.migrate" => PcbRuleSystem.Migrate(client, parameters),' in dispatch
+    assert "PcbRuleSystem.cs" in (ROOT / "src/Etch.Worker/Etch.Worker.csproj").read_text()
+    assert ACTIONS["pcb.constraints.inspect"]["effect"] == "read"
+    migrate = ACTIONS["project.constraint_manager.migrate"]
+    assert migrate["effect"] == "write-design"
+    assert migrate["params"]["confirm_migration"] == "restricted-flag"
+
+
+BOARD = (PLUGIN / "PcbBoardConstraintMigration.cs").read_text()
+
+
+def test_board_scope_is_dispatched_and_other_scopes_refused():
+    migrate = _between(SOURCE, "internal static object Migrate(", "private static string[] PcbPaths(")
+    assert 'if (scope == "board")\n            return PcbBoardConstraintMigration.Migrate(client, parameters);' in migrate
+    assert '"SCOPE_INVALID"' in migrate
+    assert migrate.index('"SCOPE_INVALID"') < migrate.index("DM_MigrateToConstraintManagerFlow()")
+    assert "PcbBoardConstraintMigration.cs" in (ROOT / "src/Etch.Worker/Etch.Worker.csproj").read_text()
+
+
+def test_board_migration_guards_run_before_any_change():
+    body = _between(BOARD, "internal static object Migrate(", "private sealed record BoardSnapshot(")
+    first_change = body.index("Directory.CreateDirectory(backup);")
+    for guard in ('"MIGRATION_CONFIRM_REQUIRED"', '"CANDIDATE_TARGET_REQUIRED"', "ServerConfig.IsCandidateOrDaily(path)",
+                  '"NATIVE_STATE_STALE"', '"BOARD_NOT_IN_PROJECT"', '"UNSAVED_DOCUMENT_CHANGES"', '"PROJECT_NOT_CONSTRAINT_MANAGER"',
+                  'status = "already_constraint_manager"'):
+        assert body.index(guard) < first_change, guard
+    assert body.index("confirm.ValueKind != JsonValueKind.True") < body.index("config.RequireAllowedPath")
+
+
+def test_board_migration_uses_altiums_registered_commands_under_one_declared_dialog():
+    body = _between(BOARD, "internal static object Migrate(", "private sealed record BoardSnapshot(")
+    assert 'OpenProcess = "ConstraintsManager:OpenPcbConstraintsManager"' in BOARD
+    assert 'SaveProcess = "ConstraintsManager:Save"' in BOARD
+    assert 'CloseProcess = "WorkspaceManager:CloseObject"' in BOARD
+    session = body.index("ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, AdvancedKeyErrorOnly")
+    assert session < body.index("NativeProcessPolicy.Dispatch(client, OpenProcess") < body.index("NativeProcessPolicy.Dispatch(client, SaveProcess")
+    # The Constraint Manager document closes through its own File menu command before the board closes.
+    assert body.index("NativeProcessPolicy.Dispatch(client, CloseProcess") < body.index("CloseBoardWithConstraintViews(client, path);")
+    # Exactly one declaration: Altium's own error, pressed only on Close, only after an exact registry fingerprint check.
+    declared = _between(BOARD, "AdvancedKeyErrorOnly =", "internal static string VerifyAdvancedKeyError(")
+    # Two declarations of the same dialog: the H67 form pressed only on Close, the H87 crash-report form closed only
+    # with WM_CLOSE (its "Send and Close" button is never pressed); both after an exact registry fingerprint check.
+    assert declared.count("new(") == 4 and '"TShowException", "Error", "TXPSplitButton", "Close"' in declared
+    assert 'Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyError)' in declared
+    send = declared[declared.index("AdvancedKeyErrorSendVariantAlias"):]
+    assert '"TShowException", "Error", "TXPSplitButton", "Send and Close"' in send
+    assert "Activation: ActionDialogPolicy.ControlActivation.WindowClose" in send
+    assert 'Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyErrorSendVariant)' in send
+    assert "Deferred" not in declared and "HandleDeclared(" not in BOARD
+    for forbidden in ("SetState_UseConstraintManager", "SetState_ConstraintManagerData", "ReOverlay", "SendInput", "PostMessage",
+                      "File.WriteAllBytes", "File.WriteAllText", "wsm.Save"):
+        assert forbidden not in BOARD, forbidden
+    # The only activation the board code names is the WM_CLOSE of the crash-report form (no button press).
+    assert BOARD.count("ControlActivation") == 1 and "ControlActivation.WindowClose" in BOARD
+
+
+def test_board_migration_admits_the_error_only_after_the_constraint_manager_document_closes():
+    body = _between(BOARD, "internal static object Migrate(", "private sealed record BoardSnapshot(")
+    assert body.index("_admitAdvancedKeyError = false;") < body.index("NativeProcessPolicy.Dispatch(client, OpenProcess")
+    assert body.index('phase = "close-constraint-manager-view";') < body.index("_admitAdvancedKeyError = true;") < body.index("NativeProcessPolicy.Dispatch(client, CloseProcess")
+    verify = _between(BOARD, "internal static string VerifyAdvancedKeyError(", "private static string? RegistryFingerprint(")
+    assert verify.index("if (!_admitAdvancedKeyError)") < verify.index("ActionDialogPolicy.ContentSha256(window)")
+    assert '"CONSTRAINT_DIALOG_OUT_OF_SCOPE"' in verify and '"CONSTRAINT_DIALOG_FINGERPRINT_MISMATCH"' in verify and '"CONSTRAINT_DIALOG_POLICY_MISSING"' in verify
+    assert 'status = "dialog_absorbed"' in verify
+    # The receipt reaches both the result and the rollback details; the rollback runs under the same declaration.
+    assert body.count("dialog_absorbed = Absorbed.ToArray()") == 2
+    rollback = _between(body, "catch (Exception error)", '"CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK"')
+    assert rollback.index("ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, AdvancedKeyErrorOnly") < rollback.index("Restore(client, folder, backup, filesBefore, path, project);")
+    assert "finally { _admitAdvancedKeyError = false; }" in rollback
+
+
+def test_board_migration_reads_back_from_a_fresh_open_and_restores_on_mismatch():
+    body = _between(BOARD, "internal static object Migrate(", "private sealed record BoardSnapshot(")
+    reopen = body.index("after = Snapshot(OpenBoard(client, path));")
+    assert body.index("CloseBoardWithConstraintViews(client, path);") < reopen
+    assert "IClientHelper.CloseDocument" not in BOARD  # the CM document closes with its board only
+    for check in ("after.RuleSystem != PcbRuleSystem.ConstraintManager", "after.Data.Length == 0",
+                  "after.RulesSha256 != before.RulesSha256", "advanced.Except(after.RuleNames"):
+        assert reopen < body.index(check), check
+    assert '"CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK"' in body and "Restore(client, folder, backup, filesBefore, path, project);" in body
+    restore = _between(BOARD, "private static void Restore(", "private static object Describe(")
+    assert "File.Copy(Path.Combine(backup, file), Path.Combine(folder, file), true);" in restore
+
+
+def test_advanced_rule_names_come_from_the_constraint_document():
+    assert 'element.Name.LocalName == "RuleData"' in BOARD
+    assert "data.IndexOf('<')" in BOARD and "XDocument.Parse(data[start..])" in BOARD
+    assert '"CONSTRAINT_DATA_UNREADABLE"' in BOARD
+
+
+def test_board_scope_params_in_mcp():
+    migrate = ACTIONS["project.constraint_manager.migrate"]
+    assert migrate["params"]["scope"] == "value"
+    assert migrate["params"]["path"] == "design-doc"

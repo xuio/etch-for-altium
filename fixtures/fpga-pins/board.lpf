@@ -1,0 +1,8 @@
+# Preferences
+BLOCK RESETPATHS;
+LOCATE COMP "clk" SITE "A1";
+IOBUF PORT "clk" IO_TYPE=LVCMOS33;
+LOCATE COMP "led[0]" SITE "A2";
+LOCATE COMP "led[1]" SITE "B1";
+LOCATE COMP "uart_tx" SITE "B2";
+LOCATE COMP "uart_rx" SITE "C1";

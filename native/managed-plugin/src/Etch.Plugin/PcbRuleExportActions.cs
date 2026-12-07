@@ -40,6 +40,7 @@ internal static class PcbRuleExportActions
         var existing = IClientHelper.GetDocumentByPath(client, path);
         if (existing is not null && existing.GetModified()) throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         AutomationModule.LeaseDocumentPaths([path]);
+        PcbRuleSystem.RequireClassicAt(client, path, Action);
         var opened = existing is null;
         Directory.CreateDirectory(Path.GetDirectoryName(rulesFile)!);
         // Altium writes a fresh temporary name (no overwrite prompt); it replaces the target only after the readback.

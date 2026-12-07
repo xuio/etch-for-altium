@@ -1037,7 +1037,8 @@
         "src/Etch.Worker/*.cs"
       ],
       "exclude": [
-        "src/Etch.Plugin/DialogRecovery.cs"
+        "src/Etch.Plugin/DialogRecovery.cs",
+        "src/Etch.Plugin/GitProcess.cs"
       ],
       "patterns": [
         "ProcessStartInfo",
@@ -1047,8 +1048,8 @@
         "System.Diagnostics.Process.Start",
         "System.Diagnostics.ProcessStartInfo"
       ],
-      "reason": "The in-Altium plugin exposes typed native actions only and never a generic process or shell endpoint: an HTTP client must not be able to run arbitrary commands on the host, and VCS actions drive Altium's installed Git provider instead of shelling out to git against documents Altium holds open.",
-      "source": "README vcs.* section; replaces test_project_environment_messages_grids_and_git_are_typed_native_surfaces; sole exception (owner 2026-12-04): DialogRecovery.cs starts the plugin's own shipped dismiss script (fixed powershell.exe, no client input on the command line) for system.dialog.dismiss"
+      "reason": "The in-Altium plugin exposes typed native actions only and never a generic process or shell endpoint: an HTTP client must not be able to run arbitrary commands on the host. Commit, stage, revert, update and push drive Altium's installed Git provider; only the ref operations Altium has no API for (branch, tag, fetch, fast-forward pull, ref readback) run git through the allow-listed launcher.",
+      "source": "README vcs.* section; replaces test_project_environment_messages_grids_and_git_are_typed_native_surfaces; exceptions: (1, owner 2026-12-04) DialogRecovery.cs starts the plugin's own shipped dismiss script (fixed powershell.exe, no client input on the command line) for system.dialog.dismiss; (2, owner 2026-12-07) GitProcess.cs starts only git.exe with fixed argument lists from VcsGitCore, no shell, non-interactive, credentials redacted, allow-listed subcommands, push always refused"
     },
     {
       "id": "render-3d-switch-at-zero-animation",
@@ -1618,6 +1619,20 @@
       ],
       "reason": "The 26.12 wide generation member is found at runtime by name and exact (string, string) signature on the IWSM_Outputer interface Altium loaded (the plugin compiles against 26.10 references, which lack it); without it the older member runs unchanged, and the wide member receives the same per-run overrides record as a string. No build number is compared.",
       "source": "live probe 2026-12-06 on 26.12.2.9"
+    },
+    {
+      "id": "importer-never-opens-wizard-dialogs",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "patterns": [
+        "\\.EditOptions\\(",
+        "\\.DisplayDialog\\(",
+        "\\.ImportFile\\("
+      ],
+      "reason": "AD26 ImporterManager: IImporterFile.EditOptions, IImporterController.DisplayDialog and IImporterController.ImportFile open the modal Import Wizard or its options dialog. project.import runs CreateImporterFile, Analyze and Import with the importer's default options only.",
+      "source": "project.import (KiCad import through the ImporterManager controller)"
     }
   ]
 }
