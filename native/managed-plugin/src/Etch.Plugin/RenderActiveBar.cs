@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
 using DXP;
 
 namespace Etch.Plugin;
@@ -11,12 +10,12 @@ namespace Etch.Plugin;
 /// capture of a highlighted sheet is refused RENDER_CANVAS_OBSCURED while it shows (the vector export does not
 /// draw Altium's filter highlight). Altium's own toolbar toggle - the public process launcher
 /// <c>Client:CustomizeResources</c> with <c>Action=Toggle | ObjectKind=Tree | ID=TopBarSchematic</c>, the same
-/// process and parameter shape as the editor's View -> Toolbars entries in the installed resource files - hides it.
+/// process and parameter shape as the editor's View -> Toolbars entries in the installed resource files - hides it
+/// (dispatched through NativeProcessPolicy like every other process; dialogs fall to the global dialog monitor).
 /// The scope records whether the bar covers the canvas, toggles it only then, and always toggles it back
 /// (<see cref="ActiveBarScope.Restore"/> in a finally block, also after a failed capture), then reads back that the
 /// bar covers the canvas again. The readback only reads window class, visibility and position; no window is
-/// shown, hidden or sent a message by this code. A dialog during either toggle is closed by the dialog policy
-/// and fails the step (no sign-in or account dialog is ever completed).</summary>
+/// shown, hidden or sent a message by this code. No sign-in or account dialog is ever completed.</summary>
 internal static partial class RenderActions
 {
     internal const string ActiveBarWindowClass = "TDxpSideBar";
@@ -82,22 +81,20 @@ internal static partial class RenderActions
             steps
         };
 
+        /// <summary>One dispatch of the toggle through NativeProcessPolicy (RunProcess). No action allow-list is declared
+        /// (an action allow-list must name at least one dialog), so any dialog it raised is handled by the global dialog
+        /// monitor (unknown dialogs closed, sign-in/account dialogs cancelled, job hard stop). Never throws.</summary>
         private bool Toggle(string step)
         {
             var parameters = ActiveBarToggleParameters;
             Exception? failure = null;
-            ActionDialogPolicy.Event[] events;
-            using (var policy = ActionDialogPolicy.Start("render.document", [], TimeSpan.FromSeconds(10)))
+            try
             {
-                try
-                {
-                    RunProcess(client, ActiveBarToggleProcess, parameters);
-                }
-                catch (Exception error) { failure = error; }
-                events = policy.Complete(TimeSpan.FromMilliseconds(300));
+                RunProcess(client, ActiveBarToggleProcess, parameters);
             }
-            steps.Add(new { step, dispatched = failure is null, error = failure?.Message, dialogs = events.Select(value => new { value.Status, value.DialogClass }).ToArray() });
-            return failure is null && events.Length == 0;
+            catch (Exception error) { failure = error; }
+            steps.Add(new { step, dispatched = failure is null, error = failure?.Message });
+            return failure is null;
         }
 
         /// <summary>Pumps until the number of Active Bar windows over the canvas equals <paramref name="expected"/>

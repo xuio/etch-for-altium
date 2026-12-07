@@ -105,7 +105,7 @@ def test_sch_highlight_hides_and_always_restores_the_active_bar():
     restores it in a finally block, refuses when the restore is unproven, and never moves the window itself."""
     bar = (POC / "RenderActiveBar.cs").read_text(encoding="utf-8")
     assert '"Client:CustomizeResources"' in bar and '"Action=Toggle | ObjectKind=Tree | ID=TopBarSchematic"' in bar
-    assert "RunProcess(client, ActiveBarToggleProcess" in bar and "ActionDialogPolicy.Start(" in bar
+    assert "RunProcess(client, ActiveBarToggleProcess" in bar and "ActionDialogPolicy.Start(" not in bar   # an empty allow-list is invalid
     assert "ShowWindow(" not in bar and "SendMessage(" not in bar and "PostMessage(" not in bar
     assert "if (scope.before == 0)" in bar and "WaitFor(before)" in bar
     highlight = (POC / "RenderHighlight.cs").read_text(encoding="utf-8")
