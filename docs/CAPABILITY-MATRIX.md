@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **332**.
+Total actions: **334**.
 
 ## connectivity
 
@@ -390,6 +390,8 @@ Total actions: **332**.
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
 | `altium.settings.apply` | `available` | yes | yes | Change reviewed Altium preferences through their public setters; each change names its expected current value, is read back and rolled back if Altium does not adopt it. Refused while another Altium instance runs. |
+| `altium.settings.backup_probe` | `available-diagnostic` | yes | yes | Probe Altium's own preference backup (IServerInternalOptionsManager.SaveSettingsToFiles) into a new folder under the instance work root, optionally reload the same file (LoadSettingsFromFiles) and compare the settings census fingerprint before and after; dialogs fail fast through the global dialog policy. |
+| `altium.settings.census` | `available` | no | yes | Read-only machine census of the Altium preference surface: every Advanced Settings name (IInternalOptionsReader.GetOptions) behind a fail-closed deny filter applied before any read, scalar values and defaults only (strings never read), public getter/setter pairs of the typed PCB/schematic preference interfaces, and IOptionsManager key names per server; build-stamped catalogue entries with read/write route and risk tier. |
 | `altium.settings.get` | `available` | no | yes | Read the reviewed Altium preferences: Advanced Settings (type, value, default, visible, beta), PCB editor options and schematic preferences through public typed interfaces, with a full and an engine-settings fingerprint; license/account/sign-in names are never read. |
 | `bulk.execute` | `available` | yes | yes | Execute a bounded ordered batch of promoted typed actions with per-item results and timings. |
 | `change_set.apply` | `available` | yes | yes | Execute promoted SDK actions with all-resource backup, rollback and close/reopen verification. |

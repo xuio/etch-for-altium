@@ -60,7 +60,7 @@ internal static class SettingsActions
         "Schematic.ShowRecursiveParametersInIPP", "Schematic.SmartComponentPlacement", "Schematic.UI.ShowMoreOrLessParameters",
         "Schematic.UndoStackSize", "Schematic.UseAutomaticCrossReferences", "Schematic.UseAutomaticSheetNumbering",
         "System.MBAEngine.UseOpenCascade", "System.Multithreading.All", "System.Multithreading.Compiler",
-        "System.UI.SoftwareRender",
+        "System.UI.SoftwareRender", "UI.UseActiveBar",
     ];
 
     // Reviewed public scalar getters; the setter is the matching SetState_/Set_ member when one exists.
@@ -169,12 +169,13 @@ internal static class SettingsActions
     /// <summary><c>altium.settings.apply</c>: write reviewed settings, each guarded by its expected current value.</summary>
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "altium.settings.apply params", "changes");
+        JsonFields.Only(parameters, "altium.settings.apply params", "changes", "allow_other_altium");
+        var allowOtherAltium = JsonFields.Bool(parameters, "allow_other_altium", false);
         if (!parameters.TryGetProperty("changes", out var changesElement) || changesElement.ValueKind != JsonValueKind.Array || changesElement.GetArrayLength() is < 1 or > 64)
             throw new ApiException(400, "SETTINGS_CHANGES_REQUIRED", "Provide 1-64 changes as {section, key, from, to}.");
         // Altium writes preferences on exit; a second process exiting later would overwrite these.
         var altiumProcesses = Process.GetProcessesByName("X2").Length;
-        if (altiumProcesses > 1)
+        if (altiumProcesses > 1 && !allowOtherAltium)
             throw new ApiException(409, "SETTINGS_OTHER_ALTIUM_RUNNING", "Close every other Altium instance before changing global preferences.", new { altium_processes = altiumProcesses });
         var changes = changesElement.EnumerateArray().Select(value =>
         {
@@ -237,9 +238,19 @@ internal static class SettingsActions
             changes = plan.Select(item => new { section = item.current.Section, key = item.current.Key, from = item.current.Value, to = item.to }).ToArray(),
             settings = Describe(after, false),
             persisted = "Altium writes preferences to disk when it exits normally; some engine settings take effect only after a restart.",
+            other_altium_processes = altiumProcesses - 1,
+            shared_preferences_warning = altiumProcesses > 1 ? "Other Altium processes of this Windows user run; one that exits normally later may write its own values back." : null,
             authority = "public IInternalOptions writer / IPCB_SystemOptions / ISch_Preferences setters with per-key expected value, readback and rollback"
         };
     }
+
+    internal static bool IsDeniedName(string name) => DeniedName.IsMatch(name);
+    internal static bool IsReviewedAdvanced(string key) => AdvancedKeys.Contains(key, StringComparer.Ordinal);
+    internal static bool IsReviewedTyped(Type contract, string getter) =>
+        contract == typeof(PCB.IPCB_SystemOptions) ? PcbGetters.Contains(getter, StringComparer.Ordinal)
+        : contract == typeof(SCH.ISch_Preferences) && SchGetters.Contains(getter, StringComparer.Ordinal);
+    internal static string KeyOfGetter(string getter) => KeyOf(getter);
+    internal static string AltiumVersionStamp() => AltiumVersion();
 
     /// <summary>The engine settings fingerprint for receipts (read-only).</summary>
     internal static object EngineSummary(IClient client) => Describe(Census(client, EngineKeys), true);

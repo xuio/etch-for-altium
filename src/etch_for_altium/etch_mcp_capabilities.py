@@ -82,7 +82,9 @@ def _d(effect: str, params: dict | None = None, **extra: object) -> dict:
 ACTIONS: dict[str, dict] = {
     'altium.selection.get': _d('read', {"page": "value", "page_size": "value", "snapshot_id": "handle"}),
     'altium.selection.validate': _d('read', {"objects": "value", "snapshot_id": "handle"}),
-    'altium.settings.apply': _d('write-host', {"changes": "value"}),
+    'altium.settings.apply': _d('write-host', {"changes": "value", "allow_other_altium": "value"}),
+    'altium.settings.backup_probe': _d('write-host', {"load_verify": "value"}),
+    'altium.settings.census': _d('read', {}),
     'altium.settings.get': _d('read', {"engine_only": "value"}),
     'bom.activebom.apply': _d('write-design', {
         "bom_path": "design-doc", "desired": "value", "expected_bom_sha256": "handle", "expected_plan_hash": "handle",

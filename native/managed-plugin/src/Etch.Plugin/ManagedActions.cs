@@ -360,6 +360,8 @@ internal static class ManagedActions
         "system.native_bindings.status" => NativeBindings.Status(client, parameters),
         "altium.settings.get" => SettingsActions.Get(client, parameters),
         "altium.settings.apply" => SettingsActions.Apply(client, parameters),
+        "altium.settings.census" => SettingsCensus.Census(client, parameters),
+        "altium.settings.backup_probe" => SettingsCensus.BackupProbe(client, parameters),
         "system.upgrade_gate.fingerprint" => UpgradeGateState.FingerprintAction(parameters),
         "system.upgrade_gate.status" => UpgradeGateState.Status(parameters),
         "system.upgrade_gate.run" => UpgradeGateState.Run(client, parameters),

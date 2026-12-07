@@ -33,8 +33,29 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "allow_other_altium": "value",
         "changes": "value"
       }
+    },
+    {
+      "action": "altium.settings.backup_probe",
+      "description": "Probe Altium's own preference backup (IServerInternalOptionsManager.SaveSettingsToFiles) into a new folder under the instance work root, optionally reload the same file (LoadSettingsFromFiles) and compare the settings census fingerprint before and after; dialogs fail fast through the global dialog policy.",
+      "effect": "write-host",
+      "family": "system",
+      "maturity": "available-diagnostic",
+      "mutating": true,
+      "params": {
+        "load_verify": "value"
+      }
+    },
+    {
+      "action": "altium.settings.census",
+      "description": "Read-only machine census of the Altium preference surface: every Advanced Settings name (IInternalOptionsReader.GetOptions) behind a fail-closed deny filter applied before any read, scalar values and defaults only (strings never read), public getter/setter pairs of the typed PCB/schematic preference interfaces, and IOptionsManager key names per server; build-stamped catalogue entries with read/write route and risk tier.",
+      "effect": "read",
+      "family": "system",
+      "maturity": "available",
+      "mutating": false,
+      "params": {}
     },
     {
       "action": "altium.settings.get",

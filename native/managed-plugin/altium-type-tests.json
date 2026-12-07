@@ -563,6 +563,18 @@
     "Etch.Worker/WorkerEntry.cs|as|IClient": {
       "count": 1,
       "category": "single-kind-source"
+    },
+    "Etch.Plugin/SettingsCensus.cs|as|DXP.IInternalOptions": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SettingsCensus.cs|is not|DXP.IOptionsManager": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SettingsCensus.cs|is not|DXP.IOptionsReader": {
+      "count": 1,
+      "category": "single-kind-source"
     }
   }
 }
