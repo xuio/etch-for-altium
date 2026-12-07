@@ -1479,7 +1479,8 @@ def _stage_input(stager: etch_daily.Stager, value: str) -> str:
 
 
 def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, project: str, target: str,
-           library: str, library_hashes: str, template: str, apply: bool, log: Callable[[str], None]) -> dict:
+           library: str, library_hashes: str, template: str, apply: bool, log: Callable[[str], None],
+           allow_warnings: list[str] | None = None) -> dict:
     """Plan (and with ``apply`` apply) an sch-layout sheet book into a project, then pull changes back.
 
     The server binds every page to its last applied native state: a sheet edited by hand
@@ -1515,6 +1516,8 @@ def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, proje
     if apply and not summary["blockers"] and not summary["empty"]:
         applied = bridge.call("schematic.sheet_book.apply", {
             **params, "expected_plan_hash": summary["plan_hash"],
+            # Compile WARNING kinds this book accepts (errors never); the receipt records them.
+            **({"allowed_compile_warnings": sorted(set(allow_warnings))} if allow_warnings else {}),
             # One receipt per apply: a fixed name would block the next incremental apply (BOOK_RECEIPT_EXISTS).
             "receipt_path": f"{receipts}\\{stem}.apply-receipt.{datetime.now(timezone.utc):%Y%m%dT%H%M%S%fZ}.json"})
         applied = applied.get("result", applied)

@@ -5,6 +5,19 @@ which always share one version number.
 
 ## Unreleased
 
+- `etch sheets` refuses a sheet template that holds design objects (parts, sheet symbols, ports, wires, buses,
+  labels, power or harness objects) in the plan with `TEMPLATE_NOT_BLANK`, instead of copying them into every new
+  page.
+- `etch sheets`: a book whose sheet symbols have no sheet entries now compiles as a hierarchy. Altium's Automatic
+  net identifier scope compiles such a project flat, so child-sheet parts lost their sheet path and the netlist check
+  failed; a new book now gets the Hierarchical scope (recorded and read back after the reopen), and an existing
+  project in another scope is refused in the plan with `BOOK_HIERARCHY_COMPILES_FLAT`.
+- Sheet book netlist check: unconnected pins (one-pin nets with Altium auto names) need not be listed in
+  `expected_netlist` (they are reported in `unlisted_single_pin_nets`); a multi-part pin may be listed without its
+  part suffix (`U1.B1`); a pin Altium lists twice under the same net name counts once.
+- `etch sheets apply --allow-warning KIND` (`allowed_compile_warnings`): a per-book list of compile warning kinds
+  that do not block the apply (errors never); the receipt records it. `PROJECT_COMPILE_DIAGNOSTICS` now names the
+  blocking kinds, and compile violation rows carry `error_kind_name`.
 - Added `altium.settings.census`: a read-only, build-stamped census of the Altium preference surface (all Advanced Settings names behind a fail-closed deny filter, typed PCB/schematic preference getter/setter pairs, options-manager key names).
 - Added `altium.settings.backup_probe` (diagnostic): probes Altium's own preference save/load; on 26.12 it writes no file yet.
 - Added the `settings.*` family: `settings.inspect` (values with risk, tier and effect), `settings.plan` (hash-bound), `settings.apply` (typed backup of every reviewed key, expected-value write, readback, full rollback, receipt; R2 items need an operator approval, restart-effect items need `accept_restart`), `settings.restore` (from a receipt), and `settings.export`/`settings.import` (a portable profile; import only plans). Project and document settings route to their typed writers. `altium.settings.get/apply` stay as aliases.

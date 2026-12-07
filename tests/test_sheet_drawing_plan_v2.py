@@ -349,6 +349,48 @@ class SheetDrawingPlanV2Tests(unittest.TestCase):
         self.assertEqual(code, 3, report)
         self.assertEqual(report["unresolved_native_identity"][0]["reason"], "HIERARCHY_PATH_UNRESOLVED")
 
+    def test_same_pin_listed_twice_under_one_net_is_one_membership(self) -> None:
+        # Altium can list an unconnected child-sheet pin twice under the same net name.
+        pin = {"designator": "U1", "pin": "A1", "part_unique_id": r"\DIGITAL\FPGA"}
+        compiled = {"nets": [
+            {"name": "DATA0", "pins": [pin, dict(pin)]},
+            {"name": "DATA1", "pins": [{"designator": "U1", "pin": "A2", "part_unique_id": r"\DIGITAL\FPGA"}]},
+        ]}
+        code, report = verify_compiled(self.plan, compiled)
+        self.assertEqual(code, 0, report)
+        compiled["nets"].append({"name": "OTHER", "pins": [dict(pin), {"designator": "R9", "pin": "1", "part_unique_id": r"\DIGITAL\R9"}]})
+        code, report = verify_compiled(self.plan, compiled)
+        self.assertEqual(code, 3, report)
+        self.assertIn("COMPILED_PIN_DUPLICATE", {row["reason"] for row in report["unresolved_native_identity"]})
+
+    def test_unlisted_one_pin_auto_nets_are_reported_not_mismatched(self) -> None:
+        compiled = {"nets": [
+            {"name": "DATA0", "pins": [{"designator": "U1", "pin": "A1", "part_unique_id": r"\DIGITAL\FPGA"}]},
+            {"name": "DATA1", "pins": [{"designator": "U1", "pin": "A2", "part_unique_id": r"\DIGITAL\FPGA"}]},
+            {"name": "NetU1_A3", "pins": [{"designator": "U1", "pin": "A3", "part_unique_id": r"\DIGITAL\FPGA"}]},
+        ]}
+        code, report = verify_compiled(self.plan, compiled)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["unlisted_single_pin_nets"], [{"member": "sheet:DIGITAL::U1.A3", "net": "NetU1_A3"}])
+        # A listed pin that compiles alone on an auto net is still a mismatch.
+        compiled["nets"][1]["name"] = "NetU1_A2"
+        code, report = verify_compiled(self.plan, compiled)
+        self.assertEqual(code, 3, report)
+        self.assertEqual(report["missing_or_wrong"][0]["member"], "sheet:DIGITAL::U1.A2")
+
+    def test_multi_part_pin_may_be_listed_without_the_part_suffix(self) -> None:
+        compiled = {"nets": [
+            {"name": "DATA0", "pins": [{"designator": "U1", "pin": "A1", "part_unique_id": r"\DIGITAL\FPGA"}]},
+            {"name": "DATA1", "pins": [{"designator": "U1B", "logical_designator": "U1B", "pin": "A2", "part_unique_id": r"\DIGITAL\FPGA"}]},
+        ]}
+        code, report = verify_compiled(self.plan, compiled)   # the plan lists U1.A2
+        self.assertEqual(code, 0, report)
+        plan = copy.deepcopy(self.plan)
+        next(net for net in plan["expected_netlist"] if net["net"] == "DATA1")["members"].append("sheet:DIGITAL::U1B.A2")
+        code, report = verify_compiled(plan, compiled)   # both forms listed: the bare one stays unmatched
+        self.assertEqual(code, 3, report)
+        self.assertEqual([row["member"] for row in report["missing_or_wrong"]], ["sheet:DIGITAL::U1.A2"])
+
 
 if __name__ == "__main__":
     unittest.main()

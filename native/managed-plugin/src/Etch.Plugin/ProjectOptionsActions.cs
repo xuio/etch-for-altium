@@ -293,6 +293,31 @@ internal static class ProjectOptionsActions
         wsm.Save();
     }
 
+    /// <summary>The TErrorKind member name of a compile violation's kind number, or null.</summary>
+    internal static string? ErrorKindName(long id) => AltiumEnum.KindName<TErrorKind>(id);
+
+    /// <summary>The project's net identifier scope (TFlattenMode member name), or null when the project has no options.</summary>
+    internal static string? HierarchyModeName(object? project) =>
+        project is RT_Workspace.IProject native ? AltiumEnum.NameOf(native.DM_HierarchyMode()) : null;
+
+    /// <summary>Sets the project's net identifier scope to Hierarchical (sheet entry to port, power ports global), and
+    /// saves the project through the workspace.</summary>
+    internal static bool SetHierarchicalScope(object? project)
+    {
+        if (project is not IWSM_Project wsm || project is not RT_Workspace.IProject native)
+            return false;
+        // Same write path as project.options.apply: inside a workspace update, then the workspace saves the project.
+        wsm.BeginUpdate();
+        try
+        {
+            native.DM_SetHierarchyMode(AltiumEnum.Value<TFlattenMode>("eFlatten_Hierarchical_GlobalPorts"));
+            native.DM_SetModified();
+        }
+        finally { wsm.EndUpdate(); }
+        wsm.Save();
+        return true;
+    }
+
     private static JsonArray EnumRows<TKind, TLevel>(Func<TKind, TLevel> getter) where TKind : struct, Enum where TLevel : struct, Enum => new(Enum.GetValues<TKind>().Distinct().OrderBy(value => Convert.ToInt32(value)).Select(kind => (JsonNode?)new JsonObject { { "kind", kind.ToString() }, { "kind_value", Convert.ToInt32(kind) }, { "level", getter(kind).ToString() }, { "level_value", Convert.ToInt32(getter(kind)) } }).ToArray());
     private static void ApplyEnumRows<TKind, TLevel>(JsonArray rows, Action<TKind, TLevel> setter) where TKind : struct, Enum where TLevel : struct, Enum
     {

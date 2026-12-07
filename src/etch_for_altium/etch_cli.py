@@ -1252,6 +1252,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     sheets_p.add_argument("--library", help="plan/apply: published SchLib the book binds to")
     sheets_p.add_argument("--library-hashes", help="plan/apply: library publication record the book binds to")
     sheets_p.add_argument("--template", help="plan/apply: trusted SchDoc template for new sheets")
+    sheets_p.add_argument("--allow-warning", action="append", default=[], metavar="KIND",
+                          help="apply: an Altium compile WARNING kind this book accepts (repeatable), for example "
+                               "eError_NetsWithNoDrivingSource; the blocking error lists the kinds. Errors are never allowed")
     sheets_p.add_argument("--overwrite-host", action="store_true", help="Replace host files changed since the last sync")
     sheets_p.add_argument("--json", action="store_true")
     reuse_p = sub.add_parser("reuse", help="Reusable design blocks: capture a sheet + its layout, place it again with new designators and nets")
@@ -2154,7 +2157,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 summary = etch_ops.sheets(bridge, stager, args.items[0], project=args.project, target=args.target,
                                           library=args.library, library_hashes=args.library_hashes,
                                           template=args.template, apply=args.sheets_mode == "apply",
-                                          log=lambda line: print(line, file=sys.stderr))
+                                          log=lambda line: print(line, file=sys.stderr),
+                                          allow_warnings=args.allow_warning)
                 if args.json or not sys.stdout.isatty():
                     _print(summary)
                 etch_daily.emit_lines(etch_ops.format_sheets(summary))
