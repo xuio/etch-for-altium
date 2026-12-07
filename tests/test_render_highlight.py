@@ -101,7 +101,8 @@ def test_schematic_filter_is_governed_and_restored_with_zoom_all():
     sch = _section("private static object RenderHighlightedSch(", "private static void ApplySchematicFilter(")
     assert "QueryActions.EvaluateSchematicQuery(results, request.Expression);" in sch
     assert sch.index("QueryActions.EvaluateSchematicQuery(") < sch.index('"HIGHLIGHT_QUERY_EMPTY"') < sch.index('stem + "-baseline"')
-    assert sch.count(", true, \"schdoc\")") == 3  # every schematic capture bypasses the render cache
+    # every schematic capture bypasses the render cache, after a settled layout and a whole-sheet fit
+    assert sch.count(', true, "schdoc",\n') == 3 and sch.count("canvas_settle = SettleSchCanvas(client, sheet, panels)") == 3
     restore = sch[sch.index('stem + "-highlight"'):sch.index('stem + "-restored"')]
     assert "ZoomSchematic(sheet, false);" in restore and "RequireCleanupProven(" not in restore
     assert "RequireCleanupProven(baseline, restored);" in sch
