@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -204,7 +205,7 @@ internal sealed class VcsGitCore
     // ------------------------------------------------------------------ plan / apply
 
     /// <summary>A hash-bound plan for one ref operation. Refusals are reported (applicable false), not thrown.</summary>
-    internal JsonObject Plan(JsonObject request, IVcsDocumentGate gate)
+    internal JsonObject PlanRefs(JsonObject request, IVcsDocumentGate gate)
     {
         var operation = Str(request, "operation") ?? throw new VcsGitRefusal(400, "VCS_REF_OPERATION_REQUIRED", "operation is required: " + string.Join(", ", Operations));
         if (!Operations.Contains(operation))
@@ -323,9 +324,9 @@ internal sealed class VcsGitCore
     }
 
     /// <summary>Re-plan, require the reviewed hash, then apply. Switch/pull close changed open documents first and reopen them after.</summary>
-    internal JsonObject Apply(JsonObject request, string expectedPlanHash, IVcsDocumentGate gate)
+    internal JsonObject ApplyRefs(JsonObject request, string expectedPlanHash, IVcsDocumentGate gate)
     {
-        var planned = Plan(request, gate);
+        var planned = PlanRefs(request, gate);
         var actual = planned["plan_hash"]!.GetValue<string>();
         if (!string.Equals(actual, expectedPlanHash?.Trim(), StringComparison.OrdinalIgnoreCase))
             throw new VcsGitRefusal(409, "VCS_REF_PLAN_STALE", "The ref plan changed after review; plan again.", new JsonObject { ["expected"] = expectedPlanHash, ["actual"] = actual });

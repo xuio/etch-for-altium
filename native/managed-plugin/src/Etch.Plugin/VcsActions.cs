@@ -183,7 +183,7 @@ internal static class VcsActions
     {
         JsonFields.Only(parameters, "vcs.refs.plan params", "project_path", "operation", "name", "start_point", "target", "message", "remote");
         var project = WorkspaceActions.ResolveProject(parameters);
-        return Git(project, core => core.Plan(Request(parameters), new HostDocumentGate(client)));
+        return Git(project, core => core.PlanRefs(Request(parameters), new HostDocumentGate(client)));
     }
 
     internal static object RefsApply(IClient client, JsonElement parameters)
@@ -193,7 +193,7 @@ internal static class VcsActions
         if (string.IsNullOrWhiteSpace(expected))
             throw new ApiException(400, "EXPECTED_PLAN_HASH_REQUIRED", "vcs.refs.apply requires expected_plan_hash from vcs.refs.plan.");
         var project = WorkspaceActions.ResolveProject(parameters);
-        return Git(project, core => core.Apply(Request(parameters), expected!, new HostDocumentGate(client)));
+        return Git(project, core => core.ApplyRefs(Request(parameters), expected!, new HostDocumentGate(client)));
     }
 
     private static object? RefsOrReason(IProject project)
@@ -225,10 +225,15 @@ internal static class VcsActions
 
     private static JsonObject Request(JsonElement parameters)
     {
-        var request = new JsonObject();
-        foreach (var key in new[] { "operation", "name", "start_point", "target", "message", "remote" })
-            request[key] = JsonFields.String(parameters, key);
-        return request;
+        return new JsonObject
+        {
+            ["operation"] = JsonFields.String(parameters, "operation"),
+            ["name"] = JsonFields.String(parameters, "name"),
+            ["start_point"] = JsonFields.String(parameters, "start_point"),
+            ["target"] = JsonFields.String(parameters, "target"),
+            ["message"] = JsonFields.String(parameters, "message"),
+            ["remote"] = JsonFields.String(parameters, "remote")
+        };
     }
 
     /// <summary>Altium side of a switch or pull: unsaved-change census, open-project check, native close and reopen.</summary>
