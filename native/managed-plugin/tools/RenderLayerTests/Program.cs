@@ -38,6 +38,14 @@ var unknown = One("L7", named);
 Check("unknown_position", unknown.Error == "UNKNOWN_LAYER" && unknown.Layers.Length == 0);
 Check("unknown_name", One("Bogus", named).Error == "UNKNOWN_LAYER");
 
+// Writer layer names (RoomActions.SetLayer input and every readback compare): one spelling rule, Altium's spelling in output.
+Check("writer_layer_multi_layer_spellings", new[] { "Multi Layer", "Multi-Layer", "multilayer", "MULTI-LAYER" }.All(r => RenderLayerResolver.SameLayerName(r, "Multi-Layer")));
+Check("writer_layer_keep_out_spellings", RenderLayerResolver.SameLayerName("Keep Out Layer", "Keep-Out Layer") && RenderLayerResolver.SameLayerName("keepoutlayer", "Keep-Out Layer"));
+Check("writer_layer_different_layers_differ", !RenderLayerResolver.SameLayerName("Top Layer", "Bottom Layer") && !RenderLayerResolver.SameLayerName("Mechanical 1", "Mechanical 11"));
+Check("writer_layer_underscore_significant", !RenderLayerResolver.SameLayerName("Multi_Layer", "Multi-Layer"));
+Check("writer_layer_null_never_matches", !RenderLayerResolver.SameLayerName("Top Layer", null) && !RenderLayerResolver.SameLayerName(null, "Top Layer"));
+Check("writer_layer_fixed_name_uses_same_key", RenderLayerResolver.FixedName("Multi Layer") == "Multi-Layer" && RenderLayerResolver.NameKey("Multi Layer") == RenderLayerResolver.NameKey("Multi-Layer"));
+
 // Skipped Mid-Layer numbers: the stack uses MidLayer1 and MidLayer3 only.
 Row[] skipped = [new(Top, "Top", 1, "signal", null), new(Mid1, "Sig A", 2, "signal", 1), new(Mid1 + 2, "Sig B", 3, "signal", 3), new(Bottom, "Bottom", 4, "signal", null)];
 Check("skipped_mid_generic_3", Ok(One("Mid-Layer 3", skipped), Mid1 + 2, "v6-generic", 3));
