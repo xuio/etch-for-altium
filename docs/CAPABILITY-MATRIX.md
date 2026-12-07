@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **304**.
+Total actions: **306**.
 
 ## connectivity
 
@@ -40,6 +40,8 @@ Total actions: **304**.
 | --- | --- | --- | --- | --- |
 | `design.draftsman.apply` | `available` | yes | **release only** | Apply a clean candidate Draftsman plan with typed drill-documentation setters, view preflight, durable journal, byte rollback, reopen/re-pull, empty second plan and native PDF proof. |
 | `design.draftsman.capture` | `available` | no | **release only** | Resolve an IR page address to the exact native CurrentPage object and capture it through the established native Draftsman renderer. |
+| `design.draftsman.drawing.apply` | `available` | yes | yes | Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, native save, close/reopen readback, empty second plan, byte rollback. |
+| `design.draftsman.drawing.plan` | `available` | no | yes | Plan a Draftsman assembly or fabrication drawing from a desired spec (pages of assembly/fabrication views, BOM table, notes, drill table, drill view, layer-stack legend) against the typed readback of the PcbDwf; hash-bound to the spec and the native file; a missing document plans its creation. |
 | `design.draftsman.initialize` | `available` | yes | **release only** | Create and bind a candidate PCBDwf from an explicit native template, then prove strict pull and native PDF export. |
 | `design.draftsman.plan` | `available` | no | yes | Build an Altium-free Draftsman plan with exact native, desired, observed, policy and provider guards, including typed drill-table, drill-view and layer-stack-legend intent. |
 | `design.draftsman.pull` | `available` | no | **release only** | Mirror a saved PCBDwf into strict IR-v2 with stable page/item identity, calibrated DIP geometry, typed drill intent, Altium-generated drill evidence, explicit loss and native-hash cache. |

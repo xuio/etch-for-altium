@@ -371,6 +371,41 @@
       }
     },
     {
+      "action": "design.draftsman.drawing.apply",
+      "description": "Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, native save, close/reopen readback, empty second plan, byte rollback.",
+      "effect": "write-design",
+      "family": "draftsman",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "approval_path": "output-path",
+        "attribution_ledger_path": "output-path",
+        "desired": "value",
+        "expected_plan_hash": "handle",
+        "fault_after": "test-only",
+        "journal_path": "output-path",
+        "path": "design-doc",
+        "pcb_path": "design-doc",
+        "project_path": "design-doc",
+        "receipt_path": "output-path"
+      }
+    },
+    {
+      "action": "design.draftsman.drawing.plan",
+      "description": "Plan a Draftsman assembly or fabrication drawing from a desired spec (pages of assembly/fabrication views, BOM table, notes, drill table, drill view, layer-stack legend) against the typed readback of the PcbDwf; hash-bound to the spec and the native file; a missing document plans its creation.",
+      "effect": "read",
+      "family": "draftsman",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "desired": "value",
+        "path": "design-doc",
+        "pcb_path": "design-doc",
+        "plan_path": "output-path",
+        "project_path": "design-doc"
+      }
+    },
+    {
       "action": "design.draftsman.initialize",
       "description": "Create and bind a candidate PCBDwf from an explicit native template, then prove strict pull and native PDF export.",
       "effect": "write-design",
