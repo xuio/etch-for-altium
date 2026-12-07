@@ -40,7 +40,10 @@ internal static class ReloadableWorkerHost
     private const string WorkerFileName = "Etch.Worker.dll";
     private const string ProviderDataFileName = "Etch.ProviderData.dll";
     private const string EntryTypeName = "Etch.Worker.WorkerEntry";
-    private const int MaxRetainedContexts = 8;
+    // Measured live on AD26 26.12 (46 retained generations with a compile/inspect/render/native-write/doctor mix
+    // between reloads, no fault): the old "eight" was never a native limit. 32 keeps a wide margin below the measured
+    // run; the configured memory ceiling (LifecycleMemoryCeilingBytes) is the guard that ends a reload chain earlier.
+    private const int MaxRetainedContexts = ServerConfig.MaxWorkerReloadBudget;
     private static readonly object Gate = new();
     private static IClient? _client;
     private static Dispatcher? _dispatcher;
@@ -52,7 +55,8 @@ internal static class ReloadableWorkerHost
     // AD26 SDK objects can outlive the managed entry point that obtained them.
     // Forcing AssemblyLoadContext.Unload after such calls caused a reproducible
     // coreclr access violation. Retain old contexts deliberately, bound their
-    // count, and require a clean X2 restart when the budget is exhausted.
+    // count and the process memory, and require a clean X2 restart when either
+    // budget is exhausted (dev hosts: etch dev reload recycles X2 through the watchdog).
     private static readonly List<RetiredContext> RetiredContexts = [];
     private static int _inflightInvocations;
 
@@ -250,10 +254,26 @@ internal static class ReloadableWorkerHost
             if (!ReloadCeilingDisabled && retained >= budget)
                 throw new ApiException(409, "WORKER_RESTART_REQUIRED", "AD26 retained the configured maximum number of SDK worker generations; restart Altium before another reload.", new
                 {
+                    reason = "reload-budget",
                     retained,
                     max_retained = budget,
                     native_hard_limit = MaxRetainedContexts,
-                    policy_source = "server.json"
+                    policy_source = "server.json",
+                    hint = RestartHint
+                });
+            // Every retained generation keeps its assemblies and SDK objects: the memory ceiling ends a chain before
+            // the count does when the worker is large (also with the ceiling lifted for development).
+            var ceiling = ServerConfig.LastGood(null!)?.LifecycleMemoryCeilingBytes;
+            var privateMemory = CurrentPrivateMemory();
+            if (retained > 0 && ceiling is long limit && privateMemory > limit)
+                throw new ApiException(409, "WORKER_RESTART_REQUIRED", "X2 private memory is over the configured lifecycle memory ceiling with retained worker generations; restart Altium before another reload.", new
+                {
+                    reason = "memory-ceiling",
+                    retained,
+                    private_memory_bytes = privateMemory,
+                    memory_ceiling_bytes = limit,
+                    policy_source = "server.json lifecycleMemoryCeilingBytes",
+                    hint = RestartHint
                 });
             if (_inflightInvocations > 0 || (_active is not null && (bool)_active.Invoke("get_HasExclusiveOperation")!))
                 throw new ApiException(409, "WORKER_BUSY", "The action worker owns an asynchronous Altium operation and cannot be reloaded yet.");
@@ -467,6 +487,14 @@ internal static class ReloadableWorkerHost
             _inflightInvocations--;
             Monitor.PulseAll(Gate);
         }
+    }
+
+    private const string RestartHint = "Dev hosts: etch dev reload recycles this instance's Altium through its watchdog and loads the staged build. Otherwise restart Altium.";
+
+    private static long CurrentPrivateMemory()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        return process.PrivateMemorySize64;
     }
 
     private static int RetainedContextCount() => RetiredContexts.Count;

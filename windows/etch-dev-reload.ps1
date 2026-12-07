@@ -121,8 +121,11 @@ New-Item -ItemType Directory -Path $source | Out-Null
 tar -xzf $privateArchive -C $source
 if ($LASTEXITCODE -ne 0) { throw "Could not unpack $Archive" }
 $watch = [Diagnostics.Stopwatch]::StartNew()
-& (Join-Path $source 'windows\deploy-managed-worker.ps1') -SourceRoot $source -InstanceId $InstanceId -EvidencePath (Join-Path $WorkRoot 'last-reload.json')
+$deployed = @(& (Join-Path $source 'windows\deploy-managed-worker.ps1') -SourceRoot $source -InstanceId $InstanceId -EvidencePath (Join-Path $WorkRoot 'last-reload.json'))
+$deployed
+# A dev reload past the retained-generation budget recycles X2 through the watchdog (deploy-managed-worker.ps1).
+$autoRecycled = ($deployed -join "`n") -match '"schema":\s*"org\.etch\.worker-auto-recycle"'
 } finally {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 }
-[ordered]@{ status = 'reloaded'; archive_sha256 = $archiveSha256; seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1) } | ConvertTo-Json
+[ordered]@{ status = $(if ($autoRecycled) { 'recycled' } else { 'reloaded' }); auto_recycled = [bool]$autoRecycled; archive_sha256 = $archiveSha256; seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1) } | ConvertTo-Json

@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- `etch dev reload` auto-recycle: on a dev install (`developmentWorkerReload: true`), a reload that finds the worker
+  reload budget exhausted asks the instance's watchdog for a planned recycle (only once Altium is idle; not counted as
+  an unexpected exit), waits until the new X2 reports the staged worker hash and writes an
+  `org.etch.worker-auto-recycle` receipt; the command reports `status: recycled`. `-NoAutoRecycle` opts out. Release
+  installs never auto-recycle.
+
 - `scripts/make_altium_compat_list.py --proven harness-multiboard,draftsman`: families the maintainers proved by hand on
   the release build join its maintainer-list entry, which records the routes and the documented limits under
   `hand_proven` (`etch_upgrade_families.MAINTAINER_PROVEN`). Draftsman covers `design.draftsman.drawing.plan`, `.apply`
@@ -224,6 +230,11 @@ which always share one version number.
   transports by itself.
 
 ### Changed
+
+- Worker reload ceiling: `workerReloadBudget` now defaults to 16 and accepts 1..32 (was 1..8). The old limit of eight
+  was never a native limit: a live run held 46 retained worker generations with compile, inspect, render, native
+  write and doctor jobs between reloads, without a fault. A reload with any generation retained is also refused
+  (`WORKER_RESTART_REQUIRED`, `details.reason: memory-ceiling`) while X2 is over `lifecycleMemoryCeilingBytes`.
 
 - Default designator prefixes follow the part class (drawing profile etch-default 1.2.0): connectors use `X`
   (was `J`/`P`/`CN`), LEDs `LED` (not `D`), crystals and oscillators `Y` (never `QZ`); mounting holes `BH`, single-pin

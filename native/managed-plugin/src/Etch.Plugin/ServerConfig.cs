@@ -9,7 +9,7 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
     string[]? AllowedClientAddresses = null, bool RequireHttpsForRemote = true, bool RequireSignedRequests = false, string? HmacSecret = null,
     int ReplayWindowSeconds = 60, bool RequireIdempotencyForMutations = false, string[]? ApprovalAssertionHashes = null,
     string[]? CanaryActionAllowlist = null, long LifecycleMemoryCeilingBytes = 4_294_967_296L, int LifecycleMaximumOpenDocuments = 64,
-    int WorkerReloadBudget = 8, int WatchdogMaximumRestarts = 3, int WatchdogRestartWindowMinutes = 10, string[]? ReleaseRoots = null,
+    int WorkerReloadBudget = 16, int WatchdogMaximumRestarts = 3, int WatchdogRestartWindowMinutes = 10, string[]? ReleaseRoots = null,
     bool IdleRecycleEnabled = false, string IdleRecycleWindow = "02:00-05:00", int IdleRecycleMinimumUptimeHours = 12, int IdleRecycleIdleMinutes = 30,
     bool MultiboardWritesEnabled = false, bool DevelopmentUnlimitedWorkerReloads = false,
     // server.json "developmentWorkerReload": hot reload of the action worker (system.worker.reload) is a
@@ -35,6 +35,10 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
     // suspended (never jobs that render or capture); always restored when the job ends.
     bool QuietBatchWrites = true)
 {
+    /// <summary>Hard limit of retained worker generations (workerReloadBudget 1..this). Measured live on AD26 26.12: 46
+    /// retained generations ran a full job mix without fault; the lifecycle memory ceiling ends a chain earlier.</summary>
+    internal const int MaxWorkerReloadBudget = 32;
+
     /// <summary>"HH:mm-HH:mm" local time; may wrap past midnight.</summary>
     internal static (TimeSpan Start, TimeSpan End) ParseWindow(string? window)
     {
@@ -113,8 +117,8 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
         if ((config.AdditionalWorkRoots ?? []).Any(value => !EtchPaths.IsValidWorkRoot(value) ||
             !config.AllowedRoots.Any(allowed => IsSameOrBelow(value.TrimEnd('\\'), allowed))))
             throw new InvalidDataException("AdditionalWorkRoots must be plain absolute folders (e.g. D:\\Work) inside an allowed root.");
-        if (config.WorkerReloadBudget is < 1 or > 8)
-            throw new InvalidDataException("WorkerReloadBudget must be 1..8; AD26's retained-context hard limit is eight.");
+        if (config.WorkerReloadBudget < 1 || config.WorkerReloadBudget > MaxWorkerReloadBudget)
+            throw new InvalidDataException($"WorkerReloadBudget must be 1..{MaxWorkerReloadBudget} (the retained worker-generation hard limit).");
         if (config.WatchdogMaximumRestarts is < 0 or > 32 || config.WatchdogRestartWindowMinutes is < 1 or > 1440)
             throw new InvalidDataException("Watchdog restart policy is outside its bounded range.");
         _ = ParseWindow(config.IdleRecycleWindow);

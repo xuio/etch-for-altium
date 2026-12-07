@@ -381,8 +381,18 @@ widen what a request may do.
   activate a hash-bound action DLL without changing the X2 PID. Reload refuses
   while an asynchronous native operation owns Altium. Altium pins assemblies
   that resolve its SDK types, so status exposes `retired_context_count`,
-  `reloads_remaining`, and `restart_required`; a ninth retained generation is
-  refused with `WORKER_RESTART_REQUIRED`. Hot reload is a dev-host feature: unless
+  `reloads_remaining`, and `restart_required`; a reload past `workerReloadBudget`
+  (server.json, default 16, 1..32) or, with any generation retained, over the
+  lifecycle memory ceiling (`lifecycleMemoryCeilingBytes`) is refused with
+  `WORKER_RESTART_REQUIRED` (`details.reason`: `reload-budget` or
+  `memory-ceiling`). The hard limit of 32 sits well below a live run of
+  46 retained generations with a full job mix and no fault. On a dev
+  install (`developmentWorkerReload: true`), `etch dev reload` then recycles
+  that instance's Altium through its watchdog (a planned recycle once Altium
+  is idle, not counted as an unexpected exit), waits until the new X2 reports
+  the staged worker hash, and writes an `org.etch.worker-auto-recycle`
+  receipt; the command prints `status: recycled`. Release installs never
+  auto-recycle. Hot reload is a dev-host feature: unless
   `server.json` sets `developmentWorkerReload: true`, a reload with an active
   worker is refused with `WORKER_RELOAD_DISABLED` (release installs update by
   reinstalling and restarting Altium); status reports `reload_enabled`. The standalone unload probe verifies
