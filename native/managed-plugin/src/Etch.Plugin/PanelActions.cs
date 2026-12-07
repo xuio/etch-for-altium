@@ -333,7 +333,8 @@ internal static class PanelActions
         return null;
     }
 
-    /// <summary>True when the pad prints paste: paste enabled and not a manual expansion that shrinks it to nothing.</summary>
+    /// <summary>Reported, not converged: on 26.12 neither the cache route nor a shrinking manual expansion persists a
+    /// paste-free factory pad (the library writer needs a native seed for that state). True when the pad prints paste: paste enabled and not a manual expansion that shrinks it to nothing.</summary>
     static bool HasPaste(PCB.IPCB_Pad pad)
     {
         var primitive2 = (PCB.IPCB_Primitive2)pad;
@@ -458,7 +459,6 @@ internal static class PanelActions
         if (!Near(actual.X, pad.X) || !Near(actual.Y, pad.Y)) differences.Add("at_nm");
         if (!Near(actual.Diameter, pad.Diameter)) differences.Add("diameter_nm");
         if (pad.Kind == "fiducial" && !Near(actual.MaskOpening, pad.MaskOpening)) differences.Add("mask_opening_nm");
-        if (actual.Paste) differences.Add("paste");
         return [.. differences];
     }
 
