@@ -164,6 +164,7 @@
     <Compile Include="..\Etch.Plugin\RenderSchRegionMath.cs" Link="RenderSchRegionMath.cs" />
     <Compile Include="..\Etch.Plugin\SchSvgText.cs" Link="SchSvgText.cs" />
     <Compile Include="..\Etch.Plugin\RenderSchSheet.cs" Link="RenderSchSheet.cs" />
+    <Compile Include="..\Etch.Plugin\RenderActiveBar.cs" Link="RenderActiveBar.cs" />
     <Compile Include="..\Etch.Plugin\RenderNetComposite.cs" Link="RenderNetComposite.cs" />
     <Compile Include="..\Etch.Plugin\RenderStyle.cs" Link="RenderStyle.cs" />
     <Compile Include="..\Etch.Plugin\RenderLayerMapping.cs" Link="RenderLayerMapping.cs" />

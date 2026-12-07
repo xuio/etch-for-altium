@@ -98,3 +98,20 @@ def test_overlay_build_has_no_active_bar_advisory(monkeypatch):
 def test_setup_prints_the_advisory_once():
     source = (ROOT / "src/etch_for_altium/etch_setup.py").read_text(encoding="utf-8")
     assert source.count("if advisory := active_bar_advisory(") == 2   # install path and --skip-plugin path, once each
+
+
+def test_sch_highlight_hides_and_always_restores_the_active_bar():
+    """Owner D12: the SchDoc highlight hides the Active Bar through Altium's public toolbar toggle for the captures only,
+    restores it in a finally block, refuses when the restore is unproven, and never moves the window itself."""
+    bar = (POC / "RenderActiveBar.cs").read_text(encoding="utf-8")
+    assert '"Client:CustomizeResources"' in bar and '"Action=Toggle | ObjectKind=Tree | ID=TopBarSchematic"' in bar
+    assert "RunProcess(client, ActiveBarToggleProcess" in bar and "ActionDialogPolicy.Start(" in bar
+    assert "ShowWindow(" not in bar and "SendMessage(" not in bar and "PostMessage(" not in bar
+    assert "if (scope.before == 0)" in bar and "WaitFor(before)" in bar
+    highlight = (POC / "RenderHighlight.cs").read_text(encoding="utf-8")
+    sch = highlight[highlight.index("private static object RenderHighlightedSch("):highlight.index("private static JsonObject CaptureHighlightedSch(")]
+    assert sch.index("ActiveBarScope.Hide(client)") < sch.index("CaptureHighlightedSch(") < sch.index("        finally\n")
+    assert "activeBar.Restore();" in sch[sch.index("        finally\n"):]
+    assert '"ACTIVE_BAR_RESTORE_UNPROVEN"' in sch and 'node["active_bar"]' in sch
+    worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+    assert "RenderActiveBar.cs" in worker

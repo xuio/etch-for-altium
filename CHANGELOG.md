@@ -59,6 +59,11 @@ which always share one version number.
   or one of its tokens, for example `RK806` for `U-RK806-1`), a channel's input rail next to its output (`VCC11` /
   `PLDO1`) and channels of one family (`PLDO2` / `PLDO3`) are one source group, not separate rails that need an empty
   row. A signal next to a channel is still found.
+- A highlighted SchDoc render (`etch render <SchDoc> --query ...`) no longer stops at `RENDER_CANVAS_OBSCURED` because
+  of the Schematic editor's Active Bar. When the bar covers the canvas, etch hides it for the baseline, highlight and
+  restored captures with Altium's own toolbar toggle (`Client:CustomizeResources`, `ID=TopBarSchematic`) and always
+  shows it again afterwards, also after a failed capture. The capture reports `active_bar` (state before, hidden,
+  restored, readback steps); a bar that cannot be shown again fails the render with `ACTIVE_BAR_RESTORE_UNPROVEN`.
 - `design.pcb.apply`: a keepout or polygon whose desired `layer_name` spells the layer differently from Altium
   (`Keep Out Layer`, `Multi Layer`) no longer shows as a change. The board plan, and with it the convergence check
   after apply (second plan empty), compares layer names by the same spelling rule the writers use (spaces and `-`
