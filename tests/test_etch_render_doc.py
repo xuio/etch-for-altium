@@ -548,3 +548,86 @@ def test_windows_output_directory_is_a_host_path_only_on_mac_and_linux(monkeypat
     monkeypatch.setattr(etch_platform, "is_windows", lambda: True)      # local render on the Altium PC
     assert not etch_daily.is_host_path("C:\\out")
     assert etch_daily.is_host_path("D:/renders") is False
+
+
+# ----------------------------------------------------------------------------- highlight focus flags
+
+def test_highlight_focus_builds_one_query_per_flag():
+    assert rd.highlight_focus() is None
+    assert rd.highlight_focus(net="GND") == {"mode": "net-color", "net_name": "GND"}
+    assert rd.highlight_focus(highlight_parts=["U1,C5", "U1"]) == {
+        "mode": "dim", "expression": "InComponent('U1') Or InComponent('C5')"}
+    assert rd.highlight_focus(net_classes=["All Nets"]) == {"mode": "dim", "expression": "InNetClass('All Nets')"}
+    assert rd.highlight_focus(component_classes=["Top Side, Power"]) == {
+        "mode": "dim", "expression": "InComponentClass('Top Side, Power')"}   # class names stay whole
+    assert rd.highlight_focus(query="IsVia", mode="filter") == {"mode": "filter", "expression": "IsVia"}
+    assert rd.highlight_focus(net="GND", mode="dim-thicken") == {"mode": "dim-thicken", "expression": "InNet('GND')"}
+    combined = rd.highlight_focus(net="SDA", highlight_parts=["U2"], net_classes=["Power"], component_classes=["Sensors"],
+                                  query="IsVia and OnLayer('Top Layer')", mode="graph-thicken")
+    assert combined == {"mode": "graph-thicken", "expression": "InNet('SDA') Or InComponent('U2') Or InNetClass('Power') "
+                        "Or InComponentClass('Sensors') Or (IsVia and OnLayer('Top Layer'))"}
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"net_classes": ["Bob's nets"]}, r"--net-class \"Bob's nets\" contains a quote"),
+    ({"highlight_parts": ["U'1"]}, r"--highlight-part .* contains a quote"),
+    ({"net": "A'B", "query": "IsVia"}, r"--net .* contains a quote"),
+    ({"component_classes": ["  "]}, r"--component-class: empty name"),
+    ({"query": "  "}, r"--query: empty expression"),
+    ({"query": "IsVia", "mode": "net-color"}, r"--highlight-mode must be one of"),
+    ({"mode": "dim"}, r"--highlight-mode needs a focus"),
+])
+def test_highlight_focus_refuses_unquotable_or_empty(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        rd.highlight_focus(**kwargs)
+
+
+def test_schdoc_highlight_takes_query_only_with_filter():
+    assert rd.highlight_focus(query="IsPart", sch=True) == {"mode": "filter", "expression": "IsPart"}
+    assert rd.highlight_focus(sch=True) is None
+    with pytest.raises(ValueError, match="--net-class apply to a PcbDoc only"):
+        rd.highlight_focus(net_classes=["Power"], sch=True)
+    with pytest.raises(ValueError, match="only --highlight-mode filter"):
+        rd.highlight_focus(query="IsPart", mode="dim", sch=True)
+
+
+def test_pcbdoc_focus_flags_send_the_query_highlight(tmp_path):
+    bridge = FakeBridge()
+    manifest = rd.render_documents(bridge, PCB, str(tmp_path), parts=["U500"], net="GND", highlight_parts=["U501"],
+                                   net_classes=["All Nets"])
+    (params,) = _jobs(bridge)
+    expected = {"mode": "dim", "expression": "InNet('GND') Or InComponent('U501') Or InNetClass('All Nets')"}
+    assert params["highlight"] == expected
+    assert params["pcb_region_nm"]                      # --part still frames
+    selection = manifest["documents"][0]["selection"]
+    assert selection["highlight"] == expected and selection["net"] == "GND"
+
+
+def test_schdoc_query_highlight_and_crop_conflict(tmp_path):
+    bridge = FakeBridge()
+    rd.render_documents(bridge, SCH, str(tmp_path), query="IsPart")
+    (params,) = _jobs(bridge)
+    assert params["highlight"] == {"mode": "filter", "expression": "IsPart"} and "sch_region_mils" not in params
+    with pytest.raises(ValueError, match="leave out --part/--region"):
+        rd.render_documents(FakeBridge(), SCH, str(tmp_path), query="IsPart", parts=["U500"])
+
+
+def test_project_schdocs_ignore_the_pcb_focus(tmp_path):
+    bridge = FakeBridge()
+    manifest = rd.render_documents(bridge, PRJ, str(tmp_path), all_sheets=True, component_classes=["Power"])
+    by_doc = {item["document"]: item for item in manifest["documents"]}
+    assert by_doc[SCH]["selection"]["ignored"] == ["highlight"]
+    assert by_doc[PCB]["params"]["highlight"] == {"mode": "dim", "expression": "InComponentClass('Power')"}
+
+
+def test_cli_passes_the_focus_flags(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(rd, "render_documents", lambda *a, **kw: seen.update(kw) or {"documents": []})
+    parser = etch_cli.build_parser()
+    args = parser.parse_args(["render", PCB, "--highlight-part", "U1,C5", "--net-class", "All Nets",
+                              "--component-class", "Power", "--query", "IsVia", "--highlight-mode", "filter"])
+    etch_cli._render(args, SimpleNamespace())
+    assert seen["highlight_parts"] == ["U1,C5"] and seen["net_classes"] == ["All Nets"]
+    assert seen["component_classes"] == ["Power"] and seen["query"] == "IsVia" and seen["highlight_mode"] == "filter"
+    with pytest.raises(etch_daily.InputError, match="--net-class"):
+        etch_cli._render(parser.parse_args(["render", "C:\\x\\L.PcbLib", "--net-class", "Power"]), SimpleNamespace())

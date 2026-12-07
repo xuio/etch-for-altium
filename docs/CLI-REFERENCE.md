@@ -100,6 +100,11 @@ etch apply libs/work/mylib.PcbLib libs/desired/mylib.pcblib.json --dry-run   # d
 etch render libs/work/mylib.PcbLib --only SOD-323   # PNGs into ./etch-render/mylib
 etch render path/to/Board.PcbDoc [out_dir] [--size 1920x1080]   # SchDoc/PcbDoc (local: staged with its project) -> PNGs + manifest.json in ./etch-render/<stem>/
 etch render path/to/Board.PcbDoc --part U500,C505 [--margin 3] [--net VDD_3V3]   # frame parts (pcb.query bounds + margin), net-color highlight
+etch render path/to/Board.PcbDoc --highlight-part U2 [--net-class Power] [--component-class 'All Components'] [--query "IsVia"] [--highlight-mode dim|filter|dim-thicken|graph-thicken]   # Altium's own highlight of one query (terms joined with Or; default dim: the rest dimmed)
+etch render path/to/Sheet.SchDoc --query IsPart   # SchDoc: schematic query, Altium's filter highlight (whole sheet, no --part/--region)
+# --net alone keeps the net-color highlight; with another focus flag or --highlight-mode it joins the query as InNet('<net>').
+# Names are quoted for Altium ('All Nets' is fine); a name containing ' is refused (write the term with --query). No match fails
+# HIGHLIGHT_QUERY_EMPTY. Highlights are 2D (and single-layer --layers captures); 3D views are not highlighted.
 etch render path/to/Board.PcbDoc --region 10,20,40,45 | --layers "Top Layer,Top Overlay"   # region: mm from the board origin (frame of etch view/export); add --region-absolute for etch find's absolute bounds_mm
 etch render path/to/project.PrjPcb --all-sheets --pdf   # every SchDoc (+ PcbDocs) as PNGs and one <stem>.pdf; read-only, no OutJob
 etch render path/to/Board.PcbDoc --drc   # run Altium's DRC, capture Altium's own violation display (DRC error + detail markers), then clear the violations

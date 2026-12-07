@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- `etch render` highlight focus for documents: `--highlight-part` (InComponent), `--net-class` (InNetClass),
+  `--component-class` (InComponentClass) and `--query` (any Altium query) become one Altium highlight, terms joined
+  with `Or`, shown with Altium's own method `--highlight-mode dim|filter|dim-thicken|graph-thicken` (default dim:
+  the focus stands out, the rest dimmed). `--net` alone keeps the net-color highlight and joins the query as
+  `InNet(...)` when combined. A SchDoc takes `--query` (schematic query, filter highlight). Names with spaces are
+  quoted; a name containing a quote is refused. The MCP `etch_render` tool takes the same fields.
 - `etch diff --review DIR`: one review artifact for two revisions of a board: `review.html` + `review.json` +
   Altium renders (2D with the changed parts and nets highlighted by Altium's own dim highlight, the Bottom Layer,
   3D isometric) of both boards, the semantic diff summary, the copper route delta and the DRC delta from Altium's
