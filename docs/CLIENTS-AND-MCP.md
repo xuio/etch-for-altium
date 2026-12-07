@@ -112,6 +112,12 @@ definitions instead of about 13k):
   `exit_code`: `etch_status`, `etch_pull`, `etch_apply`, `etch_check`,
   `etch_render` (libraries, and SchDoc/PcbDoc/PrjPcb documents), `etch_find`,
   `etch_show`, `etch_plan`, `etch_review`.
+- Compiled-design questions, all read-only (allowed in read-only mode): `etch_summary`
+  (call it first: sheets, counts, part kinds, rails, classes, pairs, variants,
+  parameter names, compile state, ERC counts), `etch_ask {source, where, select,
+  group_by, variant, limit}` (declarative filters over nets, pins, parts, classes,
+  diff pairs, sheets and variants; results are truncated with a refine hint) and
+  `etch_erc_config` (ERC levels and the connection matrix, no compile).
 - `etch_search {query, read_only?, kind?}`: one catalog over the client verbs
   (`sync`, `eco`, `islands`, `pcb gaps`, `model preview`, `board pull`, ...), the
   native actions and the raw host tools (health, activity, submit, cancel,

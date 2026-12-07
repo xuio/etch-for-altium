@@ -83,7 +83,7 @@ def _state(pcb: dict[str, dict] | None) -> dict:
 def test_export_carries_pcb_parameters_and_diff_reports_them_per_parameter():
     before = etch_design.normalize(_state({"R1": {"Value": "10k", "Tol": "1%"}, "U1": {"Empty": ""}}))
     after = etch_design.normalize(_state({"R1": {"Value": "12k", "Power": "0.1W"}, "U1": {}}))
-    assert before["version"] == "1.5.0" and before["board"]["pcb_parameters_reported"] is True
+    assert before["version"] == etch_design.VERSION == "1.6.0" and before["board"]["pcb_parameters_reported"] is True
     assert before["components"]["R1"]["pcb_parameters"] == {"Tol": "1%", "Value": "10k"}
     assert before["components"]["U1"]["pcb_parameters"] == {}                   # empty values are dropped
     changes = etch_design.diff(before, after)

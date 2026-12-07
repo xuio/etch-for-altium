@@ -140,6 +140,10 @@ etch view net VCC_3V3 path/to/project.PrjPcb           # every pin on the net; t
 etch view near U500 path/to/project.PrjPcb --within 5  # parts whose centre lies within 5 mm (centre distance)
 etch snapshot path/to/project.PrjPcb                  # read once (read-only scopes) -> handle; ETCH_SNAPSHOT=<handle> etch view parts reads offline
 etch islands path/to/project.PrjPcb|design.json [--r-bridge 1M] [--rules r.yaml] [--main NET] [--json]   # galvanic islands and the parts bridging them
+etch summary path/to/project.PrjPcb|design.json [--erc P|--no-erc] [--json]   # sheets, counts, part kinds, rails, classes, pairs, variants, parameters, compile state, ERC setup
+etch ask multi-driver|single-pin-nets|unconnected-pins|rails|cross-sheet|diff-pairs|classes|hierarchy|variants path/to/project.PrjPcb|design.json   # named questions
+etch ask nets|pins|parts|classes|diff_pairs|sheets|variants design.json --where 'FIELD OP VALUE' [--select a,b] [--group-by F] [--sort F] [--variant V] [--limit 50]   # declarative query, no code
+etch erc-config path/to/project.PrjPcb|options.json [--all] [--json]   # ERC levels per violation type and the connection matrix (native read, no compile)
 etch diff path/to/project.PrjPcb [--from HEAD~3] [--to HEAD]   # semantic diff between git revisions (default HEAD vs working tree)
 etch diff path/to/project.PrjPcb --against copy/project.PrjPcb --review review/   # two projects, plus one review artifact (HTML + JSON + Altium renders)
 etch board pull path/to/project.PrjPcb                 # <PcbDoc>.board-setup.json: stackup, rules, classes, impedance, drill pairs

@@ -80,7 +80,7 @@ def test_mcp_notification_has_no_response():
 
 # --------------------------------------------------------------------------- daily tools
 
-DAILY = ["etch_apply", "etch_pull", "etch_fetch", "etch_sheets", "etch_project_pull", "etch_project_complete", "etch_sync", "etch_doctor", "etch_clean", "etch_board", "etch_mcad", "etch_export", "etch_view", "etch_islands", "etch_trace", "etch_spatial", "etch_spice", "etch_diff", "etch_eco", "etch_check", "etch_render",
+DAILY = ["etch_apply", "etch_pull", "etch_fetch", "etch_sheets", "etch_project_pull", "etch_project_complete", "etch_sync", "etch_doctor", "etch_clean", "etch_board", "etch_mcad", "etch_export", "etch_view", "etch_islands", "etch_ask", "etch_summary", "etch_erc_config", "etch_trace", "etch_spatial", "etch_spice", "etch_diff", "etch_eco", "etch_check", "etch_render",
          "etch_ipc", "etch_outputs", "etch_selftest", "etch_dialog", "etch_status", "etch_find", "etch_show", "etch_selection", "etch_open", "etch_call", "etch_describe_warning"]
 
 

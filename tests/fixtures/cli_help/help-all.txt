@@ -35,6 +35,9 @@ Ask the design:
   view              Compact views: netlist, parts, placement, one part or net
   trace             Parts and nets a few hops from a net or part
   islands           Galvanic islands and the parts that bridge them
+  ask               Questions over the compiled nets: drivers, open pins, rails, classes
+  summary           Project overview: sheets, counts, kinds, rails, ERC setup
+  erc-config        ERC levels and connection matrix of a project
   spice             SPICE sub-circuit of selected parts, nets or sheets
   find              Find objects with Altium's query language
   show              Select and zoom to one object in Altium

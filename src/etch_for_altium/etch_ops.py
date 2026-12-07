@@ -2314,6 +2314,15 @@ def export(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, us
     return document
 
 
+def erc_config(bridge: ManagedBridge, stager: etch_daily.Stager, project: str) -> dict:
+    """``etch erc-config``: the project's ERC levels and connection matrix through ``project.options.pull`` (native
+    project option getters; read-only, no compile), shaped by :func:`etch_netquery.erc_config`."""
+    from . import etch_netquery
+    native, _directory, _local = _native_project(stager, project, allow_missing_libraries=True)
+    reply = bridge.call("project.options.pull", {"project_path": native})
+    return etch_netquery.erc_config(reply.get("result", reply) if isinstance(reply, dict) else reply)
+
+
 def partial_warnings(document: dict) -> list[str]:
     """One stderr WARNING line per scope a partial export could not read."""
     return [f"WARNING: export scope {row.get('scope')} failed{' on ' + str(row['path']) if row.get('path') else ''}: "
