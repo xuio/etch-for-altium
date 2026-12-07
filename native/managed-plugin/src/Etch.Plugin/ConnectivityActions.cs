@@ -313,6 +313,8 @@ internal static class ConnectivityActions
             var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
             var operations = parameters.GetProperty("operations").EnumerateArray().ToArray();
             var applied = new List<object>();
+            var touchedNets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var reanalyzedNets = Array.Empty<string>();
             var preprocessed = false;
             try
             {
@@ -322,7 +324,7 @@ internal static class ConnectivityActions
                 foreach (var operation in operations)
                 {
                     phase = RequiredString(operation, "kind");
-                    ApplyOperation(server, board, operation);
+                    ApplyOperation(server, board, operation, touchedNets);
                     applied.Add(new
                     {
                         kind = phase,
@@ -331,6 +333,10 @@ internal static class ConnectivityActions
                 }
                 phase = "connectivity";
                 board.ConnectivelyValidateNets();
+                // A re-assigned primitive leaves its old and new nets' connection lines stale; the save would write them and
+                // the next open's connectivity refresh would set the modified flag (PcbConnectionLines).
+                phase = "reanalyze-nets";
+                reanalyzedNets = PcbConnectionLines.ReanalyzeNetsNamed(board, touchedNets);
                 phase = "postprocess";
                 server.PostProcess();
                 preprocessed = false;
@@ -355,6 +361,7 @@ internal static class ConnectivityActions
                 plan_hash = actualPlanHash,
                 applied_count = applied.Count,
                 applied,
+                reanalyzed_nets = reanalyzedNets,
                 authority = "AD26 typed mutation, connectivity rebuild, safe-save, close/reopen readback and rollback"
             };
         }
@@ -586,7 +593,7 @@ internal static class ConnectivityActions
                     break;
             }
     }
-    private static void ApplyOperation(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op)
+    private static void ApplyOperation(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, HashSet<string> touchedNets)
     {
         var objects = Objects(board);
         var kind = RequiredString(op, "kind");
@@ -610,12 +617,25 @@ internal static class ConnectivityActions
             var net = FindNet(objects, RequiredString(op, "from"));
             net.SetState_Name(RequiredString(op, "to"));
             net.Rebuild();
+            if (touchedNets.Remove(RequiredString(op, "from")))
+                touchedNets.Add(RequiredString(op, "to"));
             return;
         }
         if (kind == "assign-primitive-net")
         {
             var primitive = objects.SingleOrDefault(v => v.GetState_UniqueId() == RequiredString(op, "primitive_unique_id")) ?? throw new ApiException(404, "PRIMITIVE_NOT_FOUND", RequiredString(op, "primitive_unique_id"));
-            primitive.SetState_Net(FindNet(objects, RequiredString(op, "net")));
+            var net = FindNet(objects, RequiredString(op, "net"));
+            if (NetName(primitive) is { Length: > 0 } previous)
+                touchedNets.Add(previous);
+            touchedNets.Add(net.GetState_Name());
+            primitive.BeginModify();
+            primitive.SetState_Net(net);
+            primitive.EndModify();
+            // AD26 writes a primitive's net from the nets' member lists: SetState_Net alone on a pad that had no net leaves
+            // it outside every net, the save drops the net and the reopened pad has none (CONNECTIVITY_READBACK_MISMATCH).
+            // The net's own AddPCBObject makes it a member, as the footprint update does when it restores pad nets.
+            if (!IsNetMember(net, primitive))
+                ((PCB.IPCB_Group)net).AddPCBObject(primitive);
             return;
         }
         if (kind is "upsert-net-class" or "upsert-component-class")
@@ -668,9 +688,16 @@ internal static class ConnectivityActions
                 FindNet(objects, RequiredString(op, "to"));
             else if (kind == "assign-primitive-net")
             {
-                var p = objects.Single(v => v.GetState_UniqueId() == RequiredString(op, "primitive_unique_id"));
-                if (!string.Equals(NetName(p), RequiredString(op, "net"), StringComparison.OrdinalIgnoreCase))
-                    Mismatch(kind, op);
+                var p = objects.SingleOrDefault(v => v.GetState_UniqueId() == RequiredString(op, "primitive_unique_id"));
+                var actual = p is null ? null : NetName(p);
+                if (!string.Equals(actual, RequiredString(op, "net"), StringComparison.OrdinalIgnoreCase))
+                    throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new
+                    {
+                        operation = op,
+                        expected_net = RequiredString(op, "net"),
+                        actual_net = actual,
+                        primitive_found = p is not null
+                    });
             }
             else if (kind is "upsert-net-class" or "upsert-component-class")
             {
@@ -721,6 +748,23 @@ internal static class ConnectivityActions
     private static PCB.IPCB_Component[] Components(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).Cast<PCB.IPCB_Component>().ToArray();
     private static PCB.IPCB_Net[] Nets(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToArray();
     private static PCB.IPCB_ObjectClass[] ObjectClasses(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>().ToArray();
+    /// <summary>True when <paramref name="primitive"/> is in <paramref name="net"/>'s member list (same unique id and object kind).</summary>
+    private static bool IsNetMember(PCB.IPCB_Net net, PCB.IPCB_Primitive primitive)
+    {
+        var group = (PCB.IPCB_Group)net;
+        var id = primitive.GetState_UniqueId();
+        var kind = primitive.Internal_GetState_ObjectID();
+        var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create(group) ?? throw new ApiException(422, "NET_MEMBER_ITERATOR_UNAVAILABLE", net.GetState_Name());
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                if (value.Internal_GetState_ObjectID() == kind && value.GetState_UniqueId() == id)
+                    return true;
+        }
+        finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
+        return false;
+    }
     private static string? NetName(PCB.IPCB_Primitive primitive)
     {
         try
