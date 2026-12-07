@@ -142,6 +142,8 @@ PREFLIGHT_ORDER = [
      ["WorkspaceActions.ResolveProject(", "ProviderStateLock.Acquire(", "ApprovalAttributionActions.Require("]),
     ("DraftsmanStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
      ["ProviderStateLock.Acquire(", "ApprovalAttributionActions.Require("]),
+    ("DraftsmanDrawingActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
+     ["ProviderStateLock.Acquire(", "ApprovalAttributionActions.Require("]),
     ("WorkspaceStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
      ["ProviderStateLock.Acquire(", "ApprovalAttributionActions.Require("]),
     ("PcbEcoStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",

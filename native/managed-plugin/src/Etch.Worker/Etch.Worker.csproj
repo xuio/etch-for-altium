@@ -14,6 +14,19 @@
     <AltiumSystem Condition="'$(AltiumSystem)' == ''">C:\Program Files\Altium\AD26\System</AltiumSystem>
     <DefineConstants>$(DefineConstants);WORKER_EMBED_SCHEMA_MIGRATION;ETCH_WORKER</DefineConstants>
   </PropertyGroup>
+  <!-- Draftsman ships as an extension, not in System. Its document model types are metadata-public; the typed drawing
+       route (DraftsmanDrawingActions) compiles only when the extension assembly is present next to the given System. -->
+  <PropertyGroup>
+    <EtchDraftsmanAssembly Condition="'$(EtchDraftsmanAssembly)' == ''">$(AltiumSystem)\..\Extensions\Draftsman\Altium.Designer.PcbDrawing.dll</EtchDraftsmanAssembly>
+    <!-- A reference set holding System only: fall back to the installed Altium's extension (net8 metadata; extensions
+         live under ProgramData\Altium\Altium Designer {install id}\Extensions). -->
+    <_EtchDraftsmanInstalled Condition="!Exists('$(EtchDraftsmanAssembly)') And '$(ProgramData)' != '' And Exists('$(ProgramData)\Altium')">$([System.IO.Directory]::GetFiles('$(ProgramData)\Altium', 'Altium.Designer.PcbDrawing.dll', System.IO.SearchOption.AllDirectories))</_EtchDraftsmanInstalled>
+    <EtchDraftsmanAssembly Condition="!Exists('$(EtchDraftsmanAssembly)') And '$(_EtchDraftsmanInstalled)' != ''">$([System.Text.RegularExpressions.Regex]::Match('$(_EtchDraftsmanInstalled)', '[^;]+').Value)</EtchDraftsmanAssembly>
+    <DefineConstants Condition="Exists('$(EtchDraftsmanAssembly)')">$(DefineConstants);ETCH_DRAFTSMAN_TYPED</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(EtchDraftsmanAssembly)')">
+    <Reference Include="Altium.Designer.PcbDrawing"><HintPath>$(EtchDraftsmanAssembly)</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Etch.ProviderData\Etch.ProviderData.csproj" />
     <Reference Include="Altium.SDK"><HintPath>$(AltiumSystem)\Altium.SDK.dll</HintPath><Private>false</Private></Reference>
@@ -68,6 +81,7 @@
     <Compile Include="..\Etch.Plugin\ConnectivityActions.cs" Link="ConnectivityActions.cs" />
     <Compile Include="..\Etch.Plugin\DraftsmanMirrorActions.cs" Link="DraftsmanMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\DraftsmanStateActions.cs" Link="DraftsmanStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\DraftsmanDrawingActions.cs" Link="DraftsmanDrawingActions.cs" />
     <Compile Include="..\Etch.Plugin\DiagnosticActions.cs" Link="DiagnosticActions.cs" />
     <Compile Include="..\Etch.Plugin\CrossProbeActions.cs" Link="CrossProbeActions.cs" />
     <Compile Include="..\Etch.Plugin\SwapOptimizerActions.cs" Link="SwapOptimizerActions.cs" />

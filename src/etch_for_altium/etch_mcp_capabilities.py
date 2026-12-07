@@ -153,6 +153,16 @@ ACTIONS: dict[str, dict] = {
         "journal_path": "output-path", "observed_bundle_path": "output-path", "path": "design-doc",
         "pdf_path": "output-path", "plan_path": "output-path", "receipt_path": "output-path",
     }),
+    'design.draftsman.drawing.apply': _d('write-design', {
+        "approval_path": "output-path", "attribution_ledger_path": "output-path", "desired": "value",
+        "expected_plan_hash": "handle", "fault_after": "test-only", "journal_path": "output-path", "path": "design-doc",
+        "pcb_path": "design-doc", "project_path": "design-doc", "receipt_path": "output-path",
+    }),
+    'design.draftsman.drawing.export': _d('read', {"path": "design-doc", "pdf_path": "output-path"}),
+    'design.draftsman.drawing.plan': _d('read', {
+        "desired": "value", "path": "design-doc", "pcb_path": "design-doc", "plan_path": "output-path",
+        "project_path": "design-doc",
+    }),
     'design.draftsman.capture': _d('read', {
         "force": "value", "height": "value", "manifest_path": "input-path", "objects_path": "input-path",
         "output_directory": "output-path", "page_address": "value", "path": "design-doc", "width": "value",

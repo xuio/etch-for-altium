@@ -1,0 +1,197 @@
+using System.Text.Json.Nodes;
+
+namespace Etch.ProviderData;
+
+/// <summary>
+/// Altium-free planner for <c>design.draftsman.drawing.plan/apply</c>: compares a desired drawing spec (pages of typed
+/// items) with the typed readback of a PcbDwf and lists the operations that make the document carry it. Items are
+/// matched by page, kind and occurrence (the n-th item of that kind on that page); items the spec does not name are
+/// left alone. A field the spec omits is not managed. Positions and sizes are page millimetres (Altium's own page
+/// frame, 3 decimals); a difference below 0.001 mm is equal.
+/// </summary>
+public static class DraftsmanDrawingCore
+{
+    public const string SpecSchema = "org.etch.draftsman-drawing";
+    public const string PlanSchema = "org.etch.draftsman-drawing-plan";
+    public const string Version = "1.0.0";
+
+    /// <summary>Kinds and the sides each accepts (empty: no side).</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> Kinds = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["assembly-view"] = ["top", "bottom", "left", "right", "front", "back"],
+        ["fabrication-view"] = ["top", "bottom"],
+        ["bom"] = ["all", "top", "bottom"],
+        ["note"] = [],
+        ["drill-table"] = [],
+        ["drill-view"] = [],
+        ["layer-stack-legend"] = [],
+    };
+
+    /// <summary>Generated tables Altium measures against a laid-out sheet. Added to any sheet but the first through the
+    /// public model, Altium raises an error dialog ("Width and Height must be non-negative") and the table loses its
+    /// position (live, 26.12): the typed route refuses them there.</summary>
+    public static readonly IReadOnlyCollection<string> FirstSheetOnly = ["bom", "drill-table", "layer-stack-legend"];
+    public const string FirstSheetOnlyCode = "DRAFTSMAN_TABLE_FIRST_SHEET_ONLY";
+
+    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines"];
+
+    /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
+    public static JsonObject Normalize(JsonObject spec)
+    {
+        Only(spec, "desired", "schema", "version", "pages");
+        if (Text(spec["schema"]) != SpecSchema || Text(spec["version"]) != Version)
+            throw Invalid($"desired.schema must be {SpecSchema} and desired.version {Version}.");
+        if (spec["pages"] is not JsonArray pages || pages.Count == 0 || pages.Count > 64)
+            throw Invalid("desired.pages must list 1..64 pages.");
+        var outPages = new JsonArray();
+        for (var p = 0; p < pages.Count; p++)
+        {
+            var page = pages[p] as JsonObject ?? throw Invalid($"desired.pages[{p}] must be an object.");
+            Only(page, $"desired.pages[{p}]", "items");
+            var items = page["items"] as JsonArray ?? new JsonArray();
+            if (items.Count > 256)
+                throw Invalid($"desired.pages[{p}].items lists more than 256 items.");
+            var outItems = new JsonArray();
+            for (var i = 0; i < items.Count; i++)
+            {
+                var where = $"desired.pages[{p}].items[{i}]";
+                var item = items[i] as JsonObject ?? throw Invalid(where + " must be an object.");
+                Only(item, where, ItemFields);
+                var kind = Text(item["kind"]) ?? throw Invalid(where + ".kind is required.");
+                if (!Kinds.TryGetValue(kind, out var sides))
+                    throw Invalid($"{where}.kind '{kind}' is not one of {string.Join(", ", Kinds.Keys)}.");
+                if (p > 0 && FirstSheetOnly.Contains(kind))
+                    throw new DraftsmanDrawingRefusal(FirstSheetOnlyCode, $"{where}: a {kind} can be placed on the first sheet only (put it in its own drawing document).");
+                var row = new JsonObject { ["kind"] = kind };
+                if (item["side"] is not null)
+                {
+                    var side = Text(item["side"])?.ToLowerInvariant();
+                    if (side is null || !sides.Contains(side))
+                        throw Invalid($"{where}.side must be one of [{string.Join(", ", sides)}] for {kind}.");
+                    row["side"] = side;
+                }
+                if (item["at_mm"] is not null)
+                    row["at_mm"] = Pair(item["at_mm"], where + ".at_mm", allowNegative: true);
+                if (item["size_mm"] is not null)
+                {
+                    // A note sizes itself from its width and lines; Altium keeps no frame for it.
+                    if (kind == "note")
+                        throw Invalid(where + ".size_mm is not managed for a note; use width_mm.");
+                    row["size_mm"] = Pair(item["size_mm"], where + ".size_mm", allowNegative: false);
+                }
+                if (item["width_mm"] is not null)
+                {
+                    if (kind != "note" || item["width_mm"] is not JsonValue widthValue || !widthValue.TryGetValue<double>(out var width) || !double.IsFinite(width) || width <= 0 || width > 10_000)
+                        throw Invalid(where + ".width_mm is a positive width in mm, for a note only.");
+                    row["width_mm"] = Math.Round(width, 3);
+                }
+                if (item["lines"] is not null)
+                {
+                    if (kind != "note" || item["lines"] is not JsonArray lines || lines.Count > 64 || lines.Any(line => Text(line) is null))
+                        throw Invalid(where + ".lines is a list of up to 64 strings, for a note only.");
+                    row["lines"] = new JsonArray(lines.Select(line => (JsonNode?)JsonValue.Create(Text(line))).ToArray());
+                }
+                outItems.Add(row);
+            }
+            outPages.Add(new JsonObject { ["items"] = outItems });
+        }
+        return new JsonObject { ["schema"] = SpecSchema, ["version"] = Version, ["pages"] = outPages };
+    }
+
+    /// <summary>The plan. <paramref name="observed"/> is the typed readback ({source_pcb, pages: [{items: [{id, kind,
+    /// side?, at_mm, size_mm, lines?}]}]}) or null for a document that does not exist yet.</summary>
+    public static JsonObject Plan(string path, JsonObject desired, string desiredHash, string? nativeSha256, JsonObject? observed, string? projectPath, string? pcbPath)
+    {
+        var operations = new JsonArray();
+        if (observed is null)
+            operations.Add(new JsonObject { ["op"] = "create_document", ["project_path"] = projectPath, ["pcb_path"] = pcbPath });
+        var source = Text(observed?["source_pcb"]);
+        if (pcbPath is not null && !string.Equals(source, pcbPath, StringComparison.OrdinalIgnoreCase))
+            operations.Add(new JsonObject { ["op"] = "bind_source", ["pcb_path"] = pcbPath });
+        var observedPages = observed?["pages"] as JsonArray ?? new JsonArray();
+        var desiredPages = desired["pages"]!.AsArray();
+        for (var p = observedPages.Count; p < desiredPages.Count; p++)
+            operations.Add(new JsonObject { ["op"] = "add_page", ["page"] = p + 1 });
+        for (var p = 0; p < desiredPages.Count; p++)
+        {
+            var have = (observedPages.Count > p ? observedPages[p]?["items"] as JsonArray : null) ?? new JsonArray();
+            var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var want in desiredPages[p]!["items"]!.AsArray().OfType<JsonObject>())
+            {
+                var kind = want["kind"]!.GetValue<string>();
+                var occurrence = seen[kind] = seen.GetValueOrDefault(kind) + 1;
+                var match = have.OfType<JsonObject>().Where(item => Text(item["kind"]) == kind).Skip(occurrence - 1).FirstOrDefault();
+                if (match is null)
+                {
+                    var add = new JsonObject { ["op"] = "add_item", ["page"] = p + 1, ["kind"] = kind, ["occurrence"] = occurrence };
+                    foreach (var field in ItemFields.Skip(1))
+                        if (want[field] is not null)
+                            add[field] = want[field]!.DeepClone();
+                    operations.Add(add);
+                    continue;
+                }
+                var set = new JsonObject();
+                foreach (var field in ItemFields.Skip(1))
+                    if (want[field] is not null && !Same(field, want[field]!, match[field]))
+                        set[field] = want[field]!.DeepClone();
+                if (set.Count > 0)
+                    operations.Add(new JsonObject { ["op"] = "update_item", ["page"] = p + 1, ["kind"] = kind, ["occurrence"] = occurrence, ["id"] = match["id"]!.DeepClone(), ["set"] = set });
+            }
+        }
+        var plan = new JsonObject
+        {
+            ["schema"] = PlanSchema,
+            ["version"] = Version,
+            ["path"] = path,
+            ["desired_hash"] = desiredHash,
+            ["native_sha256"] = nativeSha256,
+            ["source_pcb_path"] = pcbPath ?? source,
+            ["operations"] = operations,
+            ["observed"] = observed?.DeepClone(),
+            ["summary"] = new JsonObject
+            {
+                ["operation_count"] = operations.Count,
+                ["creates"] = operations.Count(value => Text(value!["op"]) is "create_document" or "add_page" or "add_item"),
+                ["updates"] = operations.Count(value => Text(value!["op"]) is "update_item" or "bind_source"),
+            },
+        };
+        plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);
+        return plan;
+    }
+
+    private static bool Same(string field, JsonNode want, JsonNode? have)
+    {
+        if (have is null)
+            return false;
+        if (field == "width_mm")
+            return have is JsonValue value && value.TryGetValue<double>(out var number) && Math.Abs(number - want.GetValue<double>()) < 0.001;
+        if (field is "at_mm" or "size_mm")
+            return have is JsonArray pair && pair.Count == 2 && Math.Abs(pair[0]!.GetValue<double>() - want[0]!.GetValue<double>()) < 0.001 && Math.Abs(pair[1]!.GetValue<double>() - want[1]!.GetValue<double>()) < 0.001;
+        if (field == "side")
+            return string.Equals(Text(have), Text(want), StringComparison.OrdinalIgnoreCase);
+        return JsonNode.DeepEquals(want, have);
+    }
+
+    private static JsonArray Pair(JsonNode? value, string where, bool allowNegative)
+    {
+        if (value is not JsonArray pair || pair.Count != 2 || pair.Any(number => number is not JsonValue v || !v.TryGetValue<double>(out var d) || double.IsNaN(d) || double.IsInfinity(d) || (!allowNegative && d <= 0) || Math.Abs(d) > 10_000))
+            throw Invalid(where + (allowNegative ? " is [x, y] in mm." : " is [width, height] in mm, both positive."));
+        return new JsonArray(pair.Select(number => (JsonNode?)JsonValue.Create(Math.Round(number!.GetValue<double>(), 3))).ToArray());
+    }
+
+    private static void Only(JsonObject value, string where, params string[] allowed)
+    {
+        foreach (var (name, _) in value)
+            if (!allowed.Contains(name, StringComparer.Ordinal))
+                throw Invalid($"{where} has an unknown field '{name}'.");
+    }
+
+    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    private static InvalidDataException Invalid(string message) => new(message);
+}
+
+/// <summary>A valid spec the typed route refuses on purpose, with its own error code.</summary>
+public sealed class DraftsmanDrawingRefusal(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+}
