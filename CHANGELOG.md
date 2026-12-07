@@ -129,6 +129,9 @@ which always share one version number.
 
 ### Fixed
 
+- `etch cam compare` recognises Altium's negative plane Gerbers (`G04 #@! TF.FilePolarity,Negative`, no `%IPNEG%`) and
+  names them among the indeterminate reasons. Negative planes are still not modelled, so a board with internal planes
+  reports its plane-layer islands as differences.
 - `outjob.run` accepts the zero-byte files Altium's ODB++ generator writes by design (empty entity files inside the
   `odb` tree and its `*_netlist.rep` report) instead of failing the run with `ZERO_BYTE_OUTPUT`.
 - A post-job check failure no longer hides what a writing action did. When the document lifecycle check (for
