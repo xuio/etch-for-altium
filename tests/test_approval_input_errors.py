@@ -152,6 +152,8 @@ PREFLIGHT_ORDER = [
      ["ProviderStateLock.Acquire(", "ApprovalAttributionActions.Require("]),
     ("DesignPcbStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
      ["ProviderStateLock.Acquire(", "Build(input, candidateTarget:", "ApprovalAttributionActions.Require("]),
+    ("SettingsUmbrella.cs", "internal static object Apply(IClient client, JsonElement parameters)",
+     ["ReadDocument(parameters, \"plan\"", "ApprovalAttributionActions.Require("]),
 ]
 
 

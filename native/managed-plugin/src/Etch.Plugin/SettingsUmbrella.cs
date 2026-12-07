@@ -103,6 +103,8 @@ internal static class SettingsUmbrella
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "settings.apply params", "plan", "approval_path", "attribution_ledger_path", "allow_other_altium", "accept_restart");
+        // Bad approval inputs refuse before any read, backup or write (no-op without approval_path).
+        ApprovalAttributionActions.Preflight(parameters);
         var plan = ReadDocument(parameters, "plan", PlanSchema);
         if (!Equals(plan["altium_version"]?.GetValue<string>(), SettingsActions.AltiumVersionStamp()))
             throw new ApiException(409, "SETTINGS_PLAN_ALTIUM_CHANGED", "The plan was made for another Altium build; plan again.");
@@ -125,7 +127,6 @@ internal static class SettingsUmbrella
             if (!parameters.TryGetProperty("approval_path", out _))
                 throw new ApiException(403, "SETTINGS_APPROVAL_REQUIRED", "The plan changes engine or output behaviour (R2); apply it with an operator approval of this plan hash.",
                     new { plan_hash = plan["content_hash"]?.GetValue<string>(), keys = items.Where(item => TierOf(item.Risk) == "approval").Select(item => $"{item.Section}/{item.Key}").ToArray() });
-            ApprovalAttributionActions.Preflight(parameters);
             attribution = ApprovalAttributionActions.Require(parameters, plan);
         }
         else if (parameters.TryGetProperty("approval_path", out _))
