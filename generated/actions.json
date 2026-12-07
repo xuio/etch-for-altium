@@ -2777,6 +2777,35 @@
       }
     },
     {
+      "action": "pcb.routing.tuning.apply",
+      "description": "Hash-bound length tuning with explicit native tracks (one etch tuning ownership per net, re-tune in place), polygon repour, save/reopen routed-length readback within tolerance, empty re-plan and no new DRC violations; restores the file otherwise.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "clearance_nm": "value",
+        "drc": "value",
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "repour": "value",
+        "targets": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.tuning.plan",
+      "description": "Read-only length-tuning plan per net (target_length_nm or match_net) or differential pair (shorter leg to the longer): native routed length, tolerance, noop/tune/retune/remove/blocked and the mitred accordion geometry that fits a straight track of the net with the clearance rule, other copper, keepouts and the board outline.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "clearance_nm": "value",
+        "path": "design-doc",
+        "targets": "value"
+      }
+    },
+    {
       "action": "pcb.rules.apply",
       "description": "Create, replace or remove typed scalar design rules with save/reopen readback and rollback.; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags.",
       "effect": "write-design",

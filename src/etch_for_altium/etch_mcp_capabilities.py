@@ -701,6 +701,11 @@ ACTIONS: dict[str, dict] = {
     'pcb.routing.topology.inspect': _d('read', {
         "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",
     }),
+    'pcb.routing.tuning.apply': _d('write-design', {
+        "clearance_nm": "value", "drc": "value", "expected_sha256": "handle", "path": "design-doc", "repour": "value",
+        "targets": "value",
+    }),
+    'pcb.routing.tuning.plan': _d('read', {"clearance_nm": "value", "path": "design-doc", "targets": "value"}),
     'pcb.rules.apply': _d('write-design', {
         "allow_replace": "value", "expected_sha256": "handle", "path": "design-doc", "remove": "value",
         "rules": "value",

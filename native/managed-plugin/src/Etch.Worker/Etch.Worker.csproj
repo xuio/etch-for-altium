@@ -153,6 +153,7 @@
     <Compile Include="..\Etch.Plugin\RulFileProjection.cs" Link="RulFileProjection.cs" />
     <Compile Include="..\Etch.Plugin\PcbStackupActions.cs" Link="PcbStackupActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbTopologyActions.cs" Link="PcbTopologyActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbTuningActions.cs" Link="PcbTuningActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbBoardFinishActions.cs" Link="PcbBoardFinishActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderActions.cs" Link="RenderActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderSpeedCore.cs" Link="RenderSpeedCore.cs" />

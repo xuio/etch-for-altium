@@ -14,6 +14,12 @@ which always share one version number.
   the net graph, `etch islands` and `etch circuit` treat a part typed Net Tie as a net tie whatever its
   designator. `etch lint` flags footprints whose copper joins pads but are not typed Net Tie, Net Tie
   footprints with no joint, and net-tie symbols without the type.
+- Length tuning: `pcb.routing.tuning.plan` and `pcb.routing.tuning.apply` bring a routed net to a target length,
+  match it to another net, or match a differential pair's legs within a tolerance. The plan fits a mitred
+  accordion into a straight track of the net, keeping the clearance rule from other copper, keepouts and the
+  board outline. Apply writes it as plain tracks, repours, saves, reopens, reads Altium's routed length back,
+  re-plans and compares a DRC before and after. If anything does not match, it restores the file. A second
+  call re-tunes or removes the same accordion.
 
 ### Fixed
 
