@@ -3198,7 +3198,7 @@ inside every semantic hash, so migrated state cannot impersonate its source.
 ### Altium preferences
 
 `altium.settings.get` reads a reviewed catalog of Altium preferences through
-public typed interfaces: 88 Advanced Settings keys (`IClient.Internal_GetInternalOptions`
+public typed interfaces: 89 Advanced Settings keys (`IClient.Internal_GetInternalOptions`
 → `IInternalOptions`: type, value, default, visible, beta stage), PCB editor options
 (`IPCB_SystemOptions`) and schematic preferences (`ISch_Preferences`). Names
 matching license, account, sign-in, Workspace, Altium 365, credential and similar
@@ -3215,7 +3215,33 @@ and a value Altium does not adopt (`SETTINGS_WRITE_NOT_ADOPTED`; for example
 `PCB.Routing.ShowPreview`) rolls back every change of the request. Writes are
 refused while another Altium process runs (`SETTINGS_OTHER_ALTIUM_RUNNING`),
 because Altium writes preferences to disk when it exits and a later exit would
-overwrite them. Some engine settings take effect only after an Altium restart.
+overwrite them. `allow_other_altium: true` lifts that refusal for one request; the
+result then reports `other_altium_processes` and a `shared_preferences_warning`.
+Some engine settings take effect only after an Altium restart.
+
+Measured on 26.12: an Advanced Settings write through `IInternalOptionsWriter` is
+stored at once for the Windows user (it survives a forced Altium kill), so every
+Altium process of that user reads it at its next start. `UI.UseActiveBar=false`
+removes the schematic Active Bar from the canvas for documents opened after the
+write, so schematic highlight captures are no longer refused for that bar.
+
+`altium.settings.census` is a read-only machine census of the preference surface:
+every Advanced Settings name from `IInternalOptionsReader.GetOptions()`, checked
+against a fail-closed deny filter (account, licence, sign-in, Altium 365,
+workspace and server connections, credentials, proxy/SSL/connectivity,
+publishing) before anything else about it is read; scalar values and defaults
+(string values are never read); the public getter/setter pairs of the typed PCB
+and schematic preference interfaces (values only from the global receivers); and
+`IOptionsManager` key names for a fixed set of section names per server module.
+Each entry has domain, owner, key, value type, read and write route and a risk
+tier; the result carries the Altium build stamp.
+
+`altium.settings.backup_probe` (diagnostic) calls Altium's own
+`IServerInternalOptionsManager.SaveSettingsToFiles` with one file in a new folder
+under the instance work root and, with `load_verify`, `LoadSettingsFromFiles` on
+the same file, comparing a value fingerprint before and after. Dialogs fail fast
+through the global dialog policy. On 26.12 the save returns without a dialog but
+writes no file for a caller-supplied list, so it is not a backup route yet.
 
 ```text
 etch settings get [--engine] [key ...]

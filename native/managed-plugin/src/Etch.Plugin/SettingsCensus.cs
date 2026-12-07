@@ -21,7 +21,7 @@ namespace Etch.Plugin;
 internal static class SettingsCensus
 {
     private static readonly Regex CensusDenied = new(
-        "proxy|ssl|tls|certificat|connectivity|connection|network|publish|server|unified.?login|telemetry|usage.?data|e.?mail|smtp|http|url|uri\\b|upload|share|collaborat|a365|enterprise|nexus|concord|octopart|supplier|mcad.?codesign",
+        "proxy|ssl|tls|certificat|connectivity|connection|network|publish|server|unified.?login|telemetry|usage.?data|e.?mail|smtp|http|url|uri\\b|upload|share|collaborat|a365|enterprise|nexus|concord|octopart|supplier|mcad.?codesign|^EDMS\\.|^WSM\\.|^Comments\\.|ansys|nexar|product.?improvement|instance.?id|adoption",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     internal static bool Denied(string name) => SettingsActions.IsDeniedName(name) || CensusDenied.IsMatch(name);

@@ -5,6 +5,10 @@ which always share one version number.
 
 ## Unreleased
 
+- Added `altium.settings.census`: a read-only, build-stamped census of the Altium preference surface (all Advanced Settings names behind a fail-closed deny filter, typed PCB/schematic preference getter/setter pairs, options-manager key names).
+- Added `altium.settings.backup_probe` (diagnostic): probes Altium's own preference save/load; on 26.12 it writes no file yet.
+- `altium.settings.apply` accepts `allow_other_altium` and reports other running Altium processes; `UI.UseActiveBar` is now a reviewed Advanced Setting (setting it to false hides the schematic Active Bar that blocked highlight captures).
+
 ### Added
 
 - `scripts/make_altium_compat_list.py --proven harness-multiboard,draftsman`: families the maintainers proved by hand on
