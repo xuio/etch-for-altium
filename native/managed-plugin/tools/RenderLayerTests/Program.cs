@@ -278,6 +278,10 @@ Check("sch_panel_overlapping_crop_refused", SchRegionMath.Obscuring([sideBar, Re
 var smallCrop = System.Drawing.Rectangle.FromLTRB(100, 100, 400, 300);
 Check("sch_panel_on_canvas_not_on_crop_passes", SchRegionMath.Obscuring([Rect("TFloatingPanel", 600, 500, 900, 800), Rect("Popup", 400, 300, 500, 400)], smallCrop, visibleArea).Length == 0
     && SchRegionMath.Obscuring([Rect("Popup", 399, 299, 500, 400)], smallCrop, visibleArea).Length == 1);
+Check("sch_canvas_fit_inside_keeps_aspect_without_bands", SchRegionMath.FitInside(815, 1000, 1600, 1000) == (815, 1000) && SchRegionMath.FitInside(1630, 1000, 1600, 1000) == (1600, 982)
+    && SchRegionMath.FitInside(2000, 1000, 1600, 1000) == (1600, 800) && SchRegionMath.FitInside(0, 10, 1600, 1000) == (1600, 1000));
+Check("sch_refusal_window_title_redacts_documents", SchRegionMath.SafeWindowTitle("Sensor.SchDoc") == "(redacted: names a document)" && SchRegionMath.SafeWindowTitle(@"C:\x\y") == "(redacted: names a document)"
+    && SchRegionMath.SafeWindowTitle("Properties") == "Properties" && SchRegionMath.SafeWindowTitle("  ") is null && SchRegionMath.SafeWindowTitle(new string('a', 70))!.Length == 63);
 var o1 = new System.Drawing.Point(10, 20); var o2 = new System.Drawing.Point(10, 44);
 Check("sch_host_canvas_allowed", SchRegionMath.HostProblem("SchView", true, false, o1, o2) is null);
 Check("sch_host_parent_same_origin_allowed", SchRegionMath.HostProblem("TDocumentForm", false, true, o1, o1) is null);
