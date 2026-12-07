@@ -1,0 +1,35 @@
+"""design.annotation_swap: every swap execution route runs through Altium's object API or a
+process call on an API-made selection. No route synthesizes keyboard or mouse input."""
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = (ROOT / "native/managed-plugin/src/Etch.Plugin/AnnotationSwapActions.cs").read_text()
+
+
+def test_no_synthesized_input_or_window_messages():
+    for forbidden in ("SendInput", "PostMessage", "SetForegroundWindow", "SetFocus(", "keybd_event",
+                      "mouse_event", "WM_LBUTTON", "AutomationElement", "EnumWindows"):
+        assert forbidden not in SOURCE, forbidden
+
+
+def test_accepted_routes_are_api_or_process_call_only():
+    accepted = re.search(r'if \(executionRoute is not \(([^)]*)\)\)', SOURCE).group(1)
+    assert set(re.findall(r'"([a-z-]+)"', accepted)) == {
+        "native-normalize", "typed-pad-net", "native-pin-pairs", "selection-command"}
+    for removed in ("computed-coordinate", "full-interactive"):
+        assert f'"{removed}"' not in SOURCE
+
+
+def test_typed_pad_net_route_is_pin_mode_unrouted_and_skips_pin_pair_registration():
+    assert 'executionRoute == "typed-pad-net" && mode != "pin"' in SOURCE
+    assert '"TYPED_PAD_NET_MODE_UNSUPPORTED"' in SOURCE
+    body = SOURCE[SOURCE.index("private static JsonObject ExecuteTypedPadNets("):]
+    body = body[:body.index("private static PinSwapCommandScope BeginPinSwapCommandScope(")]
+    assert "RoutedNetNames(board)" in body and '"TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED"' in body
+    assert body.index("RoutedNetNames(board)") < body.index("server.PreProcess()")
+    assert ".SetState_Net(target.RightNet)" in body and ".SetState_Net(target.LeftNet)" in body
+    assert '"TYPED_PAD_NET_SWAP_NO_MUTATION"' in body
+    assert 'var registerPinPairs = SwapExecutionRoute(operations).Route != "typed-pad-net";' in SOURCE
+    # PCB-origin: the transaction runs the reverse design update to the schematic.
+    assert 'var pcbOriginRoute = executionRoute.Route is "typed-pad-net"' in SOURCE

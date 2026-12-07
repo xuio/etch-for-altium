@@ -11,6 +11,13 @@ which always share one version number.
 - The reviewed preference catalogue now covers every non-denied scalar Advanced Setting (295), every typed PCB editor scalar pair including the colours (97) and the schematic preferences (58); interactive-routing state is classified as state, not a preference. Three more Advanced Settings are denied (remote debugging, exception reporting).
 - `altium.settings.apply` accepts `allow_other_altium` and reports other running Altium processes; `UI.UseActiveBar` is now a reviewed Advanced Setting (setting it to false hides the schematic Active Bar that blocked highlight captures).
 
+### Changed
+
+- `design.annotation_swap`: new `typed-pad-net` swap route (pin mode, unrouted pads). It exchanges the two pads' nets
+  through the PCB object API and then runs the usual reverse design update and checks. The `computed-coordinate` and
+  `full-interactive` routes, which sent mouse and keyboard input to the PCB editor, are removed; plans that name them
+  are blocked with `SWAP_EXECUTION_ROUTE_UNSUPPORTED`.
+
 ### Added
 
 - Dialog identity for WinForms windows (for example Altium's KiCad Import Wizard): a window class drops its per-process
