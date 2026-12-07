@@ -612,6 +612,10 @@ internal static class LibraryUpdateActions
                     applied.Add(new { designator, pattern = component.GetState_Pattern() });
                 }
             }
+            // The swapped footprints' pads would otherwise save their nets' old connection lines, and the next open's
+            // connectivity refresh would set the modified flag (PcbConnectionLines).
+            phase = "reanalyze-nets";
+            var reanalyzedNets = PcbConnectionLines.ReanalyzeNetsOfDesignators(board, listed);
             phase = "save";
             var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN", path);
             document.SetModified(true);
@@ -650,6 +654,7 @@ internal static class LibraryUpdateActions
                 plan_hash = planHash,
                 applied_count = applied.Count,
                 applied,
+                reanalyzed_nets = reanalyzedNets,
                 second_plan_empty = true,
                 unrelated_objects_identical = true,
                 authority = "typed primitive swap (IPCB_PrimitiveHelper.Replicate of the PcbLib footprint, IPCB_Group/IPCB_Board Add/RemovePCBObject, component turned to 0 and back), pad nets restored by pad name, safe-save, close/reopen re-plan readback, rollback"

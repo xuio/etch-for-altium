@@ -1012,25 +1012,9 @@ internal static class DesignPcbStateActions
         return moved;
     }
 
-    /// <summary>IPCB_Board.AnalyzeNet (what pcb.maintenance.run reanalyze-nets does for every net) for each net on a pad
-    /// of a moved component; returns the analysed net names, sorted.</summary>
+    /// <summary>The moved components' nets analysed before the save (PcbConnectionLines); returns the net names, sorted.</summary>
     internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, HashSet<string> componentKeys)
-    {
-        var nets = new SortedDictionary<string, PCB.IPCB_Net>(StringComparer.Ordinal);
-        foreach (var primitive in PcbRuleActions.Objects(board))
-        {
-            if (primitive.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
-                continue;
-            var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(primitive);
-            if (owner is null || !componentKeys.Contains(PcbMirrorActions.ComponentKey(owner)))
-                continue;
-            if (((PCB.IPCB_Pad)primitive).GetState_Net() is { } net && net.GetState_Name() is { Length: > 0 } name)
-                nets.TryAdd(name, net);
-        }
-        foreach (var net in nets.Values)
-            board.AnalyzeNet(net);
-        return nets.Keys.ToArray();
-    }
+        => PcbConnectionLines.ReanalyzeNetsOf(board, owner => componentKeys.Contains(PcbMirrorActions.ComponentKey(owner)));
 
     private static void DeleteRooms(PCB.IPCB_Board board, string[] addresses, Dictionary<string, JsonObject> observed, Action setter)
     {

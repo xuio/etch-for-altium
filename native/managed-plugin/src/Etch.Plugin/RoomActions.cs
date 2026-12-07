@@ -111,6 +111,8 @@ internal static class RoomActions
             });
         var backup = Backup(path);
         var applied = new List<object>();
+        var placed = new List<string>();
+        string[] reanalyzedNets = [];
         var phase = "open";
         string? currentAddress = null;
         try
@@ -153,6 +155,7 @@ internal static class RoomActions
                     if (family == "component-placement")
                     {
                         var component = ApplyComponent(board, properties, lockedAllowed);
+                        placed.Add(RequiredString(properties, "designator"));
                         members.GetValueOrDefault(instance)?.Add(component);
                         if (!members.ContainsKey(instance))
                             members[instance] = [component];
@@ -208,6 +211,11 @@ internal static class RoomActions
                 preprocessed = false;
             }
             catch { if (preprocessed) server.PostProcess(); throw; }
+            // Placed components keep their nets' connection lines at the old pad positions, the save writes them and the
+            // next open's connectivity refresh sets the modified flag (PcbConnectionLines). ConnectivelyValidateNets does
+            // not rebuild them; AnalyzeNet on the placed components' nets does.
+            phase = "reanalyze-nets";
+            reanalyzedNets = PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed);
             phase = "save";
             document.SetModified(true);
             document.DoSafeFileSave("");
@@ -229,6 +237,7 @@ internal static class RoomActions
                 plan_hash = JsonFields.String(plan, "plan_hash"),
                 applied_count = applied.Count,
                 applied,
+                reanalyzed_nets = reanalyzedNets,
                 verification,
                 authority = "AD26 typed component transforms, object classes, routed primitive factory, net binding, safe-save and close/reopen readback"
             };

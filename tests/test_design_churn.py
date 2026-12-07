@@ -128,8 +128,10 @@ def test_apply_analyses_moved_components_nets_before_the_save():
     assert moved < post < analyse < save
     assert "if (movedComponentKeys.Count != 0)" in apply[post:analyse]
     helper = apply[apply.index("internal static string[] ReanalyzeNetsOf("):]
-    helper = helper[: helper.index("\n    }\n") + 6]
-    assert "PcbMirrorActions.ComponentKey(owner)" in helper and "board.AnalyzeNet(net);" in helper
+    helper = helper[: helper.index("\n\n")]
+    assert "PcbConnectionLines.ReanalyzeNetsOf(board," in helper and "PcbMirrorActions.ComponentKey(owner)" in helper
+    shared = (NATIVE / "Etch.Plugin/PcbConnectionLines.cs").read_text(encoding="utf-8")
+    assert "board.AnalyzeNet(net);" in shared and "ePadObject" in shared
     assert "moved.Add(key);" in apply and "return moved;" in apply
     assert '["reanalyzed_nets"]' in apply and "reanalyzed_nets = reanalyzedNets," in apply
 
@@ -205,3 +207,33 @@ def test_mirror_tags_footprint_keepouts_and_keepout_apply_leaves_them_alone():
     assert 'keepoutResource["altium"]!["component_key"] = componentKey' in codec
     state = (NATIVE / "Etch.Plugin/PcbKeepoutState.cs").read_text(encoding="utf-8")
     assert "IsKeepout(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null" in state
+
+
+def _section(text: str, start: str, end: str) -> str:
+    begin = text.index(start)
+    return text[begin : text.index(end, begin)]
+
+
+def test_room_and_footprint_movers_analyse_their_components_nets_before_the_save():
+    # pcb.room.apply places (moves, turns, flips) components and pcb.footprints_update.apply swaps their pad
+    # primitives; both saved the same stale connection lines as the board-state apply did.
+    room = (NATIVE / "Etch.Plugin/RoomActions.cs").read_text(encoding="utf-8")
+    body = _section(room, "internal static object Apply(", "catch (Exception applyError)")
+    placed = body.index('placed.Add(RequiredString(properties, "designator"));')
+    post = body.index("catch { if (preprocessed) server.PostProcess(); throw; }", placed)
+    analyse = body.index("reanalyzedNets = PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed);", post)
+    save = body.index('document.DoSafeFileSave("");', analyse)
+    assert placed < post < analyse < save
+    assert "reanalyzed_nets = reanalyzedNets," in body[save:]
+
+    update = (NATIVE / "Etch.Plugin/LibraryUpdateActions.cs").read_text(encoding="utf-8")
+    body = _section(update, "ReplaceFootprint(board, component, footprint);", "catch (Exception error)")
+    restored = body.index("PCB.IPCB_PrimitiveHelper.SetState_Net(pad, native);")
+    analyse = body.index("var reanalyzedNets = PcbConnectionLines.ReanalyzeNetsOfDesignators(board, listed);", restored)
+    save = body.index('document.DoSafeFileSave("")', analyse)
+    assert restored < analyse < save
+    assert "reanalyzed_nets = reanalyzedNets," in body[save:]
+
+    shared = (NATIVE / "Etch.Plugin/PcbConnectionLines.cs").read_text(encoding="utf-8")
+    assert "internal static string[] ReanalyzeNetsOfDesignators(" in shared
+    assert "StringComparer.OrdinalIgnoreCase" in shared and "? []" in shared
