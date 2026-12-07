@@ -221,6 +221,18 @@ def test_release_compiles_against_the_pinned_oldest_altium(tmp_path):
         stamp_release_pin.pin_for(tmp_path / "old.zip", manifest["etch_version"])
 
 
+def test_release_compiles_against_the_pinned_draftsman_extension():
+    """Draftsman lives outside System: the reference set carries the extension assembly of a pinned Altium, checked
+    by sha256, and a release build refuses a set without it or with another file."""
+    script = (WINDOWS / "build-plugin.ps1").read_text()
+    assert f"$DraftsmanTarget = '{product.ALTIUM_DRAFTSMAN_REFERENCE}'" in script
+    assert f"$DraftsmanSha256 = '{product.ALTIUM_DRAFTSMAN_SHA256}'" in script
+    assert "Extensions\\Draftsman\\Altium.Designer.PcbDrawing.dll" in script
+    assert "if ($Release -and $draftsmanSha -ne $DraftsmanSha256)" in script
+    assert "} elseif ($Release) {\n        throw \"A release build compiles against the pinned Draftsman extension" in script
+    assert '-p:EtchDraftsmanAssembly=$draftsman' in script and "@draftsmanArgs" in script
+
+
 def _built_dlls() -> list[Path]:
     out = ROOT / "native/managed-plugin/src/Etch.Plugin/bin"
     return sorted(out.rglob("Etch.*.dll")) if out.is_dir() else []

@@ -218,8 +218,6 @@
     <EmbeddedResource Include="..\..\..\..\config\update-signing-key.pub" LogicalName="Etch.UpdateSigningKey.pub" />
     <EmbeddedResource Include="..\..\..\..\fixtures\ipc\ad26-template-schema.json" LogicalName="Etch.IpcTemplateSchema.json" />
     <EmbeddedResource Include="..\..\fixtures\provider-pad-mask-seeds.PcbLib" LogicalName="Etch.ProviderPadMaskSeeds.PcbLib" />
-    <!-- Optional fallback, not in the public tree: the worker makes the via seed in memory (SynthesizeViaSeed) and reads this library only when that fails. -->
-    <EmbeddedResource Include="..\..\fixtures\provider-via-mask-seeds.PcbLib" LogicalName="Etch.ProviderViaMaskSeeds.PcbLib" Condition="Exists('..\..\fixtures\provider-via-mask-seeds.PcbLib')" />
   </ItemGroup>
   <ItemGroup>
     <!-- Global native-source rules as build errors (RS0030); see native-source-rules.json. -->

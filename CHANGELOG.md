@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- `scripts/make_altium_compat_list.py --proven harness-multiboard,draftsman`: families the maintainers proved by hand on
+  the release build join its maintainer-list entry, which records the routes and the documented limits under
+  `hand_proven` (`etch_upgrade_families.MAINTAINER_PROVEN`). Draftsman covers `design.draftsman.drawing.plan`, `.apply`
+  and `.export`, with these limits: generated tables only on the first sheet, a new fabrication view draws only the
+  board outline, Altium prints the drill table's Plated column with fixed Russian yes/no words, and there is no title
+  block or sheet template.
 - `etch render` highlight focus for documents: `--highlight-part` (InComponent), `--net-class` (InNetClass),
   `--component-class` (InComponentClass) and `--query` (any Altium query) become one Altium highlight, terms joined
   with `Or`, shown with Altium's own method `--highlight-mode dim|filter|dim-thicken|graph-thicken` (default dim:
@@ -49,6 +55,10 @@ which always share one version number.
 
 ### Fixed
 
+- The symbol lint reads `part_data.regulator_channel_groups`: on a regulator the profile names (key = the symbol name
+  or one of its tokens, for example `RK806` for `U-RK806-1`), a channel's input rail next to its output (`VCC11` /
+  `PLDO1`) and channels of one family (`PLDO2` / `PLDO3`) are one source group, not separate rails that need an empty
+  row. A signal next to a channel is still found.
 - `design.pcb.apply`: a keepout or polygon whose desired `layer_name` spells the layer differently from Altium
   (`Keep Out Layer`, `Multi Layer`) no longer shows as a change. The board plan, and with it the convergence check
   after apply (second plan empty), compares layer names by the same spelling rule the writers use (spaces and `-`
@@ -205,6 +215,14 @@ which always share one version number.
   IR check warn on another prefix and name the profile key; a project profile may keep its own prefixes. Existing
   designs are not renamed. The demo board and the connector golden fixture use `X1`-`X3` and `LED1`.
 
+- Bootstrap pins are supplies: `BST`/`BTST` of any electrical type, and `BOOT` when Power or Passive (an MCU `BOOT0`
+  strap input stays a signal), belong on the left edge (`symbol.pin_semantics.bootstrap_pins`; a house profile may
+  give them another role).
+- No via-mask seed library is built in or read any more: the worker always makes the seed in memory, and an Altium
+  that refuses it answers `PROVIDER_VIA_SEED_SYNTHESIS_FAILED`.
+- Builds: the Altium reference set also carries `Extensions\Draftsman\Altium.Designer.PcbDrawing.dll` from Altium
+  26.12.2.9, pinned by sha256 (`etch_product.ALTIUM_DRAFTSMAN_SHA256`). `build-plugin.ps1` passes it to the compiler,
+  and `-Release` refuses a set without it or with another file.
 - `pcb.import` with `format` `idf` or `ipc-2581` now refuses before the PcbDoc is opened, focused or backed up, and
   `details.native_route` says which native route Altium 26.12 has (IDF: the "IDF Board" import entry, which needs a
   modal file dialog; IPC-2581: no importer installed). A project format (`kicad`, `eagle`, `orcad`, `pads`, ...) is

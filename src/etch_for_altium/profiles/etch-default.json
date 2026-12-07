@@ -204,6 +204,11 @@
     "name_regex": "^NC([0-9]+|_[0-9]+)?$",
     "electrical_type": "passive",
     "visible": true
+   },
+   "bootstrap_pins": {
+    "role": "supply",
+    "name_regex": "^C?(BST|BTST)([0-9]+|_[A-Z0-9]+)?$",
+    "power_or_passive_name_regex": "^C?BOOT([0-9]+|_[A-Z0-9]+)?$"
    }
   },
   "body": {

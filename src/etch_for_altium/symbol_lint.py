@@ -67,12 +67,19 @@ def _distance(p: tuple[float, float], seg: tuple[tuple[float, float], tuple[floa
     return math.hypot(p[0] - (x1 + t * dx), p[1] - (y1 + t * dy))
 
 
-def _role(pin: dict) -> str:
-    """Supply, ground or signal. The electrical type decides first: a Power pin is a ground (ground token anywhere in
-    the name, or a pad/shield/chassis return), a signal when it is a regulator output rail, else a supply. Pins of
-    any other type keep the name rule: a start-anchored ground name is a ground; they are never a supply."""
+def _role(pin: dict, r: "style.Rules | None" = None) -> str:
+    """Supply, ground or signal. A bootstrap pin (``symbol.pin_semantics.bootstrap_pins``: BST of any type, BOOT when
+    Power or Passive, so an MCU BOOT0 strap input stays a signal) takes the profile's role, a supply by default. Then
+    the electrical type decides: a Power pin is a ground (ground token anywhere in the name, or a pad/shield/chassis
+    return), a signal when it is a regulator output rail, else a supply. Pins of any other type keep the name rule:
+    a start-anchored ground name is a ground; they are never a supply."""
+    r = r or style.rules()
     name = _plain(str(pin.get("name", ""))).upper()
-    if int(pin.get("electrical", 4)) == POWER:
+    electrical = int(pin.get("electrical", 4))
+    if (r.bootstrap_name and r.bootstrap_name.match(name)) or (
+            r.bootstrap_power_name and electrical in (POWER, ELECTRICAL_TYPE["passive"]) and r.bootstrap_power_name.match(name)):
+        return r.bootstrap_role
+    if electrical == POWER:
         if GROUND_TOKEN.search(name) or POWER_RETURN.match(name): return "ground"
         return "signal" if POWER_OUTPUT.match(name) else "supply"
     if GROUND.match(name): return "ground"
@@ -259,7 +266,8 @@ def _lint_boxed(symbol: str, prefix: str, part: int, where: str, pins: list[dict
     if right - left < need: issue("L-BODY", f"body in {where} is {right - left:g} mil wide; the pin names need {need}")
     elif right - left > need: issue("L-BODY", f"body in {where} is {right - left:g} mil wide; the smallest fit is {need}")
     if right - left > r.max_width: issue("L-BODY", f"body in {where} exceeds {r.max_width} mil")
-    roles = {id(p): _role(p) for p in pins}
+    roles = {id(p): _role(p, r) for p in pins}
+    channels = r.regulator_channels(symbol)
     connector = r.is_connector_prefix(prefix)
     physical = connector and _physical_order(symbol, pins, r)
     power_unit = pins and all(roles[id(p)] in ("supply", "ground") for p in pins)
@@ -298,7 +306,10 @@ def _lint_boxed(symbol: str, prefix: str, part: int, where: str, pins: list[dict
             if r.unused_separate and (ua or ub) and ua != ub:
                 issue("L-GROUP", f"{na} and {nb}: NC, DNU, RFU and TEST each form their own group; leave one empty row")
                 continue
-            if (ra != rb) or (ra in ("supply", "ground") and na != nb):
+            # A regulator in part_data.regulator_channel_groups keeps its source channel groups: a channel's input
+            # rail next to its output (VCC11 / PLDO1) or channels of one family (PLDO2 / PLDO3) need no empty row.
+            in_channel = bool(channels) and ra == rb == "supply" and bool(channels.match(na.upper()) or channels.match(nb.upper()))
+            if ((ra != rb) or (ra in ("supply", "ground") and na != nb)) and not in_channel:
                 issue("L-GROUP", f"{na} and {nb} are different groups or rails on adjacent rows; leave one empty row")
             col_names = {_plain(str(o.get("name"))) for o in col}
             pair_a = na[-1:] in ("P", "N") and na[:-1] + ("N" if na.endswith("P") else "P") in col_names

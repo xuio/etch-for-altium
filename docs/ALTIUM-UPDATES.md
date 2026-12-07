@@ -88,7 +88,7 @@ Use a test Windows machine with the new Altium, not a machine with real designs 
 
    | Family | Why it is not self-tested | Check by hand |
    |---|---|---|
-   | draftsman | its writers are only in the release build | update a Draftsman document from a sample board |
+   | draftsman | its writers are only in the release build | `design.draftsman.drawing.plan`, `.apply` and `.export` of a single-sheet assembly and fabrication drawing of a sample board (limits below) |
    | project-state | writes need an approval; the self test never makes approvals | plan, approve and apply a small project-state change |
    | variant-bom | `design.variant.apply` needs an approval | apply a variant and an ActiveBOM change through approved plans |
    | state | needs an approved schema-migration plan on a stored IR | run one approved migration on a copy |
@@ -140,6 +140,9 @@ Do this when etch must use an API the oldest supported Altium lacks, or when tha
    reads the value from `etch_product.py` and refuses a zip compiled against anything else.
 2. Make a reference set for it on the build machine: a folder with that Altium's `X2.EXE` and `System` folder,
    by default `C:\Etch\altium-refs\<version>`, passed as `-AltiumRefs` (or `ETCH_ALTIUM_REFS`). Never commit it.
+   Copy `Extensions\Draftsman\Altium.Designer.PcbDrawing.dll` into the new set as well. When you move the Draftsman
+   pin to another Altium, update `ALTIUM_DRAFTSMAN_REFERENCE` and `ALTIUM_DRAFTSMAN_SHA256` in `etch_product.py` and
+   `$DraftsmanTarget` / `$DraftsmanSha256` in `windows/build-plugin.ps1` together (a test checks that they agree).
 3. Search the tests for the old version string and update the ones that mean "the build target". Some only use
    it as fixture data.
 4. Update [COMPATIBILITY.md](COMPATIBILITY.md), [BUILDING.md](../BUILDING.md) and [RELEASING.md](RELEASING.md),
@@ -210,6 +213,12 @@ passed". Everything here runs on the Altium machine.
    each missing route by hand on scratch copies (ECO plan + apply, `design.pcb.apply` of an approved plan,
    `schematic.plan`/`apply`, `library.plan`/`apply`, `harness.apply`). Never list a family by hand without
    that proof.
+   harness-multiboard and draftsman are standing hand-proven families: after their hand check on the release build,
+   pass `--proven harness-multiboard,draftsman` to `make_altium_compat_list.py` (step 6). The entry then records the
+   proven routes and the documented limits under `hand_proven` (`etch_upgrade_families.MAINTAINER_PROVEN`). Draftsman
+   limits: generated tables (BOM, drill table, layer-stack legend) only on the first sheet; a new fabrication view
+   draws only the board outline; Altium prints the drill table's Plated column with fixed Russian yes/no words; no
+   title block or sheet template. harness-multiboard: the self test covers it only when multi-board writes are on.
 6. `python scripts/make_altium_compat_list.py --etch-version <v> --surface-manifest <worker manifest>
    --receipt selftest-receipt.json --previous <last list> --out etch-altium-compat.json`. Check that the new entry
    has `"basis": "routes"`, then sign and ship it as above.

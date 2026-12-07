@@ -77,6 +77,12 @@ Altium's `System` folder (`-AltiumSystem <folder>` picks another one); that fail
 reference .NET 10 assemblies. `-Release` refuses anything but the 26.10.1.5 set. The build records the Altium it
 compiled against in its surface manifest (`compiled_against`).
 
+Draftsman is an Altium extension, not part of `System`, so the reference set also carries
+`Extensions\Draftsman\Altium.Designer.PcbDrawing.dll`, copied from an Altium **26.12.2.9** installation (the extension
+folder under `ProgramData\Altium\Altium Designer {id}\Extensions\Draftsman`). It is pinned by its sha256
+(`etch_product.ALTIUM_DRAFTSMAN_SHA256`), because the file version of that assembly is always 1.0.0.0. A development
+build passes it to the compiler when the set has it; `-Release` refuses a set without it or with another file.
+
 The build also runs etch's own analyzer (`src/Etch.Analyzers`, compiled first against the Roslyn inside the .NET SDK,
 so no package download). Its rule ETCH001 rejects any direct use of an Altium enum member, such as
 `PCB.TV6_Layer.eV6_TopLayer`, and ETCH002 rejects a constant number cast to an Altium enum: C# would bake the number
