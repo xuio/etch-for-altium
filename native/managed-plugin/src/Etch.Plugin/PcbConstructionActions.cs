@@ -86,7 +86,7 @@ internal static class PcbConstructionActions
                 {
                     JsonFields.Only(spec, "pad stack", "unique_id", "top_size_nm", "mid_size_nm", "bottom_size_nm", "hole_size_nm", "hole_width_nm", "hole_rotation_deg", "rotation_deg", "plated");
                     var id = Required(spec, "unique_id");
-                    if (!objects.TryGetValue(id, out var raw) || raw is not PCB.IPCB_Pad pad)
+                    if (!objects.TryGetValue(id, out var raw) || AltiumCast.Pcb<PCB.IPCB_Pad>(raw, "ePadObject") is not { } pad)
                         throw new ApiException(404, "PAD_NOT_FOUND", id);
                     Size(spec, "top_size_nm", out var x, out var y);
                     pad.SetState_TopXSize(x);
@@ -117,7 +117,7 @@ internal static class PcbConstructionActions
                 {
                     JsonFields.Only(spec, "via stack", "unique_id", "diameter_nm", "hole_size_nm", "hole_tolerance_negative_nm", "hole_tolerance_positive_nm");
                     var id = Required(spec, "unique_id");
-                    if (!objects.TryGetValue(id, out var raw) || raw is not PCB.IPCB_Via via)
+                    if (!objects.TryGetValue(id, out var raw) || AltiumCast.Pcb<PCB.IPCB_Via>(raw, "eViaObject") is not { } via)
                         throw new ApiException(404, "VIA_NOT_FOUND", id);
                     if (spec.TryGetProperty("diameter_nm", out _))
                         via.SetState_Size(NativeUnits.NanometersToCoord(Long(spec, "diameter_nm")));
@@ -137,7 +137,7 @@ internal static class PcbConstructionActions
                 {
                     JsonFields.Only(spec, "polygon", "unique_id", "pour_index", "remove_dead");
                     var id = Required(spec, "unique_id");
-                    if (!objects.TryGetValue(id, out var raw) || raw is not PCB.IPCB_Polygon polygon)
+                    if (!objects.TryGetValue(id, out var raw) || AltiumCast.Pcb<PCB.IPCB_Polygon>(raw, "ePolyObject") is not { } polygon)
                         throw new ApiException(404, "POLYGON_NOT_FOUND", id);
                     if (spec.TryGetProperty("pour_index", out _))
                         polygon.SetState_PourIndex(JsonFields.Int(spec, "pour_index"));

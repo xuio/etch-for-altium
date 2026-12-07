@@ -386,7 +386,7 @@ internal static class PcbTopologyActions
                 var id = Required(spec, "id");
                 var ownership = OwnershipIndex(prefix, id);
                 var owned = persisted.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
-                if (owned.Length != 1 || owned[0] is not PCB.IPCB_SplitPlane plane || !SplitMatches(persistedBoard, plane, spec) || plane.GetState_AreaSize() <= 0)
+                if (owned.Length != 1 || AltiumCast.Pcb<PCB.IPCB_SplitPlane>(owned[0], "eSplitPlaneObject") is not { } plane || !SplitMatches(persistedBoard, plane, spec) || plane.GetState_AreaSize() <= 0)
                     differences.Add(new
                     {
                         kind = "split-plane",
@@ -978,7 +978,7 @@ internal static class PcbTopologyActions
             var wanted = top ? "Top Layer" : "Bottom Layer";
             return (low is not null && string.Equals(board.LayerName(low), wanted, StringComparison.OrdinalIgnoreCase)) || (high is not null && string.Equals(board.LayerName(high), wanted, StringComparison.OrdinalIgnoreCase));
         }
-        if (value is PCB.IPCB_Pad)
+        if (AltiumCast.IsPcb(value, "ePadObject"))
         {
             var layer = RoomActions.LayerName(board, value);
             return string.Equals(layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase) || string.Equals(layer, top ? "Top Layer" : "Bottom Layer", StringComparison.OrdinalIgnoreCase);

@@ -38,6 +38,8 @@
     <Compile Include="..\Etch.Plugin\AltiumEnum.cs" Link="AltiumEnum.cs" />
     <Compile Include="..\Etch.Plugin\ComponentKinds.cs" Link="ComponentKinds.cs" />
     <Compile Include="..\Etch.Plugin\AltiumKinds.cs" Link="AltiumKinds.cs" />
+    <Compile Include="..\Etch.Plugin\AltiumKindMatch.cs" Link="AltiumKindMatch.cs" />
+    <Compile Include="..\Etch.Plugin\AltiumCast.cs" Link="AltiumCast.cs" />
     <Compile Include="..\Etch.Plugin\AltiumMessageCapture.cs" Link="AltiumMessageCapture.cs" />
     <Compile Include="..\Etch.Plugin\MessageCaptureCore.cs" Link="MessageCaptureCore.cs" />
     <Compile Include="..\Etch.Plugin\AnnotationSwapActions.cs" Link="AnnotationSwapActions.cs" />

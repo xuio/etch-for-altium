@@ -1465,11 +1465,11 @@ internal static class LibraryMutationActions
         // component-owned, but AD can reject the same RT setter after the
         // component is registered in an IPCB_Library.  Write it in the proven
         // pre-registration phase; ApplyOwnedState verifies it survived.
-        if (primitive is PCB.IPCB_Pad roundedPad && item.TryGetProperty("corner_radius_internal", out _))
+        if (AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } roundedPad && item.TryGetProperty("corner_radius_internal", out _))
             WriteRoundedCorner(roundedPad, item);
-        if (!seededPadState && primitive is PCB.IPCB_Pad maskPad && PadSeedKey.From(item).RequiresCacheWrite)
+        if (!seededPadState && AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } maskPad && PadSeedKey.From(item).RequiresCacheWrite)
             WritePadMaskState(maskPad, item);
-        if (item.TryGetProperty("paste_mask_enabled", out _) && primitive is not PCB.IPCB_Pad)
+        if (item.TryGetProperty("paste_mask_enabled", out _) && !AltiumCast.IsPcb(primitive, "ePadObject"))
             ((PCB.IPCB_Primitive2)primitive).SetState_PasteMaskEnabled(JsonFields.Bool(item, "paste_mask_enabled", true));
         if (item.TryGetProperty("unique_id", out _))
             primitive.SetState_UniqueID(JsonFields.String(item, "unique_id")!);
@@ -1479,9 +1479,9 @@ internal static class LibraryMutationActions
     private static void ApplyOwnedState(PCB.IPCB_Primitive primitive, JsonElement item)
     {
         var primitive2 = (PCB.IPCB_Primitive2)primitive;
-        var isPad = primitive is PCB.IPCB_Pad;
-        var usesMaskCache = isPad || primitive is PCB.IPCB_Via;
-        if (primitive is PCB.IPCB_Pad pad && item.TryGetProperty("corner_radius_internal", out _))
+        var isPad = AltiumCast.IsPcb(primitive, "ePadObject");
+        var usesMaskCache = isPad || AltiumCast.IsPcb(primitive, "eViaObject");
+        if (AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } pad && item.TryGetProperty("corner_radius_internal", out _))
         {
             var corner = JsonFields.Int(item, "corner_radius_internal");
             var smaller = Math.Min(Int(item, "x_size_internal"), Int(item, "y_size_internal"));
