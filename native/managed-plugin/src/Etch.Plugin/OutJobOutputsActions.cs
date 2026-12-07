@@ -47,7 +47,7 @@ internal static class OutJobOutputsActions
     private const string PcbSource = "[PCB Document]";
     private static readonly HashSet<string> Skipped = new(StringComparer.Ordinal) { "ipc-2581" };
 
-    internal sealed record Wanted(Preset Preset, string View, string Medium);
+    internal sealed record Wanted(Preset Preset, string View, string Medium, string? Board = null);
 
     internal static object Plan(IClient client, JsonElement parameters)
     {
@@ -124,15 +124,15 @@ internal static class OutJobOutputsActions
                     match = (WS_Interfaces.IWSM_Outputer)(object)raw;
                     group.AddConfiguration(match);
                     outputers.Add(match);
-                    match.SetDocumentPath(StoredSource(project, want.Preset));
+                    match.SetDocumentPath(StoredSource(project, want));
                     if (want.Preset.Configuration is { } record)
                     {
                         match.DM_ClearParameters();
                         match.DM_AddParameter(ConfigurationParameter, record);
                     }
                 }
-                else if (StaleBoardSource(project, want.Preset, match) is not null)
-                    match.SetDocumentPath(StoredSource(project, want.Preset));
+                else if (StaleBoardSource(project, want, match) is not null)
+                    match.SetDocumentPath(StoredSource(project, want));
                 if (!match.GetEnabledForOutputMedium(want.Medium))
                 {
                     if (!match.CanEnableForOutputMedium(medium)) throw new ApiException(422, "OUTPUT_CONTAINER_INCOMPATIBLE", want.View, new { medium = want.Medium });
@@ -191,7 +191,7 @@ internal static class OutJobOutputsActions
             operations.Add(new { op = "attach", path });
             operations.Add(new { op = "bind-project", project = project.DM_ProjectFullPath() });
             foreach (var want in wanted)
-                operations.Add(new { op = "add-output", kind = want.Preset.Kind, name = want.View, generator = want.Preset.Generator, category = want.Preset.Category, container = want.Medium, source = Source(project, want.Preset) });
+                operations.Add(new { op = "add-output", kind = want.Preset.Kind, name = want.View, generator = want.Preset.Generator, category = want.Preset.Category, container = want.Medium, source = Source(project, want) });
             return operations;
         }
         if (project.DM_IndexOfSourceDocument(path) < 0) operations.Add(new { op = "attach", path });
@@ -211,11 +211,11 @@ internal static class OutJobOutputsActions
                 var match = Match(outputers, want);
                 if (match is null)
                 {
-                    operations.Add(new { op = "add-output", kind = want.Preset.Kind, name = want.View, generator = want.Preset.Generator, category = want.Preset.Category, container = want.Medium, source = Source(project, want.Preset) });
+                    operations.Add(new { op = "add-output", kind = want.Preset.Kind, name = want.View, generator = want.Preset.Generator, category = want.Preset.Category, container = want.Medium, source = Source(project, want) });
                     continue;
                 }
-                if (StaleBoardSource(project, want.Preset, match) is { } stale)
-                    operations.Add(new { op = "set-source", kind = want.Preset.Kind, name = want.View, current = stale, source = Source(project, want.Preset) });
+                if (StaleBoardSource(project, want, match) is { } stale)
+                    operations.Add(new { op = "set-source", kind = want.Preset.Kind, name = want.View, current = stale, source = Source(project, want) });
                 if (!match.GetEnabledForOutputMedium(want.Medium))
                     operations.Add(new { op = "enable-output", kind = want.Preset.Kind, name = want.View, container = want.Medium });
             }
@@ -251,14 +251,22 @@ internal static class OutJobOutputsActions
         var warnings = new List<string>();
         foreach (var item in list.EnumerateArray())
         {
-            JsonFields.Only(item, "output", "kind", "name", "container");
+            JsonFields.Only(item, "output", "kind", "name", "container", "source");
             var kind = JsonFields.String(item, "kind") ?? throw new ApiException(400, "FIELD_REQUIRED", "outputs[].kind");
             if (Skipped.Contains(kind)) { warnings.Add($"{kind}: not created (IPC-2581 stays skipped; use Gerber X2 or ODB++ outputs)"); continue; }
             var preset = Presets.FirstOrDefault(value => value.Kind == kind) ?? throw new ApiException(400, "OUTPUT_KIND_UNSUPPORTED", kind, new { supported = Presets.Select(value => value.Kind).Concat(Skipped).ToArray() });
             var view = JsonFields.String(item, "name") is { Length: > 0 } name ? name : preset.View;
             var medium = JsonFields.String(item, "container") is { Length: > 0 } container ? container : preset.Medium;
             if (wanted.Any(value => value.View.Equals(view, StringComparison.OrdinalIgnoreCase))) throw new ApiException(400, "OUTPUT_NAME_DUPLICATE", view);
-            wanted.Add(new Wanted(preset, view, medium));
+            string? board = null;
+            if (JsonFields.String(item, "source") is { Length: > 0 } sourceText)
+            {
+                if (preset.Source != "pcb") throw new ApiException(400, "OUTPUT_SOURCE_UNSUPPORTED", $"{kind}: only PCB outputs take a source.");
+                var full = Path.GetFullPath(ServerConfig.Load().RequireAllowedPath(sourceText));
+                board = ProjectBoards(project).FirstOrDefault(value => string.Equals(Path.GetFullPath(value), full, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new ApiException(404, "OUTPUT_SOURCE_NOT_IN_PROJECT", full, new { boards = ProjectBoards(project) });
+            }
+            wanted.Add(new Wanted(preset, view, medium, board));
         }
         if (wanted.Count == 0) throw new ApiException(400, "OUTPUTS_REQUIRED", "No creatable output was requested.", new { warnings });
         return (project, path, wanted.ToArray(), warnings.ToArray());
@@ -268,34 +276,45 @@ internal static class OutJobOutputsActions
     /// as in Altium's stock OutJobs): it resolves to the project's one PcbDoc when the outputs are generated, so the OutJob
     /// keeps working after the project folder moves. A bare file name made the generators plot a new, empty document of
     /// that name, and a full path keeps pointing at the old folder. Schematic prints take every physical sheet.</summary>
-    private static string Source(IProject project, Preset preset)
+    private static string Source(IProject project, Wanted want)
     {
+        var preset = want.Preset;
         if (preset.Source == "schematics") return SchematicSource;
+        if (want.Board is not null) return want.Board;
         _ = ProjectBoard(project);
         return PcbSource;
     }
 
     /// <summary>The document path written through IWSM_Outputer.SetDocumentPath ("" is Altium's "[PCB Document]").</summary>
-    private static string StoredSource(IProject project, Preset preset)
+    private static string StoredSource(IProject project, Wanted want)
     {
+        var preset = want.Preset;
         if (preset.Source == "schematics") return SchematicSource;
+        // An explicit board (a project with more than one PcbDoc, e.g. a board and its panel) is stored as its full path.
+        if (want.Board is not null) return want.Board;
         _ = ProjectBoard(project);
         return "";
     }
 
+    private static string[] ProjectBoards(IProject project) =>
+        Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
+            .Where(value => value is not null && value.DM_FullPath().EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase)).Select(value => value!.DM_FullPath()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
     private static string ProjectBoard(IProject project)
     {
-        var boards = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
-            .Where(value => value is not null && value.DM_FullPath().EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase)).Select(value => value!.DM_FullPath()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return boards.Length == 1 ? boards[0] : throw new ApiException(409, "PROJECT_PCB_AMBIGUOUS", "A PCB output needs exactly one PcbDoc in the project.", new { boards });
+        var boards = ProjectBoards(project);
+        return boards.Length == 1 ? boards[0] : throw new ApiException(409, "PROJECT_PCB_AMBIGUOUS", "A PCB output needs exactly one PcbDoc in the project, or an explicit outputs[].source.", new { boards });
     }
 
     /// <summary>A PCB output whose stored source names the project's board by file name or by a full path (also a stale
     /// path of a moved project folder) is re-pointed to "[PCB Document]"; any other stored source is left alone.</summary>
-    private static string? StaleBoardSource(IProject project, Preset preset, WS_Interfaces.IWSM_Outputer outputer)
+    private static string? StaleBoardSource(IProject project, Wanted want, WS_Interfaces.IWSM_Outputer outputer)
     {
+        var preset = want.Preset;
         if (preset.Source != "pcb") return null;
         var raw = outputer.DM_GetRawDocumentPath() ?? "";
+        if (want.Board is not null)
+            return string.Equals(raw.Replace('/', '\\'), want.Board, StringComparison.OrdinalIgnoreCase) ? null : raw;
         if (raw.Length == 0) return null;
         return NamesBoard(raw, ProjectBoard(project)) ? raw : null;
     }
