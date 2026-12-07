@@ -3248,6 +3248,34 @@ etch settings get [--engine] [key ...]
 etch settings set [section/]key=value ... [--dry-run]
 ```
 
+
+#### `settings.*` umbrella
+
+- `settings.inspect {sections?, keys?}` returns the reviewed values with `risk` (R0 cosmetic, R1 editor behaviour,
+  R2 engine or output), `tier` (`low` for R0/R1, `approval` for R2), `effect` (`live` or `restart`), the
+  fingerprints and the routes of project/document settings (`delegated`).
+- `settings.plan {changes: [{section, key, to}]}` returns a plan bound by `content_hash`, with `from`, `to`,
+  risk, tier and effect per item. A denied name refuses `SETTINGS_KEY_DENIED` before anything is read; an
+  unreviewed key refuses `SETTINGS_KEY_UNREVIEWED` (read-only); `project`/`document`/`workspace` sections refuse
+  `SETTINGS_DELEGATED` with the owning typed writer (`project.options.*`, `project.parameters.*`, `pcb.grids.*`,
+  `schematic.document.set-sheet`, `design.pcb.*`, `design.outjob.*`, `design.draftsman.*`, `design.workspace.*`).
+- `settings.apply {plan, approval_path?, attribution_ledger_path?, allow_other_altium?, accept_restart?}` checks
+  the plan hash and Altium build, writes a typed backup of every reviewed key, writes each item against its
+  expected value, reads it back and rolls every written key back on any mismatch, then stores a receipt under
+  the instance work root (`settings/receipts`). R2 items need a sealed operator approval of the plan hash
+  (`SETTINGS_APPROVAL_REQUIRED` otherwise). Restart-effect items need `accept_restart`; the receipt then
+  carries `restart.pending`. etch does not restart Altium itself.
+- `settings.restore {receipt_id}` writes the receipt's prior values back from its backup (the current values
+  must still be the applied ones, otherwise `SETTINGS_STALE`), with readback, and stores a restore receipt.
+- `settings.export {sections?}` stores a portable profile of every reviewed, writable scalar;
+  `settings.import {profile | profile_id}` turns one into a plan and never writes. Unknown or unreviewed keys
+  are listed in `skipped`.
+- Persistence (measured on 26.12): Advanced Settings are stored at once and survive a forced kill. PCB and
+  schematic editor preferences live in the process's memory: a forced kill loses them, and Altium saves them
+  when the process exits normally. Receipts mark this per change (`persistence`). With other Altium processes
+  of the same Windows user running, apply needs `allow_other_altium`, and the receipt carries the write-back
+  warning: one of them that exits normally later can write its older editor preferences back.
+
 ### Multi-board collision validation 3.0.0 and enclosure STEP parts
 
 Design rule: `multiboard.assembly.validate` gates `passed` on an

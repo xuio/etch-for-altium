@@ -68,9 +68,10 @@ internal static partial class SettingsActions
 
     /// <summary>The write-back hazard text shared by both apply routes and their receipts.</summary>
     internal const string WriteBackWarning =
-        "Other Altium processes of this Windows user run. Advanced Settings are stored at once, but PCB/schematic editor " +
-        "preferences live in each process's memory and are written when that process exits normally, so an instance that " +
-        "exits later can write its own older values back. Re-check with settings.inspect after other instances close.";
+        "Other Altium processes of this Windows user run. Measured on Altium 26.12: Advanced Settings are stored at once " +
+        "(they survive a forced kill), while PCB/schematic editor preferences live in the process's memory (a forced kill " +
+        "loses them) and Altium saves them when that process exits normally. So another instance that exits normally later " +
+        "can write its older editor preferences back; re-check with settings.inspect after the other instances close.";
 
     internal static int OtherAltiumProcesses() => Math.Max(0, Process.GetProcessesByName("X2").Length - 1);
 

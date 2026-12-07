@@ -313,7 +313,8 @@ internal static class SettingsUmbrella
     private static JsonArray Changes(SettingsActions.Applied applied) => new(applied.Changes.Select(change => (JsonNode)new JsonObject
     {
         ["section"] = change.Section, ["key"] = change.Key, ["type"] = change.Type, ["from"] = Node(change.From), ["to"] = Node(change.To),
-        ["readback"] = Node(change.Readback), ["adopted"] = Equals(change.Readback, change.To), ["effect"] = EffectOf(change.Section, change.Key)
+        ["readback"] = Node(change.Readback), ["adopted"] = Equals(change.Readback, change.To), ["effect"] = EffectOf(change.Section, change.Key),
+        ["persistence"] = change.Section == SettingsActions.Advanced ? "stored" : "in_memory_until_normal_exit"
     }).ToArray());
 
     private static JsonArray Rows(IClient client, Func<(string Section, string Key, string Type, object? Value, object? Default, bool Writable), bool> filter) =>
