@@ -53,6 +53,31 @@ Check("same_dialog_selection_edit_and_disabled_transition", DialogStructuralIden
 Check("different_skeleton_fails_closed", !DialogStructuralIdentity.Matches(profile, Content("Rules", "file01", "All Rules", extra: true)));
 Check("order_irrelevant_controls", DialogStructuralIdentity.Matches(profile, Content("Rules", "file01", "All Rules", reverse: true)));
 Check("wrong_form_fails_closed", !DialogStructuralIdentity.Matches(profile, Content("Rules", "", "", kind: "UnknownDialog")));
+JsonElement FileDialog(bool addressEdit, bool unrelated = false)
+{
+    var controls = new List<object> {
+        new { path = "0", className = "WorkerW", text = "", controlId = 0, style = 0 },
+        new { path = "0/0", className = "ReBarWindow32", text = "", controlId = 0, style = 0 },
+        new { path = "0/0/0", className = "Address Band Root", text = "", controlId = 0, style = 0 },
+        new { path = "0/0/0/0", className = "msctls_progress32", text = "", controlId = 0, style = 0 },
+        new { path = "1", className = "Button", text = "&Save", controlId = 1, style = 0 },
+        new { path = "2", className = "Button", text = "Cancel", controlId = 2, style = 0 }
+    };
+    if (addressEdit)
+    {
+        controls.Add(new { path = "0/0/0/0/0", className = "ComboBoxEx32", text = "", controlId = 41477, style = 0 });
+        controls.Add(new { path = "0/0/0/0/0/0", className = "ComboBox", text = "", controlId = 41477, style = 0 });
+        controls.Add(new { path = "0/0/0/0/0/0/0", className = "Edit", text = "C:\\work", controlId = 41477, style = 0 });
+    }
+    if (unrelated) controls.Add(new { path = "3", className = "Edit", text = "", controlId = 1148, style = 0 });
+    return JsonSerializer.SerializeToElement(new { className = "#32770", title = "Export Rules to File", controls });
+}
+var breadcrumb = DialogStructuralIdentity.FromContent(FileDialog(false));
+var editMode = DialogStructuralIdentity.FromContent(FileDialog(true));
+Check("file_dialog_address_bar_edit_mode_matches_breadcrumb_profile", DialogStructuralIdentity.Matches(breadcrumb, FileDialog(true)));
+Check("file_dialog_breadcrumb_matches_edit_mode_profile", DialogStructuralIdentity.Matches(editMode, FileDialog(false)));
+Check("file_dialog_other_extra_control_fails_closed", !DialogStructuralIdentity.Matches(breadcrumb, FileDialog(true, unrelated: true)));
+Check("address_bar_rows_only_ignored_for_file_dialogs", !DialogStructuralIdentity.Matches(breadcrumb with { ClassName = "TForm_Other" }, JsonSerializer.SerializeToElement(new { className = "TForm_Other", title = "Export Rules to File", controls = new object[0] })));
 foreach (var denied in new[] { "License", "Sign in", "Account", "Altium 365" }) {
     var malicious = DialogStructuralIdentity.FromContent(Content(denied, "", ""));
     Check("deny_wins_" + denied, !DialogStructuralIdentity.Matches(malicious, Content(denied, "", "")));

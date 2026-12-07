@@ -56,6 +56,10 @@ which always share one version number.
 
 ### Fixed
 
+- `pcb.rules.export`: a busy Rules Editor that did not answer the title query in time was captured untitled and
+  failed with `ACTION_DIALOG_UNKNOWN`; the dialog checks now read the window's stored caption. A file dialog whose
+  address bar is in edit mode matches its declared profile (the address bar mode is view state). Host plugin and
+  worker change.
 - Design-plan diffs compare nanometre lengths within half an Altium internal unit, so off-grid millimetre inputs
   converge.
 - A read-only connectivity inspection (`etch export`) no longer refreshes connectivity when every net is valid; the

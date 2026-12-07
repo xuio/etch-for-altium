@@ -927,7 +927,16 @@ internal static class ActionDialogPolicy
         }
         return current;
     }
-    private static string WindowText(nint window) { var value = new StringBuilder(4096); return SendMessageTimeoutText(window, 0x000d, (UIntPtr)value.Capacity, value, SmtoAbortIfHung, 250, out _) == IntPtr.Zero ? "" : value.ToString(); }
+    /// <summary>WM_GETTEXT with a 250 ms bound; when a busy window does not answer in time, the caption stored in the
+    /// window itself (InternalGetWindowText, no message), so a slow editor is not captured with an empty title.</summary>
+    private static string WindowText(nint window)
+    {
+        var value = new StringBuilder(4096);
+        if (SendMessageTimeoutText(window, 0x000d, (UIntPtr)value.Capacity, value, SmtoAbortIfHung, 250, out _) != IntPtr.Zero) return value.ToString();
+        value.Clear();
+        return InternalGetWindowText(window, value, value.Capacity) > 0 ? value.ToString() : "";
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int InternalGetWindowText(nint window, StringBuilder text, int capacity);
     private static string ClassName(nint window) { var value = new StringBuilder(256); _ = GetClassName(window, value, value.Capacity); return value.ToString(); }
     private static int? StableControlId(nint window) { var value = GetDlgCtrlID(window); return value is >= 0 and <= ushort.MaxValue ? value : null; }
     private static long Style(nint window) => GetWindowLongPtr(window, -16).ToInt64();

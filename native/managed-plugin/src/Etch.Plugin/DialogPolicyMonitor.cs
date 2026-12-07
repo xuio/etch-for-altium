@@ -1093,8 +1093,13 @@ internal static class DialogPolicyMonitor
     {
         var value = new StringBuilder(4096);
         var delivered = SendMessageTimeoutText(window, WmGetText, (UIntPtr)value.Capacity, value, SmtoAbortIfHung, 250, out _);
-        return delivered == IntPtr.Zero ? "" : value.ToString();
+        if (delivered != IntPtr.Zero) return value.ToString();
+        // A busy window did not answer in time: read the caption stored in the window (no message), so the
+        // window is classified by its real title and not as an unknown untitled dialog.
+        value.Clear();
+        return InternalGetWindowText(window, value, value.Capacity) > 0 ? value.ToString() : "";
     }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int InternalGetWindowText(IntPtr window, StringBuilder text, int capacity);
 
     private static (string Status, DialogAutomationFingerprint[] Elements) CaptureAutomation(IntPtr window)
     {

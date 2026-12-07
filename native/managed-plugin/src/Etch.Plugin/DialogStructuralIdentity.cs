@@ -128,8 +128,20 @@ internal static class DialogStructuralIdentity
         var title = Text(content, "title");
         if (Denied(className, title) || CanonicalClass(className) != expected.ClassName) return false;
         var normalized = NormalizeTitle(title, expected);
-        return normalized == expected.NormalizedTitle && Skeleton(content).SequenceEqual(expected.Skeleton.Order(StringComparer.Ordinal).Distinct());
+        return normalized == expected.NormalizedTitle &&
+            Comparable(expected.ClassName, Skeleton(content)).SequenceEqual(Comparable(expected.ClassName, expected.Skeleton.Order(StringComparer.Ordinal).Distinct()));
     }
+
+    /// <summary>A Windows file dialog shows its address bar either as a breadcrumb or, in edit mode, with an extra
+    /// ComboBoxEx32/ComboBox/Edit under the address band; Windows keeps that mode per user and folder history. Those
+    /// three rows are view state, not structure, so they are left out of the comparison (the declared control and
+    /// every other row still have to match exactly). Profile hashes are unchanged.</summary>
+    internal static IEnumerable<string> Comparable(string className, IEnumerable<string> rows) =>
+        className == "#32770" ? rows.Where(row => !AddressBarEditRow(row)) : rows;
+
+    internal static bool AddressBarEditRow(string row) =>
+        (row.StartsWith("[\"ComboBoxEx32\",", StringComparison.Ordinal) || row.StartsWith("[\"ComboBox\",", StringComparison.Ordinal) || row.StartsWith("[\"Edit\",", StringComparison.Ordinal)) &&
+        row.Contains("/Address Band Root/msctls_progress32", StringComparison.Ordinal);
 
     internal static string? NormalizeTitle(string title, Profile profile)
     {
