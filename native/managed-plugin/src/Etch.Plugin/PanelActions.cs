@@ -285,9 +285,6 @@ internal static class PanelActions
                     NativeUnits.CoordToNanometers(track.GetState_X2()), NativeUnits.CoordToNanometers(track.GetState_Y2()), NativeUnits.CoordToNanometers(track.GetState_Width()))));
             }
             else if (kind == "eRegionObject" && ((PCB.IPCB_Region)value).Internal_GetState_Kind() == (int)AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout")
-                && string.IsNullOrWhiteSpace(value.GetState_UniqueId()))
-                continue;   // Altium's own outline-derived region (no unique id, spans the board shape); not panel content
-            else if (kind == "eRegionObject" && ((PCB.IPCB_Region)value).Internal_GetState_Kind() == (int)AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout")
                 && PCB.IPCB_RegionHelper.GetMainContour((PCB.IPCB_Region)value) is { } contour)
             {
                 var xs = Enumerable.Range(0, contour.GetState_Count()).Select(index => NativeUnits.CoordToNanometers(contour.GetState_PointX(index))).ToArray();
