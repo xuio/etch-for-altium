@@ -106,13 +106,13 @@ internal static class SettingsCensus
                 row["in_development"] = beta?.InDevelopment(key);
                 var description = reader.GetOptionDescription(key) ?? "";
                 row["description_mentions_restart"] = Regex.IsMatch(description, "restart|relaunch|re-?start", RegexOptions.IgnoreCase);
-                (row["value"], row["default"]) = type switch
+                switch (type)
                 {
-                    "bool" => ((object?)options.ReadBoolean(key), (object?)reader.ReadDefaultBoolean(key)),
-                    "int" => (options.ReadInteger(key), reader.ReadDefaultInteger(key)),
-                    "double" => (Finite(options.ReadDouble(key)), Finite(reader.ReadDefaultDouble(key))),
-                    _ => ("<string not read>", null)
-                };
+                    case "bool": row["value"] = options.ReadBoolean(key); row["default"] = reader.ReadDefaultBoolean(key); break;
+                    case "int": row["value"] = options.ReadInteger(key); row["default"] = reader.ReadDefaultInteger(key); break;
+                    case "double": row["value"] = Finite(options.ReadDouble(key)); row["default"] = Finite(reader.ReadDefaultDouble(key)); break;
+                    default: row["value"] = "<string not read>"; break;
+                }
                 row["writable"] = writable && type is "bool" or "int" or "double";
                 row["write_route"] = (bool)row["writable"]! ? "IInternalOptionsWriter.Write*" : null;
                 row["risk"] = Risk(key);
@@ -146,9 +146,7 @@ internal static class SettingsCensus
 
     private static PCB.IPCB_ServerInterface? PcbServer() => PCB.GlobalVars.PCBServer;
 
-    // Reflection names chosen at run time: every public zero-argument getter of the listed preference contracts.
-    [AltiumSurface("PCB.IPCB_SystemOptions", "*"), AltiumSurface("SCH.ISch_Preferences", "*"), AltiumSurface("PCB.IPCB_InteractiveRoutingOptions", "*"),
-     AltiumSurface("PCB.IPCB_ModelOptions", "*")]
+    // Reflection over the contracts' own MethodInfo list (no member names chosen at run time).
     private static List<Dictionary<string, object?>> Typed(IClient client)
     {
         client.StartServer("PCB");
@@ -181,7 +179,7 @@ internal static class SettingsCensus
                     try
                     {
                         var value = getter.Invoke(receiver, []);
-                        row["value"] = value switch { double d => Finite(d), Enum e => Convert.ToInt32(e, CultureInfo.InvariantCulture), _ => value };
+                        row["value"] = value is double d ? Finite(d) : value is Enum ? Convert.ToInt32(value, CultureInfo.InvariantCulture) : value;
                     }
                     catch (Exception error) { row["error"] = (error.InnerException ?? error).GetType().Name; }
                 }
@@ -308,9 +306,10 @@ internal static class SettingsCensus
     }
 
     /// <summary>Minimal managed string list handed to Altium as its string-list interface.</summary>
-    private sealed class ProbeStrings(string single) : RT_CommonInterfaces.IStrings
+    private sealed class ProbeStrings : RT_CommonInterfaces.IStrings
     {
-        private readonly List<string> items = [single];
+        private readonly List<string> items;
+        internal ProbeStrings(string single) { items = new List<string> { single }; }
         public int GetCount() => items.Count;
         public string GetItem(int index) => items[index];
         public int IndexOf(string value) => items.IndexOf(value);
