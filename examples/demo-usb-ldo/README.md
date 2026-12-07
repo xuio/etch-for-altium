@@ -37,11 +37,16 @@ Lands follow IPC-7351B at density level N (the script holds the package min/max 
 The 3D bodies come from STEP files in `models/`: the 0603 resistor and capacitor use third-party chip models
 (SolidWorks STEP exports, used unchanged); the 0603 LED, SOT-23-5 and SOIC-8 use the bodies Altium's IPC footprint
 generator made for the same package dimensions (`etch ipc`, then `etch pull` of the generated PcbLib); the headers,
-the test pad and the USB-C receptacle are multi-solid models the script builds from the datasheet dimensions (body,
+the test pad and the USB-C receptacle are multi-solid models the script builds from the maker's drawing dimensions (body,
 leads or terminations, contacts and markings as separate coloured solids, with the package standoff) and writes as STEP
 files (`EtchDemoFootprints.desired.assets/`). The USB-C receptacle has an obround shell
 (swept as planar segments), the tongue with 12 contacts per side, two locating pegs, four shell tabs and the lead tails. The footprints carry no
-`.Designator` string: the placed component's designator is the board's only reference text. Silk never touches a land. Check the USB-C land pattern against the maker's drawing before you order boards.
+`.Designator` string: the placed component's designator is the board's only reference text. Silk never touches a land.
+The maker does not publish STEP models for the USB-C receptacle, and the demo leaves the header make open, so these
+bodies stay multi-solid models. The USB-C land pattern follows the maker's recommended PCB layout (lands 1.14 mm
+long, outer lands at +/-3.20 and +/-2.40 mm, 0.60 mm locating holes, 0.90 mm wide shell-slot lands with 1.70 and
+1.40 mm slots). That drawing has no keep-out; its PCB edge line is 5.79 mm in front of the locating holes, so the
+board places J1 with that line on the board edge and the shell front overhangs the edge by 0.49 mm.
 
 ```sh
 python3 scripts/generate_demo_footprints.py

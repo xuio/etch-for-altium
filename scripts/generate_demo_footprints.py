@@ -374,47 +374,52 @@ def build():
 
 
 def usb_c():
-    """16-pin USB-C receptacle, top mount, used power-only (HRO TYPE-C-31-M-12 land pattern).
-    Origin: centre of the SMD pad row; +Y points out of the receptacle mouth (put the mouth at the board edge).
+    """16-pin USB-C receptacle, top mount, used power-only (HRO TYPE-C-31-M-12).
+    Land pattern from the maker's recommended PCB layout (component side, tolerance +/-0.05 mm): 12 lands 1.14 mm
+    long (4 x 0.60 mm, 8 x 0.30 mm, 0.5 mm pitch; outer pairs at +/-3.20 and +/-2.40 mm), two 0.60 mm locating
+    holes 5.78 mm apart, four plated shell slots 8.65 mm apart (front 0.90 x 2.00 mm pad / 0.60 x 1.70 mm slot,
+    rear 0.90 x 1.70 mm pad / 0.60 x 1.40 mm slot). The drawing has no keep-out; its PCB edge line is 5.79 mm in
+    front of the locating holes (y = 6.86 here), so the shell front overhangs the board edge by 0.49 mm.
+    Origin: centre of the SMD pad row; +Y points out of the receptacle mouth (put y = 6.86 on the board edge).
     VBUS = 1 (A4/B9, B4/A9), CC1 = 2 (A5), CC2 = 3 (B5), GND = 4 (A1/B12, B1/A12), shield = 5; D+/D-/SBU pads stay unconnected."""
     fp = Footprint("USB_C_RECEPT_TOP_16P", "USB Type-C receptacle, 16-pin USB 2.0, top mount (HRO TYPE-C-31-M-12 land pattern), used power-only")
-    for x, des in ((-3.25, "4"), (3.25, "4"), (-2.45, "1"), (2.45, "1")):
-        fp.smd(des, x, 0, 0.6, 1.45)
+    HOLE_Y, EDGE_Y, L = 1.07, 6.86, 1.14            # locating holes and the drawing's PCB edge line; land length
+    for x, des in ((-3.20, "4"), (3.20, "4"), (-2.40, "1"), (2.40, "1")):
+        fp.smd(des, x, 0, 0.6, L)
     for x, des in ((-1.75, "B8"), (-1.25, "2"), (-0.75, "B7"), (-0.25, "A6"), (0.25, "A7"), (0.75, "B6"), (1.25, "A8"), (1.75, "3")):
-        fp.smd(des, x, 0, 0.3, 1.45)
-    for x in (-4.32, 4.32):
-        fp.tht("5", x, 0.94, (1.0, 2.1), 0.6, "round", slot=1.7)
-        fp.tht("5", x, 5.12, (1.0, 1.6), 0.6, "round", slot=1.2)
+        fp.smd(des, x, 0, 0.3, L)
+    for x in (-4.325, 4.325):
+        fp.tht("5", x, HOLE_Y - 0.50, (0.9, 2.0), 0.6, "round", slot=1.7)
+        fp.tht("5", x, HOLE_Y + 3.68, (0.9, 1.7), 0.6, "round", slot=1.4)
     for x in (-2.89, 2.89):
-        fp.npth(x, 1.445, 0.65)
-    # Body from the published outline: shell 8.94 x 3.26 mm, an obround tube 7.3 mm long (wall 0.2 mm); tongue
-    # 6.6 x 0.7 mm with 12 contacts per side at 0.5 mm pitch; two plastic locating pegs (0.6 mm) in the NPTH holes;
-    # four shell tabs through the plated slots; one SMD lead tail per land.
-    W, H, T, Y0, Y1 = 4.47, 3.26, 0.2, 0.395, 7.695
+        fp.npth(x, HOLE_Y, 0.6)
+    # Body from the maker's outline: shell 8.94 x 3.26 mm, an obround tube 7.35 mm long (wall 0.2 mm) whose front is
+    # 6.28 mm ahead of the locating pegs; tongue 6.6 x 0.7 mm with 12 contacts per side at 0.5 mm pitch; two plastic
+    # locating pegs (0.50 mm); four shell tabs through the plated slots; lead tails 0.40 mm behind the shell.
+    W, H, T, Y0, Y1 = 4.47, 3.26, 0.2, HOLE_Y - 1.07, HOLE_Y + 6.28
     R, cx, zc = H / 2, W - H / 2, H / 2
     def obround(r, n=8):
         right = [(cx + r * math.cos(math.pi * (k / n - 0.5)), zc + r * math.sin(math.pi * (k / n - 0.5))) for k in range(n + 1)]
         return right + [(-x, 2 * zc - z) for x, z in right]
     fp.step.ring_y(obround(R), obround(R - T), Y0, Y1, GREY)                    # shell
     fp.extent.append((-W, Y0, W, Y1)); fp.height = max(fp.height, H)
-    fp.body(-cx, Y0, cx, 1.2, T, H - T, BLACK, outline=False)                  # rear insulator (inside the shell)
-    fp.body(-3.9, Y0, 3.9, 1.2, 0.7, 2.56, BLACK, outline=False)
-    fp.body(-3.3, 1.2, 3.3, 6.9, 1.33, 2.03, BLACK, outline=False)            # tongue
+    fp.body(-cx, Y0, cx, Y0 + 0.8, T, H - T, BLACK, outline=False)             # rear insulator (inside the shell)
+    fp.body(-3.9, Y0, 3.9, Y0 + 0.8, 0.7, 2.56, BLACK, outline=False)
+    fp.body(-3.3, Y0 + 0.8, 3.3, Y1 - 0.8, 1.33, 2.03, BLACK, outline=False)  # tongue
     for k in range(12):
         x = -2.75 + 0.5 * k
-        fp.body(x - 0.125, 1.5, x + 0.125, 6.6, 2.03, 2.07, GOLD, outline=False)  # top-row contacts
-        fp.body(x - 0.125, 1.5, x + 0.125, 6.6, 1.29, 1.33, GOLD, outline=False)  # bottom-row contacts
-    for x, w in ((-3.25, 0.6), (3.25, 0.6), (-2.45, 0.6), (2.45, 0.6), (-1.75, 0.3), (-1.25, 0.3), (-0.75, 0.3),
+        fp.body(x - 0.125, Y0 + 1.1, x + 0.125, Y1 - 1.1, 2.03, 2.07, GOLD, outline=False)  # top-row contacts
+        fp.body(x - 0.125, Y0 + 1.1, x + 0.125, Y1 - 1.1, 1.29, 1.33, GOLD, outline=False)  # bottom-row contacts
+    for x, w in ((-3.20, 0.6), (3.20, 0.6), (-2.40, 0.6), (2.40, 0.6), (-1.75, 0.3), (-1.25, 0.3), (-0.75, 0.3),
                  (-0.25, 0.3), (0.25, 0.3), (0.75, 0.3), (1.25, 0.3), (1.75, 0.3)):
-        fp.body(x - w / 2 * 0.8, -0.5, x + w / 2 * 0.8, Y0 + 0.2, 0, 0.15, GOLD, outline=False)   # SMD lead tails
+        fp.body(x - w / 2 * 0.8, Y0 - 0.40, x + w / 2 * 0.8, Y0 + 0.2, 0, 0.15, GOLD, outline=False)   # SMD lead tails
     for x in (-2.89, 2.89):
-        fp.step.post_z(x, 1.445, 0.6, -0.8, T, BLACK)                          # locating pegs
-    for x in (-4.32, 4.32):
-        fp.body(x - 0.15, 0.94 - 0.7, x + 0.15, 0.94 + 0.7, -1.05, zc, GREY, outline=False)    # shell tabs
-        fp.body(x - 0.15, 5.12 - 0.45, x + 0.15, 5.12 + 0.45, -1.05, zc, GREY, outline=False)
-    for x in (-4.47, 4.47):
-        fp.line(x, 2.25, x, 4.05); fp.line(x, 6.15, x, 7.695)
-    fp.line(-4.47, 7.695, 4.47, 7.695)
+        fp.step.post_z(x, HOLE_Y, 0.5, -0.8, T, BLACK)                         # locating pegs
+    for x in (-4.325, 4.325):
+        fp.body(x - 0.15, HOLE_Y - 0.50 - 0.7, x + 0.15, HOLE_Y - 0.50 + 0.7, -1.05, zc, GREY, outline=False)  # shell tabs
+        fp.body(x - 0.15, HOLE_Y + 3.68 - 0.55, x + 0.15, HOLE_Y + 3.68 + 0.55, -1.05, zc, GREY, outline=False)
+    for x in (-4.47, 4.47):   # shell sides, 0.26 mm clear of the slot lands, stopping short of the board edge
+        fp.line(x, HOLE_Y - 0.50 + 1.0 + 0.26, x, HOLE_Y + 3.68 - 0.85 - 0.26); fp.line(x, HOLE_Y + 3.68 + 0.85 + 0.26, x, EDGE_Y - 0.26)
     return fp
 
 
