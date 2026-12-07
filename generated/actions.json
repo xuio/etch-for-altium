@@ -2718,6 +2718,73 @@
       }
     },
     {
+      "action": "pcb.groups.apply",
+      "description": "Apply a pcb.groups.plan exactly: component poses (and optional component classes/rooms) in one native transaction, safe-save, reopen and exact pose readback, native DRC with the component-clearance pass before and after; nothing is unioned or locked; any failure restores the original file.",
+      "effect": "write-design",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "drc": "value",
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "plan": "value"
+      }
+    },
+    {
+      "action": "pcb.groups.derive",
+      "description": "Read-only component pre-grouping from the board netlist and component classes: anchor ICs and connectors with the parts that serve them (regulator inductor/bootstrap/feedback/input/output parts, crystal and load capacitors, connector protection and filters, LED and resistor, decoupling spread over rail pins, pull-ups/pull-downs/series parts), each with the pin it serves and a reason, plus unassigned parts and a compact table; editable input for pcb.groups.plan.",
+      "effect": "read",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "connectors": "value",
+        "courtyard_layers": "value",
+        "courtyard_margin_mm": "value",
+        "ground_nets": "value",
+        "path": "design-doc",
+        "power_nets": "value"
+      }
+    },
+    {
+      "action": "pcb.groups.move",
+      "description": "Translate named components rigidly by a delta (a normal move of a selection, e.g. one group's members) with save/reopen readback, DRC before and after and rollback.",
+      "effect": "write-design",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "delta_nm": "value",
+        "designators": "value",
+        "drc": "value",
+        "expected_sha256": "handle",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.groups.plan",
+      "description": "Read-only hash-bound placement of accepted groups: each satellite beside the anchor pin it serves (two-pin parts turned so the shared-net pad faces the pin), courtyards apart, groups dropped side by side into a caller-given rectangle (on or off the board); locked parts are never moved; optional component class and confinement room per group.",
+      "effect": "read",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "component_class": "value",
+        "courtyard_layers": "value",
+        "courtyard_margin_mm": "value",
+        "gap_mm": "value",
+        "grid_mm": "value",
+        "group_gap_mm": "value",
+        "groups": "value",
+        "path": "design-doc",
+        "rectangle_nm": "value",
+        "room": "value"
+      }
+    },
+    {
       "action": "pcb.impedance.apply",
       "description": "Define persistent master-layer-stack single-ended/differential impedance profiles and per-layer transmission lines.",
       "effect": "write-design",

@@ -763,6 +763,19 @@ ACTIONS: dict[str, dict] = {
         "expected_sha256": "handle", "mode": "value", "path": "design-doc", "rules_file": "output-path",
     }),
     'pcb.stackup.apply': _d('write-design', {"expected_sha256": "handle", "layers": "value", "path": "design-doc"}),
+    'pcb.groups.apply': _d('write-design', {"drc": "value", "expected_sha256": "handle", "path": "design-doc", "plan": "value"}),
+    'pcb.groups.derive': _d('read', {
+        "artifact_path": "output-path", "connectors": "value", "courtyard_layers": "value", "courtyard_margin_mm": "value",
+        "ground_nets": "value", "path": "design-doc", "power_nets": "value",
+    }),
+    'pcb.groups.move': _d('write-design', {
+        "delta_nm": "value", "designators": "value", "drc": "value", "expected_sha256": "handle", "path": "design-doc",
+    }),
+    'pcb.groups.plan': _d('read', {
+        "artifact_path": "output-path", "component_class": "value", "courtyard_layers": "value", "courtyard_margin_mm": "value",
+        "gap_mm": "value", "grid_mm": "value", "group_gap_mm": "value", "groups": "value", "path": "design-doc",
+        "rectangle_nm": "value", "room": "value",
+    }),
     'pcb.placement.plan': _d('read', {
         "artifact_path": "output-path", "connector_edge_offset_mm": "value", "connector_placement": "value",
         "connectors": "value", "courtyard_layers": "value", "courtyard_margin_mm": "value", "designators": "value",

@@ -111,9 +111,9 @@ internal static class PcbPlacementActions
         return InspectionArtifacts.Complete(parameters, guard.Seal(result));
     }
 
-    sealed record BoardRead(List<JsonObject> Components, JsonArray? Outline, JsonArray Keepouts);
+    internal sealed record BoardRead(List<JsonObject> Components, JsonArray? Outline, JsonArray Keepouts);
 
-    static BoardRead ReadBoard(PCB.IPCB_Board board, string[] courtyardLayers, long margin)
+    internal static BoardRead ReadBoard(PCB.IPCB_Board board, string[] courtyardLayers, long margin)
     {
         var layers = courtyardLayers.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var courtyard = new Dictionary<string, List<long[]>>(StringComparer.Ordinal);
@@ -291,5 +291,5 @@ internal static class PcbPlacementActions
 
     static long Nm(double mm) => (long)Math.Round(mm * 1_000_000d, MidpointRounding.AwayFromZero);
 
-    static long Lattice(long nm) => NativeUnits.CoordToNanometers(NativeUnits.NanometersToCoord(nm));
+    internal static long Lattice(long nm) => NativeUnits.CoordToNanometers(NativeUnits.NanometersToCoord(nm));
 }
