@@ -287,8 +287,15 @@ public static class DesignPlanCore
         var ignored = after["ignore_changes"]?.AsArray().Select(value => value!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
         // A keepout's native identity (UnionIndex/UniqueID provenance) is provider-owned: the writer derives it from the
         // address and never reads it, so a difference there is no change (the Python twin design_plan agrees).
+        // The keepout layer is named by /spec/layer_name (compared, so a real layer move is still a change); layer_id and
+        // its derived layer_kind are readback only (layer_id is optional, deprecated and never used by the writer), so a
+        // desired keepout that omits them or carries a stale number converges.
         if (after["resource_type"]?.GetValue<string>() == "keepout")
+        {
             ignored.Add("/altium/properties");
+            ignored.Add("/spec/layer_id");
+            ignored.Add("/spec/layer_kind");
+        }
         var changes = new JsonArray();
         Walk("/spec", before?["spec"], after["spec"], ignored, changes);
         Walk("/altium", before?["altium"], after["altium"], ignored, changes);

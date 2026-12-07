@@ -188,8 +188,11 @@ def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[
     ignored = set(after.get("ignore_changes", []))
     # A keepout's native identity (UnionIndex/UniqueID provenance) is provider-owned: the writer derives it from the
     # address and never reads it, so a difference there is no change (the C# twin DesignPlanCore agrees).
+    # The keepout layer is named by /spec/layer_name (compared, so a real layer move is still a change); layer_id and
+    # its derived layer_kind are readback only (layer_id is optional, deprecated and never used by the writer), so a
+    # desired keepout that omits them or carries a stale number converges.
     if after.get("resource_type") == "keepout":
-        ignored.add("/altium/properties")
+        ignored.update({"/altium/properties", "/spec/layer_id", "/spec/layer_kind"})
     changes: list[dict[str, Any]] = []
     _walk("/spec", None if before is None else before.get("spec"), after.get("spec"), ignored, changes)
     _walk("/altium", None if before is None else before.get("altium"), after.get("altium"), ignored, changes)

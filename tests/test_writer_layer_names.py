@@ -83,3 +83,38 @@ def test_dotnet_planner_and_writers_share_one_layer_name_rule():
     assert not re.search(r'Equals\([^)]*layer_name', keepout)
     linked = (ROOT / "native/managed-plugin/tools/RenderLayerTests/RenderLayerTests.csproj").read_text(encoding="utf-8")
     assert "PcbLayerNames.cs" in linked
+
+
+# A keepout names its layer by layer_name. layer_id (optional, deprecated, never used by the writer) and its derived
+# layer_kind are readback only: a desired keepout that omits them or carries a stale number converges, and a real layer
+# move still shows, once, through layer_name.
+def test_plan_ignores_keepout_layer_id_and_kind_but_not_a_layer_move():
+    from etch_for_altium.design_plan import _changes
+
+    observed = _keepout("Keep-Out Layer")
+    observed["spec"]["layer_kind"] = "keepout"
+    missing = _keepout("Keep Out Layer")
+    del missing["spec"]["layer_id"]
+    assert _changes(observed, missing) == []
+    stale = _keepout("Keep-Out Layer")
+    stale["spec"].update(layer_id=9999, layer_kind="other")
+    assert _changes(observed, stale) == []
+    moved = _keepout("Top Layer")
+    moved["spec"]["layer_id"] = 56
+    assert _changes(observed, moved) == [{"path": "/spec/layer_name", "before": "Keep-Out Layer", "after": "Top Layer"}]
+    # Only keepouts: a polygon's writer places it by layer_id, so its number stays compared.
+    polygon = {"resource_type": "polygon", "spec": {"layer_id": 1, "layer_name": "Top Layer"}}
+    assert _changes(polygon, {"resource_type": "polygon", "spec": {"layer_id": 32, "layer_name": "Top Layer"}}) == [
+        {"path": "/spec/layer_id", "before": 1, "after": 32}]
+
+
+def test_dotnet_planner_ignores_keepout_layer_id_and_kind_like_the_python_twin():
+    core = (CORE / "DesignPlanCore.cs").read_text(encoding="utf-8")
+    block = core[core.index('if (after["resource_type"]?.GetValue<string>() == "keepout")'):]
+    block = block[:block.index("}")]
+    for path in ("/altium/properties", "/spec/layer_id", "/spec/layer_kind"):
+        assert f'ignored.Add("{path}");' in block
+    assert "/spec/layer_name" not in block
+    # The writer never reads layer_id: Validate type-checks it only, and Properties takes the layer from layer_name.
+    keepout = _read("PcbKeepoutState.cs")
+    assert 'spec["layer_id"]' in keepout and keepout.count('"layer_id"') == 3
