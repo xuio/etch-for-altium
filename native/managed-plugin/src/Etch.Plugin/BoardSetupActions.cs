@@ -35,6 +35,7 @@ internal static class BoardSetupActions
             version = "1.0.0",
             path,
             sha256 = Sha256(path),
+            rule_system = PcbRuleSystem.Of(board),
             stackup = PcbStackupActions.Specs(board),
             rules,
             unmanaged_rules = unmanagedRules,

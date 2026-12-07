@@ -216,6 +216,8 @@ internal static class DesignPcbStateActions
             var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
             var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, input.Path)
                 ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", input.Path);
+            if (ruleResources.Length > 0)
+                PcbRuleSystem.RequireClassic(board, "design.pcb.apply", input.Path);
             journal["status"] = "mutating";
             StampWrite(journalPath, journal);
             server.PreProcess();

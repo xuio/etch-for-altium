@@ -115,6 +115,7 @@ internal static class PcbRuleActions
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         document ??= IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var board = Board(path);
+        PcbRuleSystem.RequireClassic(board, "pcb.rules.apply", path);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
         var existing = Rules(board).ToDictionary(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase);
         var replace = JsonFields.Bool(parameters, "allow_replace", false);

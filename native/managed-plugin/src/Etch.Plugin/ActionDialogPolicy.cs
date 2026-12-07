@@ -981,6 +981,9 @@ internal static class ActionDialogPolicy
     private static int? StableControlId(nint window) { var value = GetDlgCtrlID(window); return value is >= 0 and <= ushort.MaxValue ? value : null; }
     private static long Style(nint window) => GetWindowLongPtr(window, -16).ToInt64();
     private static long ExtendedStyle(nint window) => GetWindowLongPtr(window, -20).ToInt64();
+    /// <summary>The full content fingerprint (class, title, structure and every control text) of one window, as recorded in incidents.</summary>
+    internal static string ContentSha256(nint window) => "sha256:" + HashFingerprint(CaptureFingerprint(window));
+
     private static string HashFingerprint(ActionWindowFingerprint value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions.Default))).ToLowerInvariant();
     private static Window[] Windows()
     {

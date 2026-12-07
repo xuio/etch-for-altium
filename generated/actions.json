@@ -2345,6 +2345,19 @@
       }
     },
     {
+      "action": "pcb.constraints.inspect",
+      "description": "Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "include_data": "value",
+        "path": "design-doc",
+        "project_path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.construction.apply",
       "description": "Apply durable rigid-flex mode, bending lines, pad/via stacks and polygon priorities through typed native PCB models with rollback/readback.",
       "effect": "write-design",
@@ -3454,6 +3467,21 @@
         "previous_snapshot_path": "input-path",
         "project_path": "design-doc",
         "verify_full": "value"
+      }
+    },
+    {
+      "action": "project.constraint_manager.migrate",
+      "description": "One-way migration to the Constraint Manager, only with confirm_migration=true and a matching hash. Scope project (default): Altium's own project migration; backs up the project folder, saves, reads the rule system back from the project and every PcbDoc, restores the folder on failure. Scope board: one PcbDoc of a Constraint Manager project on a candidate target, through Altium's registered Constraint Manager commands (open the board's Constraint Manager, save it); any dialog fails the action; backs up the folder, saves, reads the board back from a fresh open (Constraint Manager, constraint data, rules equal to the classic rules it had) and restores the folder on any mismatch.",
+      "effect": "write-design",
+      "family": "project",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "confirm_migration": "restricted-flag",
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "scope": "value"
       }
     },
     {

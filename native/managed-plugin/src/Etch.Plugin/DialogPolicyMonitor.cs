@@ -1329,7 +1329,7 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
         var approval = value.GetProperty("operator_approval");
         JsonFields.Only(approval, "dialog policy operator_approval", "approved_date", "ruling", "approved_by");
         var approvalValue = new DialogOperatorApproval(JsonFields.String(approval, "approved_date") ?? "", JsonFields.String(approval, "ruling") ?? "", JsonFields.String(approval, "approved_by") ?? "");
-        if (approvalValue.ApprovedBy != "operator" || approvalValue.ApprovedDate is not ("2026-08-23" or "2026-08-24" or "2026-08-25" or "2026-08-26") || string.IsNullOrWhiteSpace(approvalValue.Ruling))
+        if (approvalValue.ApprovedBy != "operator" || approvalValue.ApprovedDate is not ("2026-08-23" or "2026-08-24" or "2026-08-25" or "2026-08-26" or "2026-12-07") || string.IsNullOrWhiteSpace(approvalValue.Ruling))
             throw new InvalidDataException("Every dialog policy requires an explicit operator approval record.");
         var safety = value.GetProperty("safety");
         JsonFields.Only(safety, "dialog policy safety", "scope", "data_affecting", "discarded_data", "justification", "production_behavior");

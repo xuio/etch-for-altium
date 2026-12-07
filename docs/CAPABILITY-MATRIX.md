@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **334**.
+Total actions: **336**.
 
 ## connectivity
 
@@ -193,6 +193,7 @@ Total actions: **334**.
 | `pcb.connectivity.apply` | `available` | yes | yes | Apply native PCB net and class edits with rollback and readback. |
 | `pcb.connectivity.inspect` | `available` | no | yes | Inspect native PCB nets, assignments, classes and component source links after an in-memory connectivity refresh (connectivity_state: refresh_error on failure, invalid before/after, modified flag, on_disk_file_unchanged = saved file only; observation-only, excluded from design-state hashes); nets carry track_length_mm (free copper track+arc length) and routed_length_mm, null with routed_length_reason where Altium reports 0 next to tracks; include_internal_units adds routed_length_internal). Coordinates are absolute; the header reports board_origin_nm. |
 | `pcb.connectivity.plan` | `available` | no | yes | Hash-bound plan for native PCB net and class edits. |
+| `pcb.constraints.inspect` | `available` | no | yes | Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only. |
 | `pcb.construction.apply` | `available` | yes | yes | Apply durable rigid-flex mode, bending lines, pad/via stacks and polygon priorities through typed native PCB models with rollback/readback. |
 | `pcb.cutouts.apply` | `available` | yes | yes | Create or replace ownership-tagged native board-cutout regions with exact typed readback. |
 | `pcb.dfm_fix.apply` | `available` | yes | yes | Apply reviewed DFM fixes only with allow_copper_changes=true, the file hash and the plan hash; typed via/track writers, native clearance ActualCheck on the new copper before save, save/reopen re-plan (fixed findings gone, nothing new) and rollback. |
@@ -260,6 +261,7 @@ Total actions: **334**.
 | `project.compile.explain` | `available` | no | yes | Explain native incremental/full compile selection from source hashes, project graph and Altium compile state. |
 | `project.compile_diagnostics` | `available` | no | yes | Compile and return bounded structured messages and violations or an atomic artifact. |
 | `project.compile_incremental` | `available` | no | yes | Compile changed native documents and prove equivalence against an optional full Altium compile. |
+| `project.constraint_manager.migrate` | `available` | yes | yes | One-way migration to the Constraint Manager, only with confirm_migration=true and a matching hash. Scope project (default): Altium's own project migration; backs up the project folder, saves, reads the rule system back from the project and every PcbDoc, restores the folder on failure. Scope board: one PcbDoc of a Constraint Manager project on a candidate target, through Altium's registered Constraint Manager commands (open the board's Constraint Manager, save it); any dialog fails the action; backs up the folder, saves, reads the board back from a fresh open (Constraint Manager, constraint data, rules equal to the classic rules it had) and restores the folder on any mismatch. |
 | `project.convergence.apply` | `available` | yes | yes | Apply an exact approved composite plan serially through existing gated member transactions, stop at the first failed dependency, and expose full rollback only when every landed member has a complete journal. |
 | `project.convergence.plan` | `available` | no | yes | Compose existing per-surface native plans into one explicit library-to-output dependency graph and exact ELEVATED-or-higher approval unit. |
 | `project.documents.add` | `available` | yes | yes | Add existing PcbDoc/OutJob/SchDoc/Harness/PcbDwf/WirDoc/LdrDoc documents and SchLib/PcbLib/IntLib/DbLib/SvnDbLib project libraries to a project through the typed project model with hash guard, safe-save, membership readback and rollback; reads back project libraries, library search paths and installed libraries. |

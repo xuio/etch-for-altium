@@ -297,6 +297,27 @@ which always share one version number.
   re-plans and compares a DRC before and after. If anything does not match, it restores the file. A second
   call re-tunes or removes the same accordion.
 
+- Constraint Manager: etch now tells classic design rules and the Constraint Manager apart. `pcb.inspect` and
+  `pcb.board_setup.inspect` report the board's `rule_system`. The new read-only `pcb.constraints.inspect` reports
+  the board's and the project's rule system, the board's constraint data and the project's constraint sets,
+  classes and constraints. The classic rule writers (`pcb.rules.apply`, `pcb.routing.constraints.apply`,
+  `pcb.rules.import`, `pcb.rules.export`, and `design.pcb.apply` when it writes rules) refuse a Constraint Manager
+  board with `PCB_RULE_SYSTEM_CONSTRAINT_MANAGER` and leave it unchanged. The new
+  `project.constraint_manager.migrate` runs Altium's own one-way project migration only with
+  `confirm_migration: true` and a matching project hash, with a backup and readback. etch never switches a
+  project or board on its own, and new projects stay classic.
+- Constraint Manager board migration: `project.constraint_manager.migrate` takes `scope: "board"` (`path`,
+  `project_path`, `expected_sha256` of the PcbDoc, `confirm_migration: true`) and moves one board of a Constraint
+  Manager project to the Constraint Manager through Altium's own Constraint Manager commands (open the board's
+  Constraint Manager, save it). Candidate targets only; any dialog fails the action; the project folder is backed
+  up, the board is read back from a fresh open (Constraint Manager, constraint data, the same rules as before) and
+  the folder is restored on any mismatch. A second call on a migrated board changes nothing. The Constraint
+  Manager document closes through its own File » Close command before the board closes.
+- Dialog-policy registry: Altium 26.12's own error after a board's Constraint Manager document closes ("The given
+  key 'Advanced' was not present in the dictionary.") is an operator-approved, exact-fingerprint entry. Only the
+  board migration admits it, only after the Constraint Manager document starts closing, and presses only Close;
+  the result reports it in `dialog_absorbed` and success still requires the full fresh-open readback.
+
 ### Fixed
 
 - PCB board-state apply: adding, changing or deleting a board keepout now converges. The readback of a keepout the

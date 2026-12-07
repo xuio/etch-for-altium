@@ -348,6 +348,10 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/PcbRuleSystem.cs|is|RT_Workspace.IProjectProperties": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/PcbStackupActions.cs|as|PCB.IPCB_ElectricalLayer": {
       "count": 1,
       "category": "single-kind-source"
