@@ -251,6 +251,8 @@ internal static class ProjectScaffoldActions
                 project_sha256 = HashFile(projectPath),
                 desired_hash = expected,
                 compile_success = true,
+                // Reported, never changed: a scaffold keeps whatever rule system Altium gave the new project.
+                rule_system = PcbRuleSystem.ProjectRuleSystem(project),
                 sheets,
                 pcbs,
                 outjobs,

@@ -3163,6 +3163,43 @@ does not write it (`not_exported`). The PcbDoc must be byte-unchanged and not le
 `rules_file_sha256`, `rule_count`, `rule_names`, `exported_rule_names`, `not_exported`, `projection`, `dialogs`.
 Altium's typed rule-file writer (`IPCB_BoardEx.SaveRulesToFile`) is not used: on 26.12 its selector lists no rule.
 
+### Rule system: classic rules and the Constraint Manager (`pcb.constraints.inspect`, `project.constraint_manager.migrate`)
+
+A PcbDoc keeps its design rules either as classic rules or in the Constraint Manager; a project carries its own
+switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetState_UseConstraintManager`,
+`IProjectProperties.DM_ConstraintManagerFlow`) and never changes either on its own.
+
+- `pcb.inspect` and `pcb.board_setup.inspect` report `rule_system` (`classic` or `constraint_manager`) for the board.
+  In `pcb.inspect` it sits outside `native_state_hash`, so existing hashes are unchanged.
+  `project.scaffold.apply` reports the new project's `rule_system`; a scaffold keeps what Altium gives it.
+- `pcb.constraints.inspect` (`path` of a PcbDoc, optional `project_path`, `include_data`) is read-only: the
+  board's `rule_system`, its classic rule count, the board's constraint data (`length`, `sha256`; the text itself
+  with `include_data`, capped at 1,000,000 characters), and with `project_path` the project's `rule_system`, its
+  documents and, where Altium exposes one, the project's constraint sets, constraints (name, kind, scopes,
+  attribute string), net, differential-pair, xNet and xSignal classes, and creepage, z-axis clearance and other
+  constraints (`IDocument.DM_GetSchConstraintsManager`). `board_migration_pending` is true when the project uses
+  the Constraint Manager but the board still keeps classic rules. The PcbDoc must stay byte-unchanged, and the
+  action never saves or clears a modified flag.
+- The classic rule writers refuse a Constraint Manager board with `409 PCB_RULE_SYSTEM_CONSTRAINT_MANAGER`
+  (details: `action`, `path`, `rule_system`, `read_with`) before anything is changed: `pcb.rules.apply`,
+  `pcb.routing.constraints.apply`, `pcb.rules.import`, `pcb.rules.export` (its route is the classic Rules Editor)
+  and `design.pcb.apply` when the plan writes rules (there the refusal comes back inside
+  `DESIGN_PCB_APPLY_ROLLED_BACK`, with the PcbDoc restored byte-exact). A board that still keeps classic rules is
+  written as before, even when its project already uses the Constraint Manager; the writers do not change the rule
+  system. There is no constraint writer yet: the public constraint interfaces have add/update calls, but no write
+  was proven live, so constraints are edited in Altium's Constraint Manager.
+- `project.constraint_manager.migrate` (`project_path`, `expected_sha256` of the project file,
+  `confirm_migration: true`) runs Altium's own one-way project migration
+  (`IDXPProject.DM_MigrateToConstraintManagerFlow`). Without `confirm_migration: true` it fails with
+  `400 MIGRATION_CONFIRM_REQUIRED`; a changed project file fails with `409 NATIVE_STATE_STALE`; a PcbDoc with
+  unsaved changes fails with `409 UNSAVED_DOCUMENT_CHANGES`. The project folder is backed up under
+  `.etch-backups/constraint-migration-<time>` first and restored if the migration or the save fails
+  (`422 CONSTRAINT_MIGRATION_ROLLED_BACK`). Result: `status` (`migrated`, `not_migrated`,
+  `already_constraint_manager`), `before` and `after` (project and per-board rule system), `boards_pending`,
+  `files_changed`, `files_removed`, `backup`. On 26.12 the call switches the project only: each PcbDoc keeps its
+  classic rules (`boards_pending`) until Altium migrates it in its own Constraint Manager. Altium has no way back
+  to classic rules. In restricted mode `confirm_migration` makes the call a user step.
+
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 
 Both take `project_path`, `path` (the `.OutJob`) and `outputs`: a list of `{kind, name?, container?}` with `kind`

@@ -161,6 +161,16 @@ which always share one version number.
   designator. `etch lint` flags footprints whose copper joins pads but are not typed Net Tie, Net Tie
   footprints with no joint, and net-tie symbols without the type.
 
+- Constraint Manager: etch now tells classic design rules and the Constraint Manager apart. `pcb.inspect` and
+  `pcb.board_setup.inspect` report the board's `rule_system`. The new read-only `pcb.constraints.inspect` reports
+  the board's and the project's rule system, the board's constraint data and the project's constraint sets,
+  classes and constraints. The classic rule writers (`pcb.rules.apply`, `pcb.routing.constraints.apply`,
+  `pcb.rules.import`, `pcb.rules.export`, and `design.pcb.apply` when it writes rules) refuse a Constraint Manager
+  board with `PCB_RULE_SYSTEM_CONSTRAINT_MANAGER` and leave it unchanged. The new
+  `project.constraint_manager.migrate` runs Altium's own one-way project migration only with
+  `confirm_migration: true` and a matching project hash, with a backup and readback. etch never switches a
+  project or board on its own, and new projects stay classic.
+
 ### Fixed
 
 - PCB board-state apply: adding, changing or deleting a board keepout now converges. The readback of a keepout the

@@ -702,6 +702,7 @@ ACTIONS: dict[str, dict] = {
     'pcb.routing.topology.inspect': _d('read', {
         "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",
     }),
+    'pcb.constraints.inspect': _d('read', {"include_data": "value", "path": "design-doc", "project_path": "design-doc"}),
     'pcb.rules.apply': _d('write-design', {
         "batch_check": "value",
         "allow_replace": "value", "expected_sha256": "handle", "path": "design-doc", "remove": "value",
@@ -792,6 +793,9 @@ ACTIONS: dict[str, dict] = {
         "expected_project_sha256": "handle", "paths": "design-doc", "project_path": "design-doc",
     }),
     'project.inspect': _d('read', {}),
+    'project.constraint_manager.migrate': _d('write-design', {
+        "confirm_migration": "restricted-flag", "expected_sha256": "handle", "project_path": "design-doc",
+    }),
     'project.options.apply': _d('write-design', {
         "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
         "desired_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",

@@ -1,0 +1,320 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.IO;
+using DXP;
+using EDP;
+namespace Etch.Plugin;
+
+/// <summary>
+/// Classic design rules versus the Constraint Manager. A PcbDoc reports its own rule system through
+/// IPCB_BoardEx.GetState_UseConstraintManager and its project through IProjectProperties.DM_ConstraintManagerFlow.
+/// etch never switches a board or project between the two on its own: the classic rule writers refuse a
+/// Constraint Manager board, and the one-way migration runs only through project.constraint_manager.migrate
+/// with an explicit confirm flag.
+/// </summary>
+internal static class PcbRuleSystem
+{
+    internal const string Classic = "classic";
+    internal const string ConstraintManager = "constraint_manager";
+    internal const string RefusalCode = "PCB_RULE_SYSTEM_CONSTRAINT_MANAGER";
+    internal const string InspectAction = "pcb.constraints.inspect";
+    internal const string MigrateAction = "project.constraint_manager.migrate";
+    private const int MaxDataChars = 1_000_000;
+
+    internal static bool UsesConstraintManager(PCB.IPCB_Board board) =>
+        ((RT_PCB.IPCB_BoardEx)(object)board).GetState_UseConstraintManager();
+
+    internal static string Of(PCB.IPCB_Board board) => UsesConstraintManager(board) ? ConstraintManager : Classic;
+
+    internal static string? ProjectRuleSystem(IProject? project) =>
+        project is RT_Workspace.IProjectProperties properties
+            ? (properties.DM_ConstraintManagerFlow() ? ConstraintManager : Classic)
+            : null;
+
+    /// <summary>Classic rule writers call this before touching any rule: a Constraint Manager board owns its
+    /// rules in the constraint data, so a classic write would either be overwritten or diverge from it.</summary>
+    internal static void RequireClassic(PCB.IPCB_Board board, string action, string path)
+    {
+        if (UsesConstraintManager(board))
+            throw Refusal(action, path);
+    }
+
+    /// <summary>Pre-check for actions that open the board themselves later (the Rules Editor routes): a
+    /// document opened only for the check is closed again before the refusal.</summary>
+    internal static void RequireClassicAt(IClient client, string path, string action)
+    {
+        var opened = IClientHelper.GetDocumentByPath(client, path) is null;
+        if (opened && IClientHelper.OpenDocument(client, "PCB", path) is null)
+            return;   // the action's own open reports the failure as before
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path);
+        if (board is null || !UsesConstraintManager(board))
+            return;
+        if (opened)
+            PcbRuleActions.Close(client, path);
+        throw Refusal(action, path);
+    }
+
+    internal static ApiException Refusal(string action, string path) => new(409, RefusalCode,
+        $"{action} works on classic design rules, but this PcbDoc uses the Constraint Manager; etch does not convert it.",
+        new
+        {
+            action,
+            path,
+            rule_system = ConstraintManager,
+            read_with = InspectAction,
+            note = "The board is unchanged. Edit its constraints in Altium's Constraint Manager; etch has no public constraint write route yet."
+        });
+
+    internal static object Inspect(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, InspectAction + " params", "path", "project_path", "include_data");
+        var config = ServerConfig.Load();
+        var path = config.RequireAllowedPath(JsonFields.String(parameters, "path")
+            ?? throw new ApiException(400, "PATH_REQUIRED", InspectAction + " requires params.path (a PcbDoc)."));
+        if (!File.Exists(path))
+            throw new ApiException(404, "FILE_NOT_FOUND", path);
+        var includeData = JsonFields.Bool(parameters, "include_data", false);
+        AutomationModule.LeaseDocumentPaths([path]);
+        var sha = Sha256(path);
+        var document = IClientHelper.GetDocumentByPath(client, path);
+        var modifiedBefore = document?.GetModified();
+        if (document is null && IClientHelper.OpenDocument(client, "PCB", path) is null)
+            throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path)
+            ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
+        var raw = (RT_PCB.IPCB_BoardEx)(object)board;
+        var data = raw.GetState_ConstraintManagerData() ?? "";
+        object? project = null;
+        string? projectSystem = null;
+        var projectPath = JsonFields.String(parameters, "project_path");
+        if (!string.IsNullOrWhiteSpace(projectPath))
+        {
+            var loaded = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+            projectSystem = ProjectRuleSystem(loaded);
+            project = ProjectReadback(loaded);
+        }
+        var after = IClientHelper.GetDocumentByPath(client, path);
+        if (Sha256(path) != sha)
+            throw new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", path);
+        return new
+        {
+            schema = "org.etch.pcb-constraints-inspect",
+            version = "1.0.0",
+            path,
+            sha256 = sha,
+            rule_system = Of(board),
+            // Altium's project migration switches the project only; each board keeps classic rules until Altium
+            // itself migrates it (its Constraint Manager UI). etch reports that state and never completes it.
+            board_migration_pending = project is not null && projectSystem == ConstraintManager && !UsesConstraintManager(board),
+            board_constraint_data = new
+            {
+                length = data.Length,
+                sha256 = data.Length == 0 ? null : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data))).ToLowerInvariant(),
+                data = includeData ? (data.Length > MaxDataChars ? data[..MaxDataChars] : data) : null,
+                truncated = includeData && data.Length > MaxDataChars
+            },
+            classic_rule_count = PcbRuleActions.Rules(board).Count(),
+            project,
+            document_modified_before = modifiedBefore,
+            document_modified_after = after?.GetModified(),
+            authority = "IPCB_BoardEx.GetState_UseConstraintManager/GetState_ConstraintManagerData, IProjectProperties.DM_ConstraintManagerFlow and IDocument.DM_GetSchConstraintsManager; read-only"
+        };
+    }
+
+    internal static object ProjectReadback(IProject project)
+    {
+        var documents = new List<object>();
+        object? manager = null;
+        for (var index = 0; index < project.DM_LogicalDocumentCount(); index++)
+        {
+            var document = IProjectHelper.DM_LogicalDocuments(project, index);
+            if (document is null)
+                continue;
+            var native = (RT_Workspace.IDocument)(object)document;
+            var kind = document.DM_DocumentKind();
+            RT_SchConstraintsManager.ISchConstraintsManager? constraints = null;
+            string? error = null;
+            try { constraints = native.DM_GetSchConstraintsManager(); }
+            catch (Exception ex) { error = ex.GetType().Name; }
+            documents.Add(new
+            {
+                path = document.DM_FullPath(),
+                kind,
+                constraint_manager_data_count = SafeCount(native.DM_ConstraintManagerDatasCount),
+                has_constraints_manager = constraints is not null,
+                error
+            });
+            if (manager is null && constraints is not null)
+                manager = Manager(constraints, document.DM_FullPath());
+        }
+        return new
+        {
+            project_path = project.DM_ProjectFullPath(),
+            rule_system = ProjectRuleSystem(project),
+            documents,
+            constraints = manager
+        };
+    }
+
+    private static int? SafeCount(Func<int> read)
+    {
+        try { return read(); }
+        catch (Exception) { return null; }
+    }
+
+    private static object Manager(RT_SchConstraintsManager.ISchConstraintsManager manager, string source)
+    {
+        var sets = new List<object>();
+        for (var index = 0; index < manager.GetConstraintSetCount(); index++)
+        {
+            var set = manager.GetConstraintSet(index);
+            if (set is null)
+                continue;
+            var rows = new List<object>();
+            for (var c = 0; c < set.GetConstraintCount(); c++)
+                if (set.GetConstraint(c) is { } constraint)
+                    rows.Add(Constraint(constraint));
+            sets.Add(new
+            {
+                name = set.GetName(),
+                type = set.GetConstraintSetType().ToString(),
+                constraints = rows
+            });
+        }
+        return new
+        {
+            source_document = source,
+            constraint_sets = sets,
+            net_classes = Names(manager.GetConstraintNetClassCount(), i => manager.GetConstraintNetClass(i)?.GetName()),
+            differential_pair_classes = Names(manager.GetConstraintDifferentialPairClassCount(), i => manager.GetConstraintDifferentialPairClass(i)?.GetName()),
+            xnet_classes = Names(manager.GetConstraintxNetClassCount(), i => manager.GetConstraintxNetClass(i)?.GetName()),
+            xsignal_classes = Names(manager.GetConstraintxSignalClassCount(), i => manager.GetConstraintxSignalClass(i)?.GetName()),
+            net_count = manager.GetConstraintNetCount(),
+            differential_pair_count = manager.GetConstraintDifferentialPairCount(),
+            creepage = Rows(manager.GetCreepageConstraintCount(), manager.GetCreepageConstraint),
+            z_axis_clearance = Rows(manager.GetZAxisClearanceConstraintCount(), manager.GetZAxisClearanceConstraint),
+            other = Rows(manager.GetOtherConstraintCount(), manager.GetOtherConstraint)
+        };
+    }
+
+    private static string[] Names(int count, Func<int, string?> name) =>
+        Enumerable.Range(0, count).Select(name).Where(value => value is not null).Select(value => value!).OrderBy(value => value, StringComparer.Ordinal).ToArray();
+
+    private static object[] Rows(int count, Func<int, RT_SchConstraintsManager.ISchConstraint?> read) =>
+        Enumerable.Range(0, count).Select(read).Where(value => value is not null).Select(value => Constraint(value!)).ToArray();
+
+    private static object Constraint(RT_SchConstraintsManager.ISchConstraint value) => new
+    {
+        name = value.GetName(),
+        kind = value.GetKind(),
+        scope1 = value.GetScope1Expression(),
+        scope2 = value.GetScope2Expression(),
+        attributes = value.GetAttributesString(),
+        comment = value.GetComment()
+    };
+
+    /// <summary>One-way classic to Constraint Manager migration of a project. Refuses without
+    /// confirm_migration=true and a matching project hash; backs up the project folder, runs Altium's own
+    /// IDXPProject.DM_MigrateToConstraintManagerFlow, saves, and reads the rule system back from every PcbDoc.</summary>
+    internal static object Migrate(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, MigrateAction + " params", "project_path", "expected_sha256", "confirm_migration");
+        if (!parameters.TryGetProperty("confirm_migration", out var confirm) || confirm.ValueKind != JsonValueKind.True)
+            throw new ApiException(400, "MIGRATION_CONFIRM_REQUIRED",
+                "Migration to the Constraint Manager is one-way in Altium; pass confirm_migration=true to run it.");
+        var projectPath = ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "project_path")
+            ?? throw new ApiException(400, "PROJECT_PATH_REQUIRED", MigrateAction + " requires params.project_path."));
+        var expected = JsonFields.String(parameters, "expected_sha256")
+            ?? throw new ApiException(400, "FIELD_REQUIRED", "expected_sha256");
+        if (!File.Exists(projectPath))
+            throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", projectPath);
+        var actual = Sha256(projectPath);
+        if (!string.Equals(actual, expected.Replace("sha256:", ""), StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "NATIVE_STATE_STALE", projectPath, new { expected, actual });
+        var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+        var pcbs = PcbPaths(project);
+        AutomationModule.LeaseDocumentPaths([projectPath, .. pcbs]);
+        foreach (var path in pcbs)
+            if (IClientHelper.GetDocumentByPath(client, path) is { } open && open.GetModified())
+                throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
+        var before = new { project = ProjectRuleSystem(project), boards = BoardSystems(client, pcbs) };
+        if (ProjectRuleSystem(project) == ConstraintManager)
+            return new { status = "already_constraint_manager", project_path = projectPath, before, after = before, migrated = false };
+        var folder = Path.GetDirectoryName(projectPath)!;
+        var filesBefore = Files(folder);
+        var backup = Path.Combine(folder, EtchSidecars.Backups, "constraint-migration-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff"));
+        Directory.CreateDirectory(backup);
+        foreach (var file in filesBefore.Keys)
+            File.Copy(Path.Combine(folder, file), Path.Combine(backup, file), false);
+        bool returned;
+        try
+        {
+            returned = ((RT_ClientServerInterface.IDXPProject)(object)project).DM_MigrateToConstraintManagerFlow();
+            foreach (var path in pcbs)
+                if (IClientHelper.GetDocumentByPath(client, path) is { } doc && doc.GetModified())
+                    doc.DoSafeFileSave("");
+            if (project is WS_Interfaces.IWSM_Project wsm)
+                wsm.Save();
+        }
+        catch (Exception error)
+        {
+            Restore(client, folder, backup, filesBefore, pcbs);
+            var api = error as ApiException;
+            throw new ApiException(422, "CONSTRAINT_MIGRATION_ROLLED_BACK", "Constraint Manager migration failed; the project folder was restored.",
+                new { error = error.Message, code = api?.Code, details = api?.Details });
+        }
+        var after = new { project = ProjectRuleSystem(project), boards = BoardSystems(client, pcbs) };
+        var filesAfter = Files(folder);
+        return new
+        {
+            status = after.project == ConstraintManager ? "migrated" : "not_migrated",
+            migrated = after.project == ConstraintManager,
+            native_returned = returned,
+            project_path = projectPath,
+            before,
+            after,
+            boards_pending = after.boards.Count(row => JsonSerializer.SerializeToElement(row, JsonOptions.Default).GetProperty("rule_system").GetString() == Classic),
+            note = "Altium's project migration switches the project; each PcbDoc keeps its classic rules until Altium migrates it in its own Constraint Manager UI. etch does not switch boards.",
+            files_changed = filesAfter.Where(pair => !filesBefore.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
+            files_removed = filesBefore.Keys.Where(key => !filesAfter.ContainsKey(key)).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
+            backup,
+            one_way = true,
+            authority = "IDXPProject.DM_MigrateToConstraintManagerFlow (Altium's own migration), native save, IProjectProperties/IPCB_BoardEx readback"
+        };
+    }
+
+    private static string[] PcbPaths(IProject project) =>
+        Enumerable.Range(0, project.DM_LogicalDocumentCount())
+            .Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
+            .Where(document => document is not null && string.Equals(document.DM_DocumentKind(), "PCB", StringComparison.OrdinalIgnoreCase))
+            .Select(document => document!.DM_FullPath()).ToArray();
+
+    private static object[] BoardSystems(IClient client, string[] paths) => paths.Select(path =>
+    {
+        if (IClientHelper.GetDocumentByPath(client, path) is null)
+            IClientHelper.OpenDocument(client, "PCB", path);
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path);
+        return (object)new { path, rule_system = board is null ? null : Of(board) };
+    }).ToArray();
+
+    private static Dictionary<string, string> Files(string folder) =>
+        Directory.GetFiles(folder).ToDictionary(file => Path.GetFileName(file), Sha256, StringComparer.OrdinalIgnoreCase);
+
+    private static void Restore(IClient client, string folder, string backup, Dictionary<string, string> before, string[] pcbs)
+    {
+        foreach (var path in pcbs)
+            PcbRuleActions.Close(client, path);
+        foreach (var file in Directory.GetFiles(folder))
+            if (!before.ContainsKey(Path.GetFileName(file)))
+                File.Delete(file);
+        foreach (var file in before.Keys)
+            File.Copy(Path.Combine(backup, file), Path.Combine(folder, file), true);
+    }
+
+    internal static string Sha256(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+}

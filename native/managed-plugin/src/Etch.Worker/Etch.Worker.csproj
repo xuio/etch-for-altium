@@ -152,6 +152,7 @@
     <Compile Include="..\Etch.Plugin\PcbGridActions.cs" Link="PcbGridActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleActions.cs" Link="PcbRuleActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleImportActions.cs" Link="PcbRuleImportActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbRuleSystem.cs" Link="PcbRuleSystem.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleExportActions.cs" Link="PcbRuleExportActions.cs" />
     <Compile Include="..\Etch.Plugin\RulFileProjection.cs" Link="RulFileProjection.cs" />
     <Compile Include="..\Etch.Plugin\PcbStackupActions.cs" Link="PcbStackupActions.cs" />

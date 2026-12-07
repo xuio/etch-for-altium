@@ -79,6 +79,7 @@ internal static class PcbRuleImportActions
         var existing = IClientHelper.GetDocumentByPath(client, path);
         if (existing is not null && existing.GetModified()) throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         AutomationModule.LeaseDocumentPaths([path]);
+        PcbRuleSystem.RequireClassicAt(client, path, Action);
 
         var backup = PcbRuleActions.Backup(path);
         Census? before = null, after = null; string? beforeJson = null;

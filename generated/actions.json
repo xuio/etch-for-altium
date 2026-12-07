@@ -2203,6 +2203,19 @@
       }
     },
     {
+      "action": "pcb.constraints.inspect",
+      "description": "Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "include_data": "value",
+        "path": "design-doc",
+        "project_path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.construction.apply",
       "description": "Apply durable rigid-flex mode, bending lines, pad/via stacks and polygon priorities through typed native PCB models with rollback/readback.",
       "effect": "write-design",
@@ -3136,6 +3149,19 @@
         "previous_snapshot_path": "input-path",
         "project_path": "design-doc",
         "verify_full": "value"
+      }
+    },
+    {
+      "action": "project.constraint_manager.migrate",
+      "description": "One-way migration of a classic-rules project to the Constraint Manager through Altium's own migration; refuses without confirm_migration=true and a matching project hash, backs up the project folder, saves, reads the rule system back from the project and every PcbDoc, restores the folder on failure.",
+      "effect": "write-design",
+      "family": "project",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "confirm_migration": "restricted-flag",
+        "expected_sha256": "handle",
+        "project_path": "design-doc"
       }
     },
     {
