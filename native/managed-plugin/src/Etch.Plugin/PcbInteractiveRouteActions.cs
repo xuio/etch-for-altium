@@ -391,14 +391,18 @@ internal static class PcbInteractiveRouteActions
                 adopted,
                 drc_delta = new { before = Count(drcBefore), after = Count(drcAfter), added = delta.Added, removed = delta.Removed },
                 authority = "Altium's own interactive router entered through the governed candidate dispatcher; picks at PCBLocationToClient points fed as " +
-                    (request.Transport == CanvasTransport.SystemInput ? "SendInput under the cross-instance foreground lease" : "window messages to the canvas (no system cursor)") +
+                    (request.Transport == CanvasTransport.SystemInput ? "system input under the cross-instance foreground lease" : "window messages to the canvas (no system cursor)") +
                     "; hands-off notice + real-input guard; copper adopted into the topology UnionIndex band; safe-save close/reopen readback; typed batch DRC delta"
             };
         }
         catch (Exception error)
         {
-            if (IClientHelper.GetDocumentByPath(client, context.Path) is { } open)
-                open.SetModified(false);   // the in-memory router edit is discarded; the backup is restored below
+            try
+            {
+                if (IClientHelper.GetDocumentByPath(client, context.Path) is { } open)
+                    open.SetModified(false);
+            }
+            catch (Exception) { /* a destroyed native object must not skip the rollback below */ }   // the in-memory router edit is discarded; the backup is restored below
             PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_INTERACTIVE_ROUTE_ROLLED_BACK");
             throw;
         }
@@ -912,8 +916,12 @@ internal static class PcbInteractiveRouteActions
         }
         catch (Exception error)
         {
-            if (IClientHelper.GetDocumentByPath(client, context.Path) is { } open)
-                open.SetModified(false);
+            try
+            {
+                if (IClientHelper.GetDocumentByPath(client, context.Path) is { } open)
+                    open.SetModified(false);
+            }
+            catch (Exception) { /* a destroyed native object must not skip the rollback below */ }
             PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_ROUTING_PROCESS_ROLLED_BACK");
             throw;
         }
@@ -951,8 +959,20 @@ internal static class PcbInteractiveRouteActions
 
     /// <summary>Violation identity for a delta: rule + descriptor. Altium renumbers the violation names ("0456: Track / Pad")
     /// on every run, so the raw rows are not comparable.</summary>
-    internal static string ViolationKey(JsonNode row) =>
-        (row["rule"]?["name"]?.ToString() ?? "") + "|" + (row["short_descriptor"]?.ToString() ?? row["description"]?.ToString() ?? "");
+    internal static string ViolationKey(JsonNode row)
+    {
+        var rule = row["rule"]?["name"]?.ToString() ?? "";
+        var text = row["short_descriptor"]?.ToString() ?? row["description"]?.ToString() ?? "";
+        // An unrouted connection is renamed when one end gets copper ("Pad U2-2 and Pad R5-1" becomes "Pad U2-2 and
+        // Track ..."): count unrouted connections per net instead of comparing their endpoints.
+        if (text.StartsWith("Un-Routed Net Constraint: Net ", StringComparison.Ordinal))
+        {
+            var net = text["Un-Routed Net Constraint: Net ".Length..];
+            var cut = net.IndexOf(" Between ", StringComparison.Ordinal);
+            return rule + "|unrouted|" + (cut < 0 ? net : net[..cut]);
+        }
+        return rule + "|" + text;
+    }
 
     private static (List<JsonNode> Added, List<JsonNode> Removed) DrcDelta(JsonObject before, JsonObject after)
     {

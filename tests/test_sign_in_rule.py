@@ -14,13 +14,16 @@ PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
 IDENTITY = (PLUGIN / "DialogStructuralIdentity.cs").read_text(encoding="utf-8")
 
 
-def _csharp_regex(method: str) -> re.Pattern:
+def _csharp_regex(method: str, constant: str) -> re.Pattern:
+    # The method matches its pattern constant through DialogTextMatch.Deny (linear, bounded, fails closed).
     body = IDENTITY[IDENTITY.index(f"internal static bool {method}(string className, string title)"):]
-    return re.compile(re.search(r'@"([^"]+)"', body).group(1), re.IGNORECASE)
+    assert f"DialogTextMatch.Deny(className + \"\\n\" + title, {constant})" in body[:300]
+    declaration = IDENTITY[IDENTITY.index(f"internal const string {constant} = "):]
+    return re.compile(re.search(r'@"([^"]+)"', declaration).group(1), re.IGNORECASE)
 
 
-SIGN_IN = _csharp_regex("SignIn")
-DENIED = _csharp_regex("Denied")
+SIGN_IN = _csharp_regex("SignIn", "SignInPattern")
+DENIED = _csharp_regex("Denied", "DeniedPattern")
 SIGN_IN_WINDOWS = ["Sign In", "Altium 365 Sign In", "Sign in to Altium 365", "Log In", "Login", "Account",
                    "Altium Account", "Enterprise Login", "Workspace Sign In", "Connect to A365"]
 OTHER_WINDOWS = ["Board Shape", "Confirm", "Design Information", "Catalog Information", "Plugin Manager",

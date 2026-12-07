@@ -5,6 +5,9 @@ which always share one version number.
 
 ## Unreleased
 
+- Added `pcb.routing.interactive.plan` and `pcb.routing.interactive.apply`: Altium's interactive router (single track, differential pair or bus) driven through exactly the caller's picks, conflict mode and corner style, with a hands-off notice and a Stop button while it runs. Real mouse or keyboard input stops it and the board is restored. The new copper becomes etch-owned and is checked by a DRC delta and a save/reopen readback.
+- Fixed: the dialog monitor could stop with a regex timeout on a large dialog before it recorded the dialog. Text rules are now compiled once, run in linear time on bounded input, and a deny rule that cannot finish counts as a match.
+- Fixed: DRC deltas of the router actions compared Altium's renumbered violation names; they now compare rule and descriptor.
 - Added `pcb.routing.interactive.inspect` (read-only router preferences) and `pcb.routing.process.apply`: fanout of one component, ActiveRoute on the connections of 1 to 8 nets, and gloss or retrace of one owned route. Each runs as an Altium process call on a selection made through the API, with no keyboard or mouse input. The new copper becomes etch-owned and is checked by a DRC delta and a save/reopen readback. Any failure restores the board.
 - Security gate: governed candidate interactions also accept the calling instance's own `<work root>\\canaries\\` (plain absolute path, no junctions or links on the way). Other instances' folders and every other path are refused as before.
 - Added `altium.settings.census`: a read-only, build-stamped census of the Altium preference surface (all Advanced Settings names behind a fail-closed deny filter, typed PCB/schematic preference getter/setter pairs, options-manager key names).

@@ -96,8 +96,8 @@ def test_hands_off_notice_and_real_input_guard():
     assert 'Abort("stop-button")' in INPUT
     # low-level hooks: events without the injected flag are real user input -> abort
     assert "SetWindowsHookEx(14, _mouseProc" in INPUT and "SetWindowsHookEx(13, _keyboardProc" in INPUT
-    assert "(flags & 0x3) == 0" in INPUT and 'Abort("real-mouse-input")' in INPUT
-    assert "(flags & 0x12) == 0" in INPUT and 'Abort("real-keyboard-input")' in INPUT
+    assert "(data.Flags & 0x3) == 0" in INPUT and 'Abort("real-mouse-input")' in INPUT
+    assert "(data.Flags & 0x12) == 0" in INPUT and 'Abort("real-keyboard-input")' in INPUT
     # one desktop, one cursor: SystemInput holds the cross-instance foreground lease; cursor and foreground restored
     assert "if (transport == CanvasTransport.SystemInput)\n            ForegroundLease.Acquire();" in INPUT
     assert "_ = SetCursorPos(_cursorBefore.X, _cursorBefore.Y);" in INPUT and "SetForegroundWindow(_foregroundBefore)" in INPUT

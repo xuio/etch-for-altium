@@ -156,7 +156,8 @@
       ],
       "exclude": [
         "src/Etch.Plugin/AnnotationSwapActions.cs",
-        "src/Etch.Plugin/RenderActions.cs"
+        "src/Etch.Plugin/RenderActions.cs",
+        "src/Etch.Plugin/CanvasInput.cs"
       ],
       "patterns": [
         "SendInput",
@@ -171,7 +172,7 @@
         "System.Windows.Forms.SendKeys",
         "System.Windows.Forms.Clipboard"
       ],
-      "reason": "Automation must never depend on the global input queue, the foreground window or the clipboard: synthesized keys and mouse input and SetForegroundWindow go to whatever window has focus on the host (an operator app or another Altium dialog), and the clipboard is shared with the operator. Only the guarded pin-swap driver and the render main-window restore are exempt.",
+      "reason": "Automation must never depend on the global input queue, the foreground window or the clipboard: synthesized keys and mouse input and SetForegroundWindow go to whatever window has focus on the host (an operator app or another Altium dialog), and the clipboard is shared with the operator. Only the guarded pin-swap driver, the render main-window restore and the interactive-router input session (CanvasInput: hands-off notice, real-input abort, cross-instance foreground lease) are exempt.",
       "source": "test_dialog_policy.py::test_dialog_policy_monitor_has_no_global_or_focus_dependent_input"
     },
     {

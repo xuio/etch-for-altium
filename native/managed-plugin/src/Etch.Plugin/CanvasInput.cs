@@ -44,8 +44,8 @@ internal sealed class CanvasInput : IDisposable
     private Form? _notice;
     private IntPtr _mouseHook;
     private IntPtr _keyboardHook;
-    private HookProc? _mouseProc;
-    private HookProc? _keyboardProc;
+    private MouseHookProc? _mouseProc;
+    private KeyboardHookProc? _keyboardProc;
     private string? _abortReason;
     private int _realEvents;
     private bool _disposed;
@@ -284,31 +284,23 @@ internal sealed class CanvasInput : IDisposable
         try
         {
             var module = GetModuleHandle(null);
-            _mouseProc = (code, wParam, lParam) =>
+            _mouseProc = (int code, IntPtr wParam, ref MouseHookData data) =>
             {
-                if (code >= 0)
+                if (code >= 0 && (data.Flags & 0x3) == 0)   // LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED absent: a real event
                 {
-                    var flags = (uint)Marshal.ReadInt32(lParam, 12);
-                    if ((flags & 0x3) == 0)
-                    {
-                        Interlocked.Increment(ref _realEvents);
-                        Abort("real-mouse-input");
-                    }
+                    Interlocked.Increment(ref _realEvents);
+                    Abort("real-mouse-input");
                 }
-                return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+                return CallNextHookEx(IntPtr.Zero, code, wParam, ref data);
             };
-            _keyboardProc = (code, wParam, lParam) =>
+            _keyboardProc = (int code, IntPtr wParam, ref KeyboardHookData data) =>
             {
-                if (code >= 0)
+                if (code >= 0 && (data.Flags & 0x12) == 0)   // LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED absent: a real event
                 {
-                    var flags = (uint)Marshal.ReadInt32(lParam, 8);
-                    if ((flags & 0x12) == 0)
-                    {
-                        Interlocked.Increment(ref _realEvents);
-                        Abort("real-keyboard-input");
-                    }
+                    Interlocked.Increment(ref _realEvents);
+                    Abort("real-keyboard-input");
                 }
-                return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+                return CallNextHookEx(IntPtr.Zero, code, wParam, ref data);
             };
             _mouseHook = SetWindowsHookEx(14, _mouseProc, module, 0);
             _keyboardHook = SetWindowsHookEx(13, _keyboardProc, module, 0);
@@ -483,7 +475,11 @@ internal sealed class CanvasInput : IDisposable
 
     // ------------------------------------------------------------ interop
 
-    private delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
+    private delegate IntPtr MouseHookProc(int code, IntPtr wParam, ref MouseHookData data);
+    private delegate IntPtr KeyboardHookProc(int code, IntPtr wParam, ref KeyboardHookData data);
+
+    [StructLayout(LayoutKind.Sequential)] private struct MouseHookData { public NativePoint Point; public uint MouseData; public uint Flags; public uint Time; public IntPtr ExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)] private struct KeyboardHookData { public uint VirtualKey; public uint ScanCode; public uint Flags; public uint Time; public IntPtr ExtraInfo; }
     private delegate bool EnumWindowsProc(IntPtr handle, IntPtr value);
 
     [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X; public int Y; }
@@ -526,9 +522,11 @@ internal sealed class CanvasInput : IDisposable
     [DllImport("user32.dll")] private static extern bool GetKeyboardState(byte[] state);
     [DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] state);
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
-    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookEx(int hook, HookProc callback, IntPtr module, uint threadId);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookEx(int hook, MouseHookProc callback, IntPtr module, uint threadId);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookEx(int hook, KeyboardHookProc callback, IntPtr module, uint threadId);
     [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hook);
-    [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, ref MouseHookData data);
+    [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, ref KeyboardHookData data);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string? name);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr handle);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr handle);
