@@ -284,7 +284,7 @@ which always share one version number.
   before anything is written. Its details give the pad, the old and new nets, and the touching copper (count, count
   per kind, layers, unique ids), with a hint to re-net or remove that copper first. Copper re-netted earlier in the
   same job does not count. Pads without copper on their old net can still be re-assigned.
-- The bundled maintainer known-good list is serial 5 (the signed list published with 1.8.2).
+- The bundled maintainer known-good list is serial 6 (the signed list published with 1.8.3).
 
 ### Fixed
 
@@ -457,6 +457,9 @@ which always share one version number.
   OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
   file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
   returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- During a Constraint Manager board migration, Altium can show an internal error dialog with a Close button that
+  does not close when pressed. The migration then fails with `ACTION_DIALOG_REMAINED_OPEN` and the project is
+  restored byte-exact; close the dialog and run the migration again.
 
 ## 1.8.2 - 2026-12-07
 
