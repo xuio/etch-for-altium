@@ -98,7 +98,40 @@ def test_connect_refuses_pin_mismatch_and_dry_run_writes_nothing(tmp_path):
 
 def test_connect_named_instance_writes_its_profile(tmp_path):
     etch_remote.connect(_line(instance="laneb"), dry_run=False, log=print, step=print, env=_env(tmp_path), fetch=lambda h, p: DER)
-    assert json.loads((tmp_path / "cfg" / "instances" / "laneb" / "config.json").read_text())["url"] == "https://192.0.2.10:8766"
+    assert json.loads((tmp_path / "cfg" / "instances" / "laneb" / "config.json").read_text())["url"] == \
+        "https://192.0.2.10:8766/instances/laneb"
+
+
+def test_named_instance_lines_old_and_new_yield_the_instance_url():
+    want = "https://192.0.2.10:8766/instances/laneb"
+    for line in (_line(instance="laneb"),                                          # base url + instance= (1.8.2 host)
+                 _line(url=want, instance="laneb"),                                # url already carries the path
+                 _line(url=want + "/", instance="laneb"),
+                 _line(url=want).replace(" instance=default", "")):               # path only, no instance=
+        parsed = etch_remote.parse_line(line)
+        assert (parsed["url"], parsed["instance"]) == (want, "laneb"), line
+    assert etch_remote.parse_line(_line(url="https://192.0.2.10:8766/instances/default"))["url"] == "https://192.0.2.10:8766"
+    for bad in (_line(url=want, instance="other"), _line(url="https://192.0.2.10:8766/instances/Bad_Id", instance="laneb"),
+                _line(url="https://192.0.2.10:8766/instances/laneb/v1", instance="laneb"),
+                _line(url="https://192.0.2.10:8766/other", instance="laneb")):
+        with pytest.raises(etch_remote.RemoteSetupError) as error:
+            etch_remote.parse_line(bad)
+        assert TOKEN not in str(error.value) and SECRET not in str(error.value)
+    assert etch_remote.profile_url("https://192.0.2.10:8766/", "laneb") == want
+    assert etch_remote.profile_url("https://192.0.2.10:8766", "default") == "https://192.0.2.10:8766"
+
+
+def test_host_keeps_printing_the_base_url_line():
+    line = etch_remote.format_line("https://192.0.2.10:8766", PIN, TOKEN, SECRET, "laneb")
+    assert " url=https://192.0.2.10:8766 " in line and line.endswith(" instance=laneb")
+
+
+def test_doctor_hint_names_the_missing_instance_path():
+    from etch_for_altium import etch_ops
+    hint = etch_ops.instance_mismatch_hint("https://192.0.2.10:8766", "laneb", "default")
+    assert "has no /instances/laneb path" in hint and "https://192.0.2.10:8766/instances/laneb" in hint
+    assert "no /instances/" not in etch_ops.instance_mismatch_hint("https://192.0.2.10:8766/instances/laneb", "laneb", "x")
+    assert "no /instances/" not in etch_ops.instance_mismatch_hint("https://192.0.2.10:8766", "default", "laneb")
 
 
 def _host(tmp_path, monkeypatch, receipt=True):

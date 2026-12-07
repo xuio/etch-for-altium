@@ -3,6 +3,24 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+
+- `etch setup --connect -` for a named instance stores the instance url `https://<host>:<port>/instances/<id>`
+  (it stored the host's base url, so the profile reached the default instance and `etch doctor` refused it).
+  Connection lines from older hosts (base url plus `instance=<id>`) and lines whose url already carries the
+  `/instances/<id>` path both work. When the endpoint identity differs and the profile url has no
+  `/instances/<id>` path, `etch doctor` says so and names the url to use.
+- `etch setup` retires every per-instance dev worker whose SHA-256 differs from the release worker, not only
+  older ones (renamed to `worker\retired-<UTC>-<version>-dev`, never deleted); a byte-identical copy of the release
+  worker stays. `etch doctor` now warns (`worker build`) while a dev worker shadows an installed release.
+- The self-test `stitching` route and docs/MANAGED-API.md no longer describe the 1.8.1 stitching dialog failure.
+
+### Changed
+
+- The bundled maintainer known-good list is serial 5 (the signed list published with 1.8.2).
+
 ## 1.8.2 - 2026-12-07
 
 ### Added

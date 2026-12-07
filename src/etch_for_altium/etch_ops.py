@@ -5,7 +5,7 @@ import dataclasses
 import hashlib
 import json
 from datetime import datetime, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 import math
 import ntpath
 import os
@@ -169,7 +169,7 @@ def _version_tuple(value: Any) -> tuple[int, ...] | None:
 
 def worker_build_check(worker: dict, *, local_release: str | None = None) -> tuple[str, str, str, str] | None:
     """The `etch doctor` worker-build row: fail when the loaded worker is a per-instance dev worker (staged by
-    `etch dev reload`) older than the installed release. From ``/v1/health`` ``worker.build`` (plugin 1.8.2+);
+    `etch dev reload`) older than the installed release, warn when any other dev worker shadows an installed release. From ``/v1/health`` ``worker.build`` (plugin 1.8.2+);
     an older plugin reports only ``worker.version``, which local doctor compares with this etch (the installed
     release on the host). None when there is nothing to report."""
     build = worker.get("build") if isinstance(worker.get("build"), dict) else None
@@ -180,8 +180,12 @@ def worker_build_check(worker: dict, *, local_release: str | None = None) -> tup
             return ("fail", "worker build", f"per-instance dev worker {build.get('worker_version')} is older than the "
                     f"installed release {build.get('host_version')}", hint)
         if build.get("source") == "instance-dev":
-            return ("ok", "worker build", f"per-instance dev worker {build.get('worker_version')} "
-                    f"(installed release {build.get('host_version')})", "")
+            if build.get("host_version"):
+                return ("warn", "worker build", f"per-instance dev worker {build.get('worker_version')} shadows the "
+                        f"installed release {build.get('host_version')} (staged by `etch dev reload`)",
+                        "fine while developing; otherwise run `etch setup` on the host (it renames dev workers that "
+                        "differ from the release worker out of the way) and restart Altium")
+            return ("ok", "worker build", f"per-instance dev worker {build.get('worker_version')}", "")
         return "ok", "worker build", f"release worker {build.get('worker_version')}", ""
     loaded, release = _version_tuple(worker.get("version")), _version_tuple(local_release)
     if loaded and release and loaded < release:
@@ -812,6 +816,17 @@ def server_proof_row(bridge_factory: Callable[[], ManagedBridge], settings, add)
     return bridge
 
 
+def instance_mismatch_hint(profile_url: str, instance_id: str, actual_instance: Any) -> str:
+    """The `etch doctor` hint when ``/v1/health`` names another instance than the selected profile. A named
+    instance's url without its ``/instances/<id>`` path (profiles stored by `etch setup --connect -` before 1.8.3)
+    reaches the host's default listener: say exactly that and give the url to use."""
+    if instance_id != "default" and "/instances/" not in (urlsplit(profile_url).path or ""):
+        return (f"the profile url {profile_url} has no /instances/{instance_id} path, so it reaches the host's "
+                f"{actual_instance or 'default'} instance; set url to {profile_url.rstrip('/')}/instances/{instance_id} "
+                "in this instance's config.json (or re-run `etch setup --connect -` with this etch); no jobs submitted")
+    return "check --instance and its configured URL; no jobs submitted"
+
+
 def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
     """``etch doctor``: connection, TLS, auth/signing, host readiness and hygiene, each with a hint."""
     import socket
@@ -891,7 +906,7 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
         actual_instance = health.get("instance_id")
         if actual_instance != settings.instance_id and not (actual_instance is None and settings.instance_id == "default"):
             add("fail", "instance", "endpoint identity does not match selected profile",
-                "check --instance and its configured URL; no jobs submitted")
+                instance_mismatch_hint(settings.url, settings.instance_id, actual_instance))
             return checks
         add(*worker_check(health.get("worker") or {}))
         if row := worker_build_check(health.get("worker") or {},
