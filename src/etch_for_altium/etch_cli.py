@@ -1265,6 +1265,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     ipc_p.add_argument("--per-footprint", action="store_true", help="One PcbLib per footprint instead of per input file")
     ipc_p.add_argument("--no-3d", action="store_true", help="Skip native 3D body generation")
     ipc_p.add_argument("--probe", action="store_true", help="Only open and close Altium's batch dialog (no generation)")
+    ipc_p.add_argument("--pad-shape", choices=("profile", "wizard"), default="profile",
+                       help="profile (default): rounded lands on leaded and QFN/DFN signal pins, exposed pad rectangular "
+                            "(drawing profile footprint.pad_shape); wizard: keep the generator's lands")
     sheets_p = sub.add_parser("sheets", help="plan/apply an sch-layout sheet book; keep/restore hand-edited pages (PLAN_STALE)")
     sheets_p.add_argument("sheets_mode", choices=("plan", "apply", "keep", "restore"))
     sheets_p.add_argument("items", nargs="+", help="plan/apply: the book JSON; keep/restore: page keys, e.g. DIGITAL; "
@@ -2218,7 +2221,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     stem = Path(args.inputs[0].replace("\\", "/")).stem
                     _print(etch_ops.ipc(bridge, stager, args.inputs, destination=args.out or Path("etch-ipc") / stem,
                                         per_footprint=args.per_footprint, no_3d=args.no_3d, probe=args.probe,
-                                        log=lambda line: print(line, file=sys.stderr)))
+                                        pad_shape=args.pad_shape, log=lambda line: print(line, file=sys.stderr)))
                 return 0
             if args.command == "new":
                 stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite)

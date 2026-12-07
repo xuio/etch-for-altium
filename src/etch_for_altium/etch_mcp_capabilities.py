@@ -1291,7 +1291,7 @@ VERBS: dict[str, dict] = {
         "templates": "input-path",
     }),
     'ipc': _d('write-design', {
-        "inputs": "input-path", "no_3d": "value", "out": "output-path", "per_footprint": "value", "probe": "value",
+        "inputs": "input-path", "no_3d": "value", "out": "output-path", "pad_shape": "value", "per_footprint": "value", "probe": "value",
     }),
     'clean': _d('destructive', {
         "force": "restricted-flag", "older_than": "value", "yes": "value",

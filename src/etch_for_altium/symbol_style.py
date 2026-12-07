@@ -563,13 +563,26 @@ def _mil(value: int) -> str:
 
 
 def to_bundle_resource(symbol: dict, profile: DrawingProfile | None = None) -> dict:
-    """Library bundle (short form) resource for one single-part symbol."""
+    """Library bundle (short form) resource for one symbol. A multi-part symbol writes every part's graphics and
+    pins with their ``part`` number and the spec's ``part_count``; a single-part symbol keeps the short form's
+    defaults (part 1, no part_count)."""
     r = rules(profile)
-    if len(symbol["parts"]) != 1:
-        raise SymbolStyleError(f"{symbol['name']}: the bundle emitter writes single-part symbols")
-    part = symbol["parts"][0]
+    multi = len(symbol["parts"]) > 1
     prims: list[dict] = [_text("designator", symbol, symbol["designator"], r, value=symbol["prefix"] + "?"),
                          _text("parameter", symbol, symbol["comment"], r, value="*", name="Comment")]
+    for part in symbol["parts"]:
+        start = len(prims)
+        _part_primitives(part, prims, r)
+        if multi:
+            for item in prims[start:]:
+                item["part"] = part["part_id"]
+    spec = {"description": symbol["description"], "implementations": [], "primitives": prims}
+    if multi:
+        spec["part_count"] = len(symbol["parts"])
+    return {"address": "schlib.symbol." + symbol["name"].lower(), "kind": "symbol", "name": symbol["name"], "spec": spec}
+
+
+def _part_primitives(part: dict, prims: list[dict], r) -> None:
     for item in part["graphics"]:
         if item["type"] == "rectangle":
             b = item["bounds"]
@@ -591,8 +604,6 @@ def to_bundle_resource(symbol: dict, profile: DrawingProfile | None = None) -> d
                       "orientation": f"{pin['orientation']} Degrees", "electrical": names[pin["electrical"]],
                       "show_name": pin["show_name"], "show_designator": pin["show_number"], "color": r.pin_color,
                       **({"designator_margin": _mil(pin["number_margin"])} if pin.get("number_margin") else {})})
-    return {"address": "schlib.symbol." + symbol["name"].lower(), "kind": "symbol", "name": symbol["name"],
-            "spec": {"description": symbol["description"], "implementations": [], "primitives": prims}}
 
 
 def _font_spec(symbol: dict, r: Rules, size_key: str) -> dict | None:

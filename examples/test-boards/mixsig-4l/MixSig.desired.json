@@ -1,0 +1,2927 @@
+{
+ "library_kind": "SchLib",
+ "library_name": "MixSig",
+ "resources": [
+  {
+   "address": "schlib.symbol.res",
+   "kind": "symbol",
+   "name": "RES",
+   "spec": {
+    "description": "Chip resistor",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2)",
+      "model_name": "RESC1608X55N"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "90mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Center",
+      "kind": "designator",
+      "part": -1,
+      "value": "R?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-150mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Center",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "color": "#0000FF",
+      "kind": "polyline",
+      "line_width": "small",
+      "vertices": [
+       [
+        "-100mil",
+        "-40mil"
+       ],
+       [
+        "100mil",
+        "-40mil"
+       ],
+       [
+        "100mil",
+        "40mil"
+       ],
+       [
+        "-100mil",
+        "40mil"
+       ],
+       [
+        "-100mil",
+        "-40mil"
+       ]
+      ]
+     },
+     {
+      "at": [
+       "-100mil",
+       "0mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "100mil",
+      "name": "1",
+      "orientation": "180 Degrees",
+      "show_designator": false,
+      "show_name": false
+     },
+     {
+      "at": [
+       "100mil",
+       "0mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "100mil",
+      "name": "2",
+      "orientation": "0 Degrees",
+      "show_designator": false,
+      "show_name": false
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.cap",
+   "kind": "symbol",
+   "name": "CAP",
+   "spec": {
+    "description": "Ceramic capacitor",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2)",
+      "model_name": "CAPC1608X90N"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "150mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Center",
+      "kind": "designator",
+      "part": -1,
+      "value": "C?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-150mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Center",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "at": [
+       "-100mil",
+       "0mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "-30mil",
+       "0mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "30mil",
+       "0mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "100mil",
+       "0mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "-30mil",
+       "-100mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "-30mil",
+       "100mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "30mil",
+       "-100mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "30mil",
+       "100mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "-100mil",
+       "0mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "100mil",
+      "name": "1",
+      "orientation": "180 Degrees",
+      "show_designator": false,
+      "show_name": false
+     },
+     {
+      "at": [
+       "100mil",
+       "0mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "100mil",
+      "name": "2",
+      "orientation": "0 Degrees",
+      "show_designator": false,
+      "show_name": false
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.led",
+   "kind": "symbol",
+   "name": "LED",
+   "spec": {
+    "description": "Light-emitting diode",
+    "implementations": [
+     {
+      "map_as_string": "(1:2),(2:1)",
+      "model_name": "LEDC1608X80N"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "160mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Center",
+      "kind": "designator",
+      "part": -1,
+      "value": "LED?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-150mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Center",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "color": "#0000FF",
+      "kind": "polyline",
+      "line_width": "small",
+      "vertices": [
+       [
+        "-50mil",
+        "-50mil"
+       ],
+       [
+        "-50mil",
+        "50mil"
+       ],
+       [
+        "50mil",
+        "0mil"
+       ],
+       [
+        "-50mil",
+        "-50mil"
+       ]
+      ]
+     },
+     {
+      "at": [
+       "50mil",
+       "-50mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "50mil",
+       "50mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "-100mil",
+       "0mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "-50mil",
+       "0mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "50mil",
+       "0mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "100mil",
+       "0mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "0mil",
+       "60mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "50mil",
+       "110mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "color": "#0000FF",
+      "kind": "polyline",
+      "line_width": "small",
+      "vertices": [
+       [
+        "30mil",
+        "110mil"
+       ],
+       [
+        "50mil",
+        "110mil"
+       ],
+       [
+        "50mil",
+        "90mil"
+       ]
+      ]
+     },
+     {
+      "at": [
+       "40mil",
+       "40mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "90mil",
+       "90mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "color": "#0000FF",
+      "kind": "polyline",
+      "line_width": "small",
+      "vertices": [
+       [
+        "70mil",
+        "90mil"
+       ],
+       [
+        "90mil",
+        "90mil"
+       ],
+       [
+        "90mil",
+        "70mil"
+       ]
+      ]
+     },
+     {
+      "at": [
+       "-100mil",
+       "0mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "100mil",
+      "name": "A",
+      "orientation": "180 Degrees",
+      "show_designator": false,
+      "show_name": false
+     },
+     {
+      "at": [
+       "100mil",
+       "0mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "100mil",
+      "name": "K",
+      "orientation": "0 Degrees",
+      "show_designator": false,
+      "show_name": false
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.ferrite",
+   "kind": "symbol",
+   "name": "FERRITE",
+   "spec": {
+    "description": "Ferrite bead, 0603",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2)",
+      "model_name": "RESC1608X55N"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "50mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Left",
+      "kind": "designator",
+      "part": -1,
+      "value": "FB?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-250mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Left",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-200mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "600mil",
+       "0mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "1",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "600mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "2",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.inductor",
+   "kind": "symbol",
+   "name": "INDUCTOR",
+   "spec": {
+    "description": "Power inductor, 2520",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2)",
+      "model_name": "INDC2520X120N"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "50mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Left",
+      "kind": "designator",
+      "part": -1,
+      "value": "L?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-250mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Left",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-200mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "600mil",
+       "0mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "1",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "600mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "2",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.crystal_4pad",
+   "kind": "symbol",
+   "name": "CRYSTAL_4PAD",
+   "spec": {
+    "description": "Crystal, 3225 4-pad",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4)",
+      "model_name": "XTAL3225-4"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "50mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Left",
+      "kind": "designator",
+      "part": -1,
+      "value": "Y?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-650mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Left",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-600mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "500mil",
+       "0mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "X1",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-200mil"
+      ],
+      "color": "#000000",
+      "designator": "3",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "X2",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-400mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "CASE",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-500mil"
+      ],
+      "color": "#000000",
+      "designator": "4",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "CASE",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.stm32f103c8t6",
+   "kind": "symbol",
+   "name": "STM32F103C8T6",
+   "spec": {
+    "description": "32-bit Arm Cortex-M3 MCU, 64 KB flash, USB FS, LQFP-48",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4),(5:5),(6:6),(7:7),(8:8),(9:9),(10:10),(11:11),(12:12),(13:13),(14:14),(15:15),(16:16),(17:17),(18:18),(19:19),(20:20),(21:21),(22:22),(23:23),(24:24),(25:25),(26:26),(27:27),(28:28),(29:29),(30:30),(31:31),(32:32),(33:33),(34:34),(35:35),(36:36),(37:37),(38:38),(39:39),(40:40),(41:41),(42:42),(43:43),(44:44),(45:45),(46:46),(47:47),(48:48)",
+      "model_name": "QFP50P900X900X160-48N"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "50mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Left",
+      "kind": "designator",
+      "part": -1,
+      "value": "U?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-3550mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Left",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-3500mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "1500mil",
+       "0mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "designator_margin": "130mil",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VBAT",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-300mil"
+      ],
+      "color": "#000000",
+      "designator": "24",
+      "designator_margin": "130mil",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VDD",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-400mil"
+      ],
+      "color": "#000000",
+      "designator": "36",
+      "designator_margin": "130mil",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VDD",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-500mil"
+      ],
+      "color": "#000000",
+      "designator": "48",
+      "designator_margin": "130mil",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VDD",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-700mil"
+      ],
+      "color": "#000000",
+      "designator": "9",
+      "designator_margin": "130mil",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VDDA",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-900mil"
+      ],
+      "color": "#000000",
+      "designator": "7",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "NRST",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1100mil"
+      ],
+      "color": "#000000",
+      "designator": "44",
+      "designator_margin": "130mil",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "BOOT0",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1300mil"
+      ],
+      "color": "#000000",
+      "designator": "5",
+      "designator_margin": "130mil",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PD0-OSC_IN",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1400mil"
+      ],
+      "color": "#000000",
+      "designator": "6",
+      "designator_margin": "130mil",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PD1-OSC_OUT",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1600mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PC13",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1700mil"
+      ],
+      "color": "#000000",
+      "designator": "3",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PC14",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1800mil"
+      ],
+      "color": "#000000",
+      "designator": "4",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PC15",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-3000mil"
+      ],
+      "color": "#000000",
+      "designator": "8",
+      "designator_margin": "130mil",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VSSA",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-3200mil"
+      ],
+      "color": "#000000",
+      "designator": "23",
+      "designator_margin": "130mil",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VSS",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-3300mil"
+      ],
+      "color": "#000000",
+      "designator": "35",
+      "designator_margin": "130mil",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VSS",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-3400mil"
+      ],
+      "color": "#000000",
+      "designator": "47",
+      "designator_margin": "130mil",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VSS",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "10",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA0",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-200mil"
+      ],
+      "color": "#000000",
+      "designator": "11",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA1",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-300mil"
+      ],
+      "color": "#000000",
+      "designator": "12",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA2",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-400mil"
+      ],
+      "color": "#000000",
+      "designator": "13",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA3",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-500mil"
+      ],
+      "color": "#000000",
+      "designator": "14",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA4",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-600mil"
+      ],
+      "color": "#000000",
+      "designator": "15",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA5",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-700mil"
+      ],
+      "color": "#000000",
+      "designator": "16",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA6",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-800mil"
+      ],
+      "color": "#000000",
+      "designator": "17",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA7",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-1000mil"
+      ],
+      "color": "#000000",
+      "designator": "29",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA8",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-1100mil"
+      ],
+      "color": "#000000",
+      "designator": "30",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA9",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-1200mil"
+      ],
+      "color": "#000000",
+      "designator": "31",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA10",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-1300mil"
+      ],
+      "color": "#000000",
+      "designator": "32",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA11",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-1400mil"
+      ],
+      "color": "#000000",
+      "designator": "33",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA12",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-1500mil"
+      ],
+      "color": "#000000",
+      "designator": "34",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA13",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-1600mil"
+      ],
+      "color": "#000000",
+      "designator": "37",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA14",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-1700mil"
+      ],
+      "color": "#000000",
+      "designator": "38",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PA15",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-1900mil"
+      ],
+      "color": "#000000",
+      "designator": "18",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB0",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-2000mil"
+      ],
+      "color": "#000000",
+      "designator": "19",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB1",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-2100mil"
+      ],
+      "color": "#000000",
+      "designator": "20",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB2",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-2200mil"
+      ],
+      "color": "#000000",
+      "designator": "39",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB3",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-2300mil"
+      ],
+      "color": "#000000",
+      "designator": "40",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB4",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-2400mil"
+      ],
+      "color": "#000000",
+      "designator": "41",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB5",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-2500mil"
+      ],
+      "color": "#000000",
+      "designator": "42",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB6",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-2600mil"
+      ],
+      "color": "#000000",
+      "designator": "43",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB7",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-2700mil"
+      ],
+      "color": "#000000",
+      "designator": "45",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB8",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-2800mil"
+      ],
+      "color": "#000000",
+      "designator": "46",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB9",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-2900mil"
+      ],
+      "color": "#000000",
+      "designator": "21",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB10",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-3000mil"
+      ],
+      "color": "#000000",
+      "designator": "22",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB11",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-3100mil"
+      ],
+      "color": "#000000",
+      "designator": "25",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB12",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-3200mil"
+      ],
+      "color": "#000000",
+      "designator": "26",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB13",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-3300mil"
+      ],
+      "color": "#000000",
+      "designator": "27",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB14",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1500mil",
+       "-3400mil"
+      ],
+      "color": "#000000",
+      "designator": "28",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "PB15",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.enc28j60",
+   "kind": "symbol",
+   "name": "ENC28J60",
+   "spec": {
+    "description": "Stand-alone 10BASE-T Ethernet controller with SPI (MAC + PHY), SSOP-28",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4),(5:5),(6:6),(7:7),(8:8),(9:9),(10:10),(11:11),(12:12),(13:13),(14:14),(15:15),(16:16),(17:17),(18:18),(19:19),(20:20),(21:21),(22:22),(23:23),(24:24),(25:25),(26:26),(27:27),(28:28)",
+      "model_name": "SSOP65P780X200-28N"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "50mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Left",
+      "kind": "designator",
+      "part": -1,
+      "value": "U?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-3050mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Left",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-3000mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "1300mil",
+       "0mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "28",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VDD",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-300mil"
+      ],
+      "color": "#000000",
+      "designator": "15",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VDDTX",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-500mil"
+      ],
+      "color": "#000000",
+      "designator": "19",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VDDRX",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-700mil"
+      ],
+      "color": "#000000",
+      "designator": "20",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VDDPLL",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-900mil"
+      ],
+      "color": "#000000",
+      "designator": "25",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VDDOSC",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1100mil"
+      ],
+      "color": "#000000",
+      "designator": "9",
+      "electrical": "Input",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "C\\S\\",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1200mil"
+      ],
+      "color": "#000000",
+      "designator": "8",
+      "electrical": "Input",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SCK",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1300mil"
+      ],
+      "color": "#000000",
+      "designator": "7",
+      "electrical": "Input",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SI",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1400mil"
+      ],
+      "color": "#000000",
+      "designator": "6",
+      "electrical": "Output",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SO",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1500mil"
+      ],
+      "color": "#000000",
+      "designator": "4",
+      "electrical": "Output",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "I\\N\\T\\",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1600mil"
+      ],
+      "color": "#000000",
+      "designator": "10",
+      "electrical": "Input",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "R\\E\\S\\E\\T\\",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1800mil"
+      ],
+      "color": "#000000",
+      "designator": "23",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "OSC1",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1900mil"
+      ],
+      "color": "#000000",
+      "designator": "24",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "OSC2",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-2100mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VSS",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-2300mil"
+      ],
+      "color": "#000000",
+      "designator": "11",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VSSRX",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-2500mil"
+      ],
+      "color": "#000000",
+      "designator": "18",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VSSTX",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-2700mil"
+      ],
+      "color": "#000000",
+      "designator": "21",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VSSPLL",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-2900mil"
+      ],
+      "color": "#000000",
+      "designator": "22",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VSSOSC",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1300mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "17",
+      "electrical": "Output",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "TPOUT+",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1300mil",
+       "-200mil"
+      ],
+      "color": "#000000",
+      "designator": "16",
+      "electrical": "Output",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "TPOUT-",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1300mil",
+       "-400mil"
+      ],
+      "color": "#000000",
+      "designator": "13",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "TPIN+",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1300mil",
+       "-500mil"
+      ],
+      "color": "#000000",
+      "designator": "12",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "TPIN-",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1300mil",
+       "-700mil"
+      ],
+      "color": "#000000",
+      "designator": "14",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "RBIAS",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1300mil",
+       "-800mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VCAP",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1300mil",
+       "-900mil"
+      ],
+      "color": "#000000",
+      "designator": "3",
+      "electrical": "Output",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "CLKOUT",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1300mil",
+       "-1100mil"
+      ],
+      "color": "#000000",
+      "designator": "27",
+      "electrical": "Output",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "LEDA",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1300mil",
+       "-1200mil"
+      ],
+      "color": "#000000",
+      "designator": "26",
+      "electrical": "Output",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "LEDB",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1300mil",
+       "-1400mil"
+      ],
+      "color": "#000000",
+      "designator": "5",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "NC",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.tlv62569",
+   "kind": "symbol",
+   "name": "TLV62569",
+   "spec": {
+    "description": "2 A synchronous step-down converter, SOT-23-5 (TLV62569DBV pinout)",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4),(5:5)",
+      "model_name": "SOT95P280X145-5N"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "50mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Left",
+      "kind": "designator",
+      "part": -1,
+      "value": "U?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-650mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Left",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-600mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "800mil",
+       "0mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "4",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VIN",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-300mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Input",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "EN",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-500mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "GND",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "800mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "3",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SW",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "800mil",
+       "-200mil"
+      ],
+      "color": "#000000",
+      "designator": "5",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "FB",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.mcp6001",
+   "kind": "symbol",
+   "name": "MCP6001",
+   "spec": {
+    "description": "1 MHz rail-to-rail op amp, SOT-23-5 (MCP6001 pinout)",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4),(5:5)",
+      "model_name": "SOT95P280X145-5N"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "50mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Left",
+      "kind": "designator",
+      "part": -1,
+      "value": "U?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-750mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Left",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-700mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "1000mil",
+       "0mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "5",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VDD",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-300mil"
+      ],
+      "color": "#000000",
+      "designator": "3",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VIN+",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-400mil"
+      ],
+      "color": "#000000",
+      "designator": "4",
+      "electrical": "Input",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VIN-",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-600mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VSS",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "1000mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Output",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VOUT",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.usb_c_usb2",
+   "kind": "symbol",
+   "name": "USB_C_USB2",
+   "spec": {
+    "description": "USB Type-C receptacle, USB 2.0 (VBUS, D+, D-, CC1, CC2, GND, shield)",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4),(5:5),(6:6),(7:7)",
+      "model_name": "USB_C_RECEPT_TOP_16P_USB2"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "50mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Left",
+      "kind": "designator",
+      "part": -1,
+      "value": "X?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-1250mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Left",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-1200mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "600mil",
+       "0mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "600mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "designator_margin": "130mil",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VBUS",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "600mil",
+       "-300mil"
+      ],
+      "color": "#000000",
+      "designator": "6",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "D+",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "600mil",
+       "-400mil"
+      ],
+      "color": "#000000",
+      "designator": "7",
+      "designator_margin": "130mil",
+      "electrical": "I/O",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "D-",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "600mil",
+       "-600mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "designator_margin": "130mil",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "CC1",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "600mil",
+       "-700mil"
+      ],
+      "color": "#000000",
+      "designator": "3",
+      "designator_margin": "130mil",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "CC2",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "600mil",
+       "-900mil"
+      ],
+      "color": "#000000",
+      "designator": "4",
+      "designator_margin": "130mil",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "GND",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "600mil",
+       "-1100mil"
+      ],
+      "color": "#000000",
+      "designator": "5",
+      "designator_margin": "130mil",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SHIELD",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.rj45_mag_led",
+   "kind": "symbol",
+   "name": "RJ45_MAG_LED",
+   "spec": {
+    "description": "RJ45 jack with 10/100 magnetics and two LEDs (HR911105A pinout)",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4),(5:5),(6:6),(7:7),(8:8),(9:9),(10:10),(11:11),(12:12),(SH1:SH1),(SH2:SH2)",
+      "model_name": "RJ45_HR911105A"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "50mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Left",
+      "kind": "designator",
+      "part": -1,
+      "value": "X?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-1950mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Left",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-1900mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "600mil",
+       "0mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "TD+",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-200mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "TD-",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-300mil"
+      ],
+      "color": "#000000",
+      "designator": "4",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "TCT",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-500mil"
+      ],
+      "color": "#000000",
+      "designator": "3",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "RD+",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-600mil"
+      ],
+      "color": "#000000",
+      "designator": "6",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "RD-",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-700mil"
+      ],
+      "color": "#000000",
+      "designator": "5",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "RCT",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-900mil"
+      ],
+      "color": "#000000",
+      "designator": "10",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "LEDY_A",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1000mil"
+      ],
+      "color": "#000000",
+      "designator": "9",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "LEDY_K",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1100mil"
+      ],
+      "color": "#000000",
+      "designator": "11",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "LEDG_A",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1200mil"
+      ],
+      "color": "#000000",
+      "designator": "12",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "LEDG_K",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1400mil"
+      ],
+      "color": "#000000",
+      "designator": "7",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "NC",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1600mil"
+      ],
+      "color": "#000000",
+      "designator": "8",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SHIELD",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1700mil"
+      ],
+      "color": "#000000",
+      "designator": "SH1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SHIELD",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-1800mil"
+      ],
+      "color": "#000000",
+      "designator": "SH2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SHIELD",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.hdr_1x2",
+   "kind": "symbol",
+   "name": "HDR_1X2",
+   "spec": {
+    "description": "Pin header 1x2, 2.54 mm: analog input",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2)",
+      "model_name": "HDR254P1X02V"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "50mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Left",
+      "kind": "designator",
+      "part": -1,
+      "value": "X?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-350mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Left",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-300mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "400mil",
+       "0mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "400mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "AIN",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "400mil",
+       "-200mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "GND",
+      "orientation": "0 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  },
+  {
+   "address": "schlib.symbol.hdr_1x5_swd",
+   "kind": "symbol",
+   "name": "HDR_1X5_SWD",
+   "spec": {
+    "description": "Pin header 1x5, 2.54 mm: SWD debug",
+    "implementations": [
+     {
+      "map_as_string": "(1:1),(2:2),(3:3),(4:4),(5:5)",
+      "model_name": "HDR254P1X05V"
+     }
+    ],
+    "primitives": [
+     {
+      "at": [
+       "0mil",
+       "50mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Bottom Left",
+      "kind": "designator",
+      "part": -1,
+      "value": "X?"
+     },
+     {
+      "at": [
+       "0mil",
+       "-650mil"
+      ],
+      "autoposition": true,
+      "color": "#000080",
+      "justification": "Top Left",
+      "kind": "parameter",
+      "name": "Comment",
+      "part": -1,
+      "value": "*"
+     },
+     {
+      "area_color": "#FFFFB0",
+      "at": [
+       "0mil",
+       "-600mil"
+      ],
+      "color": "#800000",
+      "corner": [
+       "500mil",
+       "0mil"
+      ],
+      "kind": "rectangle",
+      "line_width": "smallest",
+      "solid": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-100mil"
+      ],
+      "color": "#000000",
+      "designator": "1",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "VTREF",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-200mil"
+      ],
+      "color": "#000000",
+      "designator": "2",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SWDIO",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-300mil"
+      ],
+      "color": "#000000",
+      "designator": "3",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "SWCLK",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-400mil"
+      ],
+      "color": "#000000",
+      "designator": "4",
+      "electrical": "Passive",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "NRST",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     },
+     {
+      "at": [
+       "0mil",
+       "-500mil"
+      ],
+      "color": "#000000",
+      "designator": "5",
+      "electrical": "Power",
+      "kind": "pin",
+      "length": "200mil",
+      "name": "GND",
+      "orientation": "180 Degrees",
+      "show_designator": true,
+      "show_name": true
+     }
+    ]
+   }
+  }
+ ],
+ "schema": "org.etch.library-bundle",
+ "version": "1.0.0"
+}

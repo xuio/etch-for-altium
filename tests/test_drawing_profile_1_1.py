@@ -44,7 +44,7 @@ def _chip(margin=0.25, width=0.05):
 
 def test_profile_version_and_dropped_rules():
     profile = dp.load("etch-default")
-    assert profile.data["version"] == "1.2.0"
+    assert profile.data["version"] == "1.3.0"
     assert profile.get("footprint.courtyard_margin_mm") == 0.25
     assert profile.get("footprint.courtyard_line_width_mm") == 0.05
     assert profile.get("symbol.body.minimum_width_mil", None) is None
@@ -146,7 +146,10 @@ def _demo_footprint_lint():
 
 def test_demo_footprints_follow_the_default_profile():
     bundle, report, lines = _demo_footprint_lint()
-    assert [f for f in report["findings"] if f["rule"] != "courtyard_line_width"] == [], lines
+    # The demo library predates etch-default 1.3.0: its SOT-23-5 and SOIC-8 lands are still rectangular
+    # (footprint.pad_shape), which the lint reports; nothing else may fire.
+    assert [f for f in report["findings"] if f["rule"] not in ("courtyard_line_width", "pad_shape")] == [], lines
+    assert {f["footprint"] for f in report["findings"] if f["rule"] == "pad_shape"} <= {"SOT95P280X145-5N", "SOIC127P600X175-8N"}
     assert '".Designator"' not in json.dumps(bundle)
 
 

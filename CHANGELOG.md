@@ -38,6 +38,17 @@ which always share one version number.
   OutJob's ExportSTEP outputer (as `pcb.mcad.export_step`). Without them, on an Altium that registers no STEP export
   command, it refuses with `STEP_EXPORT_NEEDS_OUTJOB` (and the route) before the board is opened.
 - Added component pre-grouping: `pcb.groups.derive` (read) proposes groups from the board netlist and component classes: an anchor IC or connector with the parts that serve it (regulator inductor, bootstrap, feedback and input/output capacitors; crystal and load capacitors; connector protection and filters; LED and resistor; decoupling spread over the rail pins; pull-ups, pull-downs and series parts), each with the pin it serves and a reason; parts with no honest owner (for example a rail shared by several channels) stay unassigned with the reason. `pcb.groups.plan` (read, hash-bound) places each accepted group's members beside the pins they serve, two-pin parts turned towards the pin, and drops the groups side by side into a caller rectangle (on or off the board); `pcb.groups.apply` writes exactly those poses with save/reopen readback, a DRC and component-clearance delta and rollback. Nothing is unioned or locked; locked parts move only with `allow_locked` and stay locked; a component class and room per group are opt-in. `pcb.groups.move` moves a selection rigidly.
+- Drawing profile etch-default 1.3.0, pad shape (`footprint.pad_shape`): rounded (full-radius) lands on leaded SMD
+  packages (SOIC, SOP/SSOP/TSSOP, QFP, SOT, SOD, DPAK ...) and on QFN/DFN/SON signal pins; the exposed pad stays
+  rectangular. `etch lint` reports a `pad_shape` finding for a land that breaks the rule; `exempt_footprints` records
+  exceptions with a reason. `etch ipc` applies the rule to the generated footprints by default (`--pad-shape profile`:
+  the library is pulled, the governed pads are rounded and the library is applied natively; `--pad-shape wizard`
+  keeps the generator's lands). The 3D source priority now puts the IPC generator's footprint and model first, a
+  manufacturer STEP second and a detailed multi-solid body last.
+- Six-layer BGA test board (`examples/test-boards/bga6`): a 196-ball FPGA and a 24-ball HyperBus DRAM, built through
+  etch actions only (libraries, one-sheet schematic, six-layer stack, placement, rules, planes, designators); routing
+  is still open. `to_bundle_resource` now writes multi-part symbols (every part's pins and graphics with their part
+  number, plus `part_count`).
 
 ### Fixed
 

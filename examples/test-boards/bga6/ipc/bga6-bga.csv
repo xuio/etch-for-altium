@@ -1,0 +1,4 @@
+BGA,Package Specifications,,,,,,,,,,,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,
+FootprintName,FootprintDescription,Dmin,Dmax,D1ave,Emin,Emax,E1ave,A1min,A1max,A2min,A2max,Amin,Amax,Bnom,PitchD,PitchE,GridType,MatrixType,Rows,Columns,Nmax,PinCount,DepopulateBalls,RepopulateBalls,DensityLevel,DrawingNote,X,C1,C2,A,B,V1,V2,R1,R2
+BGA196C100P14X14_1500X1500X155N,BGA 196 balls 1.0 mm pitch 14x14 full matrix 15 x 15 mm body (FTGB196),14.9,15.1,13.0,14.9,15.1,13.0,0.3,0.5,,,,1.55,0.5,1.0,1.0,P,F,14,14,196,196,,,N,,,,,,,,,,
+BGA24C100P5X5_600X800X100N,BGA 24 balls 1.0 mm pitch 5x5 matrix A1 depopulated 6 x 8 mm body (HyperRAM),7.9,8.1,4.0,5.9,6.1,4.0,0.2,0.3,,,,1.0,0.4,1.0,1.0,P,F,5,5,25,24,A1,,N,,,,,,,,,,

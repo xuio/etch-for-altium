@@ -1,0 +1,3 @@
+QFP,Package Specifications,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,,,,,,,,,
+FootprintName,FootprintDescription,Dmin,Dmax,Emin,Emax,D1min,D1max,E1min,E1max,D2min,D2max,E2min,E2max,Bmin,Bmax,Lmin,Lmax,Pitch,Amin,Amax,A1min,A1max,A2min,A2max,cmin,cmax,PinCountD,PinCountE,Pin1,DensityLevel,JTmin,JHmin,JSmin,DrawingNote,ZE,ZD,GE,GD,X,Y,CE,CD,E2t,D2t,A,B,V1,V2,R1,R2,PadTrimming
+QFP50P900X900X160-48N,"LQFP-48, 7 x 7 mm body, 0.5 mm pitch, IPC-7351B density N",8.8,9.2,8.8,9.2,6.9,7.1,6.9,7.1,,,,,0.17,0.27,0.45,0.75,0.5,,1.6,0.05,0.15,1.35,1.45,0.09,0.2,12,12,S2,N,,,,,,,,,,,,,,,,,,,,,
