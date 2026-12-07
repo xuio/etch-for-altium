@@ -518,7 +518,10 @@ internal static class PanelActions
             var kept = state.Pads.FirstOrDefault(value => value.Name == pad.Name);
             if (kept is not null && PadDifferences(pad, kept).Length == 0)
                 continue;
-            board.AddPCBObject(CreatePad(server, pad));
+            var newPad = CreatePad(server, pad);
+            board.AddPCBObject(newPad);
+            // Mask and paste go through the pad cache, which a factory pad publishes only once it is on the board.
+            LibraryMutationActions.WritePadMaskState((PCB.IPCB_Pad)newPad, MaskState(pad));
             steps.Add(new { op = "create", target = pad.Kind, key = pad.Name });
         }
         // Score lines and cutouts: geometry is the identity.
@@ -550,6 +553,12 @@ internal static class PanelActions
         }
     }
 
+    /// <summary>Fiducial: copper dot with a manual solder mask opening of the requested diameter; tooling hole: mask by rule.
+    /// Neither gets paste.</summary>
+    static JsonElement MaskState(PanelLayoutCore.Pad spec) => spec.Kind == "fiducial"
+        ? Element(new { paste_mask_expansion_mode = "no-mask", solder_mask_expansion_mode = "manual", solder_mask_expansion_internal = NativeUnits.NanometersToCoord((spec.MaskOpening - spec.Diameter) / 2), paste_mask_enabled = false })
+        : Element(new { paste_mask_expansion_mode = "no-mask", solder_mask_expansion_mode = "rule", paste_mask_enabled = false });
+
     static PCB.IPCB_Primitive CreatePad(PCB.IPCB_ServerInterface server, PanelLayoutCore.Pad spec)
     {
         var pad = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("ePadObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"),
@@ -566,12 +575,6 @@ internal static class PanelActions
         if (fiducial)
         {
             pad.SetState_HoleSize(0);
-            // Copper dot, solder mask opening of the requested diameter, no paste.
-            LibraryMutationActions.WritePadMaskState(pad, Element(new
-            {
-                paste_mask_expansion_mode = "no-mask", solder_mask_expansion_mode = "manual",
-                solder_mask_expansion_internal = NativeUnits.NanometersToCoord((spec.MaskOpening - spec.Diameter) / 2), paste_mask_enabled = false
-            }));
         }
         else
         {
@@ -583,8 +586,6 @@ internal static class PanelActions
             pad.SetState_BotYSize(size);
             pad.SetState_HoleSize(size);
             pad.SetState_Plated(false);
-            // No paste on a tooling hole; solder mask follows the board's rule.
-            LibraryMutationActions.WritePadMaskState(pad, Element(new { paste_mask_expansion_mode = "no-mask", solder_mask_expansion_mode = "rule", paste_mask_enabled = false }));
         }
         return pad;
     }
