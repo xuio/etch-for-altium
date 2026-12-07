@@ -215,6 +215,11 @@ internal static class BomActions
             return new { status = "unchanged", plan_hash = actual, change_count = 0, authority = "bom.plan unchanged-detect: every update already matches the saved source components; nothing was written" };
         var project = WorkspaceActions.ResolveProject(parameters);
         var projectPath = project.DM_ProjectFullPath();
+        // The variant-update route is the legacy seed-only variant writer: refuse it before any sheet is written, so a
+        // project outside a canaries folder never gets a half-applied BOM (managed variants use design.variant.plan/apply).
+        if (parameters.TryGetProperty("variant_updates", out var variantUpdates) && variantUpdates.ValueKind == JsonValueKind.Array && variantUpdates.GetArrayLength() > 0
+            && !EtchPaths.HasRootSegment(Path.GetFullPath(projectPath), "canaries"))
+            throw new ApiException(403, "BOM_VARIANT_UPDATES_CANARY_ONLY", "bom.apply writes variant_updates only for seed projects under <work root>\\canaries; use design.variant.plan and design.variant.apply for any other project.", projectPath);
         // Only updates that change something are written; documents without changes are not saved.
         var pending = plan.GetProperty("plan").GetProperty("changes").EnumerateArray().Select(c => c.GetProperty("set").EnumerateObject().Any() || c.GetProperty("remove").GetArrayLength() > 0).ToArray();
         var updates = Updates(parameters).Where((_, i) => pending[i]).ToArray();

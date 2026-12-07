@@ -158,7 +158,7 @@ Total actions: **307**.
 | `design.outjob.apply` | `available` | yes | yes | Apply a clean exact OutJob plan through typed IWSM setters with backup/journal, forced-fault rollback, save/reopen/pull, unrelated-churn proof and empty second plan. |
 | `design.outjob.plan` | `available` | no | yes | Create a hash-bound low-tier candidate OutJob plan with native/desired/observed guards and fail-closed promoted-field coverage. |
 | `design.outjob.pull` | `available` | no | yes | Pull saved native OutJob media, settings, generators, parameters, memberships, print order and variants into strict IR-v2 with explicit loss and a verified native-hash cache hit. |
-| `outjob.activebom.create` | `available-experimental` | yes | yes | Create and attach a native ActiveBOM document with project-hash guard, save/readback and rollback. |
+| `outjob.activebom.create` | `available` | yes | yes | Create and attach a native ActiveBOM document with project-hash guard, save/readback and rollback. |
 | `outjob.apply` | `available` | yes | yes | Legacy direct writer without a plan or approval; use design.outjob.plan/apply for managed changes. Configure an authored OutJob's target medium, output path, enabled generators, print order, variants and canonical page format through typed native output models. |
 | `outjob.attach` | `available` | yes | yes | Attach an allowlisted OutJob to its candidate project through the typed project model with hash guard, safe-save, readback and rollback. |
 | `outjob.compatibility_probe` | `available-diagnostic` | no | yes | Read native OutJob source, page-options and output-container compatibility state without preprocessing, generating output or relying on editor pixels. |
@@ -406,7 +406,7 @@ Total actions: **307**.
 | `bom.activebom.apply` | `available-experimental` | yes | yes | Apply an ActiveBOM plan through the typed SDK BOM manager with backup, save, reopen readback and rollback. |
 | `bom.activebom.inspect` | `available-experimental` | no | yes | Read an ActiveBOM document: line items, custom columns and values, line numbers, part choices and options; no supplier data is requested. |
 | `bom.activebom.plan` | `available-experimental` | no | yes | Plan hash-bound ActiveBOM custom columns, per-line custom column values and line numbers from a desired state. |
-| `bom.apply` | `canary-required` | yes | yes | Seed-only BOM/source writer while its optional variant-update route awaits its variant write ratchet. |
+| `bom.apply` | `available` | yes | yes | Apply a hash-bound bom.plan of source component parameters (unchanged-detect, only changed sheets saved, reopen/compile readback, rollback); its variant-update route stays seed-only under a canaries folder. |
 | `bom.diff` | `available` | no | yes | Compare canonical BOM artifacts by stable designator identity. |
 | `bom.export` | `available` | no | yes | Export canonical JSON/CSV or JLC-compatible CSV; native XLSX/PDF are delegated to OutJobs. |
 | `bom.inspect` | `available` | no | yes | Inspect a canonical component/group BOM from compiled native parts, parameters and project variants. |

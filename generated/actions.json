@@ -91,10 +91,10 @@
     },
     {
       "action": "bom.apply",
-      "description": "Seed-only BOM/source writer while its optional variant-update route awaits its variant write ratchet.",
+      "description": "Apply a hash-bound bom.plan of source component parameters (unchanged-detect, only changed sheets saved, reopen/compile readback, rollback); its variant-update route stays seed-only under a canaries folder.",
       "effect": "write-design",
       "family": "variant-bom",
-      "maturity": "canary-required",
+      "maturity": "available",
       "mutating": true,
       "params": {
         "expected_plan_hash": "handle",
@@ -1925,7 +1925,7 @@
       "description": "Create and attach a native ActiveBOM document with project-hash guard, save/readback and rollback.",
       "effect": "write-design",
       "family": "output",
-      "maturity": "available-experimental",
+      "maturity": "available",
       "mutating": true,
       "params": {
         "bom_path": "output-path",

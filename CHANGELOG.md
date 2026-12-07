@@ -202,6 +202,11 @@ which always share one version number.
 
 ### Changed
 
+- `outjob.activebom.create` and `bom.apply` are promoted to `available`. Both were proven end to end on Altium 26.12
+  on a fresh copy of the demo project: the BomDoc is created and attached, a second `bom.apply` of an applied state
+  is `unchanged` and saves nothing, and a fresh open stays unmodified. `bom.apply`'s `variant_updates` route stays
+  seed-only: outside a `canaries` folder it is now refused before any sheet is written
+  (`BOM_VARIANT_UPDATES_CANARY_ONLY`); use `design.variant.plan/apply` for managed variants.
 - `pcb.import` with `format` `idf` or `ipc-2581` now refuses before the PcbDoc is opened, focused or backed up, and
   `details.native_route` says which native route Altium 26.12 has (IDF: the "IDF Board" import entry, which needs a
   modal file dialog; IPC-2581: no importer installed). A project format (`kicad`, `eagle`, `orcad`, `pads`, ...) is

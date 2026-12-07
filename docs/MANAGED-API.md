@@ -502,6 +502,11 @@ widen what a request may do.
   second plan of an applied state has `change_count` 0, and `bom.apply` of
   such a plan returns `status: "unchanged"` without opening, saving or
   compiling anything. Only sheets with a change are saved.
+  `bom.apply` is `available` for source parameter updates. Its
+  `variant_updates` route is the legacy seed-only variant writer: outside a
+  `canaries` folder it is refused before any sheet is written
+  (`BOM_VARIANT_UPDATES_CANARY_ONLY`); managed variant edits use
+  `design.variant.plan/apply`.
 - `bom.activebom.inspect` / `bom.activebom.plan` / `bom.activebom.apply`:
   BomDoc (ActiveBOM) document data through the typed SDK BOM manager
   (`IBomManagerFactory.GetManagerForDocument`, `IActiveBomManager`). Inspect
