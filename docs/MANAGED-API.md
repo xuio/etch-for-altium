@@ -1791,11 +1791,21 @@ widen what a request may do.
   can require an incremental-versus-full semantic-hash equivalence proof.
 - `vcs.inspect/initialize/stage/commit/update/revert/push`: use Altium's loaded
   VersionControl server, Git provider and typed VCS project/file-list APIs.
-  There is no external Git execution. Local initialization, commit, status and
+  These actions do not execute Git themselves (only the `git_refs` readback of
+  `vcs.inspect` does, read-only). Local initialization, commit, status and
   revert are fully Altium-validated. Update and Push require a configured
   SSH/HTTPS upstream and fail fast otherwise. The native provider rejects both bare and
   non-bare local push targets; the isolated release VM therefore keeps these
   two remote operations guarded pending an authorized real-upstream canary.
+- `vcs.refs.plan` / `vcs.refs.apply`: branch create/switch/delete, annotated tag
+  create/delete, fetch and fast-forward-only pull. Altium's typed VCS API has no ref
+  operations, so these (and the read-only `git_refs` block of `vcs.inspect`) run the
+  installed Git executable with a fixed argument list, no shell and no prompts;
+  credentials in remote URLs and errors are redacted. Plans are hash-bound; refusals
+  are typed (dirty tree, unsaved documents, open project file changed, unmerged
+  branch, existing ref, non-fast-forward). Switch and pull close only the changed open
+  documents and reopen them through the native client API. Push is not part of this
+  route.
 - `pcb.drc`: native `RunBatchDesignRuleCheck` with a hashed HTML/text report. Each violation's
   `primitive1`/`primitive2` carries `bounds_mm` (`[x1,y1,x2,y2]`, null for rules), so a
   later `design.show` can frame a violation whose objects have since changed.

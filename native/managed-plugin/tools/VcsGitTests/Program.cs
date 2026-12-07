@@ -1,0 +1,232 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using Etch.Plugin;
+
+// usage: VcsGitTests — branch/tag/fetch/fast-forward pull/remote readback against temp repos with local bare remotes.
+var passed = 0;
+var failed = 0;
+void Case(string name, bool ok, string detail = "")
+{
+    if (ok) { passed++; Console.WriteLine("PASS " + name); }
+    else { failed++; Console.WriteLine("FAIL " + name + ": " + detail); }
+}
+string? Refused(Action action)
+{
+    try { action(); return null; }
+    catch (VcsGitRefusal refusal) { return refusal.Code; }
+}
+var git = VcsGitCore.FindGit() ?? throw new InvalidOperationException("git not found");
+var root = Path.Combine(Path.GetTempPath(), "etch-vcs-tests-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(root);
+string G(string cwd, params string[] args)
+{
+    var start = new ProcessStartInfo(git) { WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+    foreach (var a in args) start.ArgumentList.Add(a);
+    start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+    using var p = Process.Start(start)!;
+    var output = p.StandardOutput.ReadToEnd();
+    var error = p.StandardError.ReadToEnd();
+    p.WaitForExit();
+    if (p.ExitCode != 0) throw new InvalidOperationException($"git {string.Join(' ', args)}: {error}");
+    return output.Trim();
+}
+void Identity(string repo)
+{
+    G(repo, "config", "user.name", "Test");
+    G(repo, "config", "user.email", "test@example.invalid");
+    G(repo, "config", "commit.gpgsign", "false");
+    G(repo, "config", "tag.gpgsign", "false");
+}
+void Commit(string repo, string file, string text, string message)
+{
+    File.WriteAllText(Path.Combine(repo, file), text);
+    G(repo, "add", file);
+    G(repo, "commit", "-q", "-m", message);
+}
+try
+{
+    var bare = Path.Combine(root, "remote.git");
+    G(root, "init", "-q", "--bare", "-b", "main", bare);
+    var work = Path.Combine(root, "work");
+    G(root, "clone", "-q", bare, work);
+    Identity(work);
+    G(work, "switch", "-q", "-c", "main");
+    var project = Path.Combine(work, "demo");
+    Directory.CreateDirectory(project);
+    Commit(work, "demo/Demo.PrjPcb", "[Design]\n", "project");
+    Commit(work, "demo/Board.PcbDoc", "R1 value=10k\n", "board");
+    G(work, "push", "-q", "-u", "origin", "main");
+    G(work, "remote", "add", "vault", "https://alice:s3cr3t-token@example.invalid/vault.git");
+    var board = Path.Combine(project, "Board.PcbDoc");
+    var projFile = Path.Combine(project, "Demo.PrjPcb");
+    var gate = new FakeGate();
+    var core = new VcsGitCore(git, project);
+
+    // ------------------------------------------------------------ readback and redaction
+    var refs = core.Refs();
+    var text = refs.ToJsonString();
+    Case("refs: current branch, head and upstream", (string?)refs["branch"] == "main" && (string?)refs["upstream"] == "origin/main" && (int?)refs["ahead"] == 0 && (int?)refs["behind"] == 0 && (bool?)refs["clean"] == true, text);
+    Case("refs: working copy root is the repository top in the caller's spelling", (string?)refs["working_copy_root"] == new DirectoryInfo(work).FullName, text);
+    Case("refs: remotes listed with credentials redacted", text.Contains("https://***@example.invalid/vault.git") && !text.Contains("s3cr3t") && !text.Contains("alice"), text);
+    Case("redact: user and password in any URL", VcsGitCore.Redact("fatal: https://u:p@h/x and ssh://git@h2/y") == "fatal: https://***@h/x and ssh://***@h2/y");
+    Case("redact: plain paths and scp-style untouched", VcsGitCore.Redact(@"C:\r\remote.git git@host:x.git") == @"C:\r\remote.git git@host:x.git");
+    Case("not a working copy: typed refusal", Refused(() => new VcsGitCore(git, root).Refs()) == "VCS_NOT_A_GIT_WORKING_COPY");
+
+    // ------------------------------------------------------------ plan validation
+    JsonObject Req(string op, string? name = null, string? message = null) => new() { ["operation"] = op, ["name"] = name, ["message"] = message };
+    Case("unknown operation refused", Refused(() => core.Plan(Req("merge"), gate)) == "VCS_REF_OPERATION_UNKNOWN");
+    Case("branch name starting with a dash refused", Refused(() => core.Plan(Req("branch.create", "-f"), gate)) == "VCS_REF_NAME_INVALID");
+    Case("branch name with .. refused", Refused(() => core.Plan(Req("branch.create", "a..b"), gate)) == "VCS_REF_NAME_INVALID");
+    Case("missing branch name refused", Refused(() => core.Plan(Req("branch.create"), gate)) == "VCS_REF_NAME_REQUIRED");
+
+    // ------------------------------------------------------------ branch create / tag
+    var plan = core.Plan(Req("branch.create", "rev-b"), gate);
+    Case("branch.create: plan is applicable and hash-bound", (bool?)plan["applicable"] == true && ((string)plan["plan_hash"]!).Length == 64, plan.ToJsonString());
+    Case("plan hash is stable", (string?)core.Plan(Req("branch.create", "rev-b"), gate)["plan_hash"] == (string?)plan["plan_hash"]);
+    Case("apply with a wrong hash: stale", Refused(() => core.Apply(Req("branch.create", "rev-b"), new string('0', 64), gate)) == "VCS_REF_PLAN_STALE");
+    var applied = core.Apply(Req("branch.create", "rev-b"), (string)plan["plan_hash"]!, gate);
+    Case("branch.create: readback lists the branch at HEAD", applied["readback"]!["branches"]!.AsArray().Any(b => (string?)b!["name"] == "rev-b" && (string?)b["commit"] == (string?)applied["head_before"] && (bool?)b["current"] == false), applied.ToJsonString());
+    var again = core.Plan(Req("branch.create", "rev-b"), gate);
+    Case("branch.create: existing branch is refused in the plan", (bool?)again["applicable"] == false && (string?)again["refusal"]!["code"] == "VCS_BRANCH_EXISTS");
+    Case("branch.create: apply of a refused plan throws the refusal", Refused(() => core.Apply(Req("branch.create", "rev-b"), (string)again["plan_hash"]!, gate)) == "VCS_BRANCH_EXISTS");
+    Case("tag.create: message required (annotated only)", Refused(() => core.Plan(Req("tag.create", "v1"), gate)) == "VCS_TAG_MESSAGE_REQUIRED");
+    plan = core.Plan(Req("tag.create", "v1", "first release"), gate);
+    applied = core.Apply(Req("tag.create", "v1", "first release"), (string)plan["plan_hash"]!, gate);
+    var tag = applied["readback"]!["tags"]!.AsArray().FirstOrDefault(t => (string?)t!["name"] == "v1");
+    Case("tag.create: annotated tag on HEAD", tag is not null && (bool?)tag["annotated"] == true && (string?)tag["commit"] == (string?)applied["head_before"] && G(work, "cat-file", "-t", "v1") == "tag", applied.ToJsonString());
+    Case("tag.create: existing tag never moved", (string?)core.Plan(Req("tag.create", "v1", "again"), gate)["refusal"]!["code"] == "VCS_TAG_EXISTS");
+    plan = core.Plan(Req("tag.delete", "v1"), gate);
+    core.Apply(Req("tag.delete", "v1"), (string)plan["plan_hash"]!, gate);
+    Case("tag.delete: tag gone", G(work, "tag", "--list") == "");
+
+    // ------------------------------------------------------------ switch
+    G(work, "switch", "-q", "rev-b");
+    Commit(work, "demo/Board.PcbDoc", "R1 value=22k\n", "value change on rev-b");
+    G(work, "switch", "-q", "main");
+    Case("switch: already on branch refused", (string?)core.Plan(Req("branch.switch", "main"), gate)["refusal"]!["code"] == "VCS_ALREADY_ON_BRANCH");
+    Case("switch: unknown branch", Refused(() => core.Plan(Req("branch.switch", "nope"), gate)) == "VCS_BRANCH_NOT_FOUND");
+    File.WriteAllText(board, "R1 value=dirty\n");
+    var dirty = core.Plan(Req("branch.switch", "rev-b"), gate);
+    Case("switch: dirty tree refused with the files", (string?)dirty["refusal"]!["code"] == "VCS_WORKING_TREE_DIRTY" && dirty["refusal"]!["details"]!.ToJsonString().Contains("Board.PcbDoc"), dirty.ToJsonString());
+    G(work, "checkout", "--", "demo/Board.PcbDoc");
+    File.WriteAllText(Path.Combine(project, "untracked.txt"), "x");
+    Case("switch: untracked files do not count as dirty", (bool?)core.Plan(Req("branch.switch", "rev-b"), gate)["applicable"] == true);
+    gate.Open[board] = ("PCB", true);
+    Case("switch: unsaved open document refused", (string?)core.Plan(Req("branch.switch", "rev-b"), gate)["refusal"]!["code"] == "VCS_UNSAVED_DOCUMENTS");
+    gate.Open[board] = ("PCB", false);
+    gate.Open[projFile] = ("PRJPCB", false);
+    plan = core.Plan(Req("branch.switch", "rev-b"), gate);
+    Case("switch: plan lists the changed files", plan["plan"]!["changed_files"]!.ToJsonString() == "[\"demo/Board.PcbDoc\"]", plan.ToJsonString());
+    applied = core.Apply(Req("branch.switch", "rev-b"), (string)plan["plan_hash"]!, gate);
+    Case("switch: on the branch with its content", (string?)applied["readback"]!["branch"] == "rev-b" && File.ReadAllText(board).Contains("22k"), applied.ToJsonString());
+    Case("switch: only the changed open document was closed and reopened", gate.Log.SequenceEqual(new[] { "close " + board, "reopen " + board }), string.Join("|", gate.Log));
+    Case("switch: reopened document is not modified", applied["reopened_documents"]!.ToJsonString().Contains("\"modified\":false"), applied.ToJsonString());
+    gate.Log.Clear();
+    G(work, "switch", "-q", "main");
+    G(work, "switch", "-q", "-c", "proj-change");
+    Commit(work, "demo/Demo.PrjPcb", "[Design]\nX=1\n", "project change");
+    G(work, "switch", "-q", "main");
+    Case("switch: changing the open project file refused (would raise a reload dialog)", (string?)core.Plan(Req("branch.switch", "proj-change"), gate)["refusal"]!["code"] == "VCS_CHANGES_OPEN_PROJECT_FILE");
+    plan = core.Plan(Req("branch.switch", "rev-b"), gate);
+    Commit(work, "demo/other.txt", "y", "moves HEAD after review");
+    Case("switch: HEAD moved after review is stale", Refused(() => core.Apply(Req("branch.switch", "rev-b"), (string)plan["plan_hash"]!, gate)) == "VCS_REF_PLAN_STALE" && gate.Log.Count == 0);
+    G(work, "reset", "-q", "--hard", "HEAD~1");
+
+    // ------------------------------------------------------------ branch delete
+    Case("branch.delete: current branch refused", (string?)core.Plan(Req("branch.delete", "main"), gate)["refusal"]!["code"] == "VCS_BRANCH_IS_CURRENT");
+    Case("branch.delete: unmerged branch refused", (string?)core.Plan(Req("branch.delete", "rev-b"), gate)["refusal"]!["code"] == "VCS_BRANCH_NOT_MERGED");
+    G(work, "branch", "merged-one");
+    plan = core.Plan(Req("branch.delete", "merged-one"), gate);
+    applied = core.Apply(Req("branch.delete", "merged-one"), (string)plan["plan_hash"]!, gate);
+    Case("branch.delete: merged branch deleted", !applied["readback"]!["branches"]!.AsArray().Any(b => (string?)b!["name"] == "merged-one"));
+
+    // ------------------------------------------------------------ fetch / pull (local bare remote only)
+    var other = Path.Combine(root, "other");
+    G(root, "clone", "-q", bare, other);
+    Identity(other);
+    Commit(other, "demo/Board.PcbDoc", "R1 value=47k\n", "remote change");
+    G(other, "push", "-q", "origin", "main");
+    Case("fetch: unknown remote", Refused(() => core.Plan(Req("fetch", null) is var r && (r["remote"] = "nope") is not null ? r : r, gate)) == "VCS_REMOTE_NOT_FOUND");
+    plan = core.Plan(Req("fetch"), gate);
+    applied = core.Apply(Req("fetch"), (string)plan["plan_hash"]!, gate);
+    Case("fetch: upstream remote fetched, working copy untouched", (int?)applied["readback"]!["behind"] == 1 && File.ReadAllText(board).Contains("10k"), applied.ToJsonString());
+    gate.Log.Clear();
+    plan = core.Plan(Req("pull"), gate);
+    applied = core.Apply(Req("pull"), (string)plan["plan_hash"]!, gate);
+    Case("pull: fast-forwarded to the upstream", (int?)applied["readback"]!["behind"] == 0 && (string?)applied["readback"]!["head"] == G(bare, "rev-parse", "main") && File.ReadAllText(board).Contains("47k"), applied.ToJsonString());
+    Case("pull: changed open document closed and reopened", gate.Log.SequenceEqual(new[] { "close " + board, "reopen " + board }), string.Join("|", gate.Log));
+    plan = core.Plan(Req("pull"), gate);
+    Case("pull: up to date is a no-op", (string?)core.Apply(Req("pull"), (string)plan["plan_hash"]!, gate)["status"] == "up-to-date");
+    Commit(other, "demo/Board.PcbDoc", "R1 value=68k\n", "remote diverges");
+    G(other, "push", "-q", "origin", "main");
+    Commit(work, "demo/Board.PcbDoc", "R1 value=33k\n", "local diverges");
+    var headBefore = G(work, "rev-parse", "HEAD");
+    gate.Log.Clear();
+    plan = core.Plan(Req("pull"), gate);
+    Case("pull: non-fast-forward refused, nothing merged", Refused(() => core.Apply(Req("pull"), (string)plan["plan_hash"]!, gate)) == "VCS_PULL_NOT_FAST_FORWARD"
+        && G(work, "rev-parse", "HEAD") == headBefore && File.ReadAllText(board).Contains("33k") && gate.Log.Count == 0 && !File.Exists(Path.Combine(work, ".git", "MERGE_HEAD")));
+    G(work, "switch", "-q", "rev-b");
+    Case("pull: branch without upstream refused", Refused(() => core.Plan(Req("pull"), gate)) == "VCS_NO_UPSTREAM");
+    G(work, "switch", "-q", "main");
+
+    // ------------------------------------------------------------ non-interactive, redacted failures
+    G(work, "remote", "add", "closed", "https://bob:hunter2-token@127.0.0.1:9/x.git");
+    var watch = Stopwatch.StartNew();
+    string? message = null;
+    try
+    {
+        var r = Req("fetch");
+        r["remote"] = "closed";
+        core.Apply(r, (string)core.Plan(r, gate)["plan_hash"]!, gate);
+    }
+    catch (VcsGitRefusal refusal) { message = refusal.Code + " " + refusal.Message; }
+    Case("fetch failure: typed, fast, no prompt, credentials redacted", message is not null && message.StartsWith("VCS_FETCH_FAILED") && !message.Contains("hunter2") && !message.Contains("bob") && watch.Elapsed < TimeSpan.FromSeconds(60), message ?? "no refusal");
+}
+catch (Exception ex)
+{
+    failed++;
+    Console.WriteLine("FAIL harness: " + ex);
+}
+finally
+{
+    try
+    {
+        foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            File.SetAttributes(file, FileAttributes.Normal);
+        Directory.Delete(root, true);
+    }
+    catch { }
+}
+Console.WriteLine($"{passed} passed, {failed} failed");
+return failed == 0 ? 0 : 1;
+
+sealed class FakeGate : IVcsDocumentGate
+{
+    internal readonly Dictionary<string, (string Kind, bool Modified)> Open = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly List<string> Log = [];
+    public IReadOnlyList<string> Modified(string root) => Open.Where(d => d.Value.Modified && d.Key.StartsWith(root, StringComparison.OrdinalIgnoreCase)).Select(d => d.Key).ToArray();
+    public bool IsOpenProject(string path) => Open.TryGetValue(path, out var d) && d.Kind == "PRJPCB";
+    public IReadOnlyList<(string Path, string Kind)> Close(IReadOnlyCollection<string> paths)
+    {
+        var closed = new List<(string, string)>();
+        foreach (var path in paths)
+            if (Open.TryGetValue(path, out var d))
+            {
+                Log.Add("close " + path);
+                Open.Remove(path);
+                closed.Add((path, d.Kind));
+            }
+        return closed;
+    }
+    public JsonArray Reopen(IReadOnlyList<(string Path, string Kind)> closed)
+    {
+        var rows = new JsonArray();
+        foreach (var (path, kind) in closed)
+        {
+            Log.Add("reopen " + path);
+            Open[path] = (kind, false);
+            rows.Add(new JsonObject { ["path"] = path, ["open"] = true, ["modified"] = false });
+        }
+        return rows;
+    }
+}

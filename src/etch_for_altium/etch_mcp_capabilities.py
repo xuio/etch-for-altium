@@ -1039,6 +1039,14 @@ ACTIONS: dict[str, dict] = {
     }),
     'vcs.inspect': _d('read', {"artifact_path": "output-path", "files": "design-doc", "project_path": "design-doc"}),
     'vcs.push': _d('write-host', {"project_path": "design-doc"}),
+    'vcs.refs.apply': _d('write-host', {
+        "expected_plan_hash": "handle", "message": "value", "name": "value", "operation": "value",
+        "project_path": "design-doc", "remote": "value", "start_point": "value", "target": "value",
+    }),
+    'vcs.refs.plan': _d('read', {
+        "message": "value", "name": "value", "operation": "value", "project_path": "design-doc", "remote": "value",
+        "start_point": "value", "target": "value",
+    }),
     'vcs.revert': _d('write-design', {"files": "design-doc", "project_path": "design-doc"}),
     'vcs.stage': _d('write-design', {"comment": "value", "files": "design-doc", "project_path": "design-doc"}),
     'vcs.update': _d('write-design', {"files": "design-doc", "project_path": "design-doc", "recurse": "value"}),
