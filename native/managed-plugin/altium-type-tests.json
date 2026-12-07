@@ -40,6 +40,10 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/ChannelActions.cs|is|SCH.ISch_GraphicalObject": {
+      "count": 1,
+      "category": "known-unguarded"
+    },
     "Etch.Plugin/ConnectivityActions.cs|as|PCB.IPCB_Net": {
       "count": 1,
       "category": "single-kind-source"
