@@ -3577,6 +3577,44 @@
       }
     },
     {
+      "action": "schematic.channels.apply",
+      "description": "Apply a hash-bound channels plan (sheet-symbol Repeat designators, project channel naming), compile, empty second plan, compiled channel readback, rollback.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "desired": "value",
+        "expected_plan_hash": "handle",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.channels.inspect",
+      "description": "Compile a multi-channel project and read back its Repeat() sheet symbols, channel naming options and compiled channels (physical designators per channel).",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.channels.plan",
+      "description": "Multi-channel plan: Repeat(name,first,last) on sheet symbols and the project channel/room naming options against the live project.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "desired": "value",
+        "project_path": "design-doc"
+      }
+    },
+    {
       "action": "schematic.check",
       "description": "Native ERC: hash-bind project and sheet bundles, compile, resolve Messages, join UniqueIDs to IR addresses; recapture changed sheets in the same job.",
       "effect": "write-host",

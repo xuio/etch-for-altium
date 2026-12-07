@@ -142,6 +142,15 @@ static int Run(string[] args)
                     results.Add((JsonNode?)Etch.Plugin.StepSemanticIdentity.HashFile(item!.GetValue<string>()));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "channel-plan":
+            {
+                // ChannelPlanCore (schematic.channels.plan) for {"desired":{...},"observed":{...},"parse":[designators]}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var (operations, blockers) = Etch.ProviderData.ChannelPlanCore.Diff(spec["desired"]!.AsObject(), spec["observed"]!.AsObject());
+                var parsed = new JsonArray((spec["parse"] as JsonArray ?? []).Select(item => Etch.ProviderData.ChannelPlanCore.ParseRepeat(item?.GetValue<string>()) is { } repeat
+                    ? (JsonNode?)new JsonObject { { "name", repeat.Name }, { "first", repeat.First }, { "last", repeat.Last }, { "count", repeat.Count }, { "text", repeat.Text } } : null).ToArray());
+                Console.WriteLine(new JsonObject { { "operations", operations }, { "blockers", blockers }, { "parsed", parsed } }.ToJsonString()); return 0;
+            }
             case "outputer-generation-check":
             {
                 // OutputerGenerationCore: generation member per sample outputer interface (26.10 shape, 26.12 shape, a
