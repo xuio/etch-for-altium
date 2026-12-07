@@ -27,6 +27,10 @@ which always share one version number.
   only after two captures at least 250 ms apart have the same structure (at most 3 s). A declared control's class may be
   given without the suffix. Every other window is recognised exactly as before. Nothing new is admitted: each window
   still needs its own audited profile.
+- Six-layer BGA test board (`examples/test-boards/bga6`): a 196-ball FPGA and a 24-ball HyperBus DRAM, built through
+  etch actions only (libraries, one-sheet schematic, six-layer stack, placement, rules, planes, designators); routing
+  is still open. `to_bundle_resource` now writes multi-part symbols (every part's pins and graphics with their part
+  number, plus `part_count`).
 
 - `etch dev reload` auto-recycle: on a dev install (`developmentWorkerReload: true`), a reload that finds the worker
   reload budget exhausted asks the instance's watchdog for a planned recycle (only once Altium is idle; not counted as
