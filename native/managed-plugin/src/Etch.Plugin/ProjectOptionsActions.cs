@@ -298,14 +298,15 @@ internal static class ProjectOptionsActions
 
     /// <summary>The project's net identifier scope (TFlattenMode member name), or null when the project has no options.</summary>
     internal static string? HierarchyModeName(object? project) =>
-        project is RT_Workspace.IProject native ? AltiumEnum.NameOf(native.DM_HierarchyMode()) : null;
+        project is null ? null : AltiumEnum.NameOf(((RT_Workspace.IProject)project).DM_HierarchyMode());
 
     /// <summary>Sets the project's net identifier scope to Hierarchical (sheet entry to port, power ports global), and
     /// saves the project through the workspace.</summary>
     internal static bool SetHierarchicalScope(object? project)
     {
-        if (project is not IWSM_Project wsm || project is not RT_Workspace.IProject native)
+        if (project is not IWSM_Project wsm)
             return false;
+        var native = (RT_Workspace.IProject)project;
         // Same write path as project.options.apply: inside a workspace update, then the workspace saves the project.
         wsm.BeginUpdate();
         try
