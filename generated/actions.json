@@ -3033,6 +3033,23 @@
       }
     },
     {
+      "action": "pcb.routing.context",
+      "description": "Read-only routing context for a caller that routes itself: unrouted connections with pad positions, the dominant width/clearance/via/diff-pair rules per net and layer from Altium's rule engine, copper layers, pads and nearby copper as compact tables (board frame, mm); etch does not route.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "area_mm": "value",
+        "component": "value",
+        "include": "value",
+        "max_rows": "value",
+        "net_class": "value",
+        "nets": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.routing.inspect",
       "description": "Alias of pcb.advanced.inspect (identical payload): inspect native net/differential-pair routed lengths plus pad package length, propagation delay, native From-To topology and compiled xSignal-class membership; endpoint intent is managed through design.pcb while tuning geometry remains observe-only.",
       "effect": "read",
@@ -3046,6 +3063,20 @@
         "path": "design-doc",
         "project_path": "design-doc",
         "sample_limit": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.paths.check",
+      "description": "Read-only check of planned tracks, arcs and vias (built in memory, never added) against the board's copper and each other with the dominant clearance rule (enabled + scope + ActualCheck); returns only the violations with location and rule.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "ignore_prefix": "value",
+        "max_violations": "value",
+        "path": "design-doc",
+        "primitives": "value"
       }
     },
     {

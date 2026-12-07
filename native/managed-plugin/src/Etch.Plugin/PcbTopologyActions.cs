@@ -57,12 +57,13 @@ internal static class PcbTopologyActions
             {
                 MigrateLegacy(context.Board, initial, prefix, changes);
                 foreach (var spec in specs)
-                {
                     JsonFields.Only(spec, "route", "id", "family", "properties");
+                var owners = AssignOwnership(prefix, specs.Select(spec => Required(spec, "id")), "DUPLICATE_ROUTE_OWNERSHIP");
+                foreach (var spec in specs)
+                {
                     var id = Required(spec, "id");
-                    var ownership = OwnershipIndex(prefix, id);
-                    if (!desired.Add(ownership))
-                        throw new ApiException(400, "DUPLICATE_ROUTE_OWNERSHIP", id);
+                    var ownership = owners[id];
+                    desired.Add(ownership);
                     var family = Required(spec, "family");
                     if (family is not ("track" or "arc" or "via"))
                         throw new ApiException(400, "ROUTE_FAMILY_UNSUPPORTED", family);
@@ -147,10 +148,11 @@ internal static class PcbTopologyActions
             var persistedBoard = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var persisted = Objects(persistedBoard);
             var differences = new List<object>();
+            var persistedOwners = AssignOwnership(prefix, specs.Select(spec => Required(spec, "id")), "DUPLICATE_ROUTE_OWNERSHIP");
             foreach (var spec in specs)
             {
                 var id = Required(spec, "id");
-                var ownership = OwnershipIndex(prefix, id);
+                var ownership = persistedOwners[id];
                 var owned = persisted.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
                 if (owned.Length != 1)
                 {
@@ -466,12 +468,13 @@ internal static class PcbTopologyActions
             {
                 MigrateLegacy(context.Board, initial, scope, changes);
                 foreach (var spec in specs)
-                {
                     JsonFields.Only(spec, "teardrop", "id", "layer", "net_name", "points_nm", "locked");
+                var owners = AssignOwnership(scope, specs.Select(spec => Required(spec, "id")), "DUPLICATE_TEARDROP_OWNERSHIP");
+                foreach (var spec in specs)
+                {
                     var id = Required(spec, "id");
-                    var ownership = OwnershipIndex(scope, id);
-                    if (!desired.Add(ownership))
-                        throw new ApiException(400, "DUPLICATE_TEARDROP_OWNERSHIP", id);
+                    var ownership = owners[id];
+                    desired.Add(ownership);
                     var props = TeardropProps(spec, id);
                     var owned = initial.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
                     if (owned.Length > 1)
@@ -520,10 +523,11 @@ internal static class PcbTopologyActions
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var persisted = Objects(reopened);
             var differences = new List<object>();
+            var persistedOwners = AssignOwnership(scope, specs.Select(spec => Required(spec, "id")), "DUPLICATE_TEARDROP_OWNERSHIP");
             foreach (var spec in specs)
             {
                 var id = Required(spec, "id");
-                var ownership = OwnershipIndex(scope, id);
+                var ownership = persistedOwners[id];
                 var owned = persisted.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
                 var props = TeardropProps(spec, id);
                 if (owned.Length != 1 || owned[0].Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") || !RoomActions.GeometryMatches(reopened, owned[0], props) || !MatchesPlacement(reopened, owned[0], props))
@@ -846,6 +850,8 @@ internal static class PcbTopologyActions
     // Altium's smart-union band; legacy objects are only recognised outside native smart unions and are migrated in
     // place on the next write.
     private static bool OwnedBy(PCB.IPCB_Primitive value, string prefix) => OwnedBy(value, prefix, null);
+    /// <summary>True when the primitive carries the ownership namespace of <paramref name="prefix"/> (pcb.routing.paths.check ignore_prefix).</summary>
+    internal static bool IsOwnedBy(PCB.IPCB_Primitive value, string prefix) => OwnedBy(value, prefix, null);
     private static bool OwnedBy(PCB.IPCB_Primitive value, string prefix, HashSet<int>? nativeSmart)
     {
         var index = value.GetState_UnionIndex();
@@ -869,6 +875,30 @@ internal static class PcbTopologyActions
         if (value == 0)
             value = 1;
         return value << 16;
+    }
+    /// <summary>Ownership indices for one apply: each id starts at its hashed item (<see cref="OwnershipIndex"/>) and, when
+    /// that item is already taken by an earlier id (ids in ordinal order), probes the next free item of the prefix's
+    /// 16-bit space. Collision-free ids keep exactly the index they always had (existing tags stay readable); thousands of
+    /// ids per prefix no longer fail on a 16-bit hash collision. A repeated id is refused with <paramref name="duplicateCode"/>.</summary>
+    internal static Dictionary<string, int> AssignOwnership(string prefix, IEnumerable<string> ids, string duplicateCode)
+    {
+        var list = ids.ToList();
+        var duplicate = list.GroupBy(id => id, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1);
+        if (duplicate is not null)
+            throw new ApiException(400, duplicateCode, duplicate.Key);
+        if (list.Count > 0xFFFF)
+            throw new ApiException(400, "OWNERSHIP_SPACE_EXHAUSTED", prefix, new { ids = list.Count, capacity = 0xFFFF });
+        var space = OwnershipNamespace(prefix);
+        var used = new HashSet<int>();
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var id in list.Order(StringComparer.Ordinal))
+        {
+            var item = OwnershipIndex(prefix, id) & 0xFFFF;
+            while (!used.Add(item))
+                item = item == 0xFFFF ? 1 : item + 1;
+            result[id] = space | item;
+        }
+        return result;
     }
     internal static int OwnershipIndex(string prefix, string id)
     {

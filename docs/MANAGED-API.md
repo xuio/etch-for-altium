@@ -2137,7 +2137,19 @@ net/class/pair scope. Native apply must read the stackup and resulting rule
 objects back after close/reopen; calculated dimensions are never silently
 invented.
 
-Autonomous routing is out of scope. `pcb.routing.topology.inspect/apply` provides
+etch does not route; it checks and expands paths the caller chooses. `pcb.routing.context` reads what a caller
+needs to route by itself (unrouted connections with pad positions, the dominant width/clearance/via/diff-pair rules
+per net and layer from Altium's rule engine, copper layers, pads, nearby copper) as compact tables in board
+millimetres. `etch pcb route plan` expands a batch of caller-chosen paths (net, layer, waypoints or pad references,
+via markers, optional width/via override) in a routing style: the interactive router's corner styles (Any Angle, 45,
+45 with arc, 90, 90 with arc, rounded; `arc_radius_mm`, `miter_mm`, `bend`), a differential pair from one centreline
+at the pair rule's gap and width, a multi-route/bus at a pitch, or one pad's escape stub in a given direction. The plan
+checks the result read-only with `pcb.routing.paths.check` (the planned copper is built in memory and never added;
+dominant clearance rule, enabled + scope + ActualCheck, against the board and the batch itself) and lists only the
+violations; `etch pcb route apply` writes the hash-bound plan through `pcb.routing.topology.apply` under the batch's
+prefix. There is no autorouter, fanout generator or obstacle-resolving mode in this path. Ownership indices inside a
+prefix are allocated collision-free (hashed item, next free item on a collision, ids in ordinal order).
+`pcb.routing.topology.inspect/apply` provides
 hash-bound desired state for native tracks, arcs and explicit-span vias, plus
 ownership- or UniqueID-addressed native net reconnect. `UnionIndex` is the
 durable ownership identity because Altium does not persist route UniqueIDs on all
@@ -2555,7 +2567,11 @@ It also writes the manufacturing (DFM) rules: `minimum-annular-ring` (`min_nm`),
 0 to 180, track corners sharper than it are acid traps; optional `check_tracks_only`). Scope expressions, in-place edits,
 removal, close/reopen readback and `batch_check` work as for the other kinds, and `etch board pull`/`apply` carry them
 under Altium's names (`MinimumAnnularRing`, `HoleToHoleClearance`, `NetAntennae`, `AcuteAngle`). Board Outline Clearance
-has no public setter, so it stays a read-only (`unmanaged_rules`) rule. The rules report through DRC (`pcb.drc`);
+has no public setter, so it stays a read-only (`unmanaged_rules`) rule.
+Via and plane rules: `routing-via-style` (`min/max/preferred_diameter_nm`, `min/max/preferred_hole_nm`, `via_style`
+through-hole / blind-buried-pair / blind-buried-any / none), `plane-connect` (`connect_style` relief / direct / none,
+optional `expansion_nm`, `relief_width_nm`, `relief_entries`, `air_gap_nm`) and `plane-clearance` (`gap_nm`, the
+antipad clearance of other-net vias and pads in a plane). The rules report through DRC (`pcb.drc`);
 etch changes copper for a finding only through the opt-in `pcb.dfm_fix` actions below.
 `expected_sha256` takes bare hex or `sha256:` + hex.
 `batch_check: [kind, ...]` (rule kind names as in `rules`) puts those kinds into the board's batch DRC set (the
