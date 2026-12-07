@@ -961,6 +961,27 @@
         "[\"stable-name\",\"ToolbarWindow32\",\"1001\"]"
       ],
       "sha256": "sha256:e3ed345f4dcdb3a1575d668d45e95be02ee22879534b7896f011e8cd5b7059db"
+    },
+    {
+      "aliases": [
+        "sha256:34b4688337379e6eed61cf82f930086058b9ee51f899f2027e6bdc7fd3b5830f"
+      ],
+      "class_name": "TImporterManagerForm",
+      "normalized_title": "Import Wizard",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Cancel\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Finish\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Back\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Next\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPWizard\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPWizard/TXPExtPanel/TXPPageControl/TXPTabSheet\",\"\"]",
+        "[\"TXPPageControl\",\"\",\"TXPExtPanel/TXPWizard/TXPExtPanel\",\"\"]",
+        "[\"TXPTabSheet\",\"\",\"TXPExtPanel/TXPWizard/TXPExtPanel/TXPPageControl\",\"\"]",
+        "[\"TXPWizard\",\"\",\"TXPExtPanel\",\"\"]"
+      ],
+      "sha256": "sha256:34b4688337379e6eed61cf82f930086058b9ee51f899f2027e6bdc7fd3b5830f"
     }
   ]
 }

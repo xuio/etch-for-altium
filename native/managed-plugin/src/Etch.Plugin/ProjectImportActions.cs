@@ -36,9 +36,11 @@ internal static class ProjectImportActions
 
     internal static object Import(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "project.import params", "format", "source_paths", "output_directory", "project_name");
+        JsonFields.Only(parameters, "project.import params", "format", "source_paths", "output_directory", "project_name", "wizard_probe", "wizard_probe_next", "wizard_probe_select");
         var config = ServerConfig.Load();
         var format = (JsonFields.String(parameters, "format") ?? throw new ApiException(400, "FIELD_REQUIRED", "format")).ToLowerInvariant();
+        if (format == "kicad" && JsonFields.Bool(parameters, "wizard_probe", false))
+            return ImportWizardDriver.Probe(client, System.Math.Clamp(JsonFields.Int(parameters, "wizard_probe_next", 0), 0, 12), JsonFields.String(parameters, "wizard_probe_select"));
         if (!Controllers.TryGetValue(format, out var controllerName))
             throw new ApiException(400, "PROJECT_IMPORT_FORMAT_UNSUPPORTED", format, new { supported = Controllers.Keys, reason = Unproven.GetValueOrDefault(format) });
         var sources = JsonFields.Strings(parameters, "source_paths").Select(config.RequireAllowedPath).ToArray();
