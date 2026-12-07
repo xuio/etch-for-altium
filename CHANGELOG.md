@@ -104,6 +104,15 @@ which always share one version number.
 
 ### Fixed
 
+- A post-job check failure no longer hides what a writing action did. When the document lifecycle check (for
+  example an Altium error dialog during the job) or the native Messages check failed after the action had returned,
+  the job reported only that error, while the files on disk were already changed and the action's receipt, journal
+  and verification were lost. The job still fails (never success), and its error now says
+  `action_outcome: committed_unverified`, keeps the action's own result (or its job result file), lists the receipt
+  and journal paths it names and every declared target file with its change and SHA-256, and reports the rollback
+  decision: never automatic; use the action's own rollback with the named journal, or revert through version
+  control. `NATIVE_MESSAGES_ERROR` no longer claims `result_preserved: true` for a result it dropped. Read-only
+  actions are unchanged.
 - `etch sheets apply`: a new hierarchical book now compiles the same way for every later read. The project file the
   scaffold seeds only lists the documents; Altium's shown compile resolved the child sheet from it, but its background
   project load (used by export, check and the other read actions) reported "Missing child-sheet", unmatched sheet

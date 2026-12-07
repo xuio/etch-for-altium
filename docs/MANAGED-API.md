@@ -98,6 +98,26 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   Actions report through `JobProgress.Report(done, total, label)` / `JobProgress.Phase(label)` (and every worker
   activity report); a report never throws into the action. `bulk.execute` and `change_set.apply` count their own
   steps and show the nested action's progress as the label's detail.
+- A post-job check failure never hides what a writing action did. The document lifecycle reconciliation
+  (`DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`, e.g. `BLOCKING_MODAL_INCIDENT_DURING_JOB`) and the native Messages
+  check (`NATIVE_MESSAGES_ERROR`) run after the action has returned, so they cannot undo its write. When one of them
+  fails after a writing action (or one whose capability is unknown) returned, the job stays `failed` (never
+  success) and `error.details` keeps the check's own fields plus:
+
+  | field | meaning |
+  | --- | --- |
+  | `action_outcome` | `committed_unverified`: the action returned success and may have written; a later check failed |
+  | `action_ran` | `true` |
+  | `result_preserved` / `action_result` | the action's own result (receipt, journal, verification), unchanged |
+  | `result_spilled` | `true` when the result was over the in-memory job limit; `action_result` is then the job result file reference |
+  | `evidence_paths` | `{field, path}` of every `*_path` result field (top level and one level down) naming a receipt, journal, backup, rollback, ledger, approval, manifest or verification file |
+  | `declared_files` | each declared target file: `path`, `change` (`changed`, `unchanged`, `created`, `deleted`, `absent`; length and write time against the job start) and its current `sha256` |
+  | `rollback` | `automatic: false` (etch rolls back only inside an action, before it returns), `journal_available`, `journals`, `next_step` |
+
+  If these details cannot be built, the error still carries `action_outcome: committed_unverified` with
+  `result_preserved: false` and `result_preservation_error`. Read-only actions keep the plain error. Check the
+  `declared_files` in Altium; undo with the action's own rollback and the named journal, or revert through version
+  control.
 - Every accepted job is atomically journaled before execution, again at native
   start, and at its terminal outcome. On extension startup, leftover queued or
   running journals become `interrupted`—never silently successful—and stale

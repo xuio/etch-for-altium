@@ -245,7 +245,7 @@ def test_dispatcher_wiring() -> None:
     source = _read("MainThreadDispatcher.cs")
     assert "DrainBudget.Continue(ran, visit.Elapsed, lastWasRead, IsRead(next), DrainBudget.Default)" in source
     assert "SampleUiState(force: true);" in source                       # popup/depth re-check before every extra job
-    assert "_completions.Enqueue(() => Complete(job, followers, finalOutcome, result, mutating, milliseconds));" in source
+    assert "_completions.Enqueue(() => Complete(job, followers, finalOutcome, result, mutating, milliseconds, preserved, starts));" in source
     assert "JobCoalesceCore.Key(request.Action, request.Params, capability.Mutating, request.SelfTest is not null, clientHeader" in source
     assert "Interlocked.Increment(ref _documentEpoch)" in source
     assert "_dispatcher?.NoteDocumentChange();" in _read("AltiumNotifications.cs")   # state generation
