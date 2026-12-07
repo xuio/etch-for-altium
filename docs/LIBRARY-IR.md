@@ -145,7 +145,7 @@ as before), `mechanical`, `graphical`, `net_tie` (Altium's "Net Tie", not in the
 (In BOM)"), `standard_no_bom` and `jumper`. Altium's UI names are accepted on input. A net-tie footprint is its
 pads plus copper (a track, arc, fill or region) that joins them; with `component_kind` `net_tie` Altium's DRC
 accepts that joint and reports no short circuit for it, while a short anywhere else is still reported.
-`etch library lint` flags copper that joins pads of different designators on a footprint that is not typed as a
+`etch lint` flags copper that joins pads of different designators on a footprint that is not typed as a
 net tie (`net_tie_component_kind`: an error when every pad is joined or the name says net tie, a warning for a
 partial joint such as a SOT-223 tab), a net-tie footprint with no joint (`net_tie_joint`), and a net-tie symbol
 (prefix `NT`/`NET` or "net tie" in its name or description) without the type (`L-NET-TIE`).
