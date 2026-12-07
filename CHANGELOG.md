@@ -19,6 +19,12 @@ which always share one version number.
   `eV6_InternalPlane1..16`, else `signal`) and the `plane_net_address` rule; a lossy re-export caused by a plane net
   without an address carries a hint. MANAGED-API has an example for a layer-count change.
 - A connectivity operation for differential pairs points to `pcb.diff_pairs.plan/apply`.
+- `pcb.planes.apply` sets the net of a split-plane region (`split_region_nets: [{layer, at_nm, net_name}]`). Altium
+  derives split planes from split lines on the plane layer and rebuilds them on open, so a directly written split plane
+  was lost on save; `split_planes` is now refused before writing (`SPLIT_PLANE_NEEDS_SPLIT_LINES`) with the native
+  route: draw the split lines with `pcb.routing.topology.apply`, then set the region net.
+- `design.pcb.plan` blocks a change of a dielectric's `loss_tangent_ppb`: Altium keeps the old value after the
+  setter, so the apply could only roll back. The writer also checks the value in memory (`LOSS_TANGENT_NOT_WRITABLE`).
 - IPC batch footprints: `DepopulateBalls`/`RepopulateBalls` on a BGA/LGA row need `MatrixType` `SD` (Altium's
   generator ignores them for a full matrix and kept the ball), refused at input as `IPC_DEPOPULATE_NEEDS_SD_MATRIX`;
   a full matrix whose `PinCount` is not `Nmax` is `IPC_FULL_MATRIX_PIN_COUNT_MISMATCH`. New depopulate canary.

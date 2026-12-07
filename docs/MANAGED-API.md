@@ -1042,7 +1042,12 @@ widen what a request may do.
   `{"index": 1, "layer_id": <eV6_InternalPlane1>, "name": "GND", "role": "internal-plane", "copper_thickness_nm": 17780, "dielectric": {...}, "plane_net_address": "<address of the GND net resource>"}`.
   A wrong role is `LAYER_ROLE_MISMATCH` (the details name `expected_role`); an
   internal plane whose net has no address makes the re-export lossy
-  (`POST_APPLY_OBSERVATION_LOSSY` with a `hint`). Polygon resources manage
+  (`POST_APPLY_OBSERVATION_LOSSY` with a `hint`). A dielectric's `loss_tangent_ppb` cannot be
+  written through Altium's API (the setter leaves the old value): a desired
+  value that differs from the observed one (0 for a new layer) is a plan
+  blocker, and the writer checks the value in memory before any save
+  (`LOSS_TANGENT_NOT_WRITABLE`). Set loss tangents in Altium's Layer Stack
+  Manager. Polygon resources manage
   the complete boundary segment list (including arcs), net and copper layer,
   enable/lock state and per-polygon pour settings. Cross-polygon precedence and
   shelving live in the document-scoped `pcb/polygon-manager/main` resource.
@@ -2513,8 +2518,18 @@ read partial). Input errors (no pads, pad not in the result, malformed pad
 reference, a net that differs from a result net only in case) exit 2 with
 `COPPER_AT_INPUT_INVALID`.
 
-`pcb.planes.inspect/apply` manages legacy internal-plane assignments and
-ownership-scoped split-plane polygons with poured-state readback.
+`pcb.planes.inspect/apply` manages internal-plane net assignments and the nets
+of split-plane regions. Altium derives the split planes of an internal plane from
+the split lines (tracks) drawn on that plane layer and rebuilds them on every
+open, so a split plane written directly is not saved: `split_planes` is refused
+before anything is written (`SPLIT_PLANE_NEEDS_SPLIT_LINES`). Draw the split
+boundary with `pcb.routing.topology.apply` (tracks on the plane layer, width =
+the split clearance, no net); after the save Altium has a region inside and the
+rest of the plane outside, both on the plane net. `split_region_nets: [{layer,
+at_nm, net_name}]` then sets the net of the smallest derived region that
+contains `at_nm` (`SPLIT_REGION_NOT_FOUND` if none does); the net survives
+save/reopen and a second apply is a noop. `pcb.planes.inspect` lists the derived
+regions (`unique_id` null, `ownership_index` 0) with their nets and outlines.
 `pcb.teardrops.inspect/apply` manages reviewed explicit contours as native,
 net-bound copper `IPCB_Region` objects. Altium's registered teardrop command and
 primitive TearDrop bit did not expose durable typed save/reopen state, so they

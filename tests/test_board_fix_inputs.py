@@ -68,3 +68,14 @@ def test_depopulate_canary_is_a_selective_matrix_one_ball_short():
     assert header == rows[1] and len(rows[2]) == len(header)
     assert row["MatrixType"] == "SD" and row["DepopulateBalls"] == "A1"
     assert int(row["Nmax"]) == int(row["Rows"]) * int(row["Columns"]) == int(row["PinCount"]) + 1
+
+
+def test_direct_split_planes_are_refused_and_region_nets_are_read_back():
+    source = (POC / "PcbTopologyActions.cs").read_text()
+    apply = _body(source, "internal static object PlanesApply(", "var desired = new HashSet<int>();")
+    assert '"SPLIT_PLANE_NEEDS_SPLIT_LINES"' in apply and "if (requestedSplit.Length > 0)" in apply
+    body = _body(source, "internal static object PlanesApply(", "authority = \"AD26 native internal/split plane models")
+    assert body.count("SplitRegionAt(") == 2          # set before the save, compared after the reopen
+    assert 'kind = "split-region-net"' in body and "region.SetState_Net(nativeNet);" in body
+    find = _body(source, "private static PCB.IPCB_SplitPlane SplitRegionAt(", "private static bool Contains(")
+    assert ".OrderBy(value => Math.Abs(Area(value.Ring)))" in find and '"SPLIT_REGION_NOT_FOUND"' in find

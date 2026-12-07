@@ -714,7 +714,7 @@ ACTIONS: dict[str, dict] = {
     'pcb.panel.plan': _d('read', {"panel": "value", "path": "output-path", "project_path": "design-doc"}),
     'pcb.planes.apply': _d('write-design', {
         "expected_sha256": "handle", "internal_planes": "value", "managed_prefix": "value", "path": "design-doc",
-        "split_planes": "value", "teardrops": "value",
+        "split_planes": "value", "split_region_nets": "value", "teardrops": "value",
     }),
     'pcb.planes.inspect': _d('read', {"artifact_path": "output-path", "managed_prefix": "value", "path": "design-doc"}),
     'pcb.query': _d('read', {"expression": "value", "limit": "value", "path": "design-doc"}),
