@@ -20,6 +20,7 @@
     "model3d": {"type": "object"},
     "naming": {"type": "object"},
     "clone_import": {"type": "object"},
+    "board": {"type": "object"},
     "gates": {"type": "object"},
     "part_data": {"type": "object", "description": "Per-part input (unit splits, reviewed minimums, abbreviations) that is data, not style"},
     "exceptions": {

@@ -27,7 +27,7 @@ def test_designator_placement_goes_manual_before_the_move_and_reads_back():
     apply = finish[finish.index("internal static object SilkscreenApply("):finish.index("internal sealed record ClipRequest(")]
     manual = apply.index('raw.ChangeNameAutoposition(AutoPos("eAutoPos_Manual"))')
     assert manual < apply.index("SetState_Rotation(rotation") < apply.index(".MoveByXY(")
-    assert "PlanPlacements(reopened, request)" in apply          # save/reopen readback of every placement
+    assert "PlanPlacements(reopened, request, tolerance)" in apply   # save/reopen readback of every placement
     assert '"placements"' in finish and "PLACEMENT_AUTOPOSITION_CONFLICT" in finish
     params = json.loads((ROOT / "generated/action-params.json").read_text())["actions"]["pcb.silkscreen.apply"]["params"]
     assert "placements" in params

@@ -2866,12 +2866,13 @@
     },
     {
       "action": "pcb.silkscreen.apply",
-      "description": "Apply designator/comment autoposition and Altium's silkscreen clipping, with save/reopen readback.",
+      "description": "Apply designator/comment autoposition, Altium's silkscreen clipping or collision-free designator placement (auto), with save/reopen readback.",
       "effect": "write-design",
       "family": "routing",
       "maturity": "available",
       "mutating": true,
       "params": {
+        "auto": "value",
         "autoposition_route": "value",
         "clip": "value",
         "comment": "value",
@@ -2884,12 +2885,13 @@
     },
     {
       "action": "pcb.silkscreen.plan",
-      "description": "Plan designator/comment autoposition and silkscreen clipping for all or named components.",
+      "description": "Plan designator/comment autoposition, silkscreen clipping or collision-free designator placement (auto) with silk rule lint for all or named components.",
       "effect": "read",
       "family": "routing",
       "maturity": "available",
       "mutating": false,
       "params": {
+        "auto": "value",
         "clip": "value",
         "comment": "value",
         "components": "value",

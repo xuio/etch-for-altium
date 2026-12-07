@@ -2047,7 +2047,7 @@ minimum_length_nm, distance_to_board_nm, move_text, include_locked, use_rules,
 silk_regions: none|clip|move (default clip)}`) through
 `IPCB_SilkscreenClipperSettings` and `ClipSilkscreenObjects`. Apply reads the
 autoposition back after save/reopen. Altium's autoposition does not avoid other
-silk: on a dense board it can add silk-to-silk violations, so run DRC after it. Routing also includes typed per-layer
+silk: on a dense board it can add silk-to-silk violations, so run DRC after it (or use `auto`, below). Routing also includes typed per-layer
 width/differential-pair/length constraints, electrical-length and skew reports
 (including native pin-package contributions), endpoint-identified native
 From-To/xSignal intent and class/rule bindings, fanout policy, gloss and
@@ -2279,6 +2279,36 @@ Each text is set to manual autoposition first (otherwise Altium puts it back on 
 then moved by the difference between its bounding-box centre and the request. A row is `noop` when the text is at
 manual autoposition, within 2 um of the request, with the requested rotation and size; the apply re-plans after
 save/reopen and fails on any residual. A component cannot get an autoposition and a placement in the same call.
+
+`auto` places the designators itself, clear of everything else, for all or the named `components` (an empty object
+takes every default; it cannot be combined with `designator`, `comment` or `placements`):
+`{"text_height_nm": 1000000, "stroke_width_nm": 150000, "rotations_deg": [0, 90], "positions": ["top", "bottom",
+"left", "right", "top-left", "top-right", "bottom-left", "bottom-right"], "courtyard_gap_nm": 100000,
+"silk_to_silk_nm": 150000, "silk_to_mask_nm": 100000, "board_edge_nm": 200000, "inside_body_fallback": true,
+"use_board_rules": true}`. The drawing profile holds the same values under `board.designator` (mm);
+`drawing_profile.designator_auto()` turns them into this object. Each designator goes on the overlay of its
+component's side. Its extent is the bounding box of the component's primitives without the designator and comment
+texts (courtyard, lands, silk, 3D bodies). Candidates sit outside the extent by the largest of the three gaps, in
+`positions` order at the first rotation, then at the next rotation. Dense parts then try the centre of the 3D body,
+or the extent when there is no body. A candidate is taken only with the silk-to-mask gap to every solder-mask opening
+(pads and vias by tenting and mask mode, grown by the manual or largest Solder Mask Expansion rule, plus objects on
+the solder layers), the silk-to-silk gap to every other overlay object and to the designators placed before it, no
+overlap with another component's extent, and the edge gap inside the board outline. Each check keeps 10 um extra.
+With `use_board_rules` the two silk gaps are raised to the largest enabled Silk To Silk Clearance and Silk To
+Solder Mask Clearance rule. Parts go smallest extent first, then by designator, so the result does not depend on the
+current text positions. A part that has no clear place is listed in `auto.unplaceable` with every candidate and its
+first blocker, and keeps its place: it is never placed on top of something. Hidden designators are listed in
+`auto.skipped`.
+The plan returns `auto.placements` (position, rotation, centre, box) and the usual `placements` rows. An `auto`
+row is `noop` within 25 um, because re-measuring a rotated stroke text moves its box by a few um. The plan also returns two
+lint lists that use Altium's rule names (`Silk To Solder Mask Clearance`, `Silk To Silk Clearance`, plus
+`Silk Outside Board Outline`): `auto.check_current` for the designators where they are now, and
+`auto.check_planned` for the planned places. The checks use bounding boxes, so they flag at least what Altium's
+DRC flags. The plan measures each text box when the text already has the requested size and stroke. Otherwise it
+scales the measured box (`auto.text_box_source`). Apply first brings every target text to manual autoposition at the requested size
+and stroke, keeping its centre and rotation, and measures it exactly. It then places, saves and reopens. It fails
+(and rolls back) when the reopened board re-plans to other places or a placed designator has a lint row
+(`SILKSCREEN_AUTO_READBACK`). A second plan is all `noop`.
 
 Design-plan diffs (`design.pcb.plan`, `design.pcb.apply` second plan) treat two nanometre lengths (any field under
 a `*_nm` key) within half an Altium internal unit (1e-7 inch = 2.54 nm, so 1 nm) as equal: a millimetre value off

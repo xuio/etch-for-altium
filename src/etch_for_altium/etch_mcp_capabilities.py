@@ -722,11 +722,11 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.stackup.apply': _d('write-design', {"expected_sha256": "handle", "layers": "value", "path": "design-doc"}),
     'pcb.silkscreen.apply': _d('write-design', {
-        "autoposition_route": "value", "clip": "value", "comment": "value", "components": "value", "designator": "value",
+        "auto": "value", "autoposition_route": "value", "clip": "value", "comment": "value", "components": "value", "designator": "value",
         "expected_sha256": "handle", "path": "design-doc", "placements": "value",
     }),
     'pcb.silkscreen.plan': _d('read', {
-        "clip": "value", "comment": "value", "components": "value", "designator": "value", "path": "design-doc",
+        "auto": "value", "clip": "value", "comment": "value", "components": "value", "designator": "value", "path": "design-doc",
         "placements": "value",
     }),
     'pcb.stitching.apply': _d('write-design', {

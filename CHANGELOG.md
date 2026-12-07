@@ -175,6 +175,13 @@ which always share one version number.
   suggests a routed layout that clears them.
 - `outjob.outputs.plan` / `outjob.outputs.apply`: `outputs[].source` picks the PcbDoc of a PCB output in a project
   with more than one board (for example a board and its panel).
+- `pcb.silkscreen.plan/apply` `auto`: collision-free designator placement on the overlay of each component's side.
+  Profile constants (`board.designator`): text size and stroke, rotations and a fixed position order outside the
+  courtyard, a body-centre fallback for dense parts, and silk-to-silk, silk-to-mask and board-edge gaps raised to the
+  board's silk rules. Parts without a clear place are reported, never overlapped. The plan lints the current and the
+  planned designators with Altium's rule names (`Silk To Solder Mask Clearance`, `Silk To Silk Clearance`). Apply
+  measures the texts at the profile size, re-plans after save/reopen and fails on any move or lint row.
+  The result is deterministic: a second plan is all `noop`.
 
 ### Fixed
 

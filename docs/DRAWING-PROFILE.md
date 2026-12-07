@@ -225,6 +225,12 @@ finding below. A key covers all keys below it.
 | fallback models: only without a better source, detailed coloured multi-solid STEP with provenance and manifest, rebuilt from the pre-replacement staging library; the release builder refuses missing or changed payloads | `model3d.fallback` | not yet enforced (F21) |
 | payload, colour, transform and checksum survive import and read/save | `model3d.roundtrip_must_survive` | not yet enforced (F19) |
 
+### Board
+
+| rule | profile key | enforced by |
+|---|---|---|
+| designators on the overlay of the component's side, 1.0 mm text with a 0.15 mm stroke, readable from the bottom or the right edge (0 then 90 degrees), outside the courtyard on a fixed position order, inside the body only for dense parts; silk-to-silk 0.15 mm, silk-to-mask 0.1 mm (raised to the board's enabled silk rules), 0.2 mm from the board edge; a part without a clear place is reported, never overlapped | `board.designator` | `pcb.silkscreen.plan/apply` `auto` (`drawing_profile.designator_auto()`), lint rows `auto.check_current` / `auto.check_planned` |
+
 ### Names
 
 | rule | profile key | enforced by |
