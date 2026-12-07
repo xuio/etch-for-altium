@@ -60,3 +60,37 @@ def test_handler_and_log_are_public_com_objects_without_native_addresses():
         assert head.rstrip().endswith("[ClassInterface(ClassInterfaceType.None)]") and "[ComVisible(true)]" in head[-120:]
     assert "public nint I_ObjectAddress() => 0;" in SOURCE
     assert "MaxEntries = 500" in SOURCE                                # the log in the result stays bounded
+
+
+WIZARD = (PLUGIN / "ImportWizardDriver.cs").read_text(encoding="utf-8")
+
+
+def test_import_wizard_never_answers_a_confirm():
+    # No Yes press is reachable: no Yes caption, no declared message-box structure, no session press call.
+    assert "&Yes" not in WIZARD and "HandleDeclared" not in WIZARD and "TMessageForm" not in WIZARD
+    assert "CancelConfirm" not in WIZARD
+    profiles = json.loads((ROOT / "config/dialog-structural-identities.json").read_text(encoding="utf-8"))["profiles"]
+    assert not [p for p in profiles if p["class_name"] == "TMessageForm" and p["normalized_title"] == "Confirm"
+                and any("&Yes" in row or "\\u0026Yes" in row for row in p["skeleton"])]
+    # Cancel closes every other window with WM_CLOSE and presses only the wizard's own Cancel.
+    cancel = WIZARD[WIZARD.index("internal static async Task<string> Cancel("):WIZARD.index("internal static string CloseForeign(")]
+    assert 'FindButton(page, "Cancel")' in cancel and "CloseForeign(armed, window)" in cancel
+    close = WIZARD[WIZARD.index("internal static string CloseForeign("):WIZARD.index("private static string PressExactControl(")]
+    assert "PostMessage(other, WmClose, 0, 0)" in close and "BmClick" not in close and "LButton" not in close
+    assert 'ForeignWindowPolicy = "close-unpressed-cancel-fail"' in WIZARD
+
+
+def test_import_wizard_row_selection_uses_the_tree_lists_input_and_reads_it_back():
+    select = WIZARD[WIZARD.index("internal static string SelectRow("):WIZARD.index("private static void PostKey(")]
+    assert "SelectionItemPattern" not in select                  # UIA Select() does not move the focused row
+    assert 'value.Class == "TdxTreeList"' in select and "ScreenToClient(tree" in select
+    assert "PostMessage(tree, WmLButtonDown" in select
+    assert 'internal static bool RowIs(nint window, string text) => SelectedRow(window) == text;' in WIZARD
+    assert 'KiCadRow = "KiCad Design Files"' in WIZARD
+    rows = WIZARD[WIZARD.index("internal static Row[] ImporterRows("):WIZARD.index("internal static string? SelectedRow(")]
+    assert '"Grid_Importer"' in rows and '"TreeNode " + element.Name' in rows and "IsSelected" in rows
+
+
+def test_kicad_stays_refused_with_the_mapped_reason():
+    unproven = SOURCE[SOURCE.index("Unproven = new("):SOURCE.index("private static readonly string[] DesignExtensions")]
+    assert "separate KiCad Import Wizard window" in unproven and "file dialog" in unproven

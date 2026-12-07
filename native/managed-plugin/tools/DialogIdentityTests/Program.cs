@@ -298,6 +298,16 @@ var menu = JsonSerializer.SerializeToElement(new
 });
 var menuIdentity = JsonSerializer.Serialize(DialogPrivacy.PublicIdentity(menu));
 Check("privacy_menu_item_file_redacted", !menuIdentity.Contains(Secret, StringComparison.Ordinal) && menuIdentity.Contains("\"redacted\":true", StringComparison.Ordinal));
+// Import Wizard start page: audited structure (stable component names included) with exactly one unique
+// XP bit button the driver may name. No Yes/No "Confirm" is declared: the wizard never answers one.
+var wizardStart = DialogStructuralIdentity.Require("sha256:88f59a876a6ad32f276d8378149baee20fbc62710cc3fa953e4345a46134c2a5");
+Check("import_wizard_start_profile", wizardStart.ClassName == "TImporterManagerForm" && wizardStart.NormalizedTitle == "Import Wizard" &&
+    wizardStart.Skeleton.Count(row => row == "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Next\"]") == 1 &&
+    wizardStart.Skeleton.Contains("[\"stable-name\",\"TXPTabSheet\",\"Sheet_Start\"]"));
+var wizardConfirmDeclared = true;
+try { _ = DialogStructuralIdentity.Require("sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb"); }
+catch (System.IO.InvalidDataException) { wizardConfirmDeclared = false; }
+Check("import_wizard_declares_no_confirm", !wizardConfirmDeclared);
 Console.WriteLine(JsonSerializer.Serialize(new { passed = passed.Count, failed = 0, cases = passed }));
 
 sealed record Box(JsonElement Content);

@@ -29,7 +29,9 @@ internal static class ProjectImportActions
     // imports only through the wizard); PADS and OrCAD have not been run yet.
     private static readonly Dictionary<string, string> Unproven = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["kicad"] = "KiCad CreateImporterFile returns no importer file on Altium 26.12 (.kicad_pro, .kicad_sch and .kicad_pcb); only the Import Wizard imports KiCad.",
+        ["kicad"] = "KiCad CreateImporterFile returns no importer file on Altium 26.12 (.kicad_pro, .kicad_sch and .kicad_pcb); only the Import Wizard imports KiCad. " +
+            "The wizard's KiCad row opens a separate KiCad Import Wizard window whose structure is still being built when it first shows, " +
+            "so it has no stable audited identity yet, and its design list is filled only through a file dialog; etch does not drive it yet.",
         ["pads"] = "not live-proven yet", ["orcad"] = "not live-proven yet"
     };
     private static readonly string[] DesignExtensions = [".SchDoc", ".PcbDoc", ".SchLib", ".PcbLib", ".PrjPcb", ".OutJob", ".Harness"];

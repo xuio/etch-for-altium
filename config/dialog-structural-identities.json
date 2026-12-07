@@ -986,6 +986,33 @@
         "[\"stable-name\",\"TcxMemo\",\"Memo_Information\"]"
       ],
       "sha256": "sha256:c6b521a865e65807ab8935c8301b39bfced8a48a8fc45215a0d47f74fbc12ddf"
+    },
+    {
+      "aliases": [
+        "sha256:88f59a876a6ad32f276d8378149baee20fbc62710cc3fa953e4345a46134c2a5"
+      ],
+      "class_name": "TImporterManagerForm",
+      "normalized_title": "Import Wizard",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Cancel\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Finish\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Back\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Next\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPWizard\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPWizard/TXPExtPanel/TXPPageControl/TXPTabSheet\",\"\"]",
+        "[\"TXPPageControl\",\"\",\"TXPExtPanel/TXPWizard/TXPExtPanel\",\"\"]",
+        "[\"TXPTabSheet\",\"\",\"TXPExtPanel/TXPWizard/TXPExtPanel/TXPPageControl\",\"\"]",
+        "[\"TXPWizard\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"WinXPButtons.TXPBitBtn\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_StartBitmap\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_StartDesc\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TXPPageControl\",\"Pages\"]",
+        "[\"stable-name\",\"TXPTabSheet\",\"Sheet_Start\"]"
+      ],
+      "sha256": "sha256:88f59a876a6ad32f276d8378149baee20fbc62710cc3fa953e4345a46134c2a5"
     }
   ]
 }

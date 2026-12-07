@@ -45,7 +45,10 @@ which always share one version number.
   (create importer file, analyze, import with the importer's default options), with no wizard or options dialog.
   Output only into a new or empty candidate folder; the project is saved, reloaded and its documents listed with
   hashes; the import log comes back in the result. EAGLE is live-proven; KiCad (its controller makes no importer
-  file outside the wizard), PADS and OrCAD are refused with the reason.
+  file outside the wizard), PADS and OrCAD are refused with the reason. The Import Wizard building blocks never
+  answer a message box: any "Confirm" or other window that appears while the wizard runs is closed unpressed, the
+  wizard is cancelled and the step fails. The importer row is chosen with the tree list's own mouse input and read
+  back as the one selected row before Next.
 - `pcb.dfm_fix.plan` / `pcb.dfm_fix.apply`: opt-in DFM copper fixes for the safe cases. The plan lists each finding
   from the board's own rules with its object, before/after and why it is safe: a via annular ring below the minimum
   grows the via land, an acute angle between two tracks is mitred with a chamfer track. A fix that could create a new
