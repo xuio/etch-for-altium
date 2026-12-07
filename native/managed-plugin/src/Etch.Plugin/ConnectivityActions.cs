@@ -255,7 +255,8 @@ internal static class ConnectivityActions
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, linksOnly ? "pcb.component_links.plan" : "pcb.connectivity.plan", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
         {
-            ValidateTargets(Objects(Board(path)), values);
+            var board = Board(path);
+            ValidateTargets(board, Objects(board), values);
             guard.Verify();
         }
         var plan = new
@@ -333,10 +334,12 @@ internal static class ConnectivityActions
                 }
                 phase = "connectivity";
                 board.ConnectivelyValidateNets();
-                // A re-assigned primitive leaves its old and new nets' connection lines stale; the save would write them and
-                // the next open's connectivity refresh would set the modified flag (PcbConnectionLines).
+                // A re-assigned primitive leaves its old and new nets' connection lines stale, and the validation above
+                // materialises a connection object for every unrouted connection on the board, whatever the operation kind.
+                // The save would write both and the next open's connectivity refresh would set the modified flag
+                // (PcbConnectionLines): analyse the touched nets and every net that owns a connection object.
                 phase = "reanalyze-nets";
-                reanalyzedNets = PcbConnectionLines.ReanalyzeNetsNamed(board, touchedNets);
+                reanalyzedNets = PcbConnectionLines.ReanalyzeNetsNamed(board, touchedNets.Concat(PcbConnectionLines.NetsWithConnectionLines(board)));
                 phase = "postprocess";
                 server.PostProcess();
                 preprocessed = false;
@@ -552,11 +555,18 @@ internal static class ConnectivityActions
             }
         }
     }
-    private static void ValidateTargets(PCB.IPCB_Primitive[] objects, JsonElement[] operations)
+    private static void ValidateTargets(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, JsonElement[] operations)
     {
         var nets = Nets(objects).Select(v => v.GetState_Name()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var components = Components(objects).Select(v => PCB.IPCB_ComponentHelper.GetState_Name(v)?.GetState_Text() ?? v.GetState_SourceDesignator()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var ids = objects.Select(v => v.GetState_UniqueId()).Where(v => !string.IsNullOrWhiteSpace(v)).ToHashSet(StringComparer.Ordinal);
+        var byId = new Dictionary<string, PCB.IPCB_Primitive>(StringComparer.Ordinal);
+        foreach (var value in objects)
+            if (value.GetState_UniqueId() is { } uid && !string.IsNullOrWhiteSpace(uid))
+                byId.TryAdd(uid, value);
+        // The job as planned so far: primitives an earlier operation re-assigns, and net renames (original -> current name).
+        var reassigned = new Dictionary<string, string>(StringComparer.Ordinal);
+        var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        RoutedCopper? copper = null;
         foreach (var op in operations)
             switch (RequiredString(op, "kind"))
             {
@@ -567,15 +577,31 @@ internal static class ConnectivityActions
                         throw new ApiException(409, "NET_NAME_COLLISION", RequiredString(op, "to"));
                     nets.Remove(RequiredString(op, "from"));
                     nets.Add(RequiredString(op, "to"));
+                    foreach (var original in renamed.Where(v => string.Equals(v.Value, RequiredString(op, "from"), StringComparison.OrdinalIgnoreCase)).Select(v => v.Key).ToArray())
+                        renamed[original] = RequiredString(op, "to");
+                    renamed.TryAdd(RequiredString(op, "from"), RequiredString(op, "to"));
                     break;
                 case "ensure-net":
                     nets.Add(RequiredString(op, "name"));
                     break;
                 case "assign-primitive-net":
-                    if (!ids.Contains(RequiredString(op, "primitive_unique_id")))
-                        throw new ApiException(404, "PRIMITIVE_NOT_FOUND", RequiredString(op, "primitive_unique_id"));
+                    var uid = RequiredString(op, "primitive_unique_id");
+                    if (!byId.TryGetValue(uid, out var primitive))
+                        throw new ApiException(404, "PRIMITIVE_NOT_FOUND", uid);
                     if (!nets.Contains(RequiredString(op, "net")))
                         throw new ApiException(404, "NET_NOT_FOUND", RequiredString(op, "net"));
+                    // A pad moved off a net that still has copper on it (tracks, vias, ... touching the pad) shorts the two
+                    // nets by construction, and the copper keeps the old net: refuse it before anything is written.
+                    if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")
+                        && EffectiveNet(primitive, reassigned, renamed) is { Length: > 0 } oldNet
+                        && !string.Equals(oldNet, RequiredString(op, "net"), StringComparison.OrdinalIgnoreCase))
+                    {
+                        copper ??= new RoutedCopper(board, objects);
+                        var touching = copper.Touching(primitive, oldNet, reassigned, renamed);
+                        if (touching.Count > 0)
+                            throw RoutedCopperRefusal(primitive, oldNet, RequiredString(op, "net"), touching);
+                    }
+                    reassigned[uid] = RequiredString(op, "net");
                     break;
                 case "upsert-net-class":
                     foreach (var member in RequireStrings(op, "members"))
@@ -672,6 +698,108 @@ internal static class ConnectivityActions
             component.SetState_EnablePartSwapping(partSwap.GetBoolean());
         if (linkChanged)
             component.Rebuild();
+    }
+    /// <summary>The net a primitive is on once the operations planned before it have run: an earlier re-assignment wins,
+    /// then a net rename maps the native name to its current one.</summary>
+    private static string? EffectiveNet(string? uid, string? native, Dictionary<string, string> reassigned, Dictionary<string, string> renamed)
+    {
+        if (uid is { Length: > 0 } && reassigned.TryGetValue(uid, out var net))
+            return net;
+        return native is not null && renamed.TryGetValue(native, out var current) ? current : native;
+    }
+    private static string? EffectiveNet(PCB.IPCB_Primitive value, Dictionary<string, string> reassigned, Dictionary<string, string> renamed)
+        => EffectiveNet(value.GetState_UniqueId(), NetName(value), reassigned, renamed);
+
+    private static ApiException RoutedCopperRefusal(PCB.IPCB_Primitive pad, string oldNet, string newNet, List<RoutedCopper.Item> touching)
+    {
+        var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(pad);
+        var designator = owner is null ? null : PCB.IPCB_ComponentHelper.GetState_Name(owner)?.GetState_Text() ?? owner.GetState_SourceDesignator();
+        var name = ((PCB.IPCB_Pad)pad).GetState_Name();
+        var copper = ProviderData.PadCopperContactCore.Summary(touching.Select(v => (v.Kind, v.LayerName)));
+        copper["unique_ids"] = new System.Text.Json.Nodes.JsonArray(touching.Select(v => v.UniqueId).Where(v => !string.IsNullOrEmpty(v)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(32).Select(v => (System.Text.Json.Nodes.JsonNode?)v).ToArray());
+        return new ApiException(422, "CONNECTIVITY_PRIMITIVE_HAS_ROUTED_COPPER",
+            $"Pad {designator}-{name} still has {touching.Count} copper primitive(s) on {oldNet} touching it; moving the pad to {newNet} would short the two nets.",
+            new
+            {
+                primitive_unique_id = pad.GetState_UniqueId(),
+                designator,
+                pad = name,
+                old_net = oldNet,
+                new_net = newNet,
+                connected_copper = copper,
+                hint = "Re-net or remove that copper first (pcb.routing.topology.apply, or assign-primitive-net on each listed unique id earlier in the same job), then plan again."
+            });
+    }
+
+    /// <summary>Copper on copper layers (tracks, arcs, vias, fills, regions; polygon pour pieces as "pour"; keepouts excluded),
+    /// read once per plan, and which of it touches a pad: a track centre line within half its width of the pad's bounding
+    /// rectangle, a via centre within its radius, arcs, fills and regions by bounding rectangle; on the pad's layer, or any
+    /// layer for a multi-layer pad, multi-layer copper or a via (PadCopperContactCore).</summary>
+    private sealed class RoutedCopper
+    {
+        internal sealed record Item(PCB.IPCB_Primitive Value, string Family, string Kind, int Layer, string? LayerName, string? UniqueId, string Net);
+        private readonly List<Item> _items = [];
+        private readonly int _multiLayer = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer");
+
+        internal RoutedCopper(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects)
+        {
+            foreach (var value in objects)
+            {
+                var family = AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) switch
+                {
+                    "eTrackObject" => "track",
+                    "eArcObject" => "arc",
+                    "eViaObject" => "via",
+                    "eFillObject" => "fill",
+                    "eRegionObject" => "region",
+                    _ => null
+                };
+                if (family is null || NetName(value) is not { Length: > 0 } net)
+                    continue;
+                if (RoomActions.LayerKind(value) != "copper" || PcbKeepoutState.IsKeepout(value))
+                    continue;
+                _items.Add(new Item(value, family, value.GetState_InPolygon() ? "pour" : family, value.Internal_GetState_Layer(), RoomActions.LayerName(board, value), value.GetState_UniqueId(), net));
+            }
+        }
+
+        internal List<Item> Touching(PCB.IPCB_Primitive pad, string net, Dictionary<string, string> reassigned, Dictionary<string, string> renamed)
+        {
+            var (x1, y1, x2, y2) = Bounds(pad);
+            var padLayer = pad.Internal_GetState_Layer();
+            var hits = new List<Item>();
+            foreach (var item in _items)
+            {
+                if (!string.Equals(EffectiveNet(item.UniqueId, item.Net, reassigned, renamed), net, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (item.Family != "via" && !ProviderData.PadCopperContactCore.LayersShare(padLayer, item.Layer, _multiLayer))
+                    continue;
+                bool touches;
+                if (item.Family == "track")
+                {
+                    var track = (PCB.IPCB_Track)item.Value;
+                    touches = ProviderData.PadCopperContactCore.TrackTouches(track.GetState_X1(), track.GetState_Y1(), track.GetState_X2(), track.GetState_Y2(), track.GetState_Width(), x1, y1, x2, y2);
+                }
+                else if (item.Family == "via")
+                {
+                    var via = (PCB.IPCB_Via)item.Value;
+                    touches = ProviderData.PadCopperContactCore.ViaTouches(via.GetState_XLocation(), via.GetState_YLocation(), via.GetState_Size(), x1, y1, x2, y2);
+                }
+                else
+                {
+                    var (bx1, by1, bx2, by2) = Bounds(item.Value);
+                    touches = ProviderData.PadCopperContactCore.RectsTouch(x1, y1, x2, y2, bx1, by1, bx2, by2);
+                }
+                if (touches)
+                    hits.Add(item);
+            }
+            return hits;
+        }
+
+        private static (double X1, double Y1, double X2, double Y2) Bounds(PCB.IPCB_Primitive value)
+        {
+            var rectangle = PCB.IPCB_PrimitiveHelper.BoundingRectangle(value);
+            return (rectangle.X1, rectangle.Y1, rectangle.X2, rectangle.Y2);
+        }
     }
     private static void ValidatePostconditions(PCB.IPCB_Primitive[] objects, JsonElement[] operations)
     {

@@ -43,6 +43,20 @@ internal static class PcbConnectionLines
         return nets.Keys.ToArray();
     }
 
+    /// <summary>Names of the nets that own a connection (ratsnest) object on the board, sorted. IPCB_Board.ConnectivelyValidateNets
+    /// materialises a connection object for every unrouted connection and the save writes it; on the next open the first
+    /// connectivity refresh replaces the saved objects and sets the modified flag, so the next read-only inspection fails its
+    /// guard (live: one unrouted SDA stub; every pcb.connectivity.apply kind left the next open modified). AnalyzeNet on these
+    /// nets before the save re-derives them the way a fresh open does, and the file then opens clean.</summary>
+    internal static string[] NetsWithConnectionLines(PCB.IPCB_Board board)
+    {
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var primitive in PcbRuleActions.Objects(board))
+            if (primitive.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eConnectionObject") && RoomActions.NetName(primitive) is { Length: > 0 } name)
+                names.Add(name);
+        return names.ToArray();
+    }
+
     /// <summary>ReanalyzeNetsOf for the components with these designators (none: nothing analysed).</summary>
     internal static string[] ReanalyzeNetsOfDesignators(PCB.IPCB_Board board, IEnumerable<string> designators)
     {

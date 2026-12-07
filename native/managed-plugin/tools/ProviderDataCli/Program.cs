@@ -513,6 +513,23 @@ static int Run(string[] args)
                 };
                 Console.WriteLine(output.ToJsonString());return 0;
             }
+            case "pad-copper-contact":
+            {
+                // PadCopperContactCore (pure); input {"op": "track"|"via"|"rects"|"layers"|"summary", ...}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                double D(string k)=>raw[k]!.GetValue<double>();int I(string k)=>raw[k]!.GetValue<int>();
+                double[] R(string k)=>raw[k]!.AsArray().Select(v=>v!.GetValue<double>()).ToArray();
+                JsonObject output=(raw["op"]?.GetValue<string>()) switch
+                {
+                    "track"=>R("pad") is var p?new JsonObject{{"touches",PadCopperContactCore.TrackTouches(D("ax"),D("ay"),D("bx"),D("by"),D("width"),p[0],p[1],p[2],p[3])},{"distance",PadCopperContactCore.SegmentRectDistance(D("ax"),D("ay"),D("bx"),D("by"),p[0],p[1],p[2],p[3])}}:new JsonObject(),
+                    "via"=>R("pad") is var p?new JsonObject{{"touches",PadCopperContactCore.ViaTouches(D("cx"),D("cy"),D("diameter"),p[0],p[1],p[2],p[3])}}:new JsonObject(),
+                    "rects"=>(R("a"),R("b")) is var (a,b)?new JsonObject{{"touches",PadCopperContactCore.RectsTouch(a[0],a[1],a[2],a[3],b[0],b[1],b[2],b[3])}}:new JsonObject(),
+                    "layers"=>new JsonObject{{"share",PadCopperContactCore.LayersShare(I("pad"),I("copper"),I("multi"))}},
+                    "summary"=>PadCopperContactCore.Summary(raw["hits"]!.AsArray().Select(v=>(v![0]!.GetValue<string>(),v[1]?.GetValue<string>()))),
+                    var op=>throw new ArgumentException("unknown op "+op)
+                };
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
             case "design-churn":
             {
                 var raw=ProviderDocuments.Read(Required(options,"input"));
