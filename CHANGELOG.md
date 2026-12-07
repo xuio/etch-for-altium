@@ -160,6 +160,13 @@ which always share one version number.
   the net graph, `etch islands` and `etch circuit` treat a part typed Net Tie as a net tie whatever its
   designator. `etch lint` flags footprints whose copper joins pads but are not typed Net Tie, Net Tie
   footprints with no joint, and net-tie symbols without the type.
+- `pcb.panel.inspect` / `pcb.panel.plan` / `pcb.panel.apply`: fabrication panels as Altium's own embedded board
+  array: N x M boards with V-score lines or routed slots with breakaway tabs, rails, fiducials and tooling holes;
+  the panel PcbDoc is created and added to the project, and a second plan finds nothing to change. The plan reports
+  parts that cross the board outline into a neighbouring board, a rail or out of the panel (`part_overhang`), and
+  suggests a routed layout that clears them.
+- `outjob.outputs.plan` / `outjob.outputs.apply`: `outputs[].source` picks the PcbDoc of a PCB output in a project
+  with more than one board (for example a board and its panel).
 
 ### Fixed
 

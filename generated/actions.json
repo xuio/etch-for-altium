@@ -2619,6 +2619,46 @@
       }
     },
     {
+      "action": "pcb.panel.apply",
+      "description": "Create or converge a panel PcbDoc: native embedded board array, outline with rails, fiducials, tooling holes, V-score lines or routed cutouts; save/reopen readback and project membership.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_project_sha256": "handle",
+        "expected_sha256": "handle",
+        "panel": "value",
+        "path": "output-path",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.panel.inspect",
+      "description": "Inspect a panel PcbDoc: native embedded board arrays (source document, row/column count and spacing, rotation, mirror, origin mode), outline, fiducials, tooling holes, V-score lines and routed cutouts.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.panel.plan",
+      "description": "Lay out an N x M panel of a source board (rails, fiducials, tooling holes, V-score or routed tabs) and compare it with the panel PcbDoc; a converged panel plans no changes.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "panel": "value",
+        "path": "output-path",
+        "project_path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.planes.apply",
       "description": "Manage internal planes and ownership-scoped split planes with exact rollback/readback; explicit teardrop topology uses pcb.teardrops.apply.",
       "effect": "write-design",

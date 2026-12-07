@@ -183,6 +183,27 @@ static int Run(string[] args)
                 var projected = DesignMerkle.IrNumbers(JsonNode.Parse(File.ReadAllText(Required(options, "spec"))));
                 Console.WriteLine(new JsonObject { ["value"] = projected, ["content_hash"] = DesignMerkle.QualifiedHash(projected!) }.ToJsonString()); return 0;
             }
+            case "panel-layout":
+            {
+                // PanelLayoutCore for {"panel": {...}, "board_size_nm": [w, h]}; layout errors print {"error": code}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var size = spec["board_size_nm"]!.AsArray();
+                // Optional "parts": [{"designator", "rect_nm": [x1, y1, x2, y2]}] adds the part overhang report.
+                try
+                {
+                    var computed = PanelLayoutCore.Compute(spec["panel"]!.AsObject(), size[0]!.GetValue<long>(), size[1]!.GetValue<long>());
+                    var json = PanelLayoutCore.ToJson(computed);
+                    if (spec["parts"] is JsonArray parts)
+                        json["part_overhang"] = PanelLayoutCore.OverhangReport(computed, parts.Select(part =>
+                        {
+                            var rect = part!["rect_nm"]!.AsArray().Select(value => value!.GetValue<long>()).ToArray();
+                            return new PanelLayoutCore.PartExtent(part["designator"]!.GetValue<string>(), rect[0], rect[1], rect[2], rect[3]);
+                        }));
+                    Console.WriteLine(json.ToJsonString());
+                }
+                catch (PanelLayoutException error) { Console.WriteLine(new JsonObject { ["error"] = error.Code, ["message"] = error.Message }.ToJsonString()); }
+                return 0;
+            }
             case "maintenance-selection":
             {
                 // MaintenanceSelection policy for {"operation","requested":[ids],"found":[ids]}.
