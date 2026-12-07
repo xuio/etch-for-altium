@@ -24,6 +24,10 @@ which always share one version number.
   now analyses the nets on the moved components' pads (`IPCB_Board.AnalyzeNet`) before the save and lists them as
   `reanalyzed_nets` in the result and receipt. A board saved by an earlier version is repaired once with
   `pcb.maintenance.run` operation `reanalyze-nets`.
+- Room placement and footprint update: `pcb.room.apply` (component placement: move, turn, flip) and
+  `pcb.footprints_update.apply` (footprint swap) saved the same stale connection lines, so the next read-only
+  inspection of the saved board failed. Both now analyse the nets on the changed components' pads before the save
+  and list them as `reanalyzed_nets` in the result. The other PCB write actions do not move components.
 - PCB board-state apply: moving a component whose footprint carries its own copper (for example a net-tie joint)
   no longer fails with `UNRELATED_BOARD_CHURN`. Route segments that belong to a footprint are tagged with the
   component's key in the pulled IR (codec 2.5.4), and the retention check counts the moved components' own
