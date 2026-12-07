@@ -55,7 +55,8 @@ internal static class ConnectivityActions
                         full_unique_id = Optional(pin.DM_FullUniqueId),
                         sheet = Optional(pin.DM_SheetName),
                         hidden = Optional(pin.DM_IsHidden),
-                        inferred_from_harness = Optional(pin.DM_IsInferredFromHarness)
+                        inferred_from_harness = Optional(pin.DM_IsInferredFromHarness),
+                        electrical = Optional(() => pin.DM_Electrical().ToString())
                     });
             for (var portIndex = 0; portIndex < net.DM_PortCount(); portIndex++)
                 if (net.Internal_DM_Ports(portIndex) is INetItem port)
@@ -110,6 +111,7 @@ internal static class ConnectivityActions
             parts,
             net_classes = netClasses,
             component_classes = componentClasses,
+            differential_pairs = DifferentialPairs(document),
             authority = "AD26 compiled EDP flattened document; schematic edits remain wires/labels/ports/directives rather than synthetic net objects"
         };
     }
@@ -387,6 +389,21 @@ internal static class ConnectivityActions
         }
     }
 
+    /// <summary>Compiled differential pairs (positive/negative net names) of the flattened document, sorted.</summary>
+    private static object[] DifferentialPairs(IDocument document)
+    {
+        var rows = new List<(string Positive, string Negative)>();
+        for (var index = 0; index < document.DM_DifferentialPairCount(); index++)
+            if (document.Internal_DM_DifferentialPairs(index) is IDifferentialPair pair)
+            {
+                var positive = (pair.Internal_DM_PositiveNet() as INet)?.DM_NetName() ?? "";
+                var negative = (pair.Internal_DM_NegativeNet() as INet)?.DM_NetName() ?? "";
+                if (positive.Length > 0 && negative.Length > 0)
+                    rows.Add((positive, negative));
+            }
+        return rows.OrderBy(row => row.Positive, StringComparer.Ordinal).ThenBy(row => row.Negative, StringComparer.Ordinal)
+            .Select(row => (object)new { positive_net = row.Positive, negative_net = row.Negative }).ToArray();
+    }
     private static object[] Classes(IDocument document, bool netClass)
     {
         var count = netClass ? document.DM_NetClassCount() : document.DM_ComponentClassCount();

@@ -13,6 +13,21 @@ which always share one version number.
   and `.export`, with these limits: generated tables only on the first sheet, a new fabrication view draws only the
   board outline, Altium prints the drill table's Plated column with fixed Russian yes/no words, and there is no title
   block or sheet template.
+- `etch ask`: declarative, read-only questions over the compiled design: unconnected and single-pin nets, the
+  unconnected pins of a part, nets with more than one driver (Output/IO/OpenCollector/Power pins), every pin on a
+  net with its part, value and electrical type, power rails, diff pairs, net and component classes, parts by
+  kind/parameter/footprint, the effect of a variant (Not Fitted parts, alternates) and nets that cross sheets.
+  It supports filters, field selection, `--group-by` (a part inventory) and a row limit with a refine hint.
+  It has no code path. MCP tool `etch_ask`, allowed in read-only mode.
+- `etch summary`: one-call overview (sheet hierarchy, counts, part-kind histogram with reasons, rails, classes,
+  pairs, variants, parameter names, compile state and staleness, ERC configuration counts). MCP tool `etch_summary`.
+- `etch erc-config`: the project's ERC configuration (each violation type's level, the disabled ones, the connection
+  matrix and its reporting cells) through the native project options; read-only, no compile. MCP tool
+  `etch_erc_config`.
+- Design export 1.6.0: pins carry their electrical type (`pin_types`), and the export carries schematic
+  differential pairs, per-variant variations, the sheet hierarchy and the compile state when Altium reports them
+  (`schematic.connectivity.inspect` pins `electrical` and `differential_pairs`, `variant.inspect` `variations`,
+  snapshot documents `child_documents`).
 - `etch render` highlight focus for documents: `--highlight-part` (InComponent), `--net-class` (InNetClass),
   `--component-class` (InComponentClass) and `--query` (any Altium query) become one Altium highlight, terms joined
   with `Or`, shown with Altium's own method `--highlight-mode dim|filter|dim-thicken|graph-thicken` (default dim:

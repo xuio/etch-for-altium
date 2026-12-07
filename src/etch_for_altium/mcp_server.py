@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 from typing import Any, Callable
 
-from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
+from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
 from . import etch_mcp_catalog, etch_platform
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
@@ -180,6 +180,43 @@ DAILY_TOOLS = [
                              "no_cache": {"type": "boolean", "description": "Re-read the design even when an export is cached"},
                              "sections": _STRINGS},
                             [])},
+    {"name": "etch_ask", "description": (
+        "Like `etch ask`: a declarative read-only question over the compiled design (nets, pins, parts, classes, "
+        "diff_pairs, sheets, variants) - filters, field selection and grouping, no code. Presets: "
+        + "; ".join(f"{name} = {text}" for name, (_s, _w, _f, text) in etch_netquery.PRESETS.items())
+        + ". where: 'FIELD OP VALUE' (all must hold; = != < <= > >= ~glob; a|b any of; list fields match any item and "
+        "< > compare their length; param.<name> on parts). A net's `pins` field joins its pins with part kind, value "
+        "and electrical type; `drivers` counts Output/IO/OpenCollector/Power pins. variant applies Not Fitted parts and "
+        "alternates. group_by returns one row per value (a part inventory). Results stop at limit (default 50) with a "
+        "refine hint. Run etch_summary first to learn the sheets, rails, classes and parameter names." + _SNAPSHOT_READ
+        + _LOCAL_PATHS),
+     "inputSchema": _schema({"source": {"type": "string", "description": "nets|pins|parts|classes|diff_pairs|sheets|variants or a preset"},
+                             "project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
+                                                                          "omit with snapshot"},
+                             "snapshot": _SNAPSHOT_ARG, "where": _STRINGS, "select": _STRINGS,
+                             "group_by": {"type": "string"}, "sort": {"type": "string", "description": "field, -field = descending"},
+                             "variant": {"type": "string"}, "limit": {"type": "integer", "description": "default 50, 0 = all"},
+                             "no_cache": {"type": "boolean", "description": "Re-read the design even when an export is cached"}},
+                            ["source"])},
+    {"name": "etch_summary", "description": (
+        "Like `etch summary`: one-call orientation - sheet hierarchy, component/net/pin counts, a part-kind histogram "
+        "with the reasons, power rails, net/component classes, diff pairs, variants, parameter names, compile state "
+        "(stale = Altium reported the project needs a compile) and, for a live project, the ERC configuration counts. "
+        "Call it before etch_ask." + _SNAPSHOT_READ + _LOCAL_PATHS),
+     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
+                                                                          "omit with snapshot"},
+                             "snapshot": _SNAPSHOT_ARG,
+                             "erc": {"type": "boolean", "description": "Read the ERC configuration (default: true for a .PrjPcb)"},
+                             "no_cache": {"type": "boolean", "description": "Re-read the design even when an export is cached"}},
+                            [])},
+    {"name": "etch_erc_config", "description": (
+        "Like `etch erc-config`: the project's ERC configuration read natively from the project options (no compile, "
+        "nothing written): every violation type with its level (fatal/error/warning/no_report), the disabled ones, and "
+        "the connection matrix (pin/port/sheet-entry type pairs) with the cells that report. A saved project-options "
+        ".json needs no host." + _LOCAL_PATHS),
+     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or saved project-options .json"},
+                             "all": {"type": "boolean", "description": "Every violation row (default: errors and fatals plus counts)"}},
+                            ["project"])},
     {"name": "etch_trace", "description": (
         "Like `etch trace`: the parts and nets within `depth` part-hops of start nets/parts over the design export, "
         "stopping at supply/ground-like nets (name-classified; every stop is listed with its reason). through/stop "
@@ -923,6 +960,41 @@ def _daily_export(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
     return {**value, **extras}
 
 
+def _daily_ask(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    document, extras = _design_document(bridge, arguments, log, use_cache=not arguments.get("no_cache"))
+    limit = arguments.get("limit")
+    result = etch_netquery.query(document, str(arguments["source"]), where=_strings(arguments.get("where")),
+                                 select=_strings(arguments.get("select")) or None, group_by=arguments.get("group_by"),
+                                 sort=arguments.get("sort"), variant=arguments.get("variant"),
+                                 limit=etch_netquery.DEFAULT_LIMIT if limit is None else int(limit))
+    warnings = list(extras.pop("warnings", []) or []) + etch_ops.partial_warnings(document)
+    return {**result, **({"warnings": warnings} if warnings else {}), **extras}
+
+
+def _erc_document(bridge: Any, project: str, log: Log) -> dict:
+    if str(project).lower().endswith(".json"):
+        return etch_netquery.erc_config(json.loads(Path(project).expanduser().read_text(encoding="utf-8")))
+    etch_ops.require_resolvable(project)
+    return etch_ops.erc_config(bridge, _stager(bridge, log), project)
+
+
+def _daily_summary(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    document, extras = _design_document(bridge, arguments, log, use_cache=not arguments.get("no_cache"))
+    project = str(arguments.get("project") or "")
+    live = project.lower().endswith(".prjpcb") and not _snapshot_handle(arguments)
+    erc = _erc_document(bridge, project, log) if arguments.get("erc", live) and live else None
+    warnings = list(extras.pop("warnings", []) or []) + etch_ops.partial_warnings(document)
+    return {**etch_netquery.summary(document, erc=erc), **({"warnings": warnings} if warnings else {}), **extras}
+
+
+def _daily_erc_config(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    result = _erc_document(bridge, str(arguments["project"]), log)
+    if not arguments.get("all"):
+        result = {**result, "severity": [row for row in result["severity"] if row["level"] in ("error", "fatal")],
+                  "severity_rows": "errors and fatals only (all=true for every row)"}
+    return result
+
+
 def _daily_islands(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     document, extras = _design_document(bridge, arguments, log, use_cache=not arguments.get("no_cache"))
     # Inline ``rules`` replace a ``rules_path`` entry with the same pattern; precedence between different patterns is
@@ -1229,6 +1301,9 @@ DAILY_ROUTES: dict[str, tuple[Callable[[dict[str, Any]], bool], Callable[[Any, d
     "etch_mcad": (lambda arguments: True, _daily_mcad),
     "etch_export": (lambda arguments: True, _daily_export),
     "etch_islands": (lambda arguments: True, _daily_islands),
+    "etch_ask": (lambda arguments: True, _daily_ask),
+    "etch_summary": (lambda arguments: True, _daily_summary),
+    "etch_erc_config": (lambda arguments: True, _daily_erc_config),
     "etch_view": (lambda arguments: True, _daily_view),
     "etch_trace": (lambda arguments: True, _daily_trace),
     "etch_spatial": (lambda arguments: True, _daily_spatial),
@@ -1251,7 +1326,7 @@ DAILY_ROUTES: dict[str, tuple[Callable[[dict[str, Any]], bool], Callable[[Any, d
 
 
 #: Daily tools that read a snapshot offline when a handle is given: no host client is built for them.
-SNAPSHOT_READERS = {_daily_view, _daily_export, _daily_islands, _daily_trace, _daily_spice}
+SNAPSHOT_READERS = {_daily_view, _daily_export, _daily_islands, _daily_trace, _daily_spice, _daily_ask, _daily_summary}
 
 
 def _daily_error(exc: BaseException, bridge: Any) -> dict[str, Any]:

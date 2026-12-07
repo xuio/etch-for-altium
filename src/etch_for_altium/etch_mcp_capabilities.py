@@ -1205,6 +1205,16 @@ VERBS: dict[str, dict] = {
         "main": "value", "no_cache": "value", "project": "input-path", "r_bridge": "value",
         "rules": "input-path", "snapshot_handle": "value",
     }),
+    'ask': _d('read', {
+        "group_by": "value", "limit": "value", "no_cache": "value", "project": "input-path",
+        "select": "value", "snapshot_handle": "value", "sort": "value", "source": "value", "variant": "value",
+        "where": "value",
+    }),
+    'summary': _d('read', {
+        "erc": "input-path", "no_cache": "value", "no_erc": "value", "project": "input-path",
+        "snapshot_handle": "value",
+    }),
+    'erc-config': _d('read', {"all": "value", "project": "input-path"}),
     'trace': _d('read', {
         "depth": "value", "max_fanout": "value", "net": "value", "no_cache": "value", "part": "value",
         "project": "input-path", "snapshot_handle": "value", "stop": "value", "stop_kinds": "value",
@@ -1387,6 +1397,12 @@ TOOLS: dict[str, dict] = {
         "main": "value", "no_cache": "value", "project": "input-path", "r_bridge": "value",
         "rules": "input-path", "rules_path": "input-path", "sections": "value", "snapshot": "value",
     }),
+    'etch_ask': _d('read', {
+        "group_by": "value", "limit": "value", "no_cache": "value", "project": "input-path", "select": "value",
+        "snapshot": "value", "sort": "value", "source": "value", "variant": "value", "where": "value",
+    }),
+    'etch_summary': _d('read', {"erc": "value", "no_cache": "value", "project": "input-path", "snapshot": "value"}),
+    'etch_erc_config': _d('read', {"all": "value", "project": "input-path"}),
     'etch_trace': _d('read', {
         "depth": "value", "max_fanout": "value", "nets": "value", "no_cache": "value", "parts": "value",
         "project": "input-path", "snapshot": "value", "stop": "value", "stop_kinds": "value", "through": "value",

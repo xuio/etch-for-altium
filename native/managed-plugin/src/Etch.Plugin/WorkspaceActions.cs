@@ -1151,7 +1151,18 @@ internal static class WorkspaceActions
                 internal_name = variant.DM_Name(),
                 unique_id = variant.DM_UniqueId(),
                 variation_count = variant.DM_VariationCount(),
-                overwrites_pcb_footprint = variant.DM_OverwritePCBFootprint()
+                overwrites_pcb_footprint = variant.DM_OverwritePCBFootprint(),
+                variations = Enumerable.Range(0, variant.DM_VariationCount())
+                    .Select(i => IProjectVariantHelper.DM_Variations(variant, i))
+                    .Where(v => v is not null)
+                    .Select(v => new
+                    {
+                        designator = v!.DM_PhysicalDesignator(),
+                        kind = IComponentVariationHelper.DM_VariationKind(v).ToString(),
+                        alternate_part = v.DM_AlternatePart() ?? ""
+                    })
+                    .OrderBy(v => v.designator, StringComparer.Ordinal)
+                    .ToArray()
             });
         }
         return new

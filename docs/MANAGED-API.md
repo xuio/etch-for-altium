@@ -2783,6 +2783,39 @@ is fail-safe, and any other dialog fails the action closed. Both actions hash th
 source first, restore a clean document's modified flag and fail with
 `500 QUERY_MUTATED_FILE` if the bytes changed; nothing is saved.
 
+### Compiled-design questions (`etch ask`, `etch summary`, `etch erc-config`)
+
+These are client-side reads; they add no host action. `etch ask` and `etch summary` read the design export
+(`org.etch.design-export` 1.6.0), live, cached, saved or from a snapshot, and run no user code. A query names a
+source (`nets`, `pins`, `parts`, `classes`, `diff_pairs`, `sheets`, `variants`) or a preset (`multi-driver`,
+`single-pin-nets`, `unconnected-pins`, `rails`, `cross-sheet`, `diff-pairs`, `classes`, `hierarchy`,
+`variants`). It can add filters (`FIELD OP VALUE`, all must hold; `= != < <= > >= ~`; `a|b` matches any of them), a
+field list, `group_by` (one row per value with `count` and `members`) and a variant. Results stop at `limit`
+(default 50) with `truncated` and a refine `hint`. A net's `pins` field joins each pin with its part kind, value
+and electrical type. `drivers` counts Output, IO, OpenCollector and Power pins. A variant removes the pins of its
+Not Fitted parts from every net and puts each alternate part in `mpn`.
+
+The export reads these fields from the compiled model:
+
+- `schematic.connectivity.inspect` / the `schematic-connectivity` scope: each pin carries `electrical`
+  (`INetItem.DM_Electrical`), and the result carries `differential_pairs` (positive and negative net names from
+  the flattened document's `DM_DifferentialPairs`).
+- `variant.inspect` / the `project` scope: each variant carries `variations` (`designator`, `kind` from
+  `DM_VariationKind`, `alternate_part`).
+- project snapshot documents carry `child_documents`, the file names of the sheets their sheet symbols reference
+  (`IDocument.DM_ChildDocuments`).
+
+The export writes these to `components[*].pin_types`, `classes.schematic_differential_pairs`,
+`project.variant_variations` and `project.sheet_hierarchy`. It also writes `project.compile` (`compiled`,
+`needs_compile`, `violation_count`), and `etch summary` reports `stale` from it. Older exports lack these keys.
+In that case, driver filters and the hierarchy return a note instead of an answer.
+
+`etch erc-config` reads the existing `project.options.pull`, which uses the typed project option getters
+`IProject.DM_ErrorLevels` and `IProjectProperties.DM_ErrorLevelsForConnections`. It is read-only, needs no
+compile and saves nothing. It returns `org.etch.erc-config`: each violation type with its level (`fatal`, `error`,
+`warning`, `no_report`), the disabled types, `severity_counts`, the connection matrix as source -> target -> level,
+and the cells that report.
+
 ### DRC display (`render.document` `drc`)
 
 `drc: true` (PcbDoc only) runs Altium's batch DRC (`IPCB_Board.RunBatchDesignRuleCheck`, the

@@ -20,7 +20,7 @@ from typing import Any, Callable
 from .library_form import COMPONENT_KIND_DEFAULT, FormError, canonical_component_kind
 
 SCHEMA = "org.etch.design-export"
-VERSION = "1.5.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BOM scope reports it
+VERSION = "1.6.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BOM scope reports it
 # 1.2.0: components carry "pin_names" and "sheet_position"; placement and board outline are relative to the board
 # origin (board "origin_mm", "coordinate_frame": "board-origin"; "absolute" when the scope reports no origin)
 # 1.3.0: components carry "pcb_parameters" (the parameters the PCB component holds itself) and the board carries
@@ -30,6 +30,12 @@ VERSION = "1.5.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BO
 # ("Clearance", not 0). :func:`upgrade` reads every older export in this form.
 # 1.5.0: components carry "component_kind" (the schematic component type: "net_tie", "jumper", ...) and
 # "pcb_component_kind" (the placed footprint's) when it is not "standard"; a standard part's entry is unchanged
+# 1.6.0: components carry "pin_types" (pin -> Altium pin electrical type: "Input", "IO", "Output", "OpenCollector",
+# "Passive", "HiZ", "OpenEmitter", "Power") when the compiled connectivity reports it; "classes" carries
+# "schematic_differential_pairs" and "project" carries "variant_variations" (variant -> designator -> kind/alternate)
+# when the readback reports them; "project" carries "sheet_hierarchy" (SchDoc -> child SchDocs) and "compile"
+# (compiled, needs_compile, violation_count of the project scope). Older exports
+# simply lack these keys.
 DIFF_SCHEMA = "org.etch.design-diff"
 #: 1.3.0: component parameter changes are per parameter ({"added", "removed", "changed"}), rotations compare mod 360
 #: 1.4.0: PCB-side component parameter changes as "pcb_parameters" (same groups), when both exports report them
@@ -215,9 +221,12 @@ def normalize(state: dict) -> dict:
         for pin in net.get("pins") or []:
             if pin.get("pin_name") and pin.get("designator") in components:
                 components[pin["designator"]].setdefault("pin_names", {})[str(pin["pin"])] = str(pin["pin_name"])
+            if pin.get("electrical") and pin.get("designator") in components:
+                components[pin["designator"]].setdefault("pin_types", {})[str(pin["pin"])] = pin_type(pin["electrical"])
     for entry in components.values():
-        if "pin_names" in entry:
-            entry["pin_names"] = dict(sorted(entry["pin_names"].items(), key=lambda pair: _natural(pair[0])))
+        for key in ("pin_names", "pin_types"):
+            if key in entry:
+                entry[key] = dict(sorted(entry[key].items(), key=lambda pair: _natural(pair[0])))
 
     outline = board.get("board_outline") or {}
     segments = [{"line": [[rel(t.get("x1_mm"), ox), rel(t.get("y1_mm"), oy)], [rel(t.get("x2_mm"), ox), rel(t.get("y2_mm"), oy)]]}
@@ -239,11 +248,16 @@ def normalize(state: dict) -> dict:
         "project": {"name": _basename(state.get("project_path")),
                     "parameters": {row.get("name"): row.get("value") for row in (project.get("project_parameters") or {}).get("variables") or []},
                     "variants": sorted(row.get("name") or row.get("description") or "" for row in (project.get("variants") or {}).get("variants") or []),
-                    "documents": sorted(_basename(row.get("path") if isinstance(row, dict) else row) for row in project.get("documents") or [])},
+                    "documents": sorted(_basename(row.get("path") if isinstance(row, dict) else row) for row in project.get("documents") or []),
+                    **({"variant_variations": variations} if (variations := _variant_variations(project)) else {}),
+                    **({"sheet_hierarchy": tree} if (tree := _sheet_hierarchy(project)) else {}),
+                    **({"compile": {key: project[key] for key in ("compiled", "needs_compile", "violation_count") if key in project}}
+                       if any(key in project for key in ("compiled", "needs_compile", "violation_count")) else {})},
         "components": dict(sorted(components.items(), key=lambda pair: _natural(pair[0]))),
         "nets": dict(sorted(nets.items())),
         "classes": {"schematic_net_classes": schematic.get("net_classes") or [],
                     "schematic_component_classes": schematic.get("component_classes") or [],
+                    **({"schematic_differential_pairs": schematic["differential_pairs"]} if schematic.get("differential_pairs") else {}),
                     "pcb": [{"name": row.get("name"), "kind": row.get("member_kind"), "members": sorted(row.get("members") or [])}
                             for row in pcb_classes]},
         "board": {"file": _basename(board.get("board_file_name")), "dimensions_mm": [_mm((board.get("board_dimensions") or {}).get("width_mm")),
@@ -261,6 +275,44 @@ def normalize(state: dict) -> dict:
     }
     document["content_sha256"] = _content_sha256(document)
     return document
+
+
+#: Altium's pin electrical types (``TPinElectrical``) by their compact export name.
+PIN_TYPES = ("Input", "IO", "Output", "OpenCollector", "Passive", "HiZ", "OpenEmitter", "Power")
+
+
+def pin_type(value: Any) -> str:
+    """``eElectricOpenCollector`` / ``Open Collector`` / ``opencollector`` -> ``OpenCollector``; unknown text unchanged."""
+    text = str(value).strip()
+    key = re.sub(r"[^a-z]", "", text.lower().removeprefix("eelectric").removeprefix("epin"))
+    return next((name for name in PIN_TYPES if name.lower() == key), text)
+
+
+def _variant_variations(project: dict) -> dict:
+    """variant name -> designator -> {"kind": "not_fitted"|"alternate"|..., "alternate_part"} (variants that report them)."""
+    result = {}
+    for row in (project.get("variants") or {}).get("variants") or []:
+        rows = row.get("variations")
+        if not isinstance(rows, list):
+            continue
+        name = row.get("name") or row.get("description") or ""
+        result[name] = {str(v.get("designator")): {"kind": _variation_kind(v.get("kind")),
+                                                    **({"alternate_part": v["alternate_part"]} if v.get("alternate_part") else {})}
+                        for v in rows if v.get("designator")}
+    return dict(sorted(result.items()))
+
+
+def _sheet_hierarchy(project: dict) -> dict:
+    """SchDoc name -> the SchDoc names its sheet symbols reference, for project readbacks that report ``child_documents``."""
+    rows = [row for row in project.get("documents") or [] if isinstance(row, dict) and "child_documents" in row]
+    return {_basename(row.get("path")): sorted(row.get("child_documents") or []) for row in
+            sorted(rows, key=lambda row: str(_basename(row.get("path")))) if str(row.get("path") or "").lower().endswith(".schdoc")}
+
+
+def _variation_kind(value: Any) -> str:
+    """``eVariation_NotFitted`` -> ``not_fitted``, ``eVariation_Alternate`` -> ``alternate``."""
+    text = str(value or "").removeprefix("eVariation_")
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", "_", text).lower() or "unknown"
 
 
 def _bom_lines(components: dict[str, dict]) -> list[dict]:

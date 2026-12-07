@@ -14,7 +14,7 @@ from typing import Any
 
 from .etch_product import env_get, env_has
 from . import etch_cli_ux as ux
-from . import etch_actions, etch_board, etch_ibis, etch_circuit, etch_daily, etch_design, etch_islands, etch_mcad, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
+from . import etch_actions, etch_board, etch_ibis, etch_circuit, etch_daily, etch_design, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
 from .etch_client import _print, url_given
 from .managed_bridge import JobDetached, JobInterrupted, JobWaitTimeout, ManagedBridgeError
 from .schematic_state import DRC_NOT_IN_DOMAIN
@@ -156,6 +156,69 @@ def _islands(args: argparse.Namespace) -> int:
     else:
         print("\n".join(etch_islands.format_text(report)))
     return getattr(args, "_snapshot_exit", 0)
+
+
+def _netq_error(exc: BaseException) -> int:
+    code = (exc.code if isinstance(exc, etch_snapshot.SnapshotError) else "QUERY_INVALID"
+            if isinstance(exc, etch_netquery.QueryError) else "QUERY_INPUT_" + type(exc).__name__.upper())
+    ux.emit_error({"error": {"code": code, "message": str(exc)}}, indent=None)
+    return 2
+
+
+def _ask_design(args: argparse.Namespace) -> int:
+    """``etch ask``: a declarative read-only question over the compiled design (export, saved .json or snapshot)."""
+    try:
+        document = _load_export(args, args.project)
+        result = etch_netquery.query(document, args.source, where=args.where or [],
+                                     select=[name.strip() for name in args.select.split(",")] if args.select else None,
+                                     limit=args.limit, variant=args.variant, sort=args.sort, group_by=args.group_by)
+    except (etch_snapshot.SnapshotError, ValueError, OSError) as exc:
+        return _netq_error(exc)
+    if args.json:
+        _print(result)
+    else:
+        print("\n".join(etch_netquery.format_text(result)))
+    return getattr(args, "_snapshot_exit", 0)
+
+
+def _erc_read(args: argparse.Namespace, project: str) -> dict:
+    """The ERC configuration: a saved ``project.options.pull`` .json (no host) or a live native read of the project."""
+    if project.lower().endswith(".json"):
+        return etch_netquery.erc_config(json.loads(Path(project).expanduser().read_text(encoding="utf-8")))
+    bridge = _bridge(args)
+    return etch_ops.erc_config(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), project)
+
+
+def _summary(args: argparse.Namespace) -> int:
+    """``etch summary``: one-call project overview; folds in the ERC configuration of a live project."""
+    try:
+        document = _load_export(args, args.project)
+        erc = None
+        if args.erc:
+            erc = _erc_read(args, args.erc)
+        elif (args.project or "").lower().endswith(".prjpcb") and not etch_snapshot.handle_from(args) and not args.no_erc:
+            erc = _erc_read(args, args.project)
+        result = etch_netquery.summary(document, erc=erc)
+    except (etch_snapshot.SnapshotError, ValueError, OSError) as exc:
+        return _netq_error(exc)
+    if args.json:
+        _print(result)
+    else:
+        print("\n".join(etch_netquery.format_summary(result)))
+    return getattr(args, "_snapshot_exit", 0)
+
+
+def _erc_config(args: argparse.Namespace) -> int:
+    """``etch erc-config``: the project's ERC levels and connection matrix (native read, no compile)."""
+    try:
+        result = _erc_read(args, args.project)
+    except (ValueError, OSError) as exc:
+        return _netq_error(exc)
+    if args.json:
+        _print(result)
+    else:
+        print("\n".join(etch_netquery.format_erc(result, all_rows=args.all)))
+    return 0
 
 
 def _snapshot_operand(parser: argparse.ArgumentParser) -> None:
@@ -585,7 +648,8 @@ CORE_COMMANDS = ux.VISIBLE_COMMANDS
 #: Not ``fetch``: its path is where the host copy lands, and a missing local file is simply fetched.
 _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "outputs": ("project",),
                 "render": ("path",), "pull": ("path",), "apply": ("path", "desired", "desired_positional"),
-                "export": ("project",), "islands": ("project",), "trace": ("project",), "spice": ("project",),
+                "export": ("project",), "islands": ("project",), "ask": ("project",), "summary": ("project",),
+                "erc-config": ("project",), "trace": ("project",), "spice": ("project",),
                 "snapshot": ("project",), "find": ("document",), "show": ("document",), "open": ("project",),
                 "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
@@ -1088,6 +1152,38 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     islands_p.add_argument("--main", help="Net whose island is the reference (default: the island holding GND)")
     islands_p.add_argument("--json", action="store_true", help="Full report: islands, barriers, bridges, every part's kind/role/reason")
     islands_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    ask_p = sub.add_parser("ask", help="Declarative questions over the compiled nets: unconnected pins, drivers, rails, "
+                                       "pins of a net, parts by parameter, classes, pairs, sheets, variants")
+    ask_p.add_argument("source", help=f"{', '.join(etch_netquery.SOURCES)} or a preset: "
+                                      + "; ".join(f"{name} ({text})" for name, (_s, _w, _f, text) in etch_netquery.PRESETS.items()))
+    ask_p.add_argument("project", nargs="?",
+                       help="Local .PrjPcb, host project path, or a saved `etch export` .json (no host); omit with --snapshot")
+    _snapshot_operand(ask_p)
+    ask_p.add_argument("--where", action="append", metavar="FIELD OP VALUE",
+                       help="Filter, repeatable (all must hold): = != < <= > >= ~ (glob); a|b = any of; list fields match "
+                            "any item, < > compare their length; param.<name> reads a part parameter")
+    ask_p.add_argument("--select", help="Comma list of fields to return (* = all)")
+    ask_p.add_argument("--group-by", help="One row per value of this field with count and members (a part inventory)")
+    ask_p.add_argument("--sort", help="Sort by this field (-field = descending)")
+    ask_p.add_argument("--variant", help="Apply this variant: Not Fitted parts leave every net, alternates replace the part number")
+    ask_p.add_argument("--limit", type=int, default=etch_netquery.DEFAULT_LIMIT, help="Rows returned (default 50; 0 = all)")
+    ask_p.add_argument("--json", action="store_true", help="JSON result")
+    ask_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    summary_p = sub.add_parser("summary", help="Project overview: sheets, counts, part kinds, rails, classes, pairs, variants, "
+                                               "parameters, compile state, ERC configuration")
+    summary_p.add_argument("project", nargs="?",
+                           help="Local .PrjPcb, host project path, or a saved `etch export` .json (no host); omit with --snapshot")
+    _snapshot_operand(summary_p)
+    summary_p.add_argument("--erc", metavar="PROJECT_OR_JSON", help="Read the ERC configuration from this project or saved "
+                                                                    "project-options .json (default: the live project)")
+    summary_p.add_argument("--no-erc", action="store_true", help="Skip the ERC configuration read")
+    summary_p.add_argument("--json", action="store_true", help="JSON result")
+    summary_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    erc_p = sub.add_parser("erc-config", help="ERC configuration: each violation type's level and the connection matrix "
+                                              "(native read, no compile)")
+    erc_p.add_argument("project", help="Local .PrjPcb, host project path, or a saved project-options .json (no host)")
+    erc_p.add_argument("--all", action="store_true", help="List every violation type, not only errors and fatals")
+    erc_p.add_argument("--json", action="store_true", help="JSON result")
     def trace_stops(p: argparse.ArgumentParser) -> None:
         p.add_argument("--through", action="append", help="Supply/ground-like nets to walk through anyway (glob, comma list)")
         p.add_argument("--stop", action="append", help="Extra nets to stop at (glob, comma list)")
@@ -1821,6 +1917,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 return 2
         if args.command == "islands":
             return _islands(args)
+        if args.command == "ask":
+            return _ask_design(args)
+        if args.command == "summary":
+            return _summary(args)
+        if args.command == "erc-config":
+            return _erc_config(args)
         if args.command == "snapshot" and (args.list or args.prune or args.show_handle is not None or args.scope
                                            or not (args.project or "").lower().endswith(".prjpcb")):
             return _snapshot_read(args)
