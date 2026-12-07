@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **304**.
+Total actions: **305**.
 
 ## connectivity
 
@@ -249,6 +249,7 @@ Total actions: **304**.
 | `project.convergence.apply` | `available` | yes | yes | Apply an exact approved composite plan serially through existing gated member transactions, stop at the first failed dependency, and expose full rollback only when every landed member has a complete journal. |
 | `project.convergence.plan` | `available` | no | yes | Compose existing per-surface native plans into one explicit library-to-output dependency graph and exact ELEVATED-or-higher approval unit. |
 | `project.documents.add` | `available` | yes | yes | Add existing PcbDoc/OutJob/SchDoc/Harness/PcbDwf/WirDoc/LdrDoc documents and SchLib/PcbLib/IntLib/DbLib/SvnDbLib project libraries to a project through the typed project model with hash guard, safe-save, membership readback and rollback; reads back project libraries, library search paths and installed libraries. |
+| `project.import` | `available` | yes | yes | Import another tool's design (EAGLE; KiCad, PADS and OrCAD are refused until proven) as a new Altium project through the ImporterManager controller: CreateImporterFile, Analyze and Import with the importer's default options and no wizard or options dialog; output only into a new or empty candidate folder; native save and close/reload readback of the produced documents. |
 | `project.inspect` | `available` | no | yes | Typed loaded-project document and variant inventory. |
 | `project.parameters.apply` | `available` | yes | yes | Hash-bound create, update, and remove native project variables with save and typed readback. |
 | `project.parameters.inspect` | `available` | no | yes | Inspect native project variables used by schematic templates and special strings. |

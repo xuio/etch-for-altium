@@ -257,7 +257,7 @@ internal static class MultiBoardProjectActions
     }
 
     /// <summary>The new PrjMbd: the workspace's template-free project creation, then a save-as through its server document.</summary>
-    private static object CreateProjectFile(IClient client, RT_Workspace.IWorkspace workspace, string projectPath)
+    internal static object CreateProjectFile(IClient client, RT_Workspace.IWorkspace workspace, string projectPath)
     {
         var kind = NativeNewDocument.Kind(client, projectPath);
         var temporary = workspace.DM_CreateNewDocumentWithoutUsingTemplate(kind);

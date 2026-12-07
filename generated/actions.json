@@ -3186,6 +3186,20 @@
       }
     },
     {
+      "action": "project.import",
+      "description": "Import another tool's design (EAGLE; KiCad, PADS and OrCAD are refused until proven) as a new Altium project through the ImporterManager controller: CreateImporterFile, Analyze and Import with the importer's default options and no wizard or options dialog; output only into a new or empty candidate folder; native save and close/reload readback of the produced documents.",
+      "effect": "write-design",
+      "family": "project",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "format": "value",
+        "output_directory": "output-path",
+        "project_name": "value",
+        "source_paths": "design-doc"
+      }
+    },
+    {
       "action": "project.inspect",
       "description": "Typed loaded-project document and variant inventory.",
       "effect": "read",
