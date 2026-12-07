@@ -191,6 +191,7 @@ internal static class ManagedActions
         "design.draftsman.apply" => DraftsmanStateActions.Apply(client, parameters),
         "design.draftsman.drawing.plan" => DraftsmanDrawingActions.Plan(client, parameters),
         "design.draftsman.drawing.apply" => DraftsmanDrawingActions.Apply(client, parameters),
+        "design.draftsman.drawing.export" => DraftsmanDrawingActions.Export(client, parameters),
         "schematic.refresh" => SchematicStateActions.Refresh(client, parameters),
         "schematic.project.refresh" => SchematicStateActions.RefreshProject(client, parameters),
         "schematic.state.plan" => SchematicStateActions.Plan(parameters),

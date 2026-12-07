@@ -391,6 +391,18 @@
       }
     },
     {
+      "action": "design.draftsman.drawing.export",
+      "description": "Export every sheet of a saved Draftsman drawing to one PDF through the typed silent PDF export of the Draftsman document actions; the drawing bytes stay unchanged.",
+      "effect": "read",
+      "family": "draftsman",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "path": "design-doc",
+        "pdf_path": "output-path"
+      }
+    },
+    {
       "action": "design.draftsman.drawing.plan",
       "description": "Plan a Draftsman assembly or fabrication drawing from a desired spec (pages of assembly/fabrication views, BOM table, notes, drill table, drill view, layer-stack legend) against the typed readback of the PcbDwf; hash-bound to the spec and the native file; a missing document plans its creation.",
       "effect": "read",

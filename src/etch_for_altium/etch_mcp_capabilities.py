@@ -158,6 +158,7 @@ ACTIONS: dict[str, dict] = {
         "expected_plan_hash": "handle", "fault_after": "test-only", "journal_path": "output-path", "path": "design-doc",
         "pcb_path": "design-doc", "project_path": "design-doc", "receipt_path": "output-path",
     }),
+    'design.draftsman.drawing.export': _d('read', {"path": "design-doc", "pdf_path": "output-path"}),
     'design.draftsman.drawing.plan': _d('read', {
         "desired": "value", "path": "design-doc", "pcb_path": "design-doc", "plan_path": "output-path",
         "project_path": "design-doc",

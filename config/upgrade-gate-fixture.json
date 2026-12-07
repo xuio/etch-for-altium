@@ -24,6 +24,7 @@
     "design.draftsman.apply",
     "design.draftsman.capture",
     "design.draftsman.drawing.apply",
+    "design.draftsman.drawing.export",
     "design.draftsman.drawing.plan",
     "design.draftsman.initialize",
     "design.draftsman.plan",

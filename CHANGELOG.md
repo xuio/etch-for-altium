@@ -20,8 +20,12 @@ which always share one version number.
   create and bind a PcbDwf and add assembly and fabrication views, a BOM table, notes, a drill table, a drill view and
   a layer-stack legend through typed calls to the public Draftsman document model, without focus and without template
   items. The plan is bound to the spec and the file hash; apply keeps a byte backup, saves, reopens, reads back and
-  needs an empty second plan, else it restores the file. Experimental: items made this way still lack some of the
-  style state Altium's own placement gives them (see docs/MANAGED-API.md).
+  needs an empty second plan, else it restores the file. New items get the style state Altium's own placement gives
+  them (line styles, scale, component display defaults, note width, measured view frames), so a full assembly or
+  fabrication drawing applies without Altium dialogs. Generated tables (BOM, drill table, layer-stack legend) are
+  accepted on the first sheet only (`DRAFTSMAN_TABLE_FIRST_SHEET_ONLY`). Notes take `width_mm`.
+- `design.draftsman.drawing.export` writes all sheets of a saved Draftsman drawing to one PDF through the typed silent
+  PDF export, without dialogs and without changing the drawing.
 - Net ties: footprints and symbols carry Altium's component type as `spec.component_kind` in the library IR
   (`net_tie`, `net_tie_bom`, `jumper`, `mechanical`, `graphical`, `standard_no_bom`; `standard` is left out, so
   existing libraries hash and plan as before). `etch pull` reads it, `etch apply` writes it and checks it on

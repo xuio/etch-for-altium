@@ -104,6 +104,7 @@ static int Run(string[] args)
                         results.Add(Etch.ProviderData.DraftsmanDrawingCore.Plan("C:\\work\\Drawing.PcbDwf", desired, Etch.ProviderData.ProviderDocuments.QualifiedHash(desired),
                             item["native_sha256"]?.GetValue<string>(), item["observed"]?.DeepClone() as JsonObject, item["project_path"]?.GetValue<string>(), item["pcb_path"]?.GetValue<string>()));
                     }
+                    catch (Etch.ProviderData.DraftsmanDrawingRefusal refusal) { results.Add(new JsonObject { ["error"] = refusal.Message, ["code"] = refusal.Code }); }
                     catch (InvalidDataException error) { results.Add(new JsonObject { ["error"] = error.Message }); }
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;

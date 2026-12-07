@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **306**.
+Total actions: **307**.
 
 ## connectivity
 
@@ -41,6 +41,7 @@ Total actions: **306**.
 | `design.draftsman.apply` | `available` | yes | **release only** | Apply a clean candidate Draftsman plan with typed drill-documentation setters, view preflight, durable journal, byte rollback, reopen/re-pull, empty second plan and native PDF proof. |
 | `design.draftsman.capture` | `available` | no | **release only** | Resolve an IR page address to the exact native CurrentPage object and capture it through the established native Draftsman renderer. |
 | `design.draftsman.drawing.apply` | `available` | yes | yes | Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, native save, close/reopen readback, empty second plan, byte rollback. |
+| `design.draftsman.drawing.export` | `available` | no | yes | Export every sheet of a saved Draftsman drawing to one PDF through the typed silent PDF export of the Draftsman document actions; the drawing bytes stay unchanged. |
 | `design.draftsman.drawing.plan` | `available` | no | yes | Plan a Draftsman assembly or fabrication drawing from a desired spec (pages of assembly/fabrication views, BOM table, notes, drill table, drill view, layer-stack legend) against the typed readback of the PcbDwf; hash-bound to the spec and the native file; a missing document plans its creation. |
 | `design.draftsman.initialize` | `available` | yes | **release only** | Create and bind a candidate PCBDwf from an explicit native template, then prove strict pull and native PDF export. |
 | `design.draftsman.plan` | `available` | no | yes | Build an Altium-free Draftsman plan with exact native, desired, observed, policy and provider guards, including typed drill-table, drill-view and layer-stack-legend intent. |

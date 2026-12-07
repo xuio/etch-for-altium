@@ -1484,22 +1484,37 @@ widen what a request may do.
   `design.draftsman.drawing.plan/apply` manage whole drawings from a small spec
   (`org.etch.draftsman-drawing` 1.0.0: pages of items with `kind` assembly-view,
   fabrication-view, bom, note, drill-table, drill-view or layer-stack-legend, and
-  optional `side`, `at_mm`, `size_mm`, note `lines`). Items are matched by page,
+  optional `side`, `at_mm`, `size_mm`, and for a note `lines` and `width_mm`;
+  Altium numbers note lines itself). Items are matched by page,
   kind and occurrence; items the spec does not name stay. Only typed calls to the
   metadata-public Draftsman model are used: the server document's own editor view
   (`MainServerDocumentEditorView.UI`, shown without focus when it has no view yet),
-  the public item constructors, `Pages`/`Items`, `SourceDocumentName` and
-  `IDrawingDocumentActions.UpdateBoard`. A missing document is created through
-  `OpenNewDocument(PcbDrawing)` and added to the project. Apply is hash-bound,
+  the public item constructors, `Pages`/`Items`/`CurrentPage`, `SourceDocumentName`
+  and `IDrawingDocumentActions.UpdateBoard`. A missing document is created through
+  `OpenNewDocument(PcbDrawing)` and added to the project. A constructed item gets
+  the style state Altium's own placement gives it and the constructors leave
+  unset: the document scale, solid black line styles from the document's
+  thinnest line preset (board shape, component and simplified-drawing lines),
+  default component display settings from the document font, a note width, and,
+  once UpdateBoard has measured the board, a view frame of the board side it
+  shows. Without them the board views raise Altium error dialogs. Generated
+  tables (bom, drill-table, layer-stack-legend) are accepted on the first sheet
+  only (`DRAFTSMAN_TABLE_FIRST_SHEET_ONLY`): on a later sheet Altium raises an
+  error dialog and the table loses its position; put them in their own drawing
+  document. Apply is hash-bound,
   journaled, saves, closes, reopens, reads back and needs an empty second plan;
   any failure restores the file bytes (a created document is removed from the
-  project and deleted). The route compiles only when the Draftsman extension
-  assembly is found (next to the reference System folder, else the installed
-  Altium's extension); otherwise both actions answer 501
-  `DRAFTSMAN_TYPED_ROUTE_NOT_IN_BUILD`. Known gap (Altium 26.12): constructed
-  items lack part of the style state Altium's own placement sets (scale, size and
-  note font are filled in; BOM and layer-stack legend still render with Altium
-  error dialogs), so the route is experimental.
+  project and deleted). The applied operations (in the result and the receipt)
+  list the public properties of each new item that were still unset.
+  `design.draftsman.drawing.export` writes every sheet of a saved drawing to one
+  PDF through the typed `IDrawingDocumentActions.ExportDocumentToPdfSilent` (no
+  dialog, no OutJob); the drawing bytes must stay unchanged and a document or
+  bound PCB the export opened is closed again. The route compiles only when the
+  Draftsman extension assembly is found (next to the reference System folder,
+  else the installed Altium's extension); otherwise the actions answer 501
+  `DRAFTSMAN_TYPED_ROUTE_NOT_IN_BUILD`. Known gaps (Altium 26.12): a new
+  fabrication view shows the board outline only (no layer is selected), and the
+  drill table's Plated column shows Altium's untranslated Yes/No literals.
 
   The legacy `draftsman.inspect`, `draftsman.initialize`, `draftsman.apply` and
   `draftsman.export_pdf` actions remain seed-only/canary surfaces and are not

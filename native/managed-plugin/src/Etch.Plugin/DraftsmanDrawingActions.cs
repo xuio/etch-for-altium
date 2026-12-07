@@ -27,6 +27,7 @@ internal static class DraftsmanDrawingActions
 {
     internal const string PlanAction = "design.draftsman.drawing.plan";
     internal const string ApplyAction = "design.draftsman.drawing.apply";
+    internal const string ExportAction = "design.draftsman.drawing.export";
     private const string Version = DraftsmanDrawingCore.Version;
 
     internal static object Plan(IClient client, JsonElement parameters)
@@ -89,7 +90,7 @@ internal static class DraftsmanDrawingActions
                 throw new ApiException(422, "DRAFTSMAN_DRAWING_CONVERGENCE_FAILED", "Save, reopen and readback did not give an empty second plan.", new { operations = second["operations"]!.DeepClone(), readback = second["observed"]!.DeepClone() });
             if (sourceHash is not null && QualifiedHash(input.PcbPath!) != sourceHash)
                 throw new ApiException(422, "DRAFTSMAN_SOURCE_CHURN", input.PcbPath!);
-            var receipt = new JsonObject { { "schema", "org.etch.draftsman-drawing-receipt" }, { "version", Version }, { "status", "converged" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "native_sha256_after", QualifiedHash(input.Path) }, { "second_plan_hash", second["content_hash"]!.DeepClone() }, { "second_plan_empty", true }, { "source_document_churn", false }, { "approval", candidate ? "candidate-target" : "sealed" }, { "readback", second["observed"]!.DeepClone() }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+            var receipt = new JsonObject { { "schema", "org.etch.draftsman-drawing-receipt" }, { "version", Version }, { "status", "converged" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "native_sha256_after", QualifiedHash(input.Path) }, { "second_plan_hash", second["content_hash"]!.DeepClone() }, { "second_plan_empty", true }, { "source_document_churn", false }, { "approval", candidate ? "candidate-target" : "sealed" }, { "readback", second["observed"]!.DeepClone() }, { "applied", applied.DeepClone() }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
             if (attribution is not null)
                 ApprovalAttributionActions.Attach(receipt, attribution);
             Stamp(receiptPath, receipt);
@@ -138,6 +139,34 @@ internal static class DraftsmanDrawingActions
         }
     }
 
+    /// <summary>All sheets of a saved drawing to one PDF through the typed <c>IDrawingDocumentActions.ExportDocumentToPdfSilent</c>
+    /// (no output dialog, no OutJob). The drawing is read-only here: its bytes and dirty flag must be unchanged, and a
+    /// document this export opened is closed again.</summary>
+    internal static object Export(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, ExportAction + " params", "path", "pdf_path");
+        RequireTypedRoute();
+        EnsureDraftsmanAssembly(client);
+        var config = ServerConfig.Load();
+        var path = config.RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "FIELD_REQUIRED", "path"));
+        if (!path.EndsWith(".PcbDwf", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+            throw new ApiException(404, "DRAFTSMAN_DOCUMENT_NOT_FOUND", path);
+        var pdfPath = config.RequireAllowedPath(JsonFields.String(parameters, "pdf_path") ?? throw new ApiException(400, "FIELD_REQUIRED", "pdf_path"));
+        if (!pdfPath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "DRAFTSMAN_PDF_EXTENSION_REQUIRED", pdfPath);
+        OutputFolders.Prepare(parameters, config, "pdf_path");
+        AutomationModule.LeaseDocumentPaths([path]);
+        if (File.Exists(pdfPath))
+            File.Delete(pdfPath);
+        var before = QualifiedHash(path);
+        var pages = ExportPdf(client, path, pdfPath);
+        if (QualifiedHash(path) != before)
+            throw new ApiException(422, "DRAFTSMAN_EXPORT_CHANGED_DOCUMENT", path);
+        if (!File.Exists(pdfPath) || new FileInfo(pdfPath).Length == 0)
+            throw new ApiException(422, "DRAFTSMAN_PDF_NOT_WRITTEN", pdfPath);
+        return new { status = "exported", path, native_sha256 = before, pdf_path = pdfPath, pdf_sha256 = QualifiedHash(pdfPath), pdf_bytes = new FileInfo(pdfPath).Length, pages, authority = "typed IDrawingDocumentActions.ExportDocumentToPdfSilent; drawing bytes unchanged" };
+    }
+
     // ---- desired spec -------------------------------------------------------------------------------------------
 
     internal sealed record Input(string Path, JsonObject Desired, string DesiredHash, string? ProjectPath, string? PcbPath);
@@ -176,6 +205,7 @@ internal static class DraftsmanDrawingActions
             throw new ApiException(400, "FIELD_REQUIRED", "desired");
         JsonObject desired;
         try { desired = DraftsmanDrawingCore.Normalize(JsonNode.Parse(desiredElement.GetRawText())!.AsObject()); }
+        catch (DraftsmanDrawingRefusal refusal) { throw new ApiException(422, refusal.Code, refusal.Message); }
         catch (InvalidDataException error) { throw new ApiException(400, "DRAFTSMAN_DRAWING_SPEC_INVALID", error.Message); }
         var project = JsonFields.String(parameters, "project_path") is { } projectPath ? config.RequireAllowedPath(projectPath) : null;
         var pcb = JsonFields.String(parameters, "pcb_path") is { } pcbPath ? config.RequireAllowedPath(pcbPath) : null;
@@ -260,7 +290,9 @@ internal static class DraftsmanDrawingActions
                     if (Side(item) is { } side)
                         row["side"] = side;
                     if (item is NoteDocumentItem note)
-                        row["lines"] = new JsonArray(note.Elements.Select(element => (JsonNode?)JsonValue.Create(element.Text ?? "")).ToArray());
+                        row["width_mm"] = Math.Round(note.Width * 25.4d / 96d, 3);
+                    if (item is NoteDocumentItem noteLines)
+                        row["lines"] = new JsonArray(noteLines.Elements.Select(element => (JsonNode?)JsonValue.Create(element.Text ?? "")).ToArray());
                     items.Add(row);
                 }
                 pages.Add(new JsonObject { { "index", index }, { "caption", page.GetCaption() }, { "items", items } });
@@ -296,6 +328,7 @@ internal static class DraftsmanDrawingActions
             Fault(++count, faultAfter);
         }
         var model = Open(client, input.Path);
+        var added = new List<(DrawingDocumentItem Item, JsonObject Entry)>();
         foreach (var operation in operations.OfType<JsonObject>())
         {
             var op = operation["op"]!.GetValue<string>();
@@ -324,8 +357,16 @@ internal static class DraftsmanDrawingActions
                     var page = Page(model, operation);
                     var item = Construct(model.Document, operation["kind"]!.GetValue<string>());
                     Set(item, operation);
+                    var unset = Unset(item);
+                    if (item is BoardViewBase boardView)
+                        unset.Add($"frame: bounds {boardView.GetViewSideBounds()} scale {boardView.EffectiveScaleValue} size {item.Size}");
                     page.Items.Add(item);
-                    break;
+                    var entry = operation.DeepClone().AsObject();
+                    entry["unset_public_properties"] = unset;
+                    applied.Add(entry);
+                    added.Add((item, entry));
+                    Fault(++count, faultAfter);
+                    continue;
                 }
                 case "update_item":
                 {
@@ -345,6 +386,10 @@ internal static class DraftsmanDrawingActions
         if (model.Document.SourceDocumentName is { Length: > 0 } source && File.Exists(source))
             _ = IClientHelper.GetDocumentByPath(client, source) ?? IClientHelper.OpenDocument(client, "PCB", source) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", source);
         model.Actions.UpdateBoard();
+        foreach (var (item, entry) in added)
+            Finish(model.Document, item, entry);
+        // The document opens on its first sheet again.
+        Current(model, model.Document.Pages[0]);
         model.Document.IsModified = true;
         model.ServerDocument.SetModified(true);
         if (!model.ServerDocument.DoSafeFileSave(""))
@@ -353,10 +398,76 @@ internal static class DraftsmanDrawingActions
         return applied;
     }
 
+    /// <summary>Public properties of a constructed item that are still unset (null references, empty or non-finite
+    /// geometry) before it is added: the state Altium's own placement would have filled. Read through public getters
+    /// only; a getter that throws is reported as such.</summary>
+    private static JsonArray Unset(DrawingDocumentItem item)
+    {
+        var unset = new JsonArray();
+        foreach (var property in item.GetType().GetProperties().OrderBy(value => value.Name, StringComparer.Ordinal))
+        {
+            if (!property.CanRead || property.GetIndexParameters().Length != 0 || property.GetMethod is not { IsPublic: true, IsStatic: false })
+                continue;
+            object? value;
+            try { value = property.GetValue(item); }
+            catch (Exception error) { unset.Add($"{property.Name}: throws {(error.InnerException ?? error).GetType().Name}"); continue; }
+            var problem = value switch
+            {
+                null when !property.PropertyType.IsValueType => "null",
+                double number when double.IsNaN(number) || double.IsInfinity(number) || number < 0 => number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                System.Windows.Size size when size.IsEmpty || size.Width <= 0 || size.Height <= 0 => size.IsEmpty ? "empty" : $"{size.Width}x{size.Height}",
+                System.Collections.IEnumerable sequence and not string when !sequence.Cast<object?>().Any() => "empty",
+                _ => null
+            };
+            if (problem is not null)
+                unset.Add($"{property.Name}: {problem}");
+        }
+        return unset;
+    }
+
+    private static int ExportPdf(IClient client, string path, string pdfPath)
+    {
+        var model = Open(client, path);
+        var wasModified = model.ServerDocument.GetModified();
+        string? pcbOpenedHere = null;
+        try
+        {
+            // Board views draw from the bound board: its PCB is opened for the export and closed again.
+            if (model.Document.SourceDocumentName is { Length: > 0 } source && File.Exists(source) && IClientHelper.GetDocumentByPath(client, source) is null)
+            {
+                _ = IClientHelper.OpenDocument(client, "PCB", source);
+                pcbOpenedHere = source;
+            }
+            model.Actions.ExportDocumentToPdfSilent(pdfPath);
+            if (!wasModified && model.ServerDocument.GetModified())
+                throw new ApiException(422, "DRAFTSMAN_EXPORT_DIRTIED_DOCUMENT", path);
+            return model.Document.Pages.Count;
+        }
+        finally
+        {
+            if (model.OpenedHere)
+                Close(client, path);
+            if (pcbOpenedHere is not null)
+                Close(client, pcbOpenedHere);
+        }
+    }
+
+    /// <summary>The sheet an operation works on, made the document's current sheet first as Altium's own placement does.
+    /// (Generated tables still fail on later sheets; the planner keeps them on the first.)</summary>
     private static DrawingDocumentPage Page(Model model, JsonObject operation)
     {
         var index = operation["page"]!.GetValue<int>();
-        return index >= 1 && index <= model.Document.Pages.Count ? model.Document.Pages[index - 1] : throw new ApiException(422, "DRAFTSMAN_PAGE_OUT_OF_RANGE", index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var page = index >= 1 && index <= model.Document.Pages.Count ? model.Document.Pages[index - 1] : throw new ApiException(422, "DRAFTSMAN_PAGE_OUT_OF_RANGE", index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Current(model, page);
+        return page;
+    }
+
+    private static void Current(Model model, DrawingDocumentPage page)
+    {
+        if (ReferenceEquals(model.Document.CurrentPage, page))
+            return;
+        model.Document.CurrentPage = page;
+        System.Windows.Forms.Application.DoEvents();
     }
 
     private static DrawingDocumentItem Construct(DrawingDocument document, string kind)
@@ -375,13 +486,89 @@ internal static class DraftsmanDrawingActions
             "layer-stack-legend" => new LayerStackLegendView(document, board!),
             _ => throw new ApiException(422, "DRAFTSMAN_ITEM_KIND_UNSUPPORTED", kind)
         };
-        // A constructed item has no scale and an empty (negative infinite) size until Altium's own placement sets
-        // them: take the document scale and a starting frame; Altium re-measures generated tables on UpdateBoard.
+        Defaults(document, item);
+        return item;
+    }
+
+    /// <summary>The style state Altium's own placement gives a new item and the public constructors leave unset (seen live
+    /// as null public properties): line styles from the document's line presets, the document scale, component display
+    /// defaults from the document font, and a frame measured from the board side the view shows. Without them the
+    /// board views raise Altium error dialogs when they render.</summary>
+    private static void Defaults(DrawingDocument document, DrawingDocumentItem item)
+    {
         if (item is BoardViewBase view && view.Scale is null)
             view.Scale = document.DocumentOptions.Scale;
-        if (item.Size.IsEmpty || item.Size.Width <= 0 || item.Size.Height <= 0)
-            item.Size = new System.Windows.Size(80d * 96d / 25.4d, 60d * 96d / 25.4d);
-        return item;
+        switch (item)
+        {
+            case BoardAssemblyView assembly:
+                assembly.BoardShapeLineStyle ??= DefaultLine(document);
+                assembly.ComponentLineStyle ??= DefaultLine(document);
+                assembly.Variant ??= document.DocumentOptions.AssemblyVariant ?? "";
+                assembly.DefaultComponentDispalySettings ??= new ComponentDisplaySettings("", "")
+                {
+                    ShowComponent = true,
+                    ShowDesignator = true,
+                    // Designators inside small parts: a reduced document font, not the full sheet text size.
+                    FontStyle = new Altium.Designer.PcbDrawing.Contracts.FontStyle(document.DocumentOptions.FontStyle, 0.4),
+                    Color = System.Windows.Media.Colors.Black,
+                    DesignatorColor = System.Windows.Media.Colors.Black
+                };
+                break;
+            case NoteDocumentItem note when note.Width <= 0:
+                // A note wraps its lines at its width; Altium's placement starts it at a readable width.
+                note.Width = 120d * 96d / 25.4d;
+                break;
+            case DrillTableBoardView drillTable:
+                drillTable.UpdateColumns();
+                break;
+            case BoardFabricationView fabrication:
+                fabrication.BoardShapeLineStyle ??= DefaultLine(document);
+                fabrication.SimplifiedDrawingLineStyle ??= DefaultLine(document);
+                break;
+        }
+        if (item is not NoteDocumentItem && (item.Size.IsEmpty || item.Size.Width <= 0 || item.Size.Height <= 0))
+            item.Size = item is BoardViewBase board && Frame(board) is { } frame ? frame : new System.Windows.Size(80d * 96d / 25.4d, 60d * 96d / 25.4d);
+    }
+
+    /// <summary>After UpdateBoard has measured the board: a new board view without a spec size takes the frame of the
+    /// board side it shows.</summary>
+    private static void Finish(DrawingDocument document, DrawingDocumentItem item, JsonObject entry)
+    {
+        if (item is BoardViewBase view && entry["size_mm"] is null && Frame(view) is { } frame)
+        {
+            view.Size = frame;
+            entry["frame_mm"] = Mm(frame.Width, frame.Height);
+        }
+    }
+
+    /// <summary>The view frame: the bounds of the board side the view shows at the view's scale, when they are finite.</summary>
+    private static System.Windows.Size? Frame(BoardViewBase view)
+    {
+        try
+        {
+            var bounds = view.GetViewSideBounds();
+            var scale = view.EffectiveScaleValue;
+            if (bounds.IsEmpty || !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height) || !double.IsFinite(scale) || scale <= 0)
+                return null;
+            var size = new System.Windows.Size(bounds.Width * scale, bounds.Height * scale);
+            var mm = 96d / 25.4d;
+            return size.Width >= mm && size.Height >= mm && size.Width <= 2000 * mm && size.Height <= 2000 * mm ? size : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>A solid line of the document's thinnest thickness preset, black (Altium's drawing default colour).</summary>
+    private static LineStyle DefaultLine(DrawingDocument document)
+    {
+        var settings = document.DocumentOptions.LineStyleSettings;
+        var thickness = settings?.ThicknessPresets?.Where(preset => preset.Thickness > 0).OrderBy(preset => preset.Thickness).ThenBy(preset => preset.Id).FirstOrDefault();
+        var dash = settings?.DashPatternPresets?.OrderBy(preset => preset.Id).FirstOrDefault(preset => preset.DashPattern is null || preset.DashPattern.Length == 0);
+        var line = new LineStyle { Color = System.Windows.Media.Colors.Black, Thickness = thickness?.Thickness ?? 1d, DashPattern = dash?.DashPattern ?? [] };
+        if (thickness is not null)
+            line.ThicknessPresetId = thickness.Id;
+        if (dash is not null)
+            line.DashPatternPresetId = dash.Id;
+        return line;
     }
 
     /// <summary>A constructed note has no text style yet (Altium's own placement fills it from the document): take the
@@ -419,6 +606,12 @@ internal static class DraftsmanDrawingActions
             foreach (var line in lines)
                 note.Elements.Add(new NoteElementItem { Id = (++index).ToString(System.Globalization.CultureInfo.InvariantCulture), Text = line!.GetValue<string>() });
         }
+        if (values["width_mm"] is JsonValue width)
+        {
+            if (item is not NoteDocumentItem widthNote)
+                throw new ApiException(422, "DRAFTSMAN_WIDTH_UNSUPPORTED", item.ItemType.ToString());
+            widthNote.Width = Dip(width);
+        }
         if (values["size_mm"] is JsonArray size)
             item.Size = new System.Windows.Size(Dip(size[0]!), Dip(size[1]!));
         if (values["at_mm"] is JsonArray at)
@@ -447,6 +640,7 @@ internal static class DraftsmanDrawingActions
 #else
     private static JsonObject Read(IClient client, string path) => throw NotInBuild();
     private static JsonArray Mutate(IClient client, Input input, JsonArray operations, int faultAfter) => throw NotInBuild();
+    private static int ExportPdf(IClient client, string path, string pdfPath) => throw NotInBuild();
     private static void RemoveCreated(IClient client, Input input) => throw NotInBuild();
     private static ApiException NotInBuild() => new(501, "DRAFTSMAN_TYPED_ROUTE_NOT_IN_BUILD", "This build was compiled without the Draftsman extension reference.");
 #endif

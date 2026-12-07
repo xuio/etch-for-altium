@@ -27,7 +27,13 @@ public static class DraftsmanDrawingCore
         ["layer-stack-legend"] = [],
     };
 
-    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "lines"];
+    /// <summary>Generated tables Altium measures against a laid-out sheet. Added to any sheet but the first through the
+    /// public model, Altium raises an error dialog ("Width and Height must be non-negative") and the table loses its
+    /// position (live, 26.12): the typed route refuses them there.</summary>
+    public static readonly IReadOnlyCollection<string> FirstSheetOnly = ["bom", "drill-table", "layer-stack-legend"];
+    public const string FirstSheetOnlyCode = "DRAFTSMAN_TABLE_FIRST_SHEET_ONLY";
+
+    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines"];
 
     /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
     public static JsonObject Normalize(JsonObject spec)
@@ -54,6 +60,8 @@ public static class DraftsmanDrawingCore
                 var kind = Text(item["kind"]) ?? throw Invalid(where + ".kind is required.");
                 if (!Kinds.TryGetValue(kind, out var sides))
                     throw Invalid($"{where}.kind '{kind}' is not one of {string.Join(", ", Kinds.Keys)}.");
+                if (p > 0 && FirstSheetOnly.Contains(kind))
+                    throw new DraftsmanDrawingRefusal(FirstSheetOnlyCode, $"{where}: a {kind} can be placed on the first sheet only (put it in its own drawing document).");
                 var row = new JsonObject { ["kind"] = kind };
                 if (item["side"] is not null)
                 {
@@ -65,7 +73,18 @@ public static class DraftsmanDrawingCore
                 if (item["at_mm"] is not null)
                     row["at_mm"] = Pair(item["at_mm"], where + ".at_mm", allowNegative: true);
                 if (item["size_mm"] is not null)
+                {
+                    // A note sizes itself from its width and lines; Altium keeps no frame for it.
+                    if (kind == "note")
+                        throw Invalid(where + ".size_mm is not managed for a note; use width_mm.");
                     row["size_mm"] = Pair(item["size_mm"], where + ".size_mm", allowNegative: false);
+                }
+                if (item["width_mm"] is not null)
+                {
+                    if (kind != "note" || item["width_mm"] is not JsonValue widthValue || !widthValue.TryGetValue<double>(out var width) || !double.IsFinite(width) || width <= 0 || width > 10_000)
+                        throw Invalid(where + ".width_mm is a positive width in mm, for a note only.");
+                    row["width_mm"] = Math.Round(width, 3);
+                }
                 if (item["lines"] is not null)
                 {
                     if (kind != "note" || item["lines"] is not JsonArray lines || lines.Count > 64 || lines.Any(line => Text(line) is null))
@@ -144,6 +163,8 @@ public static class DraftsmanDrawingCore
     {
         if (have is null)
             return false;
+        if (field == "width_mm")
+            return have is JsonValue value && value.TryGetValue<double>(out var number) && Math.Abs(number - want.GetValue<double>()) < 0.001;
         if (field is "at_mm" or "size_mm")
             return have is JsonArray pair && pair.Count == 2 && Math.Abs(pair[0]!.GetValue<double>() - want[0]!.GetValue<double>()) < 0.001 && Math.Abs(pair[1]!.GetValue<double>() - want[1]!.GetValue<double>()) < 0.001;
         if (field == "side")
@@ -167,4 +188,10 @@ public static class DraftsmanDrawingCore
 
     private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
     private static InvalidDataException Invalid(string message) => new(message);
+}
+
+/// <summary>A valid spec the typed route refuses on purpose, with its own error code.</summary>
+public sealed class DraftsmanDrawingRefusal(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
 }
