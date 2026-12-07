@@ -288,7 +288,8 @@ DAILY_TOOLS = [
         "staged and its PNGs downloaded to output_directory (default ./etch-render/<stem>), a host-path library renders "
         "into a host output_directory. only = footprint/symbol names (required for SchLib). Render QA findings are "
         "warnings unless strict (exit_code 3). Returns capture list, local paths and the QA summary. DOCUMENT (document: "
-        "SchDoc/PcbDoc/PrjPcb; part/net/region/layers/size/all_sheets/pdf as `etch render`): PNGs + manifest.json locally. "
+        "SchDoc/PcbDoc/PrjPcb; part/net/region/layers/size/all_sheets/pdf and the highlight focus highlight_part/net_class/"
+        "component_class/query/highlight_mode as `etch render`): PNGs + manifest.json locally. "
         "RAW (path + output_directory): native batch render with options, full result." + _LOCAL_PATHS),
      "inputSchema": _schema({
          "library": {"type": "string", "description": "Daily: .PcbLib/.SchLib (local file or host path)"},
@@ -300,6 +301,10 @@ DAILY_TOOLS = [
          "drc": {"type": "boolean", "description": "PcbDoc: run Altium's DRC and show its own violation markers"},
          "violation": {"type": "integer", "description": "PcbDoc: frame DRC violation N (1-based, etch check --drc order); implies drc"},
          "projection": {"type": "string", "enum": ["orthographic", "perspective"], "description": "3D views: Altium's own projection (default orthographic)"},
+         "highlight_part": _STRINGS, "net_class": _STRINGS, "component_class": _STRINGS,
+         "query": {"type": "string", "description": "Highlight what this Altium query matches (SchDoc: schematic query)"},
+         "highlight_mode": {"type": "string", "enum": ["dim", "filter", "dim-thicken", "graph-thicken"],
+                            "description": "Altium's highlight method for the focus (default dim; SchDoc: filter)"},
          "output_directory": {"type": "string"}, "options": {"type": "object"}, "path": {"type": "string"}})},
     {"name": "etch_ipc", "description": (
         "Like `etch ipc`: run Altium's IPC footprint batch generator on CSV/XLSX inputs (local files are staged) and "
@@ -1045,7 +1050,10 @@ def _render_document(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[s
         region=etch_render_doc.parse_region(arguments.get("region")), region_absolute=bool(arguments.get("region_absolute")),
         all_sheets=bool(arguments.get("all_sheets")), pdf=bool(arguments.get("pdf")), force=bool(arguments.get("force")),
         overwrite_host=bool(arguments.get("overwrite_host")), log=log, drc=bool(arguments.get("drc")),
-        violation=arguments.get("violation"), projection=arguments.get("projection"))
+        violation=arguments.get("violation"), projection=arguments.get("projection"),
+        highlight_parts=_strings(arguments.get("highlight_part")), net_classes=_strings(arguments.get("net_class")),
+        component_classes=_strings(arguments.get("component_class")), query=arguments.get("query"),
+        highlight_mode=arguments.get("highlight_mode"))
     files = [{"document": item["document"], "file": entry["file"]} for item in manifest["documents"] for entry in item["files"]]
     value = {"target": document, "local_output_directory": manifest["output_directory"],
              "manifest": str(Path(manifest["output_directory"]) / "manifest.json"), "file_count": len(files), "files": files}

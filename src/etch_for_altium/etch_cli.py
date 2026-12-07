@@ -480,7 +480,7 @@ def _staged_plan(args: argparse.Namespace, bridge, options: dict) -> dict:
 
 
 _DOCUMENT_RENDER_FLAGS = ("part", "net", "region", "region_absolute", "layers", "size", "all_sheets", "pdf", "force", "drc",
-                          "violation")
+                          "violation", "highlight_part", "net_class", "component_class", "query", "highlight_mode")
 
 
 def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
@@ -494,7 +494,10 @@ def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
             region=etch_render_doc.parse_region(args.region), region_absolute=args.region_absolute,
             all_sheets=args.all_sheets, pdf=args.pdf,
             force=args.force, overwrite_host=args.overwrite_host, log=_note, drc=getattr(args, "drc", False),
-            violation=getattr(args, "violation", None), projection=getattr(args, "projection", None))
+            violation=getattr(args, "violation", None), projection=getattr(args, "projection", None),
+            highlight_parts=getattr(args, "highlight_part", None), net_classes=getattr(args, "net_class", None),
+            component_classes=getattr(args, "component_class", None), query=getattr(args, "query", None),
+            highlight_mode=getattr(args, "highlight_mode", None))
         return value, 0
     used = [flag for flag in _DOCUMENT_RENDER_FLAGS if getattr(args, flag, None)]
     if used:
@@ -1404,7 +1407,20 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         help="PcbDoc: frame these components (U500 or U500,C505; repeatable): their bounds + --margin; "
                              "SchDoc: crop the sheet to their bounds + --margin")
     render.add_argument("--margin", type=float, default=3.0, help="mm around --part bounds (default 3)")
-    render.add_argument("--net", help="PcbDoc: highlight this net (net-color, the rest dimmed); combinable with --part/--region")
+    render.add_argument("--net", help="PcbDoc: highlight this net (net-color, the rest dimmed); combinable with --part/--region; "
+                                      "with another focus flag or --highlight-mode it joins that query as InNet('<net>')")
+    render.add_argument("--highlight-part", action="append", default=[], metavar="DESIGNATORS",
+                        help="PcbDoc: highlight these components (InComponent; U1 or U1,C5; repeatable), the rest dimmed")
+    render.add_argument("--net-class", action="append", default=[], metavar="NAME",
+                        help="PcbDoc: highlight the nets of this net class (InNetClass, e.g. 'All Nets'; repeatable)")
+    render.add_argument("--component-class", action="append", default=[], metavar="NAME",
+                        help="PcbDoc: highlight the components of this component class (InComponentClass; repeatable)")
+    render.add_argument("--query", metavar="EXPR",
+                        help="Highlight what this Altium query matches (PcbDoc: e.g. \"IsVia or OnLayer('Top Layer')\"; "
+                             "SchDoc: schematic query, filter highlight); joined with the other focus flags by Or")
+    render.add_argument("--highlight-mode", choices=etch_render_doc.HIGHLIGHT_MODES,
+                        help="Altium's highlight method for the focus: dim (default: the rest dimmed), filter, dim-thicken, "
+                             "graph-thicken (SchDoc: filter only)")
     render.add_argument("--region", metavar="X1,Y1,X2,Y2",
                         help="PcbDoc: frame this area in mm relative to the board origin (the frame of etch export placement, "
                              "etch view and copper geometry; --region-absolute for absolute coordinates); "
