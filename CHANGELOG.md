@@ -68,6 +68,10 @@ which always share one version number.
   its captures with Altium's toolbar toggle (`Client:CustomizeResources`, `ID=TopBarSchematic`) and always toggles it
   back, verified by readback; an unproven restore fails `ACTIVE_BAR_RESTORE_UNPROVEN`. A `RENDER_CANVAS_OBSCURED`
   refusal now carries an `active_bar` receipt (state before, hidden, restored, readback steps).
+- A highlighted SchDoc render (`etch render <SchDoc> --query ...`) hides the Schematic editor's Active Bar for its
+  captures through Altium's own View -> Toolbars -> Active Bar entry (read at runtime through the GUI manager) and
+  always toggles it back, verified by readback; an unproven restore fails `ACTIVE_BAR_RESTORE_UNPROVEN`. The capture,
+  and a `RENDER_CANVAS_OBSCURED` refusal, carry an `active_bar` receipt (route, state before, hidden, restored).
 - `design.pcb.apply`: a keepout or polygon whose desired `layer_name` spells the layer differently from Altium
   (`Keep Out Layer`, `Multi Layer`) no longer shows as a change. The board plan, and with it the convergence check
   after apply (second plan empty), compares layer names by the same spelling rule the writers use (spaces and `-`

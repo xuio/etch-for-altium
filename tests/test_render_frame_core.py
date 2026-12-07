@@ -104,8 +104,12 @@ def test_sch_highlight_hides_and_always_restores_the_active_bar():
     """Owner D12: the SchDoc highlight hides the Active Bar through Altium's public toolbar toggle for the captures only,
     restores it in a finally block, refuses when the restore is unproven, and never moves the window itself."""
     bar = (POC / "RenderActiveBar.cs").read_text(encoding="utf-8")
-    assert '"Client:CustomizeResources"' in bar and '"Action=Toggle | ObjectKind=Tree | ID=TopBarSchematic"' in bar
-    assert "RunProcess(client, ActiveBarToggleProcess" in bar and "ActionDialogPolicy.Start(" not in bar   # an empty allow-list is invalid
+    # Route: Altium's runtime View -> Toolbars -> Active Bar entry, read through the public GUI manager.
+    assert '"PLClient:ViewToolsMenuToolbar_"' in bar and "Internal_GetProcessLauncherInfoByID" in bar
+    assert "Internal_GetActionListFromTree" in bar and "GetServerCommand()" in bar and "GetParameters()" in bar
+    assert "RunProcess(client, command, route.Parameters" in bar and "route.Item!.Execute()" in bar
+    assert "ActionDialogPolicy.Start(" not in bar   # an empty allow-list is invalid
+    assert '"UI.UseActiveBar"' in bar and "WriteBoolean" not in bar   # the fallback key is only read
     assert "ShowWindow(" not in bar and "SendMessage(" not in bar and "PostMessage(" not in bar
     assert "if (scope.before == 0)" in bar and "WaitFor(before)" in bar
     highlight = (POC / "RenderHighlight.cs").read_text(encoding="utf-8")
