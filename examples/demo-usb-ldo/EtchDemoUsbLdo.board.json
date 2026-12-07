@@ -187,6 +187,9 @@
    }
   }
  ],
+ "batch_check": [
+  "component-clearance"
+ ],
  "routing": {
   "managed_prefix": "demo",
   "routes": [

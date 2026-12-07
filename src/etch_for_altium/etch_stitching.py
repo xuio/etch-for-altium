@@ -1,0 +1,629 @@
+"""Via stitching and shielding from a spec: a deterministic Mac-side planner over the board's copper geometry.
+
+The planner reads one ``pcb.copper.inspect`` result (pads, vias, outline, polygons, regions, fills, tracks, arcs,
+components), the vias this plan already owns (``pcb.routing.topology.inspect`` with the plan's managed prefix) and the
+board's clearance rules (``pcb.board_setup.inspect``). It returns the complete desired set of etch-owned vias:
+
+* stitching: a grid (or staggered grid) at a fixed pitch, snapped to the board origin, inside a region (the net's
+  pours, one named polygon, a polygon in mm, or the board outline);
+* shielding: rows of vias on both sides of a signal net's tracks/arcs at an offset and a pitch.
+
+A via is kept only when it lands fully inside poured copper of its own net on every copper layer it connects, keeps the
+clearance from copper of other nets and from every pad, track, arc, via, region and fill that is not one of its own
+vias, stays clear of keepouts, component bounds and the board edge. Its id is its position, so a re-plan after a pour
+change only adds or removes the difference, and a plan of the applied board is empty.
+
+The apply goes through ``pcb.routing.topology.apply`` (hash-bound, backup, rollback, save/reopen readback): the routes
+are the whole desired set under the plan's managed prefix, so vias the plan no longer wants are deleted, kept vias are
+noops, and an empty desired set removes the group. Pours are repoured afterwards (``pcb.maintenance.run``).
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+from .etch_spatial import Board, Item, item_gap, near_items
+
+PLAN_SCHEMA = "org.etch.pcb-stitch-plan"
+PLAN_VERSION = "1.0.0"
+NM = 1_000_000
+#: A hole in an own-net pour that lies within this distance (mm) of one of the plan's own vias (beyond the via radius)
+#: is the pour's relief or connection around that via, not a void the via must avoid.
+RELIEF_REACH_MM = 1.0
+#: A via's pad keeps this much own-net copper around it (so its relief never opens the pour's edge).
+COPPER_MARGIN_MM = 0.3
+#: Two vias of one plan whose centres are closer than this are the same via (native coordinates are 2.54 nm).
+SAME_POSITION_NM = 1000
+SPEC_FIELDS = {"net", "prefix", "via", "clearance_mm", "edge_clearance_mm", "courtyard_clearance_mm", "min_spacing_mm",
+               "stitch", "shield", "present"}
+STITCH_FIELDS = {"region", "pitch_mm", "pattern", "origin_mm", "layers"}
+SHIELD_FIELDS = {"net", "offset_mm", "pitch_mm", "layers", "sides", "snap_mm"}
+VIA_FIELDS = {"diameter_mm", "hole_mm", "start_layer", "stop_layer"}
+
+
+class StitchError(ValueError):
+    pass
+
+
+# ----------------------------------------------------------------------------------------------- spec
+
+def _only(value: Any, fields: set[str], where: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise StitchError(f"{where} must be an object")
+    unknown = sorted(set(value) - fields)
+    if unknown:
+        raise StitchError(f"{where}: unknown field(s) {unknown}; allowed {sorted(fields)}")
+    return value
+
+
+def _positive(value: Any, where: str) -> float:
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not value > 0:
+        raise StitchError(f"{where} must be a positive number (mm)")
+    return float(value)
+
+
+def normalize_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """The spec with every default filled in (the plan records this form)."""
+    spec = _only(spec, SPEC_FIELDS, "spec")
+    net = spec.get("net")
+    if not isinstance(net, str) or not net:
+        raise StitchError("spec.net is required (the net the vias belong to, e.g. GND)")
+    via = _only(spec.get("via") or {}, VIA_FIELDS, "spec.via")
+    diameter = _positive(via.get("diameter_mm"), "spec.via.diameter_mm")
+    hole = _positive(via.get("hole_mm"), "spec.via.hole_mm")
+    if hole >= diameter:
+        raise StitchError("spec.via.hole_mm must be smaller than spec.via.diameter_mm")
+    out: dict[str, Any] = {
+        "net": net,
+        "prefix": spec.get("prefix") or f"stitch-{net.lower()}",
+        "present": bool(spec.get("present", True)),
+        "via": {"diameter_mm": diameter, "hole_mm": hole, "start_layer": via.get("start_layer") or "Top Layer",
+                "stop_layer": via.get("stop_layer") or "Bottom Layer"},
+        "clearance_mm": None if spec.get("clearance_mm") is None else _positive(spec["clearance_mm"], "spec.clearance_mm"),
+        "edge_clearance_mm": _positive(spec.get("edge_clearance_mm", 0.5), "spec.edge_clearance_mm"),
+        "courtyard_clearance_mm": float(spec.get("courtyard_clearance_mm", 0.25)),
+        "min_spacing_mm": None if spec.get("min_spacing_mm") is None else _positive(spec["min_spacing_mm"], "spec.min_spacing_mm"),
+        "stitch": None,
+        "shield": [],
+    }
+    if len(out["prefix"]) < 3:
+        raise StitchError("spec.prefix must have at least 3 characters")
+    if spec.get("stitch") is not None:
+        stitch = _only(spec["stitch"], STITCH_FIELDS, "spec.stitch")
+        region = stitch.get("region", "pour")
+        if not (region in ("pour", "board") or (isinstance(region, dict) and (set(region) == {"polygon"} or set(region) == {"points_mm"}))):
+            raise StitchError('spec.stitch.region must be "pour", "board", {"polygon": NAME} or {"points_mm": [[x, y], ...]}')
+        if isinstance(region, dict) and "points_mm" in region and len(region["points_mm"]) < 3:
+            raise StitchError("spec.stitch.region.points_mm needs at least 3 points")
+        pattern = stitch.get("pattern", "grid")
+        if pattern not in ("grid", "staggered"):
+            raise StitchError('spec.stitch.pattern must be "grid" or "staggered"')
+        origin = stitch.get("origin_mm", [0.0, 0.0])
+        out["stitch"] = {"region": region, "pitch_mm": _positive(stitch.get("pitch_mm"), "spec.stitch.pitch_mm"), "pattern": pattern,
+                         "origin_mm": [float(origin[0]), float(origin[1])]}
+    for index, row in enumerate(spec.get("shield") or []):
+        row = _only(row, SHIELD_FIELDS, f"spec.shield[{index}]")
+        if not isinstance(row.get("net"), str) or not row["net"]:
+            raise StitchError(f"spec.shield[{index}].net is required (the signal net to shield)")
+        sides = row.get("sides", "both")
+        if sides not in ("both", "left", "right"):
+            raise StitchError(f'spec.shield[{index}].sides must be "both", "left" or "right"')
+        out["shield"].append({"net": row["net"], "offset_mm": None if row.get("offset_mm") is None else _positive(row["offset_mm"], "offset_mm"),
+                              "pitch_mm": _positive(row.get("pitch_mm"), f"spec.shield[{index}].pitch_mm"),
+                              "layers": list(row.get("layers") or []), "sides": sides,
+                              "snap_mm": _positive(row.get("snap_mm", 0.05), "snap_mm")})
+    if out["present"] and out["stitch"] is None and not out["shield"]:
+        raise StitchError("spec needs stitch and/or shield (or present: false to remove the group)")
+    return out
+
+
+def via_connect_warnings(board_setup: dict[str, Any] | None) -> list[str]:
+    """Stitching vias should connect to their pour directly. With thermal reliefs the repour cuts a void around every
+    via that can merge with neighbouring voids, so the copper a re-plan sees differs from the copper the plan saw."""
+    if board_setup is None:
+        return ["board rules not read: cannot tell whether vias connect to pours directly"]
+    for rule in board_setup.get("rules") or []:
+        if rule.get("kind") == "polygon-connect" and rule.get("enabled", True) and "isvia" in str(rule.get("scope1", "")).replace(" ", "").lower() \
+                and (rule.get("properties") or {}).get("connect_style") == 1:
+            return []
+    return ["no enabled direct-connect polygon-connect rule for vias (scope1 IsVia, connect_style 1): the repour puts relief "
+            "voids around the stitching vias, which can make a re-plan differ; add one with pcb.rules.apply"]
+
+
+def rules_clearance_mm(board_setup: dict[str, Any] | None) -> float | None:
+    """Largest gap of the board's enabled clearance rules (conservative: every scope is taken as applying)."""
+    gaps = [rule.get("properties", {}).get("gap_nm") for rule in (board_setup or {}).get("rules") or []
+            if rule.get("kind") == "clearance" and rule.get("enabled", True)]
+    gaps = [g for g in gaps if isinstance(g, (int, float))]
+    return max(gaps) / NM if gaps else None
+
+
+# ----------------------------------------------------------------------------------------------- ownership
+
+def ownership_namespace(prefix: str) -> int:
+    digest = hashlib.sha256(("pcb-topology:" + prefix).encode()).digest()
+    return 0x20000000 | ((int.from_bytes(digest[:2], "little") & 0x1FFF) << 16)
+
+
+def ownership_index(prefix: str, route_id: str) -> int:
+    """The native UnionIndex pcb.routing.topology.apply gives route `route_id` (PcbTopologyActions.OwnershipIndex)."""
+    digest = hashlib.sha256(("pcb-topology-item:" + prefix + "\n" + route_id).encode()).digest()
+    return ownership_namespace(prefix) | (int.from_bytes(digest[:2], "little") or 1)
+
+
+def _route_id(net: str, x_nm: int, y_nm: int, k: int) -> str:
+    base = f"{net}@{x_nm},{y_nm}"
+    return base if k == 0 else f"{base}#{k}"
+
+
+# ----------------------------------------------------------------------------------------------- geometry helpers
+
+def _ring(contour: dict[str, Any]) -> list[tuple[float, float]]:
+    return [(float(p[0]), float(p[1])) for p in contour.get("points_mm") or [] if p and p[0] is not None and p[1] is not None]
+
+
+def _edge_distance(x: float, y: float, rings: Iterable[list[tuple[float, float]]]) -> float:
+    best = math.inf
+    for ring in rings:
+        n = len(ring)
+        for i in range(n):
+            ax, ay = ring[i]
+            bx, by = ring[(i + 1) % n]
+            dx, dy = bx - ax, by - ay
+            length2 = dx * dx + dy * dy
+            t = 0.0 if length2 == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / length2))
+            best = min(best, math.hypot(x - ax - t * dx, y - ay - t * dy))
+    return best
+
+
+def _inside_ring(x: float, y: float, ring: list[tuple[float, float]]) -> bool:
+    inside = False
+    n = len(ring)
+    for i in range(n):
+        x1, y1 = ring[i]
+        x2, y2 = ring[(i + 1) % n]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            inside = not inside
+    return inside
+
+
+def _circle_box_gap(x: float, y: float, r: float, box: list[float]) -> float:
+    dx = max(box[0] - x, 0.0, x - box[2])
+    dy = max(box[1] - y, 0.0, y - box[3])
+    return math.hypot(dx, dy) - r
+
+
+def _copper_span(stack: list[dict[str, Any]], start: str, stop: str) -> list[str]:
+    names = [entry.get("name") for entry in stack]
+    lowered = [str(n).lower() for n in names]
+    try:
+        a, b = lowered.index(start.lower()), lowered.index(stop.lower())
+    except ValueError:
+        raise StitchError(f"via layers {start!r}..{stop!r} not in the layer stack {names}") from None
+    a, b = min(a, b), max(a, b)
+    return [names[i] for i in range(a, b + 1) if stack[i].get("kind") in (None, "signal", "copper", "plane")]
+
+
+# ----------------------------------------------------------------------------------------------- planner
+
+class _Site:
+    """Everything the per-candidate test needs, built once per plan."""
+
+    def __init__(self, geometry: dict[str, Any], spec: dict[str, Any], own: list[tuple[float, float]],
+                 component_bounds: list[list[float]] | None = None):
+        self.spec = spec
+        self.net = spec["net"]
+        self.r = spec["via"]["diameter_mm"] / 2
+        self.clearance = spec["clearance_mm"]
+        stack = geometry.get("layer_stack") or []
+        self.layers = _copper_span(stack, spec["via"]["start_layer"], spec["via"]["stop_layer"])
+        self.plane_layers = [entry.get("name") for entry in stack if entry.get("name") in self.layers and entry.get("kind") == "plane"]
+        self.own = own
+        # The board without the plan's own vias: they are neither obstacles nor reasons to move.
+        trimmed = dict(geometry)
+        trimmed["vias"] = [via for via in geometry.get("vias") or [] if not self._is_own(via.get("x_mm"), via.get("y_mm"))]
+        self.board = Board(trimmed)
+        # per layer: (outer rings, hole rings) of each poured piece of the net; own-via relief holes left out
+        self.pours: dict[str, list[tuple[list, list]]] = {layer: [] for layer in self.layers}
+        for polygon in geometry.get("polygons") or []:
+            if polygon.get("net") == self.net and polygon.get("layer") in self.pours:
+                for piece in polygon.get("pieces") or []:
+                    rings = [(bool(c.get("hole")), _ring(c)) for c in piece.get("contours") or [] if len(_ring(c)) >= 3]
+                    self.pours[polygon["layer"]].append(([ring for hole, ring in rings if not hole],
+                                                         [ring for hole, ring in rings if hole and not self._relief_hole(ring)]))
+        outline = geometry.get("outline") or {}
+        self.outline = [(bool(c.get("hole")), _ring(c)) for c in outline.get("contours") or [] if len(_ring(c)) >= 3]
+        for cutout in outline.get("cutouts") or []:
+            for contour in cutout.get("contours") or [cutout]:
+                if len(_ring(contour)) >= 3:
+                    self.outline.append((True, _ring(contour)))
+        if not any(not hole for hole, _ in self.outline):
+            raise StitchError("the geometry has no closed board outline (include outline)")
+        self.keepouts = self._keepouts(geometry)
+        # Courtyards: the MCAD component bounds when given (pads + body, no designator/comment text), else the
+        # copper inspect BoundingRectangle (which also spans the component's text: conservative).
+        self.components = component_bounds if component_bounds is not None else \
+            [row.get("bounds_mm") for row in geometry.get("components") or [] if row.get("bounds_mm")]
+
+    def _is_own(self, x: Any, y: Any) -> bool:
+        if x is None or y is None:
+            return False
+        return any(abs(x - ox) * NM <= SAME_POSITION_NM and abs(y - oy) * NM <= SAME_POSITION_NM for ox, oy in self.own)
+
+    def _relief_hole(self, ring: list[tuple[float, float]]) -> bool:
+        """A pour hole the repour cut around one of the plan's own vias (its relief or connect void; it may have merged
+        with a neighbouring clearance void): it has a vertex within the relief reach of an own via."""
+        reach = self.r + RELIEF_REACH_MM
+        return any(math.hypot(px - ox, py - oy) <= reach for px, py in ring for ox, oy in self.own)
+
+    def _keepouts(self, geometry: dict[str, Any]) -> list[Item]:
+        items: list[Item] = []
+        span = {layer.lower() for layer in self.layers}
+
+        def applies(layer: str | None) -> bool:
+            return layer is None or layer.lower() in span or "keep" in layer.lower()
+        for kind in ("regions", "fills"):
+            for row in geometry.get(kind) or []:
+                if row.get("keepout") and applies(row.get("layer")):
+                    rings = [c for c in row.get("contours") or [] if len(_ring(c)) >= 3]
+                    strokes = [(a[0], a[1], b[0], b[1], 0.0) for c in rings for ring in [_ring(c)] for a, b in zip(ring, ring[1:] + ring[:1])]
+                    if strokes:
+                        items.append(Item("keepout", None, row.get("layer") or "", row.get("unique_id") or "?", strokes, rings))
+        for row in geometry.get("tracks") or []:
+            if row.get("keepout") and applies(row.get("layer")) and row.get("start_mm") and row.get("end_mm"):
+                (x1, y1), (x2, y2) = row["start_mm"], row["end_mm"]
+                items.append(Item("keepout", None, row.get("layer") or "", row.get("unique_id") or "?", [(x1, y1, x2, y2, (row.get("width_mm") or 0) / 2)]))
+        for row in geometry.get("arcs") or []:
+            if row.get("keepout") and applies(row.get("layer")) and row.get("center_mm"):
+                from .etch_spatial import arc_chords
+                pts = arc_chords(row["center_mm"][0], row["center_mm"][1], row["radius_mm"], row["start_deg"], row["end_deg"])
+                half = (row.get("width_mm") or 0) / 2
+                items.append(Item("keepout", None, row.get("layer") or "", row.get("unique_id") or "?",
+                                  [(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], half) for i in range(len(pts) - 1)]))
+        return items
+
+    def in_copper(self, layer: str, x: float, y: float) -> bool:
+        """Is (x, y) in poured own-net copper on `layer`? Altium returns a pour as a mosaic of pieces that share
+        straight seams, so the test runs over the union of the pieces; relief holes of own vias count as copper."""
+        for outers, holes in self.pours.get(layer) or []:
+            if any(_inside_ring(x, y, ring) for ring in outers) and not any(_inside_ring(x, y, ring) for ring in holes):
+                return True
+        return False
+
+    def copper_under(self, layer: str, x: float, y: float) -> bool:
+        """The whole via pad plus COPPER_MARGIN_MM lies in own-net copper: sampled on two rings (angles offset so no
+        sample sits on a horizontal or vertical seam) and at the centre."""
+        outer = self.r + COPPER_MARGIN_MM
+        points = [(outer, (i + 0.5) * 360 / 24) for i in range(24)] + [(outer / 2, (i + 0.25) * 360 / 12) for i in range(12)]
+        return all(self.in_copper(layer, x + d * math.cos(math.radians(a)), y + d * math.sin(math.radians(a))) for d, a in points)
+
+    def reject(self, x: float, y: float) -> str | None:
+        """None when a via at (x, y) mm is allowed, else the first reason it is not."""
+        r, clearance = self.r, self.clearance
+        inside = [ring for hole, ring in self.outline if not hole and _inside_ring(x, y, ring)]
+        if not inside or any(hole and _inside_ring(x, y, ring) for hole, ring in self.outline):
+            return "outside-board"
+        if _edge_distance(x, y, (ring for _, ring in self.outline)) < r + self.spec["edge_clearance_mm"]:
+            return "board-edge"
+        for box in self.components:
+            if _circle_box_gap(x, y, r, box) < self.spec["courtyard_clearance_mm"]:
+                return "component"
+        probe = Item("via", self.net, "", "candidate", [(x, y, x, y, r)])
+        for keepout in self.keepouts:
+            if item_gap(probe, keepout)[0] < clearance:
+                return "keepout"
+        for layer in self.layers:
+            if layer in self.plane_layers:
+                continue  # an internal plane connects through its own plane assignment
+            if not self.copper_under(layer, x, y):
+                return f"no-own-copper:{layer}"
+            probe.layer = layer
+            box = (x - r - clearance, y - r - clearance, x + r + clearance, y + r + clearance)
+            for item in near_items(self.board, layer, box):
+                if item.kind == "pour" and item.net == self.net:
+                    continue
+                if item_gap(probe, item)[0] < clearance:
+                    return f"clearance:{item.kind}"
+        return None
+
+
+def _snap(value: float, step: float) -> float:
+    return round(value / step) * step
+
+
+def _shield_candidates(geometry: dict[str, Any], row: dict[str, Any], site: _Site) -> list[tuple[float, float]]:
+    layers = {layer.lower() for layer in row["layers"]} if row["layers"] else None
+    out: list[tuple[float, float]] = []
+    paths: list[tuple[str, list[tuple[float, float]], float]] = []
+    for track in geometry.get("tracks") or []:
+        if track.get("copper") and track.get("net") == row["net"] and (layers is None or str(track.get("layer")).lower() in layers):
+            paths.append((track.get("unique_id") or "", [tuple(track["start_mm"]), tuple(track["end_mm"])], track.get("width_mm") or 0.0))
+    for arc in geometry.get("arcs") or []:
+        if arc.get("copper") and arc.get("net") == row["net"] and (layers is None or str(arc.get("layer")).lower() in layers):
+            from .etch_spatial import arc_chords
+            paths.append((arc.get("unique_id") or "", arc_chords(arc["center_mm"][0], arc["center_mm"][1], arc["radius_mm"], arc["start_deg"], arc["end_deg"]),
+                          arc.get("width_mm") or 0.0))
+    if not paths:
+        raise StitchError(f"shield net {row['net']!r} has no copper tracks or arcs on the chosen layers")
+    pitch = row["pitch_mm"]
+    for _uid, points, width in sorted(paths, key=lambda p: (p[1][0], p[1][-1], p[2])):
+        offset = row["offset_mm"] if row["offset_mm"] is not None else width / 2 + site.clearance + site.r
+        for (ax, ay), (bx, by) in zip(points, points[1:]):
+            length = math.hypot(bx - ax, by - ay)
+            if length == 0:
+                continue
+            ux, uy = (bx - ax) / length, (by - ay) / length
+            count = max(1, int(length // pitch) + 1)
+            start = (length - (count - 1) * pitch) / 2
+            for k in range(count):
+                t = start + k * pitch
+                px, py = ax + ux * t, ay + uy * t
+                for side, sign in (("left", 1), ("right", -1)):
+                    if row["sides"] in ("both", side):
+                        out.append((_snap(px - uy * offset * sign, row["snap_mm"]), _snap(py + ux * offset * sign, row["snap_mm"])))
+    return out
+
+
+def _region_test(geometry: dict[str, Any], region: Any) -> Callable[[float, float], bool]:
+    if region == "pour" or region == "board":
+        return lambda x, y: True  # pour: the own-copper test decides; board: the outline test decides
+    if "points_mm" in region:
+        ring = [(float(p[0]), float(p[1])) for p in region["points_mm"]]
+        return lambda x, y: _inside_ring(x, y, ring)
+    named = [p for p in geometry.get("polygons") or [] if p.get("name") == region["polygon"]]
+    if not named:
+        raise StitchError(f"polygon {region['polygon']!r} not in the geometry")
+    rings = [_ring(c) for p in named for piece in p.get("pieces") or [] for c in piece.get("contours") or [] if not c.get("hole")]
+    return lambda x, y: any(_inside_ring(x, y, ring) for ring in rings if len(ring) >= 3)
+
+
+def _grid_candidates(geometry: dict[str, Any], stitch: dict[str, Any], site: _Site) -> list[tuple[float, float]]:
+    pitch = stitch["pitch_mm"]
+    ox, oy = stitch["origin_mm"]
+    if stitch["region"] == "pour" or (isinstance(stitch["region"], dict) and "polygon" in stitch["region"]):
+        xs = [p[0] for layer in site.pours.values() for outers, _ in layer for ring in outers for p in ring]
+        ys = [p[1] for layer in site.pours.values() for outers, _ in layer for ring in outers for p in ring]
+    else:
+        xs = [p[0] for hole, ring in site.outline if not hole for p in ring]
+        ys = [p[1] for hole, ring in site.outline if not hole for p in ring]
+    if not xs:
+        raise StitchError(f"net {site.net} has no poured copper on {site.layers}: pour first (pcb.maintenance.run repour-all)")
+    inside = _region_test(geometry, stitch["region"])
+    out = []
+    j0, j1 = math.floor((min(ys) - oy) / pitch), math.ceil((max(ys) - oy) / pitch)
+    for j in range(j0, j1 + 1):
+        shift = pitch / 2 if stitch["pattern"] == "staggered" and j % 2 else 0.0
+        i0, i1 = math.floor((min(xs) - ox - shift) / pitch), math.ceil((max(xs) - ox - shift) / pitch)
+        for i in range(i0, i1 + 1):
+            x, y = ox + shift + i * pitch, oy + j * pitch
+            if inside(x, y):
+                out.append((x, y))
+    return out
+
+
+def plan(geometry: dict[str, Any], spec: dict[str, Any], *, owned: list[dict[str, Any]] | None = None,
+         board_setup: dict[str, Any] | None = None, mcad: dict[str, Any] | None = None,
+         source: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The complete desired via set and the change list against the vias the prefix owns now.
+
+    geometry: pcb.copper.inspect result (board frame, mm); owned: pcb.routing.topology.inspect routes of the prefix
+    (absolute at_nm, ownership_index); board_setup: pcb.board_setup.inspect result (clearance rules); mcad:
+    pcb.mcad.inspect result (component bounds_nm, absolute) for the courtyard test."""
+    spec = normalize_spec(spec)
+    if spec["clearance_mm"] is None:
+        spec["clearance_mm"] = rules_clearance_mm(board_setup)
+        if spec["clearance_mm"] is None:
+            raise StitchError("no clearance_mm in the spec and no enabled clearance rule on the board")
+    if spec["min_spacing_mm"] is None:
+        spec["min_spacing_mm"] = round(spec["via"]["diameter_mm"] + spec["clearance_mm"], 6)
+    if geometry.get("frame", "board") != "board":
+        raise StitchError("the geometry must be in the board frame (pcb.copper.inspect default)")
+    origin = geometry.get("board_origin_nm") or [0, 0]
+    owned_vias = []
+    for route in owned or []:
+        detail = next((route[k] for k in ("geometry", "detail") if isinstance(route.get(k), dict)), route)
+        at = detail.get("at_nm") or route.get("at_nm")
+        if (route.get("family") or detail.get("family") or "via") != "via" or not at:
+            continue
+        owned_vias.append({"ownership_index": route.get("ownership_index"), "x_nm": int(at[0]) - int(origin[0]), "y_nm": int(at[1]) - int(origin[1])})
+    own_xy = [(v["x_nm"] / NM, v["y_nm"] / NM) for v in owned_vias]
+    bounds = None
+    if mcad is not None:
+        bounds = [[(c["bounds_nm"][0] - origin[0]) / NM, (c["bounds_nm"][1] - origin[1]) / NM, (c["bounds_nm"][2] - origin[0]) / NM,
+                   (c["bounds_nm"][3] - origin[1]) / NM] for c in mcad.get("components") or [] if c.get("bounds_nm")]
+    site = _Site(geometry, spec, own_xy, bounds)
+
+    wanted: list[tuple[int, int, str]] = []          # (x_nm, y_nm, kind) in board frame
+    skipped: dict[str, int] = {}
+    min_gap = spec["min_spacing_mm"]
+    accepted: list[tuple[float, float]] = []
+
+    def consider(points: list[tuple[float, float]], kind: str) -> None:
+        for x, y in points:
+            reason = site.reject(x, y)
+            if reason is None and any(math.hypot(x - ax, y - ay) < min_gap - 1e-9 for ax, ay in accepted):
+                reason = "spacing"
+            if reason is not None:
+                key = reason.split(":")[0] if kind == "grid" else f"shield-{reason.split(':')[0]}"
+                skipped[key] = skipped.get(key, 0) + 1
+                continue
+            accepted.append((x, y))
+            wanted.append((int(round(x * NM)), int(round(y * NM)), kind))
+
+    if spec["present"]:
+        for row in spec["shield"]:
+            consider(sorted(set(_shield_candidates(geometry, row, site))), "shield")
+        if spec["stitch"] is not None:
+            consider(_grid_candidates(geometry, spec["stitch"], site), "grid")
+    wanted.sort()
+
+    # Ids: position-based; a 16-bit ownership collision takes the next suffix. Kept vias keep the suffix they have.
+    prefix, net = spec["prefix"], spec["net"]
+    by_position = {(v["x_nm"], v["y_nm"]): v for v in owned_vias}
+    used: set[int] = set()
+    assigned: dict[tuple[int, int], str] = {}
+
+    def owned_at(x: int, y: int) -> dict[str, Any] | None:
+        hit = by_position.get((x, y))
+        if hit is not None:
+            return hit
+        return next((v for v in owned_vias if abs(v["x_nm"] - x) <= SAME_POSITION_NM and abs(v["y_nm"] - y) <= SAME_POSITION_NM), None)
+    for x, y, _kind in wanted:
+        hit = owned_at(x, y)
+        if hit is None:
+            continue
+        for k in range(8):
+            if ownership_index(prefix, _route_id(net, x, y, k)) == hit["ownership_index"]:
+                assigned[(x, y)] = _route_id(net, x, y, k)
+                used.add(hit["ownership_index"])
+                break
+    for x, y, _kind in wanted:
+        if (x, y) in assigned:
+            continue
+        k = 0
+        while ownership_index(prefix, _route_id(net, x, y, k)) in used:
+            k += 1
+        assigned[(x, y)] = _route_id(net, x, y, k)
+        used.add(ownership_index(prefix, assigned[(x, y)]))
+
+    via = spec["via"]
+    vias = []
+    routes = []
+    for x, y, kind in wanted:
+        route_id = assigned[(x, y)]
+        vias.append({"id": route_id, "kind": kind, "x_mm": x / NM, "y_mm": y / NM, "ownership_index": ownership_index(prefix, route_id)})
+        routes.append({"id": route_id, "family": "via", "properties": {
+            "net_name": net, "at_nm": [x + int(origin[0]), y + int(origin[1])], "diameter_nm": int(round(via["diameter_mm"] * NM)),
+            "hole_diameter_nm": int(round(via["hole_mm"] * NM)), "start_layer": via["start_layer"], "stop_layer": via["stop_layer"], "locked": False}})
+    desired_index = {v["ownership_index"] for v in vias}
+    owned_index = {v["ownership_index"] for v in owned_vias}
+    create = [v["id"] for v in vias if v["ownership_index"] not in owned_index]
+    delete = sorted(v["ownership_index"] for v in owned_vias if v["ownership_index"] not in desired_index)
+    value = {
+        "schema": PLAN_SCHEMA, "version": PLAN_VERSION,
+        "source": source or {},
+        "spec": spec,
+        "spec_sha256": hashlib.sha256(json.dumps(spec, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+        "managed_prefix": prefix,
+        "board_origin_nm": [int(origin[0]), int(origin[1])],
+        "layers": site.layers,
+        "courtyards": "mcad component bounds" if bounds is not None else "copper inspect component bounds",
+        "counts": {"desired": len(vias), "grid": sum(1 for v in vias if v["kind"] == "grid"), "shield": sum(1 for v in vias if v["kind"] == "shield"),
+                   "owned": len(owned_vias), "create": len(create), "delete": len(delete), "keep": len(vias) - len(create)},
+        "skipped": dict(sorted(skipped.items())),
+        "warnings": via_connect_warnings(board_setup),
+        "changes": {"create": create, "delete": delete},
+        "empty": not create and not delete,
+        "vias": vias,
+        "routes": routes,
+    }
+    value["plan_sha256"] = plan_hash(value)
+    return value
+
+
+def plan_hash(value: dict[str, Any]) -> str:
+    body = {k: v for k, v in value.items() if k != "plan_sha256"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+# ----------------------------------------------------------------------------------------------- host plumbing
+
+def _result(value: Any) -> Any:
+    return value.get("result", value) if isinstance(value, dict) else value
+
+
+def _hash_of(bridge: Any, path: str) -> str:
+    from . import etch_daily
+    digest = etch_daily.Stager(bridge, etch_daily.load_settings()).remote_sha256(path)
+    if digest is None:
+        raise StitchError(f"{path} not found on the host")
+    return digest.lower().removeprefix("sha256:")
+
+
+def host_plan(bridge: Any, path: str, spec: dict[str, Any]) -> dict[str, Any]:
+    from .etch_spatial import GEOMETRY_INCLUDE
+    prefix = normalize_spec(spec)["prefix"]
+    sha = _hash_of(bridge, path)
+    geometry = _result(bridge.call("pcb.copper.inspect", {"path": path, "include": GEOMETRY_INCLUDE, "limit": 200000}))
+    if geometry.get("read_only_unchanged") is not True or geometry.get("truncated"):
+        raise StitchError("the PcbDoc has unsaved edits or the geometry is truncated: save/close it and plan again")
+    owned = _result(bridge.call("pcb.routing.topology.inspect", {"path": path, "managed_prefix": prefix}))
+    setup = _result(bridge.call("pcb.board_setup.inspect", {"path": path}))
+    mcad = _result(bridge.call("pcb.mcad.inspect", {"path": path}))
+    if _hash_of(bridge, path) != sha:
+        raise StitchError("the PcbDoc changed while it was read: plan again")
+    return plan(geometry, spec, owned=owned.get("routes") or [], board_setup=setup, mcad=mcad, source={"path": path, "sha256": sha})
+
+
+def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: bool = True) -> dict[str, Any]:
+    if plan_value.get("schema") != PLAN_SCHEMA or plan_hash(plan_value) != plan_value.get("plan_sha256"):
+        raise StitchError("not an unmodified stitch plan (plan_sha256 does not match its content)")
+    path, sha = plan_value["source"]["path"], plan_value["source"]["sha256"]
+    current = _hash_of(bridge, path)
+    if current != sha:
+        raise StitchError(f"the PcbDoc changed since the plan (plan {sha[:12]}, now {current[:12]}): plan again")
+    if plan_value["empty"]:
+        return {"status": "noop", "path": path, "plan_sha256": plan_value["plan_sha256"], "output_sha256": current}
+    applied = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": sha, "managed_prefix": plan_value["managed_prefix"],
+                                                                 "routes": plan_value["routes"], "reconnect": []}))
+    out = {"status": "applied", "path": path, "plan_sha256": plan_value["plan_sha256"], "counts": plan_value["counts"],
+           "backup": applied.get("backup"), "routing_sha256": applied.get("output_sha256"),
+           "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")}}
+    if repour:
+        poured = _result(bridge.call("pcb.maintenance.run", {"path": path, "expected_sha256": applied.get("output_sha256"), "operation": "repour-all"}))
+        out["repour_sha256"] = poured.get("after_sha256")
+    out["output_sha256"] = _hash_of(bridge, path)
+    return out
+
+
+def removal_spec(net: str, prefix: str, via: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"net": net, "prefix": prefix, "present": False, "via": via or {"diameter_mm": 0.6, "hole_mm": 0.3}, "clearance_mm": 0.2}
+
+
+def load_spec(path: str) -> dict[str, Any]:
+    text = Path(path).expanduser().read_text(encoding="utf-8")
+    if path.lower().endswith((".yaml", ".yml")):
+        import yaml  # optional dependency, like the islands rules files
+        return yaml.safe_load(text)
+    return json.loads(text)
+
+
+def summary_lines(value: dict[str, Any]) -> list[str]:
+    counts = value.get("counts") or {}
+    lines = [f"{value.get('managed_prefix')}: {counts.get('desired', 0)} vias ({counts.get('grid', 0)} grid, {counts.get('shield', 0)} shield) "
+             f"on {', '.join(value.get('layers') or [])}; owned now {counts.get('owned', 0)}: "
+             f"+{counts.get('create', 0)} -{counts.get('delete', 0)} ={counts.get('keep', 0)}"]
+    for warning in value.get("warnings") or []:
+        lines.append("warning: " + warning)
+    if value.get("skipped"):
+        lines.append("skipped: " + ", ".join(f"{k} {v}" for k, v in value["skipped"].items()))
+    lines.append("plan is empty" if value.get("empty") else f"plan {value.get('plan_sha256', '')[:16]} (apply with: etch pcb stitch apply --plan FILE)")
+    return lines
+
+
+def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
+    """etch pcb stitch plan|apply|remove."""
+    if args.stitch_mode == "plan":
+        if not args.pcb or not args.spec:
+            raise StitchError("etch pcb stitch plan needs the PcbDoc host path and --spec")
+        value = host_plan(bridge_factory(), args.pcb, load_spec(args.spec))
+    elif args.stitch_mode == "remove":
+        if not args.pcb or not args.net:
+            raise StitchError("etch pcb stitch remove needs the PcbDoc host path and --net (and --prefix unless it is stitch-<net>)")
+        value = host_plan(bridge_factory(), args.pcb, removal_spec(args.net, args.prefix or f"stitch-{args.net.lower()}"))
+        value = host_apply(bridge_factory(), value, repour=not args.no_repour) if not args.dry_run else value
+    else:
+        if not args.plan:
+            raise StitchError("etch pcb stitch apply needs --plan (the file etch pcb stitch plan wrote)")
+        value = host_apply(bridge_factory(), json.loads(Path(args.plan).expanduser().read_text(encoding="utf-8")), repour=not args.no_repour)
+    if getattr(args, "out", None):
+        Path(args.out).expanduser().write_text(json.dumps(value, indent=1) + "\n", encoding="utf-8")
+    if args.json or value.get("schema") != PLAN_SCHEMA:
+        print(json.dumps({k: v for k, v in value.items() if k not in ("routes",)} if not args.json else value, indent=1))
+    else:
+        print("\n".join(summary_lines(value)))
+    return 0

@@ -1903,6 +1903,56 @@ acknowledges it and the job completes normally. (Under 1.8.1 the job reported
 correctly; a `pcb.stitching.plan` re-check, all `noop`, confirmed the result.)
 The groups stay native: Altium can re-stitch or remove them.
 
+#### Spec-driven stitching and shielding (`etch pcb stitch`)
+
+`etch pcb stitch plan|apply|remove` is the etch-owned alternative: a deterministic
+planner in the etch client decides every via position from a spec, and the vias are written
+as etch-owned routes. No new host action is involved; the planner reads
+`pcb.copper.inspect` (pads, vias, outline, polygons, regions, fills, tracks, arcs),
+`pcb.routing.topology.inspect` (the vias the group owns now), `pcb.board_setup.inspect`
+(clearance and polygon-connect rules) and `pcb.mcad.inspect` (component bounds), and
+checks that the PcbDoc hash did not change while it read them.
+
+Spec (JSON or YAML): `net`, `prefix` (managed prefix, default `stitch-<net>`),
+`via: {diameter_mm, hole_mm, start_layer ("Top Layer"), stop_layer ("Bottom Layer")}`,
+`stitch: {region ("pour" | "board" | {polygon: NAME} | {points_mm: [[x, y], ...]}),
+pitch_mm, pattern ("grid" | "staggered"), origin_mm ([0, 0])}`,
+`shield: [{net, pitch_mm, offset_mm (track half width + clearance + via radius),
+layers (all), sides ("both" | "left" | "right"), snap_mm (0.05)}]`,
+`clearance_mm` (default: the largest enabled clearance rule), `edge_clearance_mm`
+(0.5), `courtyard_clearance_mm` (0.25), `min_spacing_mm` (via diameter + clearance),
+`present` (true; false plans the removal). Coordinates are mm from the board origin.
+
+A via is kept only when its pad plus 0.3 mm lies in poured copper of its own net on
+every copper layer it spans (the union of the pour's pieces: Altium returns a pour as
+tiles with shared seams; internal planes are skipped), it keeps the clearance from
+every other pad, track, arc, via, region, fill and other-net pour, from keepouts
+(regions, fills, lines; keep-out layer or a spanned layer), from the component bounds
+(`pcb.mcad.inspect`, pads and body without the text) and from the board edge, and it
+keeps `min_spacing_mm` from the vias placed before it (shield rows first, then the
+grid). Grid points are snapped to the board origin at the pitch; shield vias are
+spaced along each track/arc segment and snapped to `snap_mm`.
+
+The plan (`org.etch.pcb-stitch-plan`) records the source path and SHA-256, the
+normalized spec, the desired vias with their route ids (`<net>@<x_nm>,<y_nm>`, a
+`#k` suffix only when two ids would share a 16-bit ownership item), the change list
+against the owned vias (`create`, `delete`), skip reasons, warnings and `plan_sha256`
+over its content. `apply` refuses a changed plan or a PcbDoc whose hash moved since
+the plan, sends the whole desired set to `pcb.routing.topology.apply` under the
+managed prefix (kept vias are `noop`, unwanted owned vias are deleted; backup,
+rollback and save/reopen readback as for every routing apply), then repours
+(`pcb.maintenance.run repour-all`, skip with `--no-repour`). An empty plan is a
+`noop` without a host write. `remove --net GND [--prefix P]` plans and applies the
+empty set: every via of the group goes, nothing else.
+
+Re-planning the applied board gives an empty plan; after a pour change it only adds
+or removes the difference. Own vias are not obstacles, and the relief voids the
+repour cut around them count as copper. Use a direct-connect polygon-connect rule
+for vias (`scope1` `IsVia`, `connect_style` 1): with thermal reliefs a via's void can
+merge with a neighbouring clearance void or open the pour's edge, so the copper a
+re-plan sees differs from the copper the first plan saw. The plan warns when the
+board has no such rule.
+
 `pcb.silkscreen.plan/apply` set designator and comment autoposition (`designator`
 / `comment`: `manual|top-left|center-left|bottom-left|top-center|center|
 bottom-center|top-right|center-right|bottom-right`) for all or the named
@@ -2112,6 +2162,11 @@ can preserve routing and placement independently of physical construction.
 `silk-to-silk-clearance` (`gap_nm`). Each is a native rule object of that kind, read back after close/reopen. A new
 rule takes the top priority of its kind, so a scoped rule (for example a 4 mil sliver for one fine-pitch connector)
 overrides the board-wide default; a rule edited in place keeps its priority.
+`batch_check: [kind, ...]` (rule kind names as in `rules`) puts those kinds into the board's batch DRC set (the
+"Batch" column of Altium's Design Rule Checker), add-only: kinds already checked stay. The set is saved in the PcbDoc
+and read back after close/reopen (`batch_added`, `batch_rule_kinds`; a missing kind fails `RULE_READBACK_MISMATCH`).
+A new board's batch set leaves Component Clearance out, so a 3D collision is not drawn as a DRC violation in
+Altium's view or in `render.document drc`; `batch_check: ["component-clearance"]` fixes that (the demo board does).
 
 `pcb.maintenance.run` operation `reanalyze-nets` runs Altium's net analysis (`IPCB_Board.AnalyzeNet`) for every
 net and saves. A component moved through its X/Y state keeps its ratsnest connection objects at the old pad
