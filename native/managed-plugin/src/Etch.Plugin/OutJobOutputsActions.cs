@@ -9,12 +9,13 @@ namespace Etch.Plugin;
 
 /// <summary>
 /// outjob.outputs.plan / outjob.outputs.apply: make an OutJob of a project carry a set of named outputs
-/// (schematic PDF, board STEP, pick and place, Gerber, NC drill). A missing OutJob is created by Altium itself
+/// (schematic PDF, board STEP, pick and place, Gerber, Gerber X2, NC drill, ODB++, IPC-2581, BOM). A missing OutJob is created by Altium itself
 /// (IClient.OpenNewDocument + native save-as) and attached to the project; each missing output is created with the
 /// registered outputer factory (IWSM_OutputJobDocument.CreateOutputer), bound to its source and enabled in its output
 /// container; the output group is bound to the project. Native save, close, reopen, then every requested output is read
 /// back by generator, name, source and container. The plan lists exactly the operations apply performs; a second apply
-/// finds nothing to do and writes nothing. IPC-2581 is not created (skipped with a warning).
+/// finds nothing to do and writes nothing. A new Gerber output plots the board's own copper layers. IPC-2581 is created
+/// with a warning: outjob.run skips it while Altium's installed exporter cannot run.
 /// </summary>
 internal static class OutJobOutputsActions
 {
@@ -32,6 +33,9 @@ internal static class OutJobOutputsActions
         new("gerber", "Fabrication", "Gerber", "Gerber Files", "pcb", "Generate Files", "Folder Structure", GerberRecord),
         new("gerber-x2", "Fabrication", "Gerber X2", "Gerber X2 Files", "pcb", "Generate Files", "Folder Structure"),
         new("nc-drill", "Fabrication", "NC Drill", "NC Drill Files", "pcb", "Generate Files", "Folder Structure"),
+        new("odb", "Fabrication", "ODB", "ODB++ Files", "pcb", "Generate Files", "Folder Structure"),
+        new("ipc-2581", "Fabrication", "IPC2581", "IPC-2581 Files", "pcb", "Generate Files", "Folder Structure", Ipc2581Record),
+        new("bom", "Report", "BOM_PartType", "Bill of Materials", "pcb", "Generate Files", "Folder Structure"),
     ];
 
     // A new outputer has no configuration record, and Altium then generates nothing useful (Gerber: no layer plotted,
@@ -41,11 +45,12 @@ internal static class OutJobOutputsActions
     private const string StepRecord = "Record=ExportSTEPView|ExportComponentOptions=0|ExportModelsOption=2|ExportHolesOption=0|CanSelectPrimitives=False|IncludeMechanicalPadHoles=False|IncludeElectricalPadHoles=False|IncludeFreePadHoles=False|ExportFoldedBoard=True|ExportFoldedBoardRate=100|ComponentSuffixType=0|ComponentSuffix= |ExportCopperOption=0|ExportCopperLayer=1|ExportPadAndViaBarrelsOnly=False|IgnoreBoardCopperLayerColors=False|ExportAsSinglePart=False";
     private const string PickPlaceRecord = "Record=PickPlaceView|Units=Metric|GenerateCSVFormat=True|GenerateTextFormat=False";
     private const string GerberRecord = "AddToAllLayerClasses.Set= |AddToAllPlots.Set=SerializeLayerHash.Version~2,ClassName~TLayerToBoolean|CentrePlots=False|DrillDrawingSymbol=GraphicsSymbol|DrillDrawingSymbolSize=500000|EmbeddedApertures=True|FilmBorderSize=10000000|FilmXSize=200000000|FilmYSize=160000000|FlashAllFills=False|FlashPadShapes=True|G54OnApertureChange=False|GenerateDRCRulesFile=True|GenerateReliefShapes=True|GerberUnit=Imperial|IncludeUnconnectedMidLayerPads=False|LayerClassesMirror.Set= |LayerClassesPlot.Set= |LeadingAndTrailingZeroesMode=SuppressLeadingZeroes|MaxApertureSize=2500000|MinusApertureTolerance=50|Mirror.Set=SerializeLayerHash.Version~2,ClassName~TLayerToBoolean|MirrorDrillDrawingPlots=False|MirrorDrillGuidePlots=False|NumberOfDecimals=5|OptimizeChangeLocationCommands=True|OriginPosition=Absolute|Panelize=False|Plot.Set=SerializeLayerHash.Version~2,ClassName~TLayerToBoolean,16973830~1,16973832~1,16973834~1,16777217~1,16777218~1,16777219~1,16842751~1,16973835~1,16973833~1,16973831~1,16908289~1,16908295~1,16908301~1,16908303~1,16908304~1,16973837~1,16973848~1,16973849~1|PlotPositivePlaneLayers=False|PlotUsedDrillDrawingLayerPairs=False|PlotUsedDrillGuideLayerPairs=False|PlusApertureTolerance=50|Record=GerberView|SoftwareArcs=False|Sorted=False";
+    // Altium's stock Fabrication OutJob IPC-2581 record (revision B, metric).
+    private const string Ipc2581Record = "Record=IPC2581View|IPC2581Version=B|MeasurementSystem=Metric|FloatingPointPrecision=6|IsWiseSupport=False";
     private const string ConfigurationParameter = "OutputConfigurationParameter1";
 
     private const string SchematicSource = "[Project Physical Documents]";
     private const string PcbSource = "[PCB Document]";
-    private static readonly HashSet<string> Skipped = new(StringComparer.Ordinal) { "ipc-2581" };
 
     internal sealed record Wanted(Preset Preset, string View, string Medium, string? Board = null);
 
@@ -125,7 +130,7 @@ internal static class OutJobOutputsActions
                     group.AddConfiguration(match);
                     outputers.Add(match);
                     match.SetDocumentPath(StoredSource(project, want));
-                    if (want.Preset.Configuration is { } record)
+                    if (ConfigurationRecord(client, project, want) is { } record)
                     {
                         match.DM_ClearParameters();
                         match.DM_AddParameter(ConfigurationParameter, record);
@@ -178,6 +183,47 @@ internal static class OutJobOutputsActions
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob outputs apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, projectBackup, outjobBackup }); }
             throw new ApiException(422, "OUTJOB_OUTPUTS_APPLY_ROLLED_BACK", "OutJob outputs apply failed; the project and OutJob were restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details });
         }
+    }
+
+    /// <summary>The configuration record of a new outputer: the preset's stock record; for Gerber the plot set carries
+    /// the board's own copper layers (signal layers and internal planes, read from its native layer stack) instead of
+    /// the stock record's four.</summary>
+    private static string? ConfigurationRecord(IClient client, IProject project, Wanted want)
+    {
+        if (want.Preset.Configuration is not { } record || want.Preset.Kind != "gerber")
+            return want.Preset.Configuration;
+        var board = want.Board ?? ProjectBoard(project);
+        var copper = CopperLayerIds(client, board);
+        return Etch.ProviderData.OutputerGenerationCore.GerberRecordWithCopper(record, copper) ?? record;
+    }
+
+    /// <summary>The V7 ids of the board's copper layers (top, mid signal layers, internal planes, bottom) in stack order.</summary>
+    internal static long[] CopperLayerIds(IClient client, string boardPath)
+    {
+        var opened = IClientHelper.GetDocumentByPath(client, boardPath) is null;
+        if (opened)
+        {
+            AutomationModule.LeaseDocumentPaths([boardPath]);
+            if (IClientHelper.OpenDocument(client, "PCB", boardPath) is null) throw new ApiException(422, "PCBDOC_OPEN_FAILED", boardPath);
+        }
+        try
+        {
+            var board = McadActions.Board(boardPath);
+            var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", boardPath);
+            int top = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"), bottom = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
+            int plane1 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1"), plane16 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
+            var ids = new List<long>();
+            for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
+            {
+                var v6 = (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
+                var copper = (v6 >= top && v6 <= bottom) || (v6 >= plane1 && v6 <= plane16);
+                if (copper && layer is PCB.IPCB_LayerObject legacy)
+                    ids.Add(Convert.ToInt64(PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy).GetID()));
+            }
+            if (ids.Count < 2) throw new ApiException(422, "BOARD_COPPER_LAYERS_UNREADABLE", boardPath, new { ids });
+            return [.. ids];
+        }
+        finally { if (opened) Close(client, boardPath); }
     }
 
     /// <summary>The operations apply performs, in order; empty when the OutJob already carries every output.</summary>
@@ -253,8 +299,9 @@ internal static class OutJobOutputsActions
         {
             JsonFields.Only(item, "output", "kind", "name", "container", "source");
             var kind = JsonFields.String(item, "kind") ?? throw new ApiException(400, "FIELD_REQUIRED", "outputs[].kind");
-            if (Skipped.Contains(kind)) { warnings.Add($"{kind}: not created (IPC-2581 stays skipped; use Gerber X2 or ODB++ outputs)"); continue; }
-            var preset = Presets.FirstOrDefault(value => value.Kind == kind) ?? throw new ApiException(400, "OUTPUT_KIND_UNSUPPORTED", kind, new { supported = Presets.Select(value => value.Kind).Concat(Skipped).ToArray() });
+            var preset = Presets.FirstOrDefault(value => value.Kind == kind) ?? throw new ApiException(400, "OUTPUT_KIND_UNSUPPORTED", kind, new { supported = Presets.Select(value => value.Kind).ToArray() });
+            if (kind == "ipc-2581")
+                warnings.Add("ipc-2581: while Altium's installed IPC-2581 exporter cannot run, outjob.run skips this output with a loud IPC2581_EXPORTER_BROKEN warning (and refuses boards with negative planes); keep it in its own container so it never stops the other outputs");
             var view = JsonFields.String(item, "name") is { Length: > 0 } name ? name : preset.View;
             var medium = JsonFields.String(item, "container") is { Length: > 0 } container ? container : preset.Medium;
             if (wanted.Any(value => value.View.Equals(view, StringComparison.OrdinalIgnoreCase))) throw new ApiException(400, "OUTPUT_NAME_DUPLICATE", view);

@@ -1308,16 +1308,32 @@ def format_output_warnings(warnings: list[dict]) -> list[str]:
     return lines
 
 
-#: `etch outputs --package`: (OutJob role, medium, container kind) per package.
+#: `etch outputs --package`: (OutJob role, medium, container kind, optional) per package. An optional medium runs
+#: only when the OutJob declares it (etch's own package OutJobs do; a template may not).
 OUTPUT_PACKAGES = {
-    "fab": (("Fabrication", "Fabrication", "folder"),),
-    "assembly": (("Assembly", "AssemblyData", "folder"), ("Assembly", "BOM", "folder")),
-    "docs": (("Assembly", "Documentation", "pdf"), ("Assembly", "AssemblyDrawing", "pdf"), ("Fabrication", "PDF", "pdf")),
+    "fab": (("Fabrication", "Fabrication", "folder", False), ("Fabrication", "ODB", "folder", True),
+            ("Fabrication", "IPC2581", "folder", True)),
+    "assembly": (("Assembly", "AssemblyData", "folder", False), ("Assembly", "BOM", "folder", False)),
+    "docs": (("Assembly", "Documentation", "pdf", False), ("Assembly", "AssemblyDrawing", "pdf", False),
+             ("Fabrication", "PDF", "pdf", False)),
 }
+#: Packages made of other packages.
+PACKAGE_GROUPS = {"manufacturing": ("fab", "assembly"), "all": ("fab", "assembly", "docs")}
+#: Outputs of the OutJob etch makes through Altium (outjob.outputs.apply) when the project has none for a role.
+#: IPC-2581 sits in its own container: outjob.run refuses it for boards with negative planes and skips it while
+#: Altium's installed exporter cannot run, and neither may stop the Gerber/drill container.
+NATIVE_PACKAGE_OUTPUTS = {
+    "Fabrication": ({"kind": "gerber", "container": "Fabrication"}, {"kind": "nc-drill", "container": "Fabrication"},
+                    {"kind": "odb", "container": "ODB"}, {"kind": "ipc-2581", "container": "IPC2581"}),
+    "Assembly": ({"kind": "pick-place", "container": "AssemblyData"}, {"kind": "step", "container": "AssemblyData"},
+                 {"kind": "bom", "container": "BOM"}),
+}
+#: Error codes of an optional medium that are reported as a loud warning instead of failing the package.
+_OPTIONAL_MEDIUM_SKIPS = ("OUTPUT_MEDIUM_NOT_DECLARED", "IPC2581_")
 #: Altium's copper Gerber extensions: top, bottom, mid signal layers, internal planes.
 _COPPER_GERBER = re.compile(r"\.(GTL|GBL|G\d+|GP\d+)$", re.IGNORECASE)
 #: Template OutJobs (<role>.OutJob, e.g. Fabrication.OutJob) are optional and explicit: `etch outputs --templates DIR`
-#: or ETCH_OUTJOB_TEMPLATES. etch ships none and never looks outside the project otherwise.
+#: or ETCH_OUTJOB_TEMPLATES. Without one, etch makes a missing package OutJob through Altium itself.
 OUTJOB_TEMPLATES: Path | None = None
 
 
@@ -1331,69 +1347,134 @@ def output_package(bridge: ManagedBridge, stager: etch_daily.Stager, project: st
                    templates: str | Path | None = None, strict: bool = False) -> dict:
     """Run a project's fabrication and/or assembly OutJob media and download the files.
 
-    Both steps that change the local project need ``allow_project_changes`` and are refused otherwise,
-    before anything is written: a missing OutJob is copied in from the template folder (``templates``,
-    see ``outjob_templates``; without one a missing OutJob is an error); an OutJob
-    whose medium is not yet bound to the project is attached and bound on the host once, and the
-    updated OutJob and project file are pulled back (review them in git like any other project change).
+    ``project`` is a local .PrjPcb (staged to the host) or a host .PrjPcb path. Both steps that change the
+    project need ``allow_project_changes`` and are refused otherwise, before anything is written: a missing OutJob
+    is copied in from the template folder when one is given (``templates``, see ``outjob_templates``; local projects
+    only), else Altium makes it (``outjob.outputs.apply``: <project>-<role>.OutJob with Gerber, NC drill, ODB++ and
+    IPC-2581, or pick and place, STEP and BOM); an OutJob whose medium is not yet bound to the project is attached and
+    bound on the host once. For a local project the updated OutJob and project file are pulled back (review them in
+    git like any other project change).
     """
-    local = Path(project).expanduser().resolve()
-    if not local.is_file():
-        raise ValueError("etch outputs --package needs a local .PrjPcb")
+    local: Path | None = None
+    if etch_daily.is_local_file(project):
+        local = Path(project).expanduser().resolve()
+    elif not project.lower().endswith(".prjpcb"):
+        raise ValueError("etch outputs --package needs a local or host .PrjPcb")
     runs = []
     copper = None
-    names = ("fab", "assembly", "docs") if package == "all" else (package,)
+    names = PACKAGE_GROUPS.get(package, (package,))
     template_dir = outjob_templates(templates)
-    for role, medium, kind in (item for name in names for item in OUTPUT_PACKAGES[name]):
-        found = sorted(local.parent.glob(f"*{role}*.OutJob"))
+    outjobs = _project_outjobs(bridge, stager, project, local)
+    for role, medium, kind, optional in (item for name in names for item in OUTPUT_PACKAGES[name]):
+        found = sorted(name for name in outjobs if role.lower() in name.lower())
         if len(found) > 1:
-            raise ValueError(f"{local.parent} has several *{role}*.OutJob files; run one with --outjob NAME --medium M")
-        template = template_dir / f"{role}.OutJob" if template_dir else None
-        if not found and (template is None or not template.is_file()):
-            raise ValueError(f"{local.parent} has no *{role}*.OutJob: add one to the project, pass --templates DIR "
-                             f"(a folder with {role}.OutJob) with --allow-project-changes, or run an existing OutJob "
-                             "with --outjob NAME --medium M")
+            raise ValueError(f"the project has several *{role}*.OutJob files ({', '.join(found)}); "
+                             "run one with --outjob NAME --medium M")
+        template = template_dir / f"{role}.OutJob" if template_dir and local else None
         if not found and not allow_project_changes:
-            raise ValueError(f"{local.parent} has no *{role}*.OutJob: `etch outputs --package {package}` would add "
-                             f"{template} to the local project and bind it (changing the .PrjPcb). "
-                             "Rerun with --allow-project-changes, or run an existing OutJob with --outjob NAME --medium M")
-        if not found:
+            how = f"add {template} to it" if template and template.is_file() else \
+                f"make {_stem(project)}-{role}.OutJob through Altium (outjob.outputs.apply)"
+            raise ValueError(f"the project has no *{role}*.OutJob: `etch outputs --package {package}` would {how} and "
+                             "bind it (changing the .PrjPcb). Rerun with --allow-project-changes, or run an existing "
+                             "OutJob with --outjob NAME --medium M")
+        if not found and template is not None and template.is_file():
             target = local.parent / f"{local.stem}-{role}.OutJob"
             shutil.copyfile(template, target)
             log(f"added {target.name} from {template} (review it before ordering boards)")
-            found = [target]
-        run = _bound_output(bridge, stager, local, found[0].name, medium, kind, destination / medium, log,
-                            allow_project_changes=allow_project_changes, strict=strict)
+            found = [target.name]
+        elif not found:
+            found = [_native_package_outjob(bridge, stager, project, local, role, log)]
+        outjobs = sorted(set(outjobs) | set(found))
+        try:
+            run = _bound_output(bridge, stager, local or project, found[0], medium, kind, destination / medium, log,
+                                allow_project_changes=allow_project_changes, strict=strict)
+        except ManagedBridgeError as exc:
+            error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
+            code = str(error.get("code") or "") if isinstance(error, dict) else ""
+            if not optional or not code.startswith(_OPTIONAL_MEDIUM_SKIPS):
+                raise
+            if code != "OUTPUT_MEDIUM_NOT_DECLARED":
+                log(f"WARNING {code}: medium '{medium}' of {found[0]} was SKIPPED, no file was written. "
+                    f"{error.get('message') or ''}")
+            runs.append({"project": project, "outjob": found[0], "medium": medium, "files": [],
+                         "skipped": code, "warnings": [{"code": code, "output": medium, "message": error.get("message")}]
+                         if code != "OUTPUT_MEDIUM_NOT_DECLARED" else []})
+            continue
         runs.append(run)
         if (role, medium) == ("Fabrication", "Fabrication"):
-            copper = _copper_check(bridge, stager, local, run, log)
-    return {"project": str(local), "package": package, "outputs": runs, "copper_check": copper,
+            copper = _copper_check(bridge, stager, local or project, run, log)
+    return {"project": str(local or project), "package": package, "outputs": runs, "copper_check": copper,
             "files": sum(len(run["files"]) for run in runs),
             "warnings": [row for run in runs for row in run.get("warnings") or []],
             "passed": copper is None or copper["passed"]}
 
 
-def _copper_check(bridge: ManagedBridge, stager: etch_daily.Stager, project: Path, run: dict,
+def _stem(project: str) -> str:
+    return ntpath.splitext(ntpath.basename(project.replace("/", "\\")))[0]
+
+
+def _project_outjobs(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, local: Path | None) -> list[str]:
+    """OutJob file names of the project: the local folder's, or the host project's attached OutJobs."""
+    if local is not None:
+        if not local.is_file():
+            raise ValueError("etch outputs --package needs a local .PrjPcb")
+        return sorted(path.name for path in local.parent.glob("*.OutJob"))
+    found = bridge.call("outjob.discover", {"project_path": project, "generator_names": ["Gerber"]})
+    found = found.get("result", found)
+    return sorted(ntpath.basename(str(row.get("path"))) for row in found.get("documents") or [] if row.get("path"))
+
+
+def _native_package_outjob(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, local: Path | None,
+                           role: str, log: Callable[[str], None]) -> str:
+    """Make <project>-<role>.OutJob through Altium (outjob.outputs.plan/apply: native new document, outputer factory,
+    project binding, save and reopen readback); returns its file name."""
+    native, directory, _ = _native_project(stager, project)
+    name = f"{_stem(native)}-{role}.OutJob"
+    path = f"{directory}\\{name}"
+    outputs = [dict(row) for row in NATIVE_PACKAGE_OUTPUTS[role]]
+    plan = bridge.call("outjob.outputs.plan", {"project_path": native, "path": path, "outputs": outputs})
+    plan = plan.get("result", plan)
+    params = {"project_path": native, "path": path, "outputs": outputs, "expected_plan_sha256": plan["plan_sha256"],
+              "expected_project_sha256": stager.remote_sha256(native)}
+    if plan.get("outjob_exists"):
+        params["expected_sha256"] = stager.remote_sha256(path)
+    applied = bridge.call("outjob.outputs.apply", params)
+    applied = applied.get("result", applied)
+    for warning in applied.get("warnings") or []:
+        log(f"WARNING {warning}")
+    if local is not None:
+        etch_daily.pull_project(stager, local)
+    log(f"made {name} through Altium ({', '.join(row['kind'] for row in outputs)}); "
+        + ("the OutJob and project file were pulled back" if local is not None else "on the host"))
+    return name
+
+
+def _copper_check(bridge: ManagedBridge, stager: etch_daily.Stager, project: Path | str, run: dict,
                   log: Callable[[str], None]) -> dict | None:
     """Every copper layer of the board must have a Gerber (the stock template plots only four)."""
-    pcbs = sorted(project.parent.glob("*.PcbDoc"))
+    if isinstance(project, Path):
+        pcbs = [etch_daily.slot_path(stager.settings, path) for path in sorted(project.parent.glob("*.PcbDoc"))]
+    else:
+        guess = f"{ntpath.dirname(project)}\\{_stem(project)}.PcbDoc"
+        pcbs = [guess] if stager.remote_sha256(guess) else []
     if len(pcbs) != 1:
-        log(f"copper-layer check skipped: {len(pcbs)} PcbDoc files in {project.parent}")
+        log(f"copper-layer check skipped: {len(pcbs)} PcbDoc files next to {project}")
         return None
-    inspected = bridge.call("pcb.inspect", {"path": etch_daily.slot_path(stager.settings, pcbs[0])})
+    pcb_name = ntpath.basename(pcbs[0])
+    inspected = bridge.call("pcb.inspect", {"path": pcbs[0]})
     inspected = inspected.get("result", inspected)
     layers = [str(layer.get("name")) for layer in inspected.get("layers") or []]
     gerbers = sorted({Path(item["file"]).suffix.upper() for item in run["files"] if _COPPER_GERBER.search(item["file"])})
-    check = {"pcb": pcbs[0].name, "copper_layers": layers, "copper_gerbers": gerbers,
+    check = {"pcb": pcb_name, "copper_layers": layers, "copper_gerbers": gerbers,
              "passed": len(gerbers) == len(layers)}
     if not check["passed"]:
-        log(f"FABRICATION OUTPUT INCOMPLETE: {pcbs[0].name} has {len(layers)} copper layer(s) but only "
+        log(f"FABRICATION OUTPUT INCOMPLETE: {pcb_name} has {len(layers)} copper layer(s) but only "
             f"{len(gerbers)} copper Gerber(s) were generated ({', '.join(gerbers) or 'none'}). Fix the Gerber "
             "layer set in the project's Fabrication OutJob before ordering.")
     return check
 
 
-def _bound_output(bridge: ManagedBridge, stager: etch_daily.Stager, project: Path, outjob: str, medium: str,
+def _bound_output(bridge: ManagedBridge, stager: etch_daily.Stager, project: Path | str, outjob: str, medium: str,
                   kind: str, destination: Path, log: Callable[[str], None], *, allow_project_changes: bool = False,
                   strict: bool = False) -> dict:
     try:
@@ -1405,17 +1486,19 @@ def _bound_output(bridge: ManagedBridge, stager: etch_daily.Stager, project: Pat
             raise
     if not allow_project_changes:
         # Binding rewrites the OutJob and the .PrjPcb on the host and pulls both into the local project.
-        raise ValueError(f"{outjob} medium {medium} is not bound to {project.name}: binding it would change the OutJob "
-                         "and the .PrjPcb (on the host and in the local project). Rerun with --allow-project-changes, "
-                         "or bind it in Altium")
-    native = etch_daily.slot_path(stager.settings, project)
+        raise ValueError(f"{outjob} medium {medium} is not bound to {_stem(str(project))}: binding it would change the "
+                         "OutJob and the .PrjPcb (on the host and in the local project). Rerun with "
+                         "--allow-project-changes, or bind it in Altium")
+    native = etch_daily.slot_path(stager.settings, project) if isinstance(project, Path) else project
     native_outjob = f"{ntpath.dirname(native)}\\{outjob}"
     bridge.call("outjob.attach", {"project_path": native, "path": native_outjob,
                                   "expected_project_sha256": stager.remote_sha256(native)})
     bridge.call("outjob.apply", {"project_path": native, "path": native_outjob, "target_medium": medium,
                                  "expected_sha256": stager.remote_sha256(native_outjob), "outputs": []})
-    etch_daily.pull_project(stager, project)
-    log(f"bound {outjob} medium {medium} to the project; the updated OutJob and project file were pulled back")
+    if isinstance(project, Path):
+        etch_daily.pull_project(stager, project)
+    log(f"bound {outjob} medium {medium} to the project"
+        + ("; the updated OutJob and project file were pulled back" if isinstance(project, Path) else ""))
     return outputs(bridge, stager, str(project), outjob, medium=medium, kind=kind, destination=destination,
                    strict=strict, log=log)
 

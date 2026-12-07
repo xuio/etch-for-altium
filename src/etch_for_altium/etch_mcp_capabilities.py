@@ -660,7 +660,7 @@ ACTIONS: dict[str, dict] = {
     'pcb.exchange.discover': _d('read', {"probe_paths": "input-path"}),
     'pcb.export': _d('read', {
         "format": "value", "outjob_path": "design-doc", "output_directory": "output-path",
-        "output_kind": "value", "output_medium": "value", "project_path": "design-doc",
+        "output_kind": "value", "output_medium": "value", "overrides": "value", "project_path": "design-doc",
         "variant_name": "value",
     }),
     'pcb.geometry.distance': _d('read', {

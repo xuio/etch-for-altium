@@ -18,6 +18,15 @@ static JsonArray BrokenExporterChecks(JsonArray? rows)
     return results;
 }
 
+static JsonObject GerberCheck(string record, long[] copper)
+{
+    var result = OutputerGenerationCore.GerberRecordWithCopper(record, copper);
+    var plotted = new JsonArray();
+    foreach (var id in result is null ? [] : OutputerGenerationCore.GerberPlottedLayers(result))
+        plotted.Add((JsonNode?)id);
+    return new JsonObject { ["record"] = result, ["plotted"] = plotted };
+}
+
 static int Run(string[] args)
 {
     try
@@ -225,7 +234,10 @@ static int Run(string[] args)
                         ["wide_other_shape"] = OutputerGenerationCore.Route(typeof(IWideOtherShapeOutputerSample))
                     },
                     ["records"] = records,
-                    ["broken_exporter"] = BrokenExporterChecks(spec["failures"]?.AsArray())
+                    ["broken_exporter"] = BrokenExporterChecks(spec["failures"]?.AsArray()),
+                    ["gerber"] = spec["gerber"] is JsonObject gerber
+                        ? GerberCheck(gerber["record"]!.GetValue<string>(), gerber["copper"]!.AsArray().Select(value => value!.GetValue<long>()).ToArray())
+                        : null
                 }.ToJsonString()); return 0;
             }
             case "process-parameter-check":
