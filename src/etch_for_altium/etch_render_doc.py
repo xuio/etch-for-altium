@@ -72,6 +72,44 @@ def parse_size(text: str | None) -> tuple[int, int] | None:
     return width, height
 
 
+#: render.document's views (Altium's own 2D and 3D cameras); "iso" is accepted for isometric, as the host does.
+VIEW_NAMES = ("2d", "top", "bottom", "front", "back", "left", "right", "isometric")
+_VIEW_ALIASES = {"iso": "isometric"}
+
+
+def parse_views(values: list[str] | str | None) -> list[str]:
+    """``--views`` (repeatable, comma-separated) as render.document's canonical view names, in order, unique."""
+    names: list[str] = []
+    for raw in [values] if isinstance(values, str) else values or []:
+        if not isinstance(raw, str):
+            raise ValueError(f"views must be names ({', '.join(VIEW_NAMES)}), got {raw!r}")
+        for item in raw.split(","):
+            key = item.strip().lower()
+            if not key:
+                continue
+            name = _VIEW_ALIASES.get(key, key)
+            if name not in VIEW_NAMES:
+                raise ValueError(f"unknown view {item.strip()!r}; views are {', '.join(VIEW_NAMES)}")
+            if name not in names:
+                names.append(name)
+    return names
+
+
+def document_views(views: list[str] | str | None, options: dict | None) -> list[str]:
+    """The views of a document render, from ``--views`` or ``--options '{"views": [...]}'`` (one of them).
+
+    A document render takes no other ``--options`` key: each has its own flag, and a key the render would drop is
+    refused here rather than silently ignored."""
+    options = options or {}
+    unsupported = sorted(key for key in options if key != "views")
+    if unsupported:
+        raise ValueError(f"--options for a SchDoc/PcbDoc/PrjPcb render accepts only views; {', '.join(unsupported)} "
+                         "has no effect on a document (use the flags: --size, --layers, --projection, --force, ...)")
+    if views and options.get("views"):
+        raise ValueError("pass the views once: --views or --options '{\"views\": [...]}', not both")
+    return parse_views(views or options.get("views"))
+
+
 def _nm(mm: float) -> int:
     return int(round(mm * 1_000_000))
 
@@ -397,8 +435,22 @@ def resolve(bridge: Any, stager: etch_daily.Stager | None, target: str, *, all_s
 
 # ----------------------------------------------------------------------------- rendering
 
-def _check_selectors(target: str, *, layers, parts, net, region, highlight: dict | None = None) -> None:
+def _framed_views(views: list[str] | None) -> bool:
+    """Views other than the plain single 2d capture (3D cameras, or more than one view)."""
+    return bool(views) and views != ["2d"]
+
+
+def _check_selectors(target: str, *, layers, parts, net, region, highlight: dict | None = None,
+                     views: list[str] | None = None, violation: int | None = None) -> None:
     """Up-front selector checks, before anything is staged or rendered."""
+    if _framed_views(views) and _suffix(target) == ".schdoc":
+        raise ValueError(f"--views {','.join(views)}: a SchDoc renders 2d only")
+    if _framed_views(views):
+        framed = [flag for flag, value in {"--part": parts, "--region": region, "--violation": violation is not None,
+                                           "--net/highlight focus": highlight}.items() if value]
+        if framed:
+            raise ValueError(f"{', '.join(framed)} frame or highlight one 2d capture; Altium's render does not apply "
+                             f"them to --views {','.join(views)} (render the 3D views without them)")
     used = [flag for flag, value in {"--net": net, "--layers": layers}.items() if value]
     if used and _suffix(target) == ".schdoc":
         raise ValueError(f"{', '.join(used)} apply to a PcbDoc only; {_stem(target)} is a SchDoc "
@@ -412,13 +464,16 @@ def _check_selectors(target: str, *, layers, parts, net, region, highlight: dict
 def _document_params(bridge: Any, document: str, host_output: str, *, size, layers, parts, margin, net, region,
                      force: bool, sch_crop: bool = False, region_absolute: bool = False, drc: bool = False,
                      violation: int | None = None, projection: str | None = None,
-                     highlight: dict | None = None) -> tuple[dict, dict]:
+                     highlight: dict | None = None, views: list[str] | None = None) -> tuple[dict, dict]:
     params: dict[str, Any] = {"path": document, "output_directory": host_output}
     if size:
         params["width"], params["height"] = size
     if force:
         params["force"] = True
     selection: dict[str, Any] = {}
+    if views and _suffix(document) == ".pcbdoc":
+        params["views"] = list(views)
+        selection["views"] = list(views)
     if _suffix(document) == ".pcbdoc":
         if projection:
             params["projection"] = projection
@@ -440,7 +495,8 @@ def _document_params(bridge: Any, document: str, host_output: str, *, size, laye
     if _suffix(document) != ".pcbdoc":
         # a project's SchDocs (--all-sheets) render whole; the PcbDoc selectors apply to its PcbDocs only
         ignored = [flag for flag, value in {"--part": parts, "--net": net, "--region": region, "--layers": layers,
-                                            "highlight": highlight and highlight.get("expression")}.items() if value]
+                                            "highlight": highlight and highlight.get("expression"),
+                                            "--views": _framed_views(views)}.items() if value]
         if ignored:
             selection["ignored"] = ignored
         return params, selection
@@ -631,7 +687,8 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
                      settings: Any = None, drc: bool = False, violation: int | None = None,
                      projection: str | None = None, highlight_parts: list[str] | None = None,
                      net_classes: list[str] | None = None, component_classes: list[str] | None = None,
-                     query: str | None = None, highlight_mode: str | None = None) -> dict:
+                     query: str | None = None, highlight_mode: str | None = None,
+                     views: list[str] | None = None) -> dict:
     """Render a SchDoc/PcbDoc/PrjPcb natively and leave the images + manifest.json in a local directory.
 
     ``drc``: the PcbDoc capture shows Altium's own DRC display (the host runs Altium's batch DRC first; its violation
@@ -639,7 +696,9 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
     --drc`` rows) frames that violation's objects + ``margin`` and implies ``drc``. ``projection`` is Altium's own 3D
     projection for 3D views ("orthographic" default, or "perspective"). The focus flags (``net``, ``highlight_parts``,
     ``net_classes``, ``component_classes``, ``query``, ``highlight_mode``) become one Altium highlight
-    (:func:`highlight_focus`)."""
+    (:func:`highlight_focus`). ``views`` (PcbDoc; :func:`parse_views` names) are Altium's own cameras, e.g.
+    ``["isometric"]`` or ``["2d", "top", "isometric"]``; the default is the one 2d capture."""
+    views = parse_views(views)
     focus = highlight_focus(net=net, highlight_parts=highlight_parts, net_classes=net_classes,
                                 component_classes=component_classes, query=query, mode=highlight_mode,
                                 sch=_suffix(target) == ".schdoc")
@@ -651,7 +710,8 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
     if output_directory and etch_daily.is_host_path(output_directory):
         raise ValueError(f"etch render writes into a directory on this machine; {output_directory} is a Windows host "
                          "path: omit it or pass a local directory")
-    _check_selectors(target, layers=layers, parts=parts, net=net, region=region, highlight=focus)
+    _check_selectors(target, layers=layers, parts=parts, net=net, region=region, highlight=focus, views=views,
+                     violation=violation)
     if pdf:
         try:
             import PIL.Image  # noqa: F401  (assemble_pdf needs it; fail before anything is staged or rendered)
@@ -677,7 +737,8 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
                                                  margin=margin, net=net, region=region, force=force,
                                                  region_absolute=region_absolute,
                                                  sch_crop=_suffix(target) == ".schdoc", drc=drc,
-                                                 violation=violation, projection=projection, highlight=focus)
+                                                 violation=violation, projection=projection, highlight=focus,
+                                                 views=views)
             try:
                 job = bridge.call_job("render.document", params)
             except ManagedBridgeError as exc:

@@ -519,6 +519,10 @@ def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
         if args.only or args.strict or args.detach or getattr(args, "camera_distance", None) is not None or getattr(args, "camera_fov", None) is not None:
             raise etch_daily.InputError("ARGUMENT_INVALID", "--only/--strict/--detach/--camera-distance/--camera-fov apply to library renders, not documents")
         parts = [item.strip() for raw in args.part for item in raw.split(",") if item.strip()]
+        try:
+            views = etch_render_doc.document_views(getattr(args, "views", None), _options(args.options, args.options_file))
+        except ValueError as exc:
+            raise etch_daily.InputError("ARGUMENT_INVALID", str(exc)) from None
         value = etch_render_doc.render_documents(
             _with(bridge, detach=False), args.path, args.output_directory, size=etch_render_doc.parse_size(args.size),
             layers=etch_render_doc.parse_layers(args.layers), parts=parts, margin=args.margin, net=args.net,
@@ -528,12 +532,19 @@ def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
             violation=getattr(args, "violation", None), projection=getattr(args, "projection", None),
             highlight_parts=getattr(args, "highlight_part", None), net_classes=getattr(args, "net_class", None),
             component_classes=getattr(args, "component_class", None), query=getattr(args, "query", None),
-            highlight_mode=getattr(args, "highlight_mode", None))
+            highlight_mode=getattr(args, "highlight_mode", None), views=views)
         return value, 0
     used = [flag for flag in _DOCUMENT_RENDER_FLAGS if getattr(args, flag, None)]
     if used:
         raise etch_daily.InputError("ARGUMENT_INVALID", "--" + ", --".join(flag.replace("_", "-") for flag in used) + " apply to SchDoc/PcbDoc/PrjPcb renders")
     options = _options(args.options, args.options_file)
+    if getattr(args, "views", None):
+        if options.get("views"):
+            raise etch_daily.InputError("ARGUMENT_INVALID", "pass the views once: --views or --options '{\"views\": [...]}', not both")
+        try:
+            options = dict(options, views=etch_render_doc.parse_views(args.views))
+        except ValueError as exc:
+            raise etch_daily.InputError("ARGUMENT_INVALID", str(exc)) from None
     for flag, key in (("camera_distance", "camera_distance"), ("camera_fov", "camera_fov_deg")):
         if getattr(args, flag, None) is not None:
             options = dict(options or {}, **{key: getattr(args, flag)})
@@ -1510,6 +1521,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         help="PcbLib --projection perspective: Altium's camera field of view in degrees (1-120)")
     render.add_argument("--projection", choices=("orthographic", "perspective"),
                         help="3D views (PcbLib and PcbDoc): Altium's own 3D projection; default orthographic")
+    render.add_argument("--views", action="append", default=[], metavar="NAMES",
+                        help="PcbLib/PcbDoc: Altium's own cameras, comma-separated: " + ", ".join(etch_render_doc.VIEW_NAMES)
+                             + " (iso = isometric; default one 2d capture; same as --options '{\"views\": [...]}'); "
+                             "PcbDoc: not with --part/--region/--violation or a highlight focus")
     render.add_argument("--only", action="append", default=[], metavar="NAME",
                         help="Render only this footprint/symbol (repeatable; required for SchLib; a symbol renders all its parts)")
     render.add_argument("--strict", action="store_true", help="Fail (exit 3) on render quality findings")

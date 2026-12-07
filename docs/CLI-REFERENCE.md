@@ -110,6 +110,9 @@ etch render path/to/project.PrjPcb --all-sheets --pdf   # every SchDoc (+ PcbDoc
 etch render path/to/Board.PcbDoc --drc   # run Altium's DRC, capture Altium's own violation display (DRC error + detail markers), then clear the violations
 etch render path/to/Board.PcbDoc --violation 3 [--margin 3]   # frame DRC violation 3 (etch check --drc row order) with Altium's violation display (implies --drc)
 etch render libs/work/mylib.PcbLib --only SOD-323 --options '{"views":["isometric"]}' --projection perspective   # 3D: Altium's own perspective projection (default orthographic)
+etch render path/to/Board.PcbDoc --views isometric [--projection perspective] [--force]   # PcbDoc/PrjPcb 3D: Altium's own cameras (2d, top, bottom, front, back, left, right, isometric; comma list), same as --options '{"views":[...]}'
+# A document render takes only views in --options (any other key is refused, not ignored). 3D views are whole-board captures:
+# not with --part/--region/--violation or a highlight focus (client error); a SchDoc renders 2d only; a PrjPcb's SchDocs list --views as ignored.
 # All render colours are Altium's own (the current view configuration: layer colours, 2D/3D background, 3D copper/mask/silk);
 # 3D captures report them as camera.altium_colors. Changed Altium colours? re-render with --force.
 etch pull libs/work/mylib.PcbLib         # host-observed bundle + models -> mylib.observed.json(+.assets), edit and apply it

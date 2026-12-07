@@ -631,3 +631,88 @@ def test_cli_passes_the_focus_flags(monkeypatch):
     assert seen["component_classes"] == ["Power"] and seen["query"] == "IsVia" and seen["highlight_mode"] == "filter"
     with pytest.raises(etch_daily.InputError, match="--net-class"):
         etch_cli._render(parser.parse_args(["render", "C:\\x\\L.PcbLib", "--net-class", "Power"]), SimpleNamespace())
+
+
+def test_parse_views_canonical_names_and_refusals():
+    assert rd.parse_views(["isometric"]) == ["isometric"]
+    assert rd.parse_views(["2d,ISO", "top", "isometric"]) == ["2d", "isometric", "top"]
+    assert rd.parse_views("front") == ["front"] and rd.parse_views(None) == []
+    with pytest.raises(ValueError, match="unknown view 'sideways'"):
+        rd.parse_views(["sideways"])
+
+
+def test_document_views_from_flag_or_options_never_dropped():
+    assert rd.document_views(None, {"views": ["isometric"]}) == ["isometric"]
+    assert rd.document_views(["top,iso"], {}) == ["top", "isometric"]
+    assert rd.document_views(None, None) == []
+    with pytest.raises(ValueError, match="accepts only views; layers, zooms has no effect"):
+        rd.document_views(None, {"views": ["isometric"], "zooms": [], "layers": []})
+    with pytest.raises(ValueError, match="not both"):
+        rd.document_views(["top"], {"views": ["isometric"]})
+
+
+def test_pcbdoc_views_reach_render_document(tmp_path):
+    bridge = FakeBridge()
+    manifest = rd.render_documents(bridge, PCB, str(tmp_path), views=["isometric"], force=True, projection="perspective")
+    (params,) = _jobs(bridge)
+    assert params["views"] == ["isometric"] and params["force"] is True and params["projection"] == "perspective"
+    assert manifest["documents"][0]["selection"]["views"] == ["isometric"]
+    bridge = FakeBridge()
+    rd.render_documents(bridge, PCB, str(tmp_path / "plain"))
+    assert "views" not in _jobs(bridge)[0]
+
+
+def test_project_views_go_to_pcbdocs_and_sheets_list_them_ignored(tmp_path):
+    bridge = FakeBridge()
+    manifest = rd.render_documents(bridge, PRJ, str(tmp_path), all_sheets=True, views=["2d", "isometric"])
+    by_kind = {params["path"]: params for params in _jobs(bridge)}
+    assert by_kind[PCB]["views"] == ["2d", "isometric"] and "views" not in by_kind[SCH]
+    sheet = next(item for item in manifest["documents"] if item["document"] == SCH)
+    assert sheet["selection"]["ignored"] == ["--views"]
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"parts": ["U500"]}, "--part frame or highlight one 2d capture"),
+    ({"region": [1, 2, 3, 4]}, "--region frame"),
+    ({"violation": 2}, "--violation frame"),
+    ({"net": "GND"}, "highlight focus frame"),
+    ({"query": "IsVia"}, "highlight focus frame"),
+])
+def test_3d_views_refuse_framing_and_highlight_before_any_job(tmp_path, kwargs, message):
+    bridge = FakeBridge()
+    with pytest.raises(ValueError, match=message):
+        rd.render_documents(bridge, PCB, str(tmp_path), views=["isometric"], **kwargs)
+    assert not bridge.calls
+
+
+def test_schdoc_refuses_3d_views_but_takes_2d(tmp_path):
+    bridge = FakeBridge()
+    with pytest.raises(ValueError, match="a SchDoc renders 2d only"):
+        rd.render_documents(bridge, SCH, str(tmp_path), views=["isometric"])
+    assert not bridge.calls
+
+
+def test_cli_document_views_from_options_and_flag(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(rd, "render_documents", lambda *a, **kw: seen.update(kw) or {"documents": []})
+    parser = etch_cli.build_parser()
+    etch_cli._render(parser.parse_args(["render", PCB, "--options", '{"views":["isometric"]}', "--force"]), SimpleNamespace())
+    assert seen["views"] == ["isometric"] and seen["force"] is True
+    etch_cli._render(parser.parse_args(["render", PCB, "--views", "top,iso"]), SimpleNamespace())
+    assert seen["views"] == ["top", "isometric"]
+    with pytest.raises(etch_daily.InputError, match="accepts only views; zooms"):
+        etch_cli._render(parser.parse_args(["render", PCB, "--options", '{"zooms":[1]}']), SimpleNamespace())
+    with pytest.raises(etch_daily.InputError, match="unknown view"):
+        etch_cli._render(parser.parse_args(["render", PCB, "--views", "sideways"]), SimpleNamespace())
+
+
+def test_cli_library_views_flag_becomes_the_views_option(monkeypatch):
+    from etch_for_altium import etch_ops
+    seen = {}
+    monkeypatch.setattr(etch_ops, "render", lambda *a, **kw: seen.update(kw) or ({}, 0))
+    parser = etch_cli.build_parser()
+    etch_cli._render(parser.parse_args(["render", "C:\\x\\L.PcbLib", "--only", "R1", "--views", "2d,iso"]), SimpleNamespace())
+    assert seen["options"] == {"views": ["2d", "isometric"]}
+    with pytest.raises(etch_daily.InputError, match="not both"):
+        etch_cli._render(parser.parse_args(["render", "C:\\x\\L.PcbLib", "--views", "top",
+                                            "--options", '{"views":["2d"]}']), SimpleNamespace())

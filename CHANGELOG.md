@@ -53,6 +53,11 @@ which always share one version number.
   carries a stale one no longer shows as a change. The board plan, in both planner copies, ignores a keepout's
   `layer_id` and its derived `layer_kind`; the layer is compared by `layer_name`, so a real layer move is still one
   change. Before, such a keepout failed `DESIGN_CONVERGENCE_FAILED` after apply. Polygons keep comparing `layer_id`.
+- `etch render <PcbDoc|PrjPcb> --options '{"views":["isometric"]}'` rendered 2D and dropped the views without a word.
+  The views now reach Altium's render (new flag `--views`, same names: 2d, top, bottom, front, back, left, right,
+  isometric; it also works for PcbLib renders). Any other `--options` key on a document render is refused with a clear
+  error instead of being ignored, as are 3D views combined with `--part`, `--region`, `--violation` or a highlight
+  focus, and 3D views on a SchDoc. The MCP `etch_render` tool takes `views` too.
 - `etch board pull` writes the mask and silk manufacturing rules (`MinimumSolderMaskSliver`,
   `SilkToSolderMaskClearance`, `SilkToSilkClearance`) under Altium's kind names with readable lengths
   (`min_sliver`, `gap`) like every other rule kind; `etch board apply` reads them back in any spelling.
