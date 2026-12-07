@@ -1422,8 +1422,16 @@ def _bound_output(bridge: ManagedBridge, stager: etch_daily.Stager, project: Pat
 
 def ipc(bridge: ManagedBridge, stager: etch_daily.Stager, inputs: list[str], *, destination: Path,
         per_footprint: bool, no_3d: bool, log: Callable[[str], None], probe: bool = False,
-        poll_s: float = 2.0) -> dict:
-    """Run Altium's IPC footprint batch generator on the host and download the new PcbLibs."""
+        poll_s: float = 2.0, pad_shape: str = "profile") -> dict:
+    """Run Altium's IPC footprint batch generator on the host and download the new PcbLibs.
+
+    ``pad_shape="profile"`` (the default) then gives the generated footprints the drawing profile's pad shape
+    (``footprint.pad_shape``: rounded lands on leaded and QFN/DFN signal pins, the exposed pad rectangular).
+    Altium's batch generator has no pad-shape input, so etch pulls each library, rewrites the governed pads and
+    applies the result natively; ``pad_shape="wizard"`` keeps the generator's lands.
+    """
+    if pad_shape not in ("profile", "wizard"):
+        raise ValueError(f"pad_shape must be profile or wizard, not {pad_shape!r}")
     natives = []
     for item in inputs:
         if etch_daily.is_local_file(item):
@@ -1464,7 +1472,31 @@ def ipc(bridge: ManagedBridge, stager: etch_daily.Stager, inputs: list[str], *, 
         target = destination / str(path).rsplit("\\", 1)[-1]
         bridge.download_artifact(str(path), digest, target)
         downloaded.append({"library": str(target), "components": library.get("components") or library.get("Components")})
+    if pad_shape == "profile" and not probe:
+        for item in downloaded:
+            item.update(round_library_pads(bridge, stager, Path(item["library"]), log=log))
     return {"session_id": session, "output_directory": output_directory, "libraries": downloaded}
+
+
+def round_library_pads(bridge: ManagedBridge, stager: etch_daily.Stager, library: Path, *,
+                       log: Callable[[str], None]) -> dict:
+    """Pull a local PcbLib, apply the profile pad shape to its bundle and, when a pad changed, apply it natively."""
+    from . import pad_convention
+    observed = library.with_name(library.stem + ".observed.json")
+    etch_daily.pull_library(stager, library, observed)
+    desired, changes = pad_convention.apply_to_bundle(json.loads(observed.read_text(encoding="utf-8")))
+    result = pad_convention.summary(changes)
+    if not changes:
+        return result
+    target = library.with_name(library.stem + ".desired.json")
+    target.write_text(json.dumps(desired, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    assets = library.with_name(library.stem + ".observed.assets")
+    value, _lines, code = apply_library(bridge, str(library), str(target), assets=assets if assets.is_dir() else None,
+                                        log=log)
+    if code != 0:
+        raise RuntimeError(f"pad-shape apply on {library.name} ended with exit {code}: {json.dumps(value)[:400]}")
+    log(f"etch: {library.name}: {result['pads_rounded']} pad(s) rounded per the drawing profile")
+    return {**result, "pad_shape_bundle": str(target)}
 
 
 # --------------------------------------------------------------------------- generated sheets (sch-layout books)

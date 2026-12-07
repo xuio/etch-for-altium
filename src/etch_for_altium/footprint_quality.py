@@ -619,6 +619,12 @@ def pin1_marker_findings(name: str, primitives: list[dict], profile=None) -> lis
     return [{"footprint": name, "check": "pin1_marker", "reason": "no filled top-overlay pin-1 dot (the profile requires one)"}]
 
 
+def pad_shape_findings(name: str, primitives: list[dict], profile=None) -> list[dict]:
+    """footprint.pad_shape: rounded lands on leaded and QFN/DFN signal pins, rectangular exposed pad."""
+    from .pad_convention import pad_shape_findings as findings
+    return findings(name, primitives, profile)
+
+
 def extrusion_findings(name: str, primitives: list[dict], profile=None) -> list[dict]:
     """model3d.simple_extrusion_policy: a component body without an embedded model is a simple extrusion."""
     from . import drawing_profile
@@ -715,7 +721,7 @@ def net_tie_findings(name: str, spec: dict, description: str = "") -> list[dict]
 def lint_footprint_bundle(bundle: dict, profile=None) -> dict:
     """The drawing-profile footprint rules on every footprint of a PcbLib bundle (short or full form): designator
     string, courtyard line width and margin, mask and paste from the rules, pin-1 marker, no simple extrusions,
-    net-tie component type. The same report shape as :func:`etch_for_altium.symbol_lint.lint_bundle`."""
+    net-tie component type, pad shape. The same report shape as :func:`etch_for_altium.symbol_lint.lint_bundle`."""
     from . import drawing_profile
     from .library_form import expand
     p = profile or drawing_profile.active()
@@ -727,7 +733,8 @@ def lint_footprint_bundle(bundle: dict, profile=None) -> dict:
         name, primitives = resource["name"], resource.get("spec", {}).get("primitives", [])
         for found in (designator_text_findings(name, primitives, p) + courtyard_findings(name, primitives, p)
                       + mask_paste_findings(name, primitives, p) + pin1_marker_findings(name, primitives, p)
-                      + extrusion_findings(name, primitives, p) + net_tie_findings(name, resource.get("spec", {}))):
+                      + extrusion_findings(name, primitives, p) + net_tie_findings(name, resource.get("spec", {}))
+                      + pad_shape_findings(name, primitives, p)):
             findings.append({"footprint": name, "rule": found["check"], "severity": found.get("severity", "error"),
                              "message": found.get("reason") or json.dumps({k: v for k, v in found.items()
                                                                           if k not in ("footprint", "check")})})

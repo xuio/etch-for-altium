@@ -13,6 +13,14 @@ which always share one version number.
 
 ### Added
 
+- Drawing profile etch-default 1.3.0, pad shape (`footprint.pad_shape`): rounded (full-radius) lands on leaded SMD
+  packages (SOIC, SOP/SSOP/TSSOP, QFP, SOT, SOD, DPAK ...) and on QFN/DFN/SON signal pins; the exposed pad stays
+  rectangular. `etch lint` reports a `pad_shape` finding for a land that breaks the rule; `exempt_footprints` records
+  exceptions with a reason. `etch ipc` applies the rule to the generated footprints by default (`--pad-shape profile`:
+  the library is pulled, the governed pads are rounded and the library is applied natively; `--pad-shape wizard`
+  keeps the generator's lands). The 3D source priority now puts the IPC generator's footprint and model first, a
+  manufacturer STEP second and a detailed multi-solid body last.
+
 - Dialog identity for WinForms windows (for example Altium's KiCad Import Wizard): a window class drops its per-process
   suffix (`WindowsForms10.Window.8.app.0.<hash>_r<n>_ad<n>` becomes `WindowsForms10.Window.8.app`), the designer control
   names become the stable names, control ids (window handles) are left out, and a declared WinForms window is matched

@@ -179,7 +179,7 @@ def test_ipc_generates_by_default_and_downloads_libraries(tmp_path):
                               "/v1/ipc-sessions/s1": {"status": "succeeded",
                                                       "generated_libraries": [{"path": "C:\\w\\.etch-ipc\\q\\q.PcbLib", "sha256": "b" * 64}]}})
     result = etch_ops.ipc(bridge, NoStage(), ["C:\\w\\q.csv"], destination=tmp_path, per_footprint=False, no_3d=True,
-                          log=lambda line: None, poll_s=0)
+                          log=lambda line: None, poll_s=0, pad_shape="wizard")
     params = bridge.calls[0][1]
     assert params["probe_only"] is False and params["no_3d_model"] is True
     assert (tmp_path / "q.PcbLib").is_file() and result["libraries"][0]["library"].endswith("q.PcbLib")
