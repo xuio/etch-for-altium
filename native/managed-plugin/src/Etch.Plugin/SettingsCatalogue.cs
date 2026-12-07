@@ -467,6 +467,12 @@ internal static partial class SettingsActions
         ["Get_WatermarkReadOnlySheet"] = "R1",
     };
 
+    // Derived lists, declared after the tables in this file so static initialisation order is defined.
+    private static readonly string[] AdvancedKeys = AdvancedRisk.Keys.Order(StringComparer.Ordinal).ToArray();
+    // Reviewed public scalar getters; the setter is the matching SetState_/Set_ member when one exists.
+    private static readonly string[] PcbGetters = PcbRisk.Keys.Order(StringComparer.Ordinal).ToArray();
+    private static readonly string[] SchGetters = SchRisk.Keys.Order(StringComparer.Ordinal).ToArray();
+
     /// <summary>Reviewed keys that are never read or written although the name filters miss them.</summary>
     internal static readonly IReadOnlySet<string> ReviewedDenied = new HashSet<string>(StringComparer.Ordinal)
     {

@@ -28,11 +28,7 @@ internal static partial class SettingsActions
         "license|licence|licensing|seat|account|signin|sign.?in|sign.?on|log.?in|log.?on|altium.?365|altium.?live|workspace|vault|cloud|credential|password|token|secret|oauth|authenticat|subscription|entitlement|activation",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    // Reviewed keys and their risk class live in SettingsCatalogue.cs (generated from the live census, then reviewed).
-    private static readonly string[] AdvancedKeys = [.. AdvancedRisk.Keys.Order(StringComparer.Ordinal)];
-    // Reviewed public scalar getters; the setter is the matching SetState_/Set_ member when one exists.
-    private static readonly string[] PcbGetters = [.. PcbRisk.Keys.Order(StringComparer.Ordinal)];
-    private static readonly string[] SchGetters = [.. SchRisk.Keys.Order(StringComparer.Ordinal)];
+    // Reviewed keys, their risk class and the derived key lists live in SettingsCatalogue.cs.
 
     /// <summary>Settings that change geometry, rule evaluation or multi-board behaviour; their fingerprint
     /// is recorded with canary results.</summary>
