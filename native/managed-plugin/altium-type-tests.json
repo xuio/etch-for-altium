@@ -84,6 +84,10 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/EnclosureActions.cs|as|PCB.IPCB_ComponentBody": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/GeometryDistanceActions.cs|is not|PCB.IPCB_Rule": {
       "count": 1,
       "category": "single-kind-source"
