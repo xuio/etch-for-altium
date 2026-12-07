@@ -2379,6 +2379,32 @@
       }
     },
     {
+      "action": "pcb.dfm_fix.apply",
+      "description": "Apply reviewed DFM fixes only with allow_copper_changes=true, the file hash and the plan hash; typed via/track writers, native clearance ActualCheck on the new copper before save, save/reopen re-plan (fixed findings gone, nothing new) and rollback.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "allow_copper_changes": "value",
+        "expected_plan_sha256": "handle",
+        "expected_sha256": "handle",
+        "fixes": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.dfm_fix.plan",
+      "description": "Plan opt-in DFM copper fixes from the board's own rules: annular ring (grow a simple via land) and acute angle (miter a two-track corner); every fix is checked against the clearance, angle, ring and via-style rules on the planned geometry and refused when it could create a new violation, short or open. Footprint pads are reported only.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.diff_pairs.apply",
       "description": "Hash-bound differential pairs from nets: create, rename, re-pole or delete native pairs and set the optional differential-pair class, then save, reopen and re-plan to empty; restores the file otherwise.",
       "effect": "write-design",

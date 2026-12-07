@@ -260,6 +260,8 @@
               "pcb.construction.apply",
               "pcb.copper.inspect",
               "pcb.cutouts.apply",
+              "pcb.dfm_fix.apply",
+              "pcb.dfm_fix.plan",
               "pcb.diff_pairs.apply",
               "pcb.diff_pairs.plan",
               "pcb.drc",

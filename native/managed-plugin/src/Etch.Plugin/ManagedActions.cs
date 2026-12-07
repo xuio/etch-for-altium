@@ -309,6 +309,8 @@ internal static class ManagedActions
         "pcb.impedance.apply" => PcbActions.ApplyImpedance(client, parameters),
         "pcb.stackup.apply" => PcbStackupActions.Apply(client, parameters),
         "pcb.rules.apply" => PcbRuleActions.Apply(client, parameters),
+        "pcb.dfm_fix.plan" => PcbDfmFixActions.Plan(client, parameters),
+        "pcb.dfm_fix.apply" => PcbDfmFixActions.Apply(client, parameters),
         "pcb.rules.import" => PcbRuleImportActions.Import(client, parameters),
         "pcb.rules.export" => PcbRuleExportActions.Export(client, parameters),
         "pcb.board_shape.apply" => PcbActions.ApplyBoardShape(client, parameters),

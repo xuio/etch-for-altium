@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **330**.
+Total actions: **332**.
 
 ## connectivity
 
@@ -195,6 +195,8 @@ Total actions: **330**.
 | `pcb.connectivity.plan` | `available` | no | yes | Hash-bound plan for native PCB net and class edits. |
 | `pcb.construction.apply` | `available` | yes | yes | Apply durable rigid-flex mode, bending lines, pad/via stacks and polygon priorities through typed native PCB models with rollback/readback. |
 | `pcb.cutouts.apply` | `available` | yes | yes | Create or replace ownership-tagged native board-cutout regions with exact typed readback. |
+| `pcb.dfm_fix.apply` | `available` | yes | yes | Apply reviewed DFM fixes only with allow_copper_changes=true, the file hash and the plan hash; typed via/track writers, native clearance ActualCheck on the new copper before save, save/reopen re-plan (fixed findings gone, nothing new) and rollback. |
+| `pcb.dfm_fix.plan` | `available` | no | yes | Plan opt-in DFM copper fixes from the board's own rules: annular ring (grow a simple via land) and acute angle (miter a two-track corner); every fix is checked against the clearance, angle, ring and via-style rules on the planned geometry and refused when it could create a new violation, short or open. Footprint pads are reported only. |
 | `pcb.eco.plan` | `available` | no | yes | Compile and persist the complete Altium-native schematic-to-PCB difference set as a provider-bound, ELEVATED plan addressed by synchronization IDs. |
 | `pcb.eco.preview` | `available` | no | yes | Run Altium's native comparator and return stable, individually selectable ECO differences without applying them. |
 | `pcb.eco_from_schematic` | `available` | yes | **release only** | Apply an exact approved native ECO plan through Altium's typed Difference.CreateECO and silent ChangeManager execution path with no UI automation, one project-pair journal, compile/reinspection, empty-second-plan proof and all-resource rollback. |

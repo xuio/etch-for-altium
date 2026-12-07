@@ -107,7 +107,7 @@ internal static class PcbCopperActions
         }
     }
 
-    private sealed record StackLayer(string Name, string Kind, PCB.V7_LayerBase Layer, int V6);
+    internal sealed record StackLayer(string Name, string Kind, PCB.V7_LayerBase Layer, int V6);
 
     /// <summary>Electrical layers in stack order (top to bottom) with their board names.</summary>
     /// <summary>The top copper layer (first signal layer of the stack), for top-side pad getters (N10 composite).</summary>
@@ -124,7 +124,7 @@ internal static class PcbCopperActions
         return start < 0 || stop < 0 ? null : stack[Math.Min(start, stop)..(Math.Max(start, stop) + 1)].Select(layer => layer.Name).ToArray();
     }
 
-    private static StackLayer[] Stack(PCB.IPCB_Board board)
+    internal static StackLayer[] Stack(PCB.IPCB_Board board)
     {
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
         var result = new List<StackLayer>();
@@ -559,7 +559,7 @@ internal static class PcbCopperActions
     }
 
     /// <summary>Region copper as closed contours with holes: IPCB_RegionHelper.GetGeometricPolygon, else main contour + holes.</summary>
-    private static JsonArray RegionContours(PCB.IPCB_Region region, JsonArray unavailable)
+    internal static JsonArray RegionContours(PCB.IPCB_Region region, JsonArray unavailable)
     {
         var contours = new JsonArray();
         try

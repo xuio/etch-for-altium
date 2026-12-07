@@ -570,6 +570,21 @@ static int Run(string[] args)
                 if(raw["region_frame"] is JsonObject f){long[] L(string k)=>f[k]!.AsArray().Select(v=>v!.GetValue<long>()).ToArray();output["looks_absolute"]=RegionFrameCore.LooksAbsolute(L("region_nm"),L("origin_nm"),L("board_bounds_nm"));}
                 Console.WriteLine(output.ToJsonString());return 0;
             }
+            case "dfm-fix":
+            {
+                // DfmFixCore (pure): {"op": "plan"|"gate"|"simulate", "snapshot": {...}, "plan": {...}, ...}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var snapshot=raw["snapshot"] as JsonObject??new JsonObject();
+                string[]? Ids(string k)=>raw[k] is JsonArray a?a.Select(n=>n!.GetValue<string>()).ToArray():null;
+                JsonObject output=(raw["op"]?.GetValue<string>()) switch
+                {
+                    "plan"=>DfmFixCore.Plan(snapshot),
+                    "gate"=>DfmFixCore.ApplyGate(raw["allow_copper_changes"]?.GetValue<bool>(),raw["expected_plan_sha256"]?.GetValue<string>(),DfmFixCore.Plan(snapshot),Ids("fixes")) is var g?new JsonObject{{"status",g.Status},{"code",g.Code},{"selected",new JsonArray(g.Selected.Select(x=>(JsonNode?)x).ToArray())}}:new JsonObject(),
+                    "simulate"=>DfmFixCore.Simulate(snapshot,DfmFixCore.Plan(snapshot),Ids("fixes")??[]),
+                    var op=>throw new ArgumentException("unknown op "+op)
+                };
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
             case "plugin-reliability":
             {
                 // PluginReliabilityCore, FileSha256 and AtomicDiagnosticFile; input {"op": "...", ...}
