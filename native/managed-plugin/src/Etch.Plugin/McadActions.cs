@@ -335,7 +335,7 @@ internal static class McadActions
     /// XY extent of a component's own primitives (pads, bodies, outlines), without its designator
     /// and comment texts, which the native component bounding rectangle includes.
     /// </summary>
-    private static (int X1, int Y1, int X2, int Y2) FootprintBounds(PCB.IPCB_Component component)
+    internal static (int X1, int Y1, int X2, int Y2) FootprintBounds(PCB.IPCB_Component component)
     {
         var group = (PCB.IPCB_Group)component;
         var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create(group) ?? throw new ApiException(422, "PCB_GROUP_ITERATOR_UNAVAILABLE", "");

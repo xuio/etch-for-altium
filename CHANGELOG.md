@@ -23,6 +23,24 @@ which always share one version number.
   check) through Altium's typed rule objects: add, edit in place, remove, close/reopen readback and `batch_check`, the
   same as the other kinds. `etch board pull`/`apply` carry them, and a re-plan after apply is empty. They report through
   DRC only; copper is never changed to fix a finding. Board Outline Clearance stays read-only (no public setter).
+- `etch reuse capture|plan|apply`: reusable design blocks as etch-owned files. `capture` reads one sheet-book page and the
+  source board (read-only) into a sealed block: the page, its sheet symbol and netlist slice, the parts relative to an
+  anchor part, and the block's own copper (copper that leaves the block is cut at the last block pad it passes; stubs
+  that end in nothing are dropped). `plan` places it once per instance: its own child sheet and sheet symbol (with net
+  labels and optional No ERC markers), next free designators (an instance already in the book keeps its own), a net
+  map, and a `pcb.room.apply` plan (anchor position, 0/90/180/270 rotation, copper). Each instance uses the component
+  class the ECO made for its child sheet, and an ECO room of that class is moved onto the placed parts, so a later ECO
+  shows no extra classes and DRC no Room Definition rows; only an instance without a sheet class gets a `BLK_<instance>`
+  class.
+  Overlaps on the sheet or the board are conflicts. `apply` runs the sheet book (bound to the project's managed state),
+  the ECO, the room apply, a repour, `pcb.room.verify` and a silkscreen pass that puts the new designators where the
+  source had them; a second plan is empty. A project file changed since the book's last apply stops the apply
+  (`REUSE_PROJECT_ACCEPT_REQUIRED`) and names the person-only project-file accept; the apply never runs it. The ECO
+  compiles with every sheet loaded, so two new instances in one apply both reach the board. No new host action.
+- ECO (`pcb.eco.plan`, `pcb.eco_from_schematic`, `pcb.eco.preview`, `design.sync.check`): the compile loads every
+  schematic sheet of the project first and closes again only the sheets it loaded. A project that is not open could
+  compile against a stale view of a sheet that was not loaded (seen with two child sheets added from one template in
+  one apply), and the ECO then planned to remove that sheet's parts from the board.
 
 ### Fixed
 
@@ -38,6 +56,8 @@ which always share one version number.
 - `etch board pull` writes the mask and silk manufacturing rules (`MinimumSolderMaskSliver`,
   `SilkToSolderMaskClearance`, `SilkToSilkClearance`) under Altium's kind names with readable lengths
   (`min_sliver`, `gap`) like every other rule kind; `etch board apply` reads them back in any spelling.
+- `scripts/build_demo_board.py` accepts the completed project file into the sheet book's state after adding the
+  PcbDoc and PcbLib, so a later sheet-book plan on the demo no longer reports `PLAN_STALE`.
 - Altium 26.12 answers every .NET type test on its objects (`is`, `as`, type patterns) with "yes"; only a later call
   on the wrong kind fails with "Interface not supported". Code that told kinds apart that way now checks Altium's
   object id first (new `AltiumCast` helper): diagnostic resolution of PCB messages, pad/via/polygon lookups in PCB

@@ -47,8 +47,10 @@ a bulk request require an `artifact_path`, so the batch response remains bounded
 
 `block_id`, `instance_id`, logical component IDs and logical geometry IDs are
 stable. Annotation-derived designators are read-back evidence, not the primary
-identity. Each native target instance gets a `BLK_<instance_id>` component
-class. Managed PCB geometry gets a deterministic reserved `UnionIndex` derived
+identity. Each native target instance uses the component class Altium's ECO
+made for its child sheet (exactly the instance's parts); an ECO room of that
+class is moved onto the placed parts. An instance without such a class gets a
+`BLK_<instance_id>` component class. Managed PCB geometry gets a deterministic reserved `UnionIndex` derived
 from its full IR address. The planner detects ownership-index collisions before
 Altium is mutated.
 

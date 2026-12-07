@@ -65,7 +65,7 @@ Deletion is allowlisted and defaults to `prevent_destroy`.
 `pcb.room.plan_replication` maps logical block components to native components,
 transforms placement and owned geometry, and fails on stale state, missing or
 forbidden nets, locks, or manual ownership conflicts. `pcb.room.apply` publishes
-the reviewed plan through typed Altium APIs, creates `BLK_<instance>` component
-classes, tags managed geometry with deterministic native ownership indices and
+the reviewed plan through typed Altium APIs, uses the ECO's sheet component class
+per instance (moving its ECO room onto the parts) or else creates a `BLK_<instance>` class, tags managed geometry with deterministic native ownership indices and
 performs a save/close/reopen verification. Details and the native support matrix
 are in `REUSABLE-BLOCKS.md`.

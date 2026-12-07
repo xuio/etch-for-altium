@@ -2211,7 +2211,9 @@ does not synthesize component, net, class, or room changes and never calls the
 modal `Action_CreateECOs` preview path.
 
 `pcb.eco.plan` persists the complete difference set (addressed by synchronization IDs) with
-project, PCB, every SchDoc, policy, and provider hashes. Apply reproduces that
+project, PCB, every SchDoc, policy, and provider hashes. Plan and apply load every
+schematic sheet of the project before they compile (a sheet that is not loaded can
+compile from a stale view) and close again only the sheets they loaded. Apply reproduces that
 plan, requires an ELEVATED Part-B approval, backs up the complete project-pair
 resource set, journals before mutation, runs the native translation/execution,
 saves and reopens the PCB, compiles, rejects unrelated resource churn, and
@@ -3478,6 +3480,54 @@ caller explicitly sets `allow_locked_components`; owned layout replacement
 similarly requires `allow_replace_owned`. `pcb.room.inspect` can limit geometry
 to `managed_addresses`, which are resolved to deterministic native ownership
 indices. See `REUSABLE-BLOCKS.md` for the complete lifecycle and contracts.
+
+## Reusable design blocks (etch reuse)
+
+`etch reuse capture|plan|apply` (`src/etch_for_altium/etch_reuse.py`) is a client-side planner over existing
+actions; it adds no host action. A block (`org.etch.reuse-block`, sealed by `block_sha256`) is captured from a
+sheet-book page plus three read-only reads of the source board (`pcb.room.inspect`, `pcb.copper.inspect`,
+`pcb.routing.topology.inspect`; both inspections must report `read_only_unchanged: true`). It holds the page, its
+sheet symbol and netlist slice, the parts relative to an anchor part (position, rotation, side, lock) and the block's
+own copper: tracks inside the block region (pad bounds plus `--margin-mm`, default 1.5 mm), tracks that leave it cut
+at the last same-net block pad they pass, vias that kept copper reaches; loose stubs are trimmed back to the last pad
+or dropped.
+
+`plan` (`org.etch.reuse-plan`, sealed by `plan_sha256`) takes a placement list (`instance`, `sheet_at` = bottom-left
+corner of the sheet symbol in book units, `at_nm` = anchor position, `rotation` 0/90/180/270, `nets`
+block-net -> target-net, optional `designators`, `no_erc`). Per instance it derives a child sheet
+(`<doc>_<INSTANCE>.SchDoc`, object ids suffixed `_<INSTANCE>` because Altium keeps them unique per project; ports
+and power ports renamed by the net map), a sheet symbol with a wire and net label per
+entry, the netlist rows, next
+free designators (book and board; an instance already in the book keeps its own) and `pcb.room.apply` operations
+(component placements and copper, addresses `reuse/<block>/<instance>/...`). Sheet and board overlaps are conflicts
+and make the plan not applicable. The book merge is order-preserving and idempotent. With an unchanged book the plan
+runs `pcb.room.verify`; a passing verify makes the plan `empty`. The ECO compiles with every sheet of the project loaded (the host loads them, also when the project is not open, and
+closes again only the sheets it loaded): when one apply adds two child sheets from the same template, Altium's view
+of the second sheet stays stale while that sheet is not loaded (no parts, no ports), so a compile against that view
+reports "Missing child sheet" for it and the ECO would plan to remove its parts. Each placed part keeps the centre of its source designator text (read
+with `pcb.query IsDesignator` at capture); the plan turns these into `pcb.silkscreen.apply` placements (rotated with
+the block, never upside down).
+
+`apply` checks both seals and that the target PcbDoc and book are the ones planned against. A changed book is bound
+to the project's managed state (`etch sheets plan` state hashes; the stored book must then plan empty) and applied
+through `schematic.sheet_book.apply`, followed by the ECO. Then `pcb.room.apply` (backup-first, close/reopen readback,
+`allow_replace_owned`; `allow_locked_components` only for parts the plan's ECO created, or with `--allow-locked`),
+`pcb.maintenance.run repour-all` and `pcb.room.verify`. The instance's component class is the one Altium's ECO made
+for the instance's child sheet (a component class with exactly the instance's parts, the one named like the instance
+first): `pcb.room.apply` adds no `BLK_<instance>` class beside it (the ECO comparator would list it as an "Extra
+Component Class" in every later ECO), removes the `BLK_<instance>` class an earlier apply made, and moves every room
+scoped `InComponentClass('<sheet class>')` that the ECO made for that sheet onto the placed parts (a rectangle around
+the parts' own primitives, designator and comment text excluded, plus 0.5 mm). Whether the ECO makes such rooms is the
+project's per-sheet class-generation option; etch makes none. `pcb.room.verify` then checks the sheet class (members,
+no `BLK_` class beside it) and that each of its rooms encloses the parts. Only an instance without such a class (no
+sheet, or class generation off) gets etch's own `BLK_<instance>` class, as before. Every step is one hash-bound native write with its own
+verified rollback; when a later step fails, the earlier ones stay applied and a new plan resumes. A project file
+changed after the last sheet apply (for example a PcbDoc added) blocks the book with `PLAN_STALE`. The apply never
+accepts it: it stops with `REUSE_PROJECT_ACCEPT_REQUIRED` and names the person-only
+`schematic.sheet_book.accept` (`project: true`, pages untouched) as the step to take before applying again. `scripts/build_demo_board.py` accepts its own project completion (PcbDoc/PcbLib added after the
+sheets), as `etch project complete` does. After the verify, `pcb.silkscreen.apply` puts the new designators where the
+source had them (`silk` step); the room plan itself writes no text (Altium repositions it on reopen). Copper joins
+from the block to the rest of the board (shared power nets) are not part of the block.
 
 ## Read-only document guard
 

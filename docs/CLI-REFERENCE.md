@@ -147,6 +147,9 @@ etch sheets plan|apply book.json --project boards/main/Main.PrjPcb --library L.S
                                                        # sch-layout book -> sheets; a hand-edited sheet blocks (PLAN_STALE)
 etch project pull boards/main/Main.PrjPcb       # changed + newly generated documents back into the project folder
 etch project complete boards/main/board.json     # after the first book: add PcbDoc, OutJob, parameters (board.json)
+etch reuse capture 'C:\...\Src.PcbDoc' --book Src.book.json --page SENSOR --anchor U2 --out sensor.block.json   # block: page + parts + own copper
+etch reuse plan 'C:\...\Dst.PcbDoc' --block sensor.block.json --book Dst.book.json --placements place.json --out reuse.plan.json
+etch reuse apply reuse.plan.json --pcb 'C:\...\Dst.PcbDoc' --project 'C:\...\Dst.PrjPcb' --book Dst.book.json --target Top.SchDoc --library L.SchLib --library-hashes H.json --template T.SchDoc
 etch sheets restore DIGITAL --project boards/main/Main.PrjPcb   # PLAN_STALE: discard a hand edit
 etch sheets keep DIGITAL --project boards/main/Main.PrjPcb      # PLAN_STALE: accept a hand edit (pull it first)
 etch open 'C:\...\P.PrjPcb' [--no-compile] [--close]   # live editor: open a project as you would and keep it open

@@ -41,6 +41,7 @@ internal static class PcbEcoStateActions
         RequireHash(pcbPath, Required(parameters, "expected_pcb_sha256"));
         var selection = Selection.FromParameters(parameters);
         JobPhases.Begin();
+        using var sheets = LoadSheets(client, projectPath);
         var comparison = Compare(client, projectPath, pcbPath, reportPath, true);
         var plan = BuildPlan(projectPath, pcbPath, comparison, selection);
         Write(planPath, plan);
@@ -83,6 +84,8 @@ internal static class PcbEcoStateActions
         if (planNow && ((!ServerConfig.IsDailyWorkPath(pcbPath) && !selfTestCanary) || parameters.TryGetProperty("approval_path", out _)))
             throw new ApiException(409, "ECO_PLAN_NOW_DAILY_ONLY", "plan_now applies only to a daily work-root PcbDoc without an approval; plan with pcb.eco.plan and apply the saved plan.");
         ApprovalAttributionActions.Preflight(parameters);
+        // Every sheet stays loaded from the fresh comparison through the post-ECO compile and the second plan.
+        using var sheets = LoadSheets(client, projectPath);
         JsonObject saved;
         string expected;
         NativeComparison freshComparison;
@@ -289,6 +292,10 @@ internal static class PcbEcoStateActions
             });
         }
     }
+
+    /// <summary>Loads every schematic sheet of the project for this job's compiles (see PcbEcoActions.SchematicSourcesLoaded).</summary>
+    private static PcbEcoActions.SchematicSourcesLoaded LoadSheets(IClient client, string projectPath) =>
+        new(client, WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)));
 
     private static NativeComparison Compare(IClient client, string projectPath, string pcbPath, string reportPath, bool compile)
     {

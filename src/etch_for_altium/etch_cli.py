@@ -289,6 +289,37 @@ def _snapshot_read(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reuse(args: argparse.Namespace, bridge) -> int:
+    from . import etch_reuse
+    log = lambda line: print(line, file=sys.stderr)  # noqa: E731
+    try:
+        if args.reuse_mode == "capture":
+            block = etch_reuse.live_capture(bridge, pcb=args.pcb, book=etch_reuse.load_json(args.book), page_key=args.page,
+                                            anchor=args.anchor, block_id=args.block_id, margin_nm=round(args.margin_mm * 1_000_000))
+            etch_reuse.write_json(args.out, block)
+            _print({"block": str(args.out), "block_sha256": block["block_sha256"], "parts": block["schematic"]["designators"],
+                    "copper": len(block["pcb"]["copper"]), "nets": block["pcb"]["nets"]})
+            return 0
+        if args.reuse_mode == "plan":
+            value = etch_reuse.live_plan(bridge, etch_reuse.verify_block(etch_reuse.load_json(args.block)),
+                                         etch_reuse.load_json(args.book), pcb=args.pcb,
+                                         placements=json.loads(args.placements.read_text()))
+            etch_reuse.write_json(args.out, value)
+            if args.json or not sys.stdout.isatty():
+                _print({k: value[k] for k in ("plan_sha256", "empty", "book_changed", "applicable", "conflicts", "instances")})
+            etch_daily.emit_lines(etch_reuse.format_plan(value))
+            return 3 if value["conflicts"] else 0
+        stager = etch_daily.Stager(bridge, etch_daily.load_settings())
+        _print(etch_reuse.live_apply(bridge, stager, etch_reuse.load_json(args.plan), pcb=args.pcb, project=args.project,
+                                     target=args.target, book_path=str(args.book), library=args.library,
+                                     library_hashes=args.library_hashes, template=args.template, log=log,
+                                     allow_locked=args.allow_locked, sheets=etch_ops.sheets, eco=etch_ops.eco))
+        return 0
+    except etch_reuse.ReuseError as error:
+        _print({"error": {"code": error.code, "message": str(error), "details": error.details}})
+        return 2
+
+
 def _bridge(args: argparse.Namespace):
     """Client for the host: etch config/env fill url + token; waits never time out a healthy job.
     Refused (SNAPSHOT_UNSUPPORTED) while a snapshot handle is selected."""
@@ -1110,6 +1141,35 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     sheets_p.add_argument("--template", help="plan/apply: trusted SchDoc template for new sheets")
     sheets_p.add_argument("--overwrite-host", action="store_true", help="Replace host files changed since the last sync")
     sheets_p.add_argument("--json", action="store_true")
+    reuse_p = sub.add_parser("reuse", help="Reusable design blocks: capture a sheet + its layout, place it again with new designators and nets")
+    reuse_sub = reuse_p.add_subparsers(dest="reuse_mode", required=True)
+    reuse_capture = reuse_sub.add_parser("capture", help="Capture a book page and its parts, placement and copper (read-only)")
+    reuse_capture.add_argument("pcb", help="Source PcbDoc (host path)")
+    reuse_capture.add_argument("--book", type=Path, required=True, help="Sheet book that drew the source sheets")
+    reuse_capture.add_argument("--page", required=True, help="Page key of the block's sheet, e.g. SENSOR")
+    reuse_capture.add_argument("--anchor", required=True, help="Anchor part; placements give its position")
+    reuse_capture.add_argument("--block-id", help="Block name (default: the page's child id)")
+    reuse_capture.add_argument("--margin-mm", type=float, default=1.5, help="Copper capture margin around the block's pads")
+    reuse_capture.add_argument("--out", type=Path, required=True, help="Block file to write")
+    reuse_plan = reuse_sub.add_parser("plan", help="Plan placing a block into a target book and board")
+    reuse_plan.add_argument("pcb", help="Target PcbDoc (host path)")
+    reuse_plan.add_argument("--block", type=Path, required=True, help="Block file from etch reuse capture")
+    reuse_plan.add_argument("--book", type=Path, required=True, help="Sheet book that drew the target sheets")
+    reuse_plan.add_argument("--placements", type=Path, required=True,
+                            help="JSON list: instance, sheet_at {x,y}, at_nm [x,y], rotation, nets {block: target}, designators, no_erc")
+    reuse_plan.add_argument("--out", type=Path, required=True, help="Plan file to write")
+    reuse_plan.add_argument("--json", action="store_true")
+    reuse_apply = reuse_sub.add_parser("apply", help="Apply a reuse plan: sheets, ECO, placement and copper, repour, verify")
+    reuse_apply.add_argument("plan", type=Path, help="Plan file from etch reuse plan")
+    reuse_apply.add_argument("--pcb", required=True, help="Target PcbDoc (host path)")
+    reuse_apply.add_argument("--project", required=True, help="Target .PrjPcb (host path)")
+    reuse_apply.add_argument("--book", type=Path, required=True, help="The book the plan was made against")
+    reuse_apply.add_argument("--target", default="Top.SchDoc", help="Top sheet of the book")
+    reuse_apply.add_argument("--library", help="Published SchLib the book binds to")
+    reuse_apply.add_argument("--library-hashes", help="Library publication record the book binds to")
+    reuse_apply.add_argument("--template", help="Trusted SchDoc template for new sheets")
+    reuse_apply.add_argument("--allow-locked", action="store_true",
+                             help="Also move block parts that were already on the board and are locked (recorded in the result)")
     project_p = sub.add_parser("project", help="pull: changed project files from the host slot; complete: add PcbDoc/OutJob/parameters from altium/<board>/board.json")
     project_p.add_argument("project_mode", choices=("pull", "complete"))
     project_p.add_argument("project", help=".PrjPcb (pull) or board.json (complete)")
@@ -1824,7 +1884,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                    else etch_live.open_project(bridge, args.project, compile=not args.no_compile))
             return 0
         if args.command in {"dialog", "call", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
-                            "export", "diff", "board", "mcad", "settings"}:
+                            "export", "diff", "board", "mcad", "settings", "reuse"}:
             if args.command == "upgrade" and args.upgrade_action == "check":   # names every missing input, stages nothing
                 from . import etch_upgrade
                 etch_upgrade.preflight()
@@ -1848,6 +1908,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 if not sys.stdout.isatty():
                     _print(result)
                 return 0
+            if args.command == "reuse":
+                return _reuse(args, bridge)
             if args.command == "mcad":
                 stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
                 log = lambda line: print(line, file=sys.stderr)  # noqa: E731

@@ -8,7 +8,8 @@ sheet template (``etch sheets --template``). Everything else comes from ``exampl
  1. ``schlib``    etch new + etch apply EtchDemo.SchLib (EtchDemo.desired.json)
  2. ``pcblib``    etch new --template + etch apply EtchDemoFootprints.PcbLib (desired bundle + STEP assets)
  3. ``sheets``    etch sheets apply EtchDemo.book.json into the empty project folder (both sheets, netlist check)
- 4. ``pcb``       pcb.initialize (40 x 30 mm outline) + project.documents.add (PcbDoc, PcbLib)
+ 4. ``pcb``       pcb.initialize (40 x 30 mm outline) + project.documents.add (PcbDoc, PcbLib), then
+                  schematic.sheet_book.accept (project file) so the book stays plannable
  5. ``eco``       etch open + etch eco --apply (components, nets, classes from the schematic)
  6. ``place``     design.pcb.pull, component transforms + the two GND pours into the desired bundle,
                   design.pcb.plan + design.pcb.apply (a candidate work root applies without an approval)
@@ -143,6 +144,11 @@ class Build:
         self.call("pcb", "pcb.initialize", {"output_path": self.pcb, "vertices_nm": [[0, 0], [w, 0], [w, h], [0, h], [0, 0]]})
         self.call("pcb", "project.documents.add", {"project_path": self.prj, "expected_project_sha256": self.sha(self.prj),
                                                    "paths": [self.pcb, self.host("EtchDemoFootprints.PcbLib")]})
+        # The sheet book recorded the PrjPcb hash at its apply; adding the documents changes it. Accept the completed
+        # project file as the book's baseline (project file only, like `etch project complete`), or every later book
+        # plan on this project blocks with PLAN_STALE.
+        self.call("pcb", "schematic.sheet_book.accept", {"target_path": self.host(PROJECT, "Power.SchDoc"), "project_path": self.prj,
+                                                         "project": True})
 
     def eco(self) -> None:
         self.cli("eco", "open", self.prj)
