@@ -179,6 +179,8 @@ internal static class ManagedActions
         "outjob.run" => OutJobActions.Run(client, parameters),
         "si_pi.carriers.capture" => SiPiCarrierActions.Capture(client, parameters),
         "release.run" => ReleaseActions.Run(client, parameters),
+        "project.package.apply" => ProjectPackageActions.Apply(client, parameters),
+        "project.package.unpack" => ProjectPackageActions.Unpack(client, parameters),
         "draftsman.inspect" => ReOverlay.Action("draftsman.inspect", client, parameters),
         "draftsman.initialize" => ReOverlay.Action("draftsman.initialize", client, parameters),
         "draftsman.apply" => ReOverlay.Action("draftsman.apply", client, parameters),

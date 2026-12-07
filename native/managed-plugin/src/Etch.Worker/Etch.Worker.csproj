@@ -118,6 +118,7 @@
     <Compile Include="$(EtchReOverlayDir)plugin\TestHostApproval.cs" Link="TestHostApproval.cs" Condition="'$(EtchTestHostApprovals)' == 'true'" />
     <Compile Include="..\Etch.Plugin\TestHostApprovalPublic.cs" Link="TestHostApprovalPublic.cs" Condition="'$(EtchTestHostApprovals)' != 'true'" />
     <Compile Include="..\Etch.Plugin\ReleaseActions.cs" Link="ReleaseActions.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectPackageActions.cs" Link="ProjectPackageActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbActions.cs" Link="PcbActions.cs" />
     <Compile Include="..\Etch.Plugin\DrcCollisionCore.cs" Link="DrcCollisionCore.cs" />
     <Compile Include="..\Etch.Plugin\PcbCensusActions.cs" Link="PcbCensusActions.cs" />
