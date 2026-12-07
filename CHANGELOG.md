@@ -13,6 +13,13 @@ which always share one version number.
   and `.export`, with these limits: generated tables only on the first sheet, a new fabrication view draws only the
   board outline, Altium prints the drill table's Plated column with fixed Russian yes/no words, and there is no title
   block or sheet template.
+- `pcb.dfm_fix.plan` / `pcb.dfm_fix.apply`: opt-in DFM copper fixes for the safe cases. The plan lists each finding
+  from the board's own rules with its object, before/after and why it is safe: a via annular ring below the minimum
+  grows the via land, an acute angle between two tracks is mitred with a chamfer track. A fix that could create a new
+  clearance, angle, ring, via-size, short or open problem on the planned geometry is refused and reported instead;
+  footprint pads are reported only. Apply runs only with `allow_copper_changes: true` and the reviewed file and plan
+  hashes, checks the new copper with Altium's clearance rule before saving, and re-plans after save/reopen (fixed
+  findings gone, nothing new), else restores the backup.
 - `etch render` highlight focus for documents: `--highlight-part` (InComponent), `--net-class` (InNetClass),
   `--component-class` (InComponentClass) and `--query` (any Altium query) become one Altium highlight, terms joined
   with `Or`, shown with Altium's own method `--highlight-mode dim|filter|dim-thicken|graph-thicken` (default dim:
@@ -33,7 +40,7 @@ which always share one version number.
   Clearance (`hole-to-hole-clearance`), Net Antennae (`net-antennae`) and Acute Angle (`acute-angle`, the acid-trap
   check) through Altium's typed rule objects: add, edit in place, remove, close/reopen readback and `batch_check`, the
   same as the other kinds. `etch board pull`/`apply` carry them, and a re-plan after apply is empty. They report through
-  DRC only; copper is never changed to fix a finding. Board Outline Clearance stays read-only (no public setter).
+  DRC; copper changes only through the opt-in `pcb.dfm_fix` actions. Board Outline Clearance stays read-only (no public setter).
 - `etch reuse capture|plan|apply`: reusable design blocks as etch-owned files. `capture` reads one sheet-book page and the
   source board (read-only) into a sealed block: the page, its sheet symbol and netlist slice, the parts relative to an
   anchor part, and the block's own copper (copper that leaves the block is cut at the last block pad it passes; stubs

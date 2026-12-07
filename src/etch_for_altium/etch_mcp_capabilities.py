@@ -594,6 +594,11 @@ ACTIONS: dict[str, dict] = {
         "allow_locked_components": "value", "allow_replace_owned": "value", "expected_sha256": "handle",
         "path": "design-doc", "plan": "value",
     }),
+    'pcb.dfm_fix.apply': _d('write-design', {
+        "allow_copper_changes": "value", "expected_plan_sha256": "handle", "expected_sha256": "handle",
+        "fixes": "value", "path": "design-doc",
+    }),
+    'pcb.dfm_fix.plan': _d('read', {"path": "design-doc"}),
     'pcb.drc': _d('write-host', {
         "collision_check": "value", "collision_max_violations": "value", "collision_rule_policy": "value",
         "path": "design-doc", "report_path": "output-path",

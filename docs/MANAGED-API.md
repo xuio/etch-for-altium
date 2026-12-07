@@ -2204,14 +2204,48 @@ It also writes the manufacturing (DFM) rules: `minimum-annular-ring` (`min_nm`),
 0 to 180, track corners sharper than it are acid traps; optional `check_tracks_only`). Scope expressions, in-place edits,
 removal, close/reopen readback and `batch_check` work as for the other kinds, and `etch board pull`/`apply` carry them
 under Altium's names (`MinimumAnnularRing`, `HoleToHoleClearance`, `NetAntennae`, `AcuteAngle`). Board Outline Clearance
-has no public setter, so it stays a read-only (`unmanaged_rules`) rule. The rules only report through DRC
-(`pcb.drc`); etch never changes copper to clear a finding.
+has no public setter, so it stays a read-only (`unmanaged_rules`) rule. The rules report through DRC (`pcb.drc`);
+etch changes copper for a finding only through the opt-in `pcb.dfm_fix` actions below.
 `expected_sha256` takes bare hex or `sha256:` + hex.
 `batch_check: [kind, ...]` (rule kind names as in `rules`) puts those kinds into the board's batch DRC set (the
 "Batch" column of Altium's Design Rule Checker), add-only: kinds already checked stay. The set is saved in the PcbDoc
 and read back after close/reopen (`batch_added`, `batch_rule_kinds`; a missing kind fails `RULE_READBACK_MISMATCH`).
 A new board's batch set leaves Component Clearance out, so a 3D collision is not drawn as a DRC violation in
 Altium's view or in `render.document drc`; `batch_check: ["component-clearance"]` fixes that (the demo board does).
+
+### DFM auto-fix, opt-in (`pcb.dfm_fix.plan`, `pcb.dfm_fix.apply`)
+
+Never by default: a plan is read-only, and an apply needs `allow_copper_changes: true` plus the reviewed hashes.
+`pcb.dfm_fix.plan` (`path`) reads the board with typed objects and the board's own rules (the dominant enabled,
+in-scope Minimum Annular Ring, Acute Angle, Routing Via Style and pair Clearance rules) and returns
+`org.etch.pcb-dfm-fix-plan` 1.0.0: `fixes` (safe, will be written), `refused` (a finding whose fix could create a new
+problem, with `reason` and `detail`), `reported` (findings that are never fixed here), `plan_sha256`, `sha256` and
+`counts`. Each row has `id`, `rule`, `rule_name`, `object` (address), `before`, and for fixes `after` and `why_safe`
+(rules checked, obstacles checked, smallest clearance margin). Two fixes exist:
+
+| Finding | Fix | Refused when |
+| --- | --- | --- |
+| Annular ring of a via below the minimum | grow the via land to hole + 2 x minimum (same hole, net, position) | not a simple stack, locked, above the via style maximum, or the bigger land comes closer than the pair clearance to other-net copper on the via's layers |
+| Acute angle between two tracks | miter the corner: shorten both tracks by one leg (the wider track width, at most half the shorter track) and join the new ends with a chamfer track of the narrower width on the same net and layer; the new corners are (180 + angle) / 2 | anything else meets at the corner (a third track, a via, pad or copper region: `corner_shared`), a track is locked, the tracks are too short, the new corners are still below the rule, or the chamfer comes closer than the pair clearance to other-net copper |
+
+The clearance check runs on the planned geometry: circles for vias and round pads, capsules for tracks, the poured
+contours of regions and polygon pieces, and the bounding box of other shapes (conservative). The gap per pair is the
+dominant native Clearance rule (a matrix rule or a pair without a rule lookup is held to the largest clearance gap on
+the board). Fixes are accepted in order, and each later fix is also checked against the copper of the earlier ones.
+Annular ring on footprint pads is `reported` only (fix it in the footprint library, then update the board from the
+library); hole-to-hole and net antennae findings are DRC reports only, nothing is moved.
+
+`pcb.dfm_fix.apply` (`path`, `expected_sha256`, `expected_plan_sha256`, `allow_copper_changes`, optional
+`fixes: [id, ...]`, default all safe fixes) refuses without the flag (`DFM_FIX_OPT_IN_REQUIRED`, 400, before the
+document is touched), without the plan hash (`DFM_FIX_PLAN_SHA_REQUIRED`), when the file or the re-plan differs
+(`NATIVE_STATE_STALE`, `DFM_FIX_PLAN_STALE`), and for an id that is not a safe fix (`DFM_FIX_UNKNOWN`). It backs the
+file up, writes the fixes with typed setters (`IPCB_Via.SetState_Size` rounded up to the coordinate grid, track end
+points, a new `IPCB_Track` from `PCBObjectFactory`), checks every new piece of copper against nearby copper with the
+native Clearance rule (`ActualCheck`, only where the rule is enabled and in scope) before saving
+(`DFM_FIX_NATIVE_CLEARANCE_FAILED`), saves, reopens and plans again: a fixed finding that is still there or any
+finding that was not there before fails `DFM_FIX_READBACK_MISMATCH`. Every failure restores the backup
+(`PCB_DFM_FIX_ROLLED_BACK`). The action is a normal mutating action, so the host's approval policy applies. Run
+`pcb.drc` afterwards for the full batch check; polygons are not repoured.
 
 `pcb.maintenance.run` operation `reanalyze-nets` runs Altium's net analysis (`IPCB_Board.AnalyzeNet`) for every
 net and saves. A component moved through its X/Y state keeps its ratsnest connection objects at the old pad

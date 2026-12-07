@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **304**.
+Total actions: **306**.
 
 ## connectivity
 
@@ -391,6 +391,8 @@ Total actions: **304**.
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
 | `diagnostic.resolve` | `available` | no | yes | Resolve compiler/DRC Messages callbacks to exact live schematic or PCB native objects without replaying UI callbacks. |
+| `pcb.dfm_fix.apply` | `available` | yes | yes | Apply reviewed DFM fixes only with allow_copper_changes=true, the file hash and the plan hash; typed via/track writers, native clearance ActualCheck on the new copper before save, save/reopen re-plan (fixed findings gone, nothing new) and rollback. |
+| `pcb.dfm_fix.plan` | `available` | no | yes | Plan opt-in DFM copper fixes from the board's own rules: annular ring (grow a simple via land) and acute angle (miter a two-track corner); every fix is checked against the clearance, angle, ring and via-style rules on the planned geometry and refused when it could create a new violation, short or open. Footprint pads are reported only. |
 | `pcb.drc` | `available` | no | yes | Run typed native batch DRC, clear prior transient violation objects, fail closed on missing reports, prove PcbDoc bytes unchanged, and return a hashed report plus typed rule/primitive violation pairs. Shelved or modified-but-unpoured polygons return a structured operator-decision blocker before Altium can open its modal warning.; plus a dedicated in-memory Component Clearance (kind 24) batch pass by default (collision_check / collision_max_violations / collision_rule_policy), options restored and re-read; drc_passed requires both passes. |
 | `pcb.mechanical.validate` | `available` | no | yes | Validate native model coverage plus Altium component-clearance and height DRC; require multi-view editor review for alignment and enclosure intent.; collision authority from the pcb.drc kind-24 pass only. |
 | `pcb.testpoints.allocate` | `available` | yes | yes | Deterministically allocate exposed existing native pads/vias as testpoints for required nets. |
