@@ -1434,7 +1434,7 @@
   }
  ],
  "bindings": {
-  "schlib_content_hash": "sha256:2b5cf8d86d90f346690561b79ad5fee210fc4da26e5412a06bb08ab8d1dd35f7",
+  "schlib_content_hash": "sha256:3d7f9e2be4a0c929353aff95c85766756449e59c14f973948b5a4aaa671ecf06",
   "prior_sheet_state": "new",
   "prior_project_state": "new",
   "prior_children": {

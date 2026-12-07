@@ -1381,7 +1381,7 @@
   {
    "designator": "LED1",
    "centre_nm": [
-    26999999,
+    28000000,
     25500000
    ],
    "rotation_udeg": 0,

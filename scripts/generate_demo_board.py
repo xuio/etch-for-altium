@@ -85,7 +85,7 @@ STITCHING = [{"net_name": "GND", "step_nm": 5000000, "via_diameter_nm": 600000, 
 # designator: (text centre x mm, y mm, rotation deg): outside the part, readable from the bottom or the right edge,
 # clear of lands and vias, inside the board edge. 1.0 mm text with a 0.15 mm stroke, a common board-house minimum.
 DESIGNATOR_AT = {"X1": (4.5, 21.3, 0), "R1": (11.0, 12.4, 0), "R2": (11.0, 18.1, 0), "C1": (13.6, 17.4, 0),
-                 "U1": (17.0, 12.3, 0), "C2": (20.5, 17.4, 0), "R3": (24.0, 25.5, 0), "LED1": (27.0, 25.5, 0),
+                 "U1": (17.0, 12.3, 0), "C2": (20.5, 17.4, 0), "R3": (24.0, 25.5, 0), "LED1": (28.0, 25.5, 0),
                  "U2": (28.0, 18.7, 0), "C3": (23.7, 11.2, 0), "R4": (34.0, 9.9, 0), "R5": (33.1, 15.19, 90),
                  "R6": (33.55, 19.0, 90), "X2": (34.6, 6.0, 0), "X3": (37.5, 25.6, 0)}
 TEXT_HEIGHT_MM, TEXT_STROKE_MM = 1.0, 0.15
