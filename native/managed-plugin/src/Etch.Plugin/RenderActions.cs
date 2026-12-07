@@ -131,10 +131,14 @@ internal static partial class RenderActions
         var height = IntValue(parameters, "height", 1000, 480, 4096);
         var force = BoolValue(parameters, "force", false);
         var pcb = path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase);
-        var sch = path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase);
+        // Harness Design wiring diagrams and layout drawings are schematic-server sheets: same 2D sheet path.
+        var harnessSheet = path.EndsWith(".WirDoc", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".LdrDoc", StringComparison.OrdinalIgnoreCase);
+        var sch = path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || harnessSheet;
+        if (harnessSheet)
+            AutomationModule.LeaseDocumentPaths([path]);   // not a render-budget document kind: declare it so lifecycle closes it
         var draftsman = path.EndsWith(".PCBDwf", StringComparison.OrdinalIgnoreCase);
         if (!pcb && !sch && !draftsman)
-            throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", "render.document supports PcbDoc, SchDoc, and PCBDwf.");
+            throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", "render.document supports PcbDoc, SchDoc, WirDoc, LdrDoc and PCBDwf.");
         var sourceHash = HashFile(path);
         var views = Strings(parameters, "views");
         var layers = Strings(parameters, "layers");
@@ -384,7 +388,7 @@ internal static partial class RenderActions
             return new
             {
                 status = "succeeded",
-                kind = pcb ? "PcbDoc" : sch ? "SchDoc" : "PCBDwf",
+                kind = pcb ? "PcbDoc" : harnessSheet ? Path.GetExtension(path).TrimStart('.') : sch ? "SchDoc" : "PCBDwf",
                 path,
                 source_sha256 = sourceHash,
                 focus = schRegion is not null ? (selected.Length == 0 ? "sch-region" : "sch-region-selected") : selected.Length == 0 ? "document" : "native-unique-ids",

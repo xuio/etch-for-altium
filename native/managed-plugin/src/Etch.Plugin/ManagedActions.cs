@@ -221,6 +221,7 @@ internal static class ManagedActions
         "harness.apply" => SchematicActions.Apply(client, parameters),
         "harness.document.create" => HarnessDocumentActions.Create(client, parameters),
         "harness.document.inspect" => HarnessDocumentActions.Inspect(client, parameters),
+        "harness.wiring.apply" => HarnessWiringActions.Apply(client, parameters),
         "schematic.block.inspect" => ReusableBlockActions.Inspect(client, parameters),
         "schematic.block.apply" => ReusableBlockActions.Apply(client, parameters),
         "bulk.execute" => ExecuteBulk(client, parameters),

@@ -130,6 +130,7 @@
     <Compile Include="..\Etch.Plugin\DesignPcbStateActions.cs" Link="DesignPcbStateActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectScaffoldActions.cs" Link="ProjectScaffoldActions.cs" />
     <Compile Include="..\Etch.Plugin\HarnessDocumentActions.cs" Link="HarnessDocumentActions.cs" />
+    <Compile Include="..\Etch.Plugin\HarnessWiringActions.cs" Link="HarnessWiringActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectOptionsActions.cs" Link="ProjectOptionsActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectConvergenceActions.cs" Link="ProjectConvergenceActions.cs" />
     <Compile Include="..\Etch.Plugin\LogicalConnectivityActions.cs" Link="LogicalConnectivityActions.cs" />
