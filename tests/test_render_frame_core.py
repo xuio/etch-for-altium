@@ -115,3 +115,15 @@ def test_sch_highlight_hides_and_always_restores_the_active_bar():
     assert '"ACTIVE_BAR_RESTORE_UNPROVEN"' in sch and 'node["active_bar"]' in sch
     worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
     assert "RenderActiveBar.cs" in worker
+
+
+def test_active_bar_toggle_dialogs_fall_to_the_fail_fast_global_monitor():
+    """The toggle declares no dialog allow-list and presses nothing itself; a dialog it raised meets the global monitor,
+    whose unknown-dialog path blocks (hard stop for the operator) without activating any control."""
+    bar = (POC / "RenderActiveBar.cs").read_text(encoding="utf-8")
+    for pressing in ("BM_CLICK", "WM_CLOSE", "InvokePattern", "ActionDialogPolicy", "Allow("):
+        assert pressing not in bar
+    monitor = (POC / "DialogPolicyMonitor.cs").read_text(encoding="utf-8")
+    unknown = monitor[monitor.index('WriteIncident("blocked-unknown", "DIALOG_POLICY_UNKNOWN"'):]
+    unknown = unknown[:unknown.index("return;")]
+    assert 'Block("DIALOG_POLICY_UNKNOWN"' in unknown and "Invoke" not in unknown
