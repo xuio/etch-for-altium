@@ -19,7 +19,7 @@ internal static class ProjectPackageActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "project.package.apply params", "project_path", "archive_path", "outputs_directory");
+        JsonFields.Only(parameters, "project.package.apply params", "project_path", "archive_path", "outputs_directory", "library_paths");
         var config = ServerConfig.Load();
         var projectPath = config.RequireAllowedPath(Required(parameters, "project_path"));
         var archivePath = config.RequireAllowedPath(Required(parameters, "archive_path"));
@@ -35,11 +35,27 @@ internal static class ProjectPackageActions
             var document = IProjectHelper.DM_LogicalDocuments(project, index);
             if (document is null || document.DM_IsVirtualDocument())
                 continue;
-            var path = document.DM_FullPath();
+            var path = config.RequireAllowedPath(document.DM_FullPath());
             var kind = document.DM_DocumentKind() ?? "";
             members.Add(new(path, LibraryKinds.Contains(kind) ? "library" : "document", kind));
             if (IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true)
                 modified.Add(path);
+        }
+        if (parameters.TryGetProperty("library_paths", out var libraries))
+        {
+            if (libraries.ValueKind != JsonValueKind.Array)
+                throw new ApiException(400, "INVALID_FIELD_TYPE", "library_paths must be an array of library paths.");
+            foreach (var item in libraries.EnumerateArray())
+            {
+                var path = config.RequireAllowedPath(item.ValueKind == JsonValueKind.String ? item.GetString()! : throw new ApiException(400, "INVALID_FIELD_TYPE", "library_paths must contain strings."));
+                var kind = Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
+                if (!LibraryKinds.Contains(kind))
+                    throw new ApiException(400, "PACKAGE_LIBRARY_KIND_INVALID", path);
+                if (!members.Any(member => string.Equals(Path.GetFullPath(member.Path), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)))
+                    members.Add(new(path, "library", kind));
+                if (IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true)
+                    modified.Add(path);
+            }
         }
         if (IClientHelper.GetDocumentByPath(client, projectPath)?.GetModified() == true)
             modified.Add(projectPath);

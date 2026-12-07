@@ -69,24 +69,40 @@ def test_unpack_round_trip_and_refusals(tmp_path):
 
 def test_path_safety(tmp_path):
     spec = _project(tmp_path)
-    stray = tmp_path / "elsewhere.SchDoc"
-    stray.write_bytes(b"x")
-    outside = {**spec, "members": [*spec["members"], {"path": str(stray), "role": "document", "kind": "SCHDOC"}]}
     proj = Path(spec["project"]).parent
     results = run_json("project-package", [
-        {"op": "build", **outside, "archive": str(tmp_path / "o.zip")},
         {"op": "build", **spec, "archive": str(proj / "inside.zip")},
         {"op": "build", **spec, "archive": str(Path(spec["outputs"]) / "inside.zip")},
         {"op": "build", **spec, "members": [{"path": str(proj / "Power.SchDoc"), "role": "output", "kind": "X"}],
          "archive": str(tmp_path / "r.zip")},
+        {"op": "build", **spec, "members": [{"path": "/nonexistent-etch-root/Lib.SchLib", "role": "library", "kind": "SCHLIB"}],
+         "archive": str(tmp_path / "d.zip")},
         {"op": "entry", "name": "../evil"}, {"op": "entry", "name": "C:\\evil"}, {"op": "entry", "name": "/abs"},
         {"op": "entry", "name": "a\\b.SchDoc"},
     ])
-    assert results[:7] == [{"error": "PACKAGE_MEMBER_OUTSIDE_PROJECT"}, {"error": "PACKAGE_INSIDE_PROJECT"},
-                           {"error": "PACKAGE_INSIDE_OUTPUTS"}, {"error": "PACKAGE_ROLE_INVALID"},
+    assert results[:7] == [{"error": "PACKAGE_INSIDE_PROJECT"}, {"error": "PACKAGE_INSIDE_OUTPUTS"},
+                           {"error": "PACKAGE_ROLE_INVALID"}, {"error": "PACKAGE_ROOT_UNSAFE"},
                            {"error": "PACKAGE_ENTRY_UNSAFE"}, {"error": "PACKAGE_ENTRY_UNSAFE"}, {"error": "PACKAGE_ENTRY_UNSAFE"}]
     assert results[7] == "a/b.SchDoc"
-    assert not (tmp_path / "o.zip").exists() and not (tmp_path / "o.zip.partial").exists()
+    assert not any(tmp_path.glob("*.zip*"))
+
+
+def test_members_outside_the_project_folder_keep_their_relative_place(tmp_path):
+    work = tmp_path / "work"
+    spec = _project(work)
+    shared = work / "EtchShared.PcbLib"
+    shared.write_bytes(b"pcblib")
+    spec["members"].append({"path": str(shared), "role": "library", "kind": "PCBLIB"})
+    build, inside, unpack = run_json("project-package", [
+        {"op": "build", **spec, "archive": str(tmp_path / "bundle" / "a.zip")},
+        {"op": "build", **spec, "archive": str(work / "a.zip")},
+        {"op": "unpack", "archive": str(tmp_path / "bundle" / "a.zip"), "destination": str(tmp_path / "copy")},
+    ])
+    assert build["project"] == "proj/Demo.PrjPcb"
+    assert {row["path"] for row in build["files"] if row["role"] == "library"} == {"project/EtchShared.PcbLib", "project/proj/lib/Demo.SchLib"}
+    assert inside == {"error": "PACKAGE_INSIDE_PROJECT"}
+    assert unpack["project_path"] == str(tmp_path / "copy" / "project" / "proj" / "Demo.PrjPcb")
+    assert (tmp_path / "copy" / "project" / "EtchShared.PcbLib").read_bytes() == b"pcblib"
 
 
 def test_tampered_and_slipping_archives_are_refused(tmp_path):

@@ -3247,6 +3247,7 @@
       "mutating": true,
       "params": {
         "archive_path": "output-path",
+        "library_paths": "design-doc",
         "outputs_directory": "design-doc",
         "project_path": "design-doc"
       }

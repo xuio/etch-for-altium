@@ -18,11 +18,12 @@ public sealed class ProjectPackageException(int status, string code, string mess
 
 /// <summary>
 /// SDK-free core of the project release bundle: a zip holding the project file, its documents and project libraries
-/// (under <c>project/</c>), optional outputs of an earlier fabrication run (under <c>outputs/</c>) and a
+/// (under <c>project/</c>, at their place relative to the deepest folder holding the project folder and every member,
+/// so the project's relative document paths still resolve after unpacking), optional outputs of an earlier fabrication run (under <c>outputs/</c>) and a
 /// <c>manifest.json</c> with the size and SHA-256 of every file. The bundle is deterministic: entries are sorted, carry
 /// one fixed timestamp, and the manifest holds no absolute paths or clock values, so the same input gives the same
-/// manifest (and the same zip bytes). Every member must sit inside the project folder (outputs inside the outputs
-/// folder); unpacking refuses entry names that leave the destination.
+/// manifest (and the same zip bytes). The bundle root may not be a drive root (the caller also keeps every member
+/// inside its allowed roots); unpacking refuses entry names that leave the destination.
 /// </summary>
 public static class ProjectPackageCore
 {
@@ -40,12 +41,14 @@ public static class ProjectPackageCore
         if (!File.Exists(projectFile))
             throw new ProjectPackageException(404, "PROJECT_FILE_NOT_FOUND", projectFile);
         var projectFolder = Path.GetDirectoryName(projectFile)!;
+        var memberPaths = members.Select(member => Path.GetFullPath(member.Path)).ToArray();
+        var root = BundleRoot([projectFolder, .. memberPaths.Select(path => Path.GetDirectoryName(path)!)]);
         if (!archivePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             throw new ProjectPackageException(400, "PACKAGE_PATH_INVALID", "archive_path must end in .zip.");
         if (File.Exists(archivePath) || Directory.Exists(archivePath))
             throw new ProjectPackageException(409, "PACKAGE_EXISTS", "archive_path already exists; a package is never overwritten.", new { archive_path = archivePath });
-        if (Inside(archivePath, projectFolder))
-            throw new ProjectPackageException(400, "PACKAGE_INSIDE_PROJECT", "archive_path must be outside the project folder.");
+        if (Inside(archivePath, root))
+            throw new ProjectPackageException(400, "PACKAGE_INSIDE_PROJECT", "archive_path must be outside the folder that holds the project and its documents.", new { bundle_root = root });
         string? outputs = null;
         if (!string.IsNullOrWhiteSpace(outputsRoot))
         {
@@ -62,20 +65,19 @@ public static class ProjectPackageCore
             if (!entries.TryAdd(name, (source, role, kind)) && !string.Equals(entries[name].Source, source, StringComparison.OrdinalIgnoreCase))
                 throw new ProjectPackageException(409, "PACKAGE_ENTRY_COLLISION", name);
         }
-        Add("project/" + Path.GetFileName(projectFile), projectFile, "project", "PRJPCB");
-        var outside = new List<string>();
+        var projectEntry = EntryName(Path.GetRelativePath(root, projectFile));
+        Add("project/" + projectEntry, projectFile, "project", "PRJPCB");
         var missing = new List<string>();
         foreach (var member in members)
         {
-            if (!Roles.Contains(member.Role, StringComparer.Ordinal) || member.Role == "output")
+            if (!Roles.Contains(member.Role, StringComparer.Ordinal) || member.Role is "output" or "project")
                 throw new ProjectPackageException(400, "PACKAGE_ROLE_INVALID", member.Role);
             var full = Path.GetFullPath(member.Path);
-            if (!Inside(full, projectFolder)) { outside.Add(full); continue; }
             if (!File.Exists(full)) { missing.Add(full); continue; }
-            Add("project/" + EntryName(Path.GetRelativePath(projectFolder, full)), full, member.Role, member.Kind.ToUpperInvariant());
+            if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
+                throw new ProjectPackageException(422, "PACKAGE_MEMBER_LINK", full);
+            Add("project/" + EntryName(Path.GetRelativePath(root, full)), full, member.Role, member.Kind.ToUpperInvariant());
         }
-        if (outside.Count != 0)
-            throw new ProjectPackageException(422, "PACKAGE_MEMBER_OUTSIDE_PROJECT", "Every packaged document must sit inside the project folder.", new { outside = outside.Order(StringComparer.OrdinalIgnoreCase).ToArray() });
         if (missing.Count != 0)
             throw new ProjectPackageException(404, "PACKAGE_MEMBER_NOT_FOUND", "Project documents are missing on disk.", new { missing = missing.Order(StringComparer.OrdinalIgnoreCase).ToArray() });
         if (outputs is not null)
@@ -104,7 +106,7 @@ public static class ProjectPackageCore
                 ["sha256"] = "sha256:" + FileSha256.Hex(entry.Source)
             });
         }
-        var manifest = Manifest(Path.GetFileName(projectFile), fileRows);
+        var manifest = Manifest(projectEntry, fileRows);
         var partial = archivePath + ".partial";
         if (File.Exists(partial))
             File.Delete(partial);
@@ -200,7 +202,7 @@ public static class ProjectPackageCore
             entry.ExtractToFile(target, overwrite: false);
         }
         verification["destination"] = destination;
-        verification["project_path"] = Path.Combine(destination, "project", verification["project"]!.GetValue<string>());
+        verification["project_path"] = Path.Combine(destination, "project", verification["project"]!.GetValue<string>().Replace('/', Path.DirectorySeparatorChar));
         return verification;
     }
 
@@ -239,6 +241,22 @@ public static class ProjectPackageCore
             || manifest["project"] is null)
             throw new ProjectPackageException(422, "PACKAGE_MANIFEST_INVALID", "Unknown manifest schema or version.");
         return manifest;
+    }
+
+    /// <summary>Deepest folder holding every given folder; refuses a drive or share root.</summary>
+    public static string BundleRoot(IEnumerable<string> folders)
+    {
+        string? root = null;
+        foreach (var folder in folders.Select(value => Path.GetFullPath(value).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))
+        {
+            root ??= folder;
+            while (!string.Equals(root, folder, StringComparison.OrdinalIgnoreCase) && !Inside(folder, root))
+                root = Path.GetDirectoryName(root) ?? throw new ProjectPackageException(422, "PACKAGE_ROOT_UNSAFE", "The project and its documents share no folder.");
+        }
+        var trimmed = root?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.IsNullOrEmpty(trimmed) || string.Equals(Path.GetPathRoot(root)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), trimmed, StringComparison.OrdinalIgnoreCase))
+            throw new ProjectPackageException(422, "PACKAGE_ROOT_UNSAFE", "The project and its documents only share a drive root.", new { bundle_root = root });
+        return root!;
     }
 
     static bool Inside(string path, string folder)

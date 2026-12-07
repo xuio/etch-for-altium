@@ -1320,17 +1320,22 @@ widen what a request may do.
   Project Packager (`WorkspaceManager:Archive`) is a wizard dialog with no typed
   or dialog-free route, so etch builds the bundle itself: the member list comes
   from the native project model (every non-virtual logical document; SchLib,
-  PcbLib, IntLib and 3D libraries are role `library`), the files are copied from
-  disk into a new zip under `project/`, an optional `outputs_directory` (for
+  PcbLib, IntLib and 3D libraries are role `library`; `library_paths` adds
+  libraries the project uses without listing them), the files are copied from
+  disk into a new zip under `project/`, each at its place relative to the
+  deepest folder that holds the project folder and every member (so a library
+  next to the project folder keeps its `..\` path and the unpacked project
+  opens as it is), an optional `outputs_directory` (for
   example a `release.run` root) goes under `outputs/`, and `manifest.json`
   (schema `org.etch.project-package`, version 1) lists every file's path, role,
   kind, size and SHA-256 plus a `package_hash` over that list. The manifest
   holds no absolute paths or clock values and the entries carry one fixed
   timestamp, so the same project gives the same manifest and the same zip bytes.
   It refuses: an open member with unsaved changes (`PACKAGE_SOURCE_MODIFIED`), a
-  member outside the project folder (`PACKAGE_MEMBER_OUTSIDE_PROJECT`), an
-  existing archive (`PACKAGE_EXISTS`), an archive inside the project or outputs
-  folder, an empty outputs folder and links in it. The zip is written as
+  member outside the allowed roots, members that only share a drive root
+  (`PACKAGE_ROOT_UNSAFE`), an existing archive (`PACKAGE_EXISTS`), an archive
+  inside the bundled folder or the outputs folder, an empty outputs folder and
+  links. The zip is written as
   `.partial`, re-read and hash-checked, then moved into place; no Altium
   document is written. `project.package.unpack` verifies a bundle against its
   manifest (entry set, sizes, hashes, `package_hash`) and extracts it into an
