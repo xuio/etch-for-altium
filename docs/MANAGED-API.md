@@ -884,6 +884,31 @@ widen what a request may do.
   XY remain observe-only; incomplete endpoints and identity ambiguity block
   management. The operator form is `etch pull Board.PcbDoc --bundle DIR`.
 - `pcb.components.inspect`: read-only exact component-placement inspection.
+- `pcb.groups.derive`: read-only component pre-grouping. Params: `path`, optional `connectors` (designator
+  prefixes; default J, P, CN, USB, CON; `X` counts as a connector unless its comment names a frequency),
+  `power_nets` / `ground_nets` (extra names; rails are also recognised by name and by three or more capacitors to
+  ground), `courtyard_layers`, `courtyard_margin_mm`, `artifact_path`. Returns `groups` (`name`, `anchor`,
+  `anchor_kind`, `block` = the anchor's first non-built-in component class, `members` with `role`, `serves`
+  `{designator, pin}` and `reason`), `unassigned` (with reasons), `nets` (ground/power) and a compact `table`.
+  Rule order: regulator, crystal, connector protection/filter (connector-local nets only; parts on a net that runs
+  straight to an IC pin go to the IC), LED + resistor, decoupling (bulk >= 1 uF at the smallest IC on the rail),
+  pull/series/filter at an IC pin. Cross-block parts with ICs of several other blocks stay unassigned.
+- `pcb.groups.plan`: read-only, hash-bound. Params: `path`, `groups` (derive's groups, edited freely),
+  `rectangle_nm` `[x1, y1, x2, y2]` (drop area; groups fill it in rows from the top-left corner; off-board is
+  allowed), `gap_mm` (0.2), `group_gap_mm` (2), `grid_mm` (0.05), `allow_locked` (false), `component_class`,
+  `room` (false; a room implies a class). Each satellite goes beside the pin it serves on the nearest edge of its
+  target's courtyard, a two-pin part turned so its pad on the shared net faces the pin, then slides along the edge
+  and outward until its courtyard clears the group; members without a target go in a row under the group. Returns
+  `moves` (`from`/`to` pose per component), `groups` (`box_nm`), `overflow` (groups that did not fit the
+  rectangle), `native_sha256` and `plan_hash`. Errors: `GROUPS_COMPONENT_LOCKED`, `GROUPS_COMPONENT_IN_TWO_GROUPS`,
+  `GROUPS_COMPONENT_NOT_FOUND`, `GROUPS_SERVES_CYCLE`.
+- `pcb.groups.apply`: `path`, `plan` (the plan object, unedited), `expected_sha256` (the plan's native hash
+  without `sha256:`), `drc` (default true). Checks the plan hash and every component's `from` pose, writes the
+  poses (and the optional classes/rooms) in one transaction, safe-saves, reopens, reads every pose back exactly and
+  reports native DRC (with the component-clearance pass) before and after, counted by rule and object kinds. Any
+  failure restores the original file (`PCB_GROUPS_APPLY_ROLLED_BACK`). No unions, no locks.
+- `pcb.groups.move`: `path`, `expected_sha256`, `designators`, `delta_nm` `[dx, dy]`, `allow_locked`, `drc`: a rigid move of the
+  named components (the user's "select the group and move it"), with readback, DRC delta and rollback.
 - `pcb.placement.plan`: read-only, deterministic placement proposal. Region: `room` (name; its component-class
   members are the default selection; the room layer picks the side) or `rectangle_nm` `[x1, y1, x2, y2]`; optional
   `designators`, `grid_mm` (default 0.5, relative to the board origin), `gap_mm` (default 0, courtyard to courtyard),

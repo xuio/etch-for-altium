@@ -37,6 +37,7 @@ which always share one version number.
 - `pcb.export format=step` with `project_path`, `outjob_path` and `output_directory` exports through the project
   OutJob's ExportSTEP outputer (as `pcb.mcad.export_step`). Without them, on an Altium that registers no STEP export
   command, it refuses with `STEP_EXPORT_NEEDS_OUTJOB` (and the route) before the board is opened.
+- Added component pre-grouping: `pcb.groups.derive` (read) proposes groups from the board netlist and component classes: an anchor IC or connector with the parts that serve it (regulator inductor, bootstrap, feedback and input/output capacitors; crystal and load capacitors; connector protection and filters; LED and resistor; decoupling spread over the rail pins; pull-ups, pull-downs and series parts), each with the pin it serves and a reason; parts with no honest owner (for example a rail shared by several channels) stay unassigned with the reason. `pcb.groups.plan` (read, hash-bound) places each accepted group's members beside the pins they serve, two-pin parts turned towards the pin, and drops the groups side by side into a caller rectangle (on or off the board); `pcb.groups.apply` writes exactly those poses with save/reopen readback, a DRC and component-clearance delta and rollback. Nothing is unioned or locked; locked parts move only with `allow_locked` and stay locked; a component class and room per group are opt-in. `pcb.groups.move` moves a selection rigidly.
 
 ### Fixed
 
