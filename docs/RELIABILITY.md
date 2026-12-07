@@ -58,8 +58,11 @@ Reload is rejected while an async IPC or other exclusive operation owns Altium,
 and a failed candidate leaves the prior generation active. A standalone probe
 proves the context is collectible until it resolves SDK-facing types; Altium's
 interop runtime then retains that SDK context for the lifetime of X2. The host
-therefore reports retained generations and refuses a ninth retained worker,
-requiring a controlled restart before memory growth can become unbounded.
+therefore reports retained generations and refuses a reload past the
+configured budget (default 16, hard limit 32, measured fault-free to 46
+retained generations) or over the lifecycle memory ceiling, requiring a
+controlled restart before memory growth can become unbounded. On dev installs
+`etch dev reload` performs that restart itself as a planned watchdog recycle.
 Ordinary action work can be activated repeatedly under one X2 PID within that
 explicit budget; stable HTTP/dispatcher/loader changes always require restart.
 

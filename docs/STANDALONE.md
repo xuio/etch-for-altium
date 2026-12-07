@@ -96,6 +96,7 @@ or every config (dry run by default, `-Apply` writes, secret values are never pr
 | Key | Default | Meaning |
 |---|---|---|
 | `developmentWorkerReload` | `false` | Hot reload of the action worker (`system.worker.reload`, `etch dev reload`). Off on a release install: update by reinstalling (`etch setup`) and restarting Altium; a reload is refused with `WORKER_RELOAD_DISABLED`. `etch dev install` sets it to `true` on a dev host. |
+| `workerReloadBudget` | `16` | Retained worker generations (hot reloads) before Altium must restart, 1..32. A reload with any generation retained is also refused while X2 is over `lifecycleMemoryCeilingBytes`. On a dev install `etch dev reload` then recycles that instance's Altium through its watchdog and loads the new build. |
 | `developmentUnlimitedWorkerReloads` | `false` | Lifts the retained-generation reload ceiling; only counts when `developmentWorkerReload` is `true`. |
 | `governedCandidateRoots` | `["canaries", "candidates"]` | Folder names under the automation root (`C:\Etch\<name>\...`) where governed candidate-only interactions (interactive routing, pin swap) may run. Matching is anchored at the root. |
 | `additionalWorkRoots` | `[]` | Extra absolute work roots (e.g. `D:\\Work`) besides `C:\Etch`; `canaries`, `candidates` and the governed candidate roots are also accepted below them. Each must lie inside `allowedRoots`. |

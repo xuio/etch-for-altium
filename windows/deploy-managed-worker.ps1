@@ -8,7 +8,11 @@ param(
     [string]$EvidencePath='',
     [ValidatePattern('^(default|[a-z][a-z0-9-]{0,31})$')][string]$InstanceId='default',
     # DEV ONLY: when elevated, build and run scripts from a SourceRoot a non-admin can change. Prints a warning.
-    [switch]$AllowWritableSourceRoot
+    [switch]$AllowWritableSourceRoot,
+    # Dev installs only (server.json developmentWorkerReload=true): when the retained-generation budget is exhausted,
+    # recycle this instance's Altium through its watchdog (which loads the staged build at start) instead of failing.
+    [switch]$NoAutoRecycle,
+    [ValidateRange(60,1800)][int]$RecycleTimeoutSeconds=600
 )
 $ErrorActionPreference='Stop'
 # >>> etch-nofollow (the same block in every script that writes while elevated; a test keeps the copies identical)
@@ -137,7 +141,43 @@ $null=Copy-EtchFileNoFollow $providerSource (Join-Path $current 'Etch.ProviderDa
 $pdb=Join-Path $BuildOutput 'Etch.Worker.pdb'
 if(Test-Path -LiteralPath $pdb){$null=Copy-EtchFileNoFollow $pdb (Join-Path $current 'Etch.Worker.pdb')}
 if($StageOnly){[ordered]@{status='staged';sha256=$hash;destination=$destination;restart_required=$true}|ConvertTo-Json;exit 0}
+# Auto-recycle (dev installs only): a reload past the retained-generation budget needs a fresh X2. The staged worker
+# above is what X2 loads at start, so a planned watchdog recycle IS the reload. Release installs (hot reload off) never
+# get here with a recycle: the plugin refuses the reload first and nothing below restarts Altium.
+$serverConfig=Get-Content -LiteralPath (Join-Path $configRoot 'server.json') -Raw|ConvertFrom-Json
+$healthUri=([string]$serverConfig.prefixes[0]).TrimEnd('/')+'/v1/health'
+$watchdogRoot=if($InstanceId-ne'default'){Join-Path $configRoot 'watchdog'}else{'C:\Etch\evidence\managed-watchdog'}
+function Get-EtchWorkerHealth{try{Invoke-RestMethod -Uri $healthUri -Headers @{'X-Etch-Instance'=$InstanceId} -TimeoutSec 10}catch{$null}}
+function Test-EtchBudgetExhausted($Job){
+    if($Job.error.code-eq'WORKER_RESTART_REQUIRED'){return $true}
+    $Job.error.code-eq'LIFECYCLE_PREFLIGHT_FAILED'-and(@($Job.error.details.findings|ForEach-Object{$_.code})-contains'WORKER_RELOAD_BUDGET_EXHAUSTED')
+}
+function Invoke-EtchWorkerRecycle([string]$Reason){
+    if($serverConfig.developmentWorkerReload-ne$true){throw "Worker reload budget exhausted ($Reason) and this is not a dev install (developmentWorkerReload is not true): restart Altium."}
+    $before=Get-EtchWorkerHealth
+    if(-not $before -or -not $before.process_id){throw "Worker reload budget exhausted ($Reason) and the instance health cannot be read: restart Altium."}
+    # The watchdog records its own process id in state.json; without a live watchdog nobody would act on the request.
+    $watchdog=$null;try{$watchdog=Get-Content -LiteralPath (Join-Path $watchdogRoot 'state.json') -Raw|ConvertFrom-Json}catch{}
+    if(-not $watchdog -or -not $watchdog.process_id -or -not (Get-Process -Id ([int]$watchdog.process_id) -ErrorAction SilentlyContinue)){throw "Worker reload budget exhausted ($Reason) and no watchdog runs for instance $InstanceId to recycle Altium: restart Altium."}
+    $started=[DateTimeOffset]::UtcNow;$watch=[Diagnostics.Stopwatch]::StartNew()
+    # The watchdog stops X2 only when /v1/ready reports idle (never mid-job) and logs a planned-recycle, which does
+    # not count against its unexpected-exit restart budget.
+    $null=Write-EtchFileNoFollow (Join-Path $watchdogRoot 'recycle-after-job.requested') ([byte[]]@()) -KeepExisting
+    $deadline=(Get-Date).AddSeconds($RecycleTimeoutSeconds);$after=$null
+    do{Start-Sleep -Seconds 3;$after=Get-EtchWorkerHealth}until(($after -and $after.process_id -and $after.process_id-ne$before.process_id -and $after.worker.ready -and $after.worker.sha256-eq$hash) -or (Get-Date)-gt$deadline)
+    if(-not ($after -and $after.process_id-ne$before.process_id -and $after.worker.ready -and $after.worker.sha256-eq$hash)){throw "Auto-recycle of instance $InstanceId requested ($Reason) but X2 was not back with worker $hash after $RecycleTimeoutSeconds s; the watchdog recycles it once Altium is idle (request file $(Join-Path $watchdogRoot 'recycle-after-job.requested'))."}
+    $receipt=[ordered]@{schema='org.etch.worker-auto-recycle';version='1.0.0';status='succeeded';action='system.worker.reload';instance_id=$InstanceId
+        auto_recycle=[ordered]@{reason=$Reason;requested_utc=$started.ToString('o');seconds=[Math]::Round($watch.Elapsed.TotalSeconds,1);previous_process_id=$before.process_id;process_id=$after.process_id
+            previous_generation=$before.worker.generation;previous_retained=$before.worker.retained_context_count;reload_budget=$before.worker.reload_budget;method='watchdog planned recycle'}
+        result=[ordered]@{ready=$after.worker.ready;generation=$after.worker.generation;sha256=$after.worker.sha256;version=$after.worker.version;process_id=$after.process_id}}
+    $json=$receipt|ConvertTo-Json -Depth 20
+    $null=Write-EtchTextNoFollow $EvidencePath $json
+    $json
+}
+$health=Get-EtchWorkerHealth
+if(-not $NoAutoRecycle -and $health.worker.restart_required-eq$true){Invoke-EtchWorkerRecycle 'health restart_required';exit 0}
 $params=@{expected_sha256=$hash}|ConvertTo-Json -Compress
 $response=& (Join-Path $SourceRoot 'windows\invoke-managed-action.ps1') -Action system.worker.reload -ParamsJson $params -InstanceId $InstanceId -ConfigPath (Join-Path $configRoot 'server.json') -OutputPath $EvidencePath|ConvertFrom-Json
+if($response.status-ne 'succeeded' -and -not $NoAutoRecycle -and (Test-EtchBudgetExhausted $response)){Invoke-EtchWorkerRecycle $response.error.code;exit 0}
 if($response.status-ne 'succeeded'){throw "Worker reload action failed: $($response.error.code) $($response.error.message)"}
 $response|ConvertTo-Json -Depth 100
