@@ -39,6 +39,10 @@ internal static class PcbRuleActions
         ["hole-to-hole-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_HoleToHoleClearance"),
         ["net-antennae"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_NetAntennae"),
         ["acute-angle"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_AcuteAngle"),
+        // Via and plane rules (IPCB_RoutingViaStyleRule, IPCB_PowerPlaneConnectStyleRule, IPCB_PowerPlaneClearanceRule).
+        ["routing-via-style"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_RoutingViaStyle"),
+        ["plane-connect"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_PowerPlaneConnectStyle"),
+        ["plane-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_PowerPlaneClearance"),
     };
 
     internal static string? KindName(PCB.TRuleKind kind) => Kinds.FirstOrDefault(pair => pair.Value == kind).Key;
@@ -382,6 +386,27 @@ internal static class PcbRuleActions
                 acute.SetState_Minimum(AcuteDegrees(p));
                 acute.SetState_CheckTracksOnly(Bool(p, "check_tracks_only", false));
                 break;
+            case "routing-via-style":
+                var viaStyle = (PCB.IPCB_RoutingViaStyleRule)rule;
+                viaStyle.SetState_MinWidth(Coord(p, "min_diameter_nm"));
+                viaStyle.SetState_MaxWidth(Coord(p, "max_diameter_nm"));
+                viaStyle.SetState_PreferedWidth(Coord(p, "preferred_diameter_nm"));
+                viaStyle.SetState_MinHoleWidth(Coord(p, "min_hole_nm"));
+                viaStyle.SetState_MaxHoleWidth(Coord(p, "max_hole_nm"));
+                viaStyle.SetState_PreferedHoleWidth(Coord(p, "preferred_hole_nm"));
+                PCB.IPCB_RoutingViaStyleRuleHelper.SetState_ViaStyle(viaStyle, (PCB.TRouteVia)ViaStyleValue(p));
+                break;
+            case "plane-connect":
+                var planeConnect = (PCB.IPCB_PowerPlaneConnectStyleRule)rule;
+                PCB.IPCB_PowerPlaneConnectStyleRuleHelper.SetState_PlaneConnectStyle(planeConnect, (PCB.TPlaneConnectStyle)PlaneConnectValue(p));
+                planeConnect.SetState_ReliefExpansion(CoordOr(p, "expansion_nm", 508000));
+                planeConnect.SetState_ReliefConductorWidth(CoordOr(p, "relief_width_nm", 254000));
+                planeConnect.SetState_ReliefEntries(Int(p, "relief_entries", 4));
+                planeConnect.SetState_ReliefAirGap(CoordOr(p, "air_gap_nm", 254000));
+                break;
+            case "plane-clearance":
+                ((PCB.IPCB_PowerPlaneClearanceRule)rule).SetState_Clearance(Coord(p, "gap_nm"));
+                break;
             case "testpoint-style":
             case "assembly-testpoint-style":
                 var test = (PCB.IPCB_TestPointStyleRule)rule;
@@ -420,6 +445,9 @@ internal static class PcbRuleActions
         "eRule_DaisyChainStubLength" => (object)new { limit_nm = Nm(((PCB.IPCB_DaisyChainStubLengthConstraint)value).GetState_Limit()) },
         "eRule_ShortCircuit" => (object)new { allowed = ((PCB.IPCB_ShortCircuitConstraint)value).GetState_Allowed() },
         "eRule_ViasUnderSMD" => (object)new { allowed = ((PCB.IPCB_ViasUnderSMDConstraint)value).GetState_Allowed() },
+        "eRule_RoutingViaStyle" => (object)new { min_diameter_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_MinWidth()), max_diameter_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_MaxWidth()), preferred_diameter_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_PreferedWidth()), min_hole_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_MinHoleWidth()), max_hole_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_MaxHoleWidth()), preferred_hole_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_PreferedHoleWidth()), via_style = ViaStyleNames[(int)PCB.IPCB_RoutingViaStyleRuleHelper.GetState_ViaStyle((PCB.IPCB_RoutingViaStyleRule)value)] },
+        "eRule_PowerPlaneConnectStyle" => (object)new { connect_style = PlaneConnectNames[(int)PCB.IPCB_PowerPlaneConnectStyleRuleHelper.GetState_PlaneConnectStyle((PCB.IPCB_PowerPlaneConnectStyleRule)value)], expansion_nm = Nm(((PCB.IPCB_PowerPlaneConnectStyleRule)value).GetState_ReliefExpansion()), relief_width_nm = Nm(((PCB.IPCB_PowerPlaneConnectStyleRule)value).GetState_ReliefConductorWidth_1()), relief_entries = ((PCB.IPCB_PowerPlaneConnectStyleRule)value).GetState_ReliefEntries_1(), air_gap_nm = Nm(((PCB.IPCB_PowerPlaneConnectStyleRule)value).GetState_ReliefAirGap_1()) },
+        "eRule_PowerPlaneClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_PowerPlaneClearanceRule)value).GetState_Clearance()) },
         "eRule_PolygonConnectStyle" => (object)new { connect_style = (int)PCB.IPCB_PolygonConnectStyleRuleHelper.GetState_ConnectStyle((PCB.IPCB_PolygonConnectStyleRule)value), relief_width_nm = Nm(((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefConductorWidth()), relief_entries = ((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefEntries(), relief_angle = (int)PCB.IPCB_PolygonConnectStyleRuleHelper.GetState_PolygonReliefAngle((PCB.IPCB_PolygonConnectStyleRule)value), air_gap_nm = Nm(((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefAirGap()) },
         "eRule_ComponentClearance" => ComponentClearanceProperties(value),
         "eRule_MaxMinImpedance" => (object)new { minimum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Minimum(), maximum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Maximum() },
@@ -515,12 +543,27 @@ internal static class PcbRuleActions
         "hole-to-hole-clearance" => ["gap_nm", "allow_stacked_micro_vias"],
         "net-antennae" => ["tolerance_nm"],
         "acute-angle" => ["min_angle_degrees", "check_tracks_only"],
+        "routing-via-style" => ["min_diameter_nm", "max_diameter_nm", "preferred_diameter_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "via_style"],
+        "plane-connect" => ["connect_style", "expansion_nm", "relief_width_nm", "relief_entries", "air_gap_nm"],
+        "plane-clearance" => ["gap_nm"],
         "testpoint-style" => ["under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm", "board_edge_clearance_nm"],
         "assembly-testpoint-style" => ["under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm"],
         "testpoint-usage" or "assembly-testpoint-usage" => ["valid", "allow_multiple_on_net"],
         _ => []
     };
     private static long Nm(int value) => NativeUnits.CoordToNanometers(value);
+    /// <summary>TRouteVia names in enum order (eViaThruHole 0 .. eViaNone 3).</summary>
+    internal static readonly string[] ViaStyleNames = ["through-hole", "blind-buried-pair", "blind-buried-any", "none"];
+    /// <summary>TPlaneConnectStyle names in enum order (eReliefConnectToPlane 0, eDirectConnectToPlane 1, eNoConnect 2).</summary>
+    internal static readonly string[] PlaneConnectNames = ["relief", "direct", "none"];
+    private static int ViaStyleValue(JsonElement p) => NamedValue(p, "via_style", ViaStyleNames, "through-hole");
+    private static int PlaneConnectValue(JsonElement p) => NamedValue(p, "connect_style", PlaneConnectNames, "relief");
+    private static int NamedValue(JsonElement p, string field, string[] names, string fallback)
+    {
+        var name = JsonFields.String(p, field) ?? fallback;
+        var index = System.Array.IndexOf(names, name);
+        return index >= 0 ? index : throw new ApiException(400, "RULE_VALUE_OUT_OF_RANGE", $"{field} must be one of: {string.Join(", ", names)}.", new { field, value = name });
+    }
     /// <summary>Acute Angle minimum in degrees: Altium flags track corners sharper than this (acid traps); 0 &lt; a &lt; 180.</summary>
     private static double AcuteDegrees(JsonElement p)
     {
@@ -566,6 +609,8 @@ internal static class PcbRuleActions
     internal static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
         => BoardWalkCache.Walk(board);
     private static int Coord(JsonElement p, string name) => NativeUnits.NanometersToCoord(Long(p, name));
+    /// <summary>Optional length: Altium's own default when the field is absent (plane-connect relief fields of a direct connect).</summary>
+    private static int CoordOr(JsonElement p, string name, long fallbackNm) => NativeUnits.NanometersToCoord(p.TryGetProperty(name, out _) ? Long(p, name) : fallbackNm);
     private static long Long(JsonElement p, string name) => p.TryGetProperty(name, out var v) && v.TryGetInt64(out var n) ? n : throw new ApiException(400, "INTEGER_REQUIRED", name);
     private static int Int(JsonElement p, string name, int fallback) => p.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : fallback;
     private static double Double(JsonElement p, string name) => p.TryGetProperty(name, out var v) && v.TryGetDouble(out var n) ? n : throw new ApiException(400, "NUMBER_REQUIRED", name);

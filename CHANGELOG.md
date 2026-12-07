@@ -13,6 +13,30 @@ which always share one version number.
 
 ### Added
 
+- Routing helpers for a caller that routes itself (etch does not route; it checks and expands paths the caller
+  chooses). `pcb.routing.context` (read-only) returns the unrouted connections with pad positions, the dominant
+  width, clearance, routing-via and differential-pair rules per net and layer from Altium's rule engine, the copper
+  layers, pads and nearby copper as compact tables. `pcb.routing.paths.check` (read-only) checks planned tracks, arcs
+  and vias, built in memory and never added, against the board's copper and each other with the dominant clearance
+  rule and returns only the violations. `etch pcb route context|plan|apply` expands a batch of paths in every corner
+  style of the interactive router (Any Angle, 45, 45 with arc, 90, 90 with arc, rounded; arc radius, miter, bend
+  side), differential pairs from one centreline at the pair rule's gap and width, multi-route/bus paths at a pitch and a
+  one-pad escape stub; endpoints snap to pad centres, widths and vias follow the rules. The plan is hash-bound and
+  applies through `pcb.routing.topology.apply` under the batch's own prefix, so a re-planned batch replaces only that
+  batch.
+- `pcb.rules.apply` writes and reads back `routing-via-style` (diameter and hole min/max/preferred, `via_style`),
+  `plane-connect` (`connect_style` relief/direct/none, expansion, relief width, entries, air gap) and
+  `plane-clearance` (`gap_nm`); `etch board pull/apply` carries them as `RoutingViaStyle`, `PowerPlaneConnectStyle`
+  and `PowerPlaneClearance`.
+
+### Fixed
+
+- `pcb.routing.topology.apply` and `pcb.teardrops.apply` no longer refuse large batches with
+  `DUPLICATE_ROUTE_OWNERSHIP` when two ids hash to the same 16-bit ownership item (about 170 routes per prefix):
+  ids are allocated in ordinal order and a taken item moves to the next free one, so thousands of routes per prefix
+  get distinct ownership indices. Ids without a collision keep the index they always had, so existing tags stay
+  readable. A repeated id is still refused.
+
 - Dialog identity for WinForms windows (for example Altium's KiCad Import Wizard): a window class drops its per-process
   suffix (`WindowsForms10.Window.8.app.0.<hash>_r<n>_ad<n>` becomes `WindowsForms10.Window.8.app`), the designer control
   names become the stable names, control ids (window handles) are left out, and a declared WinForms window is matched

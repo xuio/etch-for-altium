@@ -175,6 +175,7 @@
     <Compile Include="..\Etch.Plugin\PcbGridActions.cs" Link="PcbGridActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleActions.cs" Link="PcbRuleActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbDfmFixActions.cs" Link="PcbDfmFixActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbRoutingPathActions.cs" Link="PcbRoutingPathActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleImportActions.cs" Link="PcbRuleImportActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleSystem.cs" Link="PcbRuleSystem.cs" />
     <Compile Include="..\Etch.Plugin\PcbBoardConstraintMigration.cs" Link="PcbBoardConstraintMigration.cs" />

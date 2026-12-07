@@ -665,7 +665,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
 
 #: Inputs these protocol verbs pass to the plugin unchanged: they must be absolute host paths (nothing is staged).
 _HOST_ONLY_PATHS = {"cross-probe": ("project", "pcb"), "upgrade-gate-run": ("project", "pcb", "pcblib", "schlib"),
-                    "swap-optimize-probe": ("project", "pcb"), "pin-swap-option-set": ("pcb",), "pcb stitch": ("pcb",)}
+                    "swap-optimize-probe": ("project", "pcb"), "pin-swap-option-set": ("pcb",), "pcb stitch": ("pcb",), "pcb route": ("pcb",)}
 
 
 def _require_input_paths(args: argparse.Namespace) -> None:
@@ -1066,6 +1066,26 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     copper_at_p.add_argument("--project", action="store_true",
                              help="Evaluate an SMD pad on a layer it has no copper on, projected (copper under its footprint, "
                                   "e.g. a reference plane); without it such a pad is indeterminate")
+    route_p = pcb_sub.add_parser("route", help="Routing helpers (etch does not route): context, plan (read-only check) or apply paths you choose",
+                                 description="context: unrouted connections, dominant width/clearance/via/diff-pair rules per net, layers, pads "
+                                             "and nearby copper as compact tables. plan: expand a batch of paths (corner styles any/45/45-arc/90/"
+                                             "90-arc/rounded, differential pair, bus, one-pad escape) with rule widths and vias, check them read-only "
+                                             "with Altium's scoped clearance rules and list only the violations. apply: write the plan through "
+                                             "the topology writer under the batch's prefix (hash-bound; replaces only that batch).")
+    route_p.add_argument("route_mode", choices=("context", "plan", "apply"), help="context | plan | apply")
+    route_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (context, plan)")
+    route_p.add_argument("--nets", help="context: comma-separated nets")
+    route_p.add_argument("--net-class", help="context: a net class")
+    route_p.add_argument("--component", help="context: a component designator (its nets and pads)")
+    route_p.add_argument("--area", help="context: l,b,r,t in board mm (connections and obstacles inside)")
+    route_p.add_argument("--include", help="context: comma list of layers,rules,connections,pads,obstacles (default all)")
+    route_p.add_argument("--max-rows", type=int, default=400, help="context: rows per table (default 400)")
+    route_p.add_argument("--paths", help="plan: JSON batch {batch, defaults, paths:[{id, net|pair|bus|escape, layer, style, points, ...}]}")
+    route_p.add_argument("--plan", help="apply: the plan file `etch pcb route plan --out` wrote")
+    route_p.add_argument("--allow-violations", action="store_true", help="apply: write a plan that still lists violations")
+    route_p.add_argument("--replace", action="store_true", help="apply: replace the routes the batch already owns on the board")
+    route_p.add_argument("--out", help="Write the context/plan/result JSON here")
+    route_p.add_argument("--json", action="store_true", help="Full JSON instead of the compact text")
     stitch_p = pcb_sub.add_parser("stitch", help="Via stitching/shielding from a spec: plan (read-only), apply the plan, or remove the group",
                                   description="plan: the desired etch-owned vias for a net (grid/staggered stitching over its pours, a polygon "
                                               "or the board; shielding rows along a signal net) clear of other-net copper, pads, keepouts, "
@@ -1938,6 +1958,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return _trace(args)
         if args.command == "spice":
             return _spice(args)
+        if args.command == "pcb route":
+            from . import etch_routing_paths
+            try:
+                return etch_routing_paths.run(args, lambda: _bridge(args))
+            except (etch_routing_paths.RouteError, ValueError, OSError, json.JSONDecodeError) as exc:
+                ux.emit_error({"error": {"code": "ROUTE_" + type(exc).__name__.upper(), "message": str(exc)}})
+                return 2
         if args.command == "pcb stitch":
             from . import etch_stitching
             try:
