@@ -290,6 +290,8 @@
               "pcb.routing.inspect",
               "pcb.routing.topology.apply",
               "pcb.routing.topology.inspect",
+              "pcb.routing.tuning.apply",
+              "pcb.routing.tuning.plan",
               "pcb.rules.apply",
               "pcb.rules.export",
               "pcb.rules.import",

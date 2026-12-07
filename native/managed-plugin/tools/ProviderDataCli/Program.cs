@@ -601,6 +601,14 @@ static int Run(string[] args)
                     ["detail"]=DesignChurnCore.Describe(unrelated,before,after,DesignMerkle.QualifiedHash)}.ToJsonString());
                 return 0;
             }
+            case "meander-plan":
+            {
+                // MeanderCore.Plan (pcb.routing.tuning geometry) for a JSON array of requests; one result object per request.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)MeanderCore.ToJson(MeanderCore.Plan(MeanderCore.FromJson(item!.AsObject()))));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "copper-shape":
             {
                 var raw=ProviderDocuments.Read(Required(options,"input"));

@@ -2052,6 +2052,43 @@ pads, free tracks on the score layer and its board cutout regions; other objects
 `other_objects`. Inspect reads every embedded board array (`document_path`, `rows`, `columns`, `row_spacing_nm`,
 `column_spacing_nm`, location, `rotation_deg`, `mirror`, `origin_mode`, `rect_nm`, `child_board_loaded`).
 
+`pcb.routing.tuning.plan/apply` tune routed nets to a length with explicit track
+geometry. `targets: [{net, target_length_nm | match_net} | {differential_pair},
+tolerance_nm (default 50000), gap_nm, max_amplitude_nm, side (auto|left|right),
+layer}]`, optional `clearance_nm` (default: the largest enabled clearance rule).
+A differential pair tunes its shorter leg to the longer leg's length (the
+tolerance is the allowed skew); `match_net` must not be tuned in the same call.
+Lengths are Altium's own `IPCB_Net` routed length. The plan is read-only and
+lists per target `noop` (within tolerance), `tune`, `retune`, `remove` or
+`blocked` (with `reason`: `routed-length-unavailable` for nets on a pour,
+`target-below-routed-length`, `no-straight-track`, `no-free-space` with the
+candidates tried and the blocking object). `tune` replaces the net's longest free
+straight track (ties by unique id; endpoints taken in coordinate order, so
+`left`/`right` do not depend on how the track is stored) with a centred accordion
+of equal single-sided bumps and 45-degree mitred corners: the fewest bumps whose
+amplitude stays within `max_amplitude_nm` (default max(8 x width, 1 mm)), then
+more; each count centred first, then shifted along the track by half a pitch at a
+time, each position on the left side first (`auto`). Leg spacing is `gap_nm` + width
+(default gap max(2 x width, clearance)). Every new segment keeps `clearance_nm`
+from tracks, vias, pads, arcs, fills and regions on that layer (also the net's own,
+such as a pull-up pad on the track), from
+keepouts and from the board outline; polygon copper is not an obstacle (it is
+repoured). The new tracks carry one etch tuning ownership index per net, so a
+later call re-measures them: `retune` restores the straight track in place and
+fits a new accordion, `remove` restores the straight track when that alone meets
+the target. A replaced track that another owner listed (for example a
+`pcb.routing.topology` route) is flagged `replaces_owned_track`: that desired
+state still contains the straight track. Apply is hash-bound and refuses when any
+target is blocked. It runs a batch DRC (`drc`, default true), writes the tracks,
+repours polygons on the touched layers (`repour`: `auto|never`), saves, reopens,
+reads the routed length back (must be within tolerance), re-plans (must be all
+`noop`) and runs the DRC again: any rule with more violations than before, a
+length outside tolerance or a non-empty re-plan restores the original file
+(`PCB_TUNING_ROLLED_BACK`). Altium's native accordion smart union
+(`CreateSmartUnion(eAccordion)`) can be created and registered through the public
+interfaces and survives save/reopen, but it generates no meander tracks and does
+not change the routed length outside the interactive tool, so etch does not use it.
+
 #### Spec-driven stitching and shielding (`etch pcb stitch`)
 
 `etch pcb stitch plan|apply|remove` is the etch-owned alternative: a deterministic

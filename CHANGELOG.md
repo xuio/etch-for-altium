@@ -193,6 +193,12 @@ which always share one version number.
   planned designators with Altium's rule names (`Silk To Solder Mask Clearance`, `Silk To Silk Clearance`). Apply
   measures the texts at the profile size, re-plans after save/reopen and fails on any move or lint row.
   The result is deterministic: a second plan is all `noop`.
+- Length tuning: `pcb.routing.tuning.plan` and `pcb.routing.tuning.apply` bring a routed net to a target length,
+  match it to another net, or match a differential pair's legs within a tolerance. The plan fits a mitred
+  accordion into a straight track of the net, keeping the clearance rule from other copper, keepouts and the
+  board outline. Apply writes it as plain tracks, repours, saves, reopens, reads Altium's routed length back,
+  re-plans and compares a DRC before and after. If anything does not match, it restores the file. A second
+  call re-tunes or removes the same accordion.
 
 ### Fixed
 

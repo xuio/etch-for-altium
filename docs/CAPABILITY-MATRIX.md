@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **313**.
+Total actions: **315**.
 
 ## connectivity
 
@@ -293,6 +293,8 @@ Total actions: **313**.
 | `pcb.routing.inspect` | `available` | no | yes | Alias of pcb.advanced.inspect (identical payload): inspect native net/differential-pair routed lengths plus pad package length, propagation delay, native From-To topology and compiled xSignal-class membership; endpoint intent is managed through design.pcb while tuning geometry remains observe-only. |
 | `pcb.routing.topology.apply` | `available` | yes | yes | Hash-bound desired-state route create/update/delete and native primitive net reconnect while preserving unowned copper. |
 | `pcb.routing.topology.inspect` | `available` | no | yes | Inspect exact native track, arc and via topology with stable identities, layers and nets; every record carries layer_kind (copper\|mechanical\|overlay\|paste\|solder\|keepout\|other; keepout = keepout-flagged or KeepOut-layer tracks/arcs) and optional copper_only (default false) drops non-copper lines such as overlay, mechanical, courtyard and keepouts. Coordinates are absolute; the header reports board_origin_nm. |
+| `pcb.routing.tuning.apply` | `available` | yes | yes | Hash-bound length tuning with explicit native tracks (one etch tuning ownership per net, re-tune in place), polygon repour, save/reopen routed-length readback within tolerance, empty re-plan and no new DRC violations; restores the file otherwise. |
+| `pcb.routing.tuning.plan` | `available` | no | yes | Read-only length-tuning plan per net (target_length_nm or match_net) or differential pair (shorter leg to the longer): native routed length, tolerance, noop/tune/retune/remove/blocked and the mitred accordion geometry that fits a straight track of the net with the clearance rule, other copper, keepouts and the board outline. |
 | `pcb.silkscreen.apply` | `available` | yes | yes | Apply designator/comment autoposition, Altium's silkscreen clipping or collision-free designator placement (auto), with save/reopen readback. |
 | `pcb.silkscreen.plan` | `available` | no | yes | Plan designator/comment autoposition, silkscreen clipping or collision-free designator placement (auto) with silk rule lint for all or named components. |
 | `pcb.stitching.apply` | `available` | yes | yes | Apply desired via-stitching groups through Altium's native stitching smart union and flood, with save/reopen readback. |
