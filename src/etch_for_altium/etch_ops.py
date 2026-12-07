@@ -832,6 +832,18 @@ def instance_mismatch_hint(profile_url: str, instance_id: str, actual_instance: 
     return "check --instance and its configured URL; no jobs submitted"
 
 
+def ignored_work_roots_check(plugin_config: Any) -> tuple[str, str, str, str] | None:
+    """`etch doctor` row when the plugin ignored additionalWorkRoots entries (outside allowedRoots or not a plain
+    folder): they are never granted and the plugin keeps serving; the host diagnostic names each one."""
+    count = plugin_config.get("ignored_work_roots") if isinstance(plugin_config, dict) else None
+    if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
+        return None
+    return ("warn", "work roots", f"the plugin ignores {count} additionalWorkRoots entr{'y' if count == 1 else 'ies'} "
+            "of server.json (not a plain folder inside allowedRoots); they are never granted",
+            "see server-config-ignored-work-roots.txt in the instance's plugin folder on the host, then remove the "
+            "entry from server.json or add its folder to allowedRoots")
+
+
 def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
     """``etch doctor``: connection, TLS, auth/signing, host readiness and hygiene, each with a hint."""
     import socket
@@ -925,6 +937,8 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
         if isinstance(plugin_config, dict) and plugin_config.get("status") == "invalid":
             add("fail", "plugin config", f"{plugin_config.get('error_code')}: {plugin_config.get('error')}; the plugin refuses "
                 "authenticated requests", "fix server.json on the host (see the `roots` row), or restore its backup")
+        if row := ignored_work_roots_check(plugin_config):
+            add(*row)
         notifications = health.get("notifications")
         if isinstance(notifications, dict):
             if notifications.get("subscribed"):

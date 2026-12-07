@@ -160,7 +160,8 @@ try {
     $reloadConfigs = @($keysResult.files | ForEach-Object { "$($_.status)" })
     if (Test-Path -LiteralPath $siteKeys -PathType Leaf) {
         $siteResult = (& $keysScript -AllInstances -JsonFile $siteKeys -Apply 6>$null | Select-Object -Last 1) | ConvertFrom-Json
-        $siteConfigs = @($siteResult.files | ForEach-Object { "$($_.status)" })
+        # set-server-json-keys.ps1 drops (and lists) additionalWorkRoots outside each instance's allowedRoots.
+        $siteConfigs = @($siteResult.files | ForEach-Object { if (@($_.dropped_work_roots).Count -gt 0) { "$($_.status) (dropped additionalWorkRoots outside allowedRoots: $(@($_.dropped_work_roots) -join '; '))" } else { "$($_.status)" } })
     } else { $siteConfigs = @('none') }
 } catch {
     $reloadConfigs = @('error: ' + $_.Exception.Message)
@@ -170,12 +171,64 @@ try {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# Health probe of the client's target URL. Over https this host need not trust its own listener certificate (a
+# renew replaces it; the client pins its CA file): trust exactly the certificate HTTP.sys binds to the target
+# ip:port now, the same certificate the client verifies. Any other certificate is refused; no blanket skip.
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
+public static class EtchPinnedProbe
+{
+    public static bool Accept(X509Certificate certificate, SslPolicyErrors errors, string pinnedThumbprint)
+    {
+        if (errors == SslPolicyErrors.None) return true;
+        if (certificate == null || string.IsNullOrEmpty(pinnedThumbprint)) return false;
+        return string.Equals(new X509Certificate2(certificate).Thumbprint, pinnedThumbprint, StringComparison.OrdinalIgnoreCase);
+    }
+    public static string Get(string uri, string pinnedThumbprint, int timeoutMs)
+    {
+        var request = (HttpWebRequest)WebRequest.Create(uri);
+        request.Timeout = timeoutMs;
+        request.ReadWriteTimeout = timeoutMs;
+        request.Proxy = null;
+        request.ServerCertificateValidationCallback = (sender, certificate, chain, errors) => Accept(certificate, errors, pinnedThumbprint);
+        using (var response = (HttpWebResponse)request.GetResponse())
+        using (var reader = new StreamReader(response.GetResponseStream()))
+            return reader.ReadToEnd();
+    }
+}
+'@
+function Get-EtchBoundListenerThumbprint([string]$Uri){
+    $target = [Uri]$Uri
+    if ($target.Scheme -ne 'https') { return '' }
+    $addresses = @($target.Host)
+    if (-not [Net.IPAddress]::TryParse($target.Host, [ref]$null)) {
+        $addresses = @([Net.Dns]::GetHostAddresses($target.Host) | Where-Object { $_.AddressFamily -eq 'InterNetwork' } | ForEach-Object { "$_" })
+    }
+    foreach ($address in @($addresses) + @('0.0.0.0')) {
+        # netsh labels are localised; the certificate hash is the only 40-hex-digit value (the app id is a braced GUID).
+        $output = & netsh http show sslcert ipport="${address}:$($target.Port)" 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 0) { continue }
+        $match = [regex]::Match($output, '(?<![0-9A-Fa-f])[0-9A-Fa-f]{40}(?![0-9A-Fa-f])')
+        if ($match.Success) { return $match.Value.ToUpperInvariant() }
+    }
+    ''
+}
+function Invoke-EtchProbe([string]$Uri){
+    if (([Uri]$Uri).Scheme -ne 'https') { return Invoke-RestMethod -Uri $Uri -TimeoutSec 2 }
+    # Re-read the binding on every probe: Altium's start may come before or after a listener certificate change.
+    [EtchPinnedProbe]::Get($Uri, (Get-EtchBoundListenerThumbprint $Uri), 2000) | ConvertFrom-Json
+}
+
 Start-ScheduledTask -TaskName $TaskName
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
 do {
     $health = $null; $ready = $null
-    try { $health = Invoke-RestMethod -Uri "$BaseUri/v1/health" -TimeoutSec 2 } catch {}
-    try { $ready = Invoke-RestMethod -Uri "$BaseUri/v1/ready" -TimeoutSec 2 } catch {}
+    try { $health = Invoke-EtchProbe "$BaseUri/v1/health" } catch {}
+    try { $ready = Invoke-EtchProbe "$BaseUri/v1/ready" } catch {}
     if ($health.status -eq 'ok' -and $ready.status -eq 'ready') {
         [ordered]@{ status = 'installed'; release_id = $releaseId; archive_sha256 = $archiveSha256; seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1); process_id = $ready.process_id; development_worker_reload = ($reloadConfigs -join ','); site_server_keys = ($siteConfigs -join ','); legacy_key_renames = ($renameConfigs -join ',') } | ConvertTo-Json
         exit 0

@@ -52,6 +52,17 @@ which always share one version number.
 
 ### Fixed
 
+- An `additionalWorkRoots` entry in server.json that is not a plain folder inside the instance's `allowedRoots` no
+  longer makes the whole configuration invalid (which refused every request with 503). The entry is ignored and never
+  granted, the plugin starts with the remaining roots, `server-config-ignored-work-roots.txt` names each ignored entry,
+  `/v1/health` reports their number as `config.ignored_work_roots`, and `etch doctor` warns about them.
+- `etch dev install` writes the client's staged `additionalWorkRoots` into an instance's server.json only where that
+  instance's `allowedRoots` contain them; other entries are dropped and listed in the install result
+  (`set-server-json-keys.ps1` reports them as `dropped_work_roots`). The other staged keys still reach every instance.
+- `etch dev install` no longer returns an error after a successful install when the host does not trust its own
+  renewed listener certificate: the final health probe trusts exactly the certificate the HTTPS listener has bound for
+  the target address and port, and refuses any other.
+
 - The dialog monitor could stop with a regex timeout on a large dialog before it recorded the dialog. Text rules are
   now compiled once, run in linear time on bounded input, and a deny rule that cannot finish counts as a match.
 - `pcb.routing.process.apply`: the DRC delta compared Altium's renumbered violation names; it now compares rule and
