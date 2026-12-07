@@ -3741,13 +3741,21 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
 
 Both take `project_path`, `path` (the `.OutJob`) and `outputs`: a list of `{kind, name?, container?}` with `kind`
 one of `schematic-pdf` (Schematic Print of every physical sheet, container `PDF`), `step` (ExportSTEP), `pick-place`,
-`gerber`, `nc-drill` (container `Folder Structure` by default); `ipc-2581` is accepted and skipped with a warning.
+`gerber`, `gerber-x2`, `nc-drill`, `odb` (ODB++), `ipc-2581` (IPC-2581 rev. B, metric) and `bom` (Altium's Simple BOM:
+text and CSV; a new `BOM_PartType` outputer has no report settings and writes nothing) (container `Folder Structure` by
+default). `ipc-2581` is created with a warning: `outjob.run` skips it with `IPC2581_EXPORTER_BROKEN` while Altium's
+installed exporter cannot run and refuses boards with negative planes, so give it its own container. A new `gerber`
+output plots the board's own copper layers: the stock record's copper entries are replaced by the board's signal
+layers and internal planes, read from its native layer stack (Altium's stock numbering: top `0x01000001`, mid layer n
+`0x01000000+n`, bottom `0x0100FFFF`, plane k `0x01010000+k`); the overlay, paste, mask and mechanical layers stay as in
+the stock record. The apply result lists them in `gerber_copper_layers`.
 The plan lists `create-outjob`, `attach`, `bind-project`, `add-container`, `add-output`, `set-source` and
 `enable-output` operations and their `plan_sha256`; it is empty when the OutJob already carries every output, matched by generator
 and output name. `outjob.outputs.apply` (`expected_project_sha256`, `expected_sha256` when the OutJob exists,
 optional `expected_plan_sha256`) performs exactly those operations: a missing OutJob is made by Altium
 (`IClient.OpenNewDocument` and a native save-as) and added to the project; outputs come from the registered
-outputer factory with their source and Altium's stock configuration record (Gerber, STEP, pick and place). A PCB
+outputer factory with their source and Altium's stock configuration record (Gerber, STEP, pick and place, IPC-2581,
+Simple BOM). A PCB
 output's source is Altium's project-relative `[PCB Document]` (the project's one PcbDoc, stored as an empty
 document path like Altium's stock OutJobs), so the OutJob keeps working after the project folder is moved or
 copied; schematic prints take `[Project Physical Documents]`. A bare board file name made Altium plot a new, empty
