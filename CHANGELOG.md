@@ -26,6 +26,9 @@ which always share one version number.
   older ones (renamed to `worker\retired-<UTC>-<version>-dev`, never deleted); a byte-identical copy of the release
   worker stays. `etch doctor` now warns (`worker build`) while a dev worker shadows an installed release.
 - The self-test `stitching` route and docs/MANAGED-API.md no longer describe the 1.8.1 stitching dialog failure.
+- Demo board: the USB-C receptacle land pattern now follows the maker's recommended PCB layout (lands 1.14 mm
+  long, outer lands at +/-3.20 and +/-2.40 mm, 0.60 mm locating holes, 0.90 mm shell-slot lands with 1.70/1.40 mm
+  slots), and J1 sits with the drawing's PCB edge line on the board edge. The body follows the maker's outline.
 
 ### Changed
 
