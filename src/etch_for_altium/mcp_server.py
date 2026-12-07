@@ -289,7 +289,7 @@ DAILY_TOOLS = [
         "into a host output_directory. only = footprint/symbol names (required for SchLib). Render QA findings are "
         "warnings unless strict (exit_code 3). Returns capture list, local paths and the QA summary. DOCUMENT (document: "
         "SchDoc/PcbDoc/PrjPcb; part/net/region/layers/size/all_sheets/pdf and the highlight focus highlight_part/net_class/"
-        "component_class/query/highlight_mode as `etch render`): PNGs + manifest.json locally. "
+        "component_class/query/highlight_mode, views as `etch render`): PNGs + manifest.json locally. "
         "RAW (path + output_directory): native batch render with options, full result." + _LOCAL_PATHS),
      "inputSchema": _schema({
          "library": {"type": "string", "description": "Daily: .PcbLib/.SchLib (local file or host path)"},
@@ -305,6 +305,9 @@ DAILY_TOOLS = [
          "query": {"type": "string", "description": "Highlight what this Altium query matches (SchDoc: schematic query)"},
          "highlight_mode": {"type": "string", "enum": ["dim", "filter", "dim-thicken", "graph-thicken"],
                             "description": "Altium's highlight method for the focus (default dim; SchDoc: filter)"},
+         "views": {"type": "array", "items": {"type": "string"},
+                   "description": "PcbLib/PcbDoc: Altium's own cameras (2d, top, bottom, front, back, left, right, isometric); "
+                                  "default one 2d capture"},
          "output_directory": {"type": "string"}, "options": {"type": "object"}, "path": {"type": "string"}})},
     {"name": "etch_ipc", "description": (
         "Like `etch ipc`: run Altium's IPC footprint batch generator on CSV/XLSX inputs (local files are staged) and "
@@ -1043,6 +1046,10 @@ def _render_document(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[s
         raise etch_daily.InputError("ARGUMENT_INVALID", f"document must be a .SchDoc, .PcbDoc or .PrjPcb: {document} (libraries: pass library)")
     etch_ops.require_resolvable(document)
     parts = [item.strip() for raw in _strings(arguments.get("part")) for item in raw.split(",") if item.strip()]
+    try:
+        views = etch_render_doc.document_views(_strings(arguments.get("views")), arguments.get("options"))
+    except ValueError as exc:
+        raise etch_daily.InputError("ARGUMENT_INVALID", str(exc)) from None
     manifest = etch_render_doc.render_documents(
         bridge, document, arguments.get("output_directory"), size=etch_render_doc.parse_size(arguments.get("size")),
         layers=etch_render_doc.parse_layers(_strings(arguments.get("layers"))), parts=parts,
@@ -1053,7 +1060,7 @@ def _render_document(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[s
         violation=arguments.get("violation"), projection=arguments.get("projection"),
         highlight_parts=_strings(arguments.get("highlight_part")), net_classes=_strings(arguments.get("net_class")),
         component_classes=_strings(arguments.get("component_class")), query=arguments.get("query"),
-        highlight_mode=arguments.get("highlight_mode"))
+        highlight_mode=arguments.get("highlight_mode"), views=views)
     files = [{"document": item["document"], "file": entry["file"]} for item in manifest["documents"] for entry in item["files"]]
     value = {"target": document, "local_output_directory": manifest["output_directory"],
              "manifest": str(Path(manifest["output_directory"]) / "manifest.json"), "file_count": len(files), "files": files}
@@ -1076,9 +1083,18 @@ def _daily_render(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
         return _render_document(bridge, arguments, log)
     library = arguments["library"]
     etch_ops.require_resolvable(library)
+    options = arguments.get("options")
+    if arguments.get("views"):
+        from . import etch_render_doc
+        if (options or {}).get("views"):
+            raise etch_daily.InputError("ARGUMENT_INVALID", "pass the views once: views or options.views, not both")
+        try:
+            options = dict(options or {}, views=etch_render_doc.parse_views(_strings(arguments["views"])))
+        except ValueError as exc:
+            raise etch_daily.InputError("ARGUMENT_INVALID", str(exc)) from None
     result, code = etch_ops.render(
         bridge, library, arguments.get("output_directory"), only=_strings(arguments.get("only")),
-        options=arguments.get("options"), strict=bool(arguments.get("strict")),
+        options=options, strict=bool(arguments.get("strict")),
         overwrite_host=bool(arguments.get("overwrite_host")), projection=arguments.get("projection"), log=log)
     value = {key: result[key] for key in ("status", "kind", "path", "capture_count", "downloaded_count",
                                           "local_output_directory") if key in result}

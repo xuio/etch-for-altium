@@ -1114,6 +1114,7 @@ VERBS: dict[str, dict] = {
         "region_absolute": "value", "release": "value", "size": "value", "strict": "value",
         "drc": "value", "violation": "value", "projection": "value", "camera_distance": "value", "camera_fov": "value",
         "highlight_part": "value", "net_class": "value", "component_class": "value", "query": "value", "highlight_mode": "value",
+        "views": "value",
     }, artifact='output_directory', opens_host_project=('path',)),
     'eco': _d('write-design', {
         "apply": "value", "deny_kind": "value", "limit": "value", "only": "value", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
@@ -1422,6 +1423,7 @@ TOOLS: dict[str, dict] = {
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "part": "value", "path": "input-path", "pdf": "value", "region": "value",
         "region_absolute": "value", "size": "value", "strict": "value", "drc": "value", "violation": "value", "projection": "value",
         "highlight_part": "value", "net_class": "value", "component_class": "value", "query": "value", "highlight_mode": "value",
+        "views": "value",
     }, artifact='output_directory', opens_host_project=('document', 'path')),
     'etch_ipc': _d('write-design', {
         "inputs": "input-path", "no_3d": "value", "out": "output-path", "per_footprint": "value", "probe": "value",
