@@ -1081,6 +1081,7 @@ internal static class LibraryMutationActions
             if (existing is null)
                 throw new ApiException(404, "RESOURCE_NOT_FOUND", operation.Name);
             existing.SetState_Description(operation.Description);
+            ComponentKinds.Apply(existing, operation.ComponentKind);
             return new
             {
                 operation.Action,
@@ -1115,6 +1116,7 @@ internal static class LibraryMutationActions
                 existing.RemovePCBObject(primitive);
             existing.SetState_Pattern(operation.ResultName);
             existing.SetState_Description(operation.Description);
+            ComponentKinds.Apply(existing, operation.ComponentKind);
             var replacements = new List<(PCB.IPCB_Primitive Primitive, JsonElement Spec)>();
             foreach (var primitiveSpec in operation.Primitives)
             {
@@ -1151,6 +1153,7 @@ internal static class LibraryMutationActions
             ?? throw new ApiException(422, "FOOTPRINT_CREATE_FAILED", operation.Name);
         component.SetState_Pattern(operation.ResultName);
         component.SetState_Description(operation.Description);
+        ComponentKinds.Apply(component, operation.ComponentKind);
         var createdPrimitives = new List<(PCB.IPCB_Primitive Primitive, JsonElement Spec)>();
         foreach (var primitiveSpec in operation.Primitives)
         {
@@ -1921,6 +1924,16 @@ internal static class LibraryMutationActions
                 expected_description = operation.Description,
                 actual_description = actualDescription
             });
+        var actualKind = component.TryGetProperty(ComponentKinds.Field, out var kindValue) ? kindValue.GetString() : ComponentKinds.Default;
+        if (!string.Equals(actualKind, operation.ComponentKind, StringComparison.Ordinal))
+            throw new ApiException(422, "LIBRARY_COMPONENT_PROPERTY_MISMATCH",
+                $"footprint {operation.Name}: component_kind reads back as {actualKind}, not {operation.ComponentKind}", new
+            {
+                footprint = operation.Name,
+                field = ComponentKinds.Field,
+                expected = operation.ComponentKind,
+                actual = actualKind
+            });
         if (component.GetProperty("primitive_count").GetInt32() != operation.Primitives.Length)
             throw new ApiException(422, "LIBRARY_PRIMITIVE_COUNT_MISMATCH",
                 $"footprint {operation.Name}: {component.GetProperty("primitive_count").GetInt32()} primitives read back, the plan wrote {operation.Primitives.Length}", new
@@ -2145,7 +2158,7 @@ internal static class LibraryMutationActions
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var value in operationsValue.EnumerateArray())
         {
-            JsonFields.Only(value, "library operation", "action", "name", "target_name", "description", "primitives", "description_only");
+            JsonFields.Only(value, "library operation", "action", "name", "target_name", "description", "primitives", "description_only", ComponentKinds.Field);
             var action = RequiredString(value, "action").ToLowerInvariant();
             if (action is not ("create" or "update" or "delete"))
                 throw new ApiException(400, "INVALID_OPERATION", action);
@@ -2154,7 +2167,8 @@ internal static class LibraryMutationActions
                 throw new ApiException(400, "DUPLICATE_RESOURCE", name);
             var description = JsonFields.String(value, "description", "") ?? "";
             var primitives = value.TryGetProperty("primitives", out var primitiveValue) ? primitiveValue.ValueKind == JsonValueKind.Array ? primitiveValue.EnumerateArray().Select(item => item.Clone()).ToArray() : throw new ApiException(400, "INVALID_FIELD_TYPE", "primitives must be an array.") : [];
-            if (action == "delete" && (value.TryGetProperty("description", out _) || value.TryGetProperty("primitives", out _)))
+            var componentKind = ComponentKinds.Requested(value);
+            if (action == "delete" && (value.TryGetProperty("description", out _) || value.TryGetProperty("primitives", out _) || value.TryGetProperty(ComponentKinds.Field, out _)))
                 throw new ApiException(400, "DELETE_PAYLOAD_FORBIDDEN", "Delete operations accept only action and name.");
             if (action != "delete" && primitives.Length == 0)
                 throw new ApiException(400, "PRIMITIVES_REQUIRED", $"{action} operation {name} requires at least one primitive.");
@@ -2171,7 +2185,7 @@ internal static class LibraryMutationActions
                 if (action != "update")
                     throw new ApiException(400, "TARGET_NAME_REQUIRES_UPDATE", name);
             }
-            operations.Add(new(action, name, targetName, description, primitives, descriptionOnly));
+            operations.Add(new(action, name, targetName, description, primitives, descriptionOnly, componentKind));
         }
         var allowDelete = JsonFields.Bool(parameters, "allow_delete", false);
         return new(path, expected, operations.ToArray(), allowDelete);
@@ -2260,7 +2274,7 @@ internal static class LibraryMutationActions
             throw new ApiException(422, "PCBLIB_CLOSE_FAILED", path);
     }
     private sealed record Request(string Path, string ExpectedSha256, Operation[] Operations, bool AllowDelete);
-    private sealed record Operation(string Action, string Name, string? TargetName, string Description, JsonElement[] Primitives, bool DescriptionOnly)
+    private sealed record Operation(string Action, string Name, string? TargetName, string Description, JsonElement[] Primitives, bool DescriptionOnly, string ComponentKind = ComponentKinds.Default)
     {
         internal string ResultName => TargetName ?? Name;
     }

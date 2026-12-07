@@ -17,8 +17,10 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
+from .library_form import COMPONENT_KIND_DEFAULT, FormError, canonical_component_kind
+
 SCHEMA = "org.etch.design-export"
-VERSION = "1.4.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BOM scope reports it
+VERSION = "1.5.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BOM scope reports it
 # 1.2.0: components carry "pin_names" and "sheet_position"; placement and board outline are relative to the board
 # origin (board "origin_mm", "coordinate_frame": "board-origin"; "absolute" when the scope reports no origin)
 # 1.3.0: components carry "pcb_parameters" (the parameters the PCB component holds itself) and the board carries
@@ -26,6 +28,8 @@ VERSION = "1.4.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BO
 # 1.4.0: Altium's names: pins "R1-1" (was "R1.1"); sheet_position "x_mil"/"y_mil"; stackup "copper_thickness_mm",
 # dielectric "thickness_mm"/"dielectric_constant"; drill pairs "start_layer"/"stop_layer"; rule kinds by Altium name
 # ("Clearance", not 0). :func:`upgrade` reads every older export in this form.
+# 1.5.0: components carry "component_kind" (the schematic component type: "net_tie", "jumper", ...) and
+# "pcb_component_kind" (the placed footprint's) when it is not "standard"; a standard part's entry is unchanged
 DIFF_SCHEMA = "org.etch.design-diff"
 #: 1.3.0: component parameter changes are per parameter ({"added", "removed", "changed"}), rotations compare mod 360
 #: 1.4.0: PCB-side component parameter changes as "pcb_parameters" (same groups), when both exports report them
@@ -129,6 +133,18 @@ def _mm(value: Any) -> float | None:
     return None if value is None else round(float(value), 4)
 
 
+def _set_kind(entry: dict, key: str, value: Any) -> None:
+    """Record a component type (any spelling Altium or etch uses) when it is known and not ``standard``."""
+    if not value:
+        return
+    try:
+        token = canonical_component_kind(str(value), key)
+    except FormError:
+        return
+    if token != COMPONENT_KIND_DEFAULT:
+        entry[key] = token
+
+
 def normalize(state: dict) -> dict:
     """Compact design document from a ``design.state.inspect`` result (or its ``state``)."""
     state = state.get("state", state)
@@ -163,12 +179,14 @@ def normalize(state: dict) -> dict:
         }
         if sheet := _basename(part.get("sourcePath") or part.get("source_path")):
             components[part["designator"]]["sheet"] = sheet          # the SchDoc that owns the part
+        _set_kind(components[part["designator"]], "component_kind", parameters.get("Component Kind"))
     for part in schematic.get("parts") or []:
         entry = components.setdefault(part["designator"], {"comment": "", "description": "", "fitted": True, "parameters": {}})
         entry.setdefault("library_reference", part.get("library_reference", ""))
         entry.setdefault("footprint", part.get("footprint", ""))
         entry.setdefault("source_library", part.get("source_library", ""))
         entry["pin_count"] = part.get("pin_count")
+        _set_kind(entry, "component_kind", part.get("component_kind"))
         if location := part.get("sheet_location"):
             entry["sheet_position"] = {
                 "sheet": _basename(location.get("sheet")),
@@ -180,6 +198,7 @@ def normalize(state: dict) -> dict:
         entry["placement"] = {"x_mm": rel(row["x_nm"] / _NM_PER_MM, ox), "y_mm": rel(row["y_nm"] / _NM_PER_MM, oy),
                               "rotation_deg": row.get("rotation_deg"), "side": "bottom" if row.get("bottom_side") else "top",
                               "locked": bool(row.get("locked"))}
+        _set_kind(entry, "pcb_component_kind", row.get("component_kind"))
         if row["designator"] in heights:
             entry["placement"]["height_mm"] = _mm(heights[row["designator"]].get("height_mm"))
     pcb_parameters = placement.get("component_parameters")
@@ -309,7 +328,8 @@ def diff(before: dict, after: dict, *, move_tolerance_mm: float = 0.001) -> dict
     for designator in sorted(set(old) & set(new), key=_natural):
         a, b = old[designator], new[designator]
         fields: dict[str, Any] = {key: {"before": a.get(key), "after": b.get(key)}
-                                  for key in ("comment", "description", "library_reference", "footprint", "source_library", "fitted")
+                                  for key in ("comment", "description", "library_reference", "footprint", "source_library", "fitted",
+                                              "component_kind", "pcb_component_kind")
                                   if a.get(key) != b.get(key)}
         if parameters := parameter_changes(a.get("parameters"), b.get("parameters")):
             fields["parameters"] = parameters

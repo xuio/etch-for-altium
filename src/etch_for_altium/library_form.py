@@ -218,6 +218,43 @@ ENUM_SYNONYMS: dict[str, dict[str, int]] = {
     "line_style": {"dashdot": 3},
 }
 
+#: Component type of a footprint or symbol (Altium's "Component Type"; the host maps each token to the running
+#: Altium's ``TComponentKind`` member by name). ``standard`` is the default and is left out of every form, so a
+#: library without net ties or jumpers hashes exactly as before. UI names and Altium member names are accepted.
+COMPONENT_KINDS = {"standard": "eComponentKind_Standard", "mechanical": "eComponentKind_Mechanical",
+                   "graphical": "eComponentKind_Graphical", "net_tie_bom": "eComponentKind_NetTie_BOM",
+                   "net_tie": "eComponentKind_NetTie_NoBOM", "standard_no_bom": "eComponentKind_Standard_NoBOM",
+                   "jumper": "eComponentKind_Jumper"}
+COMPONENT_KIND_DEFAULT = "standard"
+_COMPONENT_KIND_SYNONYMS = {"nettieinbom": "net_tie_bom", "nettienobom": "net_tie", "standardnobom": "standard_no_bom",
+                            "nettiebom": "net_tie_bom"}
+NET_TIE_KINDS = frozenset({"net_tie", "net_tie_bom"})
+
+
+def canonical_component_kind(value: Any, field: str = "component_kind") -> str:
+    """Any accepted spelling of a component type -> its token (``net_tie``, ``jumper``, ...)."""
+    if not isinstance(value, str):
+        raise FormError("ENUM_INVALID", f"{field}: expected one of {', '.join(COMPONENT_KINDS)}, not {value!r}")
+    key = _enum_key(value)
+    for token, member in COMPONENT_KINDS.items():
+        if key in (_enum_key(token), _enum_key(member)):
+            return token
+    if key in _COMPONENT_KIND_SYNONYMS:
+        return _COMPONENT_KIND_SYNONYMS[key]
+    raise FormError("ENUM_INVALID", f"{field}: expected one of {', '.join(COMPONENT_KINDS)} (or Altium's UI name), "
+                    f"not {value!r}")
+
+
+def _normalize_component_kind(spec: dict, where: str) -> None:
+    if "component_kind" not in spec:
+        return
+    token = canonical_component_kind(spec["component_kind"], f"{where}.component_kind")
+    if token == COMPONENT_KIND_DEFAULT:
+        spec.pop("component_kind")
+    else:
+        spec["component_kind"] = token
+
+
 PAD_SHAPES = {"rect": "rectangular", "rectangle": "rectangular", "rectangular": "rectangular", "erectangular": "rectangular",
               "round": "rounded", "rounded": "rounded", "erounded": "rounded",
               "octagon": "octagonal", "octagonal": "octagonal", "eoctagonal": "octagonal",
@@ -509,6 +546,7 @@ def expand(document: dict) -> dict:
         if not isinstance(spec, dict):
             continue
         name = resource.get("name") or resource.get("address") or f"resources[{index}]"
+        _normalize_component_kind(spec, str(name))
         if lib == "SchLib":
             for key, value in SYMBOL_SPEC_DEFAULTS.items():
                 spec.setdefault(key, value)
@@ -603,6 +641,8 @@ def compact(document: dict, *, transport: bool = False) -> dict:
         spec = resource.get("spec")
         if not isinstance(spec, dict):
             continue
+        if spec.get("component_kind") == COMPONENT_KIND_DEFAULT:
+            spec.pop("component_kind")
         if lib == "SchLib":
             if isinstance(spec.get("implementations"), list):
                 spec["implementations"] = [_compact_implementation(item, spec.get("description"))

@@ -630,10 +630,92 @@ def extrusion_findings(name: str, primitives: list[dict], profile=None) -> list[
 
 
 
+_COPPER_LAYERS = {"toplayer", "bottomlayer", "multilayer"}
+_NET_TIE_TEXT = re.compile(r"net[\s_-]*tie", re.IGNORECASE)
+
+
+def _copper_box(item: dict) -> tuple[int, int, int, int] | None:
+    if item.get("kind") == "region":
+        points = [point for point in item.get("main_contour") or [] if isinstance(point, (list, tuple)) and len(point) == 2]
+        try:
+            xs, ys = [int(point[0]) for point in points], [int(point[1]) for point in points]
+        except (TypeError, ValueError):
+            return None
+        return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+    return bounds(item)
+
+
+def _copper_touch(left: dict, right: dict) -> bool:
+    """Two copper primitives of one footprint touch (pads by shape, a track against a pad by its centre line and
+    width, anything else by its bounding box)."""
+    layers = {_layer_key(left.get("layer")), _layer_key(right.get("layer"))}
+    if not layers <= _COPPER_LAYERS or (len(layers) == 2 and "multilayer" not in layers):
+        return False
+    if left.get("kind") == "pad" and right.get("kind") == "pad":
+        return pads_overlap(left, right)
+    pad, other = (left, right) if left.get("kind") == "pad" else (right, left) if right.get("kind") == "pad" else (None, None)
+    if pad is not None and other.get("kind") == "track":
+        start = (float(other["x1_internal"]), float(other["y1_internal"]))
+        end = (float(other["x2_internal"]), float(other["y2_internal"]))
+        return _segment_pad_distance_internal(pad, start, end) <= int(other.get("width_internal", 0)) / 2
+    a, b = _copper_box(left), _copper_box(right)
+    return a is not None and b is not None and box_gap(a, b) == (0, 0)
+
+
+def joined_pad_groups(primitives: list[dict]) -> list[list[str]]:
+    """Pad designators that copper inside the footprint joins together, one sorted list per group of two or more
+    different designators (a net-tie pattern). Pads that share a designator are one pin and do not count."""
+    copper = [item for item in primitives if _layer_key(item.get("layer")) in _COPPER_LAYERS
+              and item.get("kind") in {"pad", "track", "arc", "fill", "region"} and not item.get("keepout")]
+    parent = list(range(len(copper)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+    for i in range(len(copper)):
+        for j in range(i + 1, len(copper)):
+            if find(i) != find(j) and _copper_touch(copper[i], copper[j]):
+                parent[find(i)] = find(j)
+    groups: dict[int, set[str]] = {}
+    for index, item in enumerate(copper):
+        if item.get("kind") == "pad" and str(item.get("designator") or "") not in ("", "0"):
+            groups.setdefault(find(index), set()).add(str(item["designator"]))
+    return sorted(sorted(group) for group in groups.values() if len(group) > 1)
+
+
+def net_tie_findings(name: str, spec: dict, description: str = "") -> list[dict]:
+    """footprint.net_tie: copper that joins pads of different designators makes the footprint a net tie, and
+    Altium accepts that joint (no short-circuit violation) only when the footprint's component type is Net Tie;
+    a footprint typed Net Tie must join its pads; a footprint named or described as a net tie must be typed so."""
+    from .library_form import NET_TIE_KINDS
+    kind = str(spec.get("component_kind") or "standard")
+    primitives = spec.get("primitives") or []
+    groups = joined_pad_groups(primitives)
+    pins = {str(pad.get("designator")) for pad in _copper_pads(primitives)} - {"", "0"}
+    named = bool(_NET_TIE_TEXT.search(f"{name} {description or spec.get('description') or ''}"))
+    out = []
+    if groups and kind not in NET_TIE_KINDS:
+        # Every pin joined (a pure tie) or a net-tie name: an error. A partial joint (a tab joined to the pin of the
+        # same net, SOT-223 style) is legal on a board, so it is only a warning.
+        pure = len(groups) == 1 and set(groups[0]) == pins
+        out.append({"footprint": name, "check": "net_tie_component_kind", "severity": "error" if pure or named else "warning",
+                    "reason": f"copper joins pads {' / '.join('+'.join(group) for group in groups)} but the component type is "
+                              f"{kind}; set component_kind net_tie (or net_tie_bom) or Altium's DRC reports the joint as a short circuit"})
+    elif kind in NET_TIE_KINDS and not groups:
+        out.append({"footprint": name, "check": "net_tie_joint", "severity": "error",
+                    "reason": f"component type {kind} but no copper joins two pads of different designators"})
+    elif not groups and kind not in NET_TIE_KINDS and named:
+        out.append({"footprint": name, "check": "net_tie_component_kind", "severity": "error",
+                    "reason": f"named or described as a net tie but the component type is {kind} and no copper joins its pads"})
+    return out
+
+
 def lint_footprint_bundle(bundle: dict, profile=None) -> dict:
     """The drawing-profile footprint rules on every footprint of a PcbLib bundle (short or full form): designator
-    string, courtyard line width and margin, mask and paste from the rules, pin-1 marker, no simple extrusions.
-    The same report shape as :func:`etch_for_altium.symbol_lint.lint_bundle`."""
+    string, courtyard line width and margin, mask and paste from the rules, pin-1 marker, no simple extrusions,
+    net-tie component type. The same report shape as :func:`etch_for_altium.symbol_lint.lint_bundle`."""
     from . import drawing_profile
     from .library_form import expand
     p = profile or drawing_profile.active()
@@ -645,8 +727,8 @@ def lint_footprint_bundle(bundle: dict, profile=None) -> dict:
         name, primitives = resource["name"], resource.get("spec", {}).get("primitives", [])
         for found in (designator_text_findings(name, primitives, p) + courtyard_findings(name, primitives, p)
                       + mask_paste_findings(name, primitives, p) + pin1_marker_findings(name, primitives, p)
-                      + extrusion_findings(name, primitives, p)):
-            findings.append({"footprint": name, "rule": found["check"], "severity": "error",
+                      + extrusion_findings(name, primitives, p) + net_tie_findings(name, resource.get("spec", {}))):
+            findings.append({"footprint": name, "rule": found["check"], "severity": found.get("severity", "error"),
                              "message": found.get("reason") or json.dumps({k: v for k, v in found.items()
                                                                           if k not in ("footprint", "check")})})
     errors = [f for f in findings if f["severity"] == "error"]

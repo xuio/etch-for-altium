@@ -1,0 +1,159 @@
+{
+  "library_kind": "PcbLib",
+  "library_name": "NetTieDemo",
+  "resources": [
+    {
+      "address": "pcblib.footprint.nettie_0r5",
+      "kind": "footprint",
+      "name": "NETTIE_0R5",
+      "spec": {
+        "component_kind": "Net Tie",
+        "description": "Net tie, two 0.6 mm pads joined by a 0.25 mm track",
+        "primitives": [
+          {
+            "designator": "1",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "rectangular",
+            "x": "-0.5mm",
+            "x_size": "0.6mm",
+            "y": "0mm",
+            "y_size": "0.6mm"
+          },
+          {
+            "designator": "2",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "rectangular",
+            "x": "0.5mm",
+            "x_size": "0.6mm",
+            "y": "0mm",
+            "y_size": "0.6mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Layer",
+            "width": "0.25mm",
+            "x1": "-0.5mm",
+            "x2": "0.5mm",
+            "y1": "0mm",
+            "y2": "0mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "width": "0.05mm",
+            "x1": "-1.05mm",
+            "x2": "1.05mm",
+            "y1": "-0.55mm",
+            "y2": "-0.55mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "width": "0.05mm",
+            "x1": "1.05mm",
+            "x2": "1.05mm",
+            "y1": "-0.55mm",
+            "y2": "0.55mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "width": "0.05mm",
+            "x1": "1.05mm",
+            "x2": "-1.05mm",
+            "y1": "0.55mm",
+            "y2": "0.55mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "width": "0.05mm",
+            "x1": "-1.05mm",
+            "x2": "-1.05mm",
+            "y1": "0.55mm",
+            "y2": "-0.55mm"
+          }
+        ]
+      }
+    },
+    {
+      "address": "pcblib.footprint.nettie_0r5_untyped",
+      "kind": "footprint",
+      "name": "NETTIE_0R5_UNTYPED",
+      "spec": {
+        "description": "Same copper as NETTIE_0R5 but component type Standard (DRC negative control)",
+        "primitives": [
+          {
+            "designator": "1",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "rectangular",
+            "x": "-0.5mm",
+            "x_size": "0.6mm",
+            "y": "0mm",
+            "y_size": "0.6mm"
+          },
+          {
+            "designator": "2",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "rectangular",
+            "x": "0.5mm",
+            "x_size": "0.6mm",
+            "y": "0mm",
+            "y_size": "0.6mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Layer",
+            "width": "0.25mm",
+            "x1": "-0.5mm",
+            "x2": "0.5mm",
+            "y1": "0mm",
+            "y2": "0mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "width": "0.05mm",
+            "x1": "-1.05mm",
+            "x2": "1.05mm",
+            "y1": "-0.55mm",
+            "y2": "-0.55mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "width": "0.05mm",
+            "x1": "1.05mm",
+            "x2": "1.05mm",
+            "y1": "-0.55mm",
+            "y2": "0.55mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "width": "0.05mm",
+            "x1": "1.05mm",
+            "x2": "-1.05mm",
+            "y1": "0.55mm",
+            "y2": "0.55mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "width": "0.05mm",
+            "x1": "-1.05mm",
+            "x2": "-1.05mm",
+            "y1": "0.55mm",
+            "y2": "-0.55mm"
+          }
+        ]
+      }
+    }
+  ],
+  "schema": "org.etch.library-bundle",
+  "version": "1.0.0"
+}

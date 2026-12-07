@@ -335,6 +335,30 @@ def lint_clone(name: str, primitives: list[dict], source: list[dict] | None) -> 
     return []
 
 
+_NET_TIE_TEXT = re.compile(r"net[\s_-]*tie", re.IGNORECASE)
+
+
+def net_tie_symbol_findings(name: str, spec: dict) -> list[dict]:
+    """L-NET-TIE: a symbol that is a net tie (designator prefix NT/NET, or "net tie" in its name or description)
+    carries the component type Net Tie, so the board's DRC accepts the joint and the BOM rule is explicit; a symbol
+    typed Net Tie has exactly two pins."""
+    from .library_form import NET_TIE_KINDS
+    kind = str(spec.get("component_kind") or "standard")
+    primitives = spec.get("primitives") or []
+    designators = [p for p in primitives if p.get("kind") == "designator"]
+    prefix = re.sub(r"[?\d]+$", "", str(designators[0].get("value", ""))).upper() if designators else ""
+    looks = prefix in ("NT", "NET") or bool(_NET_TIE_TEXT.search(f"{name} {spec.get('description') or ''}"))
+    if looks and kind not in NET_TIE_KINDS:
+        return [{"symbol": name, "rule": "L-NET-TIE", "severity": "error",
+                 "message": f"looks like a net tie (prefix {prefix or '-'} / name / description) but the component type is "
+                            f"{kind}; set component_kind net_tie (or net_tie_bom)"}]
+    pins = {str(p.get("designator")) for p in primitives if p.get("kind") == "pin"}
+    if kind in NET_TIE_KINDS and len(pins) < 2:
+        return [{"symbol": name, "rule": "L-NET-TIE", "severity": "error",
+                 "message": f"component type {kind} with {len(pins)} pin(s); a net tie joins two nets"}]
+    return []
+
+
 def lint_bundle(bundle: dict, profile: DrawingProfile | None = None, *, exact_clones: Iterable[str] | None = None,
                 clone_sources: dict[str, list[dict]] | None = None) -> dict:
     """Lint every symbol of a library bundle (short or full form). Exact library copies (``exact_clones``, else
@@ -354,6 +378,7 @@ def lint_bundle(bundle: dict, profile: DrawingProfile | None = None, *, exact_cl
             findings.extend(lint_clone(resource["name"], primitives, sources.get(resource["name"])))
         else:
             findings.extend(lint_symbol(resource["name"], primitives, r.profile))
+        findings.extend(net_tie_symbol_findings(resource["name"], resource.get("spec", {})))
     report = _report(findings, len(names), r)
     report["exact_clones"] = sorted(clones & set(names))
     return report

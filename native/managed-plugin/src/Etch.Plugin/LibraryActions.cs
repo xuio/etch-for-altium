@@ -358,6 +358,7 @@ internal static class LibraryActions
                 index,
                 pattern = name,
                 description = component.GetState_Description(),
+                component_kind = ComponentKinds.Token(component),
                 height_internal = component.GetState_Height(),
                 height_mm = NativeUnits.CoordToMillimeters(component.GetState_Height()),
                 item_guid = component.GetState_ItemGUID(),
@@ -797,6 +798,7 @@ internal static class LibraryActions
                 {
                     name,
                     description = component.GetState_ComponentDescription(),
+                    component_kind = ComponentKinds.Token(component),
                     part_count = Math.Max(1, nativePartCount),
                     part_count_native = nativePartCount,
                     part_count_normalized = nativePartCount < 1,
@@ -1049,7 +1051,7 @@ internal static class LibraryActions
         var aliasCount = component.GetState_AliasCount();
         for (var index = 0; index < aliasCount; index++)
             aliases.Add(component.GetState_AliasAt(index));
-        return new JsonObject
+        var header = new JsonObject
         {
             ["name"] = name,
             ["description"] = component.GetState_ComponentDescription() ?? "",
@@ -1060,6 +1062,8 @@ internal static class LibraryActions
             ["implementation_count"] = ((SCHInterfaces.ISchComponent)component).ImplementationCount(),
             ["implementations"] = ImplementationsCodec(component)
         };
+        ComponentKinds.Observe(component, header);
+        return header;
     }
 
     internal static (JsonArray Primitives, int Total) InspectSchPrimitivesCodec(SCH.ISch_Component component, int offset, int limit, List<object> warnings, string componentName)
@@ -1432,6 +1436,7 @@ internal static class LibraryActions
                 ["x_internal"] = group.GetState_XLocation(),
                 ["y_internal"] = group.GetState_YLocation()
             };
+            ComponentKinds.Observe(component, header);
             pages.Add(new CodecComponentPage(header, page.Primitives, true, null, page.Total));
         }
         return pages;
@@ -1454,6 +1459,7 @@ internal static class LibraryActions
             ["x_internal"] = group.GetState_XLocation(),
             ["y_internal"] = group.GetState_YLocation()
         };
+        ComponentKinds.Observe(component, header);
         var next = offset + page.Primitives.Count < page.Total ? offset + page.Primitives.Count : (int?)null;
         return new CodecComponentPage(header, page.Primitives, true, next, page.Total);
     }

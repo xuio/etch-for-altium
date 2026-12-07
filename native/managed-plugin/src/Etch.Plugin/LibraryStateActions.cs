@@ -1612,7 +1612,9 @@ internal static class LibraryStateActions
             }
         }
         NormalizePrimitiveOrder(primitives, "pcb");
-        return new JsonObject { { "description", component["description"]?.GetValue<string>() ?? "" }, { "primitives", primitives } };
+        var pcbSpec = new JsonObject { { "description", component["description"]?.GetValue<string>() ?? "" }, { "primitives", primitives } };
+        ComponentKinds.CopyInto(component, pcbSpec);
+        return pcbSpec;
     }
 
     private static JsonObject SchSpec(string name, JsonObject component, List<JsonObject> blockers)
@@ -1665,7 +1667,9 @@ internal static class LibraryStateActions
             normalizedImplementations.Add(implementation);
         }
         NormalizePrimitiveOrder(primitives, "sch");
-        return new JsonObject { { "description", component["description"]?.GetValue<string>() ?? "" }, { "part_count", component["part_count"]!.GetValue<int>() }, { "display_mode_count", component["display_mode_count"]!.GetValue<int>() }, { "show_hidden_pins", component["show_hidden_pins"]!.GetValue<bool>() }, { "implementations", normalizedImplementations }, { "primitives", primitives } };
+        var schSpec = new JsonObject { { "description", component["description"]?.GetValue<string>() ?? "" }, { "part_count", component["part_count"]!.GetValue<int>() }, { "display_mode_count", component["display_mode_count"]!.GetValue<int>() }, { "show_hidden_pins", component["show_hidden_pins"]!.GetValue<bool>() }, { "implementations", normalizedImplementations }, { "primitives", primitives } };
+        ComponentKinds.CopyInto(component, schSpec);
+        return schSpec;
     }
 
     internal static JsonObject ProjectNativeSchSymbol(string name, JsonObject component, List<JsonObject> blockers) => SchSpec(name, component, blockers);

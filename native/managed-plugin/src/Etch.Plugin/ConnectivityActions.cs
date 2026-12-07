@@ -446,7 +446,7 @@ internal static class ConnectivityActions
         }
     }
 
-    private static object PartDetail(IPart part, object? sheetLocation = null) => new { designator = Optional(part.DM_FullPhysicalDesignator), logical_designator = Optional(part.DM_FullLogicalDesignator), unique_id = Optional(part.DM_UniqueId), unique_id_path = Optional(part.DM_UniqueIdPath), source_unique_id = Optional(part.DM_SourceUniqueId), source_hierarchical_path = Optional(part.DM_SourceHierarchicalPath), source_designator = Optional(part.DM_SourceDesignator), library_reference = Optional(part.DM_LibraryReference), source_library = Optional(part.DM_SourceLibraryName), footprint = Optional(part.DM_Footprint), pin_count = Optional(part.DM_PinCount), sheet_location = sheetLocation };
+    private static object PartDetail(IPart part, object? sheetLocation = null) => new { designator = Optional(part.DM_FullPhysicalDesignator), logical_designator = Optional(part.DM_FullLogicalDesignator), unique_id = Optional(part.DM_UniqueId), unique_id_path = Optional(part.DM_UniqueIdPath), source_unique_id = Optional(part.DM_SourceUniqueId), source_hierarchical_path = Optional(part.DM_SourceHierarchicalPath), source_designator = Optional(part.DM_SourceDesignator), library_reference = Optional(part.DM_LibraryReference), component_kind = ComponentKinds.TokenOrNull(part), source_library = Optional(part.DM_SourceLibraryName), footprint = Optional(part.DM_Footprint), pin_count = Optional(part.DM_PinCount), sheet_location = sheetLocation };
     private static T? Optional<T>(Func<T> read)
     {
         try

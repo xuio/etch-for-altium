@@ -36,6 +36,7 @@
     <Compile Include="WorkerAutomationModule.cs" />
     <Compile Include="WorkerApiModels.cs" />
     <Compile Include="..\Etch.Plugin\AltiumEnum.cs" Link="AltiumEnum.cs" />
+    <Compile Include="..\Etch.Plugin\ComponentKinds.cs" Link="ComponentKinds.cs" />
     <Compile Include="..\Etch.Plugin\AltiumKinds.cs" Link="AltiumKinds.cs" />
     <Compile Include="..\Etch.Plugin\AltiumMessageCapture.cs" Link="AltiumMessageCapture.cs" />
     <Compile Include="..\Etch.Plugin\MessageCaptureCore.cs" Link="MessageCaptureCore.cs" />
