@@ -84,6 +84,14 @@ ACTIONS: dict[str, dict] = {
     'altium.selection.validate': _d('read', {"objects": "value", "snapshot_id": "handle"}),
     'altium.settings.apply': _d('write-host', {"changes": "value"}),
     'altium.settings.get': _d('read', {"engine_only": "value"}),
+    'bom.activebom.apply': _d('write-design', {
+        "bom_path": "design-doc", "desired": "value", "expected_bom_sha256": "handle", "expected_plan_hash": "handle",
+        "project_path": "design-doc",
+    }),
+    'bom.activebom.inspect': _d('read', {"bom_path": "design-doc", "export_csv_path": "output-path", "project_path": "design-doc"}),
+    'bom.activebom.plan': _d('read', {
+        "bom_path": "design-doc", "desired": "value", "expected_bom_sha256": "handle", "project_path": "design-doc",
+    }),
     'bom.apply': _d('write-design', {
         "expected_plan_hash": "handle", "expected_project_sha256": "handle", "project_path": "design-doc",
         "updates": "value", "variant_name": "value", "variant_updates": "value",

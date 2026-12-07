@@ -100,6 +100,9 @@ which always share one version number.
   (`min_sliver`, `gap`) like every other rule kind; `etch board apply` reads them back in any spelling.
 - `scripts/build_demo_board.py` accepts the completed project file into the sheet book's state after adding the
   PcbDoc and PcbLib, so a later sheet-book plan on the demo no longer reports `PLAN_STALE`.
+- `bom.plan` now diffs each update against the saved source component (`changes`, `change_count`), so a second plan
+  of an applied state is empty and `bom.apply` of it writes nothing (`status: "unchanged"`). Before, every apply
+  re-saved the sheets even when nothing changed. Only sheets with a change are saved.
 - Altium 26.12 answers every .NET type test on its objects (`is`, `as`, type patterns) with "yes"; only a later call
   on the wrong kind fails with "Interface not supported". Code that told kinds apart that way now checks Altium's
   object id first (new `AltiumCast` helper): diagnostic resolution of PCB messages, pad/via/polygon lookups in PCB
@@ -136,6 +139,11 @@ which always share one version number.
 
 ### Added
 
+- ActiveBOM document data: `bom.activebom.inspect`, `bom.activebom.plan` and `bom.activebom.apply` read and write a
+  BomDoc through Altium's typed BOM manager: custom columns, per-line custom column values and line numbers from a
+  desired state. The plan is bound to the BomDoc bytes; apply backs up, saves, reopens, reads back and rolls back on
+  any difference, and a second plan is empty. Inspect lists every BOM line with its part choices and parameters and
+  can write the BomDoc's own CSV export with the custom columns. Supplier data is never requested.
 - Via stitching and shielding from a spec: `etch pcb stitch plan|apply|remove`. A deterministic planner puts a GND
   (or any net) via grid or staggered grid over the net's pours, a named polygon, a polygon or the board, and rows of
   shielding vias along a signal net's tracks, keeping every via clear of other-net copper (the board's clearance
@@ -330,6 +338,11 @@ which always share one version number.
 - Builds: the Altium reference set also carries `Extensions\Draftsman\Altium.Designer.PcbDrawing.dll` from Altium
   26.12.2.9, pinned by sha256 (`etch_product.ALTIUM_DRAFTSMAN_SHA256`). `build-plugin.ps1` passes it to the compiler,
   and `-Release` refuses a set without it or with another file.
+- `outjob.activebom.create` and `bom.apply` are promoted to `available`. Both were proven end to end on Altium 26.12
+  on a fresh copy of the demo project: the BomDoc is created and attached, a second `bom.apply` of an applied state
+  is `unchanged` and saves nothing, and a fresh open stays unmodified. `bom.apply`'s `variant_updates` route stays
+  seed-only: outside a `canaries` folder it is now refused before any sheet is written
+  (`BOM_VARIANT_UPDATES_CANARY_ONLY`); use `design.variant.plan/apply` for managed variants.
 - `pcb.import` with `format` `idf` or `ipc-2581` now refuses before the PcbDoc is opened, focused or backed up, and
   `details.native_route` says which native route Altium 26.12 has (IDF: the "IDF Board" import entry, which needs a
   modal file dialog; IPC-2581: no importer installed). A project format (`kicad`, `eagle`, `orcad`, `pads`, ...) is

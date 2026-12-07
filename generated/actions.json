@@ -48,11 +48,53 @@
       }
     },
     {
-      "action": "bom.apply",
-      "description": "Seed-only BOM/source writer while its optional variant-update route awaits its variant write ratchet.",
+      "action": "bom.activebom.apply",
+      "description": "Apply an ActiveBOM plan through the typed SDK BOM manager with backup, save, reopen readback and rollback.",
       "effect": "write-design",
       "family": "variant-bom",
-      "maturity": "canary-required",
+      "maturity": "available-experimental",
+      "mutating": true,
+      "params": {
+        "bom_path": "design-doc",
+        "desired": "value",
+        "expected_bom_sha256": "handle",
+        "expected_plan_hash": "handle",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "bom.activebom.inspect",
+      "description": "Read an ActiveBOM document: line items, custom columns and values, line numbers, part choices and options; no supplier data is requested.",
+      "effect": "read",
+      "family": "variant-bom",
+      "maturity": "available-experimental",
+      "mutating": false,
+      "params": {
+        "bom_path": "design-doc",
+        "export_csv_path": "output-path",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "bom.activebom.plan",
+      "description": "Plan hash-bound ActiveBOM custom columns, per-line custom column values and line numbers from a desired state.",
+      "effect": "read",
+      "family": "variant-bom",
+      "maturity": "available-experimental",
+      "mutating": false,
+      "params": {
+        "bom_path": "design-doc",
+        "desired": "value",
+        "expected_bom_sha256": "handle",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "bom.apply",
+      "description": "Apply a hash-bound bom.plan of source component parameters (unchanged-detect, only changed sheets saved, reopen/compile readback, rollback); its variant-update route stays seed-only under a canaries folder.",
+      "effect": "write-design",
+      "family": "variant-bom",
+      "maturity": "available",
       "mutating": true,
       "params": {
         "expected_plan_hash": "handle",
@@ -1961,7 +2003,7 @@
       "description": "Create and attach a native ActiveBOM document with project-hash guard, save/readback and rollback.",
       "effect": "write-design",
       "family": "output",
-      "maturity": "available-experimental",
+      "maturity": "available",
       "mutating": true,
       "params": {
         "bom_path": "output-path",

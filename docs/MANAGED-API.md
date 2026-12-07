@@ -507,6 +507,44 @@ widen what a request may do.
   JLC-compatible CSV, and delegates XLS/XLSX/PDF to an authored,
   variant-specific native OutJob and its correct folder/PDF container.
   Live JLC/Mouser/DigiKey sourcing remains outside the isolated VM.
+  `bom.plan` diffs every update against the saved source component: the plan
+  lists the parameters it would set or remove (`changes`, `change_count`), a
+  second plan of an applied state has `change_count` 0, and `bom.apply` of
+  such a plan returns `status: "unchanged"` without opening, saving or
+  compiling anything. Only sheets with a change are saved.
+  `bom.apply` is `available` for source parameter updates. Its
+  `variant_updates` route is the legacy seed-only variant writer: outside a
+  `canaries` folder it is refused before any sheet is written
+  (`BOM_VARIANT_UPDATES_CANARY_ONLY`); managed variant edits use
+  `design.variant.plan/apply`.
+- `bom.activebom.inspect` / `bom.activebom.plan` / `bom.activebom.apply`:
+  BomDoc (ActiveBOM) document data through the typed SDK BOM manager
+  (`IBomManagerFactory.GetManagerForDocument`, `IActiveBomManager`). Inspect
+  reads every BOM line (designators, quantity, line number, comment,
+  description, custom column values, part choices, all name/value
+  parameters), the custom columns, the report column order and the ActiveBOM
+  options, under the read-only guard (a fresh open stays unmodified); with
+  `export_csv_path` it also writes the document's own native CSV export
+  (`IBomManager.ExportSchema`, exporter `CSV`), with the custom columns added
+  to that export only. The desired state is
+  `{"custom_columns": [...], "lines": [{"designators": [...], "line_number": "...", "values": {"<custom column>": "..." | null}}]}`:
+  `custom_columns` is the exact ordered list, a line is named by its full
+  designator set (order and case do not matter), and `values` may only name
+  custom columns (`null` clears a cell). The plan is bound to the BomDoc
+  bytes (`expected_bom_sha256`) and the canonical desired state; apply
+  re-plans, refuses a changed plan (`ACTIVEBOM_PLAN_STALE`), returns
+  `unchanged` for an empty plan, and otherwise backs up the BomDoc, writes the
+  custom columns (`IActiveBomManagerOptions.SetCustomColumns`), line numbers
+  and cell values (`IActiveBomCatalogItem`), saves, closes, reopens and reads
+  back; any difference rolls the BomDoc back (`ACTIVEBOM_APPLY_ROLLED_BACK`).
+  Supplier data is never requested (`IBomManager.Update(false, false)`).
+  Limits on Altium 26.12: part choices are read-only here (the only public
+  part-choice writer is the managed workspace route); offline manufacturer and
+  part number values go on the source components as `Manufacturer 1` /
+  `Manufacturer Part Number 1` through `bom.plan`/`bom.apply` and show in the
+  BOM's manufacturer columns. The ActiveBOM column visibility has no public
+  setter, and the report column order set through `IBomManagerOptions` is not
+  saved with the BomDoc, so the plan does not manage visibility.
 - `project.reconcile_bom_placements` compares canonical BOM v2 against a fresh
   native Altium pick-and-place export and fails on missing fitted parts,
   unexpected or duplicated designators, DNP placements and footprint drift.
