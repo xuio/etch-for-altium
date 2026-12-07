@@ -19,7 +19,7 @@ DEFAULT_POLICY_HASH = qualified_hash({
     "mechanical_layers": "explicit-profile",
 })
 PROVIDER_FINGERPRINT = qualified_hash({
-    "codec": "org.etch.pcb-mirror-codec", "version": "2.5.4",
+    "codec": "org.etch.pcb-mirror-codec", "version": "2.5.5",
     "route_geometry": "observe-only-by-net; footprint-owned-segments-tagged-with-component-key", "component_xy": "observe-only",
     "identity": "mint-on-first-observation-correlate-from-prior",
     "layer_stack": "nanometres-and-plane-net-addresses",
@@ -31,7 +31,7 @@ PROVIDER_FINGERPRINT = qualified_hash({
     "rooms": "native-confinement-rule-identity-exact-storage-shape-layer-lock-membership-and-bound-rules; etch-unique-id-retains-address-across-name-change",
     "polygons": "native-outline-net-layer-settings-intent; poured-copper-derived",
     "document_resources": "typed-document-options-visible-layer-set-standard-and-user-grids-guides-and-layer-sets",
-    "keepouts": "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class",
+    "keepouts": "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class; footprint-owned-tagged-with-component-key",
     "polygon_manager": "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived",
 })
 DURABLE_RULE_FIELDS = {
@@ -446,7 +446,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         managed_address = (f"pcb/keepout/u-{ownership_index:08x}" if ownership_index & 0x7fff0000 == 0x6B4F0000
                            else prior_keepout_ownership.get(ownership_index))
         address = managed_address or prior_keepout.get(unique_id) or _mint("pcb/keepout/k-", _canonical_seed(keepout))
-        resources.append(_resource(address, "keepout", {
+        resource = _resource(address, "keepout", {
             "family": keepout.get("family"), "source_mode": keepout.get("source_mode"),
             "keepout_class": keepout.get("keepout_class"), "layer_id": keepout.get("layer_id"),
             "layer_name": keepout.get("layer_name"), "locked": keepout.get("locked"),
@@ -455,7 +455,11 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             "identity": "provider-owned durable UnionIndex correlated from prior state" if managed_address else "native UniqueID correlated from prior observation; semantic mint fallback",
             "ownership_index": ownership_index,
             "native_unique_id": None if managed_address else unique_id,
-        }))
+        })
+        # A footprint keepout carries its component's key (it moves with the component); board keepouts carry none.
+        if keepout.get("component_key"):
+            resource["altium"]["component_key"] = keepout["component_key"]
+        resources.append(resource)
 
     for route in sorted(snapshot.get("routes", []), key=lambda r: r.get("net_name", "").lower()):
         name = route.get("net_name", ""); net_address = next((v for k, v in net_addresses.items() if k.lower() == name.lower()), None)

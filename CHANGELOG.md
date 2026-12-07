@@ -30,6 +30,13 @@ which always share one version number.
   footprint copper as expected (listed as `component_footprint_changes` in the result and receipt); any other
   change outside the plan still fails. The error now names the changed resources and, per resource, the
   changed JSON pointers with before and after values (bounded in size).
+- PCB board-state apply: a footprint's own keepouts move with their component too. Pulled keepouts that belong
+  to a footprint carry the component's key (`altium.component_key`, codec 2.5.5); the retention check counts a
+  moved component's keepouts as expected, also when one comes back under a new address. A change to a board
+  keepout during a move still fails with `UNRELATED_BOARD_CHURN`. A keepout apply no longer removes keepouts
+  that belong to footprints.
+- `etch new` with a host path (`C:\...`) on a Mac or Linux client creates the library on the host only; it no
+  longer leaves a local file named after the host path in the working directory.
 - PCB connectivity read (`pcb.connectivity.inspect`, the PCB scopes of `etch export`): after an in-memory
   connectivity refresh the board is walked again, so the read no longer fails with "Object accessed after being
   destroyed" (seen on the first export after a DRC or a restored apply).

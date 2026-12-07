@@ -87,7 +87,8 @@ internal static class PcbKeepoutState
         // Keepouts are an explicit replace collection. Adoption therefore starts
         // from the complete observed collection and replaces it atomically; this
         // is the only safe way to retire pre-provider primitives that have no UID.
-        var existing = PcbRuleActions.Objects(board).Where(IsKeepout).ToArray();
+        // A footprint's own keepouts belong to its component (observed, never managed here): leave them in place.
+        var existing = PcbRuleActions.Objects(board).Where(value => IsKeepout(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null).ToArray();
         foreach (var stale in existing)
         {
             board.RemovePCBObject(stale);

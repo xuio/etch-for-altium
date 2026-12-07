@@ -17,7 +17,7 @@ public static class DesignChurnCore
     public const int MaxValueChars = 120;
 
     /// <summary>The correlation keys of the components the operation set touches (their own footprint primitives are
-    /// tagged with this key on route segments).</summary>
+    /// tagged with this key: route segments and footprint keepouts).</summary>
     public static HashSet<string> OperationComponentKeys(IReadOnlyDictionary<string, JsonObject> observed, IEnumerable<string> operationAddresses)
     {
         var keys = new HashSet<string>(StringComparer.Ordinal);
@@ -34,6 +34,20 @@ public static class DesignChurnCore
     /// <summary>The component key of a route segment that is a footprint primitive, or null for board routing.</summary>
     public static string? SegmentComponentKey(JsonNode? segment)
         => segment?["altium"]?["component_key"] is JsonValue value && value.TryGetValue<string>(out var key) && key.Length > 0 ? key : null;
+
+    /// <summary>The component key of a resource that is a footprint primitive (a footprint keepout), or null.</summary>
+    public static string? ResourceComponentKey(JsonObject? resource)
+        => resource?["altium"]?["component_key"] is JsonValue value && value.TryGetValue<string>(out var key) && key.Length > 0 ? key : null;
+
+    /// <summary>True when every present side of a change is a footprint primitive of a moved component (it moves, or is
+    /// re-minted under a new address, with its component).</summary>
+    public static bool OwnedByMovedComponent(JsonObject? before, JsonObject? after, IReadOnlySet<string> componentKeys)
+    {
+        if (componentKeys.Count == 0 || (before is null && after is null))
+            return false;
+        return (before is null || ResourceComponentKey(before) is { } a && componentKeys.Contains(a))
+               && (after is null || ResourceComponentKey(after) is { } b && componentKeys.Contains(b));
+    }
 
     /// <summary>A clone of <paramref name="resource"/> without the route segments owned by <paramref name="componentKeys"/>
     /// (null in, null out; non-route resources come back unchanged).</summary>
@@ -67,6 +81,8 @@ public static class DesignChurnCore
             if (a is not null && b is not null && hash(a) == hash(b))
                 continue;
             if (a is not null && b is not null && hash(WithoutComponentSegments(a, componentKeys)!) == hash(WithoutComponentSegments(b, componentKeys)!))
+                expected.Add(address);
+            else if (OwnedByMovedComponent(a, b, componentKeys))
                 expected.Add(address);
             else
                 unrelated.Add(address);
