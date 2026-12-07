@@ -33,6 +33,12 @@ internal static class PcbRuleActions
         ["minimum-solder-mask-sliver"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MinimumSolderMaskSliver"),
         ["silk-to-solder-mask-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSolderMaskClearance"),
         ["silk-to-silk-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSilkClearance"),
+        // Manufacturing (DFM) rules with public typed setters (IPCB_MinimumAnnularRing, IPCB_HoleToHoleClearanceRule,
+        // IPCB_CheckNetAntennaeRule, IPCB_AcuteAngle). Board Outline Clearance has no public setter and stays read-only.
+        ["minimum-annular-ring"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MinimumAnnularRing"),
+        ["hole-to-hole-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_HoleToHoleClearance"),
+        ["net-antennae"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_NetAntennae"),
+        ["acute-angle"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_AcuteAngle"),
     };
 
     internal static string? KindName(PCB.TRuleKind kind) => Kinds.FirstOrDefault(pair => pair.Value == kind).Key;
@@ -79,7 +85,7 @@ internal static class PcbRuleActions
         var path = RequirePath(parameters);
         var expected = RequiredString(parameters, "expected_sha256");
         var input = Hash(path);
-        if (input != expected)
+        if (!Etch.ProviderData.FileSha256.Matches(expected, input))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,
@@ -359,6 +365,22 @@ internal static class PcbRuleActions
             case "silk-to-silk-clearance":
                 ((PCB.IPCB_SilkToSilkClearanceRule)rule).SetState_SilkToSilkClearance(Coord(p, "gap_nm"));
                 break;
+            case "minimum-annular-ring":
+                ((PCB.IPCB_MinimumAnnularRing)rule).SetState_Minimum(Coord(p, "min_nm"));
+                break;
+            case "hole-to-hole-clearance":
+                var holes = (PCB.IPCB_HoleToHoleClearanceRule)rule;
+                holes.SetState_Gap(Coord(p, "gap_nm"));
+                holes.SetState_AllowStackedMicroVias(Bool(p, "allow_stacked_micro_vias", false));
+                break;
+            case "net-antennae":
+                ((PCB.IPCB_CheckNetAntennaeRule)rule).SetState_NetAntennaeTolerance(Coord(p, "tolerance_nm"));
+                break;
+            case "acute-angle":
+                var acute = (PCB.IPCB_AcuteAngle)rule;
+                acute.SetState_Minimum(AcuteDegrees(p));
+                acute.SetState_CheckTracksOnly(Bool(p, "check_tracks_only", false));
+                break;
             case "testpoint-style":
             case "assembly-testpoint-style":
                 var test = (PCB.IPCB_TestPointStyleRule)rule;
@@ -406,6 +428,10 @@ internal static class PcbRuleActions
         "eRule_MinimumSolderMaskSliver" => (object)new { min_sliver_nm = Nm(((PCB.IPCB_MinimumSolderMaskSliverRule)value).GetState_MinSolderMaskSliver()) },
         "eRule_SilkToSolderMaskClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_SilkToSolderMaskClearanceRule)value).GetState_SilkToMaskGap()), clearance_to_exposed_copper = ((PCB.IPCB_SilkToSolderMaskClearanceRule)value).GetState_IsClearanceToExposedCopper() },
         "eRule_SilkToSilkClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_SilkToSilkClearanceRule)value).GetState_SilkToSilkClearance()) },
+        "eRule_MinimumAnnularRing" => (object)new { min_nm = Nm(((PCB.IPCB_MinimumAnnularRing)value).GetState_Minimum()) },
+        "eRule_HoleToHoleClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_HoleToHoleClearanceRule)value).GetState_Gap()), allow_stacked_micro_vias = ((PCB.IPCB_HoleToHoleClearanceRule)value).GetState_AllowStackedMicroVias() },
+        "eRule_NetAntennae" => (object)new { tolerance_nm = Nm(((PCB.IPCB_CheckNetAntennaeRule)value).GetState_NetAntennaeTolerance()) },
+        "eRule_AcuteAngle" => (object)new { min_angle_degrees = ((PCB.IPCB_AcuteAngle)value).GetState_Minimum(), check_tracks_only = ((PCB.IPCB_AcuteAngle)value).GetState_CheckTracksOnly() },
         "eRule_MaxMinHeight" => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MinHeight()), max_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MaxHeight()), preferred_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_PreferedHeight()) },
         "eRule_TestPointStyle" or "eRule_AssyTestPointStyle" => TestPointProperties((PCB.IPCB_TestPointStyleRule)value),
         "eRule_TestPointUsage" or "eRule_AssyTestPointUsage" => TestPointUsageProperties((PCB.IPCB_TestPointUsage)value),
@@ -484,12 +510,22 @@ internal static class PcbRuleActions
         "minimum-solder-mask-sliver" => ["min_sliver_nm"],
         "silk-to-solder-mask-clearance" => ["gap_nm", "clearance_to_exposed_copper"],
         "silk-to-silk-clearance" => ["gap_nm"],
+        "minimum-annular-ring" => ["min_nm"],
+        "hole-to-hole-clearance" => ["gap_nm", "allow_stacked_micro_vias"],
+        "net-antennae" => ["tolerance_nm"],
+        "acute-angle" => ["min_angle_degrees", "check_tracks_only"],
         "testpoint-style" => ["under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm", "board_edge_clearance_nm"],
         "assembly-testpoint-style" => ["under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm"],
         "testpoint-usage" or "assembly-testpoint-usage" => ["valid", "allow_multiple_on_net"],
         _ => []
     };
     private static long Nm(int value) => NativeUnits.CoordToNanometers(value);
+    /// <summary>Acute Angle minimum in degrees: Altium flags track corners sharper than this (acid traps); 0 &lt; a &lt; 180.</summary>
+    private static double AcuteDegrees(JsonElement p)
+    {
+        var degrees = Double(p, "min_angle_degrees");
+        return degrees > 0 && degrees < 180 ? degrees : throw new ApiException(400, "RULE_VALUE_OUT_OF_RANGE", "acute-angle min_angle_degrees must be between 0 and 180.", new { min_angle_degrees = degrees });
+    }
     private static PCB.IV7_Layer[] SignalLayers(PCB.IPCB_Board board)
     {
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");

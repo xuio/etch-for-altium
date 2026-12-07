@@ -2162,6 +2162,14 @@ can preserve routing and placement independently of physical construction.
 `silk-to-silk-clearance` (`gap_nm`). Each is a native rule object of that kind, read back after close/reopen. A new
 rule takes the top priority of its kind, so a scoped rule (for example a 4 mil sliver for one fine-pitch connector)
 overrides the board-wide default; a rule edited in place keeps its priority.
+It also writes the manufacturing (DFM) rules: `minimum-annular-ring` (`min_nm`), `hole-to-hole-clearance`
+(`gap_nm`, optional `allow_stacked_micro_vias`), `net-antennae` (`tolerance_nm`) and `acute-angle` (`min_angle_degrees`,
+0 to 180, track corners sharper than it are acid traps; optional `check_tracks_only`). Scope expressions, in-place edits,
+removal, close/reopen readback and `batch_check` work as for the other kinds, and `etch board pull`/`apply` carry them
+under Altium's names (`MinimumAnnularRing`, `HoleToHoleClearance`, `NetAntennae`, `AcuteAngle`). Board Outline Clearance
+has no public setter, so it stays a read-only (`unmanaged_rules`) rule. The rules only report through DRC
+(`pcb.drc`); etch never changes copper to clear a finding.
+`expected_sha256` takes bare hex or `sha256:` + hex.
 `batch_check: [kind, ...]` (rule kind names as in `rules`) puts those kinds into the board's batch DRC set (the
 "Batch" column of Altium's Design Rule Checker), add-only: kinds already checked stay. The set is saved in the PcbDoc
 and read back after close/reopen (`batch_added`, `batch_rule_kinds`; a missing kind fails `RULE_READBACK_MISMATCH`).
