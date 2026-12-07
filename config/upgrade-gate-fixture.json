@@ -3,6 +3,8 @@
     "altium.selection.get",
     "altium.selection.validate",
     "altium.settings.apply",
+    "altium.settings.backup_probe",
+    "altium.settings.census",
     "altium.settings.get",
     "bom.diff",
     "bom.export",
