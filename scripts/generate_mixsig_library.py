@@ -6,9 +6,10 @@ magnetics, USB-C receptacle (USB 2.0 data), TLV62569 buck (SOT-23-5), MCP6001 op
 2520 inductor, 0603 passives, 2.54 mm headers.
 
 Symbols are built by ``etch_for_altium.symbol_style`` from pin roles and groups and linted before writing.
-Footprints follow IPC-7351B density N with the helpers of ``generate_demo_footprints.py`` (same land equations,
-silk and courtyard rules); the 0603 passives, the 0603 LED and SOT-23-5 reuse the demo footprints and their models.
-New packages carry multi-solid 3D bodies built from the maker's outline dimensions.
+Footprints and 3D models come from Altium's IPC Compliant Footprint Wizard for every package it supports
+(``examples/test-boards/ipc-common``, see ``ipc_footprints.py``): 0603 R/C/LED, 2520 inductor, SOT-23-5, SSOP-28,
+LQFP-48 and the 3225 crystal (SON family). The headers, the RJ45 jack and the USB-C receptacle stay hand-built with
+multi-solid bodies from the maker's dimensions (no wizard package; no vendor STEP fetched yet).
 """
 from __future__ import annotations
 
@@ -146,32 +147,14 @@ def usb_c_data():
     return fp
 
 
+IPC = {"RESC1608X55N", "CAPC1608X90N", "LEDC1608X80N", "SOT95P280X145-5N", "INDC2520X120N", "SSOP65P780X200-28N",
+       "QFP50P900X900X160-48N", "XTAL3225-4"}
+
+
 def footprints():
-    fps = [d.passive_0603("RESC1608X55N", "Chip resistor 0603 (1608 metric), IPC-7351B nominal density, hand-drawn land",
-                          0.55, "chip-resistor-0603.step"),
-           d.passive_0603("CAPC1608X90N", "Ceramic capacitor 0603 (1608 metric), IPC-7351B nominal density, hand-drawn land",
-                          0.90, "chip-capacitor-0603.step")]
-    for fp in fps:
-        fp.model_file = d.OUT / "models" / fp.model_file.name
-    led = d.chip("LEDC1608X80N", "Chip LED 0603 (1608 metric), IPC-7351B density N; pad K = cathode",
-                 (1.5, 1.7), (0.7, 0.9), (0.20, 0.50), 0.80, d.WHITE_DIFF, TIN, pads=("K", "A"), polarity=True, top_rgb=d.GREEN)
-    led.model_file = d.OUT / "models" / "ipc-chip-led-0603.step"
-    fps.append(led)
-    sot, _ = d.gull("SOT95P280X145-5N", "SOT-23-5 (SOT-25), 0.95 mm pitch, IPC-7351B density N", 5, 0.95,
-                    (2.6, 3.0), (0.30, 0.60), (0.30, 0.50), (1.6, 2.9), 1.45, (["1", "2", "3"], ["5", None, "4"]))
-    sot.model_file = d.OUT / "models" / "ipc-sot23-5.step"
-    fps.append(sot)
-    ind = d.chip("INDC2520X120N", "Chip power inductor 2520 (1008), IPC-7351B density N", (2.3, 2.7), (1.8, 2.2), (0.3, 0.7),
-                 1.2, BLACK, TIN)
-    fps.append(ind)
-    ssop, _ = d.gull("SSOP65P780X200-28N", "SSOP-28, 0.65 mm pitch, 5.3 mm body, IPC-7351B density N", 28, 0.65,
-                     (7.4, 8.2), (0.55, 0.95), (0.22, 0.38), (5.3, 10.2), 2.0,
-                     ([str(i) for i in range(1, 15)], [str(i) for i in range(28, 14, -1)]))
-    fps.append(ssop)
-    fps.append(quad("QFP50P900X900X160-48N", "LQFP-48, 7 x 7 mm body, 0.5 mm pitch, IPC-7351B density N", 12, 0.5,
-                    (8.8, 9.2), (0.45, 0.75), (0.17, 0.27), 7.0, 1.6))
-    fps += [crystal_3225(), header(2), header(5), rj45(), usb_c_data()]
-    return fps
+    """Hand-built footprints: only the parts the IPC wizard has no package for (headers: its SIP family makes no
+    STEP model and no header body; RJ45 and USB-C: connector-specific). Everything else comes from ipc_footprints."""
+    return [header(2), header(5), rj45(), usb_c_data()]
 
 
 def P(des, name, role, **kw):
@@ -265,7 +248,7 @@ def symbols():
 
 
 LINKS = {
-    "RES": ("RESC1608X55N", "(1:1),(2:2)"), "CAP": ("CAPC1608X90N", "(1:1),(2:2)"), "LED": ("LEDC1608X80N", "(1:A),(2:K)"),
+    "RES": ("RESC1608X55N", "(1:1),(2:2)"), "CAP": ("CAPC1608X90N", "(1:1),(2:2)"), "LED": ("LEDC1608X80N", "(1:2),(2:1)"),
     "FERRITE": ("RESC1608X55N", "(1:1),(2:2)"), "INDUCTOR": ("INDC2520X120N", "(1:1),(2:2)"),
     "CRYSTAL_4PAD": ("XTAL3225-4", "(1:1),(2:2),(3:3),(4:4)"),
     "STM32F103C8T6": ("QFP50P900X900X160-48N", ",".join(f"({i}:{i})" for i in range(1, 49))),
@@ -301,6 +284,15 @@ def main() -> int:
         if sha not in {a["sha256"] for a in assets}:
             assets.append({"kind": "step", "path": f"{sha}.step", "sha256": sha})
         fres.append(resource)
+    import ipc_footprints
+    ipc_resources, ipc_texts = ipc_footprints.load(IPC)
+    for resource in ipc_resources:
+        fres.append(resource)
+    for sha, text in ipc_texts.items():
+        (asset_dir / f"{sha}.step").write_text(text, encoding="utf-8", newline="\n")
+        if sha not in {a["sha256"] for a in assets}:
+            assets.append({"kind": "step", "path": f"{sha}.step", "sha256": sha})
+    fres.sort(key=lambda r: r["name"])
     for stale in asset_dir.glob("*.step"):
         if stale.name not in {a["path"] for a in assets}:
             stale.unlink()

@@ -70,7 +70,7 @@ def pads():
                 continue
             px, py, sx, sy = mm(p["x"]), mm(p["y"]), mm(p["x_size"]), mm(p["y_size"])
             X, Y = x0 + px * c - py * s, y0 + px * s + py * c
-            if rot % 180:
+            if (rot + float(p.get("rotation_deg", 0) or 0)) % 180:   # IPC wizard lands carry their own 90 degree rotation
                 sx, sy = sy, sx
             if not p.get("plated", True):
                 net = None

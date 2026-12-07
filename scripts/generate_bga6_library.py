@@ -122,7 +122,10 @@ def symbols(package_file: Path) -> list[dict]:
     for r in built:
         pins = sorted({p["designator"] for p in r["spec"]["primitives"] if p["kind"] == "pin"}, key=lambda d: (len(d), d))
         r["spec"]["implementations"] = [{"model_name": links[r["name"]], "map_as_string": ",".join(f"({d}:{d})" for d in pins)}]
-    # The header keeps its demo footprint; RES/CAP/LED keep their demo links.
+    # The header keeps its demo footprint; RES/CAP/LED use the IPC wizard footprints (LED: pad 1 = cathode).
+    for r in reused:
+        if r["name"] == "LED":
+            r["spec"]["implementations"] = [{"model_name": "LEDC1608X80N", "map_as_string": "(1:2),(2:1)"}]
     return built + reused
 
 
@@ -144,8 +147,9 @@ def oscillator():
 def footprints(ipc_bundle: Path | None) -> tuple[list[dict], list[dict], dict[str, str]]:
     """Resources, assets and STEP texts (sha -> text) of the PcbLib bundle."""
     from etch_for_altium.library_state import semantic_step_hash  # noqa: F401
+    import ipc_footprints
     demo = json.loads((DEMO / "EtchDemoFootprints.desired.json").read_text())
-    keep = {"RESC1608X55N", "CAPC1608X90N", "LEDC1608X80N", "HDR254P1X06V"}
+    keep = {"HDR254P1X06V"}
     resources = [r for r in demo["resources"] if r["name"] in keep]
     texts = {}
     for r in resources:
@@ -153,10 +157,9 @@ def footprints(ipc_bundle: Path | None) -> tuple[list[dict], list[dict], dict[st
             if p["kind"] == "component-body" and p.get("model_sha256"):
                 sha = p["model_sha256"]
                 texts[sha] = (DEMO / "EtchDemoFootprints.desired.assets" / f"{sha}.step").read_text(encoding="utf-8")
-    resource, text = oscillator().finish()
-    sha = resource["spec"]["primitives"][-1]["model_sha256"]
-    texts[sha] = text
-    resources.append(resource)
+    ipc_resources, ipc_texts = ipc_footprints.load({"RESC1608X55N", "CAPC1608X90N", "LEDC1608X80N", OSCFP})
+    resources += ipc_resources
+    texts.update(ipc_texts)
     if ipc_bundle:
         bundle = json.loads(ipc_bundle.read_text())
         for r in bundle["resources"]:
@@ -178,13 +181,22 @@ def footprints(ipc_bundle: Path | None) -> tuple[list[dict], list[dict], dict[st
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--package-file", type=Path, required=True)
-    ap.add_argument("--ipc-bundle", type=Path, help="pulled PcbLib bundle of the IPC-generated BGA footprints")
+    ap.add_argument("--package-file", type=Path,
+                    help="vendor package file (FPGA ball list); without it the committed symbols are kept")
+    ap.add_argument("--ipc-bundle", type=Path, default=OUT / "ipc" / "bga6-bga.observed.json",
+                    help="pulled PcbLib bundle of the IPC-generated BGA footprints")
     ap.add_argument("--out", type=Path, default=OUT)
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
+    if a.package_file:
+        resources = symbols(a.package_file)
+    else:
+        resources = json.loads((a.out / "EtchBga6.desired.json").read_text())["resources"]
+        for r in resources:
+            if r["name"] == "LED":
+                r["spec"]["implementations"] = [{"model_name": "LEDC1608X80N", "map_as_string": "(1:2),(2:1)"}]
     sch = {"schema": "org.etch.library-bundle", "version": "1.0.0", "library_kind": "SchLib", "library_name": "EtchBga6",
-           "resources": symbols(a.package_file)}
+           "resources": resources}
     report = lint_bundle(sch)
     if report["errors"]:
         print("\n".join(format_findings(report)), file=sys.stderr)

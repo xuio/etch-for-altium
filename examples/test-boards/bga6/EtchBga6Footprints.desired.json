@@ -7,13 +7,8 @@
   },
   {
    "kind": "step",
-   "path": "1ccf454a8843e1de0c8073ba16701b3782df0f099d845901a754b9b66042401c.step",
-   "sha256": "1ccf454a8843e1de0c8073ba16701b3782df0f099d845901a754b9b66042401c"
-  },
-  {
-   "kind": "step",
-   "path": "206bf877c4f78289268ae1fa94334cbd7b91cf76dbb5c6c943800c9abc1a66f8.step",
-   "sha256": "206bf877c4f78289268ae1fa94334cbd7b91cf76dbb5c6c943800c9abc1a66f8"
+   "path": "1eaaf9d459900a910bd3860493708ed6837bb307c86ef939bded6945d2fb9047.step",
+   "sha256": "1eaaf9d459900a910bd3860493708ed6837bb307c86ef939bded6945d2fb9047"
   },
   {
    "kind": "step",
@@ -22,8 +17,8 @@
   },
   {
    "kind": "step",
-   "path": "2e9637d49149b5a225f3b7e63dd7adbbc0ff7d953be458caf2d0ba868cb4b10a.step",
-   "sha256": "2e9637d49149b5a225f3b7e63dd7adbbc0ff7d953be458caf2d0ba868cb4b10a"
+   "path": "8eb55d49d6116589ca75b3d1399050ef40e1630b21781bad5eb6ab20a1d2acdd.step",
+   "sha256": "8eb55d49d6116589ca75b3d1399050ef40e1630b21781bad5eb6ab20a1d2acdd"
   },
   {
    "kind": "step",
@@ -34,6 +29,11 @@
    "kind": "step",
    "path": "b4be3b72456c9e8b05f5e149993dd55c312b6492adb794abf2b2a8494860da48.step",
    "sha256": "b4be3b72456c9e8b05f5e149993dd55c312b6492adb794abf2b2a8494860da48"
+  },
+  {
+   "kind": "step",
+   "path": "e05b5a7a5a55985298097e413eed0a4e5d6b03dd28609f56840e719a1873ebe8.step",
+   "sha256": "e05b5a7a5a55985298097e413eed0a4e5d6b03dd28609f56840e719a1873ebe8"
   }
  ],
  "layer_profile": {
@@ -46,456 +46,6 @@
  "library_kind": "PcbLib",
  "library_name": "EtchBga6Footprints",
  "resources": [
-  {
-   "address": "pcblib.footprint.resc1608x55n",
-   "kind": "footprint",
-   "name": "RESC1608X55N",
-   "spec": {
-    "description": "Chip resistor 0603 (1608 metric), IPC-7351B nominal density, hand-drawn land",
-    "primitives": [
-     {
-      "designator": "1",
-      "kind": "pad",
-      "layer": "Top Layer",
-      "plated": true,
-      "shape": "rectangular",
-      "x": "-0.8mm",
-      "x_size": "0.9mm",
-      "y": "0mm",
-      "y_size": "1mm"
-     },
-     {
-      "designator": "2",
-      "kind": "pad",
-      "layer": "Top Layer",
-      "plated": true,
-      "shape": "rectangular",
-      "x": "0.8mm",
-      "x_size": "0.9mm",
-      "y": "0mm",
-      "y_size": "1mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Top Overlay",
-      "width": "0.2mm",
-      "x1": "-0.05mm",
-      "x2": "0.05mm",
-      "y1": "0.4mm",
-      "y2": "0.4mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Top Overlay",
-      "width": "0.2mm",
-      "x1": "-0.05mm",
-      "x2": "0.05mm",
-      "y1": "-0.4mm",
-      "y2": "-0.4mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "1.5mm",
-      "y1": "-0.75mm",
-      "y2": "-0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "1.5mm",
-      "x2": "1.5mm",
-      "y1": "-0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "1.5mm",
-      "y1": "0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "-1.5mm",
-      "y1": "-0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-0.475mm",
-      "x2": "0.475mm",
-      "y1": "0mm",
-      "y2": "0mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "0mm",
-      "x2": "0mm",
-      "y1": "-0.475mm",
-      "y2": "0.475mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 13",
-      "width": "0.1mm",
-      "x1": "-0.85mm",
-      "x2": "0.85mm",
-      "y1": "-0.475mm",
-      "y2": "-0.475mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 13",
-      "width": "0.1mm",
-      "x1": "0.85mm",
-      "x2": "0.85mm",
-      "y1": "-0.475mm",
-      "y2": "0.475mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 13",
-      "width": "0.1mm",
-      "x1": "-0.85mm",
-      "x2": "0.85mm",
-      "y1": "0.475mm",
-      "y2": "0.475mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 13",
-      "width": "0.1mm",
-      "x1": "-0.85mm",
-      "x2": "-0.85mm",
-      "y1": "-0.475mm",
-      "y2": "0.475mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 2",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "1.5mm",
-      "y1": "-0.75mm",
-      "y2": "-0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 2",
-      "width": "0.05mm",
-      "x1": "1.5mm",
-      "x2": "1.5mm",
-      "y1": "-0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 2",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "1.5mm",
-      "y1": "0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 2",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "-1.5mm",
-      "y1": "-0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "color_3d": "#808080",
-      "kind": "component-body",
-      "layer": "Mechanical 13",
-      "model_sha256": "1ccf454a8843e1de0c8073ba16701b3782df0f099d845901a754b9b66042401c",
-      "overall_height": "0.55mm"
-     }
-    ]
-   }
-  },
-  {
-   "address": "pcblib.footprint.capc1608x90n",
-   "kind": "footprint",
-   "name": "CAPC1608X90N",
-   "spec": {
-    "description": "Ceramic capacitor 0603 (1608 metric), IPC-7351B nominal density, hand-drawn land",
-    "primitives": [
-     {
-      "designator": "1",
-      "kind": "pad",
-      "layer": "Top Layer",
-      "plated": true,
-      "shape": "rectangular",
-      "x": "-0.8mm",
-      "x_size": "0.9mm",
-      "y": "0mm",
-      "y_size": "1mm"
-     },
-     {
-      "designator": "2",
-      "kind": "pad",
-      "layer": "Top Layer",
-      "plated": true,
-      "shape": "rectangular",
-      "x": "0.8mm",
-      "x_size": "0.9mm",
-      "y": "0mm",
-      "y_size": "1mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Top Overlay",
-      "width": "0.2mm",
-      "x1": "-0.05mm",
-      "x2": "0.05mm",
-      "y1": "0.4mm",
-      "y2": "0.4mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Top Overlay",
-      "width": "0.2mm",
-      "x1": "-0.05mm",
-      "x2": "0.05mm",
-      "y1": "-0.4mm",
-      "y2": "-0.4mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "1.5mm",
-      "y1": "-0.75mm",
-      "y2": "-0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "1.5mm",
-      "x2": "1.5mm",
-      "y1": "-0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "1.5mm",
-      "y1": "0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "-1.5mm",
-      "y1": "-0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-0.475mm",
-      "x2": "0.475mm",
-      "y1": "0mm",
-      "y2": "0mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "0mm",
-      "x2": "0mm",
-      "y1": "-0.475mm",
-      "y2": "0.475mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 13",
-      "width": "0.1mm",
-      "x1": "-0.85mm",
-      "x2": "0.85mm",
-      "y1": "-0.475mm",
-      "y2": "-0.475mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 13",
-      "width": "0.1mm",
-      "x1": "0.85mm",
-      "x2": "0.85mm",
-      "y1": "-0.475mm",
-      "y2": "0.475mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 13",
-      "width": "0.1mm",
-      "x1": "-0.85mm",
-      "x2": "0.85mm",
-      "y1": "0.475mm",
-      "y2": "0.475mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 13",
-      "width": "0.1mm",
-      "x1": "-0.85mm",
-      "x2": "-0.85mm",
-      "y1": "-0.475mm",
-      "y2": "0.475mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 2",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "1.5mm",
-      "y1": "-0.75mm",
-      "y2": "-0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 2",
-      "width": "0.05mm",
-      "x1": "1.5mm",
-      "x2": "1.5mm",
-      "y1": "-0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 2",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "1.5mm",
-      "y1": "0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 2",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "-1.5mm",
-      "y1": "-0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "color_3d": "#808080",
-      "kind": "component-body",
-      "layer": "Mechanical 13",
-      "model_sha256": "2e9637d49149b5a225f3b7e63dd7adbbc0ff7d953be458caf2d0ba868cb4b10a",
-      "overall_height": "0.9mm"
-     }
-    ]
-   }
-  },
-  {
-   "address": "pcblib.footprint.ledc1608x80n",
-   "kind": "footprint",
-   "name": "LEDC1608X80N",
-   "spec": {
-    "description": "Chip LED 0603 (1608 metric), IPC-7351B density N; pad K = cathode",
-    "primitives": [
-     {
-      "designator": "K",
-      "kind": "pad",
-      "layer": "Top Layer",
-      "plated": true,
-      "shape": "rectangular",
-      "x": "-0.775mm",
-      "x_size": "0.9mm",
-      "y": "0mm",
-      "y_size": "0.95mm"
-     },
-     {
-      "designator": "A",
-      "kind": "pad",
-      "layer": "Top Layer",
-      "plated": true,
-      "shape": "rectangular",
-      "x": "0.775mm",
-      "x_size": "0.9mm",
-      "y": "0mm",
-      "y_size": "0.95mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Top Overlay",
-      "width": "0.15mm",
-      "x1": "-1.5mm",
-      "x2": "-1.5mm",
-      "y1": "-0.475mm",
-      "y2": "0.475mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "1.5mm",
-      "y1": "-0.75mm",
-      "y2": "-0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "1.5mm",
-      "x2": "1.5mm",
-      "y1": "-0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "1.5mm",
-      "y1": "0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-1.5mm",
-      "x2": "-1.5mm",
-      "y1": "-0.75mm",
-      "y2": "0.75mm"
-     },
-     {
-      "color_3d": "#808080",
-      "kind": "component-body",
-      "layer": "Mechanical 13",
-      "model_sha256": "224321728a12f1f877c5940af3a8b3bc40c75f4da7e7f51a148b1f9ab8bb21a2",
-      "overall_height": "0.8mm"
-     }
-    ]
-   }
-  },
   {
    "address": "pcblib.footprint.hdr254p1x06v",
    "kind": "footprint",
@@ -668,126 +218,648 @@
    }
   },
   {
-   "address": "pcblib.footprint.osc_3225_4p",
+   "address": "pcblib.footprint.capc1608x90n",
    "kind": "footprint",
-   "name": "OSC_3225_4P",
+   "name": "CAPC1608X90N",
    "spec": {
-    "description": "Clock oscillator, 3.2 x 2.5 mm ceramic SMD package, four pads (1 OE, 2 GND, 3 OUT, 4 VDD)",
+    "description": "Ceramic capacitor 0603 (1608 metric). IPC-7351B density N",
     "primitives": [
      {
-      "designator": "1",
-      "kind": "pad",
-      "layer": "Top Layer",
-      "plated": true,
-      "shape": "rectangular",
-      "x": "-1.1mm",
-      "x_size": "1.4mm",
-      "y": "-0.8mm",
-      "y_size": "1.15mm"
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.1mm",
+      "x1": "0mm",
+      "x2": "0mm",
+      "y1": "-0.45mm",
+      "y2": "0.45mm"
      },
      {
-      "designator": "2",
-      "kind": "pad",
-      "layer": "Top Layer",
-      "plated": true,
-      "shape": "rectangular",
-      "x": "1.1mm",
-      "x_size": "1.4mm",
-      "y": "-0.8mm",
-      "y_size": "1.15mm"
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.475mm",
+      "x2": "1.475mm",
+      "y1": "-0.725mm",
+      "y2": "-0.725mm"
      },
      {
-      "designator": "3",
-      "kind": "pad",
-      "layer": "Top Layer",
-      "plated": true,
-      "shape": "rectangular",
-      "x": "1.1mm",
-      "x_size": "1.4mm",
-      "y": "0.8mm",
-      "y_size": "1.15mm"
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "0.85mm",
+      "y1": "-0.45mm",
+      "y2": "-0.45mm"
      },
      {
-      "designator": "4",
-      "kind": "pad",
-      "layer": "Top Layer",
-      "plated": true,
-      "shape": "rectangular",
-      "x": "-1.1mm",
-      "x_size": "1.4mm",
-      "y": "0.8mm",
-      "y_size": "1.15mm"
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "0.85mm",
+      "y1": "0.45mm",
+      "y2": "0.45mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.475mm",
+      "x2": "-1.475mm",
+      "y1": "-0.725mm",
+      "y2": "0.725mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.1mm",
+      "x1": "-0.45mm",
+      "x2": "0.45mm",
+      "y1": "0mm",
+      "y2": "0mm"
      },
      {
       "kind": "track",
       "layer": "Top Overlay",
-      "width": "0.15mm",
-      "x1": "-0.25mm",
-      "x2": "0.25mm",
-      "y1": "1.65mm",
-      "y2": "1.65mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Top Overlay",
-      "width": "0.15mm",
-      "x1": "-0.25mm",
-      "x2": "0.25mm",
-      "y1": "-1.65mm",
-      "y2": "-1.65mm"
-     },
-     {
-      "center_x": "-2.15mm",
-      "center_y": "-1.55mm",
-      "end_deg": "360",
-      "kind": "arc",
-      "layer": "Top Overlay",
-      "radius": "0.1mm",
-      "start_deg": "0",
-      "width": "0.2mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-2.05mm",
-      "x2": "2.05mm",
-      "y1": "-1.65mm",
-      "y2": "-1.65mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "2.05mm",
-      "x2": "2.05mm",
-      "y1": "-1.65mm",
-      "y2": "1.65mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-2.05mm",
-      "x2": "2.05mm",
-      "y1": "1.65mm",
-      "y2": "1.65mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Mechanical 15",
-      "width": "0.05mm",
-      "x1": "-2.05mm",
-      "x2": "-2.05mm",
-      "y1": "-1.65mm",
-      "y2": "1.65mm"
+      "width": "0.127mm",
+      "x1": "-0.061498mm",
+      "x2": "0.0615mm",
+      "y1": "0.5135mm",
+      "y2": "0.5135mm"
      },
      {
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "206bf877c4f78289268ae1fa94334cbd7b91cf76dbb5c6c943800c9abc1a66f8",
-      "overall_height": "1.01mm"
+      "model_sha256": "8eb55d49d6116589ca75b3d1399050ef40e1630b21781bad5eb6ab20a1d2acdd",
+      "overall_height": "0.9mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.475mm",
+      "x2": "1.475mm",
+      "y1": "0.725mm",
+      "y2": "0.725mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "0.85mm",
+      "x2": "0.85mm",
+      "y1": "-0.45mm",
+      "y2": "0.45mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.127mm",
+      "x1": "-0.061498mm",
+      "x2": "0.0615mm",
+      "y1": "-0.5135mm",
+      "y2": "-0.5135mm"
+     },
+     {
+      "corner_radius": "0.1125mm",
+      "designator": "2",
+      "kind": "pad",
+      "layer": "Top Layer",
+      "shape": "roundedrectangular",
+      "x": "0.775mm",
+      "x_size": "0.9mm",
+      "y": "0mm",
+      "y_size": "0.95mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "-0.85mm",
+      "y1": "-0.45mm",
+      "y2": "0.45mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "1.475mm",
+      "x2": "1.475mm",
+      "y1": "-0.725mm",
+      "y2": "0.725mm"
+     },
+     {
+      "corner_radius": "0.1125mm",
+      "designator": "1",
+      "kind": "pad",
+      "layer": "Top Layer",
+      "shape": "roundedrectangular",
+      "x": "-0.775mm",
+      "x_size": "0.9mm",
+      "y": "0mm",
+      "y_size": "0.95mm"
+     }
+    ]
+   }
+  },
+  {
+   "address": "pcblib.footprint.ledc1608x80n",
+   "kind": "footprint",
+   "name": "LEDC1608X80N",
+   "spec": {
+    "description": "Chip LED 0603 (1608 metric). IPC-7351B density N",
+    "primitives": [
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.1mm",
+      "x1": "0mm",
+      "x2": "0mm",
+      "y1": "-0.45mm",
+      "y2": "0.45mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.475mm",
+      "x2": "1.475mm",
+      "y1": "-0.725mm",
+      "y2": "-0.725mm"
+     },
+     {
+      "color_3d": "#808080",
+      "kind": "component-body",
+      "layer": "Mechanical 13",
+      "model_sha256": "224321728a12f1f877c5940af3a8b3bc40c75f4da7e7f51a148b1f9ab8bb21a2",
+      "overall_height": "0.8mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.127mm",
+      "x1": "-1.161501mm",
+      "x2": "-0.9715mm",
+      "y1": "0.9285mm",
+      "y2": "0.7385mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "0.85mm",
+      "y1": "-0.45mm",
+      "y2": "-0.45mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.127mm",
+      "x1": "-0.1365mm",
+      "x2": "0.1365mm",
+      "y1": "0.5135mm",
+      "y2": "0.5135mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.127mm",
+      "x1": "-0.9715mm",
+      "x2": "-0.9715mm",
+      "y1": "0.7385mm",
+      "y2": "1.1185mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "0.85mm",
+      "y1": "0.45mm",
+      "y2": "0.45mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.475mm",
+      "x2": "-1.475mm",
+      "y1": "-0.725mm",
+      "y2": "0.725mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.127mm",
+      "x1": "-0.1365mm",
+      "x2": "0.1365mm",
+      "y1": "-0.5135mm",
+      "y2": "-0.5135mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.1mm",
+      "x1": "-0.45mm",
+      "x2": "0.45mm",
+      "y1": "0mm",
+      "y2": "0mm"
+     },
+     {
+      "corner_radius": "0.103124mm",
+      "designator": "1",
+      "kind": "pad",
+      "layer": "Top Layer",
+      "shape": "roundedrectangular",
+      "x": "-0.8125mm",
+      "x_size": "0.825mm",
+      "y": "0mm",
+      "y_size": "0.95mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.475mm",
+      "x2": "1.475mm",
+      "y1": "0.725mm",
+      "y2": "0.725mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "0.85mm",
+      "x2": "0.85mm",
+      "y1": "-0.45mm",
+      "y2": "0.45mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.127mm",
+      "x1": "-1.161501mm",
+      "x2": "-0.9715mm",
+      "y1": "0.9285mm",
+      "y2": "1.1185mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "-0.85mm",
+      "y1": "-0.45mm",
+      "y2": "0.45mm"
+     },
+     {
+      "kind": "fill",
+      "layer": "Mechanical 13",
+      "length": "0.22865mm",
+      "location_x": "-0.735675mm",
+      "location_y": "0mm",
+      "width": "0.899998mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "1.475mm",
+      "x2": "1.475mm",
+      "y1": "-0.725mm",
+      "y2": "0.725mm"
+     },
+     {
+      "corner_radius": "0.103124mm",
+      "designator": "2",
+      "kind": "pad",
+      "layer": "Top Layer",
+      "shape": "roundedrectangular",
+      "x": "0.8125mm",
+      "x_size": "0.825mm",
+      "y": "0mm",
+      "y_size": "0.95mm"
+     }
+    ]
+   }
+  },
+  {
+   "address": "pcblib.footprint.resc1608x55n",
+   "kind": "footprint",
+   "name": "RESC1608X55N",
+   "spec": {
+    "description": "Chip resistor 0603 (1608 metric). IPC-7351B density N",
+    "primitives": [
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.450002mm",
+      "x2": "1.45mm",
+      "y1": "0.699999mm",
+      "y2": "0.699999mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.1mm",
+      "x1": "-0.450002mm",
+      "x2": "0.45mm",
+      "y1": "0mm",
+      "y2": "0mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "0.849998mm",
+      "y1": "-0.450002mm",
+      "y2": "-0.450002mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "-0.85mm",
+      "y1": "-0.450002mm",
+      "y2": "0.45mm"
+     },
+     {
+      "corner_radius": "0.1mm",
+      "designator": "1",
+      "kind": "pad",
+      "layer": "Top Layer",
+      "shape": "roundedrectangular",
+      "x": "-0.8mm",
+      "x_size": "0.8mm",
+      "y": "0mm",
+      "y_size": "0.9mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.127mm",
+      "x1": "-0.136502mm",
+      "x2": "0.1365mm",
+      "y1": "-0.513502mm",
+      "y2": "-0.513502mm"
+     },
+     {
+      "color_3d": "#808080",
+      "kind": "component-body",
+      "layer": "Mechanical 13",
+      "model_sha256": "e05b5a7a5a55985298097e413eed0a4e5d6b03dd28609f56840e719a1873ebe8",
+      "overall_height": "0.55mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.1mm",
+      "x1": "0mm",
+      "x2": "0mm",
+      "y1": "-0.450002mm",
+      "y2": "0.45mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Top Overlay",
+      "width": "0.127mm",
+      "x1": "-0.136502mm",
+      "x2": "0.1365mm",
+      "y1": "0.5135mm",
+      "y2": "0.5135mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "1.45mm",
+      "x2": "1.45mm",
+      "y1": "-0.7mm",
+      "y2": "0.699999mm"
+     },
+     {
+      "corner_radius": "0.1mm",
+      "designator": "2",
+      "kind": "pad",
+      "layer": "Top Layer",
+      "shape": "roundedrectangular",
+      "x": "0.799998mm",
+      "x_size": "0.8mm",
+      "y": "0mm",
+      "y_size": "0.9mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.450002mm",
+      "x2": "1.45mm",
+      "y1": "-0.7mm",
+      "y2": "-0.7mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "0.849998mm",
+      "x2": "0.849998mm",
+      "y1": "-0.450002mm",
+      "y2": "0.45mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-0.85mm",
+      "x2": "0.849998mm",
+      "y1": "0.45mm",
+      "y2": "0.45mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.450002mm",
+      "x2": "-1.450002mm",
+      "y1": "-0.7mm",
+      "y2": "0.699999mm"
+     }
+    ]
+   }
+  },
+  {
+   "address": "pcblib.footprint.osc_3225_4p",
+   "kind": "footprint",
+   "name": "OSC_3225_4P",
+   "spec": {
+    "description": "Clock oscillator, 3,2 x 2,5 mm ceramic SMD package, four pads (1 OE, 2 GND, 3 OUT, 4 VDD)",
+    "primitives": [
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-1.25mm",
+      "x2": "1.25mm",
+      "y1": "1.6mm",
+      "y2": "1.6mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-1.25mm",
+      "x2": "-1.25mm",
+      "y1": "-1.6mm",
+      "y2": "1.6mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.1mm",
+      "x1": "0mm",
+      "x2": "0mm",
+      "y1": "-0.5mm",
+      "y2": "0.500002mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.550002mm",
+      "x2": "-1.550002mm",
+      "y1": "-2.049998mm",
+      "y2": "2.05mm"
+     },
+     {
+      "color_3d": "#808080",
+      "kind": "component-body",
+      "layer": "Mechanical 13",
+      "model_sha256": "1eaaf9d459900a910bd3860493708ed6837bb307c86ef939bded6945d2fb9047",
+      "overall_height": "1mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "-1.25mm",
+      "x2": "1.25mm",
+      "y1": "-1.6mm",
+      "y2": "-1.6mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.1mm",
+      "x1": "-0.500002mm",
+      "x2": "0.5mm",
+      "y1": "0mm",
+      "y2": "0mm"
+     },
+     {
+      "designator": "3",
+      "kind": "pad",
+      "layer": "Top Layer",
+      "rotation_deg": "90",
+      "shape": "rounded",
+      "x": "0.799998mm",
+      "x_size": "1.4mm",
+      "y": "-1.1mm",
+      "y_size": "1mm"
+     },
+     {
+      "designator": "4",
+      "kind": "pad",
+      "layer": "Top Layer",
+      "rotation_deg": "90",
+      "shape": "rounded",
+      "x": "0.799998mm",
+      "x_size": "1.4mm",
+      "y": "1.1mm",
+      "y_size": "1mm"
+     },
+     {
+      "center_x": "-1.5885mm",
+      "center_y": "2.125mm",
+      "end_deg": "360",
+      "kind": "arc",
+      "layer": "Top Overlay",
+      "radius": "0.0625mm",
+      "start_deg": "0",
+      "width": "0.125mm"
+     },
+     {
+      "center_x": "-0.600001mm",
+      "center_y": "0.95mm",
+      "end_deg": "360",
+      "kind": "arc",
+      "layer": "Mechanical 13",
+      "radius": "0.25mm",
+      "start_deg": "0",
+      "width": "0.1mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.550002mm",
+      "x2": "1.55mm",
+      "y1": "-2.049998mm",
+      "y2": "-2.049998mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "-1.550002mm",
+      "x2": "1.55mm",
+      "y1": "2.05mm",
+      "y2": "2.05mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 15",
+      "width": "0.05mm",
+      "x1": "1.55mm",
+      "x2": "1.55mm",
+      "y1": "-2.049998mm",
+      "y2": "2.05mm"
+     },
+     {
+      "designator": "2",
+      "kind": "pad",
+      "layer": "Top Layer",
+      "rotation_deg": "90",
+      "shape": "rounded",
+      "x": "-0.8mm",
+      "x_size": "1.4mm",
+      "y": "-1.1mm",
+      "y_size": "1mm"
+     },
+     {
+      "kind": "track",
+      "layer": "Mechanical 13",
+      "width": "0.1mm",
+      "x1": "1.25mm",
+      "x2": "1.25mm",
+      "y1": "-1.6mm",
+      "y2": "1.6mm"
+     },
+     {
+      "designator": "1",
+      "kind": "pad",
+      "layer": "Top Layer",
+      "rotation_deg": "90",
+      "shape": "rounded",
+      "x": "-0.8mm",
+      "x_size": "1.4mm",
+      "y": "1.1mm",
+      "y_size": "1mm"
      }
     ]
    }

@@ -4459,7 +4459,7 @@
     "description": "Light-emitting diode",
     "implementations": [
      {
-      "map_as_string": "(1:A),(2:K)",
+      "map_as_string": "(1:2),(2:1)",
       "model_name": "LEDC1608X80N"
      }
     ],
