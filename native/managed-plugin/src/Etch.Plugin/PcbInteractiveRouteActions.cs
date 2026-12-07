@@ -212,7 +212,8 @@ internal static class PcbInteractiveRouteActions
                         throw new ApiException(404, "ROUTER_NET_NOT_FOUND", item.ToString());
                     else
                         routedNets.Add(name);
-                targets.AddRange(objects.Where(v => AltiumEnum.NameOf((PCB.TObjectId)v.Internal_GetState_ObjectID()) == "eConnectionObject" && routedNets.Contains(RoomActions.NetName(v) ?? "")));
+                // The board iterator does not return ratsnest connections (26.12 live): select the nets' pads instead.
+                targets.AddRange(objects.Where(v => AltiumEnum.NameOf((PCB.TObjectId)v.Internal_GetState_ObjectID()) is "eConnectionObject" or "ePadObject" && routedNets.Contains(RoomActions.NetName(v) ?? "")));
                 if (targets.Count == 0)
                     throw new ApiException(409, "ROUTER_NO_UNROUTED_CONNECTIONS", string.Join(",", routedNets));
                 break;
