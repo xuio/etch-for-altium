@@ -232,7 +232,7 @@ internal static class PanelActions
         };
     }
 
-    internal sealed record PanelPad(PCB.IPCB_Pad Native, string Kind, string Name, long X, long Y, long Diameter, long MaskOpening, long Hole, bool Plated);
+    internal sealed record PanelPad(PCB.IPCB_Pad Native, string Kind, string Name, long X, long Y, long Diameter, long MaskOpening, long Hole, bool Plated, bool Paste = false);
     internal sealed record Owned(PCB.IPCB_Primitive Native, long[] Key);
 
     internal sealed record State(Embedded[] Boards, long[][] Outline, PanelPad[] Pads, Owned[] ScoreLines, Owned[] Cutouts, int Foreign)
@@ -241,7 +241,7 @@ internal static class PanelActions
         {
             embedded_boards = Boards.Select(value => value.Json()).ToArray(),
             outline_nm = Outline,
-            pads = Pads.Select(pad => new { kind = pad.Kind, name = pad.Name, at_nm = new[] { pad.X, pad.Y }, diameter_nm = pad.Diameter, mask_opening_nm = pad.Kind == "fiducial" ? pad.MaskOpening : (long?)null, hole_nm = pad.Hole, plated = pad.Plated }).ToArray(),
+            pads = Pads.Select(pad => new { kind = pad.Kind, name = pad.Name, at_nm = new[] { pad.X, pad.Y }, diameter_nm = pad.Diameter, mask_opening_nm = pad.Kind == "fiducial" ? pad.MaskOpening : (long?)null, hole_nm = pad.Hole, plated = pad.Plated, paste = pad.Paste }).ToArray(),
             score_lines_nm = ScoreLines.Select(value => value.Key).ToArray(),
             cutouts_nm = Cutouts.Select(value => value.Key).ToArray(),
             other_objects = Foreign
@@ -326,11 +326,17 @@ internal static class PanelActions
         {
             var diameter = NativeUnits.CoordToNanometers(pad.GetState_TopXSize());
             var expansion = NativeUnits.CoordToNanometers(((PCB.IPCB_Primitive2)pad).GetState_SolderMaskExpansion());
-            return new PanelPad(pad, "fiducial", name, x, y, diameter, diameter + 2 * expansion, 0, false);
+            return new PanelPad(pad, "fiducial", name, x, y, diameter, diameter + 2 * expansion, 0, false, HasPaste(pad));
         }
         if (name.StartsWith("TH", StringComparison.Ordinal) && hole > 0 && !pad.GetState_Plated() && layer == (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer"))
-            return new PanelPad(pad, "tooling_hole", name, x, y, hole, 0, hole, false);
+            return new PanelPad(pad, "tooling_hole", name, x, y, hole, 0, hole, false, HasPaste(pad));
         return null;
+    }
+
+    static bool HasPaste(PCB.IPCB_Pad pad)
+    {
+        var primitive2 = (PCB.IPCB_Primitive2)pad;
+        return PCB.IPCB_Primitive2Helper.GetState_PasteMaskExpansionMode(primitive2) != AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask") && primitive2.GetState_PasteMaskEnabled();
     }
 
     static long[][] ReadOutline(PCB.IPCB_Board board)
@@ -448,6 +454,7 @@ internal static class PanelActions
         if (!Near(actual.X, pad.X) || !Near(actual.Y, pad.Y)) differences.Add("at_nm");
         if (!Near(actual.Diameter, pad.Diameter)) differences.Add("diameter_nm");
         if (pad.Kind == "fiducial" && !Near(actual.MaskOpening, pad.MaskOpening)) differences.Add("mask_opening_nm");
+        if (actual.Paste) differences.Add("paste");
         return [.. differences];
     }
 
@@ -562,7 +569,7 @@ internal static class PanelActions
             // Copper dot, solder mask opening of the requested diameter, no paste.
             LibraryMutationActions.WritePadMaskState(pad, Element(new
             {
-                paste_mask_expansion_mode = "rule", solder_mask_expansion_mode = "manual",
+                paste_mask_expansion_mode = "no-mask", solder_mask_expansion_mode = "manual",
                 solder_mask_expansion_internal = NativeUnits.NanometersToCoord((spec.MaskOpening - spec.Diameter) / 2), paste_mask_enabled = false
             }));
         }
@@ -576,6 +583,8 @@ internal static class PanelActions
             pad.SetState_BotYSize(size);
             pad.SetState_HoleSize(size);
             pad.SetState_Plated(false);
+            // No paste on a tooling hole; solder mask follows the board's rule.
+            LibraryMutationActions.WritePadMaskState(pad, Element(new { paste_mask_expansion_mode = "no-mask", solder_mask_expansion_mode = "rule", paste_mask_enabled = false }));
         }
         return pad;
     }
