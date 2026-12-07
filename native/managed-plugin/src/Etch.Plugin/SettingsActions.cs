@@ -91,7 +91,7 @@ internal static partial class SettingsActions
     internal static Applied ApplyCore(IClient client, IReadOnlyList<(string Section, string Key, JsonElement From, JsonElement To)> changes)
     {
         var altiumProcesses = OtherAltiumProcesses() + 1;
-        if (changes.Select(value => (value.Section, value.Key)).Distinct().Count() != changes.Length)
+        if (changes.Select(value => (value.Section, value.Key)).Distinct().Count() != changes.Count)
             throw new ApiException(400, "SETTINGS_CHANGE_DUPLICATE", "Each setting may appear once.");
         var before = Census(client, changes.Select(value => (value.Section, value.Key)).ToArray()).ToDictionary(value => (value.Section, value.Key));
         var plan = changes.Select(change =>
