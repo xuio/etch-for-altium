@@ -183,6 +183,15 @@ static int Run(string[] args)
                 var projected = DesignMerkle.IrNumbers(JsonNode.Parse(File.ReadAllText(Required(options, "spec"))));
                 Console.WriteLine(new JsonObject { ["value"] = projected, ["content_hash"] = DesignMerkle.QualifiedHash(projected!) }.ToJsonString()); return 0;
             }
+            case "panel-layout":
+            {
+                // PanelLayoutCore for {"panel": {...}, "board_size_nm": [w, h]}; layout errors print {"error": code}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var size = spec["board_size_nm"]!.AsArray();
+                try { Console.WriteLine(PanelLayoutCore.ToJson(PanelLayoutCore.Compute(spec["panel"]!.AsObject(), size[0]!.GetValue<long>(), size[1]!.GetValue<long>())).ToJsonString()); }
+                catch (PanelLayoutException error) { Console.WriteLine(new JsonObject { ["error"] = error.Code, ["message"] = error.Message }.ToJsonString()); }
+                return 0;
+            }
             case "maintenance-selection":
             {
                 // MaintenanceSelection policy for {"operation","requested":[ids],"found":[ids]}.

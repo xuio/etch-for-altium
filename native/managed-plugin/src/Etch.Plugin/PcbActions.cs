@@ -973,6 +973,11 @@ internal static class PcbActions
         return count == 0 ? new(0, typeCounts, new object[0], 0, 0, 0, 0) : new(count, typeCounts, [.. samples], minX, minY, maxX, maxY);
     }
 
+    internal static void ClosePath(IClient client, string path) => ClosePcbPath(client, path);
+
+    /// <summary>The native state hash pcb.board_shape.apply guards with (expected_native_hash).</summary>
+    internal static string NativeStateHash(string path, PCB.IPCB_Board board) => BuildSnapshot(path, board).native_state_hash;
+
     private static void ClosePcbPath(IClient client, string path)
     {
         for (var attempt = 0; attempt < 3; attempt++)

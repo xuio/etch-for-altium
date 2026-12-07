@@ -1574,7 +1574,7 @@ internal static class LibraryMutationActions
                 });
     }
 
-    private static void WritePadMaskState(PCB.IPCB_Pad pad, JsonElement item)
+    internal static void WritePadMaskState(PCB.IPCB_Pad pad, JsonElement item)
     {
         var primitive2 = (PCB.IPCB_Primitive2)pad;
         var pasteMode = MaskExpansionMode(JsonFields.String(item, "paste_mask_expansion_mode", "rule"));

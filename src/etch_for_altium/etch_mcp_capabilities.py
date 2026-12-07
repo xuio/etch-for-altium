@@ -670,6 +670,12 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "path": "design-doc", "report_path": "output-path",
         "require_clearance_rules": "value", "require_height_rules": "value", "require_models": "value",
     }),
+    'pcb.panel.apply': _d('write-design', {
+        "expected_project_sha256": "handle", "expected_sha256": "handle", "panel": "value", "path": "output-path",
+        "project_path": "design-doc",
+    }),
+    'pcb.panel.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.panel.plan': _d('read', {"panel": "value", "path": "output-path", "project_path": "design-doc"}),
     'pcb.planes.apply': _d('write-design', {
         "expected_sha256": "handle", "internal_planes": "value", "managed_prefix": "value", "path": "design-doc",
         "split_planes": "value", "teardrops": "value",
