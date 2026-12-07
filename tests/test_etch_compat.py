@@ -380,7 +380,7 @@ def test_doctor_fails_on_an_altium_older_than_26_12(store):
 
 
 def test_the_shipped_maintainer_list_verifies_with_the_shipped_key():
-    """The bundled list is the published serial-5 list, byte for byte, and verifies with config/update-signing-key.pub."""
+    """The bundled list is the published serial-6 list, byte for byte, and verifies with config/update-signing-key.pub."""
     from etch_for_altium import etch_update
     root = Path(__file__).resolve().parents[1]
     key_text = (root / etch_update.KEY_RESOURCE).read_text(encoding="utf-8")
@@ -389,5 +389,5 @@ def test_the_shipped_maintainer_list_verifies_with_the_shipped_key():
     data = (root / "config" / compat.LIST_ASSET).read_bytes()
     signature = (root / "config" / (compat.LIST_ASSET + ".sig")).read_bytes()
     doc = compat.verify_list(data, compat._signature_bytes(signature), etch_update.load_public_key(key_text))
-    assert doc["serial"] == 5
-    assert hashlib.sha256(data).hexdigest() == "246925a1947c1f872a5a9dd3b3055de3692bba7193d7fde8502cbea08600918e"
+    assert doc["serial"] == 6
+    assert hashlib.sha256(data).hexdigest() == "4434112ccf347128e65e48a6fd23eb21054b619bba44c8d08a2edfe46d9171e3"
