@@ -20,6 +20,9 @@ which always share one version number.
 
 ### Fixed
 
+- `etch board pull` writes the mask and silk manufacturing rules (`MinimumSolderMaskSliver`,
+  `SilkToSolderMaskClearance`, `SilkToSilkClearance`) under Altium's kind names with readable lengths
+  (`min_sliver`, `gap`) like every other rule kind; `etch board apply` reads them back in any spelling.
 - Altium 26.12 answers every .NET type test on its objects (`is`, `as`, type patterns) with "yes"; only a later call
   on the wrong kind fails with "Interface not supported". Code that told kinds apart that way now checks Altium's
   object id first (new `AltiumCast` helper): diagnostic resolution of PCB messages, pad/via/polygon lookups in PCB

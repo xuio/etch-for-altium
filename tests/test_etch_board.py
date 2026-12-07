@@ -182,3 +182,23 @@ def test_short_form_edit_is_sent_in_the_writer_shape():
     assert changes["impedance_profiles"][0]["trace_width_nm"] == 250000
     with pytest.raises(ValueError, match="gap and gap_nm"):
         etch_board.expand({"rules": [{"name": "C", "kind": "Clearance", "properties": {"gap": "1mm", "gap_nm": 1}}]})
+
+
+def test_mask_and_silk_rules_pull_with_altium_kind_names_and_round_trip():
+    current = copy.deepcopy(CURRENT)
+    current["rules"] = [
+        {"name": "Sliver", "kind": "minimum-solder-mask-sliver", "scope1": "All", "scope2": "All", "enabled": True,
+         "comment": "", "properties": {"min_sliver_nm": 101600}},
+        {"name": "SilkMask", "kind": "silk-to-solder-mask-clearance", "scope1": "IsPad", "scope2": "All", "enabled": True,
+         "comment": "", "properties": {"gap_nm": 50800, "clearance_to_exposed_copper": True}},
+        {"name": "SilkSilk", "kind": "silk-to-silk-clearance", "scope1": "All", "scope2": "All", "enabled": True,
+         "comment": "", "properties": {"gap_nm": 152400}}]
+    short = etch_board.compact(current)
+    assert [rule["kind"] for rule in short["rules"]] == [
+        "MinimumSolderMaskSliver", "SilkToSolderMaskClearance", "SilkToSilkClearance"]
+    assert short["rules"][0]["properties"] == {"min_sliver": "0.1016mm"}
+    assert short["rules"][1]["properties"] == {"gap": "0.0508mm", "clearance_to_exposed_copper": True}
+    restored = etch_board.expand(short, current)
+    assert restored["rules"] == current["rules"]
+    for spelling in ("eRule_MinimumSolderMaskSliver", "minimum-solder-mask-sliver", "Minimum Solder Mask Sliver"):
+        assert etch_board.expand({"rules": [{"name": "S", "kind": spelling}]})["rules"][0]["kind"] == "minimum-solder-mask-sliver"
