@@ -257,6 +257,8 @@ internal static class PanelActions
         var foreign = 0;
         var outline = PCB.IPCB_BoardHelper.GetState_BoardOutline(board);
         var outlineId = outline is null ? null : ((PCB.IPCB_Primitive)outline).GetState_UniqueId();
+        var outlinePoints = ReadOutline(board);
+        long[]? outlineBox = outlinePoints.Length == 0 ? null : [outlinePoints.Min(p => p[0]), outlinePoints.Min(p => p[1]), outlinePoints.Max(p => p[0]), outlinePoints.Max(p => p[1])];
         foreach (var value in PcbTopologyActions.Objects(board))
         {
             var kind = AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID());
@@ -283,17 +285,23 @@ internal static class PanelActions
                     NativeUnits.CoordToNanometers(track.GetState_X2()), NativeUnits.CoordToNanometers(track.GetState_Y2()), NativeUnits.CoordToNanometers(track.GetState_Width()))));
             }
             else if (kind == "eRegionObject" && ((PCB.IPCB_Region)value).Internal_GetState_Kind() == (int)AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout")
+                && string.IsNullOrWhiteSpace(value.GetState_UniqueId()))
+                continue;   // Altium's own outline-derived region (no unique id, spans the board shape); not panel content
+            else if (kind == "eRegionObject" && ((PCB.IPCB_Region)value).Internal_GetState_Kind() == (int)AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout")
                 && PCB.IPCB_RegionHelper.GetMainContour((PCB.IPCB_Region)value) is { } contour)
             {
                 var xs = Enumerable.Range(0, contour.GetState_Count()).Select(index => NativeUnits.CoordToNanometers(contour.GetState_PointX(index))).ToArray();
                 var ys = Enumerable.Range(0, contour.GetState_Count()).Select(index => NativeUnits.CoordToNanometers(contour.GetState_PointY(index))).ToArray();
                 var rectangle = xs.Length == 4 && xs.Distinct().Count() == 2 && ys.Distinct().Count() == 2;
+                // A cutout region spanning the whole board shape is Altium's own derived region, not a panel slot.
+                if (rectangle && outlineBox is { } box && Same([xs.Min(), ys.Min(), xs.Max(), ys.Max()], box))
+                    continue;
                 cutouts.Add(new Owned(value, rectangle ? [xs.Min(), ys.Min(), xs.Max(), ys.Max()] : [.. xs, .. ys]));
             }
             else
                 foreign++;
         }
-        return new State([.. boards], ReadOutline(board), [.. pads], [.. lines], [.. cutouts], foreign);
+        return new State([.. boards], outlinePoints, [.. pads], [.. lines], [.. cutouts], foreign);
     }
 
     static Embedded ReadEmbedded(PCB.IPCB_EmbeddedBoard value)
