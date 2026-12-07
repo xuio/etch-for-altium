@@ -227,7 +227,9 @@ internal static class OutJobOutputsActions
                 var copper = (v6 >= top && v6 <= bottom) || (v6 >= plane1 && v6 <= plane16);
                 if (!copper)
                     continue;
-                long? native = layer is PCB.IPCB_LayerObject legacy ? Convert.ToInt64(PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy).GetID()) : null;
+                // Every stack layer object is a legacy layer object (as in DesignPcbStateActions); its native V7 id is
+                // used when it is already a plot-set id, else the stock numbering below.
+                long? native = Convert.ToInt64(PCB.IPCB_LayerObjectHelper.V7_LayerID((PCB.IPCB_LayerObject)(object)layer).GetID());
                 var id = Etch.ProviderData.OutputerGenerationCore.GerberLayerId(v6, top, bottom, plane1, native);
                 LastCopperLayers.Add(new { v6, native_id = native, plot_id = id });
                 ids.Add(id);
