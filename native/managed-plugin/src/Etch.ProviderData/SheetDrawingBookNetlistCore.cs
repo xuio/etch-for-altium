@@ -63,7 +63,9 @@ public static class SheetDrawingBookNetlistCore
                 var key = physicalExpected ? physicalKey! : logicalExpected ? logicalKey! : physicalKey ?? logicalKey!;
                 if (noErcMembers?.Contains(key) == true && pins.Count == 1 && !expected.ContainsKey(key))
                     continue;
-                if (!actual.TryAdd(key, name))
+                // Altium can list an unconnected pin of a child sheet twice under the same net name; that is one
+                // membership, not a duplicate. A pin under two different net names stays unresolved.
+                if (!actual.TryAdd(key, name) && !string.Equals(actual[key], name, StringComparison.OrdinalIgnoreCase))
                     unresolved.Add(new JsonObject { ["reason"] = "COMPILED_PIN_DUPLICATE", ["member"] = key, ["net"] = name });
             }
         }
