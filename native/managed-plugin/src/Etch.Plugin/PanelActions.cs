@@ -23,6 +23,8 @@ internal static class PanelActions
         JsonFields.Only(parameters, "pcb.panel.inspect params", "path", "artifact_path");
         var context = PcbTopologyActions.Open(client, parameters);
         var state = Read(context.Board, null);
+        // Altium opens each embedded board's source document with the panel; they are this job's documents.
+        AutomationModule.LeaseDocumentPaths(state.Boards.Select(value => value.DocumentPath).Where(File.Exists).ToArray());
         return InspectionArtifacts.Complete(parameters, new
         {
             schema = "org.etch.pcb-panel-state",
@@ -44,6 +46,7 @@ internal static class PanelActions
         {
             var context = PcbTopologyActions.Open(client, parameters);
             state = Read(context.Board, layout.ScoreLayer);
+            AutomationModule.LeaseDocumentPaths(state.Boards.Select(value => value.DocumentPath).Where(File.Exists).ToArray());
         }
         var changes = Diff(layout, state, exists);
         var member = project is null ? (bool?)null : IsMember(project, path);
@@ -101,6 +104,7 @@ internal static class PanelActions
             }
             var context = PcbTopologyActions.Open(client, Element(new { path }), true);
             var before = Read(context.Board, layout.ScoreLayer);
+            AutomationModule.LeaseDocumentPaths(before.Boards.Select(value => value.DocumentPath).Where(File.Exists).ToArray());
             var changes = Diff(layout, before, true);
             if (changes.Count > 0)
             {
@@ -151,6 +155,24 @@ internal static class PanelActions
             }
             throw;
         }
+    }
+
+    /// <summary>Altium opens every embedded board's source document with a panel PcbDoc; lease them for the job so a
+    /// render or inspection of a panel is not an unexpected-document lifecycle failure. No-op for other documents.</summary>
+    internal static void LeaseEmbeddedSources(IClient client, string path)
+    {
+        if (!path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+            return;
+        if ((IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path)) is null)
+            return;
+        var server = PCB.GlobalVars.PCBServer;
+        var board = server is null ? null : PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path);
+        if (board is null)
+            return;
+        var sources = PcbTopologyActions.Objects(board).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) == "eEmbeddedBoardObject")
+            .Select(value => ((PCB.IPCB_EmbeddedBoard)value).GetState_DocumentPath() ?? "").Where(File.Exists).ToArray();
+        if (sources.Length > 0)
+            AutomationModule.LeaseDocumentPaths(sources);
     }
 
     // ------------------------------------------------------------------ desired state

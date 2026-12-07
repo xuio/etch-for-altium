@@ -171,6 +171,8 @@ internal static partial class RenderActions
     {
         JsonFields.Only(parameters, "render.document params", "path", "output_directory", "width", "height", "force", "views", "layers", "selected_unique_ids", "resource_type", "resource_id", "resource_sha256", "highlight", "pcb_region_nm", "pcb_region_frame", "camera", "sch_region_mils", "projection", "drc");
         var style = new RenderStyle(ReadPerspective(parameters), JsonFields.Bool(parameters, "drc", false));
+        if (parameters.TryGetProperty("path", out var renderPath) && renderPath.ValueKind == JsonValueKind.String)
+            PanelActions.LeaseEmbeddedSources(client, ServerConfig.Load().RequireAllowedPath(renderPath.GetString() ?? ""));
         if (!style.DrcMarkers)
         {
             using var plain = new RenderStyleScope(style);
