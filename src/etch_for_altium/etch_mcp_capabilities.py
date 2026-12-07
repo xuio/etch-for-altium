@@ -737,7 +737,17 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "differential_constraints": "value", "net_constraints": "value",
         "path": "design-doc", "project_path": "design-doc", "sample_limit": "value",
     }),
+    'pcb.routing.interactive.apply': _d('write-design', {
+        "allow_drc_delta": "value", "allow_other_copper_changes": "value", "also_nets": "value", "conflict_mode": "value",
+        "corner_style": "value", "expected_sha256": "handle", "id": "value", "input": "value", "managed_prefix": "value",
+        "net": "value", "path": "design-doc", "points": "value", "process": "value", "select_pads": "value", "settle_ms": "value",
+    }),
     'pcb.routing.interactive.inspect': _d('read', {"all_keys": "value"}),
+    'pcb.routing.interactive.plan': _d('read', {
+        "allow_drc_delta": "value", "allow_other_copper_changes": "value", "also_nets": "value", "conflict_mode": "value",
+        "corner_style": "value", "expected_sha256": "handle", "id": "value", "input": "value", "managed_prefix": "value",
+        "net": "value", "path": "design-doc", "points": "value", "process": "value", "select_pads": "value", "settle_ms": "value",
+    }),
     'pcb.routing.process.apply': _d('write-design', {
         "allow_drc_delta": "value", "allow_other_copper_changes": "value", "component": "value", "expected_sha256": "handle",
         "id": "value", "managed_prefix": "value", "nets": "value", "operation": "value", "path": "design-doc", "route_id": "value",

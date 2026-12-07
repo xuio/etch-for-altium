@@ -29,6 +29,13 @@ internal static class NativeProcessPolicy
         "PCB:ManualRoute", "PCB:Fanout", "ActiveRouteOptions:ActiveRouteCmd", "PCB:Gloss", "PCB:Retrace"
     };
 
+    /// <summary>The interactive router: entered only by pcb.routing.interactive.apply while its hands-off input session
+    /// (notice + real-input guard) is active; the path comes from the caller's picks, never from autorouting.</summary>
+    private static readonly HashSet<string> GovernedInputRouterProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PCB:AdvancedRoute", "PCB:AdvancedDiffPairRoute", "PCB:AdvancedMultiRoute"
+    };
+
     private static readonly HashSet<string> ExcludedActions = new(StringComparer.Ordinal)
     {
         "pcb.route.manual", "pcb.route.interactive", "pcb.diff_pair.route.interactive",
@@ -74,7 +81,12 @@ internal static class NativeProcessPolicy
                 path = normalized,
                 directive
             });
-        if (!GovernedRouterProcesses.Contains(process) && !process.StartsWith("PinSwapper:", StringComparison.OrdinalIgnoreCase))
+        if (GovernedInputRouterProcesses.Contains(process))
+        {
+            if (!CanvasInput.SessionActive)
+                throw new ApiException(409, "GOVERNED_INPUT_SESSION_REQUIRED", "The interactive router is entered only inside a hands-off input session.", new { process });
+        }
+        else if (!GovernedRouterProcesses.Contains(process) && !process.StartsWith("PinSwapper:", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "GOVERNED_INTERACTIVE_PROCESS_NOT_ENUMERATED", process);
         ((IProcessLauncher)client).SendMessage(process, ref parameters, view);
     }
