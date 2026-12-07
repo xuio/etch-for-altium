@@ -16,7 +16,13 @@ public static class PlacementPlanCore
     public const string Version = "1.0.0";
     public const int MaxCandidatesPerRotation = 40000;
     public const long LatticeToleranceNm = 5;
-    static readonly Regex Connector = new(@"^(J|P|CN|X)\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// <summary>A connector opens to one side when its 3D body (else its courtyard) extends past its pin field by at least this
+    /// much on that side and by this much more than on any other side.</summary>
+    public const long OpeningMinNm = 500_000;
+    /// <summary>A room counts as touching a board edge when it reaches the edge line within this distance.</summary>
+    public const long EdgeTouchToleranceNm = 50_000;
+    /// <summary>Default connector designator prefixes: the drawing profile's symbol.designator_prefixes.connector_prefixes.</summary>
+    public static readonly string[] DefaultConnectorPrefixes = ["J", "P", "CN"];
     static readonly Regex GroundNet = new("^(A|D|P|S|C)?(GND|VSS|0V)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public sealed class PlanException(string code, string message) : Exception(message) { public string Code { get; } = code; }
@@ -28,9 +34,19 @@ public static class PlacementPlanCore
         public required long X, Y, Rotation;     // current pose (nm, microdegrees)
         public required long[] Rel;              // courtyard box relative to the origin, footprint frame (rotation 0)
         public required Pin[] Pins;              // pin offsets relative to the origin, footprint frame (rotation 0)
+        public long[]? Body;                     // 3D body box relative to the origin, footprint frame (null: none)
         public bool Movable, Locked, Requested;
+        public bool Connector;                   // connector by designator prefix or by the caller's list
+        public int[]? Opening;                   // connector mating direction in the footprint frame (unit axis vector); null = unknown
+        public long Front;                       // body (else courtyard) extent along Opening from the origin, footprint frame
+        public bool OnEdge;                      // placed with its opening on a board edge (connector_placement edge)
         public long NX, NY, NDelta;              // planned pose: origin and rotation delta (microdegrees, multiple of 90 degrees)
     }
+
+    /// <summary>An axis-parallel board outline segment that the region reaches: outward normal (N), the edge line along the
+    /// normal (Line = edge coordinate projected on N), the span along the edge shared with the region box, and the clip line
+    /// (projected on N) up to which a connector courtyard counts for the region and outline checks.</summary>
+    sealed record Edge(int Nx, int Ny, long Line, long Lo, long Hi, long Clip);
 
     public static JsonObject Build(JsonObject input)
     {
@@ -47,12 +63,26 @@ public static class PlacementPlanCore
         var rotations = input["rotations"]?.GetValue<string>() ?? "any";
         if (rotations is not ("any" or "keep"))
             throw new PlanException("PLACEMENT_PARAMETERS_INVALID", "rotations is any or keep.");
+        var connectorPlacement = input["connector_placement"]?.GetValue<string>() ?? "edge";
+        if (connectorPlacement is not ("edge" or "free"))
+            throw new PlanException("PLACEMENT_PARAMETERS_INVALID", "connector_placement is edge or free.");
+        var edgeOffset = Long(input, "connector_edge_offset_nm", 0);
+        var connectorNames = (input["connectors"] as JsonArray)?.Select(value => value!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        var prefixes = (input["connector_prefixes"] as JsonArray)?.Select(value => value!.GetValue<string>()).ToArray() ?? DefaultConnectorPrefixes;
         var parts = (input["components"] as JsonArray ?? []).Select(value => ParsePart(value!.AsObject(), side)).ToList();
+        foreach (var part in parts)
+        {
+            part.Connector = connectorNames?.Contains(part.Designator) ?? IsConnectorDesignator(part.Designator, prefixes);
+            if (part.Connector)
+                (part.Opening, part.Front) = OpeningOf(part);
+            part.OnEdge = part.Connector && part.Movable && part.Opening is not null && connectorPlacement == "edge";
+        }
         var duplicate = parts.GroupBy(part => part.Designator, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1);
         if (duplicate is not null)
             throw new PlanException("PLACEMENT_DESIGNATOR_AMBIGUOUS", duplicate.Key);
         var movable = parts.Where(part => part.Movable).ToList();
         var regionBox = Bounds(region);
+        var edges = outline is null ? [] : Edges(outline, regionBox);
         var nets = parts.SelectMany(part => part.Pins.Select(pin => pin.Net)).Where(net => net.Length > 0)
             .GroupBy(net => net, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
         var decoupling = Decoupling(parts, movable);
@@ -62,11 +92,26 @@ public static class PlacementPlanCore
         foreach (var part in parts)
             (part.NX, part.NY, part.NDelta) = (part.X, part.Y, 0);
         var unplaced = new List<string>();
+        var reasons = new JsonObject();
         var proposed = input["proposed"] as JsonObject;
-        foreach (var part in proposed is null ? Order(movable, placed, decoupling) : [])
+        // Connectors that open to one side go first: their poses are the most constrained (opening on a board edge
+        // the room reaches, flush), and the rest of the circuit is then placed around them.
+        foreach (var part in proposed is null ? movable.Where(part => part.OnEdge).OrderBy(part => part.Designator, StringComparer.Ordinal).ToArray() : [])
+        {
+            var best = BestOnEdge(part, placed, keepouts, region, outline, edges, edgeOffset, grid, origin, gap, rotations, decoupling, nets, regionBox);
+            if (best is null)
+            {
+                unplaced.Add(part.Designator);
+                reasons[part.Designator] = edges.Length == 0 ? "connector_not_on_edge" : "connector_edge_blocked";
+                continue;
+            }
+            (part.NX, part.NY, part.NDelta) = best.Value;
+            placed.Add(part);
+        }
+        foreach (var part in proposed is null ? Order(movable.Where(part => !part.OnEdge).ToList(), placed, decoupling) : [])
         {
             var best = Best(part, placed, keepouts, region, regionBox, outline, grid, origin, gap, rotations, decoupling, nets);
-            if (best is null) { unplaced.Add(part.Designator); continue; }
+            if (best is null) { unplaced.Add(part.Designator); reasons[part.Designator] = "no_room"; continue; }
             (part.NX, part.NY, part.NDelta) = best.Value;
             placed.Add(part);
         }
@@ -79,14 +124,15 @@ public static class PlacementPlanCore
                 }
         var swaps = 0;
         if (unplaced.Count == 0 && proposed is null)
-            swaps = Swap(movable, parts, keepouts, region, outline, grid, gap, decoupling);
+            swaps = Swap(movable.Where(part => !part.OnEdge).ToList(), parts, keepouts, region, outline, grid, gap, decoupling);
         var result = new JsonObject
         {
             ["schema"] = Schema,
             ["version"] = Version,
             ["mode"] = proposed is null ? "planner" : "native",
             ["region"] = input["region"]?.DeepClone(),
-            ["parameters"] = new JsonObject { ["grid_nm"] = grid, ["grid_origin_nm"] = new JsonArray(origin[0], origin[1]), ["gap_nm"] = gap, ["rotations"] = rotations, ["side"] = side },
+            ["parameters"] = new JsonObject { ["grid_nm"] = grid, ["grid_origin_nm"] = new JsonArray(origin[0], origin[1]), ["gap_nm"] = gap, ["rotations"] = rotations, ["side"] = side,
+                ["connector_placement"] = connectorPlacement, ["connector_edge_offset_nm"] = edgeOffset },
             ["decoupling"] = new JsonArray(decoupling.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => (JsonNode?)new JsonObject
             {
                 ["capacitor"] = pair.Key, ["ic"] = pair.Value.Ic, ["net"] = pair.Value.Net, ["ic_pin"] = pair.Value.IcPin
@@ -98,13 +144,15 @@ public static class PlacementPlanCore
         {
             result["status"] = "infeasible";
             result["unplaced"] = new JsonArray(unplaced.Select(value => (JsonNode?)value).ToArray());
+            result["reasons"] = reasons;
+            result["connectors"] = Connectors(parts, false, edges, edgeOffset);
             result["moves"] = new JsonArray();
             result["score"] = new JsonObject { ["ratsnest_before_mm"] = Mm(before), ["overlaps_before"] = (int)overlapsBefore };
             return result;
         }
         // Stability: an already legal placement that the plan does not beat by more than 1 % stays as it is, so planning
         // the applied result again proposes no change.
-        if (proposed is null && CurrentIsLegal(movable, parts, keepouts, region, outline, grid, origin, gap)
+        if (proposed is null && CurrentIsLegal(movable, parts, keepouts, region, outline, grid, origin, gap, edges, edgeOffset)
             && Total(parts, decoupling, true) >= Total(parts, decoupling, false) * 0.99 - 1)
             foreach (var part in movable)
                 (part.NX, part.NY, part.NDelta) = (part.X, part.Y, 0);
@@ -126,6 +174,7 @@ public static class PlacementPlanCore
         if (proposed?["$arranged"] is { } arranged)
             result["native_arranged"] = arranged.GetValue<bool>();
         result["status"] = moves.Count == 0 ? "no-change" : "planned";
+        result["connectors"] = Connectors(parts, true, edges, edgeOffset);
         result["moves"] = moves;
         result["unchanged"] = unchanged;
         result["score"] = new JsonObject
@@ -134,7 +183,7 @@ public static class PlacementPlanCore
             ["ratsnest_after_mm"] = Mm(after),
             ["overlaps_before"] = (int)overlapsBefore,
             ["overlaps_after"] = (int)Overlaps(parts, gap, true),
-            ["outside_region_after"] = movable.Count(part => !Inside(World(part, true), region, null)),
+            ["outside_region_after"] = movable.Count(part => !Inside(Fitted(part, true, edges, edgeOffset), region, null)),
             ["swaps"] = swaps
         };
         return result;
@@ -158,6 +207,8 @@ public static class PlacementPlanCore
             var r = Unrotate(p[0] - at[0], p[1] - at[1], rotation);
             return new Pin(pin["pin"]?.GetValue<string>() ?? "", pin["net"]?.GetValue<string>() ?? "", r[0], r[1]);
         }).OrderBy(pin => pin.Name, StringComparer.Ordinal).ThenBy(pin => pin.Rx).ThenBy(pin => pin.Ry).ToArray();
+        var body = (row["body_points_nm"] as JsonArray ?? []).Select(value => Point(value, designator + ".body_points_nm"))
+            .Select(point => Unrotate(point[0] - at[0], point[1] - at[1], rotation)).ToArray();
         var partSide = row["side"]?.GetValue<string>() ?? "top";
         var requested = row["move"]?.GetValue<bool>() ?? false;
         var locked = row["locked"]?.GetValue<bool>() ?? false;
@@ -166,6 +217,7 @@ public static class PlacementPlanCore
             Designator = designator, Address = row["address"]?.GetValue<string>() ?? "", Side = partSide,
             X = at[0], Y = at[1], Rotation = rotation,
             Rel = [rel.Min(p => p[0]), rel.Min(p => p[1]), rel.Max(p => p[0]), rel.Max(p => p[1])],
+            Body = body.Length < 2 ? null : [body.Min(p => p[0]), body.Min(p => p[1]), body.Max(p => p[0]), body.Max(p => p[1])],
             Pins = pins, Requested = requested, Locked = locked, Movable = requested && !locked && partSide == side
         };
     }
@@ -390,7 +442,7 @@ public static class PlacementPlanCore
             cost += 4 * (Math.Abs(supply.X - (target[0] + ic.NX)) + (double)Math.Abs(supply.Y - (target[1] + ic.NY)));
         }
         var box = World(part, true);
-        if (Connector.IsMatch(part.Designator))
+        if (part.Connector && !part.OnEdge)
             cost += 2.0 * Math.Min(Math.Min(box[0] - region[0], region[2] - box[2]), Math.Min(box[1] - region[1], region[3] - box[3]));
         var spread = Math.Abs((box[0] + box[2]) / 2 - centre[0]) + (double)Math.Abs((box[1] + box[3]) / 2 - centre[1]);
         return cost + (connected ? 0.05 : 1.0) * spread;
@@ -433,6 +485,150 @@ public static class PlacementPlanCore
         return best is null ? null : (best.Value.X, best.Value.Y, best.Value.Delta);
     }
 
+    // ---------- connectors on the board edge ----------
+
+    static readonly (int X, int Y, string Name)[] Directions = [(1, 0, "+x"), (0, 1, "+y"), (-1, 0, "-x"), (0, -1, "-y")];
+
+    public static bool IsConnectorDesignator(string designator, IEnumerable<string> prefixes) =>
+        prefixes.Any(prefix => designator.Length > prefix.Length && designator.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && char.IsAsciiDigit(designator[prefix.Length]));
+
+    /// <summary>Mating direction of a connector in its footprint frame: the side where the 3D body (else the courtyard) reaches
+    /// furthest past the pin field (USB, RJ45, right-angle headers and jacks: the mouth is ahead of the pads). Unknown when no
+    /// side wins by OpeningMinNm (vertical headers, symmetric bodies). Front = the body's extent along that side.</summary>
+    static (int[]?, long) OpeningOf(Part part)
+    {
+        if (part.Pins.Length == 0)
+            return (null, 0);
+        var b = part.Body ?? part.Rel;
+        long px1 = part.Pins.Min(pin => pin.Rx), py1 = part.Pins.Min(pin => pin.Ry), px2 = part.Pins.Max(pin => pin.Rx), py2 = part.Pins.Max(pin => pin.Ry);
+        long[] reach = [b[2] - px2, b[3] - py2, px1 - b[0], py1 - b[1]];
+        long[] front = [b[2], b[3], -b[0], -b[1]];
+        var order = Enumerable.Range(0, 4).OrderByDescending(index => reach[index]).ToArray();
+        if (reach[order[0]] < OpeningMinNm || reach[order[0]] - reach[order[1]] < OpeningMinNm)
+            return (null, 0);
+        return ([Directions[order[0]].X, Directions[order[0]].Y], front[order[0]]);
+    }
+
+    static string DirectionName(int x, int y) => Directions.First(d => d.X == x && d.Y == y).Name;
+
+    /// <summary>Axis-parallel outline segments that the region box reaches (within EdgeTouchToleranceNm) from the board side,
+    /// with a shared span along the edge. Outline arcs and slanted segments are not edges for connectors.</summary>
+    static Edge[] Edges(long[][] outline, long[] rb)
+    {
+        double area = 0;
+        for (var i = 0; i < outline.Length; i++)
+        {
+            var (a, b) = (outline[i], outline[(i + 1) % outline.Length]);
+            area += (double)a[0] * b[1] - (double)b[0] * a[1];
+        }
+        var orientation = area > 0 ? 1 : -1;
+        var edges = new List<Edge>();
+        for (var i = 0; i < outline.Length; i++)
+        {
+            var (a, b) = (outline[i], outline[(i + 1) % outline.Length]);
+            int nx, ny; long line, lo, hi;
+            if (a[0] == b[0] && a[1] != b[1]) { nx = Math.Sign(b[1] - a[1]) * orientation; ny = 0; line = a[0] * nx; lo = Math.Max(Math.Min(a[1], b[1]), rb[1]); hi = Math.Min(Math.Max(a[1], b[1]), rb[3]); }
+            else if (a[1] == b[1] && a[0] != b[0]) { nx = 0; ny = -Math.Sign(b[0] - a[0]) * orientation; line = a[1] * ny; lo = Math.Max(Math.Min(a[0], b[0]), rb[0]); hi = Math.Min(Math.Max(a[0], b[0]), rb[2]); }
+            else continue;
+            // Region extent along the outward normal (outer) and against it (inner, the board side).
+            long outer = nx > 0 ? rb[2] : nx < 0 ? -rb[0] : ny > 0 ? rb[3] : -rb[1];
+            long inner = nx > 0 ? rb[0] : nx < 0 ? -rb[2] : ny > 0 ? rb[1] : -rb[3];
+            if (hi > lo && inner < line && outer >= line - EdgeTouchToleranceNm)
+                edges.Add(new Edge(nx, ny, line, lo, hi, Math.Min(line, outer)));
+        }
+        return edges.ToArray();
+    }
+
+    /// <summary>The courtyard part beyond the edge clip line does not count for the region and outline checks: a flush
+    /// connector's courtyard (and a mouth that overhangs by design) may reach past the board edge.</summary>
+    static long[] Clip(long[] box, Edge edge) => (edge.Nx, edge.Ny) switch
+    {
+        (1, _) => [box[0], box[1], Math.Min(box[2], edge.Clip), box[3]],
+        (-1, _) => [Math.Max(box[0], -edge.Clip), box[1], box[2], box[3]],
+        (_, 1) => [box[0], box[1], box[2], Math.Min(box[3], edge.Clip)],
+        _ => [box[0], Math.Max(box[1], -edge.Clip), box[2], box[3]]
+    };
+
+    /// <summary>The edge an edge connector sits flush on at its (planned or current) pose: its opening faces the edge's outward
+    /// normal and its front lies edgeOffset inside the edge line (within the lattice tolerance).</summary>
+    static Edge? EdgeOf(Part part, bool planned, Edge[] edges, long edgeOffset)
+    {
+        if (part.Opening is null)
+            return null;
+        var (x, y) = planned ? (part.NX, part.NY) : (part.X, part.Y);
+        var facing = Rotate(part.Opening[0], part.Opening[1], Turn(part, planned));
+        foreach (var edge in edges)
+            if (facing[0] == edge.Nx && facing[1] == edge.Ny && Math.Abs(x * edge.Nx + y * edge.Ny - (edge.Line - edgeOffset - part.Front)) <= 2 * LatticeToleranceNm)
+                return edge;
+        return null;
+    }
+
+    /// <summary>Courtyard box used for the region and outline checks: an edge connector's box clipped at its edge.</summary>
+    static long[] Fitted(Part part, bool planned, Edge[] edges, long edgeOffset) =>
+        part.OnEdge && EdgeOf(part, planned, edges, edgeOffset) is { } edge ? Clip(World(part, planned), edge) : World(part, planned);
+
+    static bool RotationAllowed(Part part, long turn, string rotations) =>
+        rotations == "keep" ? turn == part.Rotation
+        : part.Side == "bottom" ? turn == part.Rotation || turn == Normalize(part.Rotation + 180_000_000)
+        : true;
+
+    /// <summary>Best flush pose of an edge connector: for every edge the region reaches, the rotation that turns the opening
+    /// outward, the origin that puts the front edgeOffset inside the edge line, and every grid position along the shared span;
+    /// legal = no courtyard overlap (gap), off keepouts, the clipped courtyard inside the region and the outline.</summary>
+    static (long, long, long)? BestOnEdge(Part part, List<Part> placed, long[][] keepouts, long[][] region, long[][]? outline, Edge[] edges, long edgeOffset,
+        long grid, long[] origin, long gap, string rotations, Dictionary<string, Decap> decoupling, Dictionary<string, int> nets, long[] regionBox)
+    {
+        var centre = new[] { (regionBox[0] + regionBox[2]) / 2, (regionBox[1] + regionBox[3]) / 2 };
+        (double Cost, long X, long Y, long Delta)? best = null;
+        foreach (var edge in edges)
+        {
+            var turn = new long[] { 0, 90_000_000, 180_000_000, 270_000_000 }.FirstOrDefault(value =>
+            {
+                var r = Rotate(part.Opening![0], part.Opening[1], value);
+                return r[0] == edge.Nx && r[1] == edge.Ny;
+            }, -1);
+            if (turn < 0 || !RotationAllowed(part, turn, rotations))
+                continue;
+            var delta = Normalize(turn - part.Rotation);
+            var rel = RotateBox(part.Rel, turn);
+            var perp = edge.Line - edgeOffset - part.Front;
+            var vertical = edge.Nx != 0;
+            var axis = vertical ? 1 : 0;
+            var t0 = origin[axis] + Ceil(edge.Lo - (vertical ? rel[1] : rel[0]) - origin[axis], grid);
+            var t1 = origin[axis] + Floor(edge.Hi - (vertical ? rel[3] : rel[2]) - origin[axis], grid);
+            for (var t = t0; t <= t1; t += grid)
+            {
+                (part.NX, part.NY, part.NDelta) = vertical ? (perp * edge.Nx, t, delta) : (t, perp * edge.Ny, delta);
+                var box = World(part, true);
+                if (placed.Any(other => Overlap(box, World(other, true), gap)) || keepouts.Any(keepout => Overlap(box, keepout, 0))
+                    || !Inside(Clip(box, edge), region, outline))
+                    continue;
+                var cost = Cost(part, placed, decoupling, nets, centre, regionBox);
+                if (best is null || cost < best.Value.Cost - 1e-6)
+                    best = (cost, part.NX, part.NY, delta);
+            }
+        }
+        return best is null ? null : (best.Value.X, best.Value.Y, best.Value.Delta);
+    }
+
+    static JsonArray Connectors(List<Part> parts, bool planned, Edge[] edges, long edgeOffset) =>
+        new(parts.Where(part => part.Connector && part.Requested).OrderBy(part => part.Designator, StringComparer.Ordinal).Select(part =>
+        {
+            var row = new JsonObject
+            {
+                ["designator"] = part.Designator,
+                ["opening"] = part.Opening is null ? null : DirectionName(part.Opening[0], part.Opening[1]),
+                ["placement"] = !part.Movable ? "not-moved" : part.OnEdge ? "edge" : part.Opening is null ? "opening-unknown" : "free"
+            };
+            if (planned && EdgeOf(part, true, edges, edgeOffset) is { } edge)
+            {
+                row["edge_normal"] = DirectionName(edge.Nx, edge.Ny);
+                row["edge_line_nm"] = edge.Line * (edge.Nx + edge.Ny);
+            }
+            return (JsonNode?)row;
+        }).ToArray());
+
     static long Ceil(long value, long grid) => (long)Math.Ceiling(value / (double)grid) * grid;
     static long Floor(long value, long grid) => (long)Math.Floor(value / (double)grid) * grid;
 
@@ -473,11 +669,24 @@ public static class PlacementPlanCore
         return swaps;
     }
 
-    static bool CurrentIsLegal(List<Part> movable, List<Part> parts, long[][] keepouts, long[][] region, long[][]? outline, long grid, long[] origin, long gap) =>
+    static bool CurrentIsLegal(List<Part> movable, List<Part> parts, long[][] keepouts, long[][] region, long[][]? outline, long grid, long[] origin, long gap,
+        Edge[] edges, long edgeOffset) =>
         movable.All(part =>
         {
             // Boxes shrink by the lattice tolerance: Altium's coordinate rounding may move a placed part a few nanometres.
             var box = Shrink(World(part, false));
+            bool onGrid;
+            if (part.OnEdge)
+            {
+                // An edge connector is legal only flush on an edge it opens to; on the grid along that edge only.
+                var edge = EdgeOf(part, false, edges, edgeOffset);
+                if (edge is null)
+                    return false;
+                onGrid = edge.Nx != 0 ? OnGrid(part.Y - origin[1], grid) : OnGrid(part.X - origin[0], grid);
+                if (!onGrid || keepouts.Any(keepout => Overlap(box, keepout, 0)) || !Inside(Shrink(Clip(World(part, false), edge)), region, outline))
+                    return false;
+                return !parts.Any(other => !ReferenceEquals(other, part) && other.Side == part.Side && Overlap(box, Shrink(World(other, false)), gap));
+            }
             return OnGrid(part.X - origin[0], grid) && OnGrid(part.Y - origin[1], grid) && Inside(box, region, outline)
                 && !keepouts.Any(keepout => Overlap(box, keepout, 0))
                 && !parts.Any(other => !ReferenceEquals(other, part) && other.Side == part.Side && Overlap(box, Shrink(World(other, false)), gap));

@@ -262,3 +262,116 @@ def test_lattice_rounded_origins_still_count_as_placed(tmp_path):
         q["courtyard_points_nm"] = [[box[0] + 1, box[1] - 1], [box[2] + 1, box[3] - 1]]
         again.append(q)
     assert plan(board(again), tmp_path)["status"] == "no-change"
+
+
+# ---------- connectors on the board edge ----------
+
+def turn_points(points, quarter):
+    for _ in range(quarter % 4):
+        points = [(-y, x) for x, y in points]
+    return points
+
+
+def usb(designator="J1", at=(40, 40), rotation=0, **kw):
+    """A top-mount USB-C receptacle: SMD row at y = 0, shell pins behind and beside it, the body (mouth) reaching 7.35 mm
+    ahead (+Y at rotation 0), lead tails 0.4 mm behind; courtyard = body + 0.25 mm."""
+    pins = [("1", "VIN", -2.4, 0), ("4", "GND", 2.4, 0), ("5", "SHIELD", -4.3, 0.6), ("5", "SHIELD", 4.3, 0.6),
+            ("5", "SHIELD", -4.3, 4.75), ("5", "SHIELD", 4.3, 4.75)]
+    body = [(-4.47, -0.4), (4.47, 7.35)]
+    court = [(-4.72, -0.65), (4.72, 7.6)]
+    q = rotation // 90
+    x, y = at[0] * MM, at[1] * MM
+    world = lambda pts: [[x + int(round(px * MM)), y + int(round(py * MM))] for px, py in turn_points(pts, q)]
+    row = {"designator": designator, "address": "pcb/component/c-" + designator.lower(), "at_nm": [x, y],
+           "rotation_udeg": rotation * 1_000_000, "side": "top", "locked": False, "move": True,
+           "courtyard_points_nm": world(court), "body_points_nm": world(body),
+           "pins": [{"pin": n, "net": net, "at_nm": p} for (n, net, _, _), p in zip(pins, world([(dx, dy) for _, _, dx, dy in pins]))]}
+    row.update(kw)
+    return row
+
+
+def edge_board(parts, room=(0, 2, 20, 14), outline=(0, 0, 30, 20), **extra):
+    x1, y1, x2, y2 = (v * MM for v in outline)
+    return board(parts, room=room, board_outline_nm=[[x1, y1], [x2, y1], [x2, y2], [x1, y2]], **extra)
+
+
+def with_usb(start=None):
+    parts = scrambled()
+    parts[3] = start or usb()
+    return parts
+
+
+def j1(result):
+    return next(move["to"] for move in result["moves"] if move["designator"] == "J1")
+
+
+def test_connector_opens_outward_flush_on_the_board_edge_the_room_reaches(tmp_path):
+    data = edge_board(with_usb())
+    result = plan(data, tmp_path)
+    assert result["status"] == "planned"
+    to = j1(result)
+    # Opening +Y turned to face the left board edge (-X): rotation 90; mouth front (7.35 mm ahead) on x = 0.
+    assert to["rotation_udeg"] == 90_000_000 and to["at_nm"][0] == 7_350_000
+    assert (to["at_nm"][1] - 0) % 500_000 == 0
+    report = {row["designator"]: row for row in result["connectors"]}
+    assert report["J1"] == {"designator": "J1", "opening": "+y", "placement": "edge", "edge_normal": "-x", "edge_line_nm": 0}
+    assert result["score"]["outside_region_after"] == 0 and result["score"]["overlaps_after"] == 0
+
+
+def test_connector_turns_to_the_bottom_edge_and_keeps_the_offset(tmp_path):
+    data = edge_board(with_usb(), room=(2, 0, 20, 14), connector_edge_offset_nm=300_000)
+    to = j1(plan(data, tmp_path))
+    # Opening +Y faces -Y at rotation 180; the front sits 0.3 mm inside the bottom edge (y = 0).
+    assert to["rotation_udeg"] == 180_000_000 and to["at_nm"][1] == 7_350_000 + 300_000
+
+
+def test_edge_connector_ignores_its_start_rotation(tmp_path):
+    first = j1(plan(edge_board(with_usb()), tmp_path))
+    second = j1(plan(edge_board(with_usb(usb(rotation=270, at=(35, 35)))), tmp_path))
+    assert first == second
+
+
+def test_room_off_the_board_edge_reports_connector_not_on_edge(tmp_path):
+    result = plan(edge_board(with_usb(), room=(2, 2, 20, 14)), tmp_path)
+    assert result["status"] == "infeasible" and result["moves"] == []
+    assert result["reasons"] == {"J1": "connector_not_on_edge"} and result["unplaced"] == ["J1"]
+
+
+def test_free_connector_placement_and_unknown_opening_keep_the_room_edge_pull(tmp_path):
+    result = plan(edge_board(with_usb(), room=(2, 2, 20, 14), connector_placement="free"), tmp_path)
+    assert result["status"] == "planned"
+    assert {row["designator"]: row["placement"] for row in result["connectors"]} == {"J1": "free"}
+    header = plan(edge_board(scrambled(), room=(2, 2, 20, 14)), tmp_path)   # symmetric J1: opening unknown
+    assert header["status"] == "planned" and header["connectors"][0]["placement"] == "opening-unknown"
+
+
+def test_connector_list_and_prefixes_decide_what_is_a_connector(tmp_path):
+    parts = with_usb()
+    parts[3]["designator"] = "USB1"
+    result = plan(edge_board(parts, room=(2, 2, 20, 14)), tmp_path)
+    assert result["status"] == "planned" and result["connectors"] == []
+    named = plan(edge_board(parts, room=(2, 2, 20, 14), connectors=["USB1"]), tmp_path)
+    assert named["reasons"] == {"USB1": "connector_not_on_edge"}
+
+
+def test_applied_edge_placement_replans_to_no_change(tmp_path):
+    data = edge_board(with_usb())
+    result = plan(data, tmp_path)
+    moved = {move["designator"]: move["to"] for move in result["moves"]}
+    again = []
+    for p in data["components"]:
+        to = moved[p["designator"]]
+        q = json.loads(json.dumps(p))
+        quarter = (to["rotation_udeg"] - p["rotation_udeg"]) % 360_000_000 // 90_000_000
+        ox, oy = p["at_nm"]
+        for key in ("courtyard_points_nm", "body_points_nm"):
+            if key in q:
+                q[key] = [[to["at_nm"][0] + rx + 1, to["at_nm"][1] + ry - 1]
+                          for rx, ry in turn_points([(px - ox, py - oy) for px, py in p[key]], quarter)]
+        for pin in q["pins"]:
+            (rx, ry), = turn_points([(pin["at_nm"][0] - ox, pin["at_nm"][1] - oy)], quarter)
+            pin["at_nm"] = [to["at_nm"][0] + rx + 1, to["at_nm"][1] + ry - 1]
+        q["at_nm"] = [to["at_nm"][0] + 1, to["at_nm"][1] - 1]   # Altium's lattice rounding
+        q["rotation_udeg"] = to["rotation_udeg"]
+        again.append(q)
+    assert plan(edge_board(again), tmp_path)["status"] == "no-change"

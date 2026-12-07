@@ -799,14 +799,26 @@ widen what a request may do.
   `designators`, `grid_mm` (default 0.5, relative to the board origin), `gap_mm` (default 0, courtyard to courtyard),
   `courtyard_layers` (default `["Mechanical 15"]`, the profile's `footprint.layers.courtyard`),
   `courtyard_margin_mm` (default 0.25: the fallback courtyard is the pads and 3D bodies grown by it),
-  `rotations` (`any` = 0/90/180/270, bottom side current and +180; `keep`) and `mode` (`planner` default, `native`).
-  The planner places greedily in connectivity order (largest, most connected parts first; a two-pin capacitor between
-  a ground net and an IC supply net follows its IC and is pulled to that pin; connectors are pulled to the region
-  edge), then swaps pairs while the Manhattan ratsnest drops. Hard constraints: no courtyard overlap (gap), inside
+  `rotations` (`any` = 0/90/180/270, bottom side current and +180; `keep`), `mode` (`planner` default, `native`),
+  `connectors` (designators; default = designators with the profile's connector prefixes J, P, CN followed by a
+  digit), `connector_placement` (`edge` default, `free`) and `connector_edge_offset_mm` (default 0: flush).
+  Connector opening: the side where the connector's 3D body (else its courtyard) reaches at least 0.5 mm further past
+  its pin field than on any other side (USB, RJ45, right-angle headers and jacks: the mouth ahead of the pads); none
+  when no side wins (vertical headers). With `edge`, a connector with an opening is placed first, on a straight board
+  outline edge that the region reaches (within 0.05 mm), turned so the opening faces out of the board, its body front
+  `connector_edge_offset_mm` inside the edge line (negative = overhang) and on the grid along the edge; its courtyard
+  beyond the edge does not count for the region and outline checks (draw the room to the board edge or past it).
+  When the region reaches no board edge the plan is `infeasible` with `reasons` `{"J1": "connector_not_on_edge"}`
+  (`connector_edge_blocked` when the edge is full); lock the connector, name other `connectors` or use `free`.
+  Connectors without an opening, and all connectors with `free`, are pulled to the region edge like before.
+  The planner then places greedily in connectivity order (largest, most connected parts first; a two-pin capacitor
+  between a ground net and an IC supply net follows its IC and is pulled to that pin), then swaps pairs (never an edge
+  connector) while the Manhattan ratsnest drops. Hard constraints: no courtyard overlap (gap), inside
   the region and the board outline, off board keepouts; locked, unselected and other-side parts stay put and are
   obstacles. An already legal placement that the plan does not beat by more than 1 % is kept, so a replan of an
   applied plan is `no-change`. Output (`org.etch.pcb-placement-plan`): `status` (`planned`, `no-change`,
-  `infeasible` with `unplaced`), `moves` (`designator`, `address`, `from`, `to` on Altium's coordinate lattice),
+  `infeasible` with `unplaced` and `reasons`), `connectors` (`opening` in the footprint frame, `placement` `edge`,
+  `free`, `opening-unknown` or `not-moved`, and the `edge_normal`/`edge_line_nm` it sits on), `moves` (`designator`, `address`, `from`, `to` on Altium's coordinate lattice),
   `decoupling`, `locked_not_moved`, `courtyards` (layer or fallback per part), the board's component clearance rules
   and `score` (`ratsnest_before_mm`, `ratsnest_after_mm`, `overlaps_before/after`, `outside_region_after`, `swaps`).
   Apply: write the moves into a `design.pcb.pull` bundle (`etch_for_altium.placement_moves.apply_placement_moves`,

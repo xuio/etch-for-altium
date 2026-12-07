@@ -714,7 +714,8 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.stackup.apply': _d('write-design', {"expected_sha256": "handle", "layers": "value", "path": "design-doc"}),
     'pcb.placement.plan': _d('read', {
-        "artifact_path": "output-path", "courtyard_layers": "value", "courtyard_margin_mm": "value", "designators": "value",
+        "artifact_path": "output-path", "connector_edge_offset_mm": "value", "connector_placement": "value",
+        "connectors": "value", "courtyard_layers": "value", "courtyard_margin_mm": "value", "designators": "value",
         "gap_mm": "value", "grid_mm": "value", "mode": "value", "path": "design-doc", "rectangle_nm": "value", "room": "value",
         "rotations": "value",
     }),

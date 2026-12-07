@@ -20,7 +20,7 @@ internal static class PcbPlacementActions
     internal static object Plan(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.placement.plan params", "path", "room", "rectangle_nm", "designators", "grid_mm", "gap_mm",
-            "courtyard_layers", "courtyard_margin_mm", "rotations", "mode", "artifact_path");
+            "courtyard_layers", "courtyard_margin_mm", "rotations", "mode", "connectors", "connector_placement", "connector_edge_offset_mm", "artifact_path");
         var path = ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "FIELD_REQUIRED", "path"));
         if (!File.Exists(path) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "PCBDOC_NOT_FOUND", path);
@@ -76,6 +76,12 @@ internal static class PcbPlacementActions
             ["rotations"] = JsonFields.String(parameters, "rotations", "any"),
             ["components"] = new JsonArray(read.Components.Select(value => (JsonNode?)value).ToArray())
         };
+        if (parameters.TryGetProperty("connectors", out _))
+            input["connectors"] = new JsonArray(JsonFields.Strings(parameters, "connectors").Select(value => (JsonNode?)value).ToArray());
+        if (JsonFields.String(parameters, "connector_placement") is { } connectorPlacement)
+            input["connector_placement"] = connectorPlacement;
+        if (parameters.TryGetProperty("connector_edge_offset_mm", out _))
+            input["connector_edge_offset_nm"] = Nm(JsonFields.Double(parameters, "connector_edge_offset_mm", 0));
         if (mode == "native")
             input["proposed"] = NativeArrange(client, path, roomName!, selected);
         JsonObject result;
@@ -112,6 +118,7 @@ internal static class PcbPlacementActions
         var layers = courtyardLayers.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var courtyard = new Dictionary<string, List<long[]>>(StringComparer.Ordinal);
         var outlineFallback = new Dictionary<string, List<long[]>>(StringComparer.Ordinal);
+        var bodies = new Dictionary<string, List<long[]>>(StringComparer.Ordinal);
         var pins = new Dictionary<string, JsonArray>(StringComparer.Ordinal);
         var keepouts = new JsonArray();
         var components = new List<PCB.IPCB_Component>();
@@ -137,6 +144,8 @@ internal static class PcbPlacementActions
                 Add(courtyard, owner, Bounds(value));
             if (id == padId || id == bodyId)
                 Add(outlineFallback, owner, Bounds(value));
+            if (id == bodyId)
+                Add(bodies, owner, Bounds(value));
             if (id == padId)
             {
                 var pad = (PCB.IPCB_Pad)value;
@@ -173,6 +182,8 @@ internal static class PcbPlacementActions
                 ["locked"] = placement["locked"]!.DeepClone(),
                 ["courtyard_source"] = source,
                 ["courtyard_points_nm"] = points,
+                ["body_points_nm"] = new JsonArray((bodies.TryGetValue(uid, out var bodyBoxes) ? bodyBoxes : [])
+                    .SelectMany(box => new JsonNode?[] { new JsonArray(box[0], box[1]), new JsonArray(box[2], box[3]) }).ToArray()),
                 ["pins"] = pins.TryGetValue(uid, out var list) ? list : new JsonArray()
             });
         }
