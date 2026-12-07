@@ -2046,9 +2046,11 @@ Import routes in Altium 26.12 (census by `pcb.exchange.discover`, with
 | Format | Native route | Headless | etch |
 |---|---|---|---|
 | DXF/DWG | `Altium.Dxf` parser plus typed IPCB factories | yes | `pcb.import format=dxf` |
-| IDF board (`.emn`/`.brd`/`.idb`) | `PCB:Import` entry "IDF Board" (LoadIDF filter) | no: the entry asks for the file in a modal dialog; no ImporterManager controller, no typed IDF interface | refused |
+| IDF board (`.emn`/`.brd`/`.idb`) | `PCB:Import` entry "IDF Board" (LoadIDF filter); typed `RT_Workspace.IImportDocument.FileImport` | no: the entry asks for the file in a modal dialog; `FileImport` imports but raises a modal Warning on the way; no ImporterManager controller | refused |
 | IPC-2581 | none installed (export only, through an OutJob) | no | refused |
-| KiCad, EAGLE, OrCAD, PADS, Allegro, P-CAD, CADSTAR, Expedition | ImporterManager controller (Import Wizard); `CanImportFile` accepts `.kicad_pcb`, EAGLE `.brd` and PADS ASCII `.asc` | not proven: the typed `CreateImporterFile`/`Analyze`/`Import` calls exist but build a new project and have not been run without the wizard | probe only (`pcb.exchange.discover probe_paths`) |
+| EAGLE | ImporterManager controller "EAGLE": typed `CreateImporterFile`, `Analyze`, `Import` | yes (a new project) | `project.import format=eagle` |
+| KiCad | ImporterManager controller "KiCad"; `CanImportFile` accepts `.kicad_pro`, `.kicad_sch`, `.kicad_pcb` | no: `CreateImporterFile` returns no importer file; only the Import Wizard imports KiCad | refused |
+| OrCAD, PADS, Allegro, P-CAD, CADSTAR, Expedition | ImporterManager controllers; `CanImportFile` accepts PADS ASCII `.asc` | not proven | probe only (`pcb.exchange.discover probe_paths`) |
 | Gerber | `PCB:Import` entries "Gerber File" and "Gerber Batch" | no: menu entries with a file dialog | not wired |
 | ODB++ | no PCB import entry (CAM documents only) | no | not wired |
 | STEP (enclosure) | `pcb.mcad.apply` writes outline, holes and keepouts from the MCAD exchange | yes for those objects; a STEP body as a board object is not proven | `pcb.mcad.apply` |
@@ -2057,8 +2059,25 @@ For `idf` and `ipc-2581`, `pcb.import` refuses with `HEADLESS_NATIVE_IMPORT_UNAV
 before the PcbDoc is opened, focused or backed up; `details.native_route` names the
 route Altium has. A project format given to `pcb.import` (`kicad`, `eagle`, `orcad`,
 `pads`, ...) is refused with `PCB_IMPORT_FORMAT_UNSUPPORTED` and
-`details.project_importer` names its ImporterManager controller. The modal
-Importer Manager (`RunImporterManagerDialog`) is never dispatched.
+`details.project_importer` names its ImporterManager controller (and `project.import`
+when that format is wired). The modal Importer Manager (`RunImporterManagerDialog`) is
+never dispatched.
+
+`project.import` (`format`, `source_paths`, `output_directory`, optional `project_name`)
+makes a new Altium project from another tool's files through the ImporterManager
+controller: per source file `CreateImporterFile`, then `Analyze(handler)` and
+`Import(handler, logSection, outputDirectory, project)` into a new PrjPcb made by the
+workspace. The status handler and the import log are etch's own objects implementing the
+public `IHandler_Status`, `ILogReport` and `ILogSection`; the log comes back in the result.
+`EditOptions` and `DisplayDialog` are never called (the importer's default options
+apply), so no wizard or options dialog opens. The output folder must be new or empty
+(`OUTPUT_DIRECTORY_NOT_EMPTY`) and a candidate target (canaries or the daily work root,
+never a release root: `CANDIDATE_REQUIRED`). The importer files are made before anything
+is written, so a controller that makes none refuses with `IMPORTER_FILE_CREATE_FAILED`
+and an untouched folder. After the import every modified document is saved, the produced
+documents join the project, the project is saved, closed and reloaded, and the result
+lists the reloaded documents with hashes. Live-proven on Altium 26.12: EAGLE. KiCad,
+PADS and OrCAD answer `PROJECT_IMPORT_FORMAT_UNSUPPORTED` with the reason.
 
 PCB construction includes typed operations for stackup, controlled impedance,
 rules, board outline/cutouts, rigid-flex mode, bending lines, pad/via stacks,

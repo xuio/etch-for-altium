@@ -35,6 +35,11 @@ which always share one version number.
   differential pairs, per-variant variations, the sheet hierarchy and the compile state when Altium reports them
   (`schematic.connectivity.inspect` pins `electrical` and `differential_pairs`, `variant.inspect` `variations`,
   and `sheet_hierarchy`).
+- `project.import`: another tool's design becomes a new Altium project through Altium's ImporterManager controller
+  (create importer file, analyze, import with the importer's default options), with no wizard or options dialog.
+  Output only into a new or empty candidate folder; the project is saved, reloaded and its documents listed with
+  hashes; the import log comes back in the result. EAGLE is live-proven; KiCad (its controller makes no importer
+  file outside the wizard), PADS and OrCAD are refused with the reason.
 - `etch render` highlight focus for documents: `--highlight-part` (InComponent), `--net-class` (InNetClass),
   `--component-class` (InComponentClass) and `--query` (any Altium query) become one Altium highlight, terms joined
   with `Or`, shown with Altium's own method `--highlight-mode dim|filter|dim-thicken|graph-thicken` (default dim:

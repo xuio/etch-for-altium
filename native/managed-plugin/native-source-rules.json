@@ -1618,6 +1618,20 @@
       ],
       "reason": "The 26.12 wide generation member is found at runtime by name and exact (string, string) signature on the IWSM_Outputer interface Altium loaded (the plugin compiles against 26.10 references, which lack it); without it the older member runs unchanged, and the wide member receives the same per-run overrides record as a string. No build number is compared.",
       "source": "live probe 2026-12-06 on 26.12.2.9"
+    },
+    {
+      "id": "importer-never-opens-wizard-dialogs",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "patterns": [
+        "\\.EditOptions\\(",
+        "\\.DisplayDialog\\(",
+        "\\.ImportFile\\("
+      ],
+      "reason": "AD26 ImporterManager: IImporterFile.EditOptions, IImporterController.DisplayDialog and IImporterController.ImportFile open the modal Import Wizard or its options dialog. project.import runs CreateImporterFile, Analyze and Import with the importer's default options only.",
+      "source": "project.import (KiCad import through the ImporterManager controller)"
     }
   ]
 }

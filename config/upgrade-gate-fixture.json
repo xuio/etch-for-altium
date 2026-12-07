@@ -219,6 +219,7 @@
     "project.convergence.apply",
     "project.convergence.plan",
     "project.documents.add",
+    "project.import",
     "project.inspect",
     "project.options.apply",
     "project.options.plan",

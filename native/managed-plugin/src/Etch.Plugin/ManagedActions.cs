@@ -109,6 +109,7 @@ internal static class ManagedActions
         "project.save_probe" => ProjectSave.Probe(client, parameters),
         "multiboard.apply" => MultiBoardActions.Apply(client, parameters),
         "multiboard.project.create" => MultiBoardProjectActions.Create(client, parameters),
+        "project.import" => ProjectImportActions.Import(client, parameters),
         "multiboard.import_children" => MultiBoardProjectActions.ImportChildren(client, parameters),
         "multiboard.reconcile" => ReOverlay.Action("multiboard.reconcile", client, parameters),
         "multiboard.author" => ReOverlay.Action("multiboard.author", client, parameters),
