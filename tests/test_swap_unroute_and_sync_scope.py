@@ -74,7 +74,9 @@ def test_unrouted_rule_kind_is_the_native_enum_name():
     assert 'rule_kind"]?.GetValue<string>() == "eRule_BrokenNets"' in SWAP
     assert '"eRule_UnRoutedNet"' not in SWAP
     parse = _body(SWAP, "internal static string? UnroutedRowNet(", "/// <summary>An un-routed-net row")
-    assert '": Net "' in parse and '" Between "' in parse
+    assert '" Between "' in parse and '"Net "' in parse and 'LastIndexOf' in parse
+    # the native Description may lack the report's "Un-Routed Net Constraint:" prefix; short_descriptor is the fallback
+    assert '"short_descriptor"' in parse
     gate = _body(SWAP, "private static JsonObject VerifyDrcNonRegression(", "private static bool IsUnroutedRow(")
     assert 'result["unroute_exemption"]' in gate and '"exempted_rows"' in gate
 

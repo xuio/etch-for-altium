@@ -2665,8 +2665,9 @@ internal static partial class AnnotationSwapActions
         {
             // Diagnostics: the typed identity of every non-exempt post-apply row (rule kind + both primitives), so a
             // declared-unroute row that failed to match the exemption shows why.
+            static JsonNode? Clip(JsonNode? value) => value is JsonValue v && v.TryGetValue<string>(out var text) ? (text.Length > 240 ? text[..240] : text) : null;
             static JsonNode? Identity(JsonNode? value) => value is JsonObject o ? new JsonObject { { "object_kind", o["object_kind"]?.DeepClone() }, { "unique_id", o["unique_id"]?.DeepClone() }, { "rule_kind", o["rule_kind"]?.DeepClone() } } : null;
-            result["after_rows"] = new JsonArray(Rows(after).Where(row => !Declared(row)).Take(20).Select(row => (JsonNode?)new JsonObject { { "rule", Identity(row["rule"]) }, { "primitive1", Identity(row["primitive1"]) }, { "primitive2", Identity(row["primitive2"]) } }).ToArray());
+            result["after_rows"] = new JsonArray(Rows(after).Where(row => !Declared(row)).Take(20).Select(row => (JsonNode?)new JsonObject { { "rule", Identity(row["rule"]) }, { "primitive1", Identity(row["primitive1"]) }, { "primitive2", Identity(row["primitive2"]) }, { "description", Clip(row["description"]) }, { "short_descriptor", Clip(row["short_descriptor"]) } }).ToArray());
             result["exempt_pad_ids"] = exemption is null ? null : new JsonArray(exemption.PadIds.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
         }
         if (regressions.Count != 0)
@@ -2679,15 +2680,26 @@ internal static partial class AnnotationSwapActions
 
     internal sealed record UnrouteExemption(IReadOnlySet<string> PadIds, IReadOnlySet<string> Nets);
 
-    /// <summary>The net of a native un-routed-net violation, from its native description
-    /// ("Un-Routed Net Constraint: Net NAME Between Pad A-1(...) ... And Pad B-2(...) ..."); null when absent.</summary>
+    /// <summary>The net of a native un-routed-net violation, from its native description or short descriptor:
+    /// the last "Net NAME" before " Between " (report form "Un-Routed Net Constraint: Net NAME Between Pad A-1(...)
+    /// ... And Pad B-2(...) ...", or the bare "Net NAME Between ..."); null when absent or ambiguous.</summary>
     internal static string? UnroutedRowNet(JsonObject row)
     {
-        var text = row["description"]?.GetValue<string>() ?? "";
-        const string marker = ": Net ";
-        var start = text.IndexOf(marker, StringComparison.Ordinal);
-        var end = start < 0 ? -1 : text.IndexOf(" Between ", start + marker.Length, StringComparison.Ordinal);
-        return end < 0 ? null : text[(start + marker.Length)..end];
+        foreach (var field in new[] { "description", "short_descriptor" })
+        {
+            var text = row[field] is JsonValue value && value.TryGetValue<string>(out var raw) ? raw : "";
+            var between = text.IndexOf(" Between ", StringComparison.Ordinal);
+            if (between < 0)
+                continue;
+            var head = text[..between];
+            var start = head.LastIndexOf("Net ", StringComparison.Ordinal);
+            if (start < 0 || (start > 0 && head[start - 1] != ' ' && head[start - 1] != ':'))
+                continue;
+            var net = head[(start + 4)..].Trim();
+            if (net.Length > 0 && !net.Any(char.IsWhiteSpace))
+                return net;
+        }
+        return null;
     }
 
     /// <summary>An un-routed-net row on a declared unroute net whose two native primitives are both authorized pads
