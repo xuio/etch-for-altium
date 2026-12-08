@@ -105,8 +105,8 @@ def test_rollback_clears_modified_before_close():
 def test_failed_run_after_compile_records_the_sheet_as_etchs_own():
     """A run that fails after etch's compile must not leave the compiled sheet looking like a user edit."""
     state = (PLUGIN / "AnnotationSwapSheetState.cs").read_text()
-    context = SWAP[SWAP.index("private static NativeContext Context("):]
-    context = context[:context.index("private static (string[] UserModified")] if "private static (string[] UserModified" in context else context[:6000]
+    start = SWAP.index("private static NativeContext Context(")
+    context = SWAP[start:SWAP.index("\n    private static ", start)]
     # The effect is recorded right after the post-compile readback, before the compile-failure throw.
     compile_at = context.index("compileStarted = true;")
     assert compile_at < context.index("WorkspaceActions.Compile(client") < context.index("CompileEffect(modifiedBefore")
@@ -125,4 +125,7 @@ def test_failed_run_after_compile_records_the_sheet_as_etchs_own():
     assert record.index("if (modifiedBefore.Contains(path))") < record.index("continue;") < record.index("EtchCompileDirty[path]")
     assert "if (!after.Modified)" in record
     # No synthetic change entry: the stored changes are only the object diff (a marker would fake a real change).
-    assert "EtchCompileDirty[path] = (after.Hash, SheetDiff(before, after));" in record
+    assert "EtchCompileDirty[path] = (after.Hash, before.Loaded ? SheetDiff(before, after) : new JsonArray(new JsonObject" in record
+    # The pre-compile readback never opens a sheet (an open marks it modified and the guarded compile refuses it).
+    assert "ReadSheets(client, sheetPaths, true)" not in context and "preSheets = ReadSheets(client, sheetPaths, false);" in context
+    assert "pair.Value.Loaded ? pair.Value : postSheets[pair.Key]" in context

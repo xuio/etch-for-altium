@@ -126,7 +126,8 @@ internal static partial class AnnotationSwapActions
         foreach (var (path, before) in pre.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
         {
             var after = post[path];
-            var changes = SheetDiff(before, after);
+            // Not loaded before the compile: no unsaved state existed; the guarded compile's census compared it.
+            var changes = before.Loaded ? SheetDiff(before, after) : new JsonArray();
             if (modifiedBefore.Contains(path) && !user.Contains(path, StringComparer.OrdinalIgnoreCase) && EtchCompileDirty.TryGetValue(path, out var earlier))
                 foreach (var change in earlier.Changes)
                     changes.Add(change!.DeepClone());
@@ -135,7 +136,7 @@ internal static partial class AnnotationSwapActions
                 EtchCompileDirty[path] = (after.Hash, (JsonArray)changes.DeepClone());
             else if (!after.Modified)
                 EtchCompileDirty.TryRemove(path, out _);
-            sheets.Add(new JsonObject { { "document", Path.GetFileName(path) }, { "loaded_before_compile", before.Loaded }, { "modified_before_etch", modifiedBefore.Contains(path) }, { "modified_by", user.Contains(path, StringComparer.OrdinalIgnoreCase) ? "user" : modifiedBefore.Contains(path) ? "earlier-etch-compile" : after.Modified ? "this-compile" : "none" }, { "modified_after_compile", after.Modified }, { "object_count", after.Objects.Count }, { "object_state_unchanged", before.Hash == after.Hash }, { "changes", changes } });
+            sheets.Add(new JsonObject { { "document", Path.GetFileName(path) }, { "loaded_before_compile", before.Loaded }, { "modified_before_etch", modifiedBefore.Contains(path) }, { "modified_by", user.Contains(path, StringComparer.OrdinalIgnoreCase) ? "user" : modifiedBefore.Contains(path) ? "earlier-etch-compile" : after.Modified ? "this-compile" : "none" }, { "modified_after_compile", after.Modified }, { "object_count", after.Objects.Count }, { "compared_by", before.Loaded ? "object-records" : "guarded-compile-census" }, { "object_state_unchanged", before.Hash == after.Hash }, { "changes", changes } });
         }
         return (user.ToArray(), new JsonObject { { "comparison", "ObjectRecords fingerprint per schematic object, before vs after etch's compile" }, { "real_object_change_count", real }, { "sheets", sheets } });
     }
@@ -155,7 +156,9 @@ internal static partial class AnnotationSwapActions
                 var after = ReadSheet(client, path);
                 if (!after.Modified)
                     continue;
-                EtchCompileDirty[path] = (after.Hash, SheetDiff(before, after));
+                // A sheet loaded by this run has no pre-compile readback: record an unknown change so a later apply
+                // refuses (ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS) instead of saving it, while it never counts as user work.
+                EtchCompileDirty[path] = (after.Hash, before.Loaded ? SheetDiff(before, after) : new JsonArray(new JsonObject { { "document", Path.GetFileName(path) }, { "change", "unknown" }, { "kind", "sheet" }, { "note", "loaded by a run that failed after etch's compile; no pre-compile readback" } }));
             }
             catch (Exception)
             {

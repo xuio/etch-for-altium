@@ -729,7 +729,10 @@ internal static partial class AnnotationSwapActions
             if (compile)
             {
                 var sheetPaths = PcbEcoActions.SchematicDocumentSources(project).Select(value => value.Path).ToArray();
-                preSheets = ReadSheets(client, sheetPaths, true);
+                // Read only what is already open (the only sheets that can hold the user's edits); opening a sheet here
+                // would mark it modified (title refresh) and the guarded compile would refuse it. Sheets the compile
+                // loads are covered by the guarded compile's own primitive census.
+                preSheets = ReadSheets(client, sheetPaths, false);
                 compileStarted = true;
                 // project.compile's guarded route, not a bare DM_Compile: it leases the sheets, lets the compile change
                 // only volatile generated parameters (else COMPILE_TRANSIENT_NATIVE_DRIFT with the object), checks the
@@ -807,7 +810,7 @@ internal static partial class AnnotationSwapActions
         mirror["content_hash"] = ProviderDocuments.QualifiedHash(mirror);
         if (!compile)
             return new(project, flat, pcbDoc, projectPath, pcbPath, mirror);
-        return new(project, flat, pcbDoc, projectPath, pcbPath, mirror) { UserModified = userModified, CompileEffect = compileEffect, PreCompileSheets = preSheets };
+        return new(project, flat, pcbDoc, projectPath, pcbPath, mirror) { UserModified = userModified, CompileEffect = compileEffect, PreCompileSheets = preSheets.ToDictionary(pair => pair.Key, pair => pair.Value.Loaded ? pair.Value : postSheets[pair.Key], StringComparer.OrdinalIgnoreCase) };
     }
 
     private static JsonObject Pin(INetItem pin) => new() { { "number", pin.DM_PinNumber() ?? "" }, { "name", pin.DM_PinName() ?? "" }, { "full_unique_id", pin.DM_FullUniqueId() ?? "" }, { "part_id", pin.DM_PartID() }, { "net", pin.DM_NetName() ?? "" }, { "pin_swap_id", pin.DM_PinSwapId() ?? "" }, { "part_swap_id", pin.DM_PartSwapId() ?? "" }, { "pair_swap_id", pin.DM_PairSwapId() ?? "" }, { "part_pin_swap_id", pin.DM_PartPinSwapId() ?? "" } };
