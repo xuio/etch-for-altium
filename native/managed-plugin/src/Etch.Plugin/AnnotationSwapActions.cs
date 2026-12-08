@@ -49,6 +49,7 @@ internal static partial class AnnotationSwapActions
         var updateMethod = JsonFields.String(parameters, "schematic_update_method");
         var syncPreflight = SyncPreflightPolicy(JsonFields.String(parameters, "sync_preflight"));
         var context = Context(client, parameters, true);
+        RequireUserClean(context);
         var plan = BuildPlan(client, context, operations, expectedDelta, updateMethod, syncPreflight);
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
         Write(planPath, plan);
@@ -59,6 +60,7 @@ internal static partial class AnnotationSwapActions
             plan_hash = plan["content_hash"]!.GetValue<string>(),
             operation_count = operations.Length,
             blocker_count = plan["blockers"]!.AsArray().Count,
+            compile_effect = context.CompileEffect,
             required_tier = "elevated",
             authority = Authority
         };
@@ -103,6 +105,8 @@ internal static partial class AnnotationSwapActions
             project_path = projectPath,
             pcb_path = pcbPath
         }, JsonOptions.Default), true);
+        var preApplySheets = initial.PreCompileSheets;
+        var compileEffect = initial.CompileEffect;
         var fresh = BuildPlan(client, initial, operations, expectedDelta, updateMethod, syncPreflight);
         if (fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "ANNOTATION_SWAP_PLAN_STALE", "Saved annotation/swap plan no longer reproduces from native state.", new
@@ -158,7 +162,8 @@ internal static partial class AnnotationSwapActions
             RequireCandidateResources(resources);
         if (testOnly)
             TestHostApproval.RequireCanaryResources(resources);
-        RequireClean(client, resources);
+        RequireUserClean(initial);
+        RequireCompileUnchanged(initial, "initial-compile");
         var backups = Backup(resources);
         var beforeNet = NetState(initial.Flattened);
         var beforePadState = PcbPadStateMap(saved["board_pad_state"]!.AsArray());
@@ -382,10 +387,27 @@ internal static partial class AnnotationSwapActions
             var drcGate = VerifyDrcNonRegression(preflightDrc, drcJson, DeclaresUnroute(operations) ? UnroutePadIds(saved) : null);
             journal["native_drc_gate"] = drcGate.DeepClone();
             Write(journalPath, journal);
+            // Proof that only intended changes were saved: drop the final compile's in-memory state (object diff
+            // empty, checked first), reopen the sheets from disk and compare them with the pre-apply readback.
+            phase = "sheet-readback";
+            RequireCompileUnchanged(afterContext, "final-compile");
+            foreach (var path in preApplySheets.Keys)
+            {
+                if (IClientHelper.GetDocumentByPath(client, path) is { } open && open.GetModified())
+                    open.SetModified(false);
+                Close(client, path);
+                if (IClientHelper.OpenDocument(client, "SCH", path) is null)
+                    throw new ApiException(422, "DOCUMENT_REOPEN_FAILED", path);
+            }
+            var sheetReadback = SheetReadback(preApplySheets, ReadSheets(client, preApplySheets.Keys, false), operations.All(op => JsonFields.String(op, "kind") == "swap"));
+            journal["sheet_readback"] = sheetReadback.DeepClone();
+            Write(journalPath, journal);
             if (physicalRequested)
                 AutomationModule.RetainNativeDependencyPaths(resources.Where(path => path.EndsWith(".Annotation", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)).ToArray());
             var after = resources.Where(File.Exists).ToDictionary(path => path, Hash, StringComparer.OrdinalIgnoreCase);
             var receipt = new JsonObject { { "schema", "org.etch.annotation-swap-apply-receipt" }, { "version", Version }, { "status", "converged" }, { "plan_hash", expected }, { "schematic_update_method", updateMethod }, { "fixture_health", fixtureHealth.DeepClone() }, { "verification_level", saved["verification_level"]!.DeepClone() }, { "native_execute_return", true }, { "native_modification_count", modificationCount }, { "native_pcb_sync_action_count", nativeSyncActionCount }, { "preflight_sync_difference_count", preflightDifferences }, { "preflight_sync_total_native_difference_count", preflightSummary.Total }, { "preflight_sync_source_actionable_difference_count", preflightSummary.SourceActionable }, { "preflight_sync_target_only_difference_count", preflightSummary.TargetOnly }, { "sync_preflight", syncPreflight }, { "preflight_kept_difference_count", keptDifferenceIds.Count }, { "expected_netlist_delta", expectedCanonical.DeepClone() }, { "actual_netlist_delta", actualDelta.DeepClone() }, { "swap_pcb_pad_net_delta", swapDelta.DeepClone() }, { "link_verification", "passed" }, { "post_annotation_sync_direction", pcbOriginRoute ? "update-schematic" : "update-pcb" }, { "post_annotation_sync_difference_count", syncDifferences }, { "post_annotation_sync_total_native_difference_count", syncSummary.Total }, { "post_annotation_sync_source_actionable_difference_count", syncSummary.SourceActionable }, { "post_annotation_sync_target_only_difference_count", syncSummary.TargetOnly }, { "native_drc_preflight", preflightDrc.DeepClone() }, { "native_drc", drcJson }, { "native_drc_gate", drcGate.DeepClone() }, { "physical_annotation_requested", physicalRequested }, { "governed_modal_allowed", physicalRequested }, { "native_authority", Authority }, { "resources_after", new JsonArray(after.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(pair => (JsonNode?)new JsonObject { { "path", pair.Key }, { "sha256", "sha256:" + pair.Value } }).ToArray()) }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+            receipt["compile_effect"] = compileEffect?.DeepClone();
+            receipt["sheet_readback"] = sheetReadback.DeepClone();
             if (attribution is not null)
                 ApprovalAttributionActions.Attach(receipt, attribution);
             else
@@ -501,7 +523,8 @@ internal static partial class AnnotationSwapActions
         if (saved["blockers"]!.AsArray().Count != 0)
             throw new ApiException(409, "ANNOTATION_SWAP_PLAN_BLOCKED", "Blocked annotation/swap plan cannot be tried.", saved["blockers"]!.DeepClone());
         var resources = Resources(initial.Project, projectPath, pcbPath, false);
-        RequireClean(client, resources);
+        RequireUserClean(initial);
+        RequireCompileUnchanged(initial, "initial-compile");
         var backups = Backup(resources);
         var beforeNet = NetState(initial.Flattened);
         var logsBefore = ProjectLogSnapshot(projectPath);
@@ -689,6 +712,10 @@ internal static partial class AnnotationSwapActions
             Directory.CreateDirectory(Path.GetDirectoryName(PhysicalDialogMarker)!);
             File.WriteAllText(PhysicalDialogMarker, "annotation/swap resolve+compile\n");
         }
+        // Snapshot BEFORE etch resolves or compiles: only these documents can hold the user's unsaved edits.
+        var modifiedBefore = OpenModifiedPaths(client);
+        var preSheets = new Dictionary<string, SheetState>(StringComparer.OrdinalIgnoreCase);
+        var postSheets = preSheets;
         IProject project;
         try
         {
@@ -698,8 +725,12 @@ internal static partial class AnnotationSwapActions
             }, JsonOptions.Default));
             if (compile)
             {
+                var sheetPaths = PcbEcoActions.SchematicDocumentSources(project).Select(value => value.Path).ToArray();
+                preSheets = ReadSheets(client, sheetPaths, true);
                 project.DM_ClearViolations();
-                if (!project.DM_Compile())
+                var compiled = project.DM_Compile();
+                postSheets = ReadSheets(client, sheetPaths, false);
+                if (!compiled)
                     throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project did not compile before annotation/swap inspection.", new
                     {
                         violation_count = project.DM_ViolationCount()
@@ -752,7 +783,11 @@ internal static partial class AnnotationSwapActions
         var padRows = CachedPcbPadRows(pcbPath, pcbSha, exactProvider);
         var mirror = new JsonObject { { "schema", "org.etch.annotation-swap-state" }, { "version", "1.1.0" }, { "project_path", projectPath }, { "project_sha256", "sha256:" + Hash(projectPath) }, { "pcb_path", pcbPath }, { "pcb_sha256", pcbSha }, { "exact_provider_fingerprint", exactProvider }, { "compiled", true }, { "project_swap_settings", new JsonObject { { "by_pin", project.DM_GetPinSwapBy_Pin() }, { "by_netlabel", project.DM_GetPinSwapBy_Netlabel() } } }, { "annotation_settings", new JsonObject { { "sort_order", annotation.GetSortOrder().ToString() }, { "sort_location", annotation.GetSortLocation().ToString() }, { "package_completion", annotation.GetPackageCompletion().ToString() }, { "replace_subparts", annotation.GetReplaceSubparts().ToString() }, { "physical_naming_format", annotation.GetPhysicalNamingFormat() }, { "documents", orderedDocuments } } }, { "parts", orderedParts }, { "annotation_source_parts", orderedSourceParts }, { "pcb_component_swap_settings", pcbFlags }, { "pcb_pad_owner_readback", padRows }, { "netlist", NetState(flat) }, { "authority", "compiled EDP pin/net authority plus hash/provider-keyed board-wide native pad identity/net state; typed pad ownership is optional strengthening evidence only; inspect-only and non-UI" } };
         mirror["content_hash"] = ProviderDocuments.QualifiedHash(mirror);
-        return new(project, flat, pcbDoc, projectPath, pcbPath, mirror);
+        if (!compile)
+            return new(project, flat, pcbDoc, projectPath, pcbPath, mirror);
+        var projectDocuments = new[] { projectPath, pcbPath, Path.ChangeExtension(projectPath, ".Annotation") }.Concat(preSheets.Keys).ToArray();
+        var (userModified, compileEffect) = CompileEffect(modifiedBefore, projectDocuments, preSheets, postSheets);
+        return new(project, flat, pcbDoc, projectPath, pcbPath, mirror) { UserModified = userModified, CompileEffect = compileEffect, PreCompileSheets = preSheets };
     }
 
     private static JsonObject Pin(INetItem pin) => new() { { "number", pin.DM_PinNumber() ?? "" }, { "name", pin.DM_PinName() ?? "" }, { "full_unique_id", pin.DM_FullUniqueId() ?? "" }, { "part_id", pin.DM_PartID() }, { "net", pin.DM_NetName() ?? "" }, { "pin_swap_id", pin.DM_PinSwapId() ?? "" }, { "part_swap_id", pin.DM_PartSwapId() ?? "" }, { "pair_swap_id", pin.DM_PairSwapId() ?? "" }, { "part_pin_swap_id", pin.DM_PartPinSwapId() ?? "" } };
@@ -2339,12 +2374,6 @@ internal static partial class AnnotationSwapActions
             });
     }
 
-    private static void RequireClean(IClient client, string[] resources)
-    {
-        var dirty = resources.Where(path => IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true).ToArray();
-        if (dirty.Length > 0)
-            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing annotation/swap apply with modified native documents.", dirty);
-    }
     private static BackupEntry[] Backup(string[] resources)
     {
         var root = Path.Combine(Path.GetDirectoryName(resources[0])!, EtchSidecars.Backups, "annotation-swap-" + Guid.NewGuid().ToString("N"));
@@ -2742,7 +2771,15 @@ internal static partial class AnnotationSwapActions
         };
     }
 
-    internal sealed record NativeContext(IProject Project, IDocument Flattened, IDocument PcbDocument, string ProjectPath, string PcbPath, JsonObject Mirror);
+    internal sealed record NativeContext(IProject Project, IDocument Flattened, IDocument PcbDocument, string ProjectPath, string PcbPath, JsonObject Mirror)
+    {
+        /// <summary>Project documents that were modified before etch resolved or compiled anything (user edits).</summary>
+        public string[] UserModified { get; init; } = [];
+        /// <summary>What etch's own compile did to the schematic sheets (null without compile).</summary>
+        public JsonObject? CompileEffect { get; init; }
+        /// <summary>Object-level readback of every schematic sheet before etch's compile.</summary>
+        public Dictionary<string, SheetState> PreCompileSheets { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    }
     private sealed record BackupEntry(string Path, bool Existed, string? BackupPath, string? Sha256);
     private sealed record PcbLink(string Uid, string SourceDesignator, string Designator, bool PinSwap, bool PartSwap);
     private sealed record PcbPadState(string UniqueId, string Name, string Net, bool RoutedOrPlaneConnected);
