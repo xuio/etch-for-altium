@@ -118,6 +118,11 @@ internal static partial class PcbRoutingPathActions
                 ["obstacles"] = onLayer.Length,
                 ["bands"] = table,
             });
+            if (bands.Count == 0)
+                // Nothing free: the obstacles that block the widest offset ranges inside the window.
+                layerRows[^1]!["blocked_by"] = new JsonArray(blocked.Where(b => b.Hi > -window && b.Lo < window).GroupBy(b => b.Owner)
+                    .Select(g => (Owner: g.Key, Lo: g.Min(b => b.Lo), Hi: g.Max(b => b.Hi))).OrderByDescending(b => Math.Min(b.Hi, window) - Math.Max(b.Lo, -window)).Take(3)
+                    .Select(b => (JsonNode)$"{Limit(b.Owner)} {R(Math.Max(b.Lo, -window)):+0.0###;-0.0###}..{R(Math.Min(b.Hi, window)):+0.0###;-0.0###}").ToArray());
             if (bands.Count > maxBands)
                 layerRows[^1]!["omitted"] = $"{bands.Count - maxBands} band(s) further from the line: raise max_bands";
         }
@@ -142,7 +147,7 @@ internal static partial class PcbRoutingPathActions
                 + "keepouts and the board outline (rounded inward to 0.1 um); x1..y2 is the centreline at the offset closest to the line; fits = parallel "
                 + "tracks at pitch (width + the net's clearance) inside the band; limit_* = the copper bounding the band (window = search_mm reached: "
                 + "widen search_mm for more); bands sorted by distance from the line, max_bands per layer (bands.total when more).",
-            ["not_checked"] = new JsonArray("internal-plane copper (negative)", "poured copper unless include_pours (a repour clears it)", "blind/buried via spans (every via blocks every layer)", "clearance-matrix gaps per object kind (the rule's minimum gap is used; verified re-checks with ActualCheck)"),
+            ["not_checked"] = new JsonArray("internal-plane copper (negative)", "poured copper unless include_pours (a repour clears it)", "board cutouts inside the outline", "blind/buried via spans (every via blocks every layer)", "clearance-matrix gaps per object kind (the rule's minimum gap is used; verified re-checks with ActualCheck)"),
             ["authority"] = HelperAuthority
         });
     }
@@ -254,11 +259,15 @@ internal static partial class PcbRoutingPathActions
                     other ? Gap(board, probeTrack, c.Probe, clearance, rulesUsed) : -1, tented ? -1 : viaMask));
                 labels.Add("suggested via " + c.Net);
             }
+            var failures = new int[obstacles.Count];
             var sites = RoutingGeometry.ViaSites(cx, cy, dir => RoutingGeometry.PadReach(target.SizeXNm, target.SizeYNm, target.Rotation, target.Round, dir), directions,
-                d / 2, width / 2, viaMask, sliver, step, maxEscape, obstacles);
+                d / 2, width / 2, viaMask, sliver, step, maxEscape, obstacles, failures);
             if (sites.Count == 0)
             {
-                blockedPads.Add((JsonNode)target.Ref);
+                // Name what refused the candidates most often (each candidate counts its first failing obstacle).
+                var worst = failures.Select((n, i) => (n, i)).Where(f => f.n > 0).GroupBy(f => labels[f.i]).Select(g => (Label: g.Key, N: g.Sum(f => f.n)))
+                    .OrderByDescending(f => f.N).Take(3).Select(f => $"{f.Label} x{f.N}");
+                blockedPads.Add((JsonNode)$"{target.Ref}: {string.Join(", ", worst)}");
                 continue;
             }
             if (sites.Count > count)
@@ -317,7 +326,7 @@ internal static partial class PcbRoutingPathActions
                 + "board outline, the straight escape track (pad centre to via, net width on the pad layer) keeps its clearance, and no solder mask sliver "
                 + "(openings either merged or at least the sliver rule apart; mask=merged says the opening joins another, e.g. its own pad). Rank 1 of "
                 + "each pad is an obstacle for the next pads (a pad row gets sites that fit together); limit = the tightest obstacle and its margin (mm).",
-            ["not_checked"] = new JsonArray("internal-plane copper (negative)", "poured copper unless include_pours (a repour clears it)", "manual per-object mask expansions (the rule's expansion is used)", "blind/buried spans (sites are through vias)"),
+            ["not_checked"] = new JsonArray("internal-plane copper (negative)", "poured copper unless include_pours (a repour clears it)", "manual per-object mask expansions (the rule's expansion is used)", "board cutouts inside the outline", "blind/buried spans (sites are through vias)"),
             ["authority"] = HelperAuthority
         };
         if (warnings.Count > 0)

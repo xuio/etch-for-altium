@@ -381,7 +381,9 @@ internal static partial class PcbRoutingPathActions
             var kind = AltiumEnum.NameOf((PCB.TObjectId)p.Internal_GetState_ObjectID()) switch
             {
                 "eTrackObject" => "track", "eArcObject" => "arc", "eViaObject" => "via", "ePadObject" => "pad", "eFillObject" => "fill",
-                "eRegionObject" when !p.GetState_IsKeepout() => "region", _ => null
+                // Copper regions only: board-shape, cutout and other non-copper regions (often on Multi-Layer) are no copper.
+                "eRegionObject" when !p.GetState_IsKeepout() && PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)p) == AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_Copper") => "region",
+                _ => null
             };
             if (kind is null)
                 continue;

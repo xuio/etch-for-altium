@@ -720,7 +720,8 @@ def corridor_lines(value: dict[str, Any]) -> list[str]:
         table = layer["bands"]
         lines.append(f"{layer['layer']}: width {layer['width']} pitch {layer['pitch']}, {len(table['rows'])} band(s)"
                      + (f" of {table['total']} (raise --max-bands)" if table.get("total", 0) > len(table["rows"]) else "")
-                     + ("" if table["rows"] else ": no free band (widen --search or try another layer)"))
+                     + ("" if table["rows"] else ": no free band (widen --search or try another layer)")
+                     + (f"; widest blockers: {'; '.join(layer['blocked_by'])}" if layer.get("blocked_by") else ""))
         for lo, hi, fits, x1, y1, x2, y2, right, left, verified in table["rows"]:
             lines.append(f"  offset {lo:+.4f}..{hi:+.4f} fits {fits}  line ({x1}, {y1})-({x2}, {y2})  right: {right}  left: {left}  {verified}")
     lines.append("rules: " + ", ".join(f"{r['rule']} {r['gap']}" for r in value.get("rules") or []))
@@ -735,7 +736,7 @@ def via_lines(value: dict[str, Any]) -> list[str]:
              + f"; mask: {'tented' if mask.get('tented') else 'open, expansion ' + str(mask.get('via_expansion'))} ({mask.get('tented_source')}), sliver {mask.get('sliver')}"]
     lines += _table_lines("sites", value.get("sites"))
     if value.get("blocked"):
-        lines.append("no legal site within reach: " + ", ".join(value["blocked"]) + " (raise --max-escape or give --angles)")
+        lines.append("no legal site within reach (most frequent refusals): " + "; ".join(value["blocked"]) + " (raise --max-escape or give --angles)")
     lines += [f"warning: {w}" for w in value.get("warnings") or []]
     lines.append("rules: " + ", ".join(f"{r['rule']} {r['gap']}" for r in value.get("rules") or []))
     lines.append("not checked: " + "; ".join(value.get("not_checked") or []) + " (--json for definitions)")

@@ -110,6 +110,6 @@ def test_vias_cli_passes_pads_via_and_tenting_and_lists_blocked_pads(capsys):
     text = capsys.readouterr().out
     assert "via d/hole per net: SPI_SCK 0.6/0.3; mask: open, expansion 0.05 (parameter), sliver 0.1" in text
     assert "  U2.5\tSPI_SCK\t1\t10.2\t4.1\t0.35\t90\tpad U2.4 +0.012\tclear\tok" in text
-    assert "no legal site within reach: U2.6 (raise --max-escape or give --angles)" in text and "warning: pad X1.6 appears 2 times" in text
+    assert "no legal site within reach (most frequent refusals): U2.6 (raise --max-escape or give --angles)" in text and "warning: pad X1.6 appears 2 times" in text
     with pytest.raises(rp.RouteError, match="DIAMETER/HOLE"):
         rp.run(_args(route_mode="vias", pads="U2.5", via="0.6"), lambda: Bridge({}))

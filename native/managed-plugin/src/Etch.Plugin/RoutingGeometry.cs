@@ -230,7 +230,7 @@ internal static class RoutingGeometry
     /// clearance to every obstacle, whose escape track (pad centre to via, half width trackHalf) keeps the track clearance, and
     /// whose mask opening is either merged with or at least sliver away from every other opening. Sorted by escape length.</summary>
     internal static List<Site> ViaSites(double cx, double cy, Func<double, double> reach, IEnumerable<double> directions, double viaRadius,
-        double trackHalf, double viaMask, double sliver, double step, double maxEscape, IReadOnlyList<Obstacle> obstacles)
+        double trackHalf, double viaMask, double sliver, double step, double maxEscape, IReadOnlyList<Obstacle> obstacles, int[]? failures = null)
     {
         var sites = new List<Site>();
         foreach (var direction in directions)
@@ -240,7 +240,7 @@ internal static class RoutingGeometry
             for (var escape = viaRadius; escape <= maxEscape + viaRadius + 1e-6; escape += step)
             {
                 double x = Math.Round(cx + ux * (edge + escape)), y = Math.Round(cy + uy * (edge + escape));
-                if (Check(cx, cy, x, y, viaRadius, trackHalf, viaMask, sliver, obstacles) is { } ok)
+                if (Check(cx, cy, x, y, viaRadius, trackHalf, viaMask, sliver, obstacles, failures) is { } ok)
                 {
                     sites.Add(new(x, y, Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) - edge, direction, ok.Limit, ok.Margin, ok.Merged));
                     break;
@@ -252,8 +252,14 @@ internal static class RoutingGeometry
 
     /// <summary>Null when the site breaks a clearance or makes a mask sliver; else the tightest obstacle and its margin.</summary>
     internal static (int Limit, double Margin, bool Merged)? Check(double cx, double cy, double x, double y, double viaRadius, double trackHalf,
-        double viaMask, double sliver, IReadOnlyList<Obstacle> obstacles)
+        double viaMask, double sliver, IReadOnlyList<Obstacle> obstacles, int[]? failures = null)
     {
+        (int, double, bool)? Fail(int i)
+        {
+            if (failures is not null)
+                failures[i]++;
+            return null;
+        }
         int limit = -1;
         double margin = double.MaxValue;
         var merged = false;
@@ -264,14 +270,14 @@ internal static class RoutingGeometry
             {
                 var gap = Distance(o.Piece, x, y, x, y) - viaRadius;
                 if (gap < o.ViaGap)
-                    return null;
+                    return Fail(i);
                 if (gap - o.ViaGap < margin)
                     (limit, margin) = (i, gap - o.ViaGap);
                 if (viaMask >= 0 && o.Mask >= 0)
                 {
                     var maskGap = gap - viaMask - o.Mask;
                     if (maskGap > 0 && maskGap < sliver)
-                        return null;
+                        return Fail(i);
                     merged |= maskGap <= 0;
                 }
             }
@@ -279,7 +285,7 @@ internal static class RoutingGeometry
             {
                 var gap = Distance(o.Piece, cx, cy, x, y) - trackHalf;
                 if (gap < o.TrackGap)
-                    return null;
+                    return Fail(i);
                 if (gap - o.TrackGap < margin)
                     (limit, margin) = (i, gap - o.TrackGap);
             }
