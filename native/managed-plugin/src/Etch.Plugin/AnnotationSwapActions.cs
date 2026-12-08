@@ -2449,13 +2449,18 @@ internal static partial class AnnotationSwapActions
         if (projectDocument.GetModified() && !projectDocument.DoSafeFileSave(""))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", project.DM_ProjectFullPath());
     }
+    /// <summary>Closes every design document and reopens only the PcbDocs. Sheets stay closed: opening a sheet in the
+    /// job marks it modified and the guarded compile that follows refuses an already-open modified sheet; it loads
+    /// closed sheets itself under its primitive-census guard. A sheet that is still modified is never discarded.</summary>
     private static void Reopen(IClient client, string[] resources)
     {
         foreach (var path in resources.Where(IsDesignDocument))
         {
+            var pcb = path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase);
+            if (!pcb && IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true)
+                throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "A candidate sheet is still modified before reopen; it is not discarded.", new { path });
             Close(client, path);
-            var kind = path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) ? "PCB" : "SCH";
-            if (IClientHelper.OpenDocument(client, kind, path) is null)
+            if (pcb && IClientHelper.OpenDocument(client, "PCB", path) is null)
                 throw new ApiException(422, "DOCUMENT_REOPEN_FAILED", path);
         }
     }

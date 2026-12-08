@@ -180,3 +180,10 @@ def test_swap_metadata_keys_pins_by_schematic_uid():
     assert 'schematicUidByPcb[PcbUid(context.Mirror, Required(operation, "source_unique_id"))]' in body
     assert "var uid = schematicUidByPcb[StableUid(component.GetState_SourceUniqueId())];" in body
     assert body.index("PCB_SWAP_TARGET_PINS_MISSING") < body.index("foreach (var pad in pads)")
+
+
+def test_reopen_leaves_sheets_to_the_guarded_compile():
+    body = _body(SWAP, "private static void Reopen(", "private static JsonArray CloseRestoredSheets(")
+    assert 'OpenDocument(client, "PCB", path)' in body and '"SCH"' not in body
+    assert body.index("GetModified() == true") < body.index("Close(client, path)")
+    assert "UNSAVED_DOCUMENT_CHANGES" in body
