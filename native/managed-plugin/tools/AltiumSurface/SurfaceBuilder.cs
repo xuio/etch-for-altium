@@ -47,6 +47,7 @@ public sealed class SurfaceBuilder
     readonly HashSet<ISymbol> annotationsUsed = new(SymbolEqualityComparer.Default);
     readonly List<string> errors = [];
     int invalidOperations;
+    readonly List<string> invalidSamples = [];
 
     public SurfaceBuilder(Compilation compilation, SurfaceOptions options) { comp = compilation; opt = options; }
 
@@ -125,7 +126,7 @@ public sealed class SurfaceBuilder
             foreach (var a in overlayOnly) errors.Add($"overlay action '{a}' has no handler in the overlay action table");
         if (tableKeys.Count > 0) overlayOnly.Clear();
         if (invalidOperations > 0)
-            errors.Add($"{invalidOperations} invalid operations: the manifest compilation does not match the compiler's (missing source, reference or define)");
+            errors.Add($"{invalidOperations} invalid operations: the manifest compilation does not match the compiler's (missing source, reference or define); first: {string.Join(" | ", invalidSamples)}");
         foreach (var (sym, loc) in AnnotatedMembers().Where(x => !annotationsUsed.Contains(x.sym)))
             errors.Add($"{loc}: stale [AltiumSurface] annotation on {sym.ToDisplayString()}: the member has no non-constant reflection name");
 
@@ -356,7 +357,15 @@ public sealed class SurfaceBuilder
     {
         switch (op)
         {
-            case IInvalidOperation: invalidOperations++; break;
+            case IInvalidOperation invalid:
+                invalidOperations++;
+                if (invalidSamples.Count < 8)
+                {
+                    var span = invalid.Syntax.GetLocation().GetLineSpan();
+                    var text = invalid.Syntax.ToString().ReplaceLineEndings(" ");
+                    invalidSamples.Add($"{Path.GetFileName(span.Path)}:{span.StartLinePosition.Line + 1}: {(text.Length > 80 ? text[..80] + "..." : text)}");
+                }
+                break;
             case IInvocationOperation inv: Invocation(inv, node, owner); break;
             case IPropertyReferenceOperation pr: if (IsAltium(pr.Property)) Member(node, pr.Property); else Edge(node, pr.Property); break;
             case IFieldReferenceOperation fr: if (IsAltium(fr.Field)) Member(node, fr.Field); else Edge(node, fr.Field); break;

@@ -13,6 +13,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AltiumSystem Condition="'$(AltiumSystem)' == ''">C:\Program Files\Altium\AD26\System</AltiumSystem>
   </PropertyGroup>
+  <Import Project="..\AltiumRuntime.props" />
   <!-- Draftsman ships as an extension, not in System. Its document model types are metadata-public; the typed drawing
        route (DraftsmanDrawingActions) compiles only when the extension assembly is present next to the given System. -->
   <PropertyGroup>
