@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -200,6 +201,9 @@ internal static class PcbComponentStateActions
         // refused MODIFIED_JOB_DOCUMENT_NOT_CLOSED, also on main).
         var document = IClientHelper.GetDocumentByPath(client, nativePath);
         var initiallyModified = document?.GetModified() ?? false;
+        // Before-state for the guarded flag restore after DRC (file hash + in-memory fingerprint, markers excluded).
+        var hashBefore = initiallyModified ? null : DocumentLifecycleCore.TryFileSha256(nativePath);
+        var fingerprintBefore = initiallyModified ? null : ReadOnlyJobFlags.Fingerprint(nativePath);
         var clearedBeforeCapture = PcbActions.ClearTransientViolations(nativePath);
         PcbActions.ResetErrorMarkers(client, nativePath);
         var views = parameters.TryGetProperty("views", out var viewValues) ? viewValues.EnumerateArray().Select(value => value.GetString()!).ToArray() : new[] { "2d", "top", "bottom", "isometric" };
@@ -226,8 +230,9 @@ internal static class PcbComponentStateActions
         var drcData = JsonSerializer.SerializeToElement(drc, JsonOptions.Default);
         var clearedAfterEvidence = PcbActions.ClearTransientViolations(nativePath);
         PcbActions.ResetErrorMarkers(client, nativePath);
-        if (!initiallyModified)
-            (IClientHelper.GetDocumentByPath(client, nativePath) ?? document)?.SetModified(false);
+        // DRC sets the flag; clear it only when the file and the design fingerprint are unchanged (never unconditionally).
+        if (!initiallyModified && (IClientHelper.GetDocumentByPath(client, nativePath) ?? document) is { } validated && validated.GetModified())
+            ReadOnlyJobFlags.TryRestore(validated, nativePath, hashBefore ?? "", DocumentLifecycleCore.TryFileSha256(nativePath) ?? "", fingerprintBefore);
         // Component collisions come from pcb.drc's dedicated kind-24 pass (C3): the main pass only
         // carries them when the board's batch rule set includes Component Clearance. Room Definition
         // stays a main-pass rule.
