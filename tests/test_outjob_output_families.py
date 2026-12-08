@@ -4,6 +4,8 @@ output folder is resolved."""
 
 from __future__ import annotations
 
+import pytest
+
 from providerdata_cli import run_json
 
 
@@ -143,3 +145,34 @@ def test_one_validation_output_per_container():
         {"container": "DRC", "output": "design rules check"},
     ]})
     assert out["shared_validation_containers"] == {"Validation": ["Design Rules Check", "Footprint Comparison Report"]}
+
+
+@pytest.mark.parametrize("requested,expected", [
+    ("C:\\", "C:\\"),
+    ("C:/", "C:\\"),
+    (r"C:\x\..", "C:\\"),
+    (r"C:\..", {"error": "OUTPUT_PATH_ABOVE_ROOT"}),
+    (r"\\?\C:\x", {"error": "OUTPUT_PATH_DEVICE_NAMESPACE"}),
+    (r"\\?\C:\..\..\..", {"error": "OUTPUT_PATH_DEVICE_NAMESPACE"}),
+    (r"\\.\C:\x", {"error": "OUTPUT_PATH_DEVICE_NAMESPACE"}),
+    (r"\\server\share", r"\\server\share"),
+    (r"\\server\share\.\x\..\y", r"\\server\share\y"),
+    (r"\\server\share\..", {"error": "OUTPUT_PATH_ABOVE_ROOT"}),
+    (r"\\server\share\..\..", {"error": "OUTPUT_PATH_ABOVE_ROOT"}),
+    (r"\\server", {"error": "OUTPUT_PATH_UNC_INCOMPLETE"}),
+    ("\\\\server\\", {"error": "OUTPUT_PATH_UNC_INCOMPLETE"}),
+    (r"\\..\share\x", {"error": "OUTPUT_PATH_UNC_INCOMPLETE"}),
+    (".. ", {"error": "OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE"}),
+    (r"out\.. ", {"error": "OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE"}),
+    ("out.", {"error": "OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE"}),
+    (r"out\pdf ", {"error": "OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE"}),
+    ("...", {"error": "OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE"}),
+    (r"D:\outputs. \x", {"error": "OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE"}),
+    (r"out\a:b", {"error": "OUTPUT_PATH_INVALID_CHARACTER"}),
+    (r"out\a?b", {"error": "OUTPUT_PATH_INVALID_CHARACTER"}),
+    ("1:\\x", {"error": "OUTPUT_PATH_INVALID_CHARACTER"}),
+])
+def test_output_folder_roots_stay_rooted_and_odd_forms_are_refused(requested, expected):
+    # A drive root never collapses to drive-relative "C:"; device paths, incomplete UNC roots, ".." above a root and
+    # names Windows would trim or reject are refused with their own codes.
+    assert _check(folders=[{"project_folder": r"C:\work\demo", "requested": requested}])["folders"] == [expected]

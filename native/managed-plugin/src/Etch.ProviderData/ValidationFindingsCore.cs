@@ -14,9 +14,13 @@ namespace Etch.ProviderData;
 /// enforced at plan time, so its report cannot be overwritten by a sibling);</item>
 /// <item>the run wrote a fresh, non-empty report file (the <c>files</c> list holds only files this run wrote; Altium's
 /// <c>Status Report.Txt</c> does not count), so a generator that failed to produce its report is not a finding;</item>
-/// <item>every new error's Messages source is the validation member's own generator or view name (never the
-/// OutJob display name, which the user controls); for ERC, a compiler <c>[Error]</c>/<c>[Warning]</c> row whose
-/// document belongs to the run's project also counts (never a <c>[Fatal Error]</c> row).</item>
+/// <item>every new row's Messages class is exactly <c>[Error]</c> or <c>[Warning]</c> (trimmed); the severity is never
+/// taken from the text. A <c>[Fatal Error]</c> row fails the run (fatal_error_row), as does an empty, unknown or
+/// <c>[Violation]</c> class (message_class_not_proven);</item>
+/// <item>every new row's Messages source is the validation member's own generator or view name (never the
+/// OutJob display name, which the user controls); for ERC, a <c>Compiler</c> row also counts when its document's full
+/// path (the message's FullDocumentPath) is one of the run project's own documents, compared as full normalized
+/// paths (never by file name; a bare name or a path outside that list fails the run).</item>
 /// </list></summary>
 public static class ValidationFindingsCore
 {
@@ -59,14 +63,19 @@ public static class ValidationFindingsCore
         if (reports.Length == 0)
             return (null, "no_fresh_report");
         var sources = new HashSet<string>(new[] { member.Generator, member.View }.Concat(member.Aliases ?? []), StringComparer.OrdinalIgnoreCase);
-        var documents = new HashSet<string>(projectDocuments.Select(FileName), StringComparer.OrdinalIgnoreCase);
+        var documents = new HashSet<string>(projectDocuments, StringComparer.OrdinalIgnoreCase);
         var findings = new JsonArray();
         foreach (var error in capture.NewErrors)
         {
+            var messageClass = error.MessageClass.Trim();
+            if (messageClass.Contains("Fatal", StringComparison.OrdinalIgnoreCase))
+                return (null, "fatal_error_row");
+            if (messageClass is not ("[Error]" or "[Warning]"))
+                return (null, "message_class_not_proven");
             var own = sources.Contains(error.Source.Trim());
+            var document = OutputFolderCore.FullPath(null, error.Document);
             var ercCompiler = member.Type == "erc" && error.Source.Trim().Equals("Compiler", StringComparison.OrdinalIgnoreCase)
-                && !error.MessageClass.Contains("Fatal", StringComparison.OrdinalIgnoreCase)
-                && error.Document.Length > 0 && documents.Contains(FileName(error.Document));
+                && document is not null && documents.Contains(document);
             if (!own && !ercCompiler)
                 return (null, "error_not_from_validation_output");
             findings.Add(new JsonObject
@@ -88,11 +97,22 @@ public static class ValidationFindingsCore
         }, "findings");
     }
 
-    /// <summary>The document file names of a project file's text (<c>DocumentPath=</c> lines) plus none else.</summary>
-    public static string[] ProjectDocuments(string projectText) =>
-        projectText.Split('\n').Select(line => line.Trim())
+    /// <summary>The full normalized paths of a project file's documents (<c>DocumentPath=</c> lines, relative ones
+    /// resolved against the project's folder); a path that cannot be normalized is left out, so it never matches.</summary>
+    public static string[] ProjectDocuments(string projectText, string projectPath)
+    {
+        var project = OutputFolderCore.FullPath(null, projectPath);
+        var slash = project?.LastIndexOf('\\') ?? -1;
+        if (project is null || slash < 0)
+            return [];
+        var folder = project[..slash];
+        if (folder.EndsWith(':'))
+            folder += "\\";
+        return projectText.Split('\n').Select(line => line.Trim())
             .Where(line => line.StartsWith("DocumentPath=", StringComparison.OrdinalIgnoreCase))
-            .Select(line => FileName(line["DocumentPath=".Length..])).Where(name => name.Length > 0).ToArray();
+            .Select(line => line["DocumentPath=".Length..].Trim()).Where(value => value.Length > 0)
+            .Select(value => OutputFolderCore.FullPath(folder, value)).OfType<string>().ToArray();
+    }
 
     private static string FileName(string? path) => (path ?? "").Replace('/', '\\').Split('\\')[^1].Trim();
 }

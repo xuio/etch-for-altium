@@ -14,14 +14,21 @@ which always share one version number.
   layout drawing), created from Altium's own registrations and read back. `outjob.apply` `output_path` sets the
   container's output folder (relative = under the project folder), read back by `outjob.inspect`; a relative folder
   that leaves the project folder (`OUTPUT_PATH_OUTSIDE_PROJECT`), a folder rooted without a drive
-  (`OUTPUT_PATH_ROOTED_WITHOUT_DRIVE`) and a drive-relative folder (`OUTPUT_PATH_DRIVE_RELATIVE`) are refused.
+  (`OUTPUT_PATH_ROOTED_WITHOUT_DRIVE`), a drive-relative folder (`OUTPUT_PATH_DRIVE_RELATIVE`), a `\\?\` or `\\.\`
+  device path (`OUTPUT_PATH_DEVICE_NAMESPACE`), a UNC folder without server or share (`OUTPUT_PATH_UNC_INCOMPLETE`),
+  `..` above a drive or share root (`OUTPUT_PATH_ABOVE_ROOT`), a folder name ending in a space or dot
+  (`OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE`) and a character Windows does not allow in a name
+  (`OUTPUT_PATH_INVALID_CHARACTER`) are refused; a drive root such as `C:\` stays rooted.
   `outjob.outputs.plan` / `apply` refuse a second validation output in one container
   (`OUTJOB_VALIDATION_CONTAINER_SHARED`), because validation outputs in one folder overwrite each other's report.
 - `outjob.run` of a single validation output stays succeeded and returns that output's new native errors as
   `validation_findings` when the run ran exactly one accepted validation output, every new error is that output's
   own finding and the output wrote a fresh, non-empty report; before, a validation run on a design with findings
-  failed with `NATIVE_MESSAGES_ERROR`. Truncated or uncaptured Messages rows still fail the run, `[Fatal Error]`
-  rows never count as findings, and the failure names the reason in `details.validation_findings_refused`.
+  failed with `NATIVE_MESSAGES_ERROR`. Only rows whose Messages class is exactly `[Error]` or `[Warning]` count; a
+  `[Fatal Error]` row (for example a footprint comparison's "Validation failed") or an empty or unknown class fails
+  the run. An ERC compiler row counts only when its document's full path is one of the run project's documents.
+  Truncated or uncaptured Messages rows still fail the run, and the failure names the reason in
+  `details.validation_findings_refused`.
 
 - `pcb.routing.quality` and `etch pcb route quality`: a read-only routing quality report as raw metrics per net, net
   class and region (routed length against the Manhattan pad tree, vias, corners, acute corners, stubs, neck-downs,

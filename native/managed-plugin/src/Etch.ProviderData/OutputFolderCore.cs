@@ -150,41 +150,113 @@ public static class OutputFolderCore
     }
 
     /// <summary>An OutJob container's output folder: a full path (drive or UNC) as given, a relative one under the
-    /// project folder (Windows separators; "." and ".." collapse). Refused: a path rooted without a drive
-    /// (<c>\foo</c>: OUTPUT_PATH_ROOTED_WITHOUT_DRIVE), a drive-relative path (<c>C:foo</c>:
-    /// OUTPUT_PATH_DRIVE_RELATIVE) and a relative path whose ".." leaves the project folder
+    /// project folder (Windows separators; "." and ".." collapse; a drive root stays <c>C:\</c>, a UNC root keeps its
+    /// server and share). Refused: a path rooted without a drive (<c>\foo</c>: OUTPUT_PATH_ROOTED_WITHOUT_DRIVE), a
+    /// drive-relative path (<c>C:foo</c>, <c>C:</c>: OUTPUT_PATH_DRIVE_RELATIVE), a <c>\\?\</c> or <c>\\.\</c> device path
+    /// (OUTPUT_PATH_DEVICE_NAMESPACE), a UNC path without server or share (OUTPUT_PATH_UNC_INCOMPLETE), ".." above a
+    /// drive or share root (OUTPUT_PATH_ABOVE_ROOT), a segment ending in a space or dot, which Windows would trim
+    /// (OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE), a character Windows does not allow in a name
+    /// (OUTPUT_PATH_INVALID_CHARACTER) and a relative path whose ".." leaves the project folder
     /// (OUTPUT_PATH_OUTSIDE_PROJECT).</summary>
-    public static string ResolveBase(string projectFolder, string requested)
+    public static string ResolveBase(string projectFolder, string requested) => Resolve(projectFolder, requested, true);
+
+    /// <summary>A full, normalized Windows path for comparison (<paramref name="path"/> relative to
+    /// <paramref name="baseFolder"/> when not rooted; ".." may leave the base folder), or null when the path is not
+    /// one ResolveBase would accept as a location (no base for a relative path, device prefix, trailing dot or space,
+    /// ...). Compare results with OrdinalIgnoreCase.</summary>
+    public static string? FullPath(string? baseFolder, string path)
     {
-        var value = requested.Replace('/', '\\');
-        var unc = value.StartsWith("\\\\", StringComparison.Ordinal);
-        if (!unc && value.StartsWith('\\'))
-            throw Refuse("OUTPUT_PATH_ROOTED_WITHOUT_DRIVE", "A folder rooted without a drive resolves against Altium's current drive; give a full path or a folder relative to the project.", requested);
-        if (value.Length >= 2 && value[1] == ':' && (value.Length == 2 || value[2] != '\\'))
-            throw Refuse("OUTPUT_PATH_DRIVE_RELATIVE", "A drive-relative folder resolves against that drive's current directory; give a full path or a folder relative to the project.", requested);
-        var rooted = unc || (value.Length >= 2 && value[1] == ':');
-        var parts = new List<string>();
-        var floor = 0;
-        if (!rooted)
+        try
         {
-            parts.AddRange(Collapse(projectFolder.Replace('/', '\\').TrimEnd('\\').Split('\\'), 0, null));
-            floor = parts.Count;
+            return Root(path.Replace('/', '\\')) is null && string.IsNullOrEmpty(baseFolder) ? null : Resolve(baseFolder ?? "", path, false);
         }
-        parts = Collapse(value.Split('\\'), floor, rooted ? null : requested, parts);
-        return string.Join("\\", parts);
+        catch (Exception error) when (error is ApprovalInputException or ArgumentException) { return null; }
     }
 
-    private static List<string> Collapse(IEnumerable<string> segments, int floor, string? relativeRequest, List<string>? parts = null)
+    private static string Resolve(string baseFolder, string requested, bool confineRelative)
     {
-        parts ??= [];
+        var (root, segments) = Parse(requested, requested);
+        if (root is not null)
+            return Join(root, Collapse(segments, 0, false, requested, []));
+        var (baseRoot, baseSegments) = Parse(baseFolder, requested);
+        if (baseRoot is null)
+            throw Refuse("OUTPUT_PATH_PROJECT_FOLDER_UNROOTED", "The project folder is not a full path, so a relative output folder cannot be resolved; give a full path.", requested);
+        var parts = Collapse(baseSegments, 0, false, requested, []);
+        return Join(baseRoot, Collapse(segments, confineRelative ? parts.Count : 0, confineRelative, requested, parts));
+    }
+
+    /// <summary>The root (<c>C:</c> or <c>\\server\share</c>; null when relative) and the segments after it.</summary>
+    private static (string? Root, string[] Segments) Parse(string value, string requested)
+    {
+        var path = value.Replace('/', '\\');
+        string? root;
+        try { root = Root(path); }
+        catch (ArgumentException error) { throw Refuse(error.Message, RootMessage(error.Message), requested); }
+        var rest = root is null ? path : path[Math.Min(path.Length, root.Length + 1)..];
+        var segments = rest.Split('\\');
+        foreach (var segment in root is not null && root.StartsWith("\\\\", StringComparison.Ordinal) ? segments.Concat(root[2..].Split('\\')) : segments)
+        {
+            if (segment is "." or "..") continue;
+            if (segment.Any(c => c < 32 || "<>:\"|?*".Contains(c)))
+                throw Refuse("OUTPUT_PATH_INVALID_CHARACTER", "A folder name holds a character Windows does not allow (< > : \" | ? * or a control character).", requested);
+            if (segment.Length > 0 && (segment[^1] == ' ' || segment[^1] == '.'))
+                throw Refuse("OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE", "Windows trims a trailing space or dot from a folder name, so the folder would differ from the one requested.", requested);
+        }
+        return (root, segments);
+    }
+
+    /// <summary>The root of a Windows path, null when relative; ArgumentException(code) for a refused root form.</summary>
+    private static string? Root(string path)
+    {
+        if (path.StartsWith("\\\\?\\", StringComparison.Ordinal) || path.StartsWith("\\\\.\\", StringComparison.Ordinal)
+            || path is "\\\\?" or "\\\\.")
+            throw new ArgumentException("OUTPUT_PATH_DEVICE_NAMESPACE");
+        if (path.StartsWith("\\\\", StringComparison.Ordinal))
+        {
+            var names = path[2..].Split('\\');
+            if (names.Length < 2 || names[0].Length == 0 || names[1].Length == 0 || names[0] is "." or ".." || names[1] is "." or "..")
+                throw new ArgumentException("OUTPUT_PATH_UNC_INCOMPLETE");
+            return "\\\\" + names[0] + "\\" + names[1];
+        }
+        if (path.StartsWith('\\'))
+            throw new ArgumentException("OUTPUT_PATH_ROOTED_WITHOUT_DRIVE");
+        if (path.Length >= 2 && path[1] == ':')
+        {
+            if (!char.IsAsciiLetter(path[0]))
+                throw new ArgumentException("OUTPUT_PATH_INVALID_CHARACTER");
+            if (path.Length == 2 || path[2] != '\\')
+                throw new ArgumentException("OUTPUT_PATH_DRIVE_RELATIVE");
+            return path[..2];
+        }
+        return null;
+    }
+
+    private static string RootMessage(string code) => code switch
+    {
+        "OUTPUT_PATH_DEVICE_NAMESPACE" => "A \\\\?\\ or \\\\.\\ device path skips Windows path normalization; give a plain full path or a folder relative to the project.",
+        "OUTPUT_PATH_UNC_INCOMPLETE" => "A UNC folder needs a server and a share (\\\\server\\share\\...).",
+        "OUTPUT_PATH_ROOTED_WITHOUT_DRIVE" => "A folder rooted without a drive resolves against Altium's current drive; give a full path or a folder relative to the project.",
+        "OUTPUT_PATH_DRIVE_RELATIVE" => "A drive-relative folder resolves against that drive's current directory; give a full path or a folder relative to the project.",
+        _ => "A folder name holds a character Windows does not allow (< > : \" | ? * or a control character).",
+    };
+
+    private static string Join(string root, List<string> parts) =>
+        parts.Count == 0 ? (root.EndsWith(':') ? root + "\\" : root) : root + "\\" + string.Join("\\", parts);
+
+    /// <summary>Collapses "." , empty and ".." segments onto <paramref name="parts"/>. ".." at <paramref name="floor"/>
+    /// refuses: OUTPUT_PATH_OUTSIDE_PROJECT for a confined relative path, OUTPUT_PATH_ABOVE_ROOT at a root.</summary>
+    private static List<string> Collapse(IEnumerable<string> segments, int floor, bool confined, string requested, List<string> parts)
+    {
         foreach (var part in segments)
         {
-            if (part == "." || (part.Length == 0 && parts.Count > 0 && !(parts.Count == 1 && parts[0].Length == 0))) continue;
+            if (part is "." or "") continue;
             if (part == "..")
             {
-                if (relativeRequest is not null && parts.Count <= floor)
-                    throw Refuse("OUTPUT_PATH_OUTSIDE_PROJECT", "A relative output folder must stay inside the project folder; give a full path to write elsewhere.", relativeRequest);
-                if (parts.Count > 1) parts.RemoveAt(parts.Count - 1);
+                if (parts.Count <= floor)
+                    throw confined
+                        ? Refuse("OUTPUT_PATH_OUTSIDE_PROJECT", "A relative output folder must stay inside the project folder; give a full path to write elsewhere.", requested)
+                        : Refuse("OUTPUT_PATH_ABOVE_ROOT", "\"..\" goes above the drive or share root.", requested);
+                parts.RemoveAt(parts.Count - 1);
                 continue;
             }
             parts.Add(part);
@@ -195,6 +267,11 @@ public static class OutputFolderCore
     private static ApprovalInputException Refuse(string code, string message, string requested) =>
         new(400, code, message) { Details = new JsonObject { ["field"] = "output_path", ["requested"] = requested } };
 
-    /// <summary>An output folder for comparison: Windows separators, no trailing separator.</summary>
-    public static string NormalizeBase(string? value) => (value ?? "").Replace('/', '\\').TrimEnd('\\');
+    /// <summary>An output folder for comparison: Windows separators, no trailing separator except a drive root
+    /// (<c>C:\</c>).</summary>
+    public static string NormalizeBase(string? value)
+    {
+        var trimmed = (value ?? "").Replace('/', '\\').TrimEnd('\\');
+        return trimmed.Length == 2 && trimmed[1] == ':' ? trimmed + "\\" : trimmed;
+    }
 }

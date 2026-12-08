@@ -1408,8 +1408,12 @@ widen what a request may do.
   folder and the result reports the resolved full path; a folder that does not read back after save and reopen fails
   with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED`; refused with 400 and `details.field: output_path` before anything is
   written: a relative folder whose `..` leaves the project folder, `OUTPUT_PATH_OUTSIDE_PROJECT`; a folder rooted
-  without a drive such as `\out`, `OUTPUT_PATH_ROOTED_WITHOUT_DRIVE`; a drive-relative folder such as `C:out`,
-  `OUTPUT_PATH_DRIVE_RELATIVE`), generator enable state,
+  without a drive such as `\out`, `OUTPUT_PATH_ROOTED_WITHOUT_DRIVE`; a drive-relative folder such as `C:out` or `C:`,
+  `OUTPUT_PATH_DRIVE_RELATIVE`; a `\\?\` or `\\.\` device path, `OUTPUT_PATH_DEVICE_NAMESPACE`; a UNC folder without
+  server or share, `OUTPUT_PATH_UNC_INCOMPLETE`; `..` above a drive or share root, `OUTPUT_PATH_ABOVE_ROOT`; a folder
+  name ending in a space or dot (Windows would trim it), `OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE`; a character
+  Windows does not allow in a name, `OUTPUT_PATH_INVALID_CHARACTER`; a drive root such as `C:\` stays `C:\`),
+  generator enable state,
   print order, configuration-level variant and canonical paper kind with rollback and persisted
   close/reopen readback. `outjob.run` resolves and validates the typed native
   output model first. Folder media execute each enabled `IWSM_Outputer`
@@ -1439,16 +1443,21 @@ widen what a request may do.
   is mandatory; absence fails with `BOM_OUTPUT_MISSING`. Newly added native
   Messages errors fail `outjob.run` with `NATIVE_MESSAGES_ERROR` even when the
   process launcher returns, except proven validation findings. The run stays `succeeded` and the result carries
-  `validation_findings` (`count`, `authority: native_messages`, `findings[]`: `source`, `message_class`, `text`,
-  `document`) only when all of these hold: the run ran exactly one output, it was accepted and it is a validation
-  output; every new error is that output's own finding (its Messages source is the output's generator or view name,
-  never the OutJob's display name; for an ERC output also a compiler `[Error]` or `[Warning]` row whose document
-  belongs to the run's project); and the output wrote a fresh, non-empty report file in this run (`Status Report.Txt`
-  does not count). `[Fatal Error]` rows never count as findings. A truncated Messages delta (counts or rows cut off)
-  or a new error row that was not captured fails the run, as does any other new error (for example compiler errors
-  raised while a PDF container compiles the project); the failure's `details.validation_findings_refused` names
-  the reason (`messages_incomplete`, `not_single_validation_output`, `no_fresh_report`,
-  `error_not_from_validation_output`, ...). To get findings, give the validation output a container of its own
+  `validation_findings` (`count`, `output_type`, `authority: native_messages`, `reports` (the fresh report paths),
+  `meaning`, `findings[]`: `source`, `message_class`, `text`, `document`) only when all of these hold: the run ran
+  exactly one output, it was accepted and it is a validation output; every new row's Messages class is exactly
+  `[Error]` or `[Warning]` (the severity is never taken from the text); every new error is that output's own finding
+  (its Messages source is the output's generator or view name, never the OutJob's display name; for an ERC output
+  also a `Compiler` row whose document's full path, from the message's `FullDocumentPath`, is one of the run
+  project's documents, compared as full normalized paths, never by file name); and the output wrote a fresh,
+  non-empty report file in this run (`Status Report.Txt` does not count). A `[Fatal Error]` row never counts as a
+  finding, whatever its source: it fails the run (so a footprint comparison that logs "Footprint Comparison
+  Validation failed" as `[Fatal Error]` fails). An empty, unknown or `[Violation]` class, a truncated Messages delta
+  (counts or rows cut off) or a new error row that was not captured fails the run, as does any other new error (for
+  example compiler errors raised while a PDF container compiles the project); the failure's
+  `details.validation_findings_refused` names the reason (`messages_incomplete`, `not_single_validation_output`,
+  `no_fresh_report`, `fatal_error_row`, `message_class_not_proven`, `error_not_from_validation_output`,
+  `classification_failed`, `not_outjob_run`, `run_not_succeeded`). To get findings, give the validation output a container of its own
   and run that container (`output_medium`). Template-free native folder BOM output is
   represented by persisted `General.BatchMode` (Altium 26.12: 0 CSV, 1 text,
   2 Excel .xlsx, 3 HTML, 4 XML with .xsl, 6 PDF; 5 and 7 write nothing); Excel-template output remains

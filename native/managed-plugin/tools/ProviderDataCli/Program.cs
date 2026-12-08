@@ -654,12 +654,12 @@ static int Run(string[] args)
             case "validation-findings":
             {
                 // Input: {action, action_result, new_error_count, truncated, new_errors:[{message_class,source,text,document}],
-                // project_text (the .PrjPcb text)}. Output: {run_fails, reason, result (with validation_findings when kept)}.
+                // project_text (the .PrjPcb text), project_path (its full path)}. Output: {run_fails, reason, result (with validation_findings when kept)}.
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 var errors=(raw["new_errors"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new ValidationFindingsCore.NativeError(item["message_class"]?.GetValue<string>()??"",item["source"]?.GetValue<string>()??"",item["text"]?.GetValue<string>()??"",item["document"]?.GetValue<string>()??"")).ToArray();
                 var capture=new ValidationFindingsCore.Capture(raw["new_error_count"]?.GetValue<int>()??0,raw["truncated"]?.GetValue<bool>()??false,errors);
                 var result=raw["action_result"]?.DeepClone() as JsonObject;
-                var reason=ValidationFindingsCore.Apply(raw["action"]?.GetValue<string>()??"",result,capture,ValidationFindingsCore.ProjectDocuments(raw["project_text"]?.GetValue<string>()??""));
+                var reason=ValidationFindingsCore.Apply(raw["action"]?.GetValue<string>()??"",result,capture,ValidationFindingsCore.ProjectDocuments(raw["project_text"]?.GetValue<string>()??"",raw["project_path"]?.GetValue<string>()??""));
                 Console.WriteLine(new JsonObject{{"run_fails",reason is not null},{"reason",reason},{"result",result}}.ToJsonString());return 0;
             }
             case "outjob-plan-rules":

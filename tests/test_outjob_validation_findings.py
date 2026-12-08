@@ -4,9 +4,10 @@ Validation outputs (DRC, ERC, differences, footprint comparison, ...) write what
 often as errors. outjob.run turns new native errors into NATIVE_MESSAGES_ERROR. The run stays succeeded with
 result.validation_findings only when every new error is proven to be a finding of this run: the run ran exactly one
 validation output (one per container, refused at plan time otherwise), it wrote a fresh report file, the Messages
-delta was read completely, and each error's source is the member's own generator or view name (never the OutJob
-display name). For ERC, a compiler [Error] whose document belongs to the run's project also counts; a compiler
-[Fatal Error] or a row from another project never does. These tests feed the decision through the ProviderData CLI
+delta was read completely, every row's class is exactly [Error] or [Warning] (a [Fatal Error] row, an empty, unknown
+or [Violation] class fails the run; the severity is never taken from the text), and each row's source is the member's
+own generator or view name (never the OutJob display name). For ERC, a Compiler row also counts when its document's
+full path is one of the run project's documents; a bare file name or a document of another project never does. These tests feed the decision through the ProviderData CLI
 (the same ValidationFindingsCore.Apply the host dispatcher calls) and check the run outcome and the result.
 """
 from __future__ import annotations
@@ -20,7 +21,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll"
-PROJECT = "[Document1]\r\nDocumentPath=Board.SchDoc\r\n[Document2]\r\nDocumentPath=Layout\\Board.PcbDoc\r\n"
+PROJECT_PATH = r"C:\w\Demo.PrjPcb"
+PROJECT = ("[Document1]\r\nDocumentPath=Board.SchDoc\r\n[Document2]\r\nDocumentPath=Layout\\Board.PcbDoc\r\n"
+           "[Document3]\r\nDocumentPath=..\\Shared\\Power.SchDoc\r\n")
 HTML = {"path": r"C:\w\out\Board.html", "bytes": 11802, "sha256": "a" * 64}
 STATUS = {"path": r"C:\w\out\Status Report.Txt", "bytes": 167, "sha256": "b" * 64}
 
@@ -35,18 +38,20 @@ def err(cls: str, source: str, text: str, document: str = "") -> dict:
 
 
 FOOTPRINT = err("[Fatal Error]", "Footprint Comparison Report", "Footprint Comparison Validation failed")
+DRC_ERROR = err("[Error]", "Design Rules Check", "Clearance Constraint: Between Pad R1-1 and Track", r"C:\w\Layout\Board.PcbDoc")
 DRC_FAIL = err("[Fatal Error]", "Design Rules Check", r"Cannot open file C:\w\Board.PcbDoc")
 OUTPUT_GENERATOR = err("[Error]", "Output Generator", "Cannot create output file")
-COMPILER_OWN = err("[Error]", "Compiler", "Duplicate Net Names Bus Slice N000-1[7..0]", "Board.SchDoc")
-COMPILER_OTHER = err("[Error]", "Compiler", "Net NetC1_2 has no driving source", "Other.SchDoc")
-COMPILER_FATAL = err("[Fatal Error]", "Compiler", "Sheet symbol references missing file", "Board.SchDoc")
+COMPILER_OWN = err("[Error]", "Compiler", "Duplicate Net Names Bus Slice N000-1[7..0]", r"C:\w\Board.SchDoc")
+COMPILER_OTHER = err("[Error]", "Compiler", "Net NetC1_2 has no driving source", r"C:\w\Other.SchDoc")
+COMPILER_FATAL = err("[Fatal Error]", "Compiler", "Sheet symbol references missing file", r"C:\w\Board.SchDoc")
+ERC = ("Electrical Rules Check", "ERC")
 
 
 def decide(tmp_path: Path, result: dict, errors: list[dict], *, action: str = "outjob.run", count: int | None = None, truncated: bool = False) -> dict:
     if not CLI.exists():
         pytest.skip("ProviderDataCli not built")
     data = {"action": action, "action_result": result, "new_error_count": len(errors) if count is None else count,
-            "truncated": truncated, "new_errors": errors, "project_text": PROJECT}
+            "truncated": truncated, "new_errors": errors, "project_text": PROJECT, "project_path": PROJECT_PATH}
     path = tmp_path / "input.json"
     path.write_text(json.dumps(data))
     run = subprocess.run(["dotnet", str(CLI), "validation-findings", "--input", str(path)], capture_output=True, text=True, check=True)
@@ -55,26 +60,42 @@ def decide(tmp_path: Path, result: dict, errors: list[dict], *, action: str = "o
 
 CASES = [
     # (id, result, errors, kwargs, expected reason or None = run stays succeeded)
-    ("footprint-finding-with-fresh-report", run_result("Footprint Comparison Report", "FootprintComparison"), [FOOTPRINT], {}, None),
+    ("drc-error-row-with-fresh-report", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {}, None),
+    ("own-warning-row", run_result("Design Rules Check", "DRC"), [dict(DRC_ERROR, message_class=" [Warning] ")], {}, None),
+    # Finding 3: a [Fatal Error] row never counts, own source or not; it fails the run.
+    ("footprint-fatal-row-fails", run_result("Footprint Comparison Report", "FootprintComparison"), [FOOTPRINT], {}, "fatal_error_row"),
+    ("drc-fatal-with-fresh-report-fails", run_result("Design Rules Check", "DRC"), [DRC_FAIL], {}, "fatal_error_row"),
+    # Finding 1: the class is matched exactly; the text never sets the severity.
+    ("erc-compiler-empty-class-fatal-text", run_result(*ERC), [dict(COMPILER_OWN, message_class="", text="Fatal Error: cannot open sheet")], {}, "message_class_not_proven"),
+    ("erc-compiler-unknown-class", run_result(*ERC), [dict(COMPILER_OWN, message_class="[Hint]")], {}, "message_class_not_proven"),
+    ("erc-compiler-violation-class", run_result(*ERC), [dict(COMPILER_OWN, message_class="[Violation]")], {}, "message_class_not_proven"),
+    ("own-source-empty-class", run_result("Design Rules Check", "DRC"), [dict(DRC_ERROR, message_class="")], {}, "message_class_not_proven"),
+    ("erc-compiler-warning-of-own-project", run_result(*ERC), [dict(COMPILER_OWN, message_class="[Warning]")], {}, None),
+    # Finding 2: membership by full normalized path against the run project's own documents, never by file name.
+    ("erc-compiler-same-name-other-folder", run_result(*ERC), [dict(COMPILER_OWN, document=r"C:\other\Board.SchDoc")], {}, "error_not_from_validation_output"),
+    ("erc-compiler-bare-file-name", run_result(*ERC), [dict(COMPILER_OWN, document="Board.SchDoc")], {}, "error_not_from_validation_output"),
+    ("erc-compiler-path-case-and-slashes", run_result(*ERC), [dict(COMPILER_OWN, document="c:/W/layout/./BOARD.pcbdoc")], {}, None),
+    ("erc-compiler-document-outside-project-folder", run_result(*ERC), [dict(COMPILER_OWN, document=r"C:\Shared\Power.SchDoc")], {}, None),
+    ("erc-compiler-device-path", run_result(*ERC), [dict(COMPILER_OWN, document=r"\\?\C:\w\Board.SchDoc")], {}, "error_not_from_validation_output"),
     ("A-display-name-is-not-a-source", run_result("Output Generator", "DRC"), [OUTPUT_GENERATOR], {}, "error_not_from_validation_output"),
     ("B-drc-named-compiler-without-erc", run_result("Compiler", "DRC"), [COMPILER_OWN], {}, "error_not_from_validation_output"),
     ("C-erc-compiler-error-of-own-project", run_result("Electrical Rules Check", "ERC"), [COMPILER_OWN], {}, None),
     ("C-erc-compiler-error-of-other-project", run_result("Electrical Rules Check", "ERC"), [COMPILER_OTHER], {}, "error_not_from_validation_output"),
-    ("C-erc-compiler-fatal-error", run_result("Electrical Rules Check", "ERC"), [COMPILER_FATAL], {}, "error_not_from_validation_output"),
+    ("C-erc-compiler-fatal-error", run_result("Electrical Rules Check", "ERC"), [COMPILER_FATAL], {}, "fatal_error_row"),
     ("C-erc-compiler-row-without-document", run_result("Electrical Rules Check", "ERC"), [dict(COMPILER_OWN, document="")], {}, "error_not_from_validation_output"),
     ("D-generator-failure-without-report", run_result("Design Rules Check", "DRC", files=[STATUS]), [DRC_FAIL], {}, "no_fresh_report"),
     ("D-empty-report-is-not-fresh", run_result("Design Rules Check", "DRC", files=[dict(HTML, bytes=0), STATUS]), [DRC_FAIL], {}, "no_fresh_report"),
-    ("truncated-delta", run_result("Footprint Comparison Report", "FootprintComparison"), [FOOTPRINT], {"truncated": True}, "messages_incomplete"),
-    ("uncaptured-error-rows", run_result("Footprint Comparison Report", "FootprintComparison"), [FOOTPRINT], {"count": 3}, "messages_incomplete"),
+    ("truncated-delta", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {"truncated": True}, "messages_incomplete"),
+    ("uncaptured-error-rows", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {"count": 3}, "messages_incomplete"),
     ("several-validation-outputs", dict(run_result("Design Rules Check", "DRC"), native_results=[
         {"output": "Design Rules Check", "generator": "DRC", "accepted": True},
         {"output": "Footprint Comparison Report", "generator": "FootprintComparison", "accepted": True}]), [FOOTPRINT], {}, "not_single_validation_output"),
     ("rejected-validation-output", run_result("Footprint Comparison Report", "FootprintComparison", accepted=False), [FOOTPRINT], {}, "not_single_validation_output"),
     ("pdf-run-compiler-errors", dict(run_result("__container__", "pdf"), files=[{"path": r"C:\w\out\Job.PDF", "bytes": 870330}]), [COMPILER_OWN, COMPILER_OWN], {}, "not_single_validation_output"),
-    ("one-foreign-error-fails-all", run_result("Footprint Comparison Report", "FootprintComparison"), [FOOTPRINT, OUTPUT_GENERATOR], {}, "error_not_from_validation_output"),
-    ("run-not-succeeded", dict(run_result("Footprint Comparison Report", "FootprintComparison"), status="failed"), [FOOTPRINT], {}, "run_not_succeeded"),
-    ("release-run", run_result("Footprint Comparison Report", "FootprintComparison"), [FOOTPRINT], {"action": "release.run"}, "not_outjob_run"),
-    ("package-compile", run_result("Footprint Comparison Report", "FootprintComparison"), [FOOTPRINT], {"action": "library.package.compile"}, "not_outjob_run"),
+    ("one-foreign-error-fails-all", run_result("Design Rules Check", "DRC"), [DRC_ERROR, OUTPUT_GENERATOR], {}, "error_not_from_validation_output"),
+    ("run-not-succeeded", dict(run_result("Design Rules Check", "DRC"), status="failed"), [DRC_ERROR], {}, "run_not_succeeded"),
+    ("release-run", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {"action": "release.run"}, "not_outjob_run"),
+    ("package-compile", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {"action": "library.package.compile"}, "not_outjob_run"),
 ]
 
 
@@ -88,11 +109,11 @@ def test_run_outcome(tmp_path: Path, result: dict, errors: list[dict], kwargs: d
 
 
 def test_kept_run_returns_its_result_with_the_findings(tmp_path: Path) -> None:
-    result = run_result("Footprint Comparison Report", "FootprintComparison")
-    out = decide(tmp_path, copy.deepcopy(result), [FOOTPRINT])
+    result = run_result("Design Rules Check", "DRC")
+    out = decide(tmp_path, copy.deepcopy(result), [DRC_ERROR])
     kept = out["result"]
     assert {key: value for key, value in kept.items() if key != "validation_findings"} == result
     findings = kept["validation_findings"]
-    assert findings["count"] == 1 and findings["output_type"] == "footprint-comparison" and findings["authority"] == "native_messages"
+    assert findings["count"] == 1 and findings["output_type"] == "drc" and findings["authority"] == "native_messages"
     assert findings["reports"] == [HTML["path"]]
-    assert findings["findings"] == [{"source": "Footprint Comparison Report", "message_class": "[Fatal Error]", "text": "Footprint Comparison Validation failed", "document": None}]
+    assert findings["findings"] == [{"source": "Design Rules Check", "message_class": "[Error]", "text": DRC_ERROR["text"], "document": DRC_ERROR["document"]}]
