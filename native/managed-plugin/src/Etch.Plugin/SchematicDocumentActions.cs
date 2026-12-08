@@ -346,7 +346,9 @@ internal static class SchematicDocumentActions
             sheets_sha256 = SchematicDirectivePlan.SheetSetDigest(hashes),
             port_count = ports.Count,
             with_cross_ref = ports.Count(port => !string.IsNullOrWhiteSpace(port.CrossRef)),
-            ports = ports.Select(port => new { sheet = Path.GetFileName(port.Sheet), name = port.Name, cross_ref = port.CrossRef })
+            ports = ports.Select(port => new { sheet = Path.GetFileName(port.Sheet), name = port.Name, cross_ref = port.CrossRef }),
+            cross_ref_scope = SchematicDirectivePlan.PortCrossRefScope,
+            note = SchematicDirectivePlan.PortCrossRefSessionNote
         };
     }
 
@@ -381,8 +383,10 @@ internal static class SchematicDocumentActions
             var portsBefore = ReadPorts(sheets);
             NativeProcessPolicy.Dispatch(client, "Sch:CrossReference", ref processParameters, IClientHelper.GetCurrentView(client));
             System.Windows.Forms.Application.DoEvents();
-            // Altium re-writes every port even when the cross references stay the same (observed on 26.12), so the
-            // sheets are saved whenever Altium marks them modified; changed_port_count tells whether anything changed.
+            // Altium marks the sheets modified (also on a repeated add) and they are saved so no unsaved state is left
+            // behind, but the cross references are session-only: after a reload from disk (a later job) Altium 26.12
+            // returns ISch_Port.CrossRef empty and draws no cross reference (default preferences). The close/reopen below
+            // does not reload project sheets, so the readback is the in-session state.
             var saved = new List<string>();
             foreach (var sheet in sheets)
             {
@@ -419,7 +423,10 @@ internal static class SchematicDocumentActions
                 with_cross_ref = ports.Count(port => !string.IsNullOrWhiteSpace(port.CrossRef)),
                 changed_port_count = SchematicDirectivePlan.ChangedPortCount(portsBefore, ports),
                 ports = ports.Select(port => new { sheet = Path.GetFileName(port.Sheet), name = port.Name, cross_ref = port.CrossRef }),
-                authority = "native Sch:CrossReference (Reports > Port Cross Reference) plus safe-save/close/reopen and ISch_Port.CrossRef read-back"
+                cross_ref_scope = SchematicDirectivePlan.PortCrossRefScope,
+                cross_refs_persisted = false,
+                note = SchematicDirectivePlan.PortCrossRefSessionNote,
+                authority = "native Sch:CrossReference (Reports > Port Cross Reference) plus in-session ISch_Port.CrossRef read-back"
             };
         }
         catch (Exception applyError)

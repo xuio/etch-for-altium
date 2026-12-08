@@ -74,6 +74,10 @@ Case("unwritten_field_not_compared", () => BoolFieldMatches("port", "auto_size",
 Case("no_erc_whitespace_subset_is_empty", () => Code(() => ValidateNoErc(false, "   ", " ")) == "NO_ERC_SUPPRESSION_REQUIRED" && Code(() => ValidateNoErc(true, "  ", null)) == "none");
 Case("no_erc_kinds_without_suppress_all_conflict", () => Code(() => ValidateNoErc(true, "Floating net labels", null)) == "NO_ERC_SUPPRESSION_CONFLICT");
 
+Case("port_cross_ref_repeat_add_after_reload_counts_every_port", () =>
+    // session-only (live 26.12): a later job's before-read is empty, so a repeated add reports every referenced port
+    ChangedPortCount([("s1", "CLK", ""), ("s2", "CLK", ""), ("s1", "LONE", "")], [("s1", "CLK", "T[3C]"), ("s2", "CLK", "T[3B]"), ("s1", "LONE", "")]) == 2
+    && PortCrossRefScope == "session" && PortCrossRefSessionNote.Contains("session-only"));
 Case("port_cross_ref_process_parameters", () => PortCrossRefProcessParameters("add") == "Action=AddToProject" && PortCrossRefProcessParameters("remove") == "Action=RemoveFromProject"
     && Code(() => PortCrossRefProcessParameters("toggle")) == "INVALID_PORT_CROSS_REF_MODE");
 Case("sheet_set_digest_order_and_case_free", () => SheetSetDigest([("C:\\a.SchDoc", "AB"), ("C:\\b.SchDoc", "cd")]) == SheetSetDigest([("c:\\B.schdoc", "CD"), ("c:\\A.schdoc", "ab")])

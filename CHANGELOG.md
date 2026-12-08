@@ -9,10 +9,10 @@ which always share one version number.
 
 - `schematic.port_refs.inspect` / `schematic.port_refs.apply`: read every port's cross reference text, and add or remove
   port cross references for the whole project through Altium's own Port Cross Reference command (hash-bound to the
-  sheet set, saved, reopened and read back, rolled back on mismatch). A repeated add rewrites the sheets even when the
-  cross references stay the same. Sheet-only scope is not offered. Known limit: a later job reads the cross references
-  back empty (also after a compile), so `changed_port_count` counts every port on a repeated add and persistence in the
-  saved file is not proven.
+  sheet set, in-session readback, rolled back on mismatch). Sheet-only scope is not offered. The cross references are
+  session-only (live on 26.12, default preferences): after a reload they read back empty and Altium draws none, so a
+  later `inspect` shows none and a repeated add counts every port in `changed_port_count`; results carry
+  `cross_ref_scope: "session"` (apply: `cross_refs_persisted: false`).
 - `schematic.sheets.inspect` / `schematic.sheets.apply`: number a project's sheets by an order rule (project, name or
   explicit list; `SheetNumber`, `SheetTotal`, optional `DocumentNumber` pattern), set shared title-block parameters and
   a local template file reference, hash-bound, saved, reopened and re-planned (noop when converged). The template write

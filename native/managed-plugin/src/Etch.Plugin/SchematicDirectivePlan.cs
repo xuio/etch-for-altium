@@ -118,6 +118,12 @@ internal static class SchematicDirectivePlan
         ? rotation / 90
         : throw new ApiException(400, "INVALID_ROTATION", rotation.ToString(System.Globalization.CultureInfo.InvariantCulture), new { allowed = new[] { 0, 90, 180, 270 } });
     // Port cross references (Sch:CrossReference, Reports > Port Cross Reference > Add To / Remove From Project).
+    // Live on 26.12 (SCHDIR4): add + save + reload in a fresh job reads every ISch_Port.CrossRef empty and the render shows
+    // none, so the cross references exist only in the Altium session that ran the command.
+    internal const string PortCrossRefScope = "session";
+    internal const string PortCrossRefSessionNote = "Port cross references are session-only: Altium does not keep them in the saved sheet "
+        + "(after a reload they read back empty and are not drawn), so a later inspect shows none and a repeated add counts every port in changed_port_count.";
+
     internal static string PortCrossRefProcessParameters(string mode) => mode switch
     {
         "add" => "Action=AddToProject",

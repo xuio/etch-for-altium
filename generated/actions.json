@@ -4357,7 +4357,7 @@
     },
     {
       "action": "schematic.port_refs.apply",
-      "description": "Add or remove port cross references for the whole project through Altium's own Port Cross Reference command; hash-bound to the sheet set, saves changed sheets, reopens and reads the ports back, rolls back on mismatch.",
+      "description": "Add or remove port cross references for the whole project through Altium's own Port Cross Reference command; hash-bound to the sheet set, checks the in-session readback, rolls back on mismatch. Session-only: Altium does not keep them in the saved sheets.",
       "effect": "write-design",
       "family": "schematic",
       "maturity": "available",
@@ -4370,7 +4370,7 @@
     },
     {
       "action": "schematic.port_refs.inspect",
-      "description": "Read every port of the project's schematic sheets with its native cross reference text, plus the sheet-set hash that schematic.port_refs.apply binds to.",
+      "description": "Read every port of the project's schematic sheets with its in-session cross reference text (empty after a reload: Altium does not keep port cross references in the file), plus the sheet-set hash that schematic.port_refs.apply binds to.",
       "effect": "read",
       "family": "schematic",
       "maturity": "available",

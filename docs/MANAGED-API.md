@@ -4539,14 +4539,19 @@ into the error details instead: `details.evidence.connectivity_refresh` carries
 
 `schematic.port_refs.inspect {project_path}` lists every port (sheet, name, cross_ref) and returns `sheets_sha256`.
 `schematic.port_refs.apply {project_path, mode: add|remove, expected_sheets_sha256}` runs `Sch:CrossReference`
-(`Action=AddToProject` / `Action=RemoveFromProject`), saves the sheets Altium marked modified, reopens them and checks the
-readback (remove: no port keeps a cross reference; add: every port whose name is on more than one sheet has one).
-Refusals: `NATIVE_STATE_STALE` (sheet set changed), `UNSAVED_DOCUMENT_CHANGES` (an open sheet has unsaved edits),
-`FOREGROUND_BUSY` inside `PORT_CROSS_REF_ROLLED_BACK` when another instance holds the shared foreground (retry).
-A repeated add rewrites the files. Observed on 26.12: the cross references read back inside the apply job (after its
-close/reopen), but a later job (`inspect`, or the "before" read of the next apply, also after `project.compile`) reads
-every `ISch_Port.CrossRef` empty, so a repeated add reports `changed_port_count` = all ports. Whether the cross references
-persist in the saved file is not proven; do not rely on `inspect` to see them.
+(`Action=AddToProject` / `Action=RemoveFromProject`), saves the sheets Altium marked modified (so no unsaved state is
+left) and checks the in-session readback (remove: no port keeps a cross reference; add: every port whose name is on more
+than one sheet has one). Refusals: `NATIVE_STATE_STALE` (sheet set changed), `UNSAVED_DOCUMENT_CHANGES` (an open sheet
+has unsaved edits), `FOREGROUND_BUSY` inside `PORT_CROSS_REF_ROLLED_BACK` when another instance holds the shared
+foreground (retry).
+
+**Port cross references are session-only.** Live on 26.12 with default preferences
+(`Schematic.UseAutomaticCrossReferences` = true): after add + save, a fresh job that reloads the sheets from disk reads
+every `ISch_Port.CrossRef` empty, and Altium's own render of the reloaded sheet draws no cross reference text. Altium does
+not keep them in the saved sheet; they exist only in the session that ran the command. Both actions say so in the result
+(`cross_ref_scope: "session"`, apply also `cross_refs_persisted: false` and a `note`). Consequences: `inspect` in a later
+job shows none; a repeated add (later job) rewrites the sheets and reports `changed_port_count` = every referenced port;
+`remove` in a later job has nothing to remove. etch does not write cross references into the files itself.
 
 ### Sheet numbering, title-block parameters, template reference (`schematic.sheets.*`)
 
