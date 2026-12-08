@@ -62,15 +62,15 @@ def test_dev_reload_refuses_early_when_the_target_reports_reload_off(monkeypatch
 def test_dev_install_enables_reload_through_the_key_helper_before_altium_starts():
     dev = (WINDOWS / "etch-dev-install-host.ps1").read_text()
     call = dev.index("set-server-json-keys.ps1")
-    assert dev.index("install-plugin.ps1") < call < dev.index("Start-ScheduledTask -TaskName $TaskName")
-    assert "-AllInstances -Json '{\"developmentWorkerReload\":true}' -Apply" in dev
+    assert dev.index("install-plugin.ps1") < call < dev.index("Start-ScheduledTask -TaskName $launchTask")
+    assert "@keysTarget -Json '{\"developmentWorkerReload\":true}' -Apply" in dev and "$keysTarget = @{ AllInstances = $true }" in dev
 
 
 def test_dev_install_applies_site_keys_and_always_restarts_altium():
     dev = (WINDOWS / "etch-dev-install-host.ps1").read_text()
-    keys_block = dev[dev.index("$siteConfigs = $null"):dev.index("Start-ScheduledTask -TaskName $TaskName")]
+    keys_block = dev[dev.index("$siteConfigs = $null"):dev.index("Start-ScheduledTask -TaskName $launchTask")]
     assert keys_block.startswith("$siteConfigs = $null\ntry {") and "} catch {" in keys_block
-    assert "-AllInstances -JsonFile $siteKeys -Apply" in keys_block and "etch-dev-server-keys.json" in dev
+    assert "@keysTarget -JsonFile $siteKeys -Apply" in keys_block and "etch-dev-server-keys.json" in dev
     assert "site_server_keys = ($siteConfigs -join ',')" in dev
     text = (WINDOWS / "set-server-json-keys.ps1").read_text()
     assert "catch [System.IO.IOException]" in text and "[IO.File]::Delete($temporary)" in text

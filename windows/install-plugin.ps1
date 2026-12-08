@@ -18,7 +18,15 @@ param(
     # Only protect %ProgramData%\Etch and the data root (no config, no install). install-release.ps1 and the offline
     # installer run this first, so nothing is written below either root while a non-admin can still write there.
     [switch]$ProtectRootsOnly,
-    [switch]$DryRun
+    [switch]$DryRun,
+    # Per-instance host build (host pin): install this build for ONE instance only. The build goes to the admin-only
+    # %ProgramData%\Etch\host-builds\<ReleaseId>\, the pin to host-pins\<InstanceId>.json (the old pin is kept as
+    # <InstanceId>.previous.json) and the instance's worker\current is written from the same build. The Altium
+    # extension registry and every other instance stay as they are, so Altium may keep running; the caller restarts
+    # only this instance. The registered build loads the pinned one at that instance's next Altium start.
+    [ValidatePattern('^(default|[a-z][a-z0-9-]{0,31})$')][string]$InstanceId = '',
+    # With -InstanceId: swap back to the previous pin (or, without one, remove the pin = back to the shared build).
+    [switch]$Previous
 )
 $ErrorActionPreference = 'Stop'
 # >>> etch-nofollow (the same block in every script that writes while elevated; a test keeps the copies identical)
@@ -307,11 +315,69 @@ else{
     if($candidates.Count-ne 1){throw "Expected exactly one active Altium extension registry containing IPC Footprint Generator; found $($candidates.Count). Supply -AltiumExtensionRoot explicitly."}
     $registry=$candidates[0]
 }
-if (Get-Process -Name X2 -ErrorAction SilentlyContinue) { throw 'Close Altium before installing the managed plugin.' }
+if($Previous -and -not $InstanceId){throw '-Previous goes with -InstanceId.'}
+# A shared install switches the one registry entry every instance loads at start: all Altium processes must be closed.
+# A per-instance install (-InstanceId) never touches the registry, so the other instances keep running.
+if (-not $InstanceId -and (Get-Process -Name X2 -ErrorAction SilentlyContinue)) { throw 'Close Altium before installing the managed plugin.' }
 # The runtime user first (refuses before any change), then the two roots, before anything is written below them.
 $RuntimeUser=Resolve-EtchRuntimeUser $RuntimeUser
 $null=Protect-EtchTree -Root $programDataEtch -RuntimeUser $RuntimeUser -UserRights RX -Keep @('Plugin') -Writable @('provider-assets')
 $null=Protect-EtchTree -Root $DataRoot -RuntimeUser $RuntimeUser -UserRights M
+if($InstanceId){
+    # Host pin paths: the same as HostPinCore (PinRoot, BuildRoot, PinPath); both below the admin-only %ProgramData%\Etch.
+    $pinRoot=Join-Path $programDataEtch 'host-pins'
+    $buildRoot=Join-Path $programDataEtch 'host-builds'
+    $pinPath=Join-Path $pinRoot "$InstanceId.json"
+    $previousPinPath=Join-Path $pinRoot "$InstanceId.previous.json"
+    $instanceConfigRoot=if($InstanceId -eq 'default'){Join-Path $programDataEtch 'Plugin'}else{Join-Path $programDataEtch "Plugin\instances\$InstanceId"}
+    if(-not(Test-Path -LiteralPath (Join-Path $instanceConfigRoot 'server.json') -PathType Leaf)){throw "Instance '$InstanceId' has no server.json in $instanceConfigRoot; nothing was written."}
+    if(-not $PSBoundParameters.ContainsKey('ReceiptPath')){$ReceiptPath=Join-Path $programDataEtch "receipts\host-pin-$InstanceId.json"}
+    $null=New-EtchDirectoryNoLink $pinRoot
+    $null=New-EtchDirectoryNoLink $buildRoot
+    function Read-EtchHostPin([string]$Path){
+        if($null -eq (Get-EtchPathAttributes $Path)){return $null}
+        $null=Assert-EtchNoLink $Path
+        $bytes=[IO.File]::ReadAllBytes($Path)
+        $value=[Text.Encoding]::UTF8.GetString($bytes)|ConvertFrom-Json
+        if($value.schema -ne 'org.etch.host-pin' -or $value.instance_id -ne $InstanceId -or "$($value.release_id)" -notmatch '^[A-Za-z0-9_.-]{1,96}$'){throw "Refusing ${Path}: it is not a host pin of instance '$InstanceId'."}
+        [pscustomobject]@{bytes=$bytes;release_id="$($value.release_id)"}
+    }
+    # The instance's staged worker (worker\current) always matches its host build: written from the same folder.
+    function Write-EtchInstanceWorker([string]$From){
+        $current=Join-Path $instanceConfigRoot 'worker\current'
+        foreach($name in @('Etch.Worker.dll','Etch.ProviderData.dll','Etch.Worker.pdb')){
+            $file=Join-Path $From $name
+            if(Test-Path -LiteralPath $file -PathType Leaf){$null=Copy-EtchFileNoFollow $file (Join-Path $current $name)}
+        }
+    }
+    function Write-EtchHostPinReceipt([string]$Action,[string]$Release,[string]$Before){
+        $receipt=[ordered]@{schema='org.etch.host-pin-install';version='1.0.0';status=$Action;installed_utc=(Get-Date).ToUniversalTime().ToString('o')
+            instance_id=$InstanceId;release_id=$Release;previous_release_id=$Before;pin_path=$pinPath;registry_changed=$false
+            build_folder=$(if($Release){Join-Path $buildRoot $Release}else{$null});runtime_user=$RuntimeUser}
+        $null=Write-EtchTextNoFollow $ReceiptPath ($receipt|ConvertTo-Json -Depth 6)
+        $receipt|ConvertTo-Json -Depth 6
+    }
+    $currentPin=Read-EtchHostPin $pinPath
+    if($Previous){
+        $previousPin=Read-EtchHostPin $previousPinPath
+        if($previousPin){
+            if($null -eq (Get-EtchPathAttributes (Join-Path $buildRoot $previousPin.release_id))){throw "The previous host build $($previousPin.release_id) is gone from $buildRoot; nothing was changed."}
+            # A swap: running -Previous again returns to the pin replaced now.
+            if($currentPin){$null=Write-EtchFileNoFollow $previousPinPath $currentPin.bytes}else{Remove-Item -LiteralPath $previousPinPath -Force}
+            $null=Write-EtchFileNoFollow $pinPath $previousPin.bytes
+            Write-EtchInstanceWorker (Join-Path $buildRoot $previousPin.release_id)
+            return Write-EtchHostPinReceipt 'restored' $previousPin.release_id $(if($currentPin){$currentPin.release_id}else{$null})
+        }
+        if(-not $currentPin){throw "Instance '$InstanceId' has neither a host pin nor a previous one: it already runs the shared build."}
+        # No previous pin: back to the shared (registered) build; the removed pin becomes the previous one.
+        $registered=@(([xml][IO.File]::ReadAllText($registry.FullName)).Extensions.Item|Where-Object{$_.HRID -eq $hrid}|ForEach-Object{"$($_.Path)"})
+        if($registered.Count -ne 1 -or -not(Test-Path -LiteralPath (Join-Path $registered[0] 'Etch.Worker.dll'))){throw "No single registered $hrid release with a worker in $($registry.FullName); the pin was kept."}
+        $null=Write-EtchFileNoFollow $previousPinPath $currentPin.bytes
+        Remove-Item -LiteralPath $pinPath -Force
+        Write-EtchInstanceWorker $registered[0]
+        return Write-EtchHostPinReceipt 'unpinned' $null $currentPin.release_id
+    }
+}
 $dllSource=Join-Path $BuildOutput "$hrid.dll"
 if(-not (Test-Path -LiteralPath $dllSource)){throw "Managed extension DLL not found: $dllSource"}
 $workerSource=Join-Path $BuildOutput 'Etch.Worker.dll'
@@ -326,6 +392,35 @@ $dllHash=(Get-FileHash -Algorithm SHA256 -LiteralPath $dllSource).Hash.ToLowerIn
 if($ExpectedDllSha256 -and $dllHash -ne $ExpectedDllSha256.ToLowerInvariant()){throw "DLL hash mismatch: expected $ExpectedDllSha256 actual $dllHash"}
 if(-not $ReleaseId){$ReleaseId="$(Get-Date -Format 'yyyyMMdd-HHmmss')-$($dllHash.Substring(0,12))"}
 if($ReleaseId -notmatch '^[A-Za-z0-9_.-]{1,96}$'){throw 'ReleaseId contains unsupported characters.'}
+if($InstanceId){
+    $providerHash=(Get-FileHash -Algorithm SHA256 -LiteralPath $providerSource).Hash.ToLowerInvariant()
+    $folder=Join-Path $buildRoot $ReleaseId
+    $files=[ordered]@{'Etch.Plugin.dll'=$dllSource;'Etch.Worker.dll'=$workerSource;'Etch.ProviderData.dll'=$providerSource
+        'dialog-policy-registry.json'=$dialogPolicySource;'dismiss-altium-dialog.ps1'=$dismissScriptSource
+        "$hrid.ins"=(Join-Path $SourceRoot "native\managed-plugin\manifest\$hrid.ins");"$hrid.rcs"=(Join-Path $SourceRoot "native\managed-plugin\manifest\$hrid.rcs")}
+    $workerPdb=Join-Path $BuildOutput 'Etch.Worker.pdb'
+    if(Test-Path -LiteralPath $workerPdb){$files['Etch.Worker.pdb']=$workerPdb}
+    if($null -ne (Get-EtchPathAttributes $folder)){
+        # Build folders are immutable: the same release may be pinned for a second instance, never rewritten.
+        $null=Assert-EtchNoLink $folder
+        foreach($pair in @(@('Etch.Plugin.dll',$dllHash),@('Etch.ProviderData.dll',$providerHash))){
+            $have=Join-Path $folder $pair[0]
+            if(-not(Test-Path -LiteralPath $have) -or (Get-FileHash -Algorithm SHA256 -LiteralPath $have).Hash.ToLowerInvariant() -ne $pair[1]){throw "Immutable host build $folder exists with a different $($pair[0]); use another -ReleaseId."}
+        }
+    } else {
+        $null=New-EtchDirectoryNoLink $folder
+        try{foreach($entry in $files.GetEnumerator()){$null=Copy-EtchFileNoFollow $entry.Value (Join-Path $folder $entry.Key)}}
+        catch{Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue;throw}
+    }
+    foreach($pair in @(@('Etch.Plugin.dll',$dllHash),@('Etch.ProviderData.dll',$providerHash))){
+        if((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $folder $pair[0])).Hash.ToLowerInvariant() -ne $pair[1]){throw "Copied $($pair[0]) in $folder does not match its source; the pin was not written."}
+    }
+    $pin=[ordered]@{schema='org.etch.host-pin';version='1.0.0';instance_id=$InstanceId;release_id=$ReleaseId;host_sha256=$dllHash;provider_sha256=$providerHash;installed_utc=(Get-Date).ToUniversalTime().ToString('o')}
+    if($currentPin){$null=Write-EtchFileNoFollow $previousPinPath $currentPin.bytes}
+    $null=Write-EtchTextNoFollow $pinPath ($pin|ConvertTo-Json)
+    Write-EtchInstanceWorker $folder
+    return Write-EtchHostPinReceipt 'installed' $ReleaseId $(if($currentPin){$currentPin.release_id}else{$null})
+}
 $extensionRoot = Join-Path (Join-Path $registry.Directory.FullName "$hrid-releases") $ReleaseId
 $backupRoot = Join-Path $programDataEtch 'backups\managed-plugin'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmssfff'

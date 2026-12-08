@@ -17,7 +17,12 @@ param(
     # DEV ONLY: install a package without an expected digest (a package you built yourself). Prints a warning.
     [switch]$AllowUnverified,
     # The Windows account that runs Altium (credential ACL, URL ACL); passed to install-plugin and the listener.
-    [string]$RuntimeUser=''
+    [string]$RuntimeUser='',
+    # Per-instance host install (host pin, see install-plugin.ps1 -InstanceId): this release becomes the host build of
+    # ONE instance. Altium may keep running; the registry, the shared listener, active.json and the other instances stay
+    # as they are. Restart only that instance afterwards (etch instance-ctl restart). An already installed release
+    # folder is reused after its files are verified again.
+    [ValidatePattern('^(default|[a-z][a-z0-9-]{0,31})$')][string]$InstanceId=''
 )
 $ErrorActionPreference='Stop'
 # >>> etch-nofollow (the same block in every script that writes while elevated; a test keeps the copies identical)
@@ -107,7 +112,8 @@ function Assert-EtchNotLinked([string]$Path){
 if(-not(Test-Path -LiteralPath $PackagePath)){throw "Package not found: $PackagePath"}
 if(-not $ExpectedPackageSha256 -and -not $AllowUnverified){throw 'Pass -ExpectedPackageSha256 <sha256 from the release page or the verified bundle manifest>; the package cannot vouch for itself. -AllowUnverified is for packages you built yourself.'}
 if($ExpectedPackageSha256 -and $ExpectedPackageSha256 -notmatch '^[0-9A-Fa-f]{64}$'){throw '-ExpectedPackageSha256 must be a 64-digit hex sha256.'}
-if(-not $StageOnly -and (Get-Process -Name X2 -ErrorAction SilentlyContinue)){throw 'Close Altium before activating a release.'}
+if($InstanceId -and $StageOnly){throw '-InstanceId installs a host build for one instance; it does not go with -StageOnly.'}
+if(-not $StageOnly -and -not $InstanceId -and (Get-Process -Name X2 -ErrorAction SilentlyContinue)){throw 'Close Altium before activating a release.'}
 $programDataEtch=Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Etch'
 if(-not $StageOnly -and [IO.Path]::GetFullPath($InstallRoot).TrimEnd('\') -ne [IO.Path]::GetFullPath($programDataEtch).TrimEnd('\')){throw "A real install goes to $programDataEtch (the root install-plugin.ps1 protects); -InstallRoot elsewhere is for -StageOnly."}
 $work=Join-Path ([IO.Path]::GetTempPath()) "altium-automation-$([guid]::NewGuid().ToString('N'))"
@@ -144,9 +150,11 @@ try{
     Assert-EtchNotLinked $InstallRoot;Assert-EtchNotLinked $releases
     $null=New-EtchDirectoryNoLink $releases
     Assert-EtchNotLinked $releases
-    if(Test-Path -LiteralPath $destination){throw "Immutable release already exists: $destination"}
+    $reuse=[bool]($InstanceId -and (Test-Path -LiteralPath $destination))
+    if((Test-Path -LiteralPath $destination) -and -not $reuse){throw "Immutable release already exists: $destination"}
     if($PSCmdlet.ShouldProcess($destination,'Install verified immutable release')){
-        $null=Assert-EtchNoLink $destination;Copy-Item -LiteralPath $payload -Destination $destination -Recurse;$null=Assert-EtchNoLink $destination;Copy-Item -LiteralPath $manifestPath -Destination (Join-Path $destination 'release.json')
+        if($reuse){$null=Assert-EtchNoLink $destination}
+        else{$null=Assert-EtchNoLink $destination;Copy-Item -LiteralPath $payload -Destination $destination -Recurse;$null=Assert-EtchNoLink $destination;Copy-Item -LiteralPath $manifestPath -Destination (Join-Path $destination 'release.json')}
         foreach($file in @($manifest.files)){
             $path=Join-Path $destination ([string]$file.path).Replace('/','\')
             if((Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()-ne$file.sha256){throw "Installed file differs from the verified package: $($file.path)"}
@@ -155,9 +163,14 @@ try{
     $activePath=Join-Path $InstallRoot 'active.json';$previous=$null;if(Test-Path -LiteralPath $activePath){$previous=Get-Content -Raw -LiteralPath $activePath|ConvertFrom-Json}
     $receipt=[ordered]@{schema='org.etch.altium-automation.install-receipt';version='1.0.0';status=$(if($StageOnly){'staged'}else{'installed'});release_id=$manifest.release_id;package_version=$manifest.package_version;release_root=$destination;package_sha256=$packageSha256;package_verified=[bool]$ExpectedPackageSha256;previous_release_id=$previous.release_id;previous_release_root=$previous.release_root;plugin_receipt=$null;installed_utc=[DateTime]::UtcNow.ToString('o')}
     if(-not $StageOnly){
-        $pluginReceipt=Join-Path $InstallRoot "receipts\plugin-$($manifest.release_id).json"
+        $pluginReceipt=Join-Path $InstallRoot $(if($InstanceId){"receipts\plugin-$($manifest.release_id)-$InstanceId.json"}else{"receipts\plugin-$($manifest.release_id).json"})
+        $instanceArgs=@{};if($InstanceId){$instanceArgs.InstanceId=$InstanceId}
         # The installer scripts run from the verified private extraction, never from the destination.
-        & (Get-EtchVerifiedScript $payload $manifest 'windows/install-plugin.ps1') -SourceRoot $destination -BuildOutput (Join-Path $destination 'plugin') -ReleaseId $manifest.release_id -ExpectedDllSha256 $manifest.extension_sha256 -ReceiptPath $pluginReceipt -RuntimeUser $RuntimeUser
+        & (Get-EtchVerifiedScript $payload $manifest 'windows/install-plugin.ps1') -SourceRoot $destination -BuildOutput (Join-Path $destination 'plugin') -ReleaseId $manifest.release_id -ExpectedDllSha256 $manifest.extension_sha256 -ReceiptPath $pluginReceipt -RuntimeUser $RuntimeUser @instanceArgs
+        if($InstanceId){
+            # One instance's host build only: the shared listener and the active (registered) release stay as they are.
+            $receipt.plugin_receipt=$pluginReceipt;$receipt.instance_id=$InstanceId
+        }else{
         & (Get-EtchVerifiedScript $payload $manifest 'windows/configure-managed-http-listener.ps1') `
             -Mode $ListenerMode `
             -ListenAddress $ListenAddress `
@@ -170,6 +183,7 @@ try{
         $receipt.plugin_receipt=$pluginReceipt
         $active=[ordered]@{schema='org.etch.altium-automation.active-release';version='1.0.0';release_id=$manifest.release_id;release_root=$destination;plugin_receipt=$pluginReceipt;activated_utc=[DateTime]::UtcNow.ToString('o')}
         $null=Write-EtchTextNoFollow $activePath ($active|ConvertTo-Json -Depth 6)
+        }
     }
     # Receipts and active.json never go through a planted link (etch-nofollow), also for -StageOnly roots.
     $receiptPath=Join-Path (Join-Path $InstallRoot 'receipts') "install-$($manifest.release_id).json";$null=Write-EtchTextNoFollow $receiptPath ($receipt|ConvertTo-Json -Depth 8)
