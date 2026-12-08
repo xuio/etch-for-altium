@@ -7,8 +7,8 @@ which always share one version number.
 
 ### Added
 
-- `library.report` (canary-only): runs Altium's own library report on a saved candidate SchLib or PcbLib through the exact recorded Library Report Settings dialog (never opens the result, never adds it to a project, etch-chosen output, existing output refused without `overwrite`); `mode: "probe"` fingerprints and cancels every dialog. Live: the settings dialog is answered; Altium then shows an Information message that is not yet declared, so a run currently stops fail-closed.
-- `library.make_from_board` (canary-only, free boards only): Altium's Make PCB Library; the new `<board>.PcbLib` is saved, closed, reopened from disk and compared with the board's footprint names; existing or open output refused. Run mode not yet live-proven.
+- `library.report` (canary-only): runs Altium's own library report on a saved candidate SchLib or PcbLib through the exact recorded Library Report Settings dialog (never opens the result, never adds it to a project, etch-chosen output, existing output refused without `overwrite`); `mode: "probe"` fingerprints and cancels every dialog. `style`: `document` (default, one `.doc` page plus the `.wmf` images it references) or `browser` (an HTML set: one page per component plus `.jpg` images). The result lists every file written; `OUTPUT_EXISTS` covers the report and every companion file unless `overwrite` (which deletes the whole previous set first). Altium's closing Information message is answered only after etch has verified that the report exists and the library bytes are unchanged. Live-proven on SchLib and PcbLib copies (both styles, repeat refused, overwrite).
+- `library.make_from_board` (canary-only, free boards only): Altium's Make PCB Library; the new `<board>.PcbLib` is saved, closed, reopened from disk and compared with the board's footprint names; existing or open output refused (`OUTPUT_EXISTS` / `OUTPUT_OPEN`), boards named in a project in their folder refused (`BOARD_IN_PROJECT`). Live-proven on a board copy (run, repeat refused, in-project board refused).
 
 ### Fixed
 
