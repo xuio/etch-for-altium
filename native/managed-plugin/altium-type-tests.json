@@ -545,14 +545,10 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/SchematicDocumentActions.cs|as|SCH.ISch_Parameter": {
-      "count": 1,
+      "count": 2,
       "category": "single-kind-source"
     },
     "Etch.Plugin/SchematicDocumentActions.cs|is|SCH.ISch_Label": {
-      "count": 1,
-      "category": "id-checked"
-    },
-    "Etch.Plugin/SchematicDocumentActions.cs|is|SCH.ISch_Parameter": {
       "count": 1,
       "category": "id-checked"
     },

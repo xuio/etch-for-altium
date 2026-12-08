@@ -192,7 +192,7 @@ internal static class SchematicDocumentActions
                 for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
                 {
                     var objectId = child.Internal_GetState_ObjectId();
-                    if (objectId == parameterId && child is SCH.ISch_Parameter parameter && fields.ContainsKey(parameter.GetState_Name()))
+                    if (objectId == parameterId && AltiumCast.Sch<SCH.ISch_Parameter>(child, "eParameter") is { } parameter && fields.ContainsKey(parameter.GetState_Name()))
                         parameters[parameter.GetState_Name()] = parameter.GetState_Text();
                     else if (objectId == labelId && child is SCH.ISch_Label label && (label.GetState_UniqueId() ?? "").StartsWith("ETB", StringComparison.Ordinal) && TitleBlockLabelField(label.GetState_Text()) is { } field)
                         shown[field] = label.GetState_CalculatedValueString();
@@ -503,7 +503,6 @@ internal static class SchematicDocumentActions
     {
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, sheet) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", sheet);
-        var parameterId = (int)AltiumEnum.Value<SCH.TObjectId>("eParameter");
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", sheet);
         try
@@ -513,7 +512,7 @@ internal static class SchematicDocumentActions
             for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
                 // Object id only: a COM-backed "is ISch_Template" test matches every primitive.
-                if (child.Internal_GetState_ObjectId() == parameterId && child is SCH.ISch_Parameter parameter && !string.IsNullOrEmpty(parameter.GetState_Name()))
+                if (AltiumCast.Sch<SCH.ISch_Parameter>(child, "eParameter") is { } parameter && !string.IsNullOrEmpty(parameter.GetState_Name()))
                     values.TryAdd(parameter.GetState_Name(), parameter.GetState_Text() ?? "");
             }
         }
@@ -620,7 +619,6 @@ internal static class SchematicDocumentActions
         try
         {
             var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
-            var parameterId = (int)AltiumEnum.Value<SCH.TObjectId>("eParameter");
             foreach (var row in pending)
             {
                 var document = IClientHelper.GetDocumentByPath(client, row.Sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", row.Sheet);
@@ -632,7 +630,7 @@ internal static class SchematicDocumentActions
                     iterator.SetState_FilterAll();
                     iterator.SetState_IterationDepth((int)AltiumEnum.Value<SCH.TIterationDepth>("eIterateFirstLevel"));
                     for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
-                        if (child.Internal_GetState_ObjectId() == parameterId && child is SCH.ISch_Parameter parameter && !string.IsNullOrEmpty(parameter.GetState_Name()))
+                        if (AltiumCast.Sch<SCH.ISch_Parameter>(child, "eParameter") is { } parameter && !string.IsNullOrEmpty(parameter.GetState_Name()))
                             existing.TryAdd(parameter.GetState_Name(), parameter);
                 }
                 finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
@@ -725,7 +723,6 @@ internal static class SchematicDocumentActions
     private static List<(string Sheet, string Name, string CrossRef)> ReadPorts(IEnumerable<string> sheets)
     {
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
-        var portId = (int)AltiumEnum.Value<SCH.TObjectId>("ePort");
         var ports = new List<(string Sheet, string Name, string CrossRef)>();
         foreach (var sheet in sheets)
         {
@@ -734,7 +731,7 @@ internal static class SchematicDocumentActions
             try
             {
                 for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
-                    if (child.Internal_GetState_ObjectId() == portId && child is SCH.ISch_Port port)
+                    if (AltiumCast.Sch<SCH.ISch_Port>(child, "ePort") is { } port)
                         ports.Add((sheet, port.GetState_Name() ?? "", port.GetState_CrossRef() ?? ""));
             }
             finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
