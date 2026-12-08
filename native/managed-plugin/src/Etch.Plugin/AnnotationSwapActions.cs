@@ -2654,6 +2654,14 @@ internal static partial class AnnotationSwapActions
             regressions.Add(new JsonObject { { "kind", "clean-baseline-became-dirty" } });
         var result = new JsonObject { { "status", regressions.Count == 0 ? (afterTotal == 0 ? "clean" : "baseline-nonregressed") : "regressed" }, { "before_violation_count", beforeTotal }, { "after_violation_count", afterTotal }, { "before_warning_count", beforeWarnings }, { "after_warning_count", afterWarnings }, { "before_report_sha256", before["report_sha256"]?.DeepClone() }, { "after_report_sha256", after["report_sha256"]?.DeepClone() }, { "before_rule_profile", new JsonObject(beforeProfile.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => KeyValuePair.Create<string, JsonNode?>(pair.Key, pair.Value)).ToArray()) }, { "after_rule_profile", new JsonObject(afterProfile.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => KeyValuePair.Create<string, JsonNode?>(pair.Key, pair.Value)).ToArray()) }, { "regressions", regressions }, { "authority", "two native batch DRC runs; no increase in total, warnings, or any typed rule-identity bucket; a clean baseline must remain clean" } };
         if (regressions.Count != 0)
+        {
+            // Diagnostics: the typed identity of every non-exempt post-apply row (rule kind + both primitives), so a
+            // declared-unroute row that failed to match the exemption shows why.
+            static JsonNode? Identity(JsonNode? value) => value is JsonObject o ? new JsonObject { { "object_kind", o["object_kind"]?.DeepClone() }, { "unique_id", o["unique_id"]?.DeepClone() }, { "rule_kind", o["rule_kind"]?.DeepClone() } } : null;
+            result["after_rows"] = new JsonArray(Rows(after).Where(row => !Declared(row)).Take(20).Select(row => (JsonNode?)new JsonObject { { "rule", Identity(row["rule"]) }, { "primitive1", Identity(row["primitive1"]) }, { "primitive2", Identity(row["primitive2"]) } }).ToArray());
+            result["exempt_pad_ids"] = unroutePadIds is null ? null : new JsonArray(unroutePadIds.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
+        }
+        if (regressions.Count != 0)
             throw new ApiException(422, "NATIVE_DRC_REGRESSION", "Native PCB DRC regressed from the transaction-bound preflight baseline.", result.DeepClone());
         return result;
     }

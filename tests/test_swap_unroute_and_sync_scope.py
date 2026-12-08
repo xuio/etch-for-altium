@@ -187,3 +187,9 @@ def test_reopen_leaves_sheets_to_the_guarded_compile():
     assert 'OpenDocument(client, "PCB", path)' in body and '"SCH"' not in body
     assert body.index("GetModified() == true") < body.index("Close(client, path)")
     assert "UNSAVED_DOCUMENT_CHANGES" in body
+
+
+def test_drc_regression_reports_row_identities():
+    gate = _body(SWAP, "private static JsonObject VerifyDrcNonRegression(", "private static bool IsUnroutedRow(")
+    assert gate.index('result["after_rows"]') < gate.index('"NATIVE_DRC_REGRESSION"')
+    assert 'result["exempt_pad_ids"]' in gate
