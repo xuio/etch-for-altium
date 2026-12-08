@@ -4356,6 +4356,30 @@
       }
     },
     {
+      "action": "schematic.port_refs.apply",
+      "description": "Add or remove port cross references for the whole project through Altium's own Port Cross Reference command; hash-bound to the sheet set, saves changed sheets, reopens and reads the ports back, rolls back on mismatch.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sheets_sha256": "handle",
+        "mode": "value",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.port_refs.inspect",
+      "description": "Read every port of the project's schematic sheets with its native cross reference text, plus the sheet-set hash that schematic.port_refs.apply binds to.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "project_path": "design-doc"
+      }
+    },
+    {
       "action": "schematic.project.refresh",
       "description": "Export one schematic-bundle per project SchDoc plus a project index, and capture changed-sheet native painter output in one batched job.",
       "effect": "write-host",

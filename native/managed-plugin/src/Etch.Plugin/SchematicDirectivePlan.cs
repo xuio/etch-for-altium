@@ -117,4 +117,42 @@ internal static class SchematicDirectivePlan
     internal static int QuarterTurns(int rotation) => rotation is 0 or 90 or 180 or 270
         ? rotation / 90
         : throw new ApiException(400, "INVALID_ROTATION", rotation.ToString(System.Globalization.CultureInfo.InvariantCulture), new { allowed = new[] { 0, 90, 180, 270 } });
+    // Port cross references (Sch:CrossReference, Reports > Port Cross Reference > Add To / Remove From Project).
+    internal static string PortCrossRefProcessParameters(string mode) => mode switch
+    {
+        "add" => "Action=AddToProject",
+        "remove" => "Action=RemoveFromProject",
+        _ => throw new ApiException(400, "INVALID_PORT_CROSS_REF_MODE", mode, new { allowed = new[] { "add", "remove" } })
+    };
+
+    // One digest binds every schematic sheet of the project: sorted "path|sha" lines, case-insensitive paths.
+    internal static string SheetSetDigest(IEnumerable<(string Path, string Sha256)> sheets)
+    {
+        var lines = sheets.Select(sheet => sheet.Path.ToUpperInvariant() + "|" + sheet.Sha256.ToLowerInvariant()).Order(StringComparer.Ordinal);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", lines));
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+    }
+
+    // Readback rule: remove leaves no port with a cross reference; add gives a cross reference to every
+    // port whose name also appears on another sheet (ports without a partner sheet may stay empty).
+    internal static string PortCrossRefReadback(string mode, IReadOnlyList<(string Sheet, string Name, string CrossRef)> ports)
+    {
+        _ = PortCrossRefProcessParameters(mode);
+        if (mode == "remove")
+            return ports.Any(port => !string.IsNullOrWhiteSpace(port.CrossRef)) ? "PORT_CROSS_REF_NOT_REMOVED" : "ok";
+        var sheetsByName = ports.GroupBy(port => port.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Select(port => port.Sheet).Distinct(StringComparer.OrdinalIgnoreCase).Count(), StringComparer.OrdinalIgnoreCase);
+        return ports.Any(port => sheetsByName[port.Name] > 1 && string.IsNullOrWhiteSpace(port.CrossRef)) ? "PORT_CROSS_REF_MISSING" : "ok";
+    }
+
+    // Ports whose (sheet, name, cross reference) entry is not in the other readback, counted on both sides as a multiset.
+    internal static int ChangedPortCount(IReadOnlyList<(string Sheet, string Name, string CrossRef)> before, IReadOnlyList<(string Sheet, string Name, string CrossRef)> after)
+    {
+        static string Key((string Sheet, string Name, string CrossRef) port) => port.Sheet.ToUpperInvariant() + "|" + port.Name + "|" + port.CrossRef.Trim();
+        var left = before.Select(Key).GroupBy(key => key).ToDictionary(group => group.Key, group => group.Count());
+        var changed = 0;
+        foreach (var key in after.Select(Key))
+            if (left.TryGetValue(key, out var count) && count > 0) left[key] = count - 1; else changed++;
+        return Math.Max(changed, left.Values.Sum());
+    }
 }

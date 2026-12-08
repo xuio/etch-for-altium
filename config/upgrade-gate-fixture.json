@@ -279,6 +279,8 @@
     "schematic.pin.terminal.hunt",
     "schematic.pin.terminal.svg.hunt",
     "schematic.plan",
+    "schematic.port_refs.apply",
+    "schematic.port_refs.inspect",
     "schematic.project.refresh",
     "schematic.refresh",
     "schematic.sheet_book.accept",

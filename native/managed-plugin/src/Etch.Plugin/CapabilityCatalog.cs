@@ -202,6 +202,8 @@ internal static class CapabilityCatalog
         new("schematic.sheet_plan.apply", "schematic", "available", true, "Transactionally apply one sheet plan, compile it natively, compare compiler connectivity and roll back byte-exact on failure."),
         new("schematic.sheet_plan.pull", "schematic", "available", false, "Verify managed native object identities and reproduce the applied sheet plan including byte-exact meta."),
         new("schematic.document.set-sheet", "schematic", "available", true, "Hash-bound SchDoc sheet style/orientation/custom size. Native border generator stays authoritative; etch does not draw the sheet."),
+        new("schematic.port_refs.inspect", "schematic", "available", false, "Read every port of the project's schematic sheets with its native cross reference text, plus the sheet-set hash that schematic.port_refs.apply binds to."),
+        new("schematic.port_refs.apply", "schematic", "available", true, "Add or remove port cross references for the whole project through Altium's own Port Cross Reference command; hash-bound to the sheet set, saves changed sheets, reopens and reads the ports back, rolls back on mismatch."),
         new("schematic.component_links.inspect", "schematic", "available", false, "Inspect native source-library and footprint datafile links on SchDoc components."),
         new("schematic.component_links.plan", "schematic", "available", false, "Hash-bound plan for relocating SchDoc component source and footprint library links."),
         new("schematic.component_links.apply", "schematic", "available", true, "Relocate native SchDoc component source and footprint links with rollback and readback."),

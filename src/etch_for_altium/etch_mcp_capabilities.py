@@ -1003,6 +1003,8 @@ ACTIONS: dict[str, dict] = {
         "custom_height_nm": "value", "custom_width_nm": "value", "expected_sha256": "handle", "orientation": "value",
         "path": "design-doc", "style": "value", "use_custom": "value",
     }),
+    'schematic.port_refs.apply': _d('write-design', {"expected_sheets_sha256": "handle", "mode": "value", "project_path": "design-doc"}),
+    'schematic.port_refs.inspect': _d('read', {"project_path": "design-doc"}),
     'schematic.inspect': _d('read', {
         "artifact_path": "output-path", "include_native_parameters": "value", "include_primitives": "value",
         "max_primitives": "value", "page_limit": "value", "page_offset": "value", "path": "design-doc",

@@ -74,6 +74,23 @@ Case("unwritten_field_not_compared", () => BoolFieldMatches("port", "auto_size",
 Case("no_erc_whitespace_subset_is_empty", () => Code(() => ValidateNoErc(false, "   ", " ")) == "NO_ERC_SUPPRESSION_REQUIRED" && Code(() => ValidateNoErc(true, "  ", null)) == "none");
 Case("no_erc_kinds_without_suppress_all_conflict", () => Code(() => ValidateNoErc(true, "Floating net labels", null)) == "NO_ERC_SUPPRESSION_CONFLICT");
 
+Case("port_cross_ref_process_parameters", () => PortCrossRefProcessParameters("add") == "Action=AddToProject" && PortCrossRefProcessParameters("remove") == "Action=RemoveFromProject"
+    && Code(() => PortCrossRefProcessParameters("toggle")) == "INVALID_PORT_CROSS_REF_MODE");
+Case("sheet_set_digest_order_and_case_free", () => SheetSetDigest([("C:\\a.SchDoc", "AB"), ("C:\\b.SchDoc", "cd")]) == SheetSetDigest([("c:\\B.schdoc", "CD"), ("c:\\A.schdoc", "ab")])
+    && SheetSetDigest([("C:\\a.SchDoc", "ab")]) != SheetSetDigest([("C:\\a.SchDoc", "ac")]));
+Case("port_cross_ref_readback_table", () =>
+    PortCrossRefReadback("add", [("s1", "CLK", "[2A3]"), ("s2", "clk", "[1B2]"), ("s1", "LONE", "")]) == "ok"
+    && PortCrossRefReadback("add", [("s1", "CLK", "[2A3]"), ("s2", "CLK", " ")]) == "PORT_CROSS_REF_MISSING"
+    && PortCrossRefReadback("add", [("s1", "CLK", ""), ("s1", "CLK", "")]) == "ok"
+    && PortCrossRefReadback("remove", [("s1", "CLK", ""), ("s2", "CLK", "")]) == "ok"
+    && PortCrossRefReadback("remove", [("s1", "CLK", "[2A3]")]) == "PORT_CROSS_REF_NOT_REMOVED"
+    && Code(() => PortCrossRefReadback("toggle", [])) == "INVALID_PORT_CROSS_REF_MODE");
+
+Case("changed_port_count_table", () =>
+    ChangedPortCount([("s1", "A", ""), ("s2", "B", "")], [("s2", "B", ""), ("s1", "A", "")]) == 0
+    && ChangedPortCount([("s1", "A", ""), ("s2", "B", "")], [("s1", "A", "x[1A]"), ("s2", "B", "")]) == 1
+    && ChangedPortCount([("s1", "A", "x[1A]")], [("s1", "A", " x[1A] ")]) == 0
+    && ChangedPortCount([("s1", "A", ""), ("s1", "A", "")], [("s1", "A", "")]) == 1);
 Console.WriteLine(string.Join("\n", failed.Select(f => "FAILED " + f)));
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed }));
 return failed.Count == 0 ? 0 : 1;

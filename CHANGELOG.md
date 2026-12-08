@@ -7,6 +7,10 @@ which always share one version number.
 
 ### Added
 
+- `schematic.port_refs.inspect` / `schematic.port_refs.apply`: read every port's cross reference text, and add or remove
+  port cross references for the whole project through Altium's own Port Cross Reference command (hash-bound to the
+  sheet set, saved, reopened and read back, rolled back on mismatch). A repeated add rewrites the sheets even when the
+  cross references stay the same; `changed_port_count` reports whether anything changed. Sheet-only scope is not offered.
 - `schematic.plan` / `schematic.apply`: schematic directives and annotation graphics. No ERC markers take
   suppress-all, active, symbol and rotation, and a suppressed error subset (stored and read back; selective ERC
   effect not proven); new kinds `differential-pair` (a parameter set with `DifferentialPair=True`), `compile-mask`

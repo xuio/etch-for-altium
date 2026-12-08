@@ -329,4 +329,163 @@ internal static class SchematicDocumentActions
     }
 
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
+    // ---- Port cross references: native process Sch:CrossReference on the project; etch reads ISch_Port.CrossRef back.
+
+    internal static object PortCrossRefsInspect(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "schematic.port_refs.inspect params", "project_path");
+        var sheets = ProjectSheets(parameters);
+        foreach (var sheet in sheets)
+            _ = IClientHelper.GetDocumentByPath(client, sheet) ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
+        var hashes = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
+        var ports = ReadPorts(sheets);
+        return new
+        {
+            status = "inspected",
+            sheets = hashes.Select(sheet => new { path = sheet.Path, sha256 = sheet.Sha256 }),
+            sheets_sha256 = SchematicDirectivePlan.SheetSetDigest(hashes),
+            port_count = ports.Count,
+            with_cross_ref = ports.Count(port => !string.IsNullOrWhiteSpace(port.CrossRef)),
+            ports = ports.Select(port => new { sheet = Path.GetFileName(port.Sheet), name = port.Name, cross_ref = port.CrossRef })
+        };
+    }
+
+    internal static object PortCrossRefsApply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "schematic.port_refs.apply params", "project_path", "mode", "expected_sheets_sha256");
+        var mode = Required(parameters, "mode");
+        var processParameters = SchematicDirectivePlan.PortCrossRefProcessParameters(mode);
+        var expected = Required(parameters, "expected_sheets_sha256");
+        var sheets = ProjectSheets(parameters);
+        var hashes = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
+        var actual = SchematicDirectivePlan.SheetSetDigest(hashes);
+        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "NATIVE_STATE_STALE", "Project schematics changed after inspection.", new { expected, actual });
+        var modified = sheets.Where(sheet => IClientHelper.GetDocumentByPath(client, sheet)?.GetModified() == true).ToArray();
+        if (modified.Length > 0)
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to run a project-wide port cross reference change with unsaved sheets.", new { paths = modified });
+        var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
+        var backups = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var sheet in sheets)
+        {
+            var backupRoot = Path.Combine(Path.GetDirectoryName(sheet)!, EtchSidecars.Backups);
+            Directory.CreateDirectory(backupRoot);
+            backups[sheet] = Path.Combine(backupRoot, Path.GetFileName(sheet) + "." + stamp + ".portref.bak");
+            File.Copy(sheet, backups[sheet], false);
+        }
+        try
+        {
+            foreach (var sheet in sheets)
+                _ = IClientHelper.GetDocumentByPath(client, sheet) ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
+            _ = WorkspaceActions.OpenShownDocument(client, "SCH", sheets[0]);
+            var portsBefore = ReadPorts(sheets);
+            NativeProcessPolicy.Dispatch(client, "Sch:CrossReference", ref processParameters, IClientHelper.GetCurrentView(client));
+            System.Windows.Forms.Application.DoEvents();
+            // Altium re-writes every port even when the cross references stay the same (observed on 26.12), so the
+            // sheets are saved whenever Altium marks them modified; changed_port_count tells whether anything changed.
+            var saved = new List<string>();
+            foreach (var sheet in sheets)
+            {
+                var document = IClientHelper.GetDocumentByPath(client, sheet);
+                if (document is null || !document.GetModified())
+                    continue;
+                document.DoSafeFileSave("");
+                saved.Add(sheet);
+            }
+            foreach (var sheet in sheets)
+                Close(client, sheet);
+            foreach (var sheet in sheets)
+                _ = IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", sheet);
+            var ports = ReadPorts(sheets);
+            var verdict = SchematicDirectivePlan.PortCrossRefReadback(mode, ports);
+            if (verdict != "ok")
+                throw new ApiException(422, verdict, "Port cross reference readback does not match the requested mode.", new
+                {
+                    mode,
+                    ports = ports.Select(port => new { sheet = Path.GetFileName(port.Sheet), name = port.Name, cross_ref = port.CrossRef })
+                });
+            var after = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
+            return new
+            {
+                status = saved.Count == 0 ? "noop" : "applied",
+                mode,
+                process = "Sch:CrossReference",
+                process_parameters = processParameters,
+                input_sheets_sha256 = actual,
+                output_sheets_sha256 = SchematicDirectivePlan.SheetSetDigest(after),
+                saved = saved.Select(Path.GetFileName),
+                backups = backups.Values,
+                port_count = ports.Count,
+                with_cross_ref = ports.Count(port => !string.IsNullOrWhiteSpace(port.CrossRef)),
+                changed_port_count = SchematicDirectivePlan.ChangedPortCount(portsBefore, ports),
+                ports = ports.Select(port => new { sheet = Path.GetFileName(port.Sheet), name = port.Name, cross_ref = port.CrossRef }),
+                authority = "native Sch:CrossReference (Reports > Port Cross Reference) plus safe-save/close/reopen and ISch_Port.CrossRef read-back"
+            };
+        }
+        catch (Exception applyError)
+        {
+            var rollbackErrors = new List<string>();
+            foreach (var sheet in sheets)
+            {
+                try
+                {
+                    if (IClientHelper.GetDocumentByPath(client, sheet) is { } open)
+                    {
+                        open.SetModified(false);
+                        IClientHelper.CloseDocument(client, open);
+                    }
+                    File.Copy(backups[sheet], sheet, true);
+                    if (!HashFile(sheet).Equals(hashes.Single(hash => hash.Path == sheet).Sha256, StringComparison.OrdinalIgnoreCase))
+                        rollbackErrors.Add(sheet + ": restored hash mismatch");
+                }
+                catch (Exception rollbackError)
+                {
+                    rollbackErrors.Add(sheet + ": " + rollbackError.Message);
+                }
+            }
+            if (rollbackErrors.Count > 0)
+                throw new ApiException(500, "ROLLBACK_FAILED", "Port cross reference change failed and rollback could not be verified.", new { backups = backups.Values, apply_error = applyError.Message, rollback_errors = rollbackErrors });
+            throw new ApiException(422, "PORT_CROSS_REF_ROLLED_BACK", "Port cross reference change failed; the original sheets were restored.", new
+            {
+                backups = backups.Values,
+                error = applyError.Message,
+                apply_code = (applyError as ApiException)?.Code,
+                apply_details = (applyError as ApiException)?.Details
+            });
+        }
+    }
+
+    private static string[] ProjectSheets(JsonElement parameters)
+    {
+        var project = WorkspaceActions.ResolveProject(parameters);
+        var sheets = Enumerable.Range(0, project.DM_LogicalDocumentCount())
+            .Select(index => EDP.IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
+            .Where(path => !string.IsNullOrWhiteSpace(path) && path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+            .Select(path => ServerConfig.Load().RequireAllowedPath(path!))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (sheets.Length == 0)
+            throw new ApiException(422, "PROJECT_HAS_NO_SCHEMATICS", "The project has no schematic sheets.");
+        AutomationModule.LeaseDocumentPaths(sheets);
+        return sheets;
+    }
+
+    private static List<(string Sheet, string Name, string CrossRef)> ReadPorts(IEnumerable<string> sheets)
+    {
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+        var portId = (int)AltiumEnum.Value<SCH.TObjectId>("ePort");
+        var ports = new List<(string Sheet, string Name, string CrossRef)>();
+        foreach (var sheet in sheets)
+        {
+            var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, sheet) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", sheet);
+            var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", sheet);
+            try
+            {
+                for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                    if (child.Internal_GetState_ObjectId() == portId && child is SCH.ISch_Port port)
+                        ports.Add((sheet, port.GetState_Name() ?? "", port.GetState_CrossRef() ?? ""));
+            }
+            finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
+        }
+        return ports;
+    }
 }

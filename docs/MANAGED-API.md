@@ -4534,3 +4534,13 @@ into the error details instead: `details.evidence.connectivity_refresh` carries
 `on_disk_file_unchanged` and `flag_flipped_by` (`before_refresh`,
 `connectivity_refresh`, or `null` = flipped after the refresh). Altium on a 4-layer test board
 (clean copy): the refresh leaves the flag clear.
+
+### Port cross references (`schematic.port_refs.*`)
+
+`schematic.port_refs.inspect {project_path}` lists every port (sheet, name, cross_ref) and returns `sheets_sha256`.
+`schematic.port_refs.apply {project_path, mode: add|remove, expected_sheets_sha256}` runs `Sch:CrossReference`
+(`Action=AddToProject` / `Action=RemoveFromProject`), saves the sheets Altium marked modified, reopens them and checks the
+readback (remove: no port keeps a cross reference; add: every port whose name is on more than one sheet has one).
+Refusals: `NATIVE_STATE_STALE` (sheet set changed), `UNSAVED_DOCUMENT_CHANGES` (an open sheet has unsaved edits),
+`FOREGROUND_BUSY` inside `PORT_CROSS_REF_ROLLED_BACK` when another instance holds the shared foreground (retry).
+A repeated add rewrites the files; `changed_port_count` = 0 then.
