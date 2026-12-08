@@ -5,6 +5,18 @@ which always share one version number.
 
 ## Unreleased
 
+### Fixed
+
+- `library.model_transform.preview` records the body's current transform on the editor board, the frame that
+  `library.model_transform.apply` compares in. A body whose model origin is not the footprint origin read [0, 0] in the
+  preview receipt and its real offset during apply, so every apply refused with `MODEL_TRANSFORM_STALE` and rolled back.
+- `library.model_transform.apply` writes nothing when every body already holds its desired transform: it returns
+  `"status": "unchanged"` with the input bytes and no backup (the apply receipt now carries `status`). Before, a repeat
+  run saved the library again.
+- `library.model_transform.preview` and `library.model_transform.apply` refuse extruded, cylinder and sphere bodies with
+  `MODEL_TRANSFORM_NOT_STEP_BODY` before anything is written; Altium keeps no model rotation on them, so the write read
+  back unrotated and rolled back with `MODEL_TRANSFORM_WRITE_MISMATCH`.
+
 ## 1.8.4 - 2026-12-08
 
 ### Added

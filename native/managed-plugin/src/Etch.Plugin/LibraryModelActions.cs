@@ -247,6 +247,7 @@ internal static partial class LibraryModelActions
         PCB.IPCB_ServerInterface? server = null;
         var preprocessed = false;
         var applied = new List<object>();
+        var written = 0;
         try
         {
             var document = preexisting ?? IClientHelper.OpenDocument(client, "PCBLIB", path) ?? throw new ApiException(422, "PCBLIB_OPEN_FAILED", path);
@@ -267,6 +268,7 @@ internal static partial class LibraryModelActions
                     library.SetBoardToComponentByName(componentName);   // footprint on the editor board: absolute coordinates
                 var body = FindBody(component, bodyId);
                 var model = PCB.IPCB_ComponentBodyHelper.GetModel(body) ?? throw new ApiException(422, "COMPONENT_BODY_MODEL_UNAVAILABLE", componentName);
+                RequireStepModel(model, componentName, bodyId);
                 var before = ShiftOrigin(Transform(model, body), -dx, -dy);
                 var beforeJson = JsonSerializer.SerializeToElement(before, JsonOptions.Default);
                 var expectedTransform = change.GetProperty("expected_current_transform");
@@ -279,7 +281,13 @@ internal static partial class LibraryModelActions
                     });
                 var desired = change.GetProperty("desired_transform");
                 ValidateTransform(desired);
+                if (TransformMatches(beforeJson, desired))
+                {
+                    applied.Add(new { component = componentName, body_unique_id = bodyId, before, after = before, unchanged = true });
+                    continue;   // already as desired: no write
+                }
                 SetTransform(model, body, JsonSerializer.SerializeToElement(ShiftOrigin(desired, dx, dy), JsonOptions.Default));
+                written++;
                 var immediate = ShiftOrigin(Transform(model, body), -dx, -dy);
                 if (!TransformMatches(JsonSerializer.SerializeToElement(immediate, JsonOptions.Default), desired))
                     throw new ApiException(422, "MODEL_TRANSFORM_WRITE_MISMATCH", componentName, new
@@ -298,6 +306,29 @@ internal static partial class LibraryModelActions
             }
             server.PostProcess();
             preprocessed = false;
+            if (written == 0)
+            {
+                // Repeat run: every body already holds its desired transform. Nothing is saved; the file keeps its bytes.
+                document.SetModified(false);
+                if (preexisting is null)
+                    Close(client, path);
+                if (Hash(path) != actual)
+                    throw new ApiException(500, "MODEL_TRANSFORM_NOOP_CHANGED_FILE", path);
+                File.Delete(backup);
+                return new
+                {
+                    status = "unchanged",
+                    path,
+                    backup = (string?)null,
+                    input_sha256 = actual,
+                    output_sha256 = actual,
+                    plan_hash = planHash,
+                    reviewed = JsonFields.Bool(parameters, "reviewed", false),
+                    change_count = 0,
+                    applied,
+                    authority = "typed IPCB_Model transform readback equals the desired transform; nothing written"
+                };
+            }
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
@@ -335,7 +366,7 @@ internal static partial class LibraryModelActions
                 output_sha256 = Hash(path),
                 plan_hash = planHash,
                 reviewed = JsonFields.Bool(parameters, "reviewed", false),
-                change_count = applied.Count,
+                change_count = written,
                 applied,
                 authority = "backup-first typed IPCB_Model transform write plus safe-save/close/reopen exact readback"
             };
@@ -1297,6 +1328,14 @@ internal static partial class LibraryModelActions
             throw new ApiException(400, "MODEL_ROTATION_INVALID", "");
         value.GetProperty("model_dz_internal").GetInt32();
         value.GetProperty("standoff_height_internal").GetInt32();
+    }
+    // Transforms move a STEP (generic) model. An extruded, cylinder or sphere body has no model rotation in Altium: the
+    // write reads back unrotated, so it is refused before anything is written.
+    private static void RequireStepModel(PCB.IPCB_Model model, string componentName, string bodyId)
+    {
+        var type = PCB.IPCB_ModelHelper.GetState_ModelType(model).ToString();
+        if (type != "e3DModelType_Generic")
+            throw new ApiException(422, "MODEL_TRANSFORM_NOT_STEP_BODY", $"{componentName} {bodyId} is a {type} body; model transforms apply to STEP bodies only.", new { component = componentName, body_unique_id = bodyId, model_type = type });
     }
     private static bool TransformMatches(JsonElement actual, JsonElement expected)
     {
