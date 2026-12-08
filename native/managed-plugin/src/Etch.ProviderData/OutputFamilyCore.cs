@@ -89,10 +89,8 @@ public static class OutputFamilyCore
         new("print", "composite-drill-guide", "Fabrication", "CompositeDrill", "Composite Drill Drawing", "pcb", Pdf, Pdf, Aliases: ["PCB Print"]),
         new("print", "final", "Fabrication", "Final", "Final Artwork Prints", "pcb", Pdf, Pdf, Aliases: ["PCB Print"]),
         new("print", "mask-set", "Fabrication", "Mask", "Solder/Paste Mask Prints", "pcb", Pdf, Pdf, Aliases: ["PCB Print"]),
-        new("print", "power-plane-set", "Fabrication", "Plane", "Power-Plane Prints", "pcb", Pdf, Pdf, Aliases: ["PCB Print"]),
         new("print", "pcb-3d-print", "Documentation", "PCB 3D Print", "PCB 3D Print", "pcb", Pdf, Pdf),
         new("print", "harness-wiring-diagram", "Documentation", "Harness Wiring Diagram Print", "Harness Wiring Diagram Prints", ".WirDoc", Pdf, Pdf),
-        new("print", "harness-layout-drawing", "Documentation", "Harness Layout Drawing Print", "Harness Layout Drawing Prints", ".LdrDoc", Pdf, Pdf),
     ];
 
     public static readonly string[] Families = Members.Select(member => member.Family).Distinct().ToArray();

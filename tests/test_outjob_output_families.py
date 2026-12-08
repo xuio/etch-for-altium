@@ -38,7 +38,8 @@ def test_families_cover_the_netlisters_reports_validation_and_prints():
     # Prints go to a PDF container; harness prints read the project's wiring diagram document.
     assert {m["medium"] for (f, _), m in members.items() if f == "print"} == {"PDF"}
     assert members[("print", "harness-wiring-diagram")]["source"] == ".WirDoc"
-    assert members[("print", "harness-layout-drawing")]["source"] == ".LdrDoc"
+    # Live, each in its own container: both raised an Altium "Error" message box that blocked Altium until restart.
+    assert ("print", "harness-layout-drawing") not in members and ("print", "power-plane-set") not in members
     # Names are unique per family so a plan entry names exactly one generator.
     views = [(m["family"], m["view"]) for m in members.values()]
     assert len(views) == len(set(views))

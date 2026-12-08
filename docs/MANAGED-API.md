@@ -4002,13 +4002,20 @@ supported ones.
   `.REP` reports in one container left only the hierarchy report). `plan` and `apply` refuse such a container
   with 422 `OUTJOB_OUTPUT_FILE_SHARED`, `details.containers` = container -> extension -> output names (wanted outputs
   plus existing ones enabled in a wanted container, one entry per outputer); give each its own `container`.
-- `print` (11, container `PDF`; run it with `output_kind: pdf`): `assembly-drawings`, `pcb-prints`, `composite`,
-  `drill-drawings`, `composite-drill-guide`, `final`, `mask-set`, `power-plane-set`, `pcb-3d-print` (the board) and
-  `harness-wiring-diagram`, `harness-layout-drawing` (the harness project's `.WirDoc` / `.LdrDoc`).
+- `print` (9, container `PDF`; run it with `output_kind: pdf`): `assembly-drawings`, `pcb-prints`, `composite`,
+  `drill-drawings`, `composite-drill-guide`, `final`, `mask-set`, `pcb-3d-print` (the board) and
+  `harness-wiring-diagram` (the harness project's `.WirDoc`). Netlists need a PCB project: the wire list netlist
+  wrote its `.NET` on a PCB project but no file on a harness project. A print run fails with `NATIVE_MESSAGES_ERROR`
+  when compiling the project adds errors to Messages even though the PDF is written (live: SpiritLevel's two
+  duplicate-net-name compiler errors with `pcb-3d-print`); that is the design's state, not the print.
 
 Not offered: the board stack report and BOM checks (Altium 26.12's outputer factory refuses both registrations;
 `bom.validate` covers the BOM checks), and two outputs Altium accepts but that wrote no file live (`Files Generated: 0`
-in the status report, each in its own container): the Racal netlist and the component cross reference report.
+in the status report, each in its own container): the Racal netlist and the component cross reference report. Also
+not offered: the power-plane print set and the harness layout drawing print. Run live, each in its own container,
+both raised an Altium `Error` message box that blocks Altium until its process is restarted (the dialog monitor
+records a `DIALOG_POLICY_UNKNOWN` incident and hard-stops the instance; etch never clicks the box). `outjob.run` does
+not yet refuse such outputs that already exist in an OutJob: do not run their container.
 Several outputs for one missing container plan one `add-container`.
 
 ### Uniform declared moves
