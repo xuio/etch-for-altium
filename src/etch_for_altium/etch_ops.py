@@ -136,7 +136,9 @@ def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "defa
             selected += " -Previous"
         if mode == "install":   # the health check after the install probes the client's target URL
             host = target.rsplit("@", 1)[-1]
-            selected += f" -BaseUri {_settings_url() or f'https://{host}:8766'}"
+            base = (_settings_url() or f"https://{host}:8766").split("/instances/", 1)[0]
+            # A named instance answers below /instances/<id>; the host root is the default instance.
+            selected += f" -BaseUri {base if instance_id == 'default' else f'{base}/instances/{instance_id}'}"
         output = _run(["ssh", "-o", "BatchMode=yes", target,
                        f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{staging}\\{script}\" "
                        f"-Archive \"{staging}\\etch-dev.tar.gz\"{selected}"])
@@ -267,7 +269,7 @@ def _settings_url() -> str | None:
         url = str(etch_daily.load_settings().url or "").rstrip("/")
     except Exception:  # noqa: BLE001 - settings are optional here; the script keeps its default
         return None
-    return url if re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+", url) else None
+    return url if re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+(/instances/[a-z][a-z0-9-]{0,31})?", url) else None
 
 
 def _target_health() -> dict | None:

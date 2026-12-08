@@ -150,7 +150,7 @@ from etch_for_altium import etch_ops  # noqa: E402
 WINDOWS = ROOT / "windows"
 
 
-def remote_deploy(monkeypatch, **kwargs) -> list[list[str]]:
+def remote_deploy(monkeypatch, settings="https://10.0.0.5:8766/instances/par8", **kwargs) -> list[list[str]]:
     calls: list[list[str]] = []
 
     def run(command):
@@ -158,7 +158,7 @@ def remote_deploy(monkeypatch, **kwargs) -> list[list[str]]:
         return "ETCH_STAGING=C:\\Users\\a\\.etch-dev-staging\\ab\n" if len(calls) == 1 else '{"status": "installed"}'
     monkeypatch.setattr(etch_ops, "_run", run)
     monkeypatch.setattr(etch_ops, "_dev_archive", lambda path: Path(path).write_bytes(b""))
-    monkeypatch.setattr(etch_ops, "_settings_url", lambda: "https://10.0.0.5:8766/instances/par8")
+    monkeypatch.setattr(etch_ops, "_settings_url", lambda: settings)
     monkeypatch.setattr(etch_ops.etch_platform, "require_tool", lambda *args: None)
     etch_ops.dev_deploy("install", target="u@h", **kwargs)
     return calls
@@ -258,3 +258,23 @@ def test_instance_install_refuses_when_the_registered_build_cannot_read_pins():
     guard = dev.index("$before.PSObject.Properties['host_build']")
     assert guard < dev.index("tar -xzf") < dev.index("Stop-Process -Id $instanceProcessId")
     assert "-not $Previous -and $null -eq $before.PSObject.Properties['host_build']" in dev
+
+
+@pytest.mark.parametrize("settings, instance, expected", [
+    (None, "par8", "-BaseUri https://h:8766/instances/par8"),
+    ("https://10.0.0.5:8766", "par8", "-BaseUri https://10.0.0.5:8766/instances/par8"),
+    ("https://10.0.0.5:8766/instances/par2", "par8", "-BaseUri https://10.0.0.5:8766/instances/par8"),
+    ("https://10.0.0.5:8766/instances/par8", "default", "-BaseUri https://10.0.0.5:8766 "),
+])
+def test_dev_install_probes_the_named_instance_url(monkeypatch, settings, instance, expected):
+    # Live 12-08: the host root answered as 'default' and the per-instance install refused (nothing stopped).
+    calls = remote_deploy(monkeypatch, settings=settings, instance_id=instance)
+    run = next(" ".join(c) for c in calls if "-File" in " ".join(c)) + " "
+    assert expected in run
+
+
+def test_settings_url_keeps_an_instance_path(monkeypatch):
+    for url, kept in (("https://h:8766/instances/par8/", "https://h:8766/instances/par8"), ("https://h:8766", "https://h:8766"),
+                      ("https://h:8766/other", None)):
+        monkeypatch.setattr(etch_ops.etch_daily, "load_settings", lambda u=url: type("S", (), {"url": u})())
+        assert etch_ops._settings_url() == kept
