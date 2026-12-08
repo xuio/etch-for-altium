@@ -356,6 +356,7 @@ internal static class WorkspaceActions
             requested.Add(path);
         var closed = new List<string>();
         var skippedModified = new List<string>();
+        var skippedStaleModified = new List<string>();   // unsaved edits whose file is gone: never closed (edits would be lost)
         var alreadyClosed = new List<string>();
         foreach (var path in requested.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
         {
@@ -365,9 +366,10 @@ internal static class WorkspaceActions
                 alreadyClosed.Add(path);
                 continue;
             }
-            if (document.GetModified() && !JsonFields.Bool(parameters, "force_modified", false))
+            var decision = CloseDocumentRule.Decide(stale.Contains(path, StringComparer.OrdinalIgnoreCase), document.GetModified(), JsonFields.Bool(parameters, "force_modified", false));
+            if (decision != "close")
             {
-                skippedModified.Add(path);
+                (decision == "skip-stale-modified" ? skippedStaleModified : skippedModified).Add(path);
                 continue;
             }
             IClientHelper.CloseDocument(client, document);
@@ -384,6 +386,7 @@ internal static class WorkspaceActions
             skipped_modified = skippedModified,
             already_closed = alreadyClosed,
             stale_count = stale.Length,
+            skipped_stale_modified = skippedStaleModified,
             resource_actuals = new
             {
                 document_paths = closed.ToArray()

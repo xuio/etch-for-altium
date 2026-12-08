@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import json
 import subprocess
-from pathlib import Path
 
 import pytest
 
 from providerdata_cli import ensure_cli
 
-ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
 
 
 def _blocks(finding: str, action: str) -> bool:
@@ -33,11 +30,15 @@ def test_every_other_action_stays_refused(action):
     assert _blocks("STALE_OPEN_DOCUMENTS", action)
 
 
-def test_preflight_reports_stale_documents_as_a_notice_for_recovery_and_the_sweep_closes_them():
-    lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text()
-    assert "(LifecycleRecovery.Blocks(LifecycleRecovery.StaleFinding, job.Action) ? findings : notices).Add(" in lifecycle
-    assert "findings,\n            notices\n" in lifecycle
-    close = (PLUGIN / "WorkspaceActions.cs").read_text()
-    close = close[close.index("internal static object CloseDocuments("):]
-    assert "var stale = sweepDefault ? StaleDocumentPaths(client) : [];" in close
-    assert close.index("StaleDocumentPaths(client)") < close.index("foreach (var path in requested.OrderBy(")
+def _close(stale: bool, modified: bool, force: bool) -> str:
+    run = subprocess.run(["dotnet", str(ensure_cli()), "review-rules", "--stale", str(stale).lower(), "--modified",
+                          str(modified).lower(), "--force", str(force).lower()], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)["close"]
+
+
+def test_close_never_drops_unsaved_edits_of_a_document_whose_file_is_gone():
+    assert _close(stale=True, modified=False, force=False) == "close"
+    assert _close(stale=True, modified=True, force=True) == "skip-stale-modified"
+    assert _close(stale=True, modified=True, force=False) == "skip-stale-modified"
+    assert _close(stale=False, modified=True, force=False) == "skip-modified"
+    assert _close(stale=False, modified=True, force=True) == "close"
