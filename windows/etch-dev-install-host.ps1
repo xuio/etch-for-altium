@@ -169,6 +169,10 @@ if ($InstanceId) {
     } elseif ((Get-ScheduledTask -TaskName $launchTask).State -eq 'Running') {
         throw "Instance '$InstanceId' runs (task $launchTask) but $BaseUri/v1/health does not answer, so its X2 process is unknown; no process was stopped. Restart it with etch instance-ctl, then re-run."
     }
+    if ($Previous) {
+        $pinFolder = Join-Path $programDataEtch 'host-pins'
+        if (-not (Test-Path -LiteralPath (Join-Path $pinFolder "$InstanceId.json")) -and -not (Test-Path -LiteralPath (Join-Path $pinFolder "$InstanceId.previous.json"))) { throw "Instance '$InstanceId' has no host pin to roll back; it runs the shared build. No process was stopped." }
+    }
 }
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -233,7 +237,9 @@ $deadline = (Get-Date).AddSeconds(30)
 while ((Get-ScheduledTask -TaskName $waitTask).State -eq 'Running' -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
 if ((Get-ScheduledTask -TaskName $waitTask).State -eq 'Running') { Stop-ScheduledTask -TaskName $waitTask }
 
-$installOutput = & (Join-Path $source 'windows\install-plugin.ps1') -SourceRoot $source -ReleaseId $releaseId -ReceiptPath (Join-Path $WorkRoot $(if ($InstanceId) { "last-install-$InstanceId.json" } else { 'last-install.json' })) @instanceArgs | Out-String
+# A per-instance install that install-plugin.ps1 refuses never leaves that instance stopped: start it again on its old build.
+try { $installOutput = & (Join-Path $source 'windows\install-plugin.ps1') -SourceRoot $source -ReleaseId $releaseId -ReceiptPath (Join-Path $WorkRoot $(if ($InstanceId) { "last-install-$InstanceId.json" } else { 'last-install.json' })) @instanceArgs | Out-String }
+catch { if ($InstanceId) { Start-ScheduledTask -TaskName $waitTask; throw "install-plugin.ps1 refused for instance '$InstanceId', which was started again on its previous host build: $($_.Exception.Message)" }; throw }
 # -Previous: the release to wait for is the restored pin's (none = back on the shared build).
 if ($Previous) { $releaseId = (ConvertFrom-Json $installOutput).release_id }
 

@@ -278,3 +278,15 @@ def test_settings_url_keeps_an_instance_path(monkeypatch):
                       ("https://h:8766/other", None)):
         monkeypatch.setattr(etch_ops.etch_daily, "load_settings", lambda u=url: type("S", (), {"url": u})())
         assert etch_ops._settings_url() == kept
+
+
+def test_dev_install_never_leaves_the_named_instance_stopped():
+    dev = (WINDOWS / "etch-dev-install-host.ps1").read_text(encoding="utf-8")
+    stop = dev.index("Stop-Process -Id $instanceProcessId")
+    # --previous without any pin refuses before the stop (live 12-08: it reached install-plugin after the stop).
+    assert dev.index("has no host pin to roll back") < dev.index("tar -xzf") < stop
+    # A refusal of install-plugin.ps1 after the stop starts that instance again and still fails the install.
+    wrapped = dev[dev.index("try { $installOutput = & (Join-Path $source 'windows\\install-plugin.ps1')"):]
+    catch = wrapped[wrapped.index("catch { if ($InstanceId)"):wrapped.index("\n", wrapped.index("catch {"))]
+    assert stop < dev.index("try { $installOutput")
+    assert "Start-ScheduledTask -TaskName $waitTask" in catch and dev.index("$waitTask = $launchTask") < stop and catch.count("throw") == 2
