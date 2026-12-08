@@ -819,6 +819,11 @@ internal static class PcbTopologyActions
         catch (Exception error) { Rollback(client, context.Path, backup, error, "TESTPOINT_ALLOCATION_ROLLED_BACK"); throw; }
     }
 
+    /// <summary>RoomActions.Family names a flagged via "testpoint", so the family of an allocate row changes once its flag is
+    /// cleared; release compares the flag-independent kind (a repeat release is then a noop, not a refusal).</summary>
+    private static string FlagFreeFamily(PCB.IPCB_Primitive value) => FlagFreeFamily(RoomActions.Family(value));
+    private static string FlagFreeFamily(string family) => family.Equals("testpoint", StringComparison.OrdinalIgnoreCase) ? "via" : family;
+
     private static (bool Top, bool Bottom) TestpointFlags(PCB.IPCB_Primitive value, bool assembly) => assembly
         ? (value.GetState_IsAssyTestPoint_Top(), value.GetState_IsAssyTestPoint_Bottom())
         : (value.GetState_IsTestPoint_Top(), value.GetState_IsTestPoint_Bottom());
@@ -837,22 +842,25 @@ internal static class PcbTopologyActions
         if (items.Length == 0)
             throw new ApiException(400, "TESTPOINTS_REQUIRED", "testpoints");
         var objects = Objects(context.Board).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "ePadObject" or "eViaObject").ToArray();
-        var plan = new List<(JsonElement Item, PCB.IPCB_Primitive Target, bool Assembly, string Side, bool Set)>();
+        var plan = new List<(string Net, long X, long Y, PCB.IPCB_Primitive Target, bool Assembly, string Side, bool Set)>();
         var refused = new List<object>();
         foreach (var item in items)
         {
-            JsonFields.Only(item, "testpoint", "net_name", "unique_id", "ownership_index", "family", "x_nm", "y_nm", "side", "diameter_nm", "assembly");
-            var net = Required(item, "net_name");
-            var x = JsonFields.Long(item, "x_nm", long.MinValue);
-            var y = JsonFields.Long(item, "y_nm", long.MinValue);
-            var itemSide = Required(item, "side").ToLowerInvariant();
+            // Rows are taken as allocate returns them (its chosen list is camelCase: netName, xNm, ...) or in snake_case.
+            JsonFields.Only(item, "testpoint", "net_name", "unique_id", "ownership_index", "family", "x_nm", "y_nm", "side", "diameter_nm", "assembly",
+                "netName", "uniqueId", "ownershipIndex", "xNm", "yNm", "diameterNm");
+            static string Key(JsonElement row, string snake, string camel) => row.TryGetProperty(camel, out _) ? camel : snake;
+            var net = JsonFields.String(item, Key(item, "net_name", "netName")) ?? "";
+            var x = JsonFields.Long(item, Key(item, "x_nm", "xNm"), long.MinValue);
+            var y = JsonFields.Long(item, Key(item, "y_nm", "yNm"), long.MinValue);
+            var itemSide = (JsonFields.String(item, "side") ?? "").ToLowerInvariant();
             var assembly = JsonFields.Bool(item, "assembly", false);
             var family = JsonFields.String(item, "family");
-            var ownership = (int)JsonFields.Long(item, "ownership_index", 0);
-            if (itemSide is not ("top" or "bottom") || x == long.MinValue || y == long.MinValue)
-                throw new ApiException(400, "TESTPOINT_RELEASE_ITEM_INVALID", "Each item needs net_name, x_nm, y_nm and side top|bottom (a row of the allocate result's chosen list).");
+            var ownership = (int)JsonFields.Long(item, Key(item, "ownership_index", "ownershipIndex"), 0);
+            if (net.Length == 0 || itemSide is not ("top" or "bottom") || x == long.MinValue || y == long.MinValue)
+                throw new ApiException(400, "TESTPOINT_RELEASE_ITEM_INVALID", "Each item needs net_name, x_nm, y_nm (or netName, xNm, yNm) and side top|bottom: a row of the allocate result's chosen list.");
             var matches = objects.Where(value => string.Equals(RoomActions.NetName(value), net, StringComparison.OrdinalIgnoreCase) && Location(value) is var at && at[0] == x && at[1] == y
-                && (family is null || string.Equals(RoomActions.Family(value), family, StringComparison.OrdinalIgnoreCase))
+                && (family is null || string.Equals(FlagFreeFamily(value), FlagFreeFamily(family), StringComparison.OrdinalIgnoreCase))
                 && (ownership == 0 || value.GetState_UnionIndex() == ownership)).ToArray();
             if (matches.Length != 1)
             {
@@ -860,11 +868,11 @@ internal static class PcbTopologyActions
                 continue;
             }
             var flags = TestpointFlags(matches[0], assembly);
-            plan.Add((item, matches[0], assembly, itemSide, itemSide == "top" ? flags.Top : flags.Bottom));
+            plan.Add((net, x, y, matches[0], assembly, itemSide, itemSide == "top" ? flags.Top : flags.Bottom));
         }
         if (refused.Count > 0)
             throw new ApiException(409, "TESTPOINT_RELEASE_REFUSED", "Only testpoints from a pcb.testpoints.allocate result can be released, at their allocated pad/via; nothing was changed.", new { refused });
-        var rows = plan.Select(step => new { op = step.Set ? "clear" : "noop", net_name = Required(step.Item, "net_name"), x_nm = JsonFields.Long(step.Item, "x_nm", 0), y_nm = JsonFields.Long(step.Item, "y_nm", 0), side = step.Side, assembly = step.Assembly }).ToArray();
+        var rows = plan.Select(step => new { op = step.Set ? "clear" : "noop", net_name = step.Net, x_nm = step.X, y_nm = step.Y, side = step.Side, assembly = step.Assembly }).ToArray();
         if (plan.All(step => !step.Set))
             return new { status = "noop", path = context.Path, output_sha256 = Hash(context.Path), changes = rows };
         var backup = Backup(context.Path);
@@ -885,7 +893,7 @@ internal static class PcbTopologyActions
             SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var still = Objects(reopened).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "ePadObject" or "eViaObject").Where(value =>
-                plan.Any(step => step.Set && string.Equals(RoomActions.NetName(value), Required(step.Item, "net_name"), StringComparison.OrdinalIgnoreCase) && Location(value) is var at && at[0] == JsonFields.Long(step.Item, "x_nm", 0) && at[1] == JsonFields.Long(step.Item, "y_nm", 0)
+                plan.Any(step => step.Set && string.Equals(RoomActions.NetName(value), step.Net, StringComparison.OrdinalIgnoreCase) && Location(value) is var at && at[0] == step.X && at[1] == step.Y
                     && (step.Side == "top" ? TestpointFlags(value, step.Assembly).Top : TestpointFlags(value, step.Assembly).Bottom))).Count();
             if (still > 0)
                 throw new ApiException(422, "TESTPOINT_RELEASE_READBACK_MISMATCH", "Released testpoint flags were still set after save/close/reopen.", new { still });

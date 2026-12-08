@@ -69,8 +69,12 @@ def test_testpoints_release_matches_refuses_and_noops_before_backup():
     assert "matches.Length != 1" in RELEASE and '"testpoint-not-found"' in RELEASE and '"testpoint-ambiguous"' in RELEASE
     # A match needs net + exact x/y, and family / ownership index when the row carries them.
     match = between(RELEASE, "var matches = objects.Where(", ".ToArray();")
-    for part in ["RoomActions.NetName(value), net", "at[0] == x && at[1] == y", "RoomActions.Family(value), family", "value.GetState_UnionIndex() == ownership"]:
+    # Family compares the flag-free kind: a flagged via reads "testpoint", a released one "via" (live: repeat release refused).
+    for part in ["RoomActions.NetName(value), net", "at[0] == x && at[1] == y", "FlagFreeFamily(value), FlagFreeFamily(family)", "value.GetState_UnionIndex() == ownership"]:
         assert part in match
+    # Rows can be passed back exactly as allocate returns them (camelCase chosen list), or in snake_case.
+    assert '"netName", "uniqueId", "ownershipIndex", "xNm", "yNm", "diameterNm"' in RELEASE
+    assert 'Key(item, "net_name", "netName")' in RELEASE and 'Key(item, "x_nm", "xNm")' in RELEASE and 'Key(item, "ownership_index", "ownershipIndex")' in RELEASE
     assert '"TESTPOINT_RELEASE_ITEM_INVALID"' in RELEASE and 'itemSide is not ("top" or "bottom")' in RELEASE
     # Already clear = noop; only set flags are cleared, then verified after save/reopen inside the rollback try.
     assert "plan.All(step => !step.Set)" in RELEASE[:noop]
@@ -90,3 +94,8 @@ def test_testpoints_release_is_catalogued_with_its_limit():
     assert "pcb.testpoints.release" in text and "a flag a human set on the same pad/via is cleared too" in text
     assert "TEARDROP_DRC_REGRESSION" in DOCS and "TESTPOINT_RELEASE_REFUSED" in DOCS
     assert "cannot tell a flag a human set on the same pad/via" in DOCS
+
+
+def test_testpoints_release_family_ignores_the_flag_state():
+    helper = between(TOPOLOGY, "private static string FlagFreeFamily(string family)", "\n")
+    assert '"testpoint"' in helper and '? "via" : family' in helper
