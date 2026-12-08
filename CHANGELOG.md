@@ -8,7 +8,7 @@ which always share one version number.
 ### Added
 
 - OutJob output families in `outjob.outputs.plan` / `apply`: `kind` `netlist` (19 formats), `report` (single pin
-  nets, component cross reference, project hierarchy, test points with typed `units`/`formats`/`sides` settings),
+  nets, project hierarchy, test points with typed `units`/`formats`/`sides` settings),
   `validation` (DRC, ERC, differences, footprint comparison, configuration compliance, component states) and `print`
   (assembly, PCB, composite, drill, final, mask, power-plane and 3D prints of the board; harness wiring diagram and
   layout drawing), created from Altium's own registrations and read back. `outjob.apply` `output_path` sets the

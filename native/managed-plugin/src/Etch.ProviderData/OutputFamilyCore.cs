@@ -70,7 +70,6 @@ public static class OutputFamilyCore
         Net("telesis", "TelesisNetlist", "Telesis", "NET"),
 
         new("report", "single-pin-nets", "Report", "SinglePinNetReporter", "Report Single Pin Nets", "project", Files, Folder, Writes: ["REP"]),
-        new("report", "cross-reference", "Report", "ComponentCrossReference", "Component Cross Reference Report", "project", Files, Folder, Aliases: ["ReportComponents"], Writes: ["REP"]),
         new("report", "hierarchy", "Report", "ReportHierarchy", "Report Project Hierarchy", "project", Files, Folder, Writes: ["REP"]),
         // Altium 26.12's factory refuses the "Report Board Stack" registration under both of its names, so it is not offered.
         new("report", "test-points", "Assembly", "Test Points For Assembly", "Test Point Report", "pcb", Files, Folder, TestPointRecord, ["Test Points"], TestPointSettings),

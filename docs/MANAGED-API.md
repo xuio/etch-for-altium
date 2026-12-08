@@ -3985,7 +3985,7 @@ supported ones.
 - `netlist` (19, container `Folder Structure`, source the project): `edif`, `pads`, `orcad-pcb2`, `protel`,
   `protel2`, `multiwire`, `wirelist`, `cadnetix`, `calay`, `eesof`, `intergraph`, `mentor-boardstation`, `pcad`,
   `pcadnlt`, `pcad-pcb`, `rinf`, `scicards`, `tango`, `telesis`.
-- `report` (4, `Folder Structure`): `single-pin-nets`, `cross-reference`, `hierarchy` (project) and `test-points`
+- `report` (3, `Folder Structure`): `single-pin-nets`, `hierarchy` (project) and `test-points`
   (the board; typed `settings`: `units` `metric|imperial`, `formats` list of `csv|text|ipc|spreadsheet`, `sides`
   list of `top|bottom`, written into the outputer's record over Altium's stock record and read back; drift is planned
   as `set-settings` with field, expected and current).
@@ -3996,10 +3996,10 @@ supported ones.
   container: Altium's validation outputs in one folder overwrite each other's `<project>.html` report, so `plan` and
   `apply` refuse a second validation output in a container (new ones or an existing one enabled there) with 422
   `OUTJOB_VALIDATION_CONTAINER_SHARED` (`details.containers`); give each its own `container`.
-- Files written twice: netlist and listing-report outputs (`single-pin-nets`, `cross-reference`, `hierarchy`) write
+- Files written twice: netlist and listing-report outputs (`single-pin-nets`, `hierarchy`) write
   `<project>.<ext>` into their container's folder (`writes` per member, e.g. `NET`, `PRT`, `EDF`, `REP`), so two of
   them in one container that write the same extension overwrite each other and only the last file survives (live: the
-  three `.REP` reports in one container left only the hierarchy report). `plan` and `apply` refuse such a container
+  `.REP` reports in one container left only the hierarchy report). `plan` and `apply` refuse such a container
   with 422 `OUTJOB_OUTPUT_FILE_SHARED`, `details.containers` = container -> extension -> output names (wanted outputs
   plus existing ones enabled in a wanted container, one entry per outputer); give each its own `container`.
 - `print` (11, container `PDF`; run it with `output_kind: pdf`): `assembly-drawings`, `pcb-prints`, `composite`,
@@ -4007,7 +4007,9 @@ supported ones.
   `harness-wiring-diagram`, `harness-layout-drawing` (the harness project's `.WirDoc` / `.LdrDoc`).
 
 Not offered: the board stack report and BOM checks (Altium 26.12's outputer factory refuses both registrations;
-`bom.validate` covers the BOM checks). Several outputs for one missing container plan one `add-container`.
+`bom.validate` covers the BOM checks), and two outputs Altium accepts but that wrote no file live (`Files Generated: 0`
+in the status report, each in its own container): the Racal netlist and the component cross reference report.
+Several outputs for one missing container plan one `add-container`.
 
 ### Uniform declared moves
 

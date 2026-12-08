@@ -26,7 +26,7 @@ def test_families_cover_the_netlisters_reports_validation_and_prints():
     netlists = {t for f, t in members if f == "netlist"}
     assert len(netlists) == 19  # racal wrote no file live (Files Generated: 0), so it is not offered
     assert {"edif", "pads", "orcad-pcb2", "protel", "wirelist"} <= netlists
-    assert {t for f, t in members if f == "report"} == {"single-pin-nets", "cross-reference", "hierarchy", "test-points"}
+    assert {t for f, t in members if f == "report"} == {"single-pin-nets", "hierarchy", "test-points"}  # cross-reference wrote no file live
     assert {t for f, t in members if f == "validation"} == {
         "drc", "erc", "differences", "footprint-comparison", "configuration-compliance", "component-states"}
     assert {"assembly-drawings", "pcb-prints", "drill-drawings", "harness-wiring-diagram"} <= {t for f, t in members if f == "print"}
@@ -233,7 +233,7 @@ def _writes(family, type_):
 
 
 def test_outputs_writing_the_same_file_in_one_container_are_refused_by_name():
-    # Live (SpiritLevel, one container): single pin nets, cross reference and hierarchy all write <project>.REP and
+    # Live (SpiritLevel): single pin nets and hierarchy each write <project>.REP; in one container only the last survived.
     # only the last survived. Protel and Cadnetix both write <project>.NET; PADS writes .NET and .PRT.
     out = _plan_rules({"existing": [], "wanted": [], "validation": [], "files": [
         {"container": "Reports", "output": "Report Single Pin Nets", "writes": ["REP"]},
@@ -271,7 +271,9 @@ def test_a_wanted_output_that_is_the_existing_one_writes_its_file_once():
 
 def test_every_netlist_and_listing_report_declares_the_files_it_writes():
     for member in _members().values():
-        if member["family"] == "netlist" or member["type"] in ("single-pin-nets", "cross-reference", "hierarchy"):
+        if member["family"] == "netlist" or member["type"] in ("single-pin-nets", "hierarchy"):
             assert member["writes"] and all(ext == ext.upper() and "." not in ext for ext in member["writes"]), member
     assert _writes("report", "hierarchy") == ["REP"]
     assert ("netlist", "racal") not in _members()
+    # Component cross reference: accepted by Altium, but Files Generated: 0 live (own container), so not offered.
+    assert ("report", "cross-reference") not in _members()
