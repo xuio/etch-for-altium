@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **351**.
+Total actions: **353**.
 
 ## connectivity
 
@@ -357,6 +357,8 @@ Total actions: **351**.
 | `schematic.pin.terminal.dm.hunt` | `available` | no | yes | Receipted live hunt for compiler DM_LocationX/Y on flattened IPart/INetItem pins after DM_Compile. Does not compose etch pcb geometry and never sets HiddenNetName. |
 | `schematic.pin.terminal.hunt` | `available` | no | reduced: runtime getter census omitted (getters list empty); SDK pin location/geometry only | Receipted live hunt for a native sheet-space pin terminal on placed component pin children. Does not compose etch pcb geometry and never sets HiddenNetName. |
 | `schematic.pin.terminal.svg.hunt` | `available` | no | yes | Receipted hunt for pin UniqueIDs in Altium-authored sheet SVG group ids. Identification only; painter units are not converted into TCoord. identified_pin_count = pins found as exactly one SVG group id; per-sheet pin_count counts every component pin incl. hidden and other-part/display-mode pins the painter does not draw; drawn_pin_count counts painted pins and drawn_unidentified_pin_count the real misses. |
+| `schematic.pin_swap_groups.apply` | `available` | yes | yes | Set swap groups on placed schematic pins (pin, part, part-pin and differential-pair swap IDs), hash-bound, with safe-save, close/reopen readback and byte-exact rollback. |
+| `schematic.pin_swap_groups.inspect` | `available` | no | yes | Read the swap groups of placed schematic pins (pin, part, part-pin and differential-pair swap IDs) without mutation. |
 | `schematic.plan` | `available` | no | yes | Hash-bound desired-state SchDoc primitive plan with stable-ID ownership and protected deletion. |
 | `schematic.sheet_book.accept` | `available` | yes | yes | Operator keep: re-baseline a candidate or work-root book state to the current native bytes of named pages and/or the project file so accepted edits no longer block as PLAN_STALE; state backup first. |
 | `schematic.sheet_book.apply` | `available` | yes | yes | 0.2.0 first-book and incremental page apply for candidate or daily work-root projects (never release roots) with same-project compile/netlist/Harness checks and all-file rollback. |

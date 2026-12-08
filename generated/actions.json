@@ -4339,6 +4339,31 @@
       }
     },
     {
+      "action": "schematic.pin_swap_groups.apply",
+      "description": "Set swap groups on placed schematic pins (pin, part, part-pin and differential-pair swap IDs), hash-bound, with safe-save, close/reopen readback and byte-exact rollback.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sha256": "handle",
+        "operations": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.pin_swap_groups.inspect",
+      "description": "Read the swap groups of placed schematic pins (pin, part, part-pin and differential-pair swap IDs) without mutation.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "path": "design-doc",
+        "stable_ids": "value"
+      }
+    },
+    {
       "action": "schematic.plan",
       "description": "Hash-bound desired-state SchDoc primitive plan with stable-ID ownership and protected deletion.",
       "effect": "read",

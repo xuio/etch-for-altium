@@ -7,6 +7,14 @@ which always share one version number.
 
 ### Added
 
+- `schematic.pin_swap_groups.inspect` and `schematic.pin_swap_groups.apply`: read and set the swap groups of placed
+  schematic pins (pin swap group, part swap group, part-pin mapping, differential-pair swap group), hash-bound, with
+  safe-save, close/reopen readback and byte-exact rollback.
+- `design.annotation_swap.plan|apply`: a swap operation may declare `routed_copper: "unroute"` on the
+  `typed-pad-net` route. The tracks, arcs and vias of the two swapped nets are removed before the pad nets are
+  exchanged, so the swapped connections are left as ratsnest. The apply DRC gate then accepts more un-routed-net
+  violations only; every other rule must not get worse. The default stays `refuse`.
+
 - `pcb.routing.quality` and `etch pcb route quality`: a read-only routing quality report as raw metrics per net, net
   class and region (routed length against the Manhattan pad tree, vias, corners, acute corners, stubs, neck-downs,
   widths outside the width rule, unrouted connections) and per differential pair (length skew, coupled length, gaps),
@@ -84,6 +92,9 @@ which always share one version number.
   number, plus `part_count`).
 
 ### Fixed
+
+- `design.annotation_swap.*`: a multi-part component whose PCB link is carried by one of its parts no longer reports
+  its other parts as unlinked (`COMPONENT_LINK_INCOMPLETE`); swap targets resolve to the linked PCB component.
 
 - SchLib apply accepted footprint model names only without `/` (`RB8/3.5` is a valid Altium footprint name; the
   name is a record value in the SchLib, not a storage key), refused zero-size ellipses that Altium's own symbols
