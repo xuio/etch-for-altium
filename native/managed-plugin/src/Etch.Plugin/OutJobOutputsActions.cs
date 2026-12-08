@@ -96,7 +96,46 @@ internal static class OutJobOutputsActions
     private const string PcbSource = "[PCB Document]";
     private const string ProjectSource = "[Project]";
 
-    internal sealed record Wanted(Preset Preset, string View, string Medium, string? Board = null);
+    internal sealed record Wanted(Preset Preset, string View, string Medium, string? Board = null, Etch.ProviderData.OutputFamilyCore.Member? Member = null, SortedDictionary<string, string>? Fields = null);
+
+    /// <summary>The preset of a family member (netlist, report, validation, print): its factory identity, source and container.</summary>
+    private static Preset FamilyPreset(Etch.ProviderData.OutputFamilyCore.Member member) =>
+        new(member.Family, member.Category, member.Generator, member.View, member.Source, member.MediumKind, member.Medium, member.Record);
+
+    /// <summary>Settings of a family output as record field values (empty without settings).</summary>
+    private static SortedDictionary<string, string> FamilyFields(Etch.ProviderData.OutputFamilyCore.Member member, JsonElement item)
+    {
+        var settings = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (item.TryGetProperty("settings", out var raw) && raw.ValueKind != JsonValueKind.Null)
+        {
+            if (raw.ValueKind != JsonValueKind.Object) throw new ApiException(400, "OUTPUT_SETTING_INVALID", "outputs[].settings must be an object.");
+            foreach (var property in raw.EnumerateObject())
+                settings[property.Name] = property.Value.ValueKind switch
+                {
+                    JsonValueKind.String => property.Value.GetString()!,
+                    JsonValueKind.Array when property.Value.EnumerateArray().All(value => value.ValueKind == JsonValueKind.String) => property.Value.EnumerateArray().Select(value => value.GetString()!).ToArray(),
+                    _ => throw new ApiException(400, "OUTPUT_SETTING_INVALID", $"{member.Family}/{member.Type}: '{property.Name}' must be text or a list of texts."),
+                };
+        }
+        var (fields, error, message) = Etch.ProviderData.OutputFamilyCore.Fields(member, settings);
+        if (error is not null) throw new ApiException(400, error, message!, new { settings = (member.Settings ?? []).Select(spec => new { name = spec.Name, multi = spec.Multi, values = spec.Values.Keys.ToArray() }).ToArray() });
+        if (fields.Count > 0 && member.Record is null) throw new ApiException(400, "OUTPUT_SETTING_UNSUPPORTED", $"{member.Family}/{member.Type} takes no settings.");
+        return fields;
+    }
+
+    /// <summary>The outputer's configuration record (the first parameter value holding Record=).</summary>
+    private static string? CurrentRecord(WS_Interfaces.IWSM_Outputer outputer) =>
+        Enumerable.Range(0, outputer.DM_ParameterCount()).Select(index => outputer.DM_Parameters(index)?.DM_Value()).FirstOrDefault(value => value is not null && value.Contains("Record=", StringComparison.Ordinal));
+
+    /// <summary>Writes the wanted setting fields into an existing outputer's record; other fields are kept.</summary>
+    private static void PatchSettings(WS_Interfaces.IWSM_Outputer outputer, Wanted want)
+    {
+        var current = CurrentRecord(outputer) ?? want.Member!.Record ?? "";
+        outputer.DM_ClearParameters();
+        outputer.DM_AddParameter(ConfigurationParameter, Etch.ProviderData.OutputFamilyCore.Patch(current, want.Fields!));
+    }
+
+    private static object? SettingsView(Wanted want) => want.Fields is { Count: > 0 } fields ? fields : null;
 
     internal static object Plan(IClient client, JsonElement parameters)
     {
@@ -188,6 +227,8 @@ internal static class OutJobOutputsActions
                 }
                 else if (StaleBoardSource(project, want, match) is not null)
                     match.SetDocumentPath(StoredSource(project, want));
+                if (want.Fields is { Count: > 0 } wantedFields && Etch.ProviderData.OutputFamilyCore.Drift(CurrentRecord(match), wantedFields).Length > 0)
+                    PatchSettings(match, want);
                 if (want.Preset.Report is { } wantedReport && ReportDrift(match, wantedReport).Length > 0)
                     PatchReport(match, wantedReport);
                 if (!match.GetEnabledForOutputMedium(want.Medium))
@@ -243,6 +284,8 @@ internal static class OutJobOutputsActions
     /// the stock record's four.</summary>
     private static string? ConfigurationRecord(IClient client, IProject project, Wanted want)
     {
+        if (want.Member is not null && want.Preset.Configuration is { } familyRecord)
+            return Etch.ProviderData.OutputFamilyCore.Patch(familyRecord, want.Fields ?? new SortedDictionary<string, string>());
         if (want.Preset.Configuration is not { } record || want.Preset.Kind != "gerber")
             return want.Preset.Configuration;
         var board = want.Board ?? ProjectBoard(project);
@@ -301,7 +344,7 @@ internal static class OutJobOutputsActions
             operations.Add(new { op = "attach", path });
             operations.Add(new { op = "bind-project", project = project.DM_ProjectFullPath() });
             foreach (var want in wanted)
-                operations.Add(new { op = "add-output", kind = want.Preset.Kind, name = want.View, generator = want.Preset.Generator, category = want.Preset.Category, container = want.Medium, source = Source(project, want) });
+                operations.Add(new { op = "add-output", kind = want.Preset.Kind, type = want.Member?.Type, name = want.View, generator = want.Preset.Generator, category = want.Preset.Category, container = want.Medium, source = Source(project, want), settings = SettingsView(want) });
             return operations;
         }
         if (project.DM_IndexOfSourceDocument(path) < 0) operations.Add(new { op = "attach", path });
@@ -321,7 +364,7 @@ internal static class OutJobOutputsActions
                 var match = Match(outputers, want);
                 if (match is null)
                 {
-                    operations.Add(new { op = "add-output", kind = want.Preset.Kind, name = want.View, generator = want.Preset.Generator, category = want.Preset.Category, container = want.Medium, source = Source(project, want) });
+                    operations.Add(new { op = "add-output", kind = want.Preset.Kind, type = want.Member?.Type, name = want.View, generator = want.Preset.Generator, category = want.Preset.Category, container = want.Medium, source = Source(project, want), settings = SettingsView(want) });
                     continue;
                 }
                 if (StaleBoardSource(project, want, match) is { } stale)
@@ -329,6 +372,8 @@ internal static class OutJobOutputsActions
                 // An existing BOM report of this name must write the preset's format without opening or asking.
                 if (want.Preset.Report is { } report && ReportDrift(match, report) is { Length: > 0 } drift)
                     operations.Add(new { op = "set-report", kind = want.Preset.Kind, name = want.View, format = report.Format, changes = drift.Select(row => new { field = row.Field, expected = row.Expected, current = row.Actual }).ToArray() });
+                if (want.Fields is { Count: > 0 } wantedFields && Etch.ProviderData.OutputFamilyCore.Drift(CurrentRecord(match), wantedFields) is { Length: > 0 } settingsDrift)
+                    operations.Add(new { op = "set-settings", kind = want.Preset.Kind, type = want.Member?.Type, name = want.View, changes = settingsDrift.Select(row => new { field = row.Field, expected = row.Expected, current = row.Actual }).ToArray() });
                 if (!match.GetEnabledForOutputMedium(want.Medium))
                     operations.Add(new { op = "enable-output", kind = want.Preset.Kind, name = want.View, container = want.Medium });
             }
@@ -347,7 +392,9 @@ internal static class OutJobOutputsActions
             return wanted.Select(want =>
             {
                 var match = Match(outputers, want) ?? throw new ApiException(422, "OUTJOB_OUTPUT_NOT_READ_BACK", want.View, new { outputs = outputers.Select(value => new { name = value.DM_ViewName(), generator = value.DM_GeneratorName() }).ToArray() });
-                return (object)new { kind = want.Preset.Kind, name = match.DM_ViewName(), generator = match.DM_GeneratorName(), container = want.Medium, enabled = match.GetEnabledForOutputMedium(want.Medium), source = match.DM_GetDocumentPath(), raw_source = match.DM_GetRawDocumentPath(), configuration_record = Enumerable.Range(0, match.DM_ParameterCount()).Select(index => match.DM_Parameters(index)?.DM_Value()).FirstOrDefault(value => value is not null && value.Contains("Record=", StringComparison.Ordinal))?.Split('|').FirstOrDefault(field => field.StartsWith("Record=", StringComparison.Ordinal)), report = want.Preset.Report is { } report ? ReportReadback(match, report) : null };
+                if (want.Fields is { Count: > 0 } readFields && Etch.ProviderData.OutputFamilyCore.Drift(CurrentRecord(match), readFields) is { Length: > 0 } settingsDrift)
+                    throw new ApiException(422, "OUTJOB_OUTPUT_SETTINGS_READBACK_MISMATCH", "The output settings did not read back as written.", new { name = match.DM_ViewName(), changes = settingsDrift.Select(row => new { field = row.Field, expected = row.Expected, actual = row.Actual }).ToArray() });
+                return (object)new { kind = want.Preset.Kind, type = want.Member?.Type, settings = SettingsView(want), name = match.DM_ViewName(), generator = match.DM_GeneratorName(), container = want.Medium, enabled = match.GetEnabledForOutputMedium(want.Medium), source = match.DM_GetDocumentPath(), raw_source = match.DM_GetRawDocumentPath(), configuration_record = Enumerable.Range(0, match.DM_ParameterCount()).Select(index => match.DM_Parameters(index)?.DM_Value()).FirstOrDefault(value => value is not null && value.Contains("Record=", StringComparison.Ordinal))?.Split('|').FirstOrDefault(field => field.StartsWith("Record=", StringComparison.Ordinal)), report = want.Preset.Report is { } report ? ReportReadback(match, report) : null };
             }).ToArray();
         }
         finally { if (opened) Close(client, path); }
@@ -376,9 +423,23 @@ internal static class OutJobOutputsActions
         var warnings = new List<string>();
         foreach (var item in list.EnumerateArray())
         {
-            JsonFields.Only(item, "output", "kind", "name", "container", "source");
+            JsonFields.Only(item, "output", "kind", "type", "name", "container", "source", "settings");
             var kind = JsonFields.String(item, "kind") ?? throw new ApiException(400, "FIELD_REQUIRED", "outputs[].kind");
-            var preset = Presets.FirstOrDefault(value => value.Kind == kind) ?? throw new ApiException(400, "OUTPUT_KIND_UNSUPPORTED", kind, new { supported = Presets.Select(value => value.Kind).ToArray() });
+            Etch.ProviderData.OutputFamilyCore.Member? member = null;
+            SortedDictionary<string, string>? fields = null;
+            var preset = Presets.FirstOrDefault(value => value.Kind == kind);
+            if (preset is not null)
+            {
+                if (item.TryGetProperty("type", out _) || item.TryGetProperty("settings", out _)) throw new ApiException(400, "OUTPUT_FIELD_UNSUPPORTED", $"{kind}: type and settings belong to the output families ({string.Join(", ", Etch.ProviderData.OutputFamilyCore.Families)}).");
+            }
+            else
+            {
+                var (resolved, error, supported) = Etch.ProviderData.OutputFamilyCore.Resolve(kind, JsonFields.String(item, "type"));
+                if (resolved is null) throw new ApiException(400, error!, kind, new { supported = error == "OUTPUT_KIND_UNSUPPORTED" ? Presets.Select(value => value.Kind).Concat(supported).ToArray() : supported });
+                member = resolved;
+                preset = FamilyPreset(member);
+                fields = FamilyFields(member, item);
+            }
             if (kind == "ipc-2581")
                 warnings.Add("ipc-2581: while Altium's installed IPC-2581 exporter cannot run, outjob.run skips this output with a loud IPC2581_EXPORTER_BROKEN warning (and refuses boards with negative planes); keep it in its own container so it never stops the other outputs");
             var view = JsonFields.String(item, "name") is { Length: > 0 } name ? name : preset.View;
@@ -388,11 +449,12 @@ internal static class OutJobOutputsActions
             if (JsonFields.String(item, "source") is { Length: > 0 } sourceText)
             {
                 if (preset.Source != "pcb") throw new ApiException(400, "OUTPUT_SOURCE_UNSUPPORTED", $"{kind}: only PCB outputs take a source.");
+                // (document outputs such as harness prints read the project's one document of their kind)
                 var full = Path.GetFullPath(ServerConfig.Load().RequireAllowedPath(sourceText));
                 board = ProjectBoards(project).FirstOrDefault(value => string.Equals(Path.GetFullPath(value), full, StringComparison.OrdinalIgnoreCase))
                     ?? throw new ApiException(404, "OUTPUT_SOURCE_NOT_IN_PROJECT", full, new { boards = ProjectBoards(project) });
             }
-            wanted.Add(new Wanted(preset, view, medium, board));
+            wanted.Add(new Wanted(preset, view, medium, board, member, fields));
         }
         if (wanted.Count == 0) throw new ApiException(400, "OUTPUTS_REQUIRED", "No creatable output was requested.", new { warnings });
         return (project, path, wanted.ToArray(), warnings.ToArray());
@@ -407,6 +469,7 @@ internal static class OutJobOutputsActions
         var preset = want.Preset;
         if (preset.Source == "schematics") return SchematicSource;
         if (preset.Source == "project") return ProjectSource;
+        if (preset.Source.StartsWith('.')) return ProjectDocument(project, preset.Source);
         if (want.Board is not null) return want.Board;
         _ = ProjectBoard(project);
         return PcbSource;
@@ -419,6 +482,8 @@ internal static class OutJobOutputsActions
         if (preset.Source == "schematics") return SchematicSource;
         // A project report (the assembly BOM) reads the whole project, as in Altium's stock OutJobs.
         if (preset.Source == "project") return "";
+        // A document output (harness prints, BOM checks) reads the project's one document of its kind, stored by full path.
+        if (preset.Source.StartsWith('.')) return ProjectDocument(project, preset.Source);
         // An explicit board (a project with more than one PcbDoc, e.g. a board and its panel) is stored as its full path.
         if (want.Board is not null) return want.Board;
         _ = ProjectBoard(project);
@@ -428,6 +493,14 @@ internal static class OutJobOutputsActions
     private static string[] ProjectBoards(IProject project) =>
         Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
             .Where(value => value is not null && value.DM_FullPath().EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase)).Select(value => value!.DM_FullPath()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    /// <summary>The project's one document with this extension (.WirDoc, .LdrDoc, .BomDoc).</summary>
+    private static string ProjectDocument(IProject project, string extension)
+    {
+        var documents = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
+            .Where(value => value is not null && value.DM_FullPath().EndsWith(extension, StringComparison.OrdinalIgnoreCase)).Select(value => value!.DM_FullPath()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return documents.Length == 1 ? documents[0] : throw new ApiException(409, documents.Length == 0 ? "OUTPUT_SOURCE_DOCUMENT_MISSING" : "OUTPUT_SOURCE_DOCUMENT_AMBIGUOUS", $"This output needs exactly one {extension} in the project.", new { extension, documents });
+    }
 
     private static string ProjectBoard(IProject project)
     {
@@ -454,7 +527,7 @@ internal static class OutJobOutputsActions
 
     private static WS_Interfaces.IWSM_Outputer? Match(List<WS_Interfaces.IWSM_Outputer> outputers, Wanted want)
     {
-        var hits = outputers.Where(value => Same(value.DM_GeneratorName(), want.Preset.Generator) && value.DM_ViewName().Equals(want.View, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var hits = outputers.Where(value => (want.Member is { } member ? Etch.ProviderData.OutputFamilyCore.SameGenerator(member, value.DM_GeneratorName()) : Same(value.DM_GeneratorName(), want.Preset.Generator)) && value.DM_ViewName().Equals(want.View, StringComparison.OrdinalIgnoreCase)).ToArray();
         return hits.Length > 1 ? throw new ApiException(409, "OUTJOB_OUTPUT_AMBIGUOUS", want.View) : hits.FirstOrDefault();
     }
 

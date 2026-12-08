@@ -1,0 +1,110 @@
+"""Behaviour of the OutJob output families (Etch.ProviderData.OutputFamilyCore via ProviderDataCli): which Altium
+generator each family entry creates, how typed settings map onto configuration record fields, and how a container's
+output folder is resolved."""
+
+from __future__ import annotations
+
+from providerdata_cli import run_json
+
+
+def _check(cases=(), folders=()):
+    return run_json("output-family-check", {"cases": list(cases), "folders": list(folders)})
+
+
+def _members():
+    return {(m["family"], m["type"]): m for m in _check()["members"]}
+
+
+def _field(record: str, name: str) -> str:
+    return dict(item.split("=", 1) for item in record.split("|") if "=" in item).get(name, "")
+
+
+def test_families_cover_the_netlisters_reports_validation_and_prints():
+    members = _members()
+    netlists = {t for f, t in members if f == "netlist"}
+    assert len(netlists) == 20
+    assert {"edif", "pads", "orcad-pcb2", "protel", "wirelist"} <= netlists
+    assert {t for f, t in members if f == "report"} == {"single-pin-nets", "cross-reference", "hierarchy", "board-stack", "test-points"}
+    assert {t for f, t in members if f == "validation"} == {
+        "drc", "erc", "differences", "footprint-comparison", "bom-checks", "configuration-compliance", "component-states"}
+    assert {"assembly-drawings", "pcb-prints", "drill-drawings", "harness-wiring-diagram"} <= {t for f, t in members if f == "print"}
+    # Factory identity: the registration category, generator and default name of Altium's .OUT registrations.
+    edif = members[("netlist", "edif")]
+    assert (edif["category"], edif["generator"], edif["view"], edif["source"], edif["medium"]) == ("Netlist", "EDIF", "EDIF for PCB", "project", "Folder Structure")
+    drc = members[("validation", "drc")]
+    assert (drc["category"], drc["generator"], drc["source"]) == ("Validation", "DRC", "pcb")
+    # Prints go to a PDF container; harness prints read the project's wiring diagram document.
+    assert {m["medium"] for (f, _), m in members.items() if f == "print"} == {"PDF"}
+    assert members[("print", "harness-wiring-diagram")]["source"] == ".WirDoc"
+    assert members[("validation", "bom-checks")]["source"] == ".BomDoc"
+    # Names are unique per family so a plan entry names exactly one generator.
+    views = [(m["family"], m["view"]) for m in members.values()]
+    assert len(views) == len(set(views))
+
+
+def test_unknown_family_type_and_missing_type_are_named_errors():
+    unknown, missing, bad = _check(cases=[
+        {"family": "netlists", "type": "edif"}, {"family": "netlist"}, {"family": "netlist", "type": "xml"}])["cases"]
+    assert unknown["error"] == "OUTPUT_KIND_UNSUPPORTED" and "netlist" in unknown["supported"]
+    assert missing["error"] == "OUTPUT_TYPE_REQUIRED" and "edif" in missing["supported"]
+    assert bad["error"] == "OUTPUT_TYPE_UNSUPPORTED" and "pads" in bad["supported"]
+    case_insensitive = _check(cases=[{"family": "netlist", "type": "EDIF"}])["cases"][0]
+    assert case_insensitive["error"] is None
+
+
+def test_test_point_settings_map_onto_the_stock_record():
+    row = _check(cases=[{"family": "report", "type": "test-points",
+                         "settings": {"units": "metric", "formats": ["csv", "text"], "sides": ["top"]}}])["cases"][0]
+    assert row["error"] is None
+    assert row["fields"] == {
+        "AssyGenerateCSVFormat": "True", "AssyGenerateIPCFormat": "False", "AssyGenerateSpreadSheetFormat": "False",
+        "AssyGenerateTextFormat": "True", "AssyReportBottomLayerTestpoints": "False", "AssyReportTopLayerTestpoints": "True",
+        "AssyUnits": "Metric"}
+    record = row["record"]
+    assert _field(record, "AssyUnits") == "Metric" and _field(record, "AssyGenerateTextFormat") == "True"
+    # Fields the settings do not own keep Altium's stock values; Record= stays the record type.
+    assert _field(record, "AssyAdjacencyDistance") == "250000" and record.endswith("Record=TestPointView")
+    assert row["drift_before"] > 0 and row["drift_after"] == 0
+
+
+def test_an_existing_record_is_patched_in_place_and_a_matching_one_has_no_drift():
+    user = "AssyUnits=Imperial|AssyGenerateCSVFormat=False|UserField=7|Record=TestPointView"
+    row = _check(cases=[{"family": "report", "type": "test-points", "record": user, "settings": {"units": "metric"}}])["cases"][0]
+    assert row["record"] == "AssyUnits=Metric|AssyGenerateCSVFormat=False|UserField=7|Record=TestPointView"
+    assert row["drift_before"] == 1 and row["drift_after"] == 0
+    # Without settings nothing is owned: no drift, the record is unchanged.
+    plain = _check(cases=[{"family": "report", "type": "test-points", "record": user}])["cases"][0]
+    assert plain["fields"] == {} and plain["drift_before"] == 0 and plain["record"] == user
+
+
+def test_settings_altium_would_not_take_are_refused_before_any_write():
+    rows = _check(cases=[
+        {"family": "report", "type": "test-points", "settings": {"units": "furlongs"}},
+        {"family": "report", "type": "test-points", "settings": {"formats": []}},
+        {"family": "report", "type": "test-points", "settings": {"formats": ["csv", "csv"]}},
+        {"family": "report", "type": "test-points", "settings": {"units": ["metric", "imperial"]}},
+        {"family": "report", "type": "test-points", "settings": {"colour": "red"}},
+        {"family": "netlist", "type": "edif", "settings": {"units": "metric"}},
+    ])["cases"]
+    assert [r["error"] for r in rows] == ["OUTPUT_SETTING_INVALID"] * 4 + ["OUTPUT_SETTING_UNSUPPORTED"] * 2
+    assert "furlongs" in rows[0]["message"] and "metric" in rows[0]["message"]
+
+
+def test_generator_names_read_back_by_altium_match_their_member():
+    rows = _check(cases=[
+        {"family": "report", "type": "test-points", "natives": ["Test Points For Assembly", "TestPoints", "Pick Place"]},
+        {"family": "validation", "type": "drc", "natives": ["Design Rules Check", "DRC", "ERC"]},
+        {"family": "print", "type": "assembly-drawings", "natives": ["Assembly", "PCB Print", "Drill"]},
+    ])["cases"]
+    assert [r["same_generator"] for r in rows] == [[True, True, False], [True, True, False], [True, True, False]]
+
+
+def test_container_output_folders_resolve_against_the_project_folder():
+    folders = _check(folders=[
+        {"project_folder": r"C:\work\demo", "requested": r"Project Outputs\Fabrication"},
+        {"project_folder": r"C:\work\demo\\", "requested": "Project Outputs/Fab/"},
+        {"project_folder": r"C:\work\demo", "requested": r"..\out\.\pdf"},
+        {"project_folder": r"C:\work\demo", "requested": r"D:\outputs\run1"},
+    ])["folders"]
+    assert folders == [r"C:\work\demo\Project Outputs\Fabrication", r"C:\work\demo\Project Outputs\Fab",
+                       r"C:\work\out\pdf", r"D:\outputs\run1"]

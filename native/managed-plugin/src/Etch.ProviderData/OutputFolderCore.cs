@@ -148,4 +148,23 @@ public static class OutputFolderCore
                 Details = new JsonObject { ["field"] = field, ["path"] = path, ["extension"] = extension, ["supported"] = new JsonArray(DrcReportExtensions.Select(value => (JsonNode?)value).ToArray()) }
             };
     }
+
+    /// <summary>An OutJob container's output folder: a rooted path as given, a relative one under the project folder
+    /// (Windows separators; "." and ".." collapse).</summary>
+    public static string ResolveBase(string projectFolder, string requested)
+    {
+        var value = requested.Replace('/', '\\');
+        var rooted = value.Length >= 2 && (value[1] == ':' || value.StartsWith("\\\\", StringComparison.Ordinal));
+        var parts = new List<string>();
+        foreach (var part in (rooted ? value : projectFolder.Replace('/', '\\').TrimEnd('\\') + "\\" + value).Split('\\'))
+        {
+            if (part == "." || (part.Length == 0 && parts.Count > 0 && !(parts.Count == 1 && parts[0].Length == 0))) continue;
+            if (part == ".." && parts.Count > 1) { parts.RemoveAt(parts.Count - 1); continue; }
+            parts.Add(part);
+        }
+        return string.Join("\\", parts);
+    }
+
+    /// <summary>An output folder for comparison: Windows separators, no trailing separator.</summary>
+    public static string NormalizeBase(string? value) => (value ?? "").Replace('/', '\\').TrimEnd('\\');
 }

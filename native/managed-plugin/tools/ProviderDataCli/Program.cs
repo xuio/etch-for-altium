@@ -229,6 +229,46 @@ static int Run(string[] args)
                     ? (JsonNode?)new JsonObject { { "name", repeat.Name }, { "first", repeat.First }, { "last", repeat.Last }, { "count", repeat.Count }, { "text", repeat.Text } } : null).ToArray());
                 Console.WriteLine(new JsonObject { { "operations", operations }, { "blockers", blockers }, { "parsed", parsed } }.ToJsonString()); return 0;
             }
+            case "output-family-check":
+            {
+                // OutputFamilyCore (OutJob output families: members, typed settings to record fields, record patch and
+                // drift) and OutputFolderCore.ResolveBase (container output folders) for the tests.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var members = new JsonArray(OutputFamilyCore.Members.Select(member => (JsonNode?)new JsonObject
+                {
+                    ["family"] = member.Family, ["type"] = member.Type, ["category"] = member.Category, ["generator"] = member.Generator, ["view"] = member.View,
+                    ["source"] = member.Source, ["medium_kind"] = member.MediumKind, ["medium"] = member.Medium, ["record"] = member.Record,
+                    ["aliases"] = new JsonArray((member.Aliases ?? []).Select(alias => (JsonNode?)alias).ToArray()),
+                    ["settings"] = new JsonArray((member.Settings ?? []).Select(setting => (JsonNode?)new JsonObject { ["name"] = setting.Name, ["multi"] = setting.Multi, ["values"] = new JsonArray(setting.Values.Keys.Select(key => (JsonNode?)key).ToArray()) }).ToArray()),
+                }).ToArray());
+                var cases = new JsonArray();
+                foreach (var item in spec["cases"] as JsonArray ?? [])
+                {
+                    var (member, error, supported) = OutputFamilyCore.Resolve(item!["family"]!.GetValue<string>(), item["type"]?.GetValue<string>());
+                    var row = new JsonObject { ["error"] = error, ["supported"] = new JsonArray(supported.Select(value => (JsonNode?)value).ToArray()) };
+                    if (member is not null)
+                    {
+                        var settings = new Dictionary<string, object>(StringComparer.Ordinal);
+                        foreach (var (name, value) in item["settings"] as JsonObject ?? [])
+                            settings[name] = value is JsonArray list ? list.Select(entry => entry!.GetValue<string>()).ToArray() : value!.GetValue<string>();
+                        var (fields, fieldError, message) = OutputFamilyCore.Fields(member, settings);
+                        row["error"] = fieldError;
+                        row["message"] = message;
+                        row["fields"] = new JsonObject(fields.Select(pair => KeyValuePair.Create(pair.Key, (JsonNode?)pair.Value)));
+                        if (fieldError is null && member.Record is { } record)
+                        {
+                            var patched = OutputFamilyCore.Patch(item["record"]?.GetValue<string>() ?? record, fields);
+                            row["record"] = patched;
+                            row["drift_before"] = OutputFamilyCore.Drift(item["record"]?.GetValue<string>() ?? record, fields).Length;
+                            row["drift_after"] = OutputFamilyCore.Drift(patched, fields).Length;
+                        }
+                        row["same_generator"] = new JsonArray((item["natives"] as JsonArray ?? []).Select(native => (JsonNode?)OutputFamilyCore.SameGenerator(member, native!.GetValue<string>())).ToArray());
+                    }
+                    cases.Add(row);
+                }
+                var folders = new JsonArray((spec["folders"] as JsonArray ?? []).Select(item => (JsonNode?)OutputFolderCore.ResolveBase(item!["project_folder"]!.GetValue<string>(), item["requested"]!.GetValue<string>())).ToArray());
+                Console.WriteLine(new JsonObject { ["members"] = members, ["cases"] = cases, ["folders"] = folders }.ToJsonString()); return 0;
+            }
             case "library-output-rules-check":
             {
                 // BomReportCore (report parameters, drift and patch of an existing report) and SchLibNameRules
@@ -1784,6 +1824,7 @@ static int Usage(int code)
     foreach (var line in OleStreamCommands.UsageLines) Console.Error.WriteLine(line);
     Console.Error.WriteLine("etch work-roots-partition [--root DIR ...] [--allowed DIR ...]");
     Console.Error.WriteLine("etch library-output-rules-check --spec JSON");
+    Console.Error.WriteLine("etch output-family-check --spec JSON");
     Console.Error.WriteLine("etch evidence-plan --baseline DIR --pcblib-state JSON --schlib-state JSON --control-count N --output JSON");
     Console.Error.WriteLine("etch evidence-build --request JSON --output DIR");
     Console.Error.WriteLine("etch evidence-lock-build --request JSON --repo-root DIR --output JSON");

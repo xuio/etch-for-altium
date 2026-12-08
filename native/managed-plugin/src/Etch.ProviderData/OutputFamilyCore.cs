@@ -1,0 +1,165 @@
+namespace Etch.ProviderData;
+
+/// <summary>
+/// Pure table of the OutJob output families etch creates through Altium's registered outputer factory (no Altium
+/// types): netlists, reports, validation reports and prints. A family entry <c>{kind: family, type, settings}</c>
+/// resolves to one member: the factory's registration category, generator and default output name (the values of
+/// Altium's own .OUT registrations), the source it reads, the container it goes to, and the typed settings it takes.
+/// Settings map onto fields of the outputer's configuration record; the plugin writes and reads them back, and
+/// ProviderDataCli exposes the mapping to the tests.
+/// </summary>
+public static class OutputFamilyCore
+{
+    /// <summary>A typed setting: allowed values (lower case) and the record field each one writes.
+    /// <paramref name="Multi"/> settings take a list and switch every listed field to True and the others to False.</summary>
+    public sealed record Setting(string Name, bool Multi, IReadOnlyDictionary<string, (string Field, string Value)[]> Values);
+
+    /// <summary>One family member. <paramref name="Source"/>: pcb, project, schematics or a document extension
+    /// (".WirDoc", ".LdrDoc", ".BomDoc"). <paramref name="Aliases"/>: generator names Altium reports back for the
+    /// created outputer when they differ from the factory name.</summary>
+    public sealed record Member(string Family, string Type, string Category, string Generator, string View, string Source,
+        string MediumKind, string Medium, string? Record = null, string[]? Aliases = null, Setting[]? Settings = null);
+
+    private const string Files = "Generate Files";
+    private const string Folder = "Folder Structure";
+    private const string Pdf = "PDF";
+
+    // Altium's stock "Test Points For Assembly" record (CSV, imperial, both sides).
+    public const string TestPointRecord = "AssyAdjacencyDistance=250000|AssyGenerateCSVFormat=True|AssyGenerateIPCFormat=False|AssyGenerateSpreadSheetFormat=False|AssyGenerateTextFormat=False|AssyOriginPosition=Relative|AssyOutlineLayer=56|AssyOutputAdjancencies=False|AssyOutputBoardOutline=False|AssyOutputTraces=False|AssyReportBottomLayerTestpoints=True|AssyReportTopLayerTestpoints=True|AssyUnits=Imperial|Record=TestPointView";
+
+    private static readonly Setting[] TestPointSettings =
+    [
+        new("units", false, new Dictionary<string, (string, string)[]> { ["metric"] = [("AssyUnits", "Metric")], ["imperial"] = [("AssyUnits", "Imperial")] }),
+        new("formats", true, new Dictionary<string, (string, string)[]>
+        {
+            ["csv"] = [("AssyGenerateCSVFormat", "True")], ["text"] = [("AssyGenerateTextFormat", "True")],
+            ["ipc"] = [("AssyGenerateIPCFormat", "True")], ["spreadsheet"] = [("AssyGenerateSpreadSheetFormat", "True")],
+        }),
+        new("sides", true, new Dictionary<string, (string, string)[]>
+        {
+            ["top"] = [("AssyReportTopLayerTestpoints", "True")], ["bottom"] = [("AssyReportBottomLayerTestpoints", "True")],
+        }),
+    ];
+
+    private static Member Net(string type, string generator, string view) => new("netlist", type, "Netlist", generator, view, "project", Files, Folder);
+
+    /// <summary>Every family member etch can create, in catalogue order.</summary>
+    public static readonly Member[] Members =
+    [
+        Net("edif", "EDIF", "EDIF for PCB"),
+        Net("pads", "PADSNetlist", "PADS"),
+        Net("orcad-pcb2", "OrCadPCB2Netlist", "OrCad/PCB2"),
+        Net("protel", "ProtelNetlist", "Protel"),
+        Net("protel2", "Protel2Netlist", "Protel2"),
+        Net("multiwire", "MultiWire", "MultiWire"),
+        Net("wirelist", "WireListNetlist", "WireList"),
+        Net("cadnetix", "CadnetixNetlist", "Cadnetix"),
+        Net("calay", "CalayNetlist", "Calay"),
+        Net("eesof", "EESofNetlist", "EESof"),
+        Net("intergraph", "IntergraphNetlist", "Intergraph"),
+        Net("mentor-boardstation", "MentorBoardStationNetlist", "Mentor BoardStation"),
+        Net("pcad", "PCADNetlist", "PCAD"),
+        Net("pcadnlt", "PCADnltNetlist", "PCADnlt"),
+        Net("pcad-pcb", "Pcad", "Pcad for PCB"),
+        Net("racal", "RacalNetlist", "Racal"),
+        Net("rinf", "RINFNetlist", "RINF"),
+        Net("scicards", "SciCardsNetlist", "SciCards"),
+        Net("tango", "TangoNetlist", "Tango"),
+        Net("telesis", "TelesisNetlist", "Telesis"),
+
+        new("report", "single-pin-nets", "Report", "SinglePinNetReporter", "Report Single Pin Nets", "project", Files, Folder),
+        new("report", "cross-reference", "Report", "ReportComponents", "Component Cross Reference", "project", Files, Folder, Aliases: ["ComponentCrossReference"]),
+        new("report", "hierarchy", "Report", "ReportHierarchy", "Report Project Hierarchy", "project", Files, Folder),
+        new("report", "board-stack", "Fabrication", "Report Board Stack", "Report Board Stack", "pcb", Files, Folder),
+        new("report", "test-points", "Assembly", "Test Points", "Test Point Report", "pcb", Files, Folder, TestPointRecord, ["Test Points For Assembly"], TestPointSettings),
+
+        new("validation", "drc", "Validation", "DRC", "Design Rules Check", "pcb", Files, Folder, Aliases: ["Design Rules Check"]),
+        new("validation", "erc", "Validation", "ERC", "Electrical Rules Check", "project", Files, Folder, Aliases: ["Electrical Rules Check"]),
+        new("validation", "differences", "Validation", "DiffReport", "Differences Report", "pcb", Files, Folder, Aliases: ["Differences Report"]),
+        new("validation", "footprint-comparison", "Validation", "FootprintComparison", "Footprint Comparison Report", "pcb", Files, Folder, Aliases: ["Footprint Comparison Report"]),
+        new("validation", "bom-checks", "Validation", "BOM", "BOM Checks", ".BomDoc", Files, Folder, Aliases: ["BOM Checks"]),
+        new("validation", "configuration-compliance", "Validation", "ECCC", "Configuration compliance", "project", Files, Folder, Aliases: ["Configuration compliance"]),
+        new("validation", "component-states", "Validation", "ComponentState", "Components states", "project", Files, Folder, Aliases: ["Component states check"]),
+
+        new("print", "assembly-drawings", "Assembly", "PCB Print", "Assembly Drawings", "pcb", Pdf, Pdf, Aliases: ["Assembly"]),
+        new("print", "pcb-prints", "Documentation", "PCB Print", "PCB Prints", "pcb", Pdf, Pdf),
+        new("print", "composite", "Documentation", "PCB Print", "Composite", "pcb", Pdf, Pdf, Aliases: ["Composite"]),
+        new("print", "drill-drawings", "Fabrication", "PCB Print", "Drill Drawings", "pcb", Pdf, Pdf, Aliases: ["Drill"]),
+        new("print", "composite-drill-guide", "Fabrication", "PCB Print", "Composite Drill Guide", "pcb", Pdf, Pdf, Aliases: ["CompositeDrill"]),
+        new("print", "final", "Fabrication", "PCB Print", "Final", "pcb", Pdf, Pdf, Aliases: ["Final"]),
+        new("print", "mask-set", "Fabrication", "PCB Print", "Mask Set", "pcb", Pdf, Pdf, Aliases: ["Mask"]),
+        new("print", "power-plane-set", "Fabrication", "PCB Print", "Power-Plane Set", "pcb", Pdf, Pdf, Aliases: ["Plane"]),
+        new("print", "pcb-3d-print", "Documentation", "PCB 3D Print", "PCB 3D Print", "pcb", Pdf, Pdf),
+        new("print", "harness-wiring-diagram", "Documentation", "Harness Wiring Diagram Print", "Harness Wiring Diagram Prints", ".WirDoc", Pdf, Pdf),
+        new("print", "harness-layout-drawing", "Documentation", "Harness Layout Drawing Print", "Harness Layout Drawing Prints", ".LdrDoc", Pdf, Pdf),
+    ];
+
+    public static readonly string[] Families = Members.Select(member => member.Family).Distinct().ToArray();
+
+    /// <summary>The member of a family entry, or an error code with the supported types.</summary>
+    public static (Member? Member, string? Error, string[] Supported) Resolve(string family, string? type)
+    {
+        var members = Members.Where(member => member.Family == family).ToArray();
+        if (members.Length == 0) return (null, "OUTPUT_KIND_UNSUPPORTED", Families);
+        if (string.IsNullOrWhiteSpace(type)) return (null, "OUTPUT_TYPE_REQUIRED", members.Select(member => member.Type).ToArray());
+        var hit = members.FirstOrDefault(member => member.Type.Equals(type, StringComparison.OrdinalIgnoreCase));
+        return hit is null ? (null, "OUTPUT_TYPE_UNSUPPORTED", members.Select(member => member.Type).ToArray()) : (hit, null, []);
+    }
+
+    /// <summary>Validated settings as record field values (ordinal field order), or the first error (code, message).
+    /// Settings are lower-case text (single) or a non-empty list of distinct lower-case texts (multi).</summary>
+    public static (SortedDictionary<string, string> Fields, string? Error, string? Message) Fields(Member member, IReadOnlyDictionary<string, object> settings)
+    {
+        var fields = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var specs = member.Settings ?? [];
+        foreach (var (name, raw) in settings)
+        {
+            var spec = specs.FirstOrDefault(item => item.Name == name);
+            if (spec is null) return (fields, "OUTPUT_SETTING_UNSUPPORTED", $"{member.Family}/{member.Type}: '{name}' is not a setting (settings: {string.Join(", ", specs.Select(item => item.Name))}).");
+            var values = raw switch { string text => [text], IEnumerable<string> list => list.ToArray(), _ => null };
+            if (values is null || values.Length == 0 || (!spec.Multi && values.Length != 1) || values.Distinct(StringComparer.Ordinal).Count() != values.Length)
+                return (fields, "OUTPUT_SETTING_INVALID", $"{member.Family}/{member.Type}: '{name}' takes {(spec.Multi ? "a non-empty list of distinct values" : "one value")} of {string.Join(", ", spec.Values.Keys)}.");
+            var unknown = values.FirstOrDefault(value => !spec.Values.ContainsKey(value));
+            if (unknown is not null) return (fields, "OUTPUT_SETTING_INVALID", $"{member.Family}/{member.Type}: '{name}' value '{unknown}' is not one of {string.Join(", ", spec.Values.Keys)}.");
+            if (spec.Multi)
+                foreach (var pair in spec.Values)
+                    foreach (var (field, _) in pair.Value) fields[field] = values.Contains(pair.Key) ? "True" : "False";
+            else
+                foreach (var (field, value) in spec.Values[values[0]]) fields[field] = value;
+        }
+        return (fields, null, null);
+    }
+
+    /// <summary>The record with the given fields set (fields missing from the record are appended before Record=).</summary>
+    public static string Patch(string record, IReadOnlyDictionary<string, string> fields)
+    {
+        var parts = record.Split('|').ToList();
+        foreach (var (field, value) in fields)
+        {
+            var index = parts.FindIndex(part => part.Split('=', 2)[0] == field);
+            if (index >= 0) parts[index] = field + "=" + value;
+            else
+            {
+                var at = parts.FindIndex(part => part.StartsWith("Record=", StringComparison.Ordinal));
+                parts.Insert(at < 0 ? parts.Count : at, field + "=" + value);
+            }
+        }
+        return string.Join("|", parts);
+    }
+
+    /// <summary>Fields of a record that differ from the wanted values: (field, expected, actual; "" when missing).</summary>
+    public static (string Field, string Expected, string Actual)[] Drift(string? record, IReadOnlyDictionary<string, string> fields)
+    {
+        var current = (record ?? "").Split('|').Where(part => part.Contains('=')).GroupBy(part => part.Split('=', 2)[0], StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().Split('=', 2)[1], StringComparer.Ordinal);
+        return fields.Where(pair => !string.Equals(current.GetValueOrDefault(pair.Key) ?? "", pair.Value, StringComparison.OrdinalIgnoreCase))
+            .Select(pair => (pair.Key, pair.Value, current.GetValueOrDefault(pair.Key) ?? "")).ToArray();
+    }
+
+    /// <summary>True when a generator name read back from Altium is this member's (ignoring case and spaces).</summary>
+    public static bool SameGenerator(Member member, string? native)
+    {
+        static string Key(string? value) => (value ?? "").Replace(" ", "");
+        return new[] { member.Generator }.Concat(member.Aliases ?? []).Any(name => Key(name).Equals(Key(native), StringComparison.OrdinalIgnoreCase));
+    }
+}

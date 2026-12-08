@@ -637,6 +637,15 @@ internal static class OutJobActions
         return InspectionArtifacts.Complete(parameters, result);
     }
 
+    /// <summary>The full output folder of a container: null when not requested, "" to clear it, a relative folder
+    /// resolved against the project folder (never Altium's working directory), always inside the allowed roots.</summary>
+    internal static string? ResolveOutputBasePath(IProject project, string? requested)
+    {
+        if (requested is null || requested.Length == 0) return requested;
+        var folder = Path.GetDirectoryName(project.DM_ProjectFullPath()) ?? throw new ApiException(422, "PROJECT_FOLDER_UNAVAILABLE", project.DM_ProjectFullPath());
+        return ServerConfig.Load().RequireAllowedPath(Etch.ProviderData.OutputFolderCore.ResolveBase(folder, requested));
+    }
+
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "outjob.apply params", "project_path", "path", "expected_sha256", "target_medium", "output_path", "outputs");
@@ -698,9 +707,12 @@ internal static class OutJobActions
             var group = medium.OutputGroup() ?? throw new ApiException(422, "OUTPUT_GROUP_MODEL_UNAVAILABLE", targetName);
             group.SetProject((WS_Interfaces.IWSM_Project)(object)project);
             group.SetTargetOutputMediumName(medium.GetState_Name());
-            var outputPath = JsonFields.String(parameters, "output_path");
+            // output_path is the container's output folder (Altium's OutputBasePath, read back by outjob.inspect as
+            // output_base_path). A relative folder is relative to the project folder, as in Altium's own OutJobs; the
+            // result reports the resolved full path. Writing IWSM_OutputMedium.SetState_OutputPath did not persist.
+            var outputPath = ResolveOutputBasePath(project, JsonFields.String(parameters, "output_path"));
             if (outputPath is not null)
-                medium.SetState_OutputPath(outputPath);
+                (medium.Settings() ?? throw new ApiException(422, "OUTPUT_MEDIUM_SETTINGS_UNAVAILABLE", targetName)).SetState_OutputBasePath(outputPath);
             var all = Enumerable.Range(0, outputDocument.GetState_OutputerCount()).Select(i => EDP.IWSM_OutputJobDocumentHelper.GetState_Outputer(outputDocument, i)).Where(v => v is not null).Cast<EDP.IOutputer>().ToArray();
             var applied = new List<object>();
             foreach (var spec in specs)
@@ -784,6 +796,12 @@ internal static class OutJobActions
             var persistedDocument = IWorkspaceHelper.DM_GetOutputJobDocumentByPath(workspace, path) ?? throw new ApiException(422, "OUTJOB_MODEL_UNAVAILABLE", path);
             var persistedMedium = Enumerable.Range(0, persistedDocument.GetState_OutputMediumCount()).Select(index => EDP.IWSM_OutputJobDocumentHelper.GetState_OutputMedium(persistedDocument, index)).SingleOrDefault(value => value is not null && value.GetState_Name().Equals(targetName, StringComparison.OrdinalIgnoreCase));
             var boundProjectPath = persistedMedium is null ? "" : ((WS_Interfaces.IWSM_OutputMedium)(object)persistedMedium).OutputGroup()?.ProjectPath() ?? "";
+            if (outputPath is not null)
+            {
+                var persistedBase = persistedMedium is null ? null : ((WS_Interfaces.IWSM_OutputMedium)(object)persistedMedium).Settings()?.GetState_OutputBasePath();
+                if (!string.Equals(Etch.ProviderData.OutputFolderCore.NormalizeBase(persistedBase), Etch.ProviderData.OutputFolderCore.NormalizeBase(outputPath), StringComparison.OrdinalIgnoreCase))
+                    throw new ApiException(422, "OUTJOB_OUTPUT_PATH_NOT_PERSISTED", "The container's output folder did not read back as written after save/reopen.", new { requested = outputPath, actual = persistedBase });
+            }
             if (string.IsNullOrWhiteSpace(boundProjectPath) || !Path.GetFullPath(boundProjectPath).Equals(Path.GetFullPath(project.DM_ProjectFullPath()), StringComparison.OrdinalIgnoreCase))
                 throw new ApiException(422, "OUTJOB_PROJECT_BINDING_WRITE_FAILED", "The native OutJob output group did not retain the requested project binding after save/reopen.", new
                 {
