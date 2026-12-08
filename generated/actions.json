@@ -1115,7 +1115,7 @@
     },
     {
       "action": "harness.inspect",
-      "description": "Inspect native harness counts and project definitions.",
+      "description": "Inspect native harness counts, project definitions and the Harness Design documents (wiring diagrams, layout drawings) in the project.",
       "effect": "read",
       "family": "harness-multiboard",
       "maturity": "available",

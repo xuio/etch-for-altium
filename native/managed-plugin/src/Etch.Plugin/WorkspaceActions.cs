@@ -1191,13 +1191,36 @@ internal static class WorkspaceActions
         return BuildHarnessInspection(project, null);
     }
 
+    /// <summary>"wiring-diagram" / "layout-drawing" for a Harness Design document (by extension or native kind), else null.</summary>
+    internal static string? HarnessDesignKind(string? path, string? nativeKind)
+    {
+        var extension = Path.GetExtension(path ?? "");
+        if (extension.Equals(".WirDoc", StringComparison.OrdinalIgnoreCase) || string.Equals(nativeKind, "HarnessWiringDiagram", StringComparison.OrdinalIgnoreCase))
+            return "wiring-diagram";
+        if (extension.Equals(".LdrDoc", StringComparison.OrdinalIgnoreCase) || string.Equals(nativeKind, "HarnessLayoutDrawing", StringComparison.OrdinalIgnoreCase))
+            return "layout-drawing";
+        return null;
+    }
+
     /// <summary>Projects harness state from an existing project and optional caller-owned logical-document pass.</summary>
     internal static object BuildHarnessInspection(IProject project, IReadOnlyList<IDocument>? logicalDocuments)
     {
         var documents = new List<object>();
         var source = logicalDocuments ?? Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)).Where(value => value is not null).Cast<IDocument>().ToArray();
+        // Harness Design documents (wiring diagrams, layout drawings) carry no schematic harness connectors or nets,
+        // so the count filter below never lists them; they get their own census so a project holding one does not
+        // read as harness-free.
+        var harnessDocuments = new List<object>();
         foreach (var document in source)
         {
+            var designKind = HarnessDesignKind(document.DM_FullPath(), document.DM_DocumentKind());
+            if (designKind is not null)
+                harnessDocuments.Add(new
+                {
+                    path = document.DM_FullPath(),
+                    kind = designKind,
+                    native_kind = document.DM_DocumentKind()
+                });
             if (document.DM_HarnessConnectorCount() == 0 && document.DM_HarnessNetCount() == 0)
                 continue;
             documents.Add(new
@@ -1237,6 +1260,8 @@ internal static class WorkspaceActions
             project = project.DM_ProjectFullPath(),
             document_count = documents.Count,
             documents = documents.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray(),
+            harness_document_count = harnessDocuments.Count,
+            harness_documents = harnessDocuments.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray(),
             definition_count = definitions.Count,
             definitions = definitions.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray(),
             definitions_available = definitionError is null,
