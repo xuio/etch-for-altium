@@ -100,14 +100,7 @@ internal sealed class MainThreadDispatcher
             {
                 action = request.Action
             });
-        // Host-changing actions (fault canary, upgrade-gate run, raw preference writes) run only where the owner
-        // listed them in this instance's server.json; no request field can turn them on.
-        if (OwnerApprovedActions.Refusal(request.Action, ServerConfig.Load().OwnerApprovedActions) is { } ownerRefusal)
-            throw new ApiException(403, OwnerApprovedActions.Code, ownerRefusal, new
-            {
-                action = request.Action,
-                host_key = OwnerApprovedActions.HostKey
-            });
+        RequireOwnerApproved(request.Action);
         if (!capability.Maturity.StartsWith("available", StringComparison.Ordinal) &&
             !(capability.Maturity == "canary-required" && ServerConfig.Load().AllowsCanaryAction(request.Action)))
             throw new ApiException(409, "CAPABILITY_NOT_PROMOTED",
@@ -224,8 +217,21 @@ internal sealed class MainThreadDispatcher
         _queue.Enqueue(heir);
     }
 
+    /// <summary>Host-changing actions (fault canary, upgrade-gate run, raw preference writes) run only where the owner
+    /// listed them in this instance's server.json; no request field can turn them on. Enqueue and Replay both call this.</summary>
+    private static void RequireOwnerApproved(string action)
+    {
+        if (OwnerApprovedActions.Refusal(action, ServerConfig.Load().OwnerApprovedActions) is { } ownerRefusal)
+            throw new ApiException(403, OwnerApprovedActions.Code, ownerRefusal, new
+            {
+                action,
+                host_key = OwnerApprovedActions.HostKey
+            });
+    }
+
     internal ManagedJob Replay(string sourceJobId, JobRequest request, string? clientHeader = null, string? remoteAddress = null)
     {
+        RequireOwnerApproved(request.Action);   // a journaled guarded job is not re-run without the opt-in either
         var capability = ReloadableWorkerHost.FindCapability(request.Action) ?? throw new ApiException(404, "UNKNOWN_ACTION", request.Action);
         EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);
         if (capability.Mutating && string.IsNullOrWhiteSpace(request.IdempotencyKey))
