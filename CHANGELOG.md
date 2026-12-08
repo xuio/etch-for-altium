@@ -7,6 +7,14 @@ which always share one version number.
 
 ### Added
 
+- Assembly-grade BOM output without a hand-configured OutJob. `outjob.outputs.apply` takes the new kinds
+  `bom-report` (CSV) and `bom-report-xlsx` (Excel): Altium's BOM report with its report settings written by etch
+  (designator, quantity, comment, value, footprint, manufacturer, part number, description; one line per value,
+  footprint and part number; ActiveBOM part choices when the project has a BomDoc). Before, a new BOM report output
+  had no settings and wrote no file. `etch outputs --package assembly|manufacturing` now makes both in the Assembly
+  OutJob next to the Simple BOM, and reports `bom_check` (`assembly_grade`, report and Simple BOM files) with a
+  `BOM_REPORT_MISSING` warning when only the Simple BOM was written (for example an older Assembly OutJob).
+- `outjob.run` recognises BOM files named after any BOM output, not only "Bill of Materials".
 - Routing helpers for a caller that routes itself (etch does not route; it checks and expands paths the caller
   chooses). `pcb.routing.context` (read-only) returns the unrouted connections with pad positions, the dominant
   width, clearance, routing-via and differential-pair rules per net and layer from Altium's rule engine, the copper

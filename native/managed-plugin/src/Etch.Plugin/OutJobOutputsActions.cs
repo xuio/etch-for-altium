@@ -9,7 +9,8 @@ namespace Etch.Plugin;
 
 /// <summary>
 /// outjob.outputs.plan / outjob.outputs.apply: make an OutJob of a project carry a set of named outputs
-/// (schematic PDF, board STEP, pick and place, Gerber, Gerber X2, NC drill, ODB++, IPC-2581, BOM). A missing OutJob is created by Altium itself
+/// (schematic PDF, board STEP, pick and place, Gerber, Gerber X2, NC drill, ODB++, IPC-2581, Simple BOM, assembly BOM report
+/// in CSV or Excel). A missing OutJob is created by Altium itself
 /// (IClient.OpenNewDocument + native save-as) and attached to the project; each missing output is created with the
 /// registered outputer factory (IWSM_OutputJobDocument.CreateOutputer), bound to its source and enabled in its output
 /// container; the output group is bound to the project. Native save, close, reopen, then every requested output is read
@@ -25,7 +26,7 @@ internal static class OutJobOutputsActions
     internal sealed record Preset(string Kind, string Category, string Generator, string View, string Source, string MediumKind, string Medium, string? Configuration = null, BomReport? Report = null);
 
     /// <summary>The report settings of an assembly BOM (Altium's BOM_PartType report): one file format, grouped and
-    /// shown with the columns of <see cref="BomReport.Visible"/>. Without these settings a new BOM_PartType outputer
+    /// shown with the columns of <see cref="BomColumns"/>. Without these settings a new BOM_PartType outputer
     /// writes no file.</summary>
     internal sealed record BomReport(string Format, int BatchMode);
 
@@ -61,9 +62,10 @@ internal static class OutJobOutputsActions
     private const string ConfigurationParameter = "OutputConfigurationParameter1";
 
     // BOM_PartType report settings (the named parameters of Altium's own BOM outputs: Filter, General, GroupOrder,
-    // SortOrder, VisibleOrder). BatchMode selects the file format.
+    // SortOrder, VisibleOrder). BatchMode selects the file format; read from Altium 26.12 output: 0 CSV, 1 text,
+    // 2 Excel (.xlsx), 3 HTML, 4 XML (+ .xsl), 6 PDF; 5 and 7 write no file without a template.
     internal const int BomCsvBatchMode = 0;
-    internal const int BomXlsxBatchMode = 5;
+    internal const int BomXlsxBatchMode = 2;
     // Altium's stock "no filter" value of a BOM output.
     private const string BomFilter = "545046300E5446696C74657257726170706572000D46696C7465722E416374697665090F46696C7465722E43726974657269610A04000000000000000000";
     /// <summary>BOM columns in report order: designators, quantity, value (Comment), footprint, manufacturer and part
@@ -441,8 +443,12 @@ internal static class OutJobOutputsActions
         return hits.Length > 1 ? throw new ApiException(409, "OUTJOB_OUTPUT_AMBIGUOUS", want.View) : hits.FirstOrDefault();
     }
 
-    /// <summary>Generator identity ignoring case and spaces (the factory takes "Gerber X2"; readback may spell it without the space).</summary>
-    private static bool Same(string? native, string preset) => string.Equals((native ?? "").Replace(" ", ""), preset.Replace(" ", ""), StringComparison.OrdinalIgnoreCase);
+    /// <summary>Generator identity ignoring case and spaces (the factory takes "Gerber X2"; readback may spell it without the space).
+    /// The BOM report is created as "BOM_PartType" and reads back as generator "BOM".</summary>
+    private static bool Same(string? native, string preset) =>
+        string.Equals((native ?? "").Replace(" ", ""), preset.Replace(" ", ""), StringComparison.OrdinalIgnoreCase)
+        || preset == BomReportGenerator && string.Equals(native, "BOM", StringComparison.OrdinalIgnoreCase);
+    private const string BomReportGenerator = "BOM_PartType";
 
     private static IWSM_OutputJobDocument Model(string path)
     {
