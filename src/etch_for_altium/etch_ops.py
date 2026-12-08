@@ -419,7 +419,8 @@ def check(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc
     seen = {str(item["text"]) for item in messages}
     for item, level in zip(active, levels):        # every counted violation is listed, once
         text = ": ".join(part for part in (item.get("descriptor"), item.get("detail")) if part)
-        if level != "info" and text not in seen:
+        # Altium repeats a compile message as "<descriptor>: <message>"; list it once.
+        if level != "info" and text not in seen and str(item.get("detail") or "") not in seen:
             messages.append({"severity": level, "document": _file_name(item.get("document")), "text": text})
             seen.add(text)
     summary = {"project": _file_name(native), "compiled": compiled.get("success"),
@@ -431,7 +432,8 @@ def check(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc
     if drc:
         if pcbs is None:
             if local_dir is None:
-                raise ValueError("etch check --drc on a host project needs --pcb <host PcbDoc path>")
+                raise ValueError("etch check --drc on a host project needs --pcb <host PcbDoc path> "
+                                 "(MCP etch_check: pcb=[<host PcbDoc path>])")
             pcbs = [etch_daily.slot_path(stager.settings, path) for path in sorted(local_dir.glob("*.PcbDoc"))]
         for pcb in pcbs:
             stem = pcb.rsplit("\\", 1)[-1].rsplit(".", 1)[0]

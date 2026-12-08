@@ -836,24 +836,124 @@ def lookup(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
                                                     else "; see etch_search"), "UNDECLARED")
 
 
+#: Search words an agent uses for a concept the catalogue names differently (query word -> extra words that
+#: also count as a hit). Small and literal: it only widens matching, it never hides a row.
+SEARCH_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "gerber": ("outputs", "fab"), "drill": ("outputs", "fab"), "fabrication": ("outputs", "fab"),
+    "manufacturing": ("outputs",), "pick": ("outputs", "assembly"), "bom": ("outputs", "bom"),
+    "step": ("step",), "netlist": ("view", "netlist"), "graph": ("netlist", "view"), "connections": ("netlist",),
+    "connection": ("netlist",), "overview": ("summary",), "orientation": ("summary", "status"),
+    "place": ("placement", "instantiate"), "part": ("component", "parts"), "parts": ("component", "part"),
+    "sheet": ("schdoc",), "schematic": ("sheet", "schdoc"), "footprint": ("pcblib", "ipc"),
+    "symbol": ("schlib",), "drc": ("drc", "check"), "erc": ("check", "erc"), "rule": ("rules",),
+    "cluster": ("groups",), "group": ("groups",),
+}
+
+
+@functools.lru_cache(maxsize=None)
+def _search_text(kind: str, name: str) -> str:
+    """Everything an agent may search for besides the name and summary: the full description, the family and,
+    for verbs, every option's help (lower case)."""
+    if kind == "verb":
+        parser, summary, _ = verb_parser(name)
+        helps = " ".join(f"{' '.join(action.option_strings)} {action.dest} {action.help or ''}"
+                         for action in parser._actions)
+        return f"{summary} {parser.description or ''} {helps}".lower()
+    if kind == "action":
+        row = _catalogue_rows().get(name) or {}
+        return f"{row.get('family', '')} {row.get('description', '')}".lower()
+    return ""
+
+
+def _long_summary(row: dict[str, Any]) -> str:
+    """The whole one-line summary (a verb's help line, an action's description) rather than its first clause."""
+    if row["kind"] == "verb":
+        return verb_parser(row["name"])[1]
+    if row["kind"] == "action":
+        return str((_catalogue_rows().get(row["name"]) or {}).get("description", ""))
+    return row["summary"]
+
+
+def _hits(word: str, text: str) -> bool:
+    return word in text or any(alt in text for alt in SEARCH_SYNONYMS.get(word, ()))
+
+
 def search(tools: list[dict[str, Any]], query: str | None = None, *, read_only: bool | None = None,
-           kind: str | None = None, limit: int = 30) -> dict[str, Any]:
+           kind: str | None = None, limit: int = 12) -> dict[str, Any]:
+    """Rows whose name, summary, description or option help hold every query word (or a synonym of it), name hits
+    first. With no row holding every word, the rows holding the most words come back with match = partial."""
     words = (query or "").lower().split()
-    rows = [row for row in entries(tools)
-            if (read_only is None or row["read_only"] == read_only) and (not kind or row["kind"] == kind)
-            and all(word in f"{row['name']} {row['summary']}".lower() for word in words)]
-    rows.sort(key=lambda row: not all(word in row["name"].lower() for word in words))   # name hits first (stable)
+    pool = [row for row in entries(tools)
+            if (read_only is None or row["read_only"] == read_only) and (not kind or row["kind"] == kind)]
+
+    def text(row: dict[str, Any]) -> str:
+        return (f"{row['name']} {row['summary']} {(RECIPES.get(row['name']) or {}).get('keywords', '')} ".lower()
+                + _search_text(row["kind"], row["name"]))
+
+    rows = [row for row in pool if all(_hits(word, text(row)) for word in words)]
+    value: dict[str, Any] = {}
+    if rows:
+        def rank(row: dict[str, Any]) -> tuple[bool, int]:
+            name = row["name"].lower()
+            short = f"{_long_summary(row)} {(RECIPES.get(row['name']) or {}).get('keywords', '')}".lower()
+            return (not all(word in name for word in words),
+                    -(2 * sum(_hits(word, name) for word in words) + sum(_hits(word, short) for word in words)))
+        rows.sort(key=rank)          # every word in the name first, then by name and summary hits (stable)
+    elif words:
+        scored = [(sum(_hits(word, text(row)) for word in words)
+                   + sum(word in row["name"].lower() for word in words), index, row) for index, row in enumerate(pool)]
+        rows = [row for score, _, row in sorted(scored, key=lambda item: (-item[0], item[1])) if score > 0]
+        if rows:
+            value["match"] = "partial"
     limit = max(1, int(limit))
-    value: dict[str, Any] = {"count": len(rows), "results": rows[:limit]}
+    value = {"count": len(rows), "results": rows[:limit], **value}
     if len(rows) > limit:
         value["truncated"] = len(rows) - limit
+    if not rows:
+        value["hint"] = "no match: try one word, a family (pcb, schematic, library, outjob) or etch_search with no query"
     return value
 
 
-def describe(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
+#: Worked parameters for actions whose shape the handler hints cannot show (nested recipes). Placeholders in <>.
+RECIPES: dict[str, dict[str, Any]] = {
+    "symbol.placement.apply": {
+        "keywords": "place a part symbol component on a schematic sheet",
+        "params": {"project_path": "<host .PrjPcb>", "library_path": "<host .SchLib>",
+                   "expected_library_hash": "<sha256 of the SchLib file>",
+                   "desired": {"schema": "org.etch.symbol-placement"}, "expected_desired_hash": "<any plan label>",
+                   "placement": {"objects": [{"kind": "component", "sheet": "<SchDoc name without .SchDoc>",
+                                              "stable_id": "<new unique id, e.g. 8 upper-case letters>",
+                                              "lib_reference": "<symbol name in the SchLib>", "designator": "U9",
+                                              "part_id": 1, "at_nm": [50800000, 101600000]}]}},
+        "note": "places a SchLib symbol on a sheet of the project (create only: an existing stable_id is skipped), "
+                "then compiles the project. at_nm is the sheet position in nanometres (2.54 mm = 100 mil grid); "
+                "expected_library_hash is the SchLib file sha256 (a wrong value is refused with the actual one).",
+    },
+}
+
+#: Keys of a native action description that only `verbose` returns (static source notes and side-effect tables).
+_DESCRIBE_VERBOSE_KEYS = ("note", "source", "guarantees", "errors", "common_errors")
+
+
+def _example_tool(name: str, kind: str, read_only: bool, example: dict[str, Any]) -> str:
+    """etch_exec_read only when the example call itself passes the read-only route (a required output path does not)."""
+    if not read_only:
+        return "etch_exec"
+    try:
+        decision = authorize(Call(kind, name, example), read_only_route=True)
+    except PolicyRefusal as exc:
+        return "etch_exec" if exc.code == "NOT_READ_ONLY" else "etch_exec_read"
+    return "etch_exec" if isinstance(decision, Refusal) and decision.code == "NOT_READ_ONLY" else "etch_exec_read"
+
+
+def describe(name: str, tools: list[dict[str, Any]], *, verbose: bool = False) -> dict[str, Any]:
     entry = lookup(name, tools)
     if entry["kind"] == "action":
         value = {**etch_actions.describe(name), "name": name, "kind": "action", "read_only": entry["read_only"]}
+        value.pop("action", None)                       # the same as name
+        if not verbose:
+            for key in _DESCRIBE_VERBOSE_KEYS:
+                value.pop(key, None)
         if isinstance(value.get("params"), dict):
             value["params"] = {key: field for key, field in value["params"].items() if key not in DENIED_PARAMS}
         if name in HUMAN_ONLY and restricted():
@@ -862,8 +962,10 @@ def describe(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
             example = {key: field.get("default", _placeholder({"name": key, "type": field.get("type", "string")}))
                        for key, field in value["params"].items() if str(field.get("required", "")).startswith("required")
                        or field.get("required") is True}
-            value["example"] = {"tool": "etch_exec_read" if entry["read_only"] else "etch_exec",
+            value["example"] = {"tool": _example_tool(name, "action", entry["read_only"], example),
                                 "arguments": {"name": name, "params": example}}
+        if name in RECIPES:
+            value["recipe"] = {key: item for key, item in RECIPES[name].items() if key != "keywords"}
         return value
     if entry["kind"] == "tool":
         tool = next(tool for tool in tools if tool["name"] == name)
@@ -875,7 +977,7 @@ def describe(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
     params = [_param(action) for action in rows]
     example = {row["name"]: _placeholder(row) for row in params if row.get("required")}
     value = {**entry, "summary": verb_parser(name)[1], "params": params,
-             "example": {"tool": "etch_exec_read" if entry["read_only"] else "etch_exec",
+             "example": {"tool": _example_tool(name, "verb", entry["read_only"], example),
                          "arguments": {"name": name, "params": example}},
              "cli": human_command(name, example)}
     parser = verb_parser(name)[0]
