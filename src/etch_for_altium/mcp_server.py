@@ -864,25 +864,13 @@ def _daily_check(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, 
     project = arguments["project"]
     etch_ops.require_resolvable(project)
     pcbs = _strings(arguments.get("pcb")) or None
-    inferred = None
-    if arguments.get("drc") and pcbs is None and not etch_daily.is_client_file(project) \
-            and str(project).lower().endswith(".prjpcb"):
-        inferred = str(project)[:-len(".PrjPcb")] + ".PcbDoc"       # the PcbDoc beside a host project, same stem
-        pcbs = [inferred]
-    try:
-        summary = etch_ops.check(bridge, _stager(bridge, log), project, drc=bool(arguments.get("drc")), pcbs=pcbs)
-    except ManagedBridgeError as exc:
-        if inferred and "PCBDOC" in str(getattr(exc, "code", "") or exc):
-            raise ValueError(f"no {etch_ops._file_name(inferred)} beside the host project: pass pcb=[<host PcbDoc "
-                             "path>]") from exc
-        raise
+    summary = etch_ops.check(bridge, _stager(bridge, log), project, drc=bool(arguments.get("drc")), pcbs=pcbs)
     value = {**summary, "message_count": len(summary["messages"]), "exit_code": 0 if summary["passed"] else 3}
-    if inferred:
-        value["pcb_inferred"] = (f"{etch_ops._file_name(inferred)}: pcb not given, so DRC ran on the PcbDoc with the "
-                                 "project's stem; pass pcb for other PcbDocs")
     if not arguments.get("full"):
         limit = int(arguments.get("limit") or 0)
         _cap(value, "messages", limit or 40)
+        if value.get("messages_truncated"):
+            value["messages_hint"] = "full=true (or a larger limit) returns every message"
         for board in value.get("drc") or []:
             _cap(board, "rows", limit or 20)
             if board.get("rows_truncated"):
@@ -1370,6 +1358,8 @@ def _daily_error(exc: BaseException, bridge: Any) -> dict[str, Any]:
                                  timeout=getattr(bridge, "timeout_s", 30) if bridge is not None else 30)
     if hint:
         value["hint"] = hint
+    if getattr(exc, "pcb_inferred", None):
+        value["pcb_inferred"] = exc.pcb_inferred
     value["exit_code"] = 124 if isinstance(exc, JobWaitTimeout) else 2
     return value
 
@@ -1567,8 +1557,7 @@ def _cli_result(code: int, out: str, err: str) -> dict[str, Any]:
             if error.get(key):
                 value.setdefault(key, error[key])
     if any(line.strip() for line in log):
-        lines = [line.removeprefix("etch: ") for line in log if line.strip()]
-        value["log"] = [line for line in lines if not _progress_line(line)][-_LIST_LIMIT:]
+        value["log"] = [line.removeprefix("etch: ") for line in log if line.strip()][-_LIST_LIMIT:]
     value["exit_code"] = code
     return value
 
@@ -1617,7 +1606,7 @@ def _preview_images(value: dict[str, Any]) -> list[dict[str, Any]]:
 
 #: Job envelope keys a compact etch_exec reply leaves out (verbose returns them): host bookkeeping, not the outcome.
 _JOB_NOISE = ("instance_id", "process_id", "startedUtc", "completedUtc", "timingsMs", "resultBytes",
-              "cancellationRequested", "coalesced_with", "stream")
+              "cancellationRequested", "stream")
 #: Hash parameter a *_STALE refusal names (the plan input to refresh).
 _STALE_KEYS = {"NATIVE_STATE_STALE": "expected_sha256", "LIBRARY_HASH_STALE": "expected_library_hash"}
 #: Fixed next steps for host error codes whose message alone does not say how to fix the call.
@@ -1634,7 +1623,6 @@ def _progress_line(line: str) -> bool:
     return str(line).startswith("progress ")
 
 
-_JOB_LINE = re.compile(r"^job [0-9a-f]{32} \S+ queued$")
 #: A file list longer than this is summarised in a compact verb reply (verbose lists every file).
 FILE_LIST_LIMIT = 8
 
@@ -1644,17 +1632,20 @@ def _compact_files(files: list[Any]) -> Any:
     paths = [str(item.get("file")) for item in files if isinstance(item, dict) and item.get("file")]
     if len(files) <= FILE_LIST_LIMIT or len(paths) != len(files):
         return files
-    folder = os.path.commonpath(paths) if len(set(map(os.path.dirname, paths))) > 1 else os.path.dirname(paths[0])
-    return {"count": len(files), "dir": folder, "bytes": sum(int(item.get("bytes") or 0) for item in files),
-            "first": [os.path.relpath(path, folder) for path in paths[:FILE_LIST_LIMIT // 2]],
-            "all": "verbose=true lists every file"}
+    try:            # the verb already ran: a list that cannot be summarised is returned unchanged, never an error
+        folder = os.path.commonpath(paths) if len(set(map(os.path.dirname, paths))) > 1 else os.path.dirname(paths[0])
+        first = [os.path.relpath(path, folder) for path in paths[:FILE_LIST_LIMIT // 2]]
+        total = sum(int(item.get("bytes") or 0) for item in files)
+    except (ValueError, TypeError):
+        return files
+    return {"count": len(files), "dir": folder, "bytes": total, "first": first, "more": "verbose=true lists every file"}
 
 
 def _compact_verb(value: dict[str, Any]) -> dict[str, Any]:
-    """Compact client-verb reply (default): long file lists summarised, `job <id> <action> queued` log lines dropped."""
+    """Compact client-verb reply (default): long file lists summarised, live progress lines dropped."""
     value = dict(value)
     if isinstance(value.get("log"), list):
-        value["log"] = [line for line in value["log"] if not _JOB_LINE.match(str(line))]
+        value["log"] = [line for line in value["log"] if not _progress_line(line)]
         if not value["log"]:
             value.pop("log")
     for key, item in list(value.items()):
@@ -1666,12 +1657,22 @@ def _compact_verb(value: dict[str, Any]) -> dict[str, Any]:
     return value
 
 
+#: Keys `fields` never removes, at the top level and inside result: the outcome, partial success, approval
+#: prompts and the receipts, backups and hashes that prove what was written.
+_ALWAYS_KEPT = frozenset(_KEPT_FIELDS) | {"hint", "command", "user_step", "reason", "result_file", "result_inline"}
+
+
+def _safety_key(key: str) -> bool:
+    key = str(key).lower()
+    return key.startswith(("risk", "receipt", "backup")) or "hash" in key or "sha256" in key
+
+
 def _select_fields(value: dict[str, Any], fields: list[str]) -> dict[str, Any]:
     """Only the named keys of the result (the outcome keys always stay); the rest are named in fields_omitted."""
-    keep = set(fields) | {"exit_code", "status", "error", "warnings", "log", "hint", "id", "action"}
+    keep = set(fields) | _ALWAYS_KEPT
     target = value.get("result") if isinstance(value.get("result"), dict) else value
-    omitted = sorted(key for key in target if key not in keep)
-    chosen = {key: item for key, item in target.items() if key in keep}
+    omitted = sorted(key for key in target if key not in keep and not _safety_key(key))
+    chosen = {key: item for key, item in target.items() if key in keep or _safety_key(key)}
     if target is value:
         return {**chosen, "fields_omitted": omitted}
     return {**value, "result": chosen, "fields_omitted": omitted}
@@ -1680,10 +1681,12 @@ def _select_fields(value: dict[str, Any], fields: list[str]) -> dict[str, Any]:
 def _error_hint(name: str, error: dict[str, Any]) -> str | None:
     code = str(error.get("code") or "")
     details = error.get("details") if isinstance(error.get("details"), dict) else {}
-    if code.endswith("_STALE") and details.get("actual"):
-        key = _STALE_KEYS.get(code, "the expected hash")
-        return (f"{key} does not match the file: re-read the document if anything may have changed, then retry with "
-                f"{key}={details['actual']}")
+    if code.endswith("_STALE"):
+        key = _STALE_KEYS.get(code)
+        what = f"{key} (the hash this call was planned against)" if key else "the expected hash"
+        return (f"{what} is not the file's current hash: the file changed since it was read, or the value was not read "
+                f"from it. Re-read or re-plan the document, check the plan still holds, then pass the hash that read "
+                f"returned; never copy the refused value back")
     if code in _ERROR_HINTS:
         return _ERROR_HINTS[code].format(name=name, message=error.get("message") or "?")
     if code.endswith("_EXTENSION_INVALID"):
@@ -1695,8 +1698,10 @@ def _shape_job(value: dict[str, Any], shape: dict[str, Any]) -> dict[str, Any]:
     """Compact native job reply (default): no envelope bookkeeping or empty keys, a next-step hint on known
     errors, only `fields` of the result when given. verbose keeps the full job, exactly as `etch call` prints it."""
     if not shape.get("verbose"):
-        value = {key: item for key, item in value.items()
-                 if key not in _JOB_NOISE and not (item is None or (key in ("warnings", "progress") and not item))}
+        kept = {key: item for key, item in value.items()
+                if key not in _JOB_NOISE and not (item is None or (key in ("warnings", "progress") and not item))}
+        dropped = sorted(key for key in value if key not in kept and value[key] not in (None, [], {}, ""))
+        value = {**kept, **({"omitted": dropped, "more": "verbose=true"} if dropped else {})}
     error = value.get("error")
     if isinstance(error, dict) and "hint" not in value:
         hint = _error_hint(str(shape.get("name") or ""), error)
@@ -1924,7 +1929,16 @@ class McpServer:
         if key:
             raise etch_daily.InputError("ARGUMENT_INVALID", "idempotency_key applies to native actions; verbs and raw tools key their own jobs")
         if entry["kind"] == "tool":
-            return self._call_tool({"name": name, "arguments": params}, internal=True)
+            result = self._call_tool({"name": name, "arguments": params}, internal=True)
+            ignored = [key for key in ("fields", "verbose") if arguments.get(key)]
+            if ignored:
+                try:
+                    reply = json.loads(result["content"][0]["text"])
+                    reply["ignored"] = f"{', '.join(ignored)}: raw host tools reply in full"
+                    result["content"][0]["text"] = json.dumps(reply, separators=(",", ":"), default=str, ensure_ascii=False)
+                except (KeyError, IndexError, TypeError, ValueError):
+                    pass
+            return result
         argv = [*self.cli_args, *etch_mcp_catalog.command_words(name), *etch_mcp_catalog.verb_argv(name, params)]
         token = _READ_ONLY_RUN.set(read_only)
         try:
@@ -1932,13 +1946,13 @@ class McpServer:
         finally:
             _READ_ONLY_RUN.reset(token)
         value = _cli_result(code, out, err)
+        if name == "apply" and isinstance(value, dict):      # first: the approval prompt is never shaped away
+            value = etch_mcp_catalog.risk_stop(value, params.get("path"),
+                                               params.get("desired_positional") or params.get("desired"))
         if not shape["verbose"] and isinstance(value, dict):
             value = _compact_verb(value)
         if shape["fields"] and isinstance(value, dict):
             value = _select_fields(value, shape["fields"])
-        if name == "apply" and isinstance(value, dict):
-            value = etch_mcp_catalog.risk_stop(value, params.get("path"),
-                                               params.get("desired_positional") or params.get("desired"))
         images = _preview_images(value) if name == "model preview" and code == 0 else []
         return _text_result(value, failed=code not in (0, 1, 3), images=images)
 
@@ -1960,7 +1974,8 @@ class McpServer:
             value, failed = _daily_error(exc, bridge), True
         if shape is not None and isinstance(value, dict):
             value = _shape_job(value, shape)
-        log = [line for line in log if not _progress_line(line)]
+        if not (shape or {}).get("verbose"):
+            log = [line for line in log if not _progress_line(line)]
         if log:
             value["log"] = log[-_LIST_LIMIT:]
         warnings = getattr(bridge, "job_warnings", None)

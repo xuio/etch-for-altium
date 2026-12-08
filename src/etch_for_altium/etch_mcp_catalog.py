@@ -631,8 +631,29 @@ def _design_guard(name: str, effect: str, roles: dict[str, Any], params: dict[st
             hits += [f"{key}={text}" for text in _paths(value) if is_design_file(text)]
         if role == "value" and isinstance(value, (dict, list)):
             hits += _nested_design_hits(value, key)
+    echo = _PLAN_PATH_ECHO.get(name)
+    if echo is not None:
+        nested, field, top = echo
+        own = params.get(top)
+        hits = [hit for hit in hits if not (isinstance(own, str) and hit.startswith(f"{nested}.{field}=")
+                                            and _same_file(hit.split("=", 1)[1], own))]
     if hits:
         raise _design_refusal(hits)
+
+
+#: Actions whose plan object repeats the action's own design path: (plan key, field, top-level param). That
+#: echo is allowed only when it names the same file as the already-validated top-level param.
+_PLAN_PATH_ECHO = {"pcb.groups.apply": ("plan", "path", "path")}
+
+
+def _same_file(first: str, second: str) -> bool:
+    """Same file after normalisation: case-insensitive, `.`/`..` resolved (Windows rules for host paths)."""
+    import ntpath
+    def norm(text: str) -> str:
+        if re.match(r"^(?:[A-Za-z]:[\\/]|\\\\)", text):
+            return ntpath.normcase(ntpath.normpath(text))
+        return os.path.normcase(os.path.realpath(os.path.expanduser(text))).lower()
+    return norm(first) == norm(second)
 
 
 def _read_only_outputs(kind: str, name: str, decl: dict[str, Any], by_role: dict[str, list[str]],
@@ -919,7 +940,7 @@ RECIPES: dict[str, dict[str, Any]] = {
     "symbol.placement.apply": {
         "keywords": "place a part symbol component on a schematic sheet",
         "params": {"project_path": "<host .PrjPcb>", "library_path": "<host .SchLib>",
-                   "expected_library_hash": "<sha256 of the SchLib file>",
+                   "expected_library_hash": "<native_sha256 of the SchLib from etch_exec name=pull>",
                    "desired": {"schema": "org.etch.symbol-placement"}, "expected_desired_hash": "<any plan label>",
                    "placement": {"objects": [{"kind": "component", "sheet": "<SchDoc name without .SchDoc>",
                                               "stable_id": "<new unique id, e.g. 8 upper-case letters>",
@@ -927,7 +948,8 @@ RECIPES: dict[str, dict[str, Any]] = {
                                               "part_id": 1, "at_nm": [50800000, 101600000]}]}},
         "note": "places a SchLib symbol on a sheet of the project (create only: an existing stable_id is skipped), "
                 "then compiles the project. at_nm is the sheet position in nanometres (2.54 mm = 100 mil grid); "
-                "expected_library_hash is the SchLib file sha256 (a wrong value is refused with the actual one).",
+                "expected_library_hash binds the placement to the library you read: pull it first and pass its "
+                "native_sha256.",
     },
 }
 
@@ -952,8 +974,9 @@ def describe(name: str, tools: list[dict[str, Any]], *, verbose: bool = False) -
         value = {**etch_actions.describe(name), "name": name, "kind": "action", "read_only": entry["read_only"]}
         value.pop("action", None)                       # the same as name
         if not verbose:
-            for key in _DESCRIBE_VERBOSE_KEYS:
-                value.pop(key, None)
+            stripped = [key for key in _DESCRIBE_VERBOSE_KEYS if value.pop(key, None) is not None]
+            if stripped:
+                value["omitted"], value["more"] = stripped, "verbose=true"
         if isinstance(value.get("params"), dict):
             value["params"] = {key: field for key, field in value["params"].items() if key not in DENIED_PARAMS}
         if name in HUMAN_ONLY and restricted():
