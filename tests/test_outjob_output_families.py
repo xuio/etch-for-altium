@@ -32,7 +32,7 @@ def test_families_cover_the_netlisters_reports_validation_and_prints():
     edif = members[("netlist", "edif")]
     assert (edif["category"], edif["generator"], edif["view"], edif["source"], edif["medium"]) == ("Netlist", "EDIF", "EDIF for PCB", "project", "Folder Structure")
     drc = members[("validation", "drc")]
-    assert (drc["category"], drc["generator"], drc["source"]) == ("Validation", "DRC", "pcb")
+    assert (drc["category"], drc["generator"], drc["source"]) == ("Validation", "Design Rules Check", "pcb")
     # Prints go to a PDF container; harness prints read the project's wiring diagram document.
     assert {m["medium"] for (f, _), m in members.items() if f == "print"} == {"PDF"}
     assert members[("print", "harness-wiring-diagram")]["source"] == ".WirDoc"

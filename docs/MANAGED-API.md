@@ -1403,7 +1403,10 @@ widen what a request may do.
   candidate OutJob through typed `IProject.DM_AddSourceDocument` with a native
   hash guard, safe-save/readback and rollback. `outjob.apply` (legacy direct
   writer with no plan or approval; use `design.outjob.plan`/`design.outjob.apply`
-  for managed changes) sets an authored OutJob's native target medium, output path, generator enable state,
+  for managed changes) sets an authored OutJob's native target medium, output folder (`output_path`: the container's
+  `OutputBasePath`, read back by `outjob.inspect` as `output_base_path`; a relative folder is under the project
+  folder and the result reports the resolved full path; a folder that does not read back after save and reopen fails
+  with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED`), generator enable state,
   print order, configuration-level variant and canonical paper kind with rollback and persisted
   close/reopen readback. `outjob.run` resolves and validates the typed native
   output model first. Folder media execute each enabled `IWSM_Outputer`
