@@ -11,7 +11,9 @@ param(
     # Per-instance host install: only this instance gets the new build (a host pin, install-plugin.ps1 -InstanceId) and
     # only its Altium restarts (its planned-stop marker, its scheduled task, its X2 process id from $BaseUri health).
     # The registry, the other instances and their server.json stay as they are. $BaseUri must be this instance's URL.
-    [ValidatePattern('^(default|[a-z][a-z0-9-]{0,31})$')][string]$InstanceId = ''
+    [ValidatePattern('^(default|[a-z][a-z0-9-]{0,31})$')][string]$InstanceId = '',
+    # With -InstanceId: put the instance back on its previous host build (or the shared one); nothing is built.
+    [switch]$Previous
 )
 # Dev loop for host-side changes: unpack onto local NTFS, build, planned stop of Altium,
 # install the new extension release, start Altium through the watchdog task, wait ready.
@@ -142,7 +144,9 @@ function Invoke-EtchProbe([string]$Uri){
 
 # Per instance: which process to stop is read from the instance's own health BEFORE anything is unpacked, so a
 # wrong or unreachable URL stops nothing.
+if ($Previous -and -not $InstanceId) { throw '-Previous goes with -InstanceId; no process was stopped.' }
 $instanceArgs = @{}
+if ($Previous) { $instanceArgs.Previous = $true }
 $keysTarget = @{ AllInstances = $true }
 $launchTask = $TaskName
 $instanceProcessId = $null
@@ -200,9 +204,12 @@ $source = Join-Path $stage 'tree'
 New-Item -ItemType Directory -Path $source | Out-Null
 tar -xzf $privateArchive -C $source
 if ($LASTEXITCODE -ne 0) { throw "Could not unpack $Archive" }
-& (Join-Path $source 'windows\build-plugin.ps1') -SourceRoot $source | Out-Null
-$dll = Join-Path $source 'native\managed-plugin\src\Etch.Plugin\bin\Release\net8.0-windows\Etch.Plugin.dll'
-$releaseId = 'etch-dev-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + (Get-FileHash -Algorithm SHA256 -LiteralPath $dll).Hash.Substring(0, 12).ToLowerInvariant()
+$releaseId = $null
+if (-not $Previous) {
+    & (Join-Path $source 'windows\build-plugin.ps1') -SourceRoot $source | Out-Null
+    $dll = Join-Path $source 'native\managed-plugin\src\Etch.Plugin\bin\Release\net8.0-windows\Etch.Plugin.dll'
+    $releaseId = 'etch-dev-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + (Get-FileHash -Algorithm SHA256 -LiteralPath $dll).Hash.Substring(0, 12).ToLowerInvariant()
+}
 
 # Planned stop: the watchdog sees the marker and exits instead of restarting Altium.
 $marker = if ($InstanceId -and $InstanceId -ne 'default') { Join-Path (Split-Path -Parent $instanceConfig) 'watchdog\planned-stop.requested' } else { 'C:\Etch\evidence\managed-watchdog\planned-stop.requested' }
@@ -224,7 +231,9 @@ $deadline = (Get-Date).AddSeconds(30)
 while ((Get-ScheduledTask -TaskName $waitTask).State -eq 'Running' -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
 if ((Get-ScheduledTask -TaskName $waitTask).State -eq 'Running') { Stop-ScheduledTask -TaskName $waitTask }
 
-& (Join-Path $source 'windows\install-plugin.ps1') -SourceRoot $source -ReleaseId $releaseId -ReceiptPath (Join-Path $WorkRoot $(if ($InstanceId) { "last-install-$InstanceId.json" } else { 'last-install.json' })) @instanceArgs | Out-Null
+$installOutput = & (Join-Path $source 'windows\install-plugin.ps1') -SourceRoot $source -ReleaseId $releaseId -ReceiptPath (Join-Path $WorkRoot $(if ($InstanceId) { "last-install-$InstanceId.json" } else { 'last-install.json' })) @instanceArgs | Out-String
+# -Previous: the release to wait for is the restored pin's (none = back on the shared build).
+if ($Previous) { $releaseId = (ConvertFrom-Json $installOutput).release_id }
 
 # Dev host: hot reload of the worker (etch dev reload) is opt-in per server.json; release installs keep it off.
 # Set before Altium starts, in the default and every named instance config; all other keys stay as they are.
@@ -266,7 +275,7 @@ do {
     try { $ready = Invoke-EtchProbe "$BaseUri/v1/ready" } catch {}
     # Per instance: ready only once this instance's health reports the pinned build as loaded (a pin load failure
     # falls back to the shared build and would otherwise look like success).
-    $pinned = (-not $InstanceId) -or ($health.host_build.release_id -eq $releaseId -and $health.host_build.source -eq 'instance-pin')
+    $pinned = (-not $InstanceId) -or $(if ($releaseId) { $health.host_build.release_id -eq $releaseId -and $health.host_build.source -eq 'instance-pin' } else { $health.host_build.source -eq 'shared' -and -not $health.host_build.pin })
     if ($health.status -eq 'ok' -and $ready.status -eq 'ready' -and $pinned) {
         [ordered]@{ status = 'installed'; release_id = $releaseId; instance_id = $(if ($InstanceId) { $InstanceId } else { $null }); host_build = $health.host_build; archive_sha256 = $archiveSha256; seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1); process_id = $ready.process_id; development_worker_reload = ($reloadConfigs -join ','); site_server_keys = ($siteConfigs -join ','); legacy_key_renames = ($renameConfigs -join ',') } | ConvertTo-Json
         exit 0

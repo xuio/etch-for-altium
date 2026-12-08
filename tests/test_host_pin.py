@@ -141,3 +141,105 @@ def test_single_host_lookups_use_the_active_host_rule():
     assert 'SingleOrDefault(value =>\n            string.Equals(value.GetName().Name, "Etch.Plugin"' not in gate
     assert "HostPinCore.Resolve(id, HostPinCore.PinRoot, HostPinCore.BuildRoot)" in loader
     assert "File.ReadAllBytes(pinPath)" not in loader
+
+
+# --- install path (Python side runs here; the PowerShell runs on the host, so its shape is checked as text) ---
+
+from etch_for_altium import etch_ops  # noqa: E402
+
+WINDOWS = ROOT / "windows"
+
+
+def remote_deploy(monkeypatch, **kwargs) -> list[list[str]]:
+    calls: list[list[str]] = []
+
+    def run(command):
+        calls.append(command)
+        return "ETCH_STAGING=C:\\Users\\a\\.etch-dev-staging\\ab\n" if len(calls) == 1 else '{"status": "installed"}'
+    monkeypatch.setattr(etch_ops, "_run", run)
+    monkeypatch.setattr(etch_ops, "_dev_archive", lambda path: Path(path).write_bytes(b""))
+    monkeypatch.setattr(etch_ops, "_settings_url", lambda: "https://10.0.0.5:8766/instances/par8")
+    monkeypatch.setattr(etch_ops.etch_platform, "require_tool", lambda *args: None)
+    etch_ops.dev_deploy("install", target="u@h", **kwargs)
+    return calls
+
+
+def test_dev_install_for_a_named_instance_passes_instance_and_previous(monkeypatch):
+    run = next(" ".join(c) for c in remote_deploy(monkeypatch, instance_id="par8") if "-File" in " ".join(c))
+    assert "etch-dev-install-host.ps1" in run and " -InstanceId par8" in run and "-Previous" not in run
+    assert "-BaseUri https://10.0.0.5:8766/instances/par8" in run
+    run = next(" ".join(c) for c in remote_deploy(monkeypatch, instance_id="par8", previous=True) if "-File" in " ".join(c))
+    assert " -InstanceId par8 -Previous" in run
+
+
+def test_dev_install_default_stays_the_shared_install(monkeypatch):
+    run = next(" ".join(c) for c in remote_deploy(monkeypatch) if "-File" in " ".join(c))
+    assert "-InstanceId" not in run and "-Previous" not in run
+
+
+@pytest.mark.parametrize("mode, instance", [("install", "default"), ("reload", "par8")])
+def test_previous_only_with_a_named_instance_install(mode, instance):
+    with pytest.raises(ValueError, match="--previous"):
+        etch_ops.dev_deploy(mode, target="u@h", instance_id=instance, previous=True)
+
+
+def test_cli_dev_install_has_previous_flag():
+    cli_source = (ROOT / "src/etch_for_altium/etch_cli.py").read_text(encoding="utf-8")
+    assert 'dev_p.add_argument("--previous", action="store_true"' in cli_source and "previous=args.previous" in cli_source
+
+
+def host_build(**values) -> dict:
+    return {"host_build": {"release_id": "shared-r", "source": "shared", "registered_release_id": "shared-r",
+                           "pin": None, "instance_pins": {}} | values}
+
+
+def test_doctor_host_build_row():
+    assert etch_ops.host_build_check({}) is None
+    assert etch_ops.host_build_check(host_build())[:3] == ("ok", "host build", "shared-r (shared)")
+    pinned = host_build(release_id="pin-r", source="instance-pin", pin={"release_id": "pin-r", "loaded": True, "error": None},
+                        instance_pins={"par8": "pin-r"})
+    status, _, detail, _ = etch_ops.host_build_check(pinned)
+    assert status == "warn" and "par8 pin-r" in detail and "shared shared-r" in detail
+    # Another instance pinned, this one shared: mixed builds are allowed (warn), never fail.
+    assert etch_ops.host_build_check(host_build(instance_pins={"par3": "pin-r"}))[0] == "warn"
+    # A pin of this instance that did not load: the instance silently runs the shared build -> fail.
+    failed = host_build(pin={"release_id": "pin-r", "loaded": False, "error": "Etch.Plugin.dll does not match the host pin SHA-256"},
+                        instance_pins={"par8": "pin-r"})
+    status, _, detail, _ = etch_ops.host_build_check(failed)
+    assert status == "fail" and "SHA-256" in detail and "shared build shared-r" in detail
+    unreadable = host_build(pin={"release_id": None, "loaded": False, "error": "host pin is not valid JSON"}, instance_pins={"par8": None})
+    assert etch_ops.host_build_check(unreadable)[0] == "fail"
+    assert etch_ops.host_build_check(host_build(instance_pins={"par3": None}))[0] == "warn"
+
+
+def test_install_plugin_instance_path_leaves_registry_and_other_instances_alone():
+    text = (WINDOWS / "install-plugin.ps1").read_text(encoding="utf-8")
+    block = text[text.index("if($InstanceId){\n    # Host pin paths"):text.index("$dllSource=Join-Path $BuildOutput")]
+    install = text[text.index("if($InstanceId){\n    $providerHash"):text.index("$extensionRoot = Join-Path")]
+    assert "if (-not $InstanceId -and (Get-Process -Name X2" in text
+    for part in (block, install):
+        assert "$xml.Save" not in part and "XmlWriter" not in part and "Stop-Process" not in part
+    # Same paths and schema as HostPinCore; the old pin is kept; the build is verified before the pin is written.
+    assert "'host-pins'" in block and "'host-builds'" in block and '"$InstanceId.previous.json"' in block
+    assert "schema='org.etch.host-pin'" in install and "provider_sha256=$providerHash" in install
+    assert install.index("does not match its source") < install.index("Write-EtchTextNoFollow $pinPath")
+    assert "Write-EtchInstanceWorker $folder" in install and "Copy-EtchFileNoFollow" in install
+
+
+def test_dev_install_instance_path_stops_only_that_instance():
+    text = (WINDOWS / "etch-dev-install-host.ps1").read_text(encoding="utf-8")
+    assert "if (-not $InstanceId -and @(Get-Process -Name X2" in text
+    stop = text[text.index("if ($InstanceId) {\n    # Only this instance's X2"):text.index("$deadline = (Get-Date).AddSeconds(30)")]
+    instance_branch = stop[:stop.index("} else {")]
+    assert "Stop-Process -Id $instanceProcessId" in instance_branch and "Get-Process -Name X2" not in instance_branch
+    assert '$launchTask = "EtchInstance-$InstanceId"' in text and "$keysTarget = @{ Path = @($instanceConfig) }" in text
+    # The process to stop is read from the instance's own health before anything is unpacked.
+    assert text.index("$instanceProcessId = [int]$before.process_id") < text.index("tar -xzf")
+    assert "$health.host_build.source -eq 'instance-pin'" in text and "@instanceArgs" in text
+
+
+def test_install_release_passes_instance_through_and_keeps_shared_state():
+    text = (WINDOWS / "install-release.ps1").read_text(encoding="utf-8")
+    assert "-not $StageOnly -and -not $InstanceId -and (Get-Process -Name X2" in text
+    assert text.index("if($InstanceId){\n            # One instance's host build only") < text.index("configure-managed-http-listener.ps1') `")
+    assert "@instanceArgs" in text

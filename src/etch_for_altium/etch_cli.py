@@ -1335,6 +1335,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     new_p.add_argument("--overwrite", action="store_true", help="Replace an existing local file or host working copy")
     dev_p = sub.add_parser("dev", help="Ship the plugin source to the host: reload = worker hot reload, install = host release + Altium restart")
     dev_p.add_argument("dev_mode", choices=("reload", "install"))
+    dev_p.add_argument("--previous", action="store_true",
+                       help="install only: put the selected (named) instance back on its previous host build, "
+                            "or on the shared build when it has none")
     model_p = sub.add_parser("model", help="3D model placement, LLM in the loop: inspect a footprint, preview candidate "
                              "transforms as Altium renders (--coarse: all 24 orientations), apply a previewed one")
     model_p.add_argument("model_action", choices=("inspect", "preview", "apply"))
@@ -2018,7 +2021,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if args.command == "dev":
             etch_snapshot.refuse_live(args, "etch dev")
             etch_resources.require_source_checkout("etch dev")
-            _print(etch_ops.dev_deploy(args.dev_mode, instance_id=etch_daily.load_settings().instance_id))
+            _print(etch_ops.dev_deploy(args.dev_mode, instance_id=etch_daily.load_settings().instance_id,
+                                         previous=args.previous))
             return 0
         if args.command == "doctor":
             etch_snapshot.refuse_live(args, "etch doctor")
