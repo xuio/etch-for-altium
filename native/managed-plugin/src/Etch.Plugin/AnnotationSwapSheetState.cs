@@ -57,9 +57,21 @@ internal static partial class AnnotationSwapActions
             return new SheetState(path, false, false, "", new Dictionary<string, SheetObject>());
         var owners = new Dictionary<object, SCH.ISch_BasicContainer>(ReferenceEqualityComparer.Instance);
         var objects = new Dictionary<string, SheetObject>(StringComparer.Ordinal);
-        foreach (var value in ObjectRecords.SchObjects(sheet, owners).OfType<SCH.ISch_GraphicalObject>())
+        // Implementation/model-map records are not graphical objects (same exclusion as the selection readback).
+        foreach (var value in ObjectRecords.SchObjects(sheet, owners).Where(ObjectRecords.IsSchSelectable).Cast<SCH.ISch_GraphicalObject>())
         {
-            var record = ObjectRecords.Sch(value, owners.GetValueOrDefault(value), path, "");
+            ObjectRecords.Record record;
+            try { record = ObjectRecords.Sch(value, owners.GetValueOrDefault(value), path, ""); }
+            catch (Exception error)
+            {
+                // Kept in the comparison: an unreadable object that appears or disappears still counts as a change.
+                var kind = AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId()) ?? "unknown";
+                var bad = "unreadable:" + kind;
+                for (var n = 2; objects.ContainsKey(bad); n++)
+                    bad = "unreadable:" + kind + "#" + n;
+                objects[bad] = new SheetObject(kind, null, "unreadable:" + error.Message, null);
+                continue;
+            }
             var key = record.unique_id ?? "fp:" + record.locator.fingerprint_sha256;
             for (var n = 2; objects.ContainsKey(key); n++)
                 key = (record.unique_id ?? "fp:" + record.locator.fingerprint_sha256) + "#" + n;
