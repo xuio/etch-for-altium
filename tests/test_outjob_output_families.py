@@ -24,7 +24,7 @@ def test_families_cover_the_netlisters_reports_validation_and_prints():
     netlists = {t for f, t in members if f == "netlist"}
     assert len(netlists) == 20
     assert {"edif", "pads", "orcad-pcb2", "protel", "wirelist"} <= netlists
-    assert {t for f, t in members if f == "report"} == {"single-pin-nets", "cross-reference", "hierarchy", "board-stack", "test-points"}
+    assert {t for f, t in members if f == "report"} == {"single-pin-nets", "cross-reference", "hierarchy", "test-points"}
     assert {t for f, t in members if f == "validation"} == {
         "drc", "erc", "differences", "footprint-comparison", "bom-checks", "configuration-compliance", "component-states"}
     assert {"assembly-drawings", "pcb-prints", "drill-drawings", "harness-wiring-diagram"} <= {t for f, t in members if f == "print"}

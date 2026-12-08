@@ -70,14 +70,14 @@ public static class OutputFamilyCore
         new("report", "single-pin-nets", "Report", "SinglePinNetReporter", "Report Single Pin Nets", "project", Files, Folder),
         new("report", "cross-reference", "Report", "ComponentCrossReference", "Component Cross Reference Report", "project", Files, Folder, Aliases: ["ReportComponents"]),
         new("report", "hierarchy", "Report", "ReportHierarchy", "Report Project Hierarchy", "project", Files, Folder),
-        new("report", "board-stack", "Fabrication", "ReportBoardStack", "Report Board Stack", "pcb", Files, Folder, Aliases: ["Report Board Stack"]),
+        // Altium 26.12's factory refuses the "Report Board Stack" registration under both of its names, so it is not offered.
         new("report", "test-points", "Assembly", "Test Points For Assembly", "Test Point Report", "pcb", Files, Folder, TestPointRecord, ["Test Points"], TestPointSettings),
 
         new("validation", "drc", "Validation", "Design Rules Check", "Design Rules Check", "pcb", Files, Folder, Aliases: ["DRC"]),
         new("validation", "erc", "Validation", "Electrical Rules Check", "Electrical Rules Check", "project", Files, Folder, Aliases: ["ERC"]),
         new("validation", "differences", "Validation", "Differences Report", "Differences Report", "pcb", Files, Folder, Aliases: ["DiffReport"]),
         new("validation", "footprint-comparison", "Validation", "Footprint Comparison Report", "Footprint Comparison Report", "pcb", Files, Folder, Aliases: ["FootprintComparison"]),
-        new("validation", "bom-checks", "Validation", "BOM Checks", "BOM Checks", ".BomDoc", Files, Folder, Aliases: ["BOM"]),
+        new("validation", "bom-checks", "Validation", "BOM", "BOM Checks", ".BomDoc", Files, Folder, Aliases: ["BOM Checks"]),
         new("validation", "configuration-compliance", "Validation", "Configuration compliance", "Configuration compliance", "project", Files, Folder, Aliases: ["ECCC"]),
         new("validation", "component-states", "Validation", "Component states check", "Components states", "project", Files, Folder, Aliases: ["ComponentState"]),
 
