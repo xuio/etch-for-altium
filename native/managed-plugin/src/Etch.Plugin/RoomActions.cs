@@ -1483,7 +1483,32 @@ internal static class RoomActions
         }
         catch (COMException) { return null; }
     }
+    /// <summary>The native layer a requested name resolves to: a V6 layer id (fixed layers and stack layers) or a V7 mechanical
+    /// layer id. Readback compares this identity, never the display name, so a board-renamed layer (Mechanical 1 shown as
+    /// "Outline") still matches.</summary>
+    internal readonly record struct LayerTarget(int Legacy, PCB.V7_LayerBase? Mechanical);
+
     internal static void SetLayer(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, string requested)
+    {
+        var target = ResolveLayer(board, requested);
+        if (target.Mechanical is not null)
+            PCB.IPCB_PrimitiveHelper.SetState_V7Layer(primitive, target.Mechanical);
+        else
+            primitive.SetState_Layer(target.Legacy);
+    }
+
+    internal static bool OnLayer(PCB.IPCB_Primitive primitive, LayerTarget target)
+    {
+        try
+        {
+            return target.Mechanical is not null
+                ? PCB.IPCB_PrimitiveHelper.GetState_V7Layer(primitive)?.ID == target.Mechanical.ID
+                : primitive.Internal_GetState_Layer() == target.Legacy;
+        }
+        catch (COMException) { return false; }
+    }
+
+    internal static LayerTarget ResolveLayer(PCB.IPCB_Board board, string requested)
     {
         var key = RenderLayerResolver.NameKey(requested);
         var legacy = key switch
@@ -1508,10 +1533,7 @@ internal static class RoomActions
             _ => -1
         };
         if (legacy >= 0)
-        {
-            primitive.SetState_Layer(legacy);
-            return;
-        }
+            return new LayerTarget(legacy, null);
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", requested);
         // Exact (case-insensitive) stack name first, then the shared spelling rule the readback compare uses (SameLayerName).
         PCB.IPCB_LayerObject_V7? spelled = null;
@@ -1519,26 +1541,17 @@ internal static class RoomActions
         {
             var name = (layer as PCB.IPCB_LayerObject)?.GetState_LayerName();
             if (name?.Equals(requested, StringComparison.OrdinalIgnoreCase) == true)
-            {
-                primitive.SetState_Layer((int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer));
-                return;
-            }
+                return new LayerTarget((int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer), null);
             if (spelled is null && RenderLayerResolver.SameLayerName(requested, name))
                 spelled = layer;
         }
         if (spelled is not null)
-        {
-            primitive.SetState_Layer((int)PCB.IPCB_LayerObject_V7Helper.LayerId(spelled));
-            return;
-        }
+            return new LayerTarget((int)PCB.IPCB_LayerObject_V7Helper.LayerId(spelled), null);
         // Mechanical layers are not in the V7 stack walk: match the board's mechanical layers by name (all of them, not
         // only the fixed V6 Mechanical 1-16 keys above).
         var mechanical = PcbPrimitiveActions.FindMechanicalLayer(board, requested);
         if (mechanical is not null)
-        {
-            PCB.IPCB_PrimitiveHelper.SetState_V7Layer(primitive, mechanical.Id);
-            return;
-        }
+            return new LayerTarget(-1, mechanical.Id);
         throw new ApiException(409, "TARGET_LAYER_NOT_FOUND", requested);
     }
 

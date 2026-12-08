@@ -8,8 +8,10 @@ namespace Etch.Plugin;
 /// <summary>
 /// Free PCB primitives and assembly designators through the public object API.
 /// <c>pcb.primitives.inspect</c> lists free (not component, polygon, dimension or coordinate owned) text, fills, regions
-/// and coordinates. <c>pcb.primitives.apply</c> places keyed primitives (the key owns the object through the native
-/// UnionIndex, prefix "primitives") and removes keyed or listed ones; a re-run with the same geometry changes nothing.
+/// and coordinates. <c>pcb.primitives.apply</c> places keyed text, fills and regions (the key owns the object through the native
+/// UnionIndex, prefix "primitives") and removes keyed or listed ones (coordinates too); a re-run with the same geometry
+/// changes nothing. Placing a coordinate is refused (PRIMITIVE_COORDINATE_NOT_PERSISTED): Altium does not save one made
+/// through the object API.
 /// Geometry is written by <see cref="RoomActions.CreateGeometry"/> and read back by <see cref="RoomActions.GeometryMatches"/>.
 /// <c>pcb.assembly_designators.apply</c> adds one component-owned ".Designator" string per component on the
 /// mechanical layer of kind Assembly Top/Bottom (or named layers), centred on the component and sized to it.
@@ -45,13 +47,18 @@ internal static class PcbPrimitiveActions
         Dictionary<int, ProviderData.PrimitiveKeyLedger.Entry> ledger;
         try { ledger = ReadLedger(ProviderData.PrimitiveKeyLedger.PathFor(context.Path)); }
         catch (ApiException) { ledger = []; }
+        // Layer filter: the board's own name or the native identity ("Mechanical 1" also finds a layer the board renamed).
+        RoomActions.LayerTarget? layerTarget = null;
+        if (layer is not null)
+            try { layerTarget = RoomActions.ResolveLayer(context.Board, layer); }
+            catch (ApiException) { layerTarget = null; }
         foreach (var value in Free(context.Board))
         {
             var kind = Kind(value)!;
             if (!kinds.Contains(kind))
                 continue;
             var name = RoomActions.LayerName(context.Board, value);
-            if (layer is not null && !RenderLayerResolver.SameLayerName(layer, name))
+            if (layer is not null && !RenderLayerResolver.SameLayerName(layer, name) && !(layerTarget is { } target && RoomActions.OnLayer(value, target)))
                 continue;
             var owned = Owned(value);
             if (ownedOnly && !owned)
@@ -189,6 +196,8 @@ internal static class PcbPrimitiveActions
                 PcbConnectionLines.ValidateNetsForSave(context.Board, []);
             }
             finally { context.Server.PostProcess(); }
+            // Same-kind count in memory before save: tells "never added" from "lost on save" in a readback mismatch.
+            var preSave = toCreate.Select(spec => spec.Kind).Distinct().ToDictionary(kind => kind, kind => PcbTopologyActions.Objects(context.Board).Count(value => Kind(value) == kind));
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var after = Free(reopened);
@@ -202,8 +211,18 @@ internal static class PcbPrimitiveActions
                     {
                         key = spec.Key,
                         native_count = found.Length,
-                        same_kind_on_layer = after.Count(value => Kind(value) == spec.Kind && RenderLayerResolver.SameLayerName(spec.Layer, RoomActions.LayerName(reopened, value))),
-                        found = found.Take(2).Select(value => new { layer = RoomActions.LayerName(reopened, value), detail = RoomActions.PrimitiveDetail(reopened, value) }).ToArray()
+                        pre_save_same_kind = preSave.GetValueOrDefault(spec.Kind, -1),
+                        same_kind_on_layer = after.Count(value => Kind(value) == spec.Kind && RoomActions.OnLayer(value, RoomActions.ResolveLayer(reopened, spec.Layer))),
+                        found = found.Take(2).Select(value => new { layer = RoomActions.LayerName(reopened, value), detail = RoomActions.PrimitiveDetail(reopened, value) }).ToArray(),
+                        // Unfiltered walk: same kind anywhere on the board, with the flags the free filter reads.
+                        raw = PcbTopologyActions.Objects(reopened).Where(value => Kind(value) == spec.Kind).Take(4).Select(value => new
+                        {
+                            layer = RoomActions.LayerName(reopened, value),
+                            union_index = value.GetState_UnionIndex(),
+                            in_component = value.GetState_InComponent(),
+                            in_coordinate = value.GetState_InCoordinate(),
+                            detail = RoomActions.PrimitiveDetail(reopened, value)
+                        }).ToArray()
                     });
                 else
                     changes.First(change => (string?)change["key"] == spec.Key)["id"] = RoomActions.StableId(found[0]);
@@ -260,7 +279,7 @@ internal static class PcbPrimitiveActions
 
     static bool Same(PCB.IPCB_Board board, PCB.IPCB_Primitive value, PlaceSpec spec)
         => Kind(value) == spec.Kind
-           && RenderLayerResolver.SameLayerName(spec.Layer, RoomActions.LayerName(board, value))
+           && RoomActions.OnLayer(value, RoomActions.ResolveLayer(board, spec.Layer))
            && string.Equals(RoomActions.NetName(value), JsonFields.String(spec.Props, "net_name"), StringComparison.OrdinalIgnoreCase)
            && value.GetState_IsKeepout() == spec.Keepout
            && RoomActions.GeometryMatches(board, value, spec.Props);
@@ -315,13 +334,10 @@ internal static class PcbPrimitiveActions
                         props["name"] = name;
                     break;
                 case "coordinate":
-                    JsonFields.Only(item, "coordinate item", "key", "kind", "layer", "locked", "at_nm", "size_nm", "text_height_nm");
-                    props["at_nm"] = PointNode(item, "at_nm");
-                    if (item.TryGetProperty("size_nm", out _))
-                        props["size_nm"] = Integer(item, "size_nm", 0);
-                    if (item.TryGetProperty("text_height_nm", out _))
-                        props["text_height_nm"] = Integer(item, "text_height_nm", 0);
-                    break;
+                    // Live 2026-12-08 (par4, WiFi.PcbDoc copy, job e3c96fa3): an object-API coordinate is on the board in
+                    // memory but Altium does not write it on save (reopen count 0). Refuse instead of losing it silently;
+                    // existing coordinates stay listable (inspect) and removable by id.
+                    throw new ApiException(422, "PRIMITIVE_COORDINATE_NOT_PERSISTED", key, new { hint = "Coordinates placed through the object API are not saved by Altium; place a text (and fill) marker instead. Existing coordinates can be listed with pcb.primitives.inspect and removed by id." });
                 default:
                     throw new ApiException(400, "PRIMITIVE_KIND_INVALID", kind, new { allowed = Kinds });
             }
@@ -570,7 +586,9 @@ internal static class PcbPrimitiveActions
 
     // ---------------------------------------------------------------- shared
     static IEnumerable<PCB.IPCB_Primitive> FreeCandidates(PCB.IPCB_Board board) => PcbTopologyActions.Objects(board).Where(value => Kind(value) is not null
-        && !value.GetState_InComponent() && !value.GetState_InPolygon() && !value.GetState_InDimension() && !value.GetState_InCoordinate());
+        && !value.GetState_InComponent() && !value.GetState_InPolygon() && !value.GetState_InDimension()
+        // A coordinate is itself a group: only its child track/text report InCoordinate, so the filter must not drop the group.
+        && (Kind(value) == "coordinate" || !value.GetState_InCoordinate()));
     static PCB.IPCB_Primitive[] Free(PCB.IPCB_Board board) => [.. FreeCandidates(board)];
     static string? Kind(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) switch
     {

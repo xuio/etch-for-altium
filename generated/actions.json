@@ -3037,7 +3037,7 @@
     },
     {
       "action": "pcb.primitives.apply",
-      "description": "Place, replace or remove keyed free text, fills, solid regions and coordinates on a layer (net optional) through the object API; key ledger refuses unproven keys; save/reopen readback, rollback.",
+      "description": "Place, replace or remove keyed free text, fills and solid regions on a layer (net optional; layer matched by native identity, so renamed layers work) through the object API; coordinates: remove only (placing one is refused, Altium does not save object-API coordinates); key ledger refuses unproven keys; save/reopen readback, rollback.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
