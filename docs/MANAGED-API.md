@@ -3982,9 +3982,9 @@ outputers by its stock registration (category, generator and default output name
 output had been added in Altium's OutJob editor. `type` picks the member; an unknown type fails with the list of
 supported ones.
 
-- `netlist` (20, container `Folder Structure`, source the project): `edif`, `pads`, `orcad-pcb2`, `protel`,
+- `netlist` (19, container `Folder Structure`, source the project): `edif`, `pads`, `orcad-pcb2`, `protel`,
   `protel2`, `multiwire`, `wirelist`, `cadnetix`, `calay`, `eesof`, `intergraph`, `mentor-boardstation`, `pcad`,
-  `pcadnlt`, `pcad-pcb`, `racal`, `rinf`, `scicards`, `tango`, `telesis`.
+  `pcadnlt`, `pcad-pcb`, `rinf`, `scicards`, `tango`, `telesis`.
 - `report` (4, `Folder Structure`): `single-pin-nets`, `cross-reference`, `hierarchy` (project) and `test-points`
   (the board; typed `settings`: `units` `metric|imperial`, `formats` list of `csv|text|ipc|spreadsheet`, `sides`
   list of `top|bottom`, written into the outputer's record over Altium's stock record and read back; drift is planned

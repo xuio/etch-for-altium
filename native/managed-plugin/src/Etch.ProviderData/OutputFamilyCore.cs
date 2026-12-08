@@ -16,9 +16,11 @@ public static class OutputFamilyCore
 
     /// <summary>One family member. <paramref name="Source"/>: pcb, project, schematics or a document extension
     /// (".WirDoc", ".LdrDoc", ".BomDoc"). <paramref name="Aliases"/>: generator names Altium reports back for the
-    /// created outputer when they differ from the factory name.</summary>
+    /// created outputer when they differ from the factory name. <paramref name="Writes"/>: the extensions of the
+    /// <c>&lt;project&gt;.&lt;ext&gt;</c> files the member writes into a folder container (two members that write the same
+    /// extension in one container overwrite each other's file); null when the file name is the member's own.</summary>
     public sealed record Member(string Family, string Type, string Category, string Generator, string View, string Source,
-        string MediumKind, string Medium, string? Record = null, string[]? Aliases = null, Setting[]? Settings = null);
+        string MediumKind, string Medium, string? Record = null, string[]? Aliases = null, Setting[]? Settings = null, string[]? Writes = null);
 
     private const string Files = "Generate Files";
     private const string Folder = "Folder Structure";
@@ -41,35 +43,35 @@ public static class OutputFamilyCore
         }),
     ];
 
-    private static Member Net(string type, string generator, string view) => new("netlist", type, "Netlist", generator, view, "project", Files, Folder);
+    private static Member Net(string type, string generator, string view, params string[] writes) =>
+        new("netlist", type, "Netlist", generator, view, "project", Files, Folder, Writes: writes);
 
     /// <summary>Every family member etch can create, in catalogue order.</summary>
     public static readonly Member[] Members =
     [
-        Net("edif", "EDIF", "EDIF for PCB"),
-        Net("pads", "PADSNetlist", "PADS"),
-        Net("orcad-pcb2", "OrCadPCB2Netlist", "OrCad/PCB2"),
-        Net("protel", "ProtelNetlist", "Protel"),
-        Net("protel2", "Protel2Netlist", "Protel2"),
-        Net("multiwire", "MultiWire", "MultiWire"),
-        Net("wirelist", "WireListNetlist", "WireList"),
-        Net("cadnetix", "CadnetixNetlist", "Cadnetix"),
-        Net("calay", "CalayNetlist", "Calay"),
-        Net("eesof", "EESofNetlist", "EESof"),
-        Net("intergraph", "IntergraphNetlist", "Intergraph"),
-        Net("mentor-boardstation", "MentorBoardStationNetlist", "Mentor BoardStation"),
-        Net("pcad", "PCADNetlist", "PCAD"),
-        Net("pcadnlt", "PCADnltNetlist", "PCADnlt"),
-        Net("pcad-pcb", "Pcad", "Pcad for PCB"),
-        Net("racal", "RacalNetlist", "Racal"),
-        Net("rinf", "RINFNetlist", "RINF"),
-        Net("scicards", "SciCardsNetlist", "SciCards"),
-        Net("tango", "TangoNetlist", "Tango"),
-        Net("telesis", "TelesisNetlist", "Telesis"),
+        Net("edif", "EDIF", "EDIF for PCB", "EDF"),
+        Net("pads", "PADSNetlist", "PADS", "NET", "PRT"),
+        Net("orcad-pcb2", "OrCadPCB2Netlist", "OrCad/PCB2", "NET"),
+        Net("protel", "ProtelNetlist", "Protel", "NET"),
+        Net("protel2", "Protel2Netlist", "Protel2", "NET"),
+        Net("multiwire", "MultiWire", "MultiWire", "NET"),
+        Net("wirelist", "WireListNetlist", "WireList", "NET"),
+        Net("cadnetix", "CadnetixNetlist", "Cadnetix", "NET"),
+        Net("calay", "CalayNetlist", "Calay", "NET", "PRT"),
+        Net("eesof", "EESofNetlist", "EESof", "CKT"),
+        Net("intergraph", "IntergraphNetlist", "Intergraph", "NET"),
+        Net("mentor-boardstation", "MentorBoardStationNetlist", "Mentor BoardStation", "NET", "PRT"),
+        Net("pcad", "PCADNetlist", "PCAD", "NET"),
+        Net("pcadnlt", "PCADnltNetlist", "PCADnlt", "NET"),
+        Net("pcad-pcb", "Pcad", "Pcad for PCB", "NET"),
+        Net("rinf", "RINFNetlist", "RINF", "FRP"),
+        Net("scicards", "SciCardsNetlist", "SciCards", "NET"),
+        Net("tango", "TangoNetlist", "Tango", "NET"),
+        Net("telesis", "TelesisNetlist", "Telesis", "NET"),
 
-        new("report", "single-pin-nets", "Report", "SinglePinNetReporter", "Report Single Pin Nets", "project", Files, Folder),
-        new("report", "cross-reference", "Report", "ComponentCrossReference", "Component Cross Reference Report", "project", Files, Folder, Aliases: ["ReportComponents"]),
-        new("report", "hierarchy", "Report", "ReportHierarchy", "Report Project Hierarchy", "project", Files, Folder),
+        new("report", "single-pin-nets", "Report", "SinglePinNetReporter", "Report Single Pin Nets", "project", Files, Folder, Writes: ["REP"]),
+        new("report", "cross-reference", "Report", "ComponentCrossReference", "Component Cross Reference Report", "project", Files, Folder, Aliases: ["ReportComponents"], Writes: ["REP"]),
+        new("report", "hierarchy", "Report", "ReportHierarchy", "Report Project Hierarchy", "project", Files, Folder, Writes: ["REP"]),
         // Altium 26.12's factory refuses the "Report Board Stack" registration under both of its names, so it is not offered.
         new("report", "test-points", "Assembly", "Test Points For Assembly", "Test Point Report", "pcb", Files, Folder, TestPointRecord, ["Test Points"], TestPointSettings),
 

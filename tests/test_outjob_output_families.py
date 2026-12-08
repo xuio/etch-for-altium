@@ -24,7 +24,7 @@ def _field(record: str, name: str) -> str:
 def test_families_cover_the_netlisters_reports_validation_and_prints():
     members = _members()
     netlists = {t for f, t in members if f == "netlist"}
-    assert len(netlists) == 20
+    assert len(netlists) == 19  # racal wrote no file live (Files Generated: 0), so it is not offered
     assert {"edif", "pads", "orcad-pcb2", "protel", "wirelist"} <= netlists
     assert {t for f, t in members if f == "report"} == {"single-pin-nets", "cross-reference", "hierarchy", "test-points"}
     assert {t for f, t in members if f == "validation"} == {

@@ -7,7 +7,7 @@ which always share one version number.
 
 ### Added
 
-- OutJob output families in `outjob.outputs.plan` / `apply`: `kind` `netlist` (20 formats), `report` (single pin
+- OutJob output families in `outjob.outputs.plan` / `apply`: `kind` `netlist` (19 formats), `report` (single pin
   nets, component cross reference, project hierarchy, test points with typed `units`/`formats`/`sides` settings),
   `validation` (DRC, ERC, differences, footprint comparison, configuration compliance, component states) and `print`
   (assembly, PCB, composite, drill, final, mask, power-plane and 3D prints of the board; harness wiring diagram and
