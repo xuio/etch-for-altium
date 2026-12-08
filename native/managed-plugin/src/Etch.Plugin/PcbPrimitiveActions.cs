@@ -429,20 +429,27 @@ internal static class PcbPrimitiveActions
                 }
             }
             finally { context.Server.PostProcess(); }
+            // Save/reopen destroys every object of the old board: read the names now, never touch `component` after it.
+            var names = work.Select(item => Designator(item.Component)).ToArray();
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var byName = PcbTopologyActions.Objects(reopened).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).Cast<PCB.IPCB_Component>()
                 .GroupBy(Designator, StringComparer.OrdinalIgnoreCase).ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
             var reopenedLayers = MechanicalLayers(reopened);
             var mismatched = new List<object>();
-            foreach (var (component, layer, _, _, fit) in work)
+            foreach (var ((_, layer, _, _, fit), name) in work.Zip(names))
             {
-                var name = Designator(component);
                 var again = byName.GetValueOrDefault(name);
                 var mech = reopenedLayers.FirstOrDefault(m => m.Name == layer.Name);
                 var texts = again is null || mech is null ? [] : AssemblyTexts(again, mech).ToArray();
                 if (texts.Length != 1 || !Fits(texts[0], fit))
-                    mismatched.Add(new { designator = name, native_count = texts.Length });
+                    mismatched.Add(new
+                    {
+                        designator = name,
+                        native_count = texts.Length,
+                        expected = new { center_nm = new[] { fit.CenterX, fit.CenterY }, height_nm = fit.HeightNm, rotation = fit.Rotation },
+                        actual = texts.Take(2).Select(Measured).ToArray()
+                    });
             }
             if (mismatched.Count > 0)
                 throw new ApiException(422, "ASSEMBLY_DESIGNATORS_READBACK_MISMATCH", "After save/reopen an assembly designator is missing, doubled or off-centre.", new { mismatched = mismatched.Take(20).ToArray(), count = mismatched.Count });
@@ -573,6 +580,21 @@ internal static class PcbPrimitiveActions
         var dy = NativeUnits.NanometersToCoord(fit.CenterY) - (box.Y1 + (box.Y2 - box.Y1) / 2);
         rect.SetState_XLocation(rect.GetState_XLocation() + dx);
         rect.SetState_YLocation(rect.GetState_YLocation() + dy);
+    }
+
+    static object Measured(PCB.IPCB_Text text)
+    {
+        var box = PCB.IPCB_PrimitiveHelper.BoundingRectangle(text);
+        var rect = (PCB.IPCB_RectangularPrimitive)text;
+        return new
+        {
+            center_nm = new[] { NativeUnits.CoordToNanometers(box.X1 + (box.X2 - box.X1) / 2), NativeUnits.CoordToNanometers(box.Y1 + (box.Y2 - box.Y1) / 2) },
+            box_nm = new[] { NativeUnits.CoordToNanometers(box.X1), NativeUnits.CoordToNanometers(box.Y1), NativeUnits.CoordToNanometers(box.X2), NativeUnits.CoordToNanometers(box.Y2) },
+            at_nm = new[] { NativeUnits.CoordToNanometers(rect.GetState_XLocation()), NativeUnits.CoordToNanometers(rect.GetState_YLocation()) },
+            height_nm = NativeUnits.CoordToNanometers(text.GetState_Size()),
+            rotation = rect.GetState_Rotation(),
+            shown = text.GetState_ConvertedString()
+        };
     }
 
     static bool Fits(PCB.IPCB_Text text, Fit fit)

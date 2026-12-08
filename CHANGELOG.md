@@ -5,6 +5,18 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+
+- `pcb.primitives.inspect` and `pcb.primitives.apply`: list free PCB text, fills, regions and coordinates, and place,
+  replace or remove keyed text, fills and solid regions through the object API. Keys live in a sidecar ledger; an
+  unproven or colliding key is refused; a re-run with the same geometry changes nothing; every write is read back after
+  save and reopen and rolled back on a mismatch. Layers are matched by native identity, so a mechanical layer the board
+  renamed (for example Mechanical 1 shown as "Outline") works. Placing a coordinate is refused
+  (`PRIMITIVE_COORDINATE_NOT_PERSISTED`): Altium does not save a coordinate made through the object API; existing
+  coordinates can be listed and removed.
+- `pcb.assembly_designators.apply`: one `.Designator` string per component on the Assembly Top/Bottom mechanical layer
+  (or named layers), sized to the component (work in progress: the placement is not live-proven yet).
+
 ## 1.8.4 - 2026-12-08
 
 ### Added
