@@ -105,7 +105,8 @@ try
     var again = core.PlanRefs(Req("branch.create", "rev-b"), gate);
     Case("branch.create: existing branch is refused in the plan", (bool?)again["applicable"] == false && (string?)again["refusal"]!["code"] == "VCS_BRANCH_EXISTS");
     Case("branch.create: apply of a refused plan throws the refusal", Refused(() => core.ApplyRefs(Req("branch.create", "rev-b"), (string)again["plan_hash"]!, gate)) == "VCS_BRANCH_EXISTS");
-    Case("tag.create: message required (annotated only)", Refused(() => core.PlanRefs(Req("tag.create", "v1"), gate)) == "VCS_TAG_MESSAGE_REQUIRED");
+    Case("tag.create: blank message refused", Refused(() => core.PlanRefs(Req("tag.create", "v1", "  "), gate)) == "VCS_TAG_MESSAGE_REQUIRED");
+    Case("tag.create: message plans an annotated tag", (string?)core.PlanRefs(Req("tag.create", "v1", "first release"), gate)["plan"]!["effects"]!["tag_kind"] == "annotated");
     plan = core.PlanRefs(Req("tag.create", "v1", "first release"), gate);
     applied = core.ApplyRefs(Req("tag.create", "v1", "first release"), (string)plan["plan_hash"]!, gate);
     var tag = applied["readback"]!["tags"]!.AsArray().FirstOrDefault(t => (string?)t!["name"] == "v1");
@@ -114,6 +115,35 @@ try
     plan = core.PlanRefs(Req("tag.delete", "v1"), gate);
     core.ApplyRefs(Req("tag.delete", "v1"), (string)plan["plan_hash"]!, gate);
     Case("tag.delete: tag gone", G(work, "tag", "--list") == "");
+    // A repository without a Git identity (as vcs.initialize makes it): lightweight tags work, annotated ones are
+    // refused with the lightweight route named. Global and system config are hidden so the host's identity cannot leak in.
+    var noIdentity = Path.Combine(root, "no-identity");
+    var emptyConfig = Path.Combine(root, "empty.gitconfig");
+    File.WriteAllText(emptyConfig, "");
+    var priorGlobal = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL");
+    var priorNoSystem = Environment.GetEnvironmentVariable("GIT_CONFIG_NOSYSTEM");
+    Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", emptyConfig);
+    Environment.SetEnvironmentVariable("GIT_CONFIG_NOSYSTEM", "1");
+    try
+    {
+        G(root, "init", "-q", "-b", "main", noIdentity);
+        File.WriteAllText(Path.Combine(noIdentity, "Demo.PrjPcb"), "[Design]\n");
+        G(noIdentity, "add", "Demo.PrjPcb");
+        G(noIdentity, "-c", "user.name=Init", "-c", "user.email=init@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init");
+        var plain = new VcsGitCore(git, noIdentity);
+        var refusedAnnotated = plain.PlanRefs(Req("tag.create", "v0", "needs identity"), gate);
+        Case("tag.create: annotated tag without identity refused in plan", (string?)refusedAnnotated["refusal"]?["code"] == "VCS_GIT_IDENTITY_REQUIRED" && ((string?)refusedAnnotated["refusal"]?["message"] ?? "").Contains("omit message"), refusedAnnotated.ToJsonString());
+        var light = plain.PlanRefs(Req("tag.create", "v0"), gate);
+        Case("tag.create: lightweight tag planned without identity", (bool?)light["applicable"] == true && (string?)light["plan"]!["effects"]!["tag_kind"] == "lightweight", light.ToJsonString());
+        var lightApplied = plain.ApplyRefs(Req("tag.create", "v0"), (string)light["plan_hash"]!, gate);
+        var lightTag = lightApplied["readback"]!["tags"]!.AsArray().FirstOrDefault(t => (string?)t!["name"] == "v0");
+        Case("tag.create: lightweight tag on HEAD", lightTag is not null && (bool?)lightTag["annotated"] == false && G(noIdentity, "cat-file", "-t", "v0") == "commit", lightApplied.ToJsonString());
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", priorGlobal);
+        Environment.SetEnvironmentVariable("GIT_CONFIG_NOSYSTEM", priorNoSystem);
+    }
 
     // ------------------------------------------------------------ switch
     G(work, "switch", "-q", "rev-b");

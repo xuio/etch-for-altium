@@ -471,7 +471,7 @@ Total actions: **350**.
 | `vcs.inspect` | `available` | no | yes | Inspect the project association, Git revision/ahead/behind state, and per-file status through typed native VCS APIs. |
 | `vcs.push` | `available-native-guarded` | yes | yes | Push the linked Git project through Altium's typed native Git VCS API; requires a configured SSH/HTTPS upstream (Altium rejects local push targets). |
 | `vcs.refs.apply` | `available` | yes | yes | Apply a reviewed vcs.refs.plan with the installed Git CLI (non-interactive, credentials redacted); switch and pull close and reopen the changed open documents natively, pull never merges or rebases. |
-| `vcs.refs.plan` | `available` | no | yes | Plan a hash-bound branch create/switch/delete, annotated tag create/delete, fetch or fast-forward-only pull; reports typed refusals (dirty tree, unsaved or open project documents, unmerged branch, existing ref). |
+| `vcs.refs.plan` | `available` | no | yes | Plan a hash-bound branch create/switch/delete, tag create (annotated with a message, lightweight without)/delete, fetch or fast-forward-only pull; reports typed refusals (dirty tree, unsaved or open project documents, unmerged branch, existing ref). |
 | `vcs.revert` | `available` | yes | yes | Revert selected project files through Altium's typed native VCS project API. |
 | `vcs.stage` | `available` | yes | yes | Add project files through Altium's typed native VCS project API. |
 | `vcs.update` | `available-native-guarded` | yes | yes | Update selected project files through Altium's typed native VCS project API; requires a configured upstream. |
