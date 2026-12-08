@@ -53,6 +53,11 @@
       <HintPath>$(AltiumSystem)\Altium.Sch.Interfaces.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="Altium.ConstraintsManager"><HintPath>$(AltiumSystem)\Altium.ConstraintsManager.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.ConstraintsManager.Abstractions"><HintPath>$(AltiumSystem)\Altium.ConstraintsManager.Abstractions.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.ConstraintsManager.Module"><HintPath>$(AltiumSystem)\Altium.ConstraintsManager.Module.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.ConstraintsManager.Infrastructure"><HintPath>$(AltiumSystem)\Altium.ConstraintsManager.Infrastructure.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Altium.Data.Dimensional"><HintPath>$(AltiumSystem)\Altium.Data.Dimensional.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Altium.Sch.Core"><HintPath>$(AltiumSystem)\Altium.Sch.Core.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Altium.Sch.DataModel"><HintPath>$(AltiumSystem)\Altium.Sch.DataModel.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Altium.Sch.Data.Project"><HintPath>$(AltiumSystem)\Altium.Sch.Data.Project.dll</HintPath><Private>false</Private></Reference>
