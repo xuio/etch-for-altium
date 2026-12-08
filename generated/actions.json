@@ -4553,6 +4553,39 @@
       }
     },
     {
+      "action": "schematic.sheets.apply",
+      "description": "Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional DocumentNumber pattern), set shared title-block parameters and a local .SchDot template file reference (reference only: the drawn template is not refreshed) through the schematic API; hash-bound to the sheet set, saves only changed sheets, reopens and re-plans, rolls back on mismatch.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "document_number": "value",
+        "expected_sheets_sha256": "handle",
+        "order": "value",
+        "parameters": "value",
+        "project_path": "design-doc",
+        "sheet_order": "value",
+        "template_path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.sheets.inspect",
+      "description": "Read every project sheet's document parameters (SheetNumber, SheetTotal, DocumentNumber, title-block fields), local template file and template objects plus the sheet-set hash; with order/parameters/template_path it also returns the per-sheet re-plan and converged.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "document_number": "value",
+        "order": "value",
+        "parameters": "value",
+        "project_path": "design-doc",
+        "sheet_order": "value",
+        "template_path": "design-doc"
+      }
+    },
+    {
       "action": "schematic.state.plan",
       "description": "Host-side observe-ownership plan against schematic bundles; no Altium object-model access.",
       "effect": "read",

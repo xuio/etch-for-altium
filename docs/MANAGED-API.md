@@ -4543,4 +4543,31 @@ into the error details instead: `details.evidence.connectivity_refresh` carries
 readback (remove: no port keeps a cross reference; add: every port whose name is on more than one sheet has one).
 Refusals: `NATIVE_STATE_STALE` (sheet set changed), `UNSAVED_DOCUMENT_CHANGES` (an open sheet has unsaved edits),
 `FOREGROUND_BUSY` inside `PORT_CROSS_REF_ROLLED_BACK` when another instance holds the shared foreground (retry).
-A repeated add rewrites the files; `changed_port_count` = 0 then.
+A repeated add rewrites the files. Observed on 26.12: the cross references read back inside the apply job (after its
+close/reopen), but a later job (`inspect`, or the "before" read of the next apply, also after `project.compile`) reads
+every `ISch_Port.CrossRef` empty, so a repeated add reports `changed_port_count` = all ports. Whether the cross references
+persist in the saved file is not proven; do not rely on `inspect` to see them.
+
+### Sheet numbering, title-block parameters, template reference (`schematic.sheets.*`)
+
+`schematic.sheets.inspect {project_path, [order, sheet_order, document_number, parameters, template_path]}` lists every
+project sheet (project order) with its document parameters, `template_file_name`, `show_template_graphics` and SHA-256,
+plus `sheets_sha256`. With a spec it also returns `plan` (per sheet and parameter: create/update/noop; template:
+update/remove/noop) and `converged`. Read-only: hashes are checked before/after and the modified flag is restored.
+
+`schematic.sheets.apply {project_path, expected_sheets_sha256, order?, sheet_order?, document_number?, parameters?, template_path?}`:
+- `order`: `project` (project document order), `name` (file name, case-insensitive) or `explicit` (`sheet_order` = every
+  sheet file name exactly once). Writes `SheetNumber` = position and `SheetTotal` = sheet count, the result of Number
+  Schematic Sheets computed by etch through the API (no dialog).
+- `document_number`: pattern for `DocumentNumber`, `{n}` = sheet number (needs `order`).
+- `parameters`: shared document parameters (title-block fields such as `Revision`, `Title`) written to every sheet;
+  names match case-insensitively; SheetNumber/SheetTotal/DocumentNumber are refused there when the order rule sets them.
+- `template_path`: an existing local `.SchDot` inside an allowed root (`""` clears it). This sets the sheet's template
+  file reference (`ISch_Document.TemplateFileName`) only: live on 26.12 the existing template graphics and sheet size stay
+  as they were (Altium's own Design > Sheet Templates update is still needed to redraw them). Treat it as a reference write.
+
+Only sheets with a pending change are backed up and saved; then every sheet is closed, reopened and re-planned
+(`SHEETS_READBACK_MISMATCH` + byte-exact rollback inside `SHEETS_ROLLED_BACK` if not converged). A converged spec
+returns `status: noop`. Refusals: `NATIVE_STATE_STALE`, `UNSAVED_DOCUMENT_CHANGES` (table-tested, not live),
+`SHEET_ORDER_MISMATCH`, `SHEET_ORDER_CONFLICT`, `INVALID_SHEET_ORDER`, `NUMBERING_FIELD_CONFLICT`,
+`DOCUMENT_NUMBER_NEEDS_ORDER`, `SHEET_TEMPLATE_NOT_FOUND`, `EMPTY_SHEET_SPEC`.

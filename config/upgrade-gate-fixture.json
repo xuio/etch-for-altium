@@ -290,6 +290,8 @@
     "schematic.sheet_plan.plan",
     "schematic.sheet_plan.pull",
     "schematic.sheet_plan.validate",
+    "schematic.sheets.apply",
+    "schematic.sheets.inspect",
     "schematic.state.plan",
     "schematic.topology.inspect",
     "settings.apply",

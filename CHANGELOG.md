@@ -10,7 +10,14 @@ which always share one version number.
 - `schematic.port_refs.inspect` / `schematic.port_refs.apply`: read every port's cross reference text, and add or remove
   port cross references for the whole project through Altium's own Port Cross Reference command (hash-bound to the
   sheet set, saved, reopened and read back, rolled back on mismatch). A repeated add rewrites the sheets even when the
-  cross references stay the same; `changed_port_count` reports whether anything changed. Sheet-only scope is not offered.
+  cross references stay the same. Sheet-only scope is not offered. Known limit: a later job reads the cross references
+  back empty (also after a compile), so `changed_port_count` counts every port on a repeated add and persistence in the
+  saved file is not proven.
+- `schematic.sheets.inspect` / `schematic.sheets.apply`: number a project's sheets by an order rule (project, name or
+  explicit list; `SheetNumber`, `SheetTotal`, optional `DocumentNumber` pattern), set shared title-block parameters and
+  a local template file reference, hash-bound, saved, reopened and re-planned (noop when converged). The template write
+  only changes the reference; the drawn template and sheet size are not refreshed. The unsaved-edits refusal is
+  table-tested, not live-proven.
 - `schematic.plan` / `schematic.apply`: schematic directives and annotation graphics. No ERC markers take
   suppress-all, active, symbol and rotation, and a suppressed error subset (stored and read back; selective ERC
   effect not proven); new kinds `differential-pair` (a parameter set with `DifferentialPair=True`), `compile-mask`

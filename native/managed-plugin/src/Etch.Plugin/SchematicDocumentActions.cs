@@ -457,20 +457,15 @@ internal static class SchematicDocumentActions
 
     // Sheet numbering, title-block parameters and local sheet template for every schematic sheet of a project.
     // inspect = read + (with a spec) the re-plan; apply = hash-bound write through ISch_Document/ISch_Parameter.
-    private static readonly string[] SheetSpecFields = ["order", "sheet_order", "document_number", "parameters", "template_path"];
-
     private sealed record SheetSpec(string? Order, string[]? SheetOrder, string? DocumentNumber, Dictionary<string, string> Parameters, string? TemplatePath)
     {
         internal bool Empty => Order is null && Parameters.Count == 0 && TemplatePath is null;
     }
 
-    private sealed record SheetState(Dictionary<string, string> Parameters, string TemplateFileName, bool ShowTemplateGraphics, int TemplateObjects);
+    private sealed record SheetState(Dictionary<string, string> Parameters, string TemplateFileName, bool ShowTemplateGraphics);
 
     private static SheetSpec ReadSheetSpec(JsonElement parameters)
     {
-        string? Text(string name) => parameters.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null
-            ? value.ValueKind == JsonValueKind.String ? value.GetString() : throw new ApiException(400, "INVALID_PARAMETER", name + " must be a string.")
-            : null;
         string[]? sheetOrder = null;
         if (parameters.TryGetProperty("sheet_order", out var orderValue) && orderValue.ValueKind != JsonValueKind.Null)
             sheetOrder = orderValue.ValueKind == JsonValueKind.Array && orderValue.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String)
@@ -484,17 +479,17 @@ internal static class SchematicDocumentActions
             foreach (var field in fields.EnumerateObject())
                 shared[field.Name] = field.Value.ValueKind == JsonValueKind.String ? field.Value.GetString()! : throw new ApiException(400, "INVALID_PARAMETER", "parameters." + field.Name + " must be a string.");
         }
-        var template = Text("template_path");
+        var template = JsonFields.String(parameters, "template_path");
         if (!string.IsNullOrEmpty(template))
         {
             template = ServerConfig.Load().RequireAllowedPath(template);
             if (!template.EndsWith(".SchDot", StringComparison.OrdinalIgnoreCase) || !File.Exists(template))
                 throw new ApiException(422, "SHEET_TEMPLATE_NOT_FOUND", "template_path must be an existing local .SchDot file.", new { template_path = template });
         }
-        var order = Text("order");
+        var order = JsonFields.String(parameters, "order");
         if (order is null && sheetOrder is not null)
             throw new ApiException(400, "SHEET_ORDER_CONFLICT", "sheet_order needs order=explicit.");
-        return new SheetSpec(order, sheetOrder, Text("document_number"), shared, template);
+        return new SheetSpec(order, sheetOrder, JsonFields.String(parameters, "document_number"), shared, template);
     }
 
     private static SheetState ReadSheetState(string sheet)
@@ -503,7 +498,6 @@ internal static class SchematicDocumentActions
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, sheet) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", sheet);
         var parameterId = (int)AltiumEnum.Value<SCH.TObjectId>("eParameter");
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var templates = 0;
         var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", sheet);
         try
         {
@@ -511,14 +505,13 @@ internal static class SchematicDocumentActions
             iterator.SetState_IterationDepth((int)AltiumEnum.Value<SCH.TIterationDepth>("eIterateFirstLevel"));
             for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
             {
-                if (child is SCH.ISch_Template)
-                    templates++;
-                else if (child.Internal_GetState_ObjectId() == parameterId && child is SCH.ISch_Parameter parameter && !string.IsNullOrEmpty(parameter.GetState_Name()))
+                // Object id only: a COM-backed "is ISch_Template" test matches every primitive.
+                if (child.Internal_GetState_ObjectId() == parameterId && child is SCH.ISch_Parameter parameter && !string.IsNullOrEmpty(parameter.GetState_Name()))
                     values.TryAdd(parameter.GetState_Name(), parameter.GetState_Text() ?? "");
             }
         }
         finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
-        return new SheetState(values, schematic.GetState_TemplateFileName() ?? "", schematic.GetState_ShowTemplateGraphics(), templates);
+        return new SheetState(values, schematic.GetState_TemplateFileName() ?? "", schematic.GetState_ShowTemplateGraphics());
     }
 
     private static List<(string Sheet, SortedDictionary<string, string> Desired, Dictionary<string, string> Parameters, string Template)> PlanSheets(string[] sheets, SheetSpec spec, IReadOnlyDictionary<string, SheetState> states)
@@ -541,8 +534,7 @@ internal static class SchematicDocumentActions
         sha256,
         parameters = new SortedDictionary<string, string>(state.Parameters, StringComparer.OrdinalIgnoreCase),
         template_file_name = state.TemplateFileName,
-        show_template_graphics = state.ShowTemplateGraphics,
-        template_objects = state.TemplateObjects
+        show_template_graphics = state.ShowTemplateGraphics
     };
 
     private static object PlanRows(IEnumerable<(string Sheet, SortedDictionary<string, string> Desired, Dictionary<string, string> Parameters, string Template)> plan) =>
@@ -558,7 +550,7 @@ internal static class SchematicDocumentActions
 
     internal static object SheetsInspect(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.sheets.inspect params", ["project_path", .. SheetSpecFields]);
+        JsonFields.Only(parameters, "schematic.sheets.inspect params", "project_path", "order", "sheet_order", "document_number", "parameters", "template_path");
         var spec = ReadSheetSpec(parameters);
         var sheets = ProjectSheets(parameters);
         var hashes = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
@@ -590,7 +582,7 @@ internal static class SchematicDocumentActions
 
     internal static object SheetsApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.sheets.apply params", ["project_path", "expected_sheets_sha256", .. SheetSpecFields]);
+        JsonFields.Only(parameters, "schematic.sheets.apply params", "project_path", "expected_sheets_sha256", "order", "sheet_order", "document_number", "parameters", "template_path");
         var spec = ReadSheetSpec(parameters);
         if (spec.Empty)
             throw new ApiException(400, "EMPTY_SHEET_SPEC", "Pass order, parameters and/or template_path.");

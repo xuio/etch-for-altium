@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **353**.
+Total actions: **355**.
 
 ## connectivity
 
@@ -367,6 +367,8 @@ Total actions: **353**.
 | `schematic.sheet_plan.plan` | `available` | no | yes | Create a stable-address semantic plan against the last managed sheet state. |
 | `schematic.sheet_plan.pull` | `available` | no | yes | Verify managed native object identities and reproduce the applied sheet plan including byte-exact meta. |
 | `schematic.sheet_plan.validate` | `available` | no | yes | Validate org.etch.sheet-drawing-plan geometry, crossing doctrine, same-sheet net-label policy and hash-bound library publication without touching Altium. |
+| `schematic.sheets.apply` | `available` | yes | yes | Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional DocumentNumber pattern), set shared title-block parameters and a local .SchDot template file reference (reference only: the drawn template is not refreshed) through the schematic API; hash-bound to the sheet set, saves only changed sheets, reopens and re-plans, rolls back on mismatch. |
+| `schematic.sheets.inspect` | `available` | no | yes | Read every project sheet's document parameters (SheetNumber, SheetTotal, DocumentNumber, title-block fields), local template file and template objects plus the sheet-set hash; with order/parameters/template_path it also returns the per-sheet re-plan and converged. |
 | `schematic.topology.inspect` | `available` | no | yes | Inspect native bus, bus-entry, signal-harness, connector-entry and compiled harness-definition topology. |
 | `symbol.placement.apply` | `available` | yes | yes | Instantiate missing components from a hash-bound SchLib; existing symbols are never moved. |
 | `symbol.placement.plan` | `available` | no | yes | Host-side hash-bound plan of managed symbol instances bound to SchLib addresses; XY is derived and never a plan key. |
