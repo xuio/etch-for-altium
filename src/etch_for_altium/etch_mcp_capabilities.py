@@ -141,6 +141,7 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "expected_netlist_delta": "value", "expected_pcb_sha256": "handle",
         "expected_project_sha256": "handle", "operations": "value", "pcb_path": "design-doc",
         "plan_path": "output-path", "project_path": "design-doc", "schematic_update_method": "value",
+        "sync_preflight": "value",
     }),
     'design.annotation_swap.trial': _d('write-design', {
         "artifact_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
