@@ -4060,6 +4060,8 @@ etch settings get [--engine] [key ...]
 etch settings set [section/]key=value ... [--dry-run]
 ```
 
+`etch settings set` runs `altium.settings.apply`, which is refused (`OWNER_APPROVAL_REQUIRED`) until the instance opts in. To enable: `windows\set-server-json-keys.ps1 -Path <instance config>\server.json -Json '{"ownerApprovedActions":["altium.settings.apply"]}' -Apply` (list only the actions you need); the host re-reads server.json, no restart needed.
+
 ### Enclosure bodies (`pcb.enclosure.plan`, `pcb.enclosure.apply`, schema `org.etch.pcb-enclosure` 1.0.0)
 
 An enclosure STEP model goes onto a board as a free 3D body (a component body with no owning component), so

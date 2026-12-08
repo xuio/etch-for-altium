@@ -104,6 +104,8 @@ or every config (dry run by default, `-Apply` writes, secret values are never pr
 | `ownerApprovedActions` | `[]` | Exact names of the host-changing actions this instance may run: `system.fault_canary` (a deliberate failed job), `system.upgrade_gate.run` (rewrites upgrade-gate evidence) and `altium.settings.apply` (raw preference writes, `etch settings set`). Every other caller gets 403 `OWNER_APPROVAL_REQUIRED` before the job is queued; no request field turns them on. Any other name in the list makes `server.json` invalid. MCP restricted and read-only access never run them. |
 | `testOnlyHostApprovals` | `false` | Maintainer builds only (scratch host instances). A public build has no test-only approval channel and ignores the key with one diagnostic. |
 
+`ownerApprovedActions`: To enable: `windows\set-server-json-keys.ps1 -Path <instance config>\server.json -Json '{"ownerApprovedActions":["altium.settings.apply"]}' -Apply` (list only the actions you need); the host re-reads server.json, no restart needed.
+
 Per-job error logs (`job-<id>-error.txt`, `job-<id>-lifecycle-error.txt`) go to
 `<config root>\logs\jobs\`; the plugin keeps the newest 200 and none older than 30 days (pruned at
 start and every 50th write). Status files such as `loaded.txt` stay in the config root.
