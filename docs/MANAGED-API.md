@@ -2848,6 +2848,23 @@ extra un-routed-net violations only where every primitive is a pad on a
 swapped net. Status: the plan census is checked live; an apply with `unroute`
 is not yet live-proven.
 
+Clean state and compile: the user's unsaved state is snapshotted before etch
+resolves or compiles; plan and apply refuse `UNSAVED_DOCUMENT_CHANGES` for
+documents that were modified before. The compile is `project.compile`'s guarded
+route (only volatile generated parameters may change, disk bytes checked,
+transient flag cleared). Plan returns `compile_effect` (per sheet:
+`compared_by`, `changes`, `real_object_change_count`, `transient_cleanup`);
+it is not part of the plan hash. Apply refuses
+`ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS` when the compile changed real sheet
+objects, and after the DRC it closes, reopens and reads the sheets back against
+the pre-apply readback: only net labels, wires and junctions may differ for a
+swap (annotation also designators, parameters, components), else
+`ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE`. Pads without a schematic pin get no
+swap metadata. Known limits: no object-level compare of the board after apply;
+the record of sheets etch's own compile left modified is in-memory (lost on a
+worker reload). Live (canary): plan on a fresh project shows only two volatile
+time parameters changed by the compile (no real objects).
+
 `sync_preflight` (plan parameter, bound to the plan hash): `refuse` (default)
 refuses apply while the native comparator reports any difference in the update
 direction. `keep-unrelated` (PCB-origin routes only, else

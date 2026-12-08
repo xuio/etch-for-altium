@@ -20,6 +20,17 @@ which always share one version number.
   copper on a swapped net), `PCB_SWAP_UNROUTE_LOCKED_ROUTING`, `ROUTED_COPPER_POLICY_INVALID`,
   `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`. Status: the plan side is checked on a live board; an apply with
   `unroute` has not been proven on a live board yet.
+- `design.annotation_swap.plan|apply`: the clean-document check snapshots the user's unsaved state before etch
+  resolves or compiles, and the swap compiles through `project.compile`'s guarded route: only volatile generated
+  parameters may change (else `COMPILE_TRANSIENT_NATIVE_DRIFT`), disk bytes are checked and the transient modified
+  flag is cleared, so the job leaves no sheet dirty. Plan reports `compile_effect` (per sheet, object-level, plus the
+  guarded `transient_cleanup`; not in the plan hash) and now refuses `UNSAVED_DOCUMENT_CHANGES` like apply. Apply
+  refuses `ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS` if etch's compile changed real sheet objects, and after the DRC
+  closes, reopens and reads the sheets back: only net labels, wires and junctions may differ for swaps, else
+  `ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE` (rollback path). A run that fails after its compile records the sheet
+  as etch's own (never a user edit). Swap metadata skips footprint pads without a schematic pin (was
+  `PCB_SWAP_PIN_PAD_MAP_AMBIGUOUS`). Known limits: the board itself is not compared object by object after apply;
+  the record of etch-dirtied sheets is in-memory and lost on a worker reload.
 - `design.annotation_swap.plan|apply`: new plan parameter `sync_preflight` (`refuse` default, or
   `keep-unrelated`, PCB-origin routes only). With `keep-unrelated`, differences that existed before the swap,
   can be fixed from the source side and do not change connectivity keep their stable IDs; Update Schematics
