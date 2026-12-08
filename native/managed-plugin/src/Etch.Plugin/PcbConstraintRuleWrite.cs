@@ -141,7 +141,7 @@ internal static class PcbConstraintRuleWrite
             var server = PcbBoardConstraintMigration.ConstraintViews(client, request.Path).FirstOrDefault()
                 ?? throw new ApiException(422, "CONSTRAINT_MANAGER_VIEW_NOT_OPENED", PcbBoardConstraintMigration.OpenProcess, new { current_kind = PcbBoardConstraintMigration.CurrentKind(client) });
             phase = "edit-constraint";
-            if ((object)server is not ConstraintsServerDocumentBase typed || typed.DocumentEditorView?.Document is not IConstraintDocument document)
+            if ((object)server is not ConstraintsServerDocumentBase typed || typed.GetEditorView()?.Document is not IConstraintDocument document)
                 throw new ApiException(422, "CONSTRAINT_MANAGER_MODEL_UNAVAILABLE", "The Constraint Manager document does not expose its constraint model.", new { type = ((object)server).GetType().FullName });
             var data = document.AllRules.Values.SelectMany(rules => rules).Where(value => string.Equals(value.Name, request.RuleName, StringComparison.Ordinal)).ToArray();
             if (data.Length != 1 || data[0] is not ClearanceData clearance)
@@ -150,8 +150,11 @@ internal static class PcbConstraintRuleWrite
                 throw new ApiException(409, "CONSTRAINT_CLEARANCE_MATRIX_UNSUPPORTED", "The clearance constraint uses the per-object-type matrix; slice 1 writes the single minimum only.");
             var before = clearance.Minimum;
             var millimetre = LengthValue.Parse("1mm").Unit;
-            clearance.Minimum = before is null ? new LengthValue(request.MinimumMm, millimetre) : new LengthValue(request.MinimumMm, millimetre).ConvertTo(before.Unit);
-            model = new { before = before?.ToInvariantAsIsString(), after = clearance.Minimum?.ToInvariantAsIsString(), dirty = clearance.IsDirty };
+            // LengthValue is a struct: an unset minimum reads as default(LengthValue); keep the board's unit when one is set.
+            var hasBefore = !before.Equals(default(LengthValue));
+            var target = new LengthValue(request.MinimumMm, millimetre);
+            clearance.Minimum = hasBefore ? target.ConvertTo(before.Unit) : target;
+            model = new { before = hasBefore ? before.ToInvariantAsIsString() : null, after = clearance.Minimum.ToInvariantAsIsString(), dirty = clearance.IsDirty };
             server.SetModified(true);
             phase = "save-constraint-manager";
             var saveParameters = "";
