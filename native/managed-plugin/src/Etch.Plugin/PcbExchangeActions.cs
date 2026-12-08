@@ -208,7 +208,10 @@ internal static class PcbExchangeActions
         if (OutJobFormats.Contains(format, StringComparer.OrdinalIgnoreCase))
         {
             JsonFields.Only(parameters, "pcb.export OutJob params", "format", "project_path", "outjob_path", "output_directory", "output_kind", "output_medium", "variant_name");
-            var request = new Dictionary<string, object?> { { "project_path", Required(parameters, "project_path") }, { "path", Required(parameters, "outjob_path") }, { "output_directory", Required(parameters, "output_directory") }, { "output_kind", JsonFields.String(parameters, "output_kind") ?? "folder" }, { "output_medium", Required(parameters, "output_medium") }, { "variant_name", JsonFields.String(parameters, "variant_name") }, { "overwrite_existing", true }, { "open_output", false } };
+            var request = new Dictionary<string, object?> { { "project_path", Required(parameters, "project_path") }, { "path", Required(parameters, "outjob_path") }, { "output_directory", Required(parameters, "output_directory") }, { "output_kind", JsonFields.String(parameters, "output_kind") ?? "folder" }, { "output_medium", Required(parameters, "output_medium") }, { "overwrite_existing", true }, { "open_output", false } };
+            // outjob.run refuses a JSON null variant_name, so forward it only when the caller gave one.
+            if (JsonFields.String(parameters, "variant_name") is { } variant)
+                request["variant_name"] = variant;
             return OutJobActions.Run(client, JsonSerializer.SerializeToElement(request, JsonOptions.Default));
         }
         if (format == "step" && parameters.TryGetProperty("project_path", out _))
