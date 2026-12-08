@@ -198,7 +198,13 @@ internal static class PcbPrimitiveActions
             {
                 var found = afterByIndex.GetValueOrDefault(spec.Index) ?? [];
                 if (found.Length != 1 || !Same(reopened, found[0], spec))
-                    mismatched.Add(new { key = spec.Key, native_count = found.Length });
+                    mismatched.Add(new
+                    {
+                        key = spec.Key,
+                        native_count = found.Length,
+                        same_kind_on_layer = after.Count(value => Kind(value) == spec.Kind && RenderLayerResolver.SameLayerName(spec.Layer, RoomActions.LayerName(reopened, value))),
+                        found = found.Take(2).Select(value => new { layer = RoomActions.LayerName(reopened, value), detail = RoomActions.PrimitiveDetail(reopened, value) }).ToArray()
+                    });
                 else
                     changes.First(change => (string?)change["key"] == spec.Key)["id"] = RoomActions.StableId(found[0]);
             }
