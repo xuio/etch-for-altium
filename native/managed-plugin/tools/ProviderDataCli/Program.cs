@@ -806,6 +806,7 @@ static int Run(string[] args)
                         "without_derived_extent" => ReadOnlyFlagsCore.WithoutDerivedExtent(S("line")!),
                         "drc_read_flag" => ReadOnlyFlagsCore.DrcReadFlagOutcome(c["initially_modified"]!.GetValue<bool>(), c["modified_now"]!.GetValue<bool>(),
                             c["opened_by_action"]!.GetValue<bool>(), S("refusal")),
+                        "failed_read" => ReadOnlyFlagsCore.FailedReadOutcome(c["opened_by_action"]!.GetValue<bool>(), c["still_open"]!.GetValue<bool>(), S("hash_at_start"), S("hash_now")),
                         "quoted_path" => ReadOnlyFlagsCore.QuotedPath(S("message")!),
                         "declared_paths" => new JsonArray(ReadOnlyFlagsCore.DeclaredPaths(E("params"), (c["extensions"] as JsonArray ?? []).Select(v => v!.GetValue<string>()).ToArray()).Select(v => (JsonNode?)v).ToArray()),
                         "missing_declared" => ReadOnlyFlagsCore.MissingIsDeclared(c["read"]!.GetValue<bool>(), S("missing"), c["declared"]!.AsArray().Select(v => v!.GetValue<string>())),

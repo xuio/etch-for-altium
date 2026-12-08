@@ -184,6 +184,25 @@ internal static class PcbComponentStateActions
     internal static object ValidatePlacement(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.components.validate_placement params", "path", "designators", "drc_report_path", "capture_output_directory", "views", "width", "height", "artifact_path");
+        // Every required field is checked before Inspect opens the document, so a bad call never leaves it open.
+        Required(parameters, "capture_output_directory");
+        Required(parameters, "drc_report_path");
+        var requestedPath = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
+        var openedByAction = IClientHelper.GetDocumentByPath(client, requestedPath) is null;
+        var hashAtStart = DocumentLifecycleCore.TryFileSha256(requestedPath);
+        try
+        {
+            return ValidatePlacementOpened(client, parameters, requestedPath, openedByAction, hashAtStart);
+        }
+        catch (Exception) when (openedByAction)
+        {
+            CloseAfterFailedRead(client, requestedPath, hashAtStart);
+            throw;
+        }
+    }
+
+    private static object ValidatePlacementOpened(IClient client, JsonElement parameters, string requestedPath, bool openedByAction, string? hashAtStart)
+    {
         var path = Required(parameters, "path");
         var designators = parameters.TryGetProperty("designators", out var requested) ? requested.EnumerateArray().Select(value => value.GetString()!).ToArray() : [];
         if (designators.Length == 0)
@@ -191,9 +210,6 @@ internal static class PcbComponentStateActions
         // Whether the document was open before this action, and its file hash: a document the action opened itself is
         // closed without saving when the guarded flag restore refuses (ReadOnlyFlagsCore.DrcReadFlagOutcome), so this
         // read never leaves a document open and modified behind it.
-        var requestedPath = ServerConfig.Load().RequireAllowedPath(path);
-        var openedByAction = IClientHelper.GetDocumentByPath(client, requestedPath) is null;
-        var hashAtStart = DocumentLifecycleCore.TryFileSha256(requestedPath);
         var inspect = Inspect(client, JsonSerializer.SerializeToElement(new
         {
             path,
@@ -327,6 +343,27 @@ internal static class PcbComponentStateActions
             }
         }
         return new JsonObject { ["outcome"] = outcome, ["reason"] = refusal, ["opened_by_action"] = openedByAction };
+    }
+
+    /// <summary>The action failed after it opened the document itself: close it without saving while its file bytes are
+    /// unchanged (ReadOnlyFlagsCore.FailedReadOutcome). Never throws, so the original error is what the caller sees.</summary>
+    private static void CloseAfterFailedRead(IClient client, string path, string? hashAtStart)
+    {
+        try
+        {
+            var document = IClientHelper.GetDocumentByPath(client, path);
+            if (ReadOnlyFlagsCore.FailedReadOutcome(true, document is not null, hashAtStart, DocumentLifecycleCore.TryFileSha256(path)) != "discard-close" || document is null)
+                return;
+            var wasModified = document.GetModified();
+            document.SetModified(false);
+            IClientHelper.CloseDocument(client, document);
+            if (wasModified && IClientHelper.GetDocumentByPath(client, path) is { } still)
+                still.SetModified(true); // close failed: the document stays visibly modified
+        }
+        catch (Exception)
+        {
+            // the job lifecycle census still reports a document left open
+        }
     }
 
     private static string? ComponentClassName(string? scope)

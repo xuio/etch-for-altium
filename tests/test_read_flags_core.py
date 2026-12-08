@@ -164,6 +164,31 @@ def test_drc_read_flag_outcome():
           "discard-close", "kept-modified", "kept-modified", "kept-modified"]
 
 
+def test_failed_read_outcome():
+    """validate_placement failed after opening the document itself (job FIELD_REQUIRED left the PcbDoc open on par8)."""
+    def case(opened, still_open, at_start, now):
+        return {"kind": "failed_read", "opened_by_action": opened, "still_open": still_open, "hash_at_start": at_start, "hash_now": now}
+    assert check(
+        case(True, True, "AB", "ab"),          # bytes unchanged: close without saving
+        case(True, True, "AB", "CD"),          # bytes changed: keep, the lifecycle reports it
+        case(True, True, None, None),          # unreadable at start: keep
+        case(True, True, "AB", None),          # unreadable now: keep
+        case(True, False, "AB", "AB"),         # already closed
+        case(False, True, "AB", "AB"),         # the user's open document: never touched
+    ) == ["discard-close", "kept-file-changed", "kept-file-changed", "kept-file-changed", "none", "none"]
+
+
+def test_validate_placement_checks_fields_before_opening_and_closes_after_a_failure():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbComponentStateActions.cs").read_text(encoding="utf-8")
+    outer = text[text.index("internal static object ValidatePlacement("):text.index("private static object ValidatePlacementOpened(")]
+    assert outer.index('Required(parameters, "capture_output_directory")') < outer.index("var openedByAction") < outer.index("ValidatePlacementOpened(")
+    assert outer.index('Required(parameters, "drc_report_path")') < outer.index("ValidatePlacementOpened(")
+    assert "catch (Exception) when (openedByAction)" in outer and "CloseAfterFailedRead(" in outer and "throw;" in outer
+    helper = text[text.index("private static void CloseAfterFailedRead("):text.index("private static string? ComponentClassName(")]
+    assert "ReadOnlyFlagsCore.FailedReadOutcome(" in helper and "Save" not in helper.replace("without saving", "")
+
+
 def test_validate_placement_settles_the_drc_flag_through_the_guarded_restore():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbComponentStateActions.cs").read_text(encoding="utf-8")

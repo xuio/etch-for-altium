@@ -60,6 +60,16 @@ public static class ReadOnlyFlagsCore
         return openedByAction && refusal is not ("file-unreadable" or "file-hash-changed") ? "discard-close" : "kept-modified";
     }
 
+    /// <summary>validate_placement failed after it opened the document itself (a bad parameter, a render or DRC error):
+    /// "discard-close" while the file bytes are unchanged (a read never meant to edit it), "kept-file-changed" when the
+    /// bytes changed or cannot be read (the job lifecycle reports it), "none" when the action did not open it or it is closed.</summary>
+    public static string FailedReadOutcome(bool openedByAction, bool stillOpen, string? hashAtStart, string? hashNow)
+    {
+        if (!openedByAction || !stillOpen)
+            return "none";
+        return hashAtStart is not null && string.Equals(hashAtStart, hashNow, StringComparison.OrdinalIgnoreCase) ? "discard-close" : "kept-file-changed";
+    }
+
     /// <summary>Absolute Windows paths (drive or UNC) in string values whose key contains "path", at any depth, in order,
     /// without duplicates (case-insensitive). With extensions, only paths ending in one of them (case-insensitive).</summary>
     public static IReadOnlyList<string> DeclaredPaths(JsonElement parameters, params string[] extensions)
