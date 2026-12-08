@@ -1536,7 +1536,7 @@ internal static class RoomActions
         var mechanical = PcbPrimitiveActions.FindMechanicalLayer(board, requested);
         if (mechanical is not null)
         {
-            PCB.IPCB_PrimitiveHelper.SetState_V7Layer(primitive, mechanical.Value.Id);
+            PCB.IPCB_PrimitiveHelper.SetState_V7Layer(primitive, mechanical.Id);
             return;
         }
         throw new ApiException(409, "TARGET_LAYER_NOT_FOUND", requested);

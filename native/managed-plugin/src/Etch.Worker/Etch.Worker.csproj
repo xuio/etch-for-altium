@@ -214,6 +214,7 @@
     <Compile Include="..\Etch.Plugin\ReusableBlockActions.cs" Link="ReusableBlockActions.cs" />
     <Compile Include="..\Etch.Plugin\ChannelActions.cs" Link="ChannelActions.cs" />
     <Compile Include="..\Etch.Plugin\RoomActions.cs" Link="RoomActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbPrimitiveActions.cs" Link="PcbPrimitiveActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoomStateActions.cs" Link="PcbRoomStateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbComponentStateActions.cs" Link="PcbComponentStateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCopperActions.cs" Link="PcbCopperActions.cs" />

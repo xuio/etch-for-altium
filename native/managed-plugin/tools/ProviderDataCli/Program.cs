@@ -686,6 +686,53 @@ static int Run(string[] args)
                 if(raw["region_frame"] is JsonObject f){long[] L(string k)=>f[k]!.AsArray().Select(v=>v!.GetValue<long>()).ToArray();output["looks_absolute"]=RegionFrameCore.LooksAbsolute(L("region_nm"),L("origin_nm"),L("board_bounds_nm"));}
                 Console.WriteLine(output.ToJsonString());return 0;
             }
+            case "pcb-primitives":
+            {
+                // AssemblyDesignatorFit + PrimitiveKeyLedger (pure): {"op": "fit"|"ledger", ...}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var output=new JsonObject();
+                switch(raw["op"]?.GetValue<string>())
+                {
+                    case "fit":
+                    {
+                        long N(string k)=>raw[k]!.GetValue<long>();
+                        var h=AssemblyDesignatorFit.Height(N("long_nm"),N("short_nm"),raw["chars"]!.GetValue<int>());
+                        output["height_nm"]=h;output["stroke_nm"]=AssemblyDesignatorFit.Stroke(h);
+                        if(raw["expected"] is JsonArray e&&raw["actual"] is JsonArray a)
+                            output["matches"]=AssemblyDesignatorFit.Matches(e[0]!.GetValue<long>(),e[1]!.GetValue<long>(),e[2]!.GetValue<long>(),e[3]!.GetValue<double>(),a[0]!.GetValue<long>(),a[1]!.GetValue<long>(),a[2]!.GetValue<long>(),a[3]!.GetValue<double>());
+                        break;
+                    }
+                    case "ledger":
+                    {
+                        // Sequence of runs against one ledger file: each run {"place":[{index,key,kind}], "remove":[index], "existing":{index:count}} -> decisions, ledger written on success only.
+                        var ledgerFile=PrimitiveKeyLedger.PathFor(Required(options,"board"));
+                        var runs=new JsonArray();
+                        foreach(var run in raw["runs"]!.AsArray())
+                        {
+                            var ledger=PrimitiveKeyLedger.Parse(File.Exists(ledgerFile)?File.ReadAllText(ledgerFile):null);
+                            var existing=run!["existing"] as JsonObject??new JsonObject();
+                            var decisions=new JsonArray();var ok=true;
+                            var placed=new List<(int,string,string)>();
+                            foreach(var item in run["place"]?.AsArray()??[])
+                            {
+                                var index=item!["index"]!.GetValue<int>();var key=item["key"]!.GetValue<string>();
+                                var d=PrimitiveKeyLedger.Check(ledger,index,key,existing[index.ToString(System.Globalization.CultureInfo.InvariantCulture)]?.GetValue<int>()??0);
+                                decisions.Add(d);ok&=d is "free" or "proven";placed.Add((index,key,item["kind"]?.GetValue<string>()??""));
+                            }
+                            if(ok)
+                            {
+                                Directory.CreateDirectory(Path.GetDirectoryName(ledgerFile)!);
+                                File.WriteAllText(ledgerFile,PrimitiveKeyLedger.Serialize(PrimitiveKeyLedger.Update(ledger,placed,(run["remove"]?.AsArray()??[]).Select(n=>n!.GetValue<int>()))));
+                            }
+                            runs.Add(new JsonObject{{"decisions",decisions},{"written",ok}});
+                        }
+                        output["runs"]=runs;output["ledger_path"]=ledgerFile;output["sidecar"]=Etch.EtchSidecars.IsSidecarName(Etch.EtchSidecars.PrimitiveKeys);
+                        break;
+                    }
+                    case var op: throw new ArgumentException("unknown op "+op);
+                }
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
             case "dfm-fix":
             {
                 // DfmFixCore (pure): {"op": "plan"|"gate"|"simulate", "snapshot": {...}, "plan": {...}, ...}

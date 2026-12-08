@@ -2178,6 +2178,23 @@
       }
     },
     {
+      "action": "pcb.assembly_designators.apply",
+      "description": "Add a centred, body-fitted .Designator string on the assembly mechanical layer for all or selected components (object API); idempotent, refit option, save/reopen readback, rollback.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "designators": "value",
+        "dry_run": "value",
+        "expected_sha256": "handle",
+        "layer_bottom": "value",
+        "layer_top": "value",
+        "path": "design-doc",
+        "refit": "value"
+      }
+    },
+    {
       "action": "pcb.board_setup.inspect",
       "description": "Read a PcbDoc's stackup, design rules, net/component classes, impedance profiles and drill pairs in the exact input shapes of the typed pcb.*.apply writers.",
       "effect": "read",
@@ -3015,6 +3032,36 @@
       "params": {
         "artifact_path": "output-path",
         "managed_prefix": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.primitives.apply",
+      "description": "Place, replace or remove keyed free text, fills, solid regions and coordinates on a layer (net optional) through the object API; key ledger refuses unproven keys; save/reopen readback, rollback.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "dry_run": "value",
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "place": "value",
+        "remove": "value"
+      }
+    },
+    {
+      "action": "pcb.primitives.inspect",
+      "description": "List free PCB text, fills, regions and coordinates (layer/kind filters, compact rows, full=true for native detail); read-only.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "full": "value",
+        "kinds": "value",
+        "layer": "value",
+        "owned_only": "value",
         "path": "design-doc"
       }
     },

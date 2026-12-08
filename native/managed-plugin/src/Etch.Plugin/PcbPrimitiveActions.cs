@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DXP;
@@ -32,6 +33,7 @@ internal static class PcbPrimitiveActions
     {
         JsonFields.Only(parameters, InspectAction + " params", "path", "layer", "kinds", "owned_only", "full");
         var context = PcbTopologyActions.Open(client, parameters);
+        var guard = ReadOnlyDocumentGuard.Begin(context.Document, context.Path, InspectAction, static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
         var layer = JsonFields.String(parameters, "layer");
         var kinds = StringList(parameters, "kinds") ?? Kinds;
         foreach (var kind in kinds)
@@ -40,6 +42,9 @@ internal static class PcbPrimitiveActions
         var ownedOnly = JsonFields.Bool(parameters, "owned_only", false);
         var full = JsonFields.Bool(parameters, "full", false);
         var rows = new List<object>();
+        Dictionary<int, ProviderData.PrimitiveKeyLedger.Entry> ledger;
+        try { ledger = ReadLedger(ProviderData.PrimitiveKeyLedger.PathFor(context.Path)); }
+        catch (ApiException) { ledger = []; }
         foreach (var value in Free(context.Board))
         {
             var kind = Kind(value)!;
@@ -51,9 +56,9 @@ internal static class PcbPrimitiveActions
             var owned = Owned(value);
             if (ownedOnly && !owned)
                 continue;
-            rows.Add(full ? RoomActions.PrimitiveDetail(context.Board, value) : Compact(context.Board, value, kind, name, owned));
+            rows.Add(full ? RoomActions.PrimitiveDetail(context.Board, value) : Compact(context.Board, value, kind, name, owned ? ledger.GetValueOrDefault(value.GetState_UnionIndex())?.Key ?? "" : null));
         }
-        return new
+        return guard.Seal(new
         {
             path = context.Path,
             sha256 = PcbTopologyActions.Hash(context.Path),
@@ -61,16 +66,20 @@ internal static class PcbPrimitiveActions
             count = rows.Count,
             primitives = rows,
             authority = Authority
-        };
+        });
     }
 
-    static object Compact(PCB.IPCB_Board board, PCB.IPCB_Primitive value, string kind, string? layer, bool owned)
+    static object Compact(PCB.IPCB_Board board, PCB.IPCB_Primitive value, string kind, string? layer, string? ownedKey)
     {
         var row = new JsonObject { ["id"] = RoomActions.StableId(value), ["kind"] = kind, ["layer"] = layer };
         if (RoomActions.NetName(value) is string net)
             row["net"] = net;
-        if (owned)
+        if (ownedKey is not null)
+        {
             row["owned"] = true;
+            if (ownedKey.Length > 0)
+                row["key"] = ownedKey;
+        }
         if (value.GetState_IsKeepout())
             row["keepout"] = true;
         var detail = JsonSerializer.SerializeToNode(RoomActions.PrimitiveDetail(board, value), JsonOptions.Default)?["geometry"] as JsonObject;
@@ -113,15 +122,18 @@ internal static class PcbPrimitiveActions
             throw new ApiException(400, "PRIMITIVES_REQUEST_EMPTY", "Pass place and/or remove.");
         var free = Free(context.Board);
         var byIndex = free.Where(Owned).GroupBy(value => value.GetState_UnionIndex()).ToDictionary(group => group.Key, group => group.ToArray());
+        var ledgerPath = ProviderData.PrimitiveKeyLedger.PathFor(context.Path);
+        var ledger = ReadLedger(ledgerPath);
         var changes = new List<JsonObject>();
         var toRemove = new List<PCB.IPCB_Primitive>();
         var toCreate = new List<PlaceSpec>();
+        var removedIndexes = new HashSet<int>();
+        var removedKeys = new List<string>();
         foreach (var spec in specs)
         {
             byIndex.TryGetValue(spec.Index, out var existing);
             existing ??= [];
-            if (existing.Any(value => Kind(value) != spec.Kind))
-                throw new ApiException(409, "PRIMITIVE_KEY_COLLISION", spec.Key, new { hint = "An owned primitive of another kind already carries this key's native ownership index; use another key." });
+            RequireProven(ledger, spec.Index, spec.Key, existing);
             if (existing.Length == 1 && Same(context.Board, existing[0], spec))
             {
                 changes.Add(new JsonObject { ["key"] = spec.Key, ["action"] = "unchanged", ["id"] = RoomActions.StableId(existing[0]) });
@@ -136,13 +148,20 @@ internal static class PcbPrimitiveActions
         {
             if (placedKeys.Contains(target))
                 throw new ApiException(400, "PRIMITIVE_PLACE_REMOVE_CONFLICT", target);
-            var owned = byIndex.GetValueOrDefault(PcbTopologyActions.OwnershipIndex(Prefix, target)) ?? [];
-            var matches = owned.Length > 0 ? owned : free.Where(value => RoomActions.StableId(value) == target).ToArray();
+            var targetIndex = PcbTopologyActions.OwnershipIndex(Prefix, target);
+            var owned = byIndex.GetValueOrDefault(targetIndex) ?? [];
+            var byKey = owned.Length > 0 && ProviderData.PrimitiveKeyLedger.Check(ledger, targetIndex, target, owned.Length) == "proven";
+            var matches = byKey ? owned : free.Where(value => RoomActions.StableId(value) == target).ToArray();
+            if (matches.Length == 0 && owned.Length > 0)
+                RequireProven(ledger, targetIndex, target, owned);
             if (matches.Length == 0)
             {
                 changes.Add(new JsonObject { ["remove"] = target, ["action"] = "absent" });
                 continue;
             }
+            if (byKey)
+                removedKeys.Add(target);
+            removedIndexes.UnionWith(matches.Where(Owned).Select(value => value.GetState_UnionIndex()));
             toRemove.AddRange(matches);
             changes.Add(new JsonObject { ["remove"] = target, ["action"] = "remove", ["count"] = matches.Length });
         }
@@ -185,11 +204,12 @@ internal static class PcbPrimitiveActions
             }
             var removedIds = toRemove.Where(value => value.GetState_UnionIndex() == 0 || !Owned(value)).Select(RoomActions.StableId).ToHashSet();
             var survivors = after.Where(value => removedIds.Contains(RoomActions.StableId(value))).Select(RoomActions.StableId).ToArray();
-            foreach (var target in removals)
+            foreach (var target in removedKeys)
                 if ((afterByIndex.GetValueOrDefault(PcbTopologyActions.OwnershipIndex(Prefix, target)) ?? []).Length > 0)
                     mismatched.Add(new { remove = target, reason = "still present" });
             if (mismatched.Count > 0 || survivors.Length > 0)
                 throw new ApiException(422, "PRIMITIVES_READBACK_MISMATCH", "After save/reopen a placed primitive differs or a removed one remains.", new { mismatched, survivors });
+            WriteLedger(ledgerPath, ProviderData.PrimitiveKeyLedger.Update(ledger, toCreate.Select(spec => (spec.Index, spec.Key, spec.Kind)), removedIndexes));
             return new
             {
                 status = "applied",
@@ -202,6 +222,34 @@ internal static class PcbPrimitiveActions
             };
         }
         catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_PRIMITIVES_APPLY_ROLLED_BACK"); throw; }
+    }
+
+    /// <summary>No silent replacement: an owned object at the key's 16-bit ownership index is only touched when the key
+    /// ledger names exactly this key.</summary>
+    static void RequireProven(Dictionary<int, ProviderData.PrimitiveKeyLedger.Entry> ledger, int index, string key, PCB.IPCB_Primitive[] existing)
+    {
+        switch (ProviderData.PrimitiveKeyLedger.Check(ledger, index, key, existing.Length))
+        {
+            case "collision":
+                throw new ApiException(409, "PRIMITIVE_KEY_COLLISION", key, new { other_key = ledger[index].Key, ids = existing.Select(RoomActions.StableId).ToArray(), hint = "Another key owns this key's native ownership index; use another key." });
+            case "unproven":
+                throw new ApiException(409, "PRIMITIVE_KEY_UNPROVEN", key, new { ids = existing.Select(RoomActions.StableId).ToArray(), hint = "An etch-owned primitive holds this key's ownership index but the key ledger does not name this key; remove it by id (pcb.primitives.inspect) or use another key." });
+        }
+    }
+
+    static Dictionary<int, ProviderData.PrimitiveKeyLedger.Entry> ReadLedger(string path)
+    {
+        try { return ProviderData.PrimitiveKeyLedger.Parse(File.Exists(path) ? File.ReadAllText(path) : null); }
+        catch (Exception error) when (error is InvalidDataException or JsonException or InvalidOperationException or FormatException)
+        { throw new ApiException(409, "PRIMITIVE_KEY_LEDGER_INVALID", path, new { error = error.Message }); }
+    }
+
+    static void WriteLedger(string path, Dictionary<int, ProviderData.PrimitiveKeyLedger.Entry> ledger)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, ProviderData.PrimitiveKeyLedger.Serialize(ledger));
+        File.Move(temp, path, true);
     }
 
     static bool Same(PCB.IPCB_Board board, PCB.IPCB_Primitive value, PlaceSpec spec)
@@ -392,7 +440,7 @@ internal static class PcbPrimitiveActions
         catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_ASSEMBLY_DESIGNATORS_ROLLED_BACK"); throw; }
     }
 
-    internal readonly record struct Mech(PCB.V7_LayerBase Id, string Name, string Kind, bool Enabled);
+    internal sealed record Mech(PCB.V7_LayerBase Id, string Name, string Kind, bool Enabled);
     internal readonly record struct Fit(long CenterX, long CenterY, long HeightNm, long StrokeNm, double Rotation);
 
     internal static Mech[] MechanicalLayers(PCB.IPCB_Board board)
@@ -404,7 +452,7 @@ internal static class PcbPrimitiveActions
             var layer = PCB.IPCB_LayerObjectIteratorHelper.LayerObject(iterator);
             if (layer is not PCB.IPCB_MechanicalLayer mechanical)
                 continue;
-            rows.Add(new Mech(PCB.IPCB_LayerObjectHelper.V7_LayerID(layer), layer.GetState_LayerName() ?? "", AltiumEnum.NameOf(PCB.IPCB_MechanicalLayerHelper.GetState_Kind(mechanical)), mechanical.GetState_MechLayerEnabled()));
+            rows.Add(new Mech(PCB.IPCB_LayerObjectHelper.V7_LayerID(layer), layer.GetState_LayerName() ?? "", AltiumEnum.NameOf(PCB.IPCB_MechanicalLayerHelper.GetState_Kind(mechanical)) ?? "", mechanical.GetState_MechLayerEnabled()));
         }
         return [.. rows];
     }
@@ -484,8 +532,8 @@ internal static class PcbPrimitiveActions
         var vertical = heightNm > widthNm;
         var longSide = Math.Max(widthNm, heightNm);
         var shortSide = Math.Min(widthNm, heightNm);
-        var text = AssemblyDesignatorFit.Height(longSide, shortSide, designator.Length);
-        return new Fit(NativeUnits.CoordToNanometers((int)(x1 + (x2 - x1) / 2)), NativeUnits.CoordToNanometers((int)(y1 + (y2 - y1) / 2)), text, AssemblyDesignatorFit.Stroke(text), vertical ? 90 : 0);
+        var text = ProviderData.AssemblyDesignatorFit.Height(longSide, shortSide, designator.Length);
+        return new Fit(NativeUnits.CoordToNanometers((int)(x1 + (x2 - x1) / 2)), NativeUnits.CoordToNanometers((int)(y1 + (y2 - y1) / 2)), text, ProviderData.AssemblyDesignatorFit.Stroke(text), vertical ? 90 : 0);
     }
 
     static void Place(PCB.IPCB_Text text, Fit fit, bool bottom)
@@ -511,7 +559,7 @@ internal static class PcbPrimitiveActions
         var cx = NativeUnits.CoordToNanometers(box.X1 + (box.X2 - box.X1) / 2);
         var cy = NativeUnits.CoordToNanometers(box.Y1 + (box.Y2 - box.Y1) / 2);
         var rotation = ((PCB.IPCB_RectangularPrimitive)text).GetState_Rotation();
-        return AssemblyDesignatorFit.Matches(fit.CenterX, fit.CenterY, fit.HeightNm, fit.Rotation, cx, cy, NativeUnits.CoordToNanometers(text.GetState_Size()), rotation);
+        return ProviderData.AssemblyDesignatorFit.Matches(fit.CenterX, fit.CenterY, fit.HeightNm, fit.Rotation, cx, cy, NativeUnits.CoordToNanometers(text.GetState_Size()), rotation);
     }
 
     // ---------------------------------------------------------------- shared

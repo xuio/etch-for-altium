@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **351**.
+Total actions: **354**.
 
 ## connectivity
 
@@ -184,6 +184,7 @@ Total actions: **351**.
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
 | `pcb.advanced.inspect` | `available` | no | yes | Inspect native pad/via stacks and drills, rigid-flex/bending state, polygons, components and 3D bodies. Coordinates are absolute; the header reports board_origin_nm. |
+| `pcb.assembly_designators.apply` | `available` | yes | yes | Add a centred, body-fitted .Designator string on the assembly mechanical layer for all or selected components (object API); idempotent, refit option, save/reopen readback, rollback. |
 | `pcb.board_setup.inspect` | `available` | no | yes | Read a PcbDoc's stackup, design rules, net/component classes, impedance profiles and drill pairs in the exact input shapes of the typed pcb.*.apply writers. |
 | `pcb.board_shape.apply` | `available` | yes | yes | Set a validated simple polygon board outline with hash-bound state, rollback and native close/reopen read-back; rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards. |
 | `pcb.collision.check` | `available` | no | yes | Read-only native Component Clearance pair verdicts: conservative AABB candidates or declared designator pairs, dominant kind-24 rule + CheckBinaryScope, ActualCheck only when enabled and in scope (shared with pcb.geometry.distance); object records, contact points, fail-closed scope bound. |
@@ -213,6 +214,8 @@ Total actions: **351**.
 | `pcb.panel.apply` | `available` | yes | yes | Create or converge a panel PcbDoc: native embedded board array, outline with rails, fiducials, tooling holes, V-score lines or routed cutouts; save/reopen readback and project membership. |
 | `pcb.panel.inspect` | `available` | no | yes | Inspect a panel PcbDoc: native embedded board arrays (source document, row/column count and spacing, rotation, mirror, origin mode), outline, fiducials, tooling holes, V-score lines and routed cutouts. |
 | `pcb.panel.plan` | `available` | no | yes | Lay out an N x M panel of a source board (rails, fiducials, tooling holes, V-score or routed tabs) and compare it with the panel PcbDoc; a converged panel plans no changes. |
+| `pcb.primitives.apply` | `available` | yes | yes | Place, replace or remove keyed free text, fills, solid regions and coordinates on a layer (net optional) through the object API; key ledger refuses unproven keys; save/reopen readback, rollback. |
+| `pcb.primitives.inspect` | `available` | no | yes | List free PCB text, fills, regions and coordinates (layer/kind filters, compact rows, full=true for native detail); read-only. |
 | `pcb.query` | `available` | no | yes | Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char), HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged. |
 | `pcb.room.apply` | `available` | yes | yes | Apply a conflict-free hash-bound reusable-room replication plan with rollback and close/reopen verification. |
 | `pcb.room.inspect` | `available` | no | yes | Inspect native block-instance component classes, placements and ownership-tagged layout primitives. |
