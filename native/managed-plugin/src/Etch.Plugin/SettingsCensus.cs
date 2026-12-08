@@ -298,14 +298,24 @@ internal static class SettingsCensus
             var afterLoad = ValueFingerprint(client);
             load = new { elapsed_ms = watch.ElapsedMilliseconds, fingerprint_after = afterLoad, unchanged = afterLoad == before };
         }
+        // A probe, not a backup: on 26.12.2.9 the public call returns without writing anything. Say so at the top
+        // level and leave no empty probe folders behind.
+        var written = File.Exists(file);
+        var folderKept = files.Length > 0;
+        if (!folderKept)
+            Directory.Delete(folder);
         return new
         {
             schema = "org.etch.altium-settings-backup-probe",
             version = "1.0.0",
+            outcome = written ? "file-written" : "no-file-written",
+            finding = written
+                ? "Altium wrote the preferences file; this is still a diagnostic, not a supported backup route."
+                : "Altium's SaveSettingsToFiles returned without writing a file; no backup exists. Use settings.export for a settings copy.",
             altium_version = SettingsActions.AltiumVersionStamp(),
             route,
-            folder_relative = Path.GetRelativePath(InstanceConfiguration.WorkRoot, folder),
-            save = new { elapsed_ms = saveMs, file_written = File.Exists(file), files, fingerprint_unchanged = afterSave == before },
+            folder_relative = folderKept ? Path.GetRelativePath(InstanceConfiguration.WorkRoot, folder) : null,
+            save = new { elapsed_ms = saveMs, file_written = written, files, fingerprint_unchanged = afterSave == before },
             load,
             fingerprint_before = before,
             dialogs = "global dialog policy (fail fast); a dialog fails the job with DIALOG_POLICY_UNKNOWN",

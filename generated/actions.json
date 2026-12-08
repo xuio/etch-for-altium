@@ -39,7 +39,7 @@
     },
     {
       "action": "altium.settings.backup_probe",
-      "description": "Probe Altium's own preference backup (IServerInternalOptionsManager.SaveSettingsToFiles) into a new folder under the instance work root, optionally reload the same file (LoadSettingsFromFiles) and compare the settings census fingerprint before and after; dialogs fail fast through the global dialog policy.",
+      "description": "Diagnostic probe, not a backup: call Altium's own preference save (IServerInternalOptionsManager.SaveSettingsToFiles) into a new folder under the instance work root and report outcome file-written or no-file-written (Altium 26.12 writes no file), optionally reload the same file (LoadSettingsFromFiles) and compare the settings census fingerprint before and after; dialogs fail fast through the global dialog policy. For a settings copy use settings.export.",
       "effect": "write-host",
       "family": "system",
       "maturity": "available-diagnostic",
