@@ -1391,7 +1391,11 @@ widen what a request may do.
   3 dash-dotted); `compile-mask` is a rectangle with `corner_internal` and
   `collapsed`. `text` and `note` take `alignment` (`left`, `center`,
   `right`), `text_margin_internal` and `clip_to_rect`; `note` adds `author`
-  and `collapsed`. `image` takes `embedded` (default true; false links the
+  and `collapsed`; notes are always drawn filled, so they take no `solid` or
+  `transparent`. Bool fields left out are written with their defaults
+  (`solid`/`transparent`/`clip_to_rect`/`collapsed` false, `word_wrap`,
+  `show_border`, `keep_aspect`, `embedded` true), and compare expects
+  those same defaults. `image` takes `embedded` (default true; false links the
   file). Readback reports each of these fields. Observed on Altium 26.12:
   `suppress_all=true` stores every native error kind and connection pair
   (read back in `error_kinds` / `connection_pairs`); a subset No ERC is
@@ -1402,7 +1406,10 @@ widen what a request may do.
   operation a `state`: `noop` (already in place), `pending`, `conflict`
   (create over a different object) or `missing` (update of an absent object),
   plus `pending_operation_count` and `converged`. A re-plan after a
-  successful apply is all `noop`. Reusable sheet symbols and native signal-harness
+  successful apply is all `noop`. Compare refuses 409
+  `UNSAVED_DOCUMENT_CHANGES` when the open document has unsaved edits and
+  409 `NATIVE_STATE_STALE` when the file hash differs from
+  `expected_sha256` before or after reading the sheet. Reusable sheet symbols and native signal-harness
   objects are separately promoted writers with their own exact readback rules.
 - Production `schematic.sheet_plan.apply` needs a sealed, single-use approval
   of the exact native plan: write it with `schematic.sheet_plan.plan`
