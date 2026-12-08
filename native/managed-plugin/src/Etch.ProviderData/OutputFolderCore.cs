@@ -149,21 +149,51 @@ public static class OutputFolderCore
             };
     }
 
-    /// <summary>An OutJob container's output folder: a rooted path as given, a relative one under the project folder
-    /// (Windows separators; "." and ".." collapse).</summary>
+    /// <summary>An OutJob container's output folder: a full path (drive or UNC) as given, a relative one under the
+    /// project folder (Windows separators; "." and ".." collapse). Refused: a path rooted without a drive
+    /// (<c>\foo</c>: OUTPUT_PATH_ROOTED_WITHOUT_DRIVE), a drive-relative path (<c>C:foo</c>:
+    /// OUTPUT_PATH_DRIVE_RELATIVE) and a relative path whose ".." leaves the project folder
+    /// (OUTPUT_PATH_OUTSIDE_PROJECT).</summary>
     public static string ResolveBase(string projectFolder, string requested)
     {
         var value = requested.Replace('/', '\\');
-        var rooted = value.Length >= 2 && (value[1] == ':' || value.StartsWith("\\\\", StringComparison.Ordinal));
+        var unc = value.StartsWith("\\\\", StringComparison.Ordinal);
+        if (!unc && value.StartsWith('\\'))
+            throw Refuse("OUTPUT_PATH_ROOTED_WITHOUT_DRIVE", "A folder rooted without a drive resolves against Altium's current drive; give a full path or a folder relative to the project.", requested);
+        if (value.Length >= 2 && value[1] == ':' && (value.Length == 2 || value[2] != '\\'))
+            throw Refuse("OUTPUT_PATH_DRIVE_RELATIVE", "A drive-relative folder resolves against that drive's current directory; give a full path or a folder relative to the project.", requested);
+        var rooted = unc || (value.Length >= 2 && value[1] == ':');
         var parts = new List<string>();
-        foreach (var part in (rooted ? value : projectFolder.Replace('/', '\\').TrimEnd('\\') + "\\" + value).Split('\\'))
+        var floor = 0;
+        if (!rooted)
         {
-            if (part == "." || (part.Length == 0 && parts.Count > 0 && !(parts.Count == 1 && parts[0].Length == 0))) continue;
-            if (part == ".." && parts.Count > 1) { parts.RemoveAt(parts.Count - 1); continue; }
-            parts.Add(part);
+            parts.AddRange(Collapse(projectFolder.Replace('/', '\\').TrimEnd('\\').Split('\\'), 0, null));
+            floor = parts.Count;
         }
+        parts = Collapse(value.Split('\\'), floor, rooted ? null : requested, parts);
         return string.Join("\\", parts);
     }
+
+    private static List<string> Collapse(IEnumerable<string> segments, int floor, string? relativeRequest, List<string>? parts = null)
+    {
+        parts ??= [];
+        foreach (var part in segments)
+        {
+            if (part == "." || (part.Length == 0 && parts.Count > 0 && !(parts.Count == 1 && parts[0].Length == 0))) continue;
+            if (part == "..")
+            {
+                if (relativeRequest is not null && parts.Count <= floor)
+                    throw Refuse("OUTPUT_PATH_OUTSIDE_PROJECT", "A relative output folder must stay inside the project folder; give a full path to write elsewhere.", relativeRequest);
+                if (parts.Count > 1) parts.RemoveAt(parts.Count - 1);
+                continue;
+            }
+            parts.Add(part);
+        }
+        return parts;
+    }
+
+    private static ApprovalInputException Refuse(string code, string message, string requested) =>
+        new(400, code, message) { Details = new JsonObject { ["field"] = "output_path", ["requested"] = requested } };
 
     /// <summary>An output folder for comparison: Windows separators, no trailing separator.</summary>
     public static string NormalizeBase(string? value) => (value ?? "").Replace('/', '\\').TrimEnd('\\');

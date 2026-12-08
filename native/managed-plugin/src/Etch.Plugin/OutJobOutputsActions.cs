@@ -337,6 +337,7 @@ internal static class OutJobOutputsActions
     private static List<object> BuildPlan(IClient client, IProject project, string path, Wanted[] wanted, out bool opened)
     {
         var operations = new List<object>();
+        RefuseSharedValidationContainers(wanted.Where(want => want.Member?.Family == "validation").Select(want => (want.Medium, want.View)));
         opened = false;
         if (!File.Exists(path))
         {
@@ -358,11 +359,16 @@ internal static class OutJobOutputsActions
             if (string.IsNullOrWhiteSpace(bound) || !Path.GetFullPath(bound).Equals(Path.GetFullPath(project.DM_ProjectFullPath()), StringComparison.OrdinalIgnoreCase))
                 operations.Add(new { op = "bind-project", project = project.DM_ProjectFullPath(), current = bound });
             var outputers = Outputers(model);
+            // Existing validation outputs enabled in a wanted container count too: one validation output per container.
+            var validationContainers = wanted.Where(want => want.Member?.Family == "validation").Select(want => want.Medium).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            RefuseSharedValidationContainers(wanted.Where(want => want.Member?.Family == "validation").Select(want => (want.Medium, want.View))
+                .Concat(outputers.Where(value => Etch.ProviderData.OutputFamilyCore.Members.Any(member => member.Family == "validation" && Etch.ProviderData.OutputFamilyCore.SameGenerator(member, value.DM_GeneratorName())))
+                    .SelectMany(value => validationContainers.Where(value.GetEnabledForOutputMedium).Select(container => (container, value.DM_ViewName())))));
             // One add-container per missing container, however many wanted outputs go into it.
-            var plannedContainers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var toAdd = new HashSet<string>(Etch.ProviderData.OutJobOutputPlanCore.ContainersToAdd(media.Keys, wanted.Select(want => want.Medium)), StringComparer.OrdinalIgnoreCase);
             foreach (var want in wanted)
             {
-                if (!media.ContainsKey(want.Medium) && plannedContainers.Add(want.Medium)) operations.Add(new { op = "add-container", name = want.Medium, kind = want.Preset.MediumKind });
+                if (toAdd.Remove(want.Medium)) operations.Add(new { op = "add-container", name = want.Medium, kind = want.Preset.MediumKind });
                 var match = Match(outputers, want);
                 if (match is null)
                 {
@@ -526,6 +532,13 @@ internal static class OutJobOutputsActions
     /// <summary>True when a stored document path names the board file (bare name, relative or full path, any folder).</summary>
     internal static bool NamesBoard(string raw, string board) =>
         !raw.StartsWith('[') && string.Equals(raw.Replace('/', '\\').Split('\\')[^1], board.Replace('/', '\\').Split('\\')[^1], StringComparison.OrdinalIgnoreCase);
+
+    private static void RefuseSharedValidationContainers(IEnumerable<(string Container, string Output)> validationOutputs)
+    {
+        var shared = Etch.ProviderData.OutJobOutputPlanCore.SharedValidationContainers(validationOutputs);
+        if (shared.Count > 0)
+            throw new ApiException(422, "OUTJOB_VALIDATION_CONTAINER_SHARED", "One validation output per container: Altium's validation outputs in one folder overwrite each other's <project>.html report.", new { containers = shared });
+    }
 
     private static WS_Interfaces.IWSM_Outputer? Match(List<WS_Interfaces.IWSM_Outputer> outputers, Wanted want)
     {

@@ -103,8 +103,43 @@ def test_container_output_folders_resolve_against_the_project_folder():
     folders = _check(folders=[
         {"project_folder": r"C:\work\demo", "requested": r"Project Outputs\Fabrication"},
         {"project_folder": r"C:\work\demo\\", "requested": "Project Outputs/Fab/"},
-        {"project_folder": r"C:\work\demo", "requested": r"..\out\.\pdf"},
+        {"project_folder": r"C:\work\demo", "requested": r"out\.\pdf"},
         {"project_folder": r"C:\work\demo", "requested": r"D:\outputs\run1"},
     ])["folders"]
     assert folders == [r"C:\work\demo\Project Outputs\Fabrication", r"C:\work\demo\Project Outputs\Fab",
-                       r"C:\work\out\pdf", r"D:\outputs\run1"]
+                       r"C:\work\demo\out\pdf", r"D:\outputs\run1"]
+
+
+def test_relative_output_folder_may_not_leave_the_project_and_odd_roots_are_refused():
+    folders = _check(folders=[
+        {"project_folder": r"C:\work\demo", "requested": r"..\out\.\pdf"},
+        {"project_folder": r"C:\work\demo", "requested": r"Outputs\..\..\x"},
+        {"project_folder": r"C:\work\demo", "requested": r"Outputs\..\pdf"},
+        {"project_folder": r"C:\work\demo", "requested": r"\outputs"},
+        {"project_folder": r"C:\work\demo", "requested": r"C:outputs"},
+        {"project_folder": r"C:\work\demo", "requested": "C:"},
+        {"project_folder": r"C:\work\demo", "requested": r"\\server\share\out"},
+        {"project_folder": r"C:\work\demo", "requested": r"D:\outputs\..\run2"},
+    ])["folders"]
+    assert folders == [{"error": "OUTPUT_PATH_OUTSIDE_PROJECT"}, {"error": "OUTPUT_PATH_OUTSIDE_PROJECT"}, r"C:\work\demo\pdf",
+                       {"error": "OUTPUT_PATH_ROOTED_WITHOUT_DRIVE"}, {"error": "OUTPUT_PATH_DRIVE_RELATIVE"},
+                       {"error": "OUTPUT_PATH_DRIVE_RELATIVE"}, r"\\server\share\out", r"D:\run2"]
+
+
+def _plan_rules(data):
+    return run_json("outjob-plan-rules", data)
+
+
+def test_one_add_container_per_missing_container():
+    out = _plan_rules({"existing": ["Folder Structure", "PDF"], "wanted": ["Harness PDF", "Harness PDF", "pdf", "Wire List", "harness pdf"], "validation": []})
+    assert out["add_containers"] == ["Harness PDF", "Wire List"]
+
+
+def test_one_validation_output_per_container():
+    out = _plan_rules({"existing": [], "wanted": [], "validation": [
+        {"container": "Validation", "output": "Design Rules Check"},
+        {"container": "validation", "output": "Footprint Comparison Report"},
+        {"container": "DRC", "output": "Design Rules Check"},
+        {"container": "DRC", "output": "design rules check"},
+    ]})
+    assert out["shared_validation_containers"] == {"Validation": ["Design Rules Check", "Footprint Comparison Report"]}

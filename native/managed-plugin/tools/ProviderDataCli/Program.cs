@@ -266,7 +266,11 @@ static int Run(string[] args)
                     }
                     cases.Add(row);
                 }
-                var folders = new JsonArray((spec["folders"] as JsonArray ?? []).Select(item => (JsonNode?)OutputFolderCore.ResolveBase(item!["project_folder"]!.GetValue<string>(), item["requested"]!.GetValue<string>())).ToArray());
+                var folders = new JsonArray((spec["folders"] as JsonArray ?? []).Select(item =>
+                {
+                    try { return (JsonNode?)OutputFolderCore.ResolveBase(item!["project_folder"]!.GetValue<string>(), item["requested"]!.GetValue<string>()); }
+                    catch (ApprovalInputException error) { return new JsonObject { ["error"] = error.Code }; }
+                }).ToArray());
                 Console.WriteLine(new JsonObject { ["members"] = members, ["cases"] = cases, ["folders"] = folders }.ToJsonString()); return 0;
             }
             case "library-output-rules-check":
@@ -649,11 +653,24 @@ static int Run(string[] args)
             }
             case "validation-findings":
             {
-                // Input: {action, action_result, new_error_count, new_errors:[{message_class,source,text,document}]}.
+                // Input: {action, action_result, new_error_count, truncated, new_errors:[{message_class,source,text,document}],
+                // project_text (the .PrjPcb text)}. Output: {run_fails, reason, result (with validation_findings when kept)}.
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 var errors=(raw["new_errors"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new ValidationFindingsCore.NativeError(item["message_class"]?.GetValue<string>()??"",item["source"]?.GetValue<string>()??"",item["text"]?.GetValue<string>()??"",item["document"]?.GetValue<string>()??"")).ToArray();
-                var findings=ValidationFindingsCore.Classify(raw["action"]?.GetValue<string>()??"",raw["action_result"],raw["new_error_count"]?.GetValue<int>()??0,errors);
-                Console.WriteLine(new JsonObject{{"run_fails",findings is null},{"validation_findings",findings}}.ToJsonString());return 0;
+                var capture=new ValidationFindingsCore.Capture(raw["new_error_count"]?.GetValue<int>()??0,raw["truncated"]?.GetValue<bool>()??false,errors);
+                var result=raw["action_result"]?.DeepClone() as JsonObject;
+                var reason=ValidationFindingsCore.Apply(raw["action"]?.GetValue<string>()??"",result,capture,ValidationFindingsCore.ProjectDocuments(raw["project_text"]?.GetValue<string>()??""));
+                Console.WriteLine(new JsonObject{{"run_fails",reason is not null},{"reason",reason},{"result",result}}.ToJsonString());return 0;
+            }
+            case "outjob-plan-rules":
+            {
+                // --spec: {existing:[container], wanted:[container], validation:[{container, output}]}.
+                var raw=ProviderDocuments.Read(Required(options,"spec"));
+                static string[] Names(JsonNode? node)=>(node as JsonArray??[]).Select(item=>item!.GetValue<string>()).ToArray();
+                var add=OutJobOutputPlanCore.ContainersToAdd(Names(raw["existing"]),Names(raw["wanted"]));
+                var shared=OutJobOutputPlanCore.SharedValidationContainers((raw["validation"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["container"]!.GetValue<string>(),item["output"]!.GetValue<string>())));
+                var sharedNode=new JsonObject();foreach(var (key,value) in shared) sharedNode[key]=new JsonArray(value.Select(name=>(JsonNode?)name).ToArray());
+                Console.WriteLine(new JsonObject{{"add_containers",new JsonArray(add.Select(name=>(JsonNode?)name).ToArray())},{"shared_validation_containers",sharedNode}}.ToJsonString());return 0;
             }
             case "post-job-outcome":
             {

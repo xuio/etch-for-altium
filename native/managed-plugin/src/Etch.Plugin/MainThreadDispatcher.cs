@@ -599,7 +599,7 @@ internal sealed class MainThreadDispatcher
                     stage.Restart();
                     profJob?.Stage("finalize");
                     if (outcome == "succeeded" && FailsOnNativeMessageErrors(job.Action) && job.Messages.Delta.NewErrorCount > 0
-                        && !TryReportValidationFindings(job, ref nativeResult))
+                        && !TryReportValidationFindings(job, ref nativeResult, out var findingsRefusal))
                     {
                         outcome = "failed";
                         job.Error = new ApiError("NATIVE_MESSAGES_ERROR", "Altium reported one or more new native errors while the action was running.", new
@@ -607,7 +607,8 @@ internal sealed class MainThreadDispatcher
                             action = job.Action,
                             new_error_count = job.Messages.Delta.NewErrorCount,
                             message_artifact = job.Messages.Artifact?.Path,
-                            result_preserved = Etch.ProviderData.PostJobOutcomeCore.Applies(capability?.Mutating, actionReturned)
+                            result_preserved = Etch.ProviderData.PostJobOutcomeCore.Applies(capability?.Mutating, actionReturned),
+                            validation_findings_refused = job.Action == "outjob.run" ? findingsRefusal : null
                         });
                     }
                     if (capability?.Mutating == true && outcome == "succeeded")
@@ -774,25 +775,33 @@ internal sealed class MainThreadDispatcher
         return null;
     }
 
-    /// <summary>outjob.run whose new native errors all come from its own validation outputs (DRC/ERC/footprint
-    /// comparison findings): the run stays succeeded and the result carries them as <c>validation_findings</c>.</summary>
-    private static bool TryReportValidationFindings(ManagedJob job, ref object? nativeResult)
+    /// <summary>outjob.run whose new native errors are proven findings of its one validation output
+    /// (ValidationFindingsCore): the run stays succeeded and the result carries <c>validation_findings</c>.
+    /// Otherwise the run fails and <paramref name="refusal"/> says why.</summary>
+    private static bool TryReportValidationFindings(ManagedJob job, ref object? nativeResult, out string? refusal)
     {
+        refusal = "not_outjob_run";
         if (job.Action != "outjob.run" || nativeResult is null || job.Messages is null)
             return false;
         try
         {
             var node = nativeResult as System.Text.Json.Nodes.JsonObject ?? JsonSerializer.SerializeToNode(nativeResult) as System.Text.Json.Nodes.JsonObject;
-            var errors = job.Messages.Delta.NewErrors.Select(row => new Etch.ProviderData.ValidationFindingsCore.NativeError(row.MessageClass, row.Source, row.Text, row.Document)).ToArray();
-            if (node is null || Etch.ProviderData.ValidationFindingsCore.Classify(job.Action, node, job.Messages.Delta.NewErrorCount, errors) is not { } findings)
+            var delta = job.Messages.Delta;
+            var capture = new ValidationFindingsCore.Capture(delta.NewErrorCount,
+                delta.AddedTruncated || delta.SeverityCountsTruncated || delta.CurrentCountsTruncated,
+                delta.NewErrors.Select(row => new ValidationFindingsCore.NativeError(row.MessageClass ?? "", row.Source ?? "", row.Text ?? "", row.Document ?? "")).ToArray());
+            var project = node?["project"]?.GetValue<string>();
+            var documents = project is not null && System.IO.File.Exists(project) ? ValidationFindingsCore.ProjectDocuments(System.IO.File.ReadAllText(project)) : [];
+            refusal = ValidationFindingsCore.Apply(job.Action, node, capture, documents);
+            if (refusal is not null)
                 return false;
-            node["validation_findings"] = findings;
             nativeResult = node;
             return true;
         }
-        catch (Exception error) when (error is NotSupportedException or InvalidOperationException or System.Text.Json.JsonException)
+        catch (Exception error) when (error is NotSupportedException or InvalidOperationException or System.Text.Json.JsonException or System.IO.IOException or UnauthorizedAccessException)
         {
             JobErrorLog.Write(job.Id, "validation-findings", error.ToString());
+            refusal = "classification_failed";
             return false;
         }
     }

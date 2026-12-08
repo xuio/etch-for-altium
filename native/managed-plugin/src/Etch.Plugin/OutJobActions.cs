@@ -643,7 +643,10 @@ internal static class OutJobActions
     {
         if (requested is null || requested.Length == 0) return requested;
         var folder = Path.GetDirectoryName(project.DM_ProjectFullPath()) ?? throw new ApiException(422, "PROJECT_FOLDER_UNAVAILABLE", project.DM_ProjectFullPath());
-        return ServerConfig.Load().RequireAllowedPath(Etch.ProviderData.OutputFolderCore.ResolveBase(folder, requested));
+        string resolved;
+        try { resolved = Etch.ProviderData.OutputFolderCore.ResolveBase(folder, requested); }
+        catch (Etch.ProviderData.ApprovalInputException error) { throw new ApiException(error.Status, error.Code, error.Message, (object?)error.Details); }
+        return ServerConfig.Load().RequireAllowedPath(resolved);
     }
 
     internal static object Apply(IClient client, JsonElement parameters)
