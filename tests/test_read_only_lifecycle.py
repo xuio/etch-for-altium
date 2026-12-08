@@ -67,12 +67,13 @@ def test_flag_is_cleared_only_with_unchanged_file_and_fingerprint_and_never_save
     finish = _body(text, "internal JsonObject? Finish()")
     assert finish.index("Refusal(") < finish.index("SetModified(false)")
     assert "DoSafeFileSave" not in text and "SetModified(true)" not in text
-    restore = _body(text, "internal static bool TryRestore(")
+    restore = _body(text, "internal static bool TryRestore(IServerDocument document, string path, string hashBefore, string hashAfter, string? fingerprintBefore, out")
     assert restore.index("Refusal(") < restore.index("SetModified(false)")
     begin = _body(text, "internal static ReadOnlyJobFlags? Begin(")
     assert "document.GetModified()" in begin  # only documents that were clean when the read began
-    fingerprint = _body(text, "internal static string? Fingerprint(")
+    fingerprint = _body(text, "internal static string? Fingerprint(") + _body(text, "internal static string? PcbFingerprintText(")
     assert '"eViolationObject"' in fingerprint and '"eConnectionObject"' in fingerprint
+    assert "ReadOnlyFlagsCore.WithoutDerivedExtent(PcbBoardFinishActions.Fingerprint(board, value))" in fingerprint
     # Same-size edits: text strings, designator/comment, rule descriptors; SchDoc strings and parameter values.
     assert "PcbContent(value)" in fingerprint and "SchContent(path)" in fingerprint
     pcb = _body(text, "private static string PcbContent(")

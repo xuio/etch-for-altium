@@ -131,10 +131,47 @@ def test_replanning_with_altium_rounding_gives_no_moves(tmp_path):
     assert far["moves"]
 
 
-def test_validate_placement_clears_the_drc_flag_only_through_the_guarded_restore():
+def test_fingerprint_leaves_out_derived_net_and_diff_pair_extents():
+    """A net's box is 0,0,0,0 after the open and its members' extent after DRC (1.8.4 self test): not a design edit."""
+    lines = ["JKPEMPXO|eNetObject|0|Top Layer||24914606,21643268,36684606,37703268",
+             "RAWGFRBG|eDifferentialPairObject|0|Top Layer||30124606,22938268,32327401,29229961",
+             "ABCDEFGH|ePadObject|0|Top Layer|GND|1,2,3,4",
+             "ABCDEFGH|eViaObject|0|Multi Layer|GND|1,2,3,4|5,6,7,8",
+             "short|eNetObject"]
+    assert check(*({"kind": "without_derived_extent", "line": line} for line in lines)) == [
+        "JKPEMPXO|eNetObject|0|Top Layer||", "RAWGFRBG|eDifferentialPairObject|0|Top Layer||", lines[2], lines[3], lines[4]]
+
+
+def test_drc_read_flag_outcome():
+    """validate_placement after DRC: a document the action opened itself never stays open and modified (the self test
+    left its PcbDoc blocking the instance); one that was open before keeps its flag unless the restore proves it clean."""
+    def case(initially, now, opened, refusal):
+        return {"kind": "drc_read_flag", "initially_modified": initially, "modified_now": now, "opened_by_action": opened, "refusal": refusal}
+    assert check(
+        case(False, False, True, None),                        # DRC left no flag
+        case(True, True, True, "in-memory-changed"),           # modified before: never touched
+        case(True, True, False, None),
+        case(False, True, True, None),                         # restore proved it clean: lifecycle closes it
+        case(False, True, False, None),
+        case(False, True, True, "in-memory-changed"),          # opened here, file unchanged: close without saving
+        case(False, True, True, "in-memory-unverifiable"),
+        case(False, True, True, "action-not-allowed"),
+        case(False, True, True, "flag-did-not-clear"),
+        case(False, True, True, "file-hash-changed"),          # the file changed: keep and report
+        case(False, True, True, "file-unreadable"),
+        case(False, True, False, "in-memory-changed"),         # the user's open document: keep and report
+    ) == ["unchanged", "unchanged", "unchanged", "restored", "restored", "discard-close", "discard-close", "discard-close",
+          "discard-close", "kept-modified", "kept-modified", "kept-modified"]
+
+
+def test_validate_placement_settles_the_drc_flag_through_the_guarded_restore():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbComponentStateActions.cs").read_text(encoding="utf-8")
     body = text[text.index("internal static object ValidatePlacement("):]
     body = body[:body.index("bool MainPassMatches(")]
     assert "SetModified(false)" not in body
-    assert body.index("ReadOnlyJobFlags.Fingerprint(nativePath)") < body.index("PcbActions.RunDrc(") < body.index("ReadOnlyJobFlags.TryRestore(validated, nativePath")
+    assert body.index("var openedByAction = IClientHelper.GetDocumentByPath(") < body.index("var inspect = Inspect(")
+    assert body.index("ReadOnlyJobFlags.Fingerprint(nativePath)") < body.index("PcbActions.RunDrc(") < body.index("SettleDrcReadFlag(client, nativePath")
+    settle = text[text.index("private static JsonObject SettleDrcReadFlag("):text.index("private static string? ComponentClassName(")]
+    assert settle.index("ReadOnlyJobFlags.TryRestore(") < settle.index("ReadOnlyFlagsCore.DrcReadFlagOutcome(") < settle.index('outcome == "discard-close"')
+    assert "Save" not in settle.replace("without saving", "").replace("Never saves", "")

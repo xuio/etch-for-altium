@@ -153,6 +153,11 @@ which always share one version number.
 
 ### Fixed
 
+- `pcb.components.validate_placement` (and the `pcb-state` self test) left the board it opened open and marked
+  modified after its DRC, and the open document then blocked every later job until Altium restarted. Net and
+  differential-pair extents, which Altium computes on demand, no longer count as a design change for the
+  modified-flag restore; a board the action opened itself is closed without saving when the restore still
+  refuses and the file is unchanged. The reply reports the outcome in `modified_flag`.
 - SchLib apply accepted footprint model names only without `/` (`RB8/3.5` is a valid Altium footprint name; the
   name is a record value in the SchLib, not a storage key), refused zero-size ellipses that Altium's own symbols
   contain, wrote unnamed pins as `0`, and treated an empty symbol description read back as unset as a mismatch.
