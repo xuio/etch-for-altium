@@ -258,6 +258,8 @@ internal static class ManagedActions
         "schematic.component_links.inspect" => SchematicComponentLinkActions.Inspect(client, parameters),
         "schematic.component_links.plan" => SchematicComponentLinkActions.Plan(client, parameters),
         "schematic.component_links.apply" => SchematicComponentLinkActions.Apply(client, parameters),
+        "schematic.pin_swap_groups.inspect" => SchematicPinSwapGroupActions.Inspect(client, parameters),
+        "schematic.pin_swap_groups.apply" => SchematicPinSwapGroupActions.Apply(client, parameters),
         "schematic.library.make" => LibraryUpdateActions.MakeSchematicLibrary(client, parameters),
         "schematic.parts_update.plan" => LibraryUpdateActions.SchematicPlan(client, parameters),
         "schematic.parts_update.apply" => LibraryUpdateActions.SchematicApply(client, parameters),

@@ -873,7 +873,7 @@ internal static partial class AnnotationSwapActions
                 }
                 else if (executionCommand is not null)
                     blockers.Add(Blocker("PIN_SWAPPER_COMMAND_WITH_NATIVE_ROUTE", executionCommand));
-                var componentFlags = pcbFlags.Where(value => value["source_unique_id"]!.GetValue<string>().Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var componentFlags = pcbFlags.Where(value => value["source_unique_id"]!.GetValue<string>().Equals(PcbUid(context.Mirror, uid), StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (componentFlags.Length != 1)
                     blockers.Add(Blocker("PCB_SWAP_TARGET_LINK_INVALID", uid));
                 else if ((mode is "pin" or "pair") && !componentFlags[0]["enable_pin_swapping"]!.GetValue<bool>())
@@ -950,7 +950,7 @@ internal static partial class AnnotationSwapActions
                             var owner = context.Mirror["pcb_pad_owner_readback"]!.AsArray().OfType<JsonObject>().SingleOrDefault(value => value["kind"]?.GetValue<string>() == "pad" && string.Equals(value["pad_unique_id"]?.GetValue<string>(), pad.UniqueId, StringComparison.OrdinalIgnoreCase));
                             if (owner is null || string.IsNullOrWhiteSpace(owner["owner_unique_id"]?.GetValue<string>()) || string.IsNullOrWhiteSpace(owner["owner_source_unique_id"]?.GetValue<string>()))
                                 blockers.Add(Blocker("PCB_SWAP_PAD_OWNERSHIP_MISSING", $"{pairKey}/{pad.UniqueId}/{pad.Net}"));
-                            else if (StableUid(owner["owner_source_unique_id"]?.GetValue<string>()).Equals(uid, StringComparison.OrdinalIgnoreCase))
+                            else if (StableUid(owner["owner_source_unique_id"]?.GetValue<string>()).Equals(PcbUid(context.Mirror, uid), StringComparison.OrdinalIgnoreCase))
                             {
                                 // A locked (non-moveable) pad of the swapped component must
                                 // block the plan; the swap rewrites exactly these pads' nets.
@@ -1221,7 +1221,7 @@ internal static partial class AnnotationSwapActions
             foreach (var operation in operations.Where(value => Required(value, "kind") == "swap"))
             {
                 var uid = Required(operation, "source_unique_id");
-                var components = PcbComponents(board, context.PcbPath).Where(value => StableUid(value.GetState_SourceUniqueId()).Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var components = PcbComponents(board, context.PcbPath).Where(value => StableUid(value.GetState_SourceUniqueId()).Equals(PcbUid(context.Mirror, uid), StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (components.Length != 1)
                     throw new ApiException(422, "PCB_SWAP_TARGET_LINK_INVALID", uid, new
                     {
@@ -1286,7 +1286,7 @@ internal static partial class AnnotationSwapActions
         foreach (var operation in operations.Where(value => Required(value, "kind") == "swap"))
         {
             var uid = Required(operation, "source_unique_id");
-            var components = PcbComponents(board, context.PcbPath).Where(value => StableUid(value.GetState_SourceUniqueId()).Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var components = PcbComponents(board, context.PcbPath).Where(value => StableUid(value.GetState_SourceUniqueId()).Equals(PcbUid(context.Mirror, uid), StringComparison.OrdinalIgnoreCase)).ToArray();
             if (components.Length != 1)
                 throw new ApiException(422, "PCB_SWAP_TARGET_LINK_INVALID", uid, new
                 {
@@ -1532,7 +1532,7 @@ internal static partial class AnnotationSwapActions
         foreach (var operation in plan["operations"]!.AsArray().OfType<JsonObject>().Where(value => value["kind"]?.GetValue<string>() == "swap"))
         {
             var uid = operation["source_unique_id"]!.GetValue<string>();
-            var matches = PcbComponents(board, context.PcbPath).Where(value => StableUid(value.GetState_SourceUniqueId()).Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var matches = PcbComponents(board, context.PcbPath).Where(value => StableUid(value.GetState_SourceUniqueId()).Equals(PcbUid(context.Mirror, uid), StringComparison.OrdinalIgnoreCase)).ToArray();
             if (matches.Length != 1)
                 throw new ApiException(422, "PCB_SWAP_TARGET_LINK_INVALID", uid, new
                 {
@@ -1557,7 +1557,7 @@ internal static partial class AnnotationSwapActions
 
     private static JsonArray ConfigurePcbSwapMetadata(IClient client, NativeContext context, JsonElement[] operations, JsonObject plan)
     {
-        var targetUids = operations.Where(value => Required(value, "kind") == "swap").Select(value => Required(value, "source_unique_id")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var targetUids = operations.Where(value => Required(value, "kind") == "swap").Select(value => PcbUid(context.Mirror, Required(value, "source_unique_id"))).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (targetUids.Count == 0)
             return [];
         var pairEndpointKeys = operations.Where(value => Required(value, "kind") == "swap" && Required(value, "mode") == "pair").SelectMany(value => Array(value, "pin_pairs").SelectMany(pair => new[] { Endpoint(pair, "left"), Endpoint(pair, "right") }.Select(endpoint => $"{Required(value, "source_unique_id")}/{endpoint.PartId}/{endpoint.Pin}"))).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1647,7 +1647,7 @@ internal static partial class AnnotationSwapActions
             foreach (var operation in operations.Where(value => registerPinPairs && Required(value, "kind") == "swap" && Required(value, "mode") != "pair"))
             {
                 var uid = Required(operation, "source_unique_id");
-                var component = components.Single(value => StableUid(value.GetState_SourceUniqueId()).Equals(uid, StringComparison.OrdinalIgnoreCase));
+                var component = components.Single(value => StableUid(value.GetState_SourceUniqueId()).Equals(PcbUid(context.Mirror, uid), StringComparison.OrdinalIgnoreCase));
                 foreach (var pair in Array(operation, "pin_pairs"))
                 {
                     var leftEndpoint = Endpoint(pair, "left");
@@ -1878,12 +1878,37 @@ internal static partial class AnnotationSwapActions
                 issues.Add($"PCB UID {group.Key} occurs {group.Count()} times");
         var pcb = pcbRows.Where(row => row.Uid.Length > 0).GroupBy(row => row.Uid, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().Designator, StringComparer.OrdinalIgnoreCase);
         foreach (var uid in schematic.Keys.Except(pcb.Keys, StringComparer.OrdinalIgnoreCase))
+        {
+            // A multi-part component links through one part's UID; its other parts are linked when exactly
+            // one sibling part (same designator) carries the PCB link with that designator.
+            var physical = PcbUid(context.Mirror, uid);
+            if (!physical.Equals(uid, StringComparison.OrdinalIgnoreCase) && pcb.TryGetValue(physical, out var linkedDesignator) && linkedDesignator.Equals(schematic[uid], StringComparison.OrdinalIgnoreCase))
+                continue;
             issues.Add($"schematic UID {uid} has no PCB link");
+        }
         foreach (var uid in pcb.Keys.Except(schematic.Keys, StringComparer.OrdinalIgnoreCase))
             issues.Add($"PCB UID {uid} has no schematic link");
         var links = schematic.Keys.Intersect(pcb.Keys, StringComparer.OrdinalIgnoreCase).ToDictionary(uid => uid, uid => (Designator: schematic[uid], PcbDesignator: pcb[uid]), StringComparer.OrdinalIgnoreCase);
         return new(links, issues.Order(StringComparer.Ordinal).ToArray());
     }
+    /// <summary>The PCB-linked UID of the physical component that owns schematic part <paramref name="uid"/>: the UID
+    /// itself when the board carries it, else the single sibling part (same designator, multi-part component) the board
+    /// carries; otherwise the UID unchanged (the link checks then report it).</summary>
+    internal static string PcbUid(JsonObject mirror, string uid)
+    {
+        var pcbUids = mirror["pcb_component_swap_settings"]?.AsArray().OfType<JsonObject>().Select(value => value["source_unique_id"]?.GetValue<string>() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>();
+        if (pcbUids.Contains(uid))
+            return uid;
+        var parts = mirror["parts"]?.AsArray().OfType<JsonObject>().ToArray() ?? System.Array.Empty<JsonObject>();
+        var owner = parts.FirstOrDefault(value => (value["source_unique_id"]?.GetValue<string>() ?? "").Equals(uid, StringComparison.OrdinalIgnoreCase));
+        if (owner is null || (owner["max_part_count"]?.GetValue<int>() ?? 1) < 2)
+            return uid;
+        var designator = owner["designator"]?.GetValue<string>() ?? "";
+        var linked = parts.Where(value => (value["designator"]?.GetValue<string>() ?? "").Equals(designator, StringComparison.OrdinalIgnoreCase) && (value["max_part_count"]?.GetValue<int>() ?? 1) > 1)
+            .Select(value => value["source_unique_id"]?.GetValue<string>() ?? "").Where(pcbUids.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return linked.Length == 1 ? linked[0] : uid;
+    }
+
     private static void RequireCompleteLinks(LinkSnapshot snapshot)
     {
         if (snapshot.Issues.Length > 0)
