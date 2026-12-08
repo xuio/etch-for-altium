@@ -472,14 +472,10 @@ def test_no_list_loaded_is_named(remote, monkeypatch):
     assert why[1]["text"].endswith("on this etch instance")
 
 
-def test_local_mode_counts_a_maintainer_record_only_for_its_etch_version(store):
-    """Local mode (the client file is the plugin's file): the same rule as the plugin's check."""
-    compat.append_record("maintainer", ["pcb"], "maintainer list serial 6", "", {"serial": 6}, build=BUILD,
-                         etch_version="1.8.2")
-    compat.append_record("selftest", ["library"], "alice", "r", {"sha256": "0" * 64, "basis": "routes"}, build=BUILD,
-                         etch_version="1.8.2")
+def test_local_mode_counts_records_like_the_plugin_whichever_etch_version_wrote_them(store):
+    """Local mode (the client file is the plugin's file): the plugin's rule, a record qualifies the build it names."""
+    compat.append_record("maintainer", ["pcb"], "maintainer list serial 2", "", {"serial": 2}, build=BUILD,
+                         etch_version="1.8.0")
     states = compat.family_states(_summary(etch_version="1.8.4"), compat.load_records())
-    assert {name: value["qualification"] for name, value in states.items()} == {"library": "selftest",
-                                                                               "pcb": "unqualified"}
-    states = compat.family_states(_summary(etch_version="1.8.2"), compat.load_records())
-    assert states["pcb"]["qualification"] == "maintainer"
+    assert {name: value["qualification"] for name, value in states.items()} == {"library": "unqualified",
+                                                                               "pcb": "maintainer"}

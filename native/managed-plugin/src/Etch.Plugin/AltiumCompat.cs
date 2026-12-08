@@ -167,7 +167,7 @@ internal static class AltiumCompat
     }
 
     internal static Dictionary<string, (string Kind, string? At)> Qualification(Snapshot snapshot, IEnumerable<string> families) =>
-        AltiumCompatCore.Qualification(Records(out _), snapshot.AltiumVersion, snapshot.Modules, families, EtchVersion);
+        AltiumCompatCore.Qualification(Records(out _), snapshot.AltiumVersion, snapshot.Modules, families);
 
     // ---------------------------------------------------------------- dispatcher preflight
 

@@ -95,16 +95,13 @@ internal static class AltiumCompatCore
         record?["families"] is JsonArray families ? families.Where(f => f?.GetValueKind() == JsonValueKind.String).Select(f => (string)f!).ToArray() : [];
 
     /// <summary>{family: (kind, at)} of the best applying record per family (maintainer, then selftest, then manual);
-    /// families without one are absent (unqualified). With <paramref name="etchVersion"/>, a maintainer record counts only for
-    /// the etch version whose list entry it came from (the list qualifies an etch version on a build, like the client's check).</summary>
+    /// families without one are absent (unqualified).</summary>
     internal static Dictionary<string, (string Kind, string? At)> Qualification(IEnumerable<JsonNode?> records, string altiumVersion,
-        IReadOnlyDictionary<string, string> running, IEnumerable<string> families, string? etchVersion = null)
+        IReadOnlyDictionary<string, string> running, IEnumerable<string> families)
     {
         if (!Supported(altiumVersion))
             return new Dictionary<string, (string, string?)>(StringComparer.Ordinal);   // no record qualifies an unsupported Altium
-        var applying = records.Where(r => Applies(r, altiumVersion, running) && Array.IndexOf(Kinds, (string?)r!["kind"]) >= 0
-                && !(etchVersion is not null && (string?)r!["kind"] == "maintainer"
-                     && !(r!["etch_version"]?.GetValueKind() == JsonValueKind.String && (string?)r!["etch_version"] == etchVersion)))
+        var applying = records.Where(r => Applies(r, altiumVersion, running) && Array.IndexOf(Kinds, (string?)r!["kind"]) >= 0)
             .OrderBy(r => Array.IndexOf(Kinds, (string?)r!["kind"])).ToArray();
         var result = new Dictionary<string, (string, string?)>(StringComparer.Ordinal);
         foreach (var family in families)

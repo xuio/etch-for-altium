@@ -125,14 +125,6 @@ if (loaded.Count > 0 && altiums.Count > 0)
     Case("qualification: selftest wins over manual, other builds ignored, unknown family unqualified",
         q["pcb"].Kind == "selftest" && q["schematic"].Kind == "manual" && !q.ContainsKey("library"));
     Case("maintainer wildcard qualifies every family", AltiumCompatCore.Qualification([Rec("maintainer", "26.12.2.9", "*")], "26.12.2.9", running, ["pcb", "x"]).Count == 2);
-    JsonNode Listed(string kind, string etch) { var r = Rec(kind, "26.12.2.9", "*"); r["etch_version"] = etch; return r; }
-    Case("a maintainer record of another etch version qualifies nothing on this etch",
-        AltiumCompatCore.Qualification([Listed("maintainer", "1.8.2")], "26.12.2.9", running, ["pcb"], "1.8.4").Count == 0
-        && AltiumCompatCore.Qualification([Rec("maintainer", "26.12.2.9", "*")], "26.12.2.9", running, ["pcb"], "1.8.4").Count == 0);
-    Case("a maintainer record of this etch version qualifies",
-        AltiumCompatCore.Qualification([Listed("maintainer", "1.8.4")], "26.12.2.9", running, ["pcb"], "1.8.4")["pcb"].Kind == "maintainer");
-    Case("self-test and manual records of another etch version still qualify the build",
-        AltiumCompatCore.Qualification([Listed("selftest", "1.8.2"), Listed("manual", "1.8.0")], "26.12.2.9", running, ["pcb"], "1.8.4")["pcb"].Kind == "selftest");
 
     var ok = SurfaceVerdict.Compatible;
     var broken = new SurfaceVerdict("incompatible", [new SurfaceReason("method", "PCB.IPCB_Board", "X", "member-missing")], []);

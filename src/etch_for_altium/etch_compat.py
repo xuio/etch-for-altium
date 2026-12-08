@@ -187,18 +187,10 @@ def records_for(altium_version: str, modules_sha256: Mapping[str, str], *, recor
     return [record for record in records if applies(record, altium_version, modules_sha256)]
 
 
-def counts_for(record: Mapping[str, Any], etch_version: str | None) -> bool:
-    """A ``maintainer`` record speaks only for the etch version whose list entry it came from (the list qualifies an
-    etch version on an Altium build); self-test and manual records qualify the build. No ``etch_version``: all count."""
-    return not (etch_version and record.get("kind") == "maintainer" and record.get("etch_version") != etch_version)
-
-
-def family_qualification(records: Iterable[Mapping[str, Any]], families: Iterable[str], *,
-                         etch_version: str | None = None) -> dict[str, dict | None]:
-    """``{family: best record or None}`` (maintainer before selftest before manual); with ``etch_version``, maintainer
-    records of other etch versions are skipped (like the plugin's check)."""
-    ordered = sorted((record for record in records if counts_for(record, etch_version)),
-                     key=lambda record: _RANK.get(str(record.get("kind")), 99))
+def family_qualification(records: Iterable[Mapping[str, Any]], families: Iterable[str]) -> dict[str, dict | None]:
+    """``{family: best record or None}`` (maintainer before selftest before manual), the plugin's rule: a record
+    qualifies the Altium build it names, whichever etch version wrote it."""
+    ordered = sorted(records, key=lambda record: _RANK.get(str(record.get("kind")), 99))
     result: dict[str, dict | None] = {}
     for family in families:
         result[family] = next((dict(record) for record in ordered
@@ -265,8 +257,7 @@ def family_states(summary: Mapping[str, Any], records: list[dict] | None, *, rec
                      "at": (value or {}).get("record_at"), "by": None} for name, value in families.items()}
     if records is None or not summary.get("modules_sha256") or (not records_are_plugins and _plugin_answers(summary)):
         return states
-    local = family_qualification(records_for(version, summary["modules_sha256"], records=records), families,
-                                 etch_version=summary.get("etch_version"))
+    local = family_qualification(records_for(version, summary["modules_sha256"], records=records), families)
     for name in families:
         best = local[name]
         if best:
@@ -286,8 +277,7 @@ def summary_line(summary: Mapping[str, Any], records: list[dict] | None = None, 
               for name, value in family_states(summary, records, records_are_plugins=records_are_plugins).items()}
     qualified = [name for name, state in states.items() if state != "unqualified"]
     kinds = sorted({states[name] for name in qualified}, key=lambda kind: _RANK.get(kind, 99))
-    smoke = smoke_only_kinds([r for r in records_for(version, summary.get("modules_sha256") or {}, records=records)
-                              if counts_for(r, summary.get("etch_version"))]
+    smoke = smoke_only_kinds(records_for(version, summary.get("modules_sha256") or {}, records=records)
                              if records is not None and summary.get("modules_sha256") else [])
     # "API surface compatible" is a static check (names, types, members): it says nothing about behaviour. The
     # behavioural result is the write qualification after it.
