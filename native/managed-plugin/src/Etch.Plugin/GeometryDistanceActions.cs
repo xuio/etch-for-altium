@@ -100,6 +100,7 @@ internal static class GeometryDistanceActions
                 pair = new[] { shapeA, shapeB },
                 layer = a.Record.layer,
                 authority = Authority,
+                resolved_by = new { first = a.Form, second = b.Form },
                 distance_internal = forward,
                 distance_nm = NativeUnits.CoordToNanometers(forward),
                 distance_mm = NativeUnits.CoordToMillimeters(forward),
@@ -138,7 +139,7 @@ internal static class GeometryDistanceActions
     private static Target Resolve(IClient client, PCB.IPCB_Board board, string path, string sha, string field, JsonElement target, Func<List<PCB.IPCB_Primitive>> objects)
     {
         if (target.TryGetProperty("locator", out var locator))
-            return ResolveLocator(client, path, field, locator);
+            return ResolveLocator(client, board, path, sha, field, locator, objects);
         List<PCB.IPCB_Primitive> matches;
         object query;
         if (JsonFields.String(target, "unique_id") is { } uid)
@@ -172,7 +173,7 @@ internal static class GeometryDistanceActions
 
     /// <summary>An object-record locator (or a whole record) from pcb.query / altium.selection.get:
     /// resolved by its identity and re-validated by fingerprint through the shared selection resolver.</summary>
-    private static Target ResolveLocator(IClient client, string path, string field, JsonElement locator)
+    private static Target ResolveLocator(IClient client, PCB.IPCB_Board board, string path, string sha, string field, JsonElement locator, Func<List<PCB.IPCB_Primitive>> objects)
     {
         if (locator.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "LOCATOR_INVALID", $"{field}.locator must be an object-record locator or record.");
@@ -189,17 +190,37 @@ internal static class GeometryDistanceActions
         {
             case "unchanged" when resolved.native is PCB.IPCB_Primitive primitive && verdict.current is not null:
                 return new Target(field, primitive, verdict.current, "locator");
-            case "missing":
-                throw new ApiException(404, "DISTANCE_TARGET_NOT_FOUND", $"{field}.locator no longer resolves.", new { field, verdict });
+            case "missing" or "unverifiable":
+                // Track/text GUIDs regenerate on every open of an unchanged file, so a guid (or fingerprint_only) locator from an
+                // earlier open never resolves by identity. Fall back to the reopen-stable geometry key.
+                return ByGeometryKey(board, path, sha, field, parsed[0], verdict, objects);
             case "ambiguous":
                 throw new ApiException(409, "DISTANCE_TARGET_AMBIGUOUS", $"{field}.locator identity matches several objects.", new { field, verdict });
             case "changed":
                 throw new ApiException(409, "DISTANCE_TARGET_CHANGED", $"{field} changed since its locator was read ({string.Join(", ", verdict.changed_fields)}).", new { field, verdict });
-            case "unverifiable":
-                throw new ApiException(409, "DISTANCE_TARGET_UNVERIFIABLE", $"{field}.locator is fingerprint_only and cannot be resolved to one primitive.", new { field, verdict });
             default:
                 throw new ApiException(422, "DISTANCE_TARGET_UNRESOLVED", $"{field}.locator resolved with status {verdict.status}.", new { field, verdict });
         }
+    }
+
+    /// <summary>Reopen-stable locator fallback: the locator fingerprint hashes kind, object type, designator, pad, net, layer,
+    /// bounds, owner, geometry and lock state, and no GUID, so it names the same primitive across opens of an unchanged file.
+    /// Exactly one primitive of the same kind with that key resolves; several fail as ambiguous, none as not found
+    /// (a moved or edited primitive no longer matches, so a stale locator never resolves to a changed object).</summary>
+    private static Target ByGeometryKey(PCB.IPCB_Board board, string path, string sha, string field, SelectionActions.Target target, SelectionActions.Verdict verdict, Func<List<PCB.IPCB_Primitive>> objects)
+    {
+        var key = target.locator.fingerprint_sha256;
+        var violation = (int)AltiumEnum.Value<PCB.TObjectId>("eViolationObject");
+        var matches = objects().Where(value => value.Internal_GetState_ObjectID() != violation)
+            .Select(value => (primitive: value, record: ObjectRecords.Pcb(board, value, path, sha)))
+            .Where(item => (target.kind is null || item.record.kind == target.kind) && item.record.locator.fingerprint_sha256 == key).Take(17).ToArray();
+        if (matches.Length == 0)
+            throw new ApiException(404, "DISTANCE_TARGET_NOT_FOUND", $"{field}.locator no longer resolves, by identity or by geometry key (the primitive was moved, edited or deleted).",
+                new { field, verdict, geometry_key = key });
+        if (matches.Length > 1)
+            throw new ApiException(409, "DISTANCE_TARGET_AMBIGUOUS", $"{field}.locator geometry key matches {matches.Length}{(matches.Length > 16 ? "+" : "")} primitives; pass a fresh locator from pcb.query.",
+                new { field, verdict, geometry_key = key, candidates = matches.Take(16).Select(item => item.record).ToArray() });
+        return new Target(field, matches[0].primitive, matches[0].record, "locator_geometry_key");
     }
 
     // ---------------------------------------------------------------- gates

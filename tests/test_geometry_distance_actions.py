@@ -15,7 +15,7 @@ def test_contract_params_and_error_codes():
     assert 'JsonFields.Only(parameters, "pcb.geometry.distance params", "path", "first", "second", "rule_check")' in SOURCE
     assert '"unique_id", "component", "pad", "locator"' in SOURCE
     assert 'JsonFields.Bool(parameters, "rule_check", false)' in SOURCE
-    for code in ["DISTANCE_TARGET_AMBIGUOUS", "DISTANCE_TARGET_NOT_FOUND", "DISTANCE_TARGET_CHANGED", "DISTANCE_TARGET_UNVERIFIABLE",
+    for code in ["DISTANCE_TARGET_AMBIGUOUS", "DISTANCE_TARGET_NOT_FOUND", "DISTANCE_TARGET_CHANGED",
                  "DISTANCE_SHAPE_UNSUPPORTED", "DISTANCE_LAYER_CONTEXT_UNPROVEN", "DISTANCE_LAYERS_DISJOINT", "DISTANCE_ASYMMETRIC",
                  "DISTANCE_NONPHYSICAL", "DISTANCE_MUTATED_FILE", "DISTANCE_LOCATOR_DOCUMENT_MISMATCH", "DISTANCE_SAME_OBJECT"]:
         assert f'"{code}"' in SOURCE, code
@@ -32,8 +32,26 @@ def test_records_come_only_from_the_shared_object_record():
     # Locators are re-validated by the shared resolver (fingerprint compare), never re-implemented.
     assert "SelectionActions.ParseTargets(" in SOURCE and "SelectionActions.Resolve(" in SOURCE
     locator = section("private static Target ResolveLocator(", "// ---------------------------------------------------------------- gates")
-    assert 'case "unchanged" when' in locator and 'case "changed":' in locator and 'case "unverifiable":' in locator
+    assert 'case "unchanged" when' in locator and 'case "changed":' in locator
     assert locator.index("DISTANCE_LOCATOR_DOCUMENT_MISMATCH") < locator.index("SelectionActions.Resolve(")
+
+
+def test_locator_survives_reopen_through_the_geometry_key():
+    # Track GUIDs regenerate on every open of an unchanged file: an identity miss (or a fingerprint_only locator)
+    # falls back to a unique fingerprint match; GUID stays the fast path, a changed fingerprint never resolves.
+    locator = section("private static Target ResolveLocator(", "private static Target ByGeometryKey(")
+    assert 'case "missing" or "unverifiable":' in locator and "ByGeometryKey(" in locator
+    assert locator.index("SelectionActions.Resolve(") < locator.index("ByGeometryKey(")
+    assert "DISTANCE_TARGET_UNVERIFIABLE" not in SOURCE
+    key = section("private static Target ByGeometryKey(", "// ---------------------------------------------------------------- gates")
+    assert "item.record.locator.fingerprint_sha256 == key" in key and "item.record.kind == target.kind" in key
+    assert key.index("matches.Length == 0") < key.index("matches.Length > 1") < key.index('"locator_geometry_key"')
+    assert '"DISTANCE_TARGET_AMBIGUOUS"' in key and '"DISTANCE_TARGET_NOT_FOUND"' in key and "eViolationObject" in key
+    assert "resolved_by = new { first = a.Form, second = b.Form }" in SOURCE
+    # The fingerprint the key relies on carries no GUID or unique id.
+    records = (POC / "ObjectRecords.cs").read_text()
+    fingerprint = next(line for line in records.splitlines() if "var fingerprint = CanonicalJson.Hash(new { kind, id, designator, pad," in line)
+    assert "guid" not in fingerprint.lower() and "unique" not in fingerprint.lower()
 
 
 def test_both_orders_and_cross_layer_value_never_returned():

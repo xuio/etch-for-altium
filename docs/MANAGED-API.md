@@ -3621,7 +3621,14 @@ each target is exactly one of `{unique_id}`, `{component, pad}` (designator + pa
 number) or `{locator}` (an object-record locator, or a whole record, from
 `pcb.query`/`altium.selection.get`). Locators must name the same document, resolve
 through the shared selection resolver and still match their fingerprint
-(`409 DISTANCE_TARGET_CHANGED`/`_UNVERIFIABLE` otherwise); every form must give
+(`409 DISTANCE_TARGET_CHANGED` otherwise). Track and text GUIDs regenerate on every
+open of an unchanged file, so when a locator's identity no longer resolves (or it is
+`fingerprint_only`), the locator's fingerprint (kind, layer, net, owner, bounds and
+geometry, no GUID) serves as a reopen-stable geometry key: exactly one primitive of
+the same kind with that key resolves, several fail `409 DISTANCE_TARGET_AMBIGUOUS`,
+none fail `404 DISTANCE_TARGET_NOT_FOUND` (a moved or edited primitive never matches).
+`resolved_by` names the route per target (`locator`, `locator_geometry_key`,
+`unique_id`, `component_pad`). Every form must give
 exactly one primitive (`404 DISTANCE_TARGET_NOT_FOUND`, `409 DISTANCE_TARGET_AMBIGUOUS`,
 which also covers split pads that share a number). Track UniqueIds clear on native save,
 so tracks are addressed by locator (public GUID). Only the F3-proven domain is measured:
