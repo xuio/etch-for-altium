@@ -93,6 +93,7 @@
     <Compile Include="..\Etch.Plugin\OutputFolders.cs" Link="OutputFolders.cs" />
     <Compile Include="..\Etch.Plugin\IpcControlProfile.cs" Link="IpcControlProfile.cs" />
     <Compile Include="..\Etch.Plugin\IpcFootprintActions.cs" Link="IpcFootprintActions.cs" />
+    <Compile Include="..\Etch.Plugin\IpcOutputCleanup.cs" Link="IpcOutputCleanup.cs" />
     <Compile Include="..\Etch.Plugin\JsonFields.cs" Link="JsonFields.cs" />
     <Compile Include="..\Etch.Plugin\LibraryActions.cs" Link="LibraryActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryMutationActions.cs" Link="LibraryMutationActions.cs" />

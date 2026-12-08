@@ -282,9 +282,10 @@ internal static class IpcFootprintActions
             return Generate(client, request, items);
         }
         if (!request.ProbeOnly && Directory.EnumerateFileSystemEntries(request.OutputDirectory).Any())
-            throw new ApiException(409, "IPC_OUTPUT_DIRECTORY_NOT_EMPTY", "Native IPC batch generation requires a fresh empty output directory.", new
+            throw new ApiException(409, "IPC_OUTPUT_DIRECTORY_NOT_EMPTY", "Native IPC batch generation requires a fresh empty output directory; a failed or canceled run removes its own output, so these entries are from a successful run, another tool, or files Altium still held open. Use a new output_directory or empty this one.", new
             {
-                request.OutputDirectory
+                request.OutputDirectory,
+                entries = IpcOutputCleanup.SampleEntries(request.OutputDirectory)
             });
         var duplicateInputStem = request.InputFiles.GroupBy(path => Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1);
         if (duplicateInputStem is not null && request.OutputMode == "per-input-file")
@@ -310,11 +311,13 @@ internal static class IpcFootprintActions
         {
             Sessions.TryRemove(sessionId, out _);
             ReleaseBatchDialogExpectation(dialogExpectationPath);
+            var launchCleanup = request.ProbeOnly ? null : IpcOutputCleanup.CleanFailedRun(request.OutputDirectory);
             lease.Dispose();
             throw new ApiException(500, "IPC_BATCH_PROCESS_FAILED", invocationError.Message,
                 new
                 {
-                    exception = invocationError.GetType().FullName
+                    exception = invocationError.GetType().FullName,
+                    output_cleanup = launchCleanup
                 });
         }
         _ = Task.Run(() =>
@@ -340,7 +343,20 @@ internal static class IpcFootprintActions
                     Error = ex.Message
                 };
             }
-            finally { CancellationRequests.TryRemove(sessionId, out _); ReleaseBatchDialogExpectation(dialogExpectationPath); lease.Dispose(); TrimSessions(); }
+            finally
+            {
+                CancellationRequests.TryRemove(sessionId, out _);
+                ReleaseBatchDialogExpectation(dialogExpectationPath);
+                // The directory was empty at start and the lease excludes other IPC runs, so a failed or canceled run
+                // owns every entry in it: remove them before the lease is released so a retry can reuse the directory.
+                if (!request.ProbeOnly && Sessions.TryGetValue(sessionId, out var ended) && ended.Status is "failed" or "canceled")
+                {
+                    var cleanup = IpcOutputCleanup.CleanFailedRun(request.OutputDirectory);
+                    Sessions[sessionId] = ended with { OutputCleanup = cleanup };
+                }
+                lease.Dispose();
+                TrimSessions();
+            }
         });
         return new
         {
@@ -1782,7 +1798,7 @@ internal static class IpcFootprintActions
     private sealed record TemplateContract(string Token, HashSet<string> AllFields, HashSet<string> InputFields, HashSet<string> RequiredInputFields, Dictionary<string, string> Formats);
     private sealed record IpcItem(string Family, string TemplateToken, string FootprintName, Dictionary<string, string> Fields, string SourcePath, int SourceLine);
     private sealed record GenerationSession(string SessionId, DateTimeOffset CreatedUtc, string Status, int Total, int Completed, int Current, GeneratedLibrary[] Outputs, string? Error, Dictionary<string, double> TimingsMs);
-    private sealed record SessionRecord(string SessionId, DateTimeOffset CreatedUtc, string Status, ProbeObservation? Observation, string? Error, bool Require3dModel);
+    private sealed record SessionRecord(string SessionId, DateTimeOffset CreatedUtc, string Status, ProbeObservation? Observation, string? Error, bool Require3dModel, IpcOutputCleanup.Result? OutputCleanup = null);
     private sealed record WindowRecord(long Handle, string ClassName, string Caption, int ControlId, bool Enabled, bool Visible, List<WindowRecord> Children);
     private sealed record GeneratedLibrary(string Path, long Bytes, string Sha256, int ComponentCount, string[] Components, string[] Descriptions, int PrimitiveCount, int BodyCount, string[] AppliedFields);
     private sealed record AutomationRecord(string AutomationId, string Name, string ClassName, string ControlType, bool Enabled, bool Offscreen, double? Left, double? Top, double? Width, double? Height);
