@@ -2619,7 +2619,9 @@ physical side accessibility, style/usage rules and optional native DRC.
 
 `pcb.drill_pairs.inspect/apply` covers regular, microvia, backdrill and
 counterhole layer-pair topology. Apply supports merge and explicitly authorized
-replace modes, requires native substack identities, and verifies layer span,
+replace modes, requires native substack identities (every pair in `pairs` needs a
+non-empty `substack_ids`, otherwise `400 DRILL_PAIR_SUBSTACK_REQUIRED`; take the ids from
+`pcb.drill_pairs.inspect`), and verifies layer span,
 type, backdrill state, inversion and substack membership after reopen. Altium's
 platform-required full-stack regular pair is preserved during replace, and
 per-pair plot flags are inspection-only because Altium normalizes them to

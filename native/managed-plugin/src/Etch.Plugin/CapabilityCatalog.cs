@@ -322,7 +322,7 @@ internal static class CapabilityCatalog
         new("pcb.testpoints.allocate", "validation", "available", true, "Deterministically allocate exposed existing native pads/vias as testpoints for required nets."),
         new("pcb.testpoints.validate", "validation", "available", false, "Validate net coverage, physical access, minimum size and native fabrication testpoint rules."),
         new("pcb.drill_pairs.inspect", "pcb-construction", "available", false, "Inspect exact native regular, microvia, backdrill and counterhole layer-pair topology, plot flags and substack membership."),
-        new("pcb.drill_pairs.apply", "pcb-construction", "available", true, "Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification."),
+        new("pcb.drill_pairs.apply", "pcb-construction", "available", true, "Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification; every pair needs {start_layer, stop_layer, kind} and a non-empty substack_ids (native layer-stack substack ids, as pcb.drill_pairs.inspect lists them)."),
         new("pcb.routing.constraints.apply", "routing", "available", true, "Apply typed width, differential-pair, length, matched-length, stub, clearance and impedance constraints; no autonomous routing."),
         new("pcb.eco.describe", "connectivity", "available", false, "Describe Altium native comparator changes with stable IDs, decoded descriptors and preserved native report evidence."),
         new("variant.inspect", "variant-bom", "available", false, "Inspect variants and component variations."),
