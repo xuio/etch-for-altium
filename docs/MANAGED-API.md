@@ -1378,7 +1378,38 @@ widen what a request may do.
   ports, power ports, no-connects, lines, rectangles, text frames, embedded
   images, blankets, and directive/parameter sets with owned parameters. Apply is backup-first and requires safe-save, full document-cache
   eviction, close/reopen read-back, stale-state rejection, protected deletion
-  and byte-verified rollback. Reusable sheet symbols and native signal-harness
+  and byte-verified rollback.
+- Schematic directives and annotation graphics in the same plan/apply:
+  `no_erc` takes `active`, `suppress_all` (default true) or a native
+  `error_kinds` / `connection_pairs` subset with `suppress_all=false`,
+  `symbol` (`cross-thin`, `cross-small`, `cross-thick`, `checkbox`,
+  `triangle`) and `rotation`; only the named fields are written, so a bare
+  No ERC keeps Altium's defaults. `differential-pair` is a parameter set that
+  always carries `DifferentialPair=True` (plus optional rule parameters).
+  `parameter-set` with `ClassName` gives a net class on compile. `blanket`
+  takes `collapsed` and `line_style` (0 solid, 1 dashed, 2 dotted,
+  3 dash-dotted); `compile-mask` is a rectangle with `corner_internal` and
+  `collapsed`. `text` and `note` take `alignment` (`left`, `center`,
+  `right`), `text_margin_internal` and `clip_to_rect`; `note` adds `author`
+  and `collapsed`; notes are always drawn filled, so they take no `solid` or
+  `transparent`. Bool fields left out are written with their defaults
+  (`solid`/`transparent`/`clip_to_rect`/`collapsed` false, `word_wrap`,
+  `show_border`, `keep_aspect`, `embedded` true), and compare expects
+  those same defaults. `image` takes `embedded` (default true; false links the
+  file). Readback reports each of these fields. Observed on Altium 26.12:
+  `suppress_all=true` stores every native error kind and connection pair
+  (read back in `error_kinds` / `connection_pairs`); a subset No ERC is
+  stored and read back exactly, but ERC was seen to suppress a floating net
+  label under a non-matching subset, so do not rely on subsets for selective
+  suppression. A collapsed compile mask no longer masks its contents.
+- `schematic.plan` with `compare: true` reads the open sheet and gives every
+  operation a `state`: `noop` (already in place), `pending`, `conflict`
+  (create over a different object) or `missing` (update of an absent object),
+  plus `pending_operation_count` and `converged`. A re-plan after a
+  successful apply is all `noop`. Compare refuses 409
+  `UNSAVED_DOCUMENT_CHANGES` when the open document has unsaved edits and
+  409 `NATIVE_STATE_STALE` when the file hash differs from
+  `expected_sha256` before or after reading the sheet. Reusable sheet symbols and native signal-harness
   objects are separately promoted writers with their own exact readback rules.
 - Production `schematic.sheet_plan.apply` needs a sealed, single-use approval
   of the exact native plan: write it with `schematic.sheet_plan.plan`

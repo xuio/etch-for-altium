@@ -1083,6 +1083,7 @@
       "mutating": true,
       "params": {
         "allow_delete": "value",
+        "compare": "value",
         "expected_sha256": "handle",
         "operations": "value",
         "path": "design-doc"
@@ -4147,13 +4148,14 @@
     },
     {
       "action": "schematic.apply",
-      "description": "Backup-first SchDoc wire/bus/label/port/power/graphic authoring with safe-save, close/reopen read-back and rollback; T/Y junctions are persisted as wire topology by schematic.sheet_plan.apply.",
+      "description": "Backup-first SchDoc wire/bus/label/port/power/graphic/directive (No ERC, differential pair, parameter set, blanket, compile mask, note) authoring with safe-save, close/reopen read-back and rollback; T/Y junctions are persisted as wire topology by schematic.sheet_plan.apply.",
       "effect": "write-design",
       "family": "schematic",
       "maturity": "available",
       "mutating": true,
       "params": {
         "allow_delete": "value",
+        "compare": "value",
         "expected_sha256": "handle",
         "operations": "value",
         "path": "design-doc"
@@ -4410,13 +4412,14 @@
     },
     {
       "action": "schematic.plan",
-      "description": "Hash-bound desired-state SchDoc primitive plan with stable-ID ownership and protected deletion.",
+      "description": "Hash-bound desired-state SchDoc primitive plan with stable-ID ownership and protected deletion; compare=true re-plans against the open sheet (noop/pending/conflict/missing per operation).",
       "effect": "read",
       "family": "schematic",
       "maturity": "available",
       "mutating": false,
       "params": {
         "allow_delete": "value",
+        "compare": "value",
         "expected_sha256": "handle",
         "operations": "value",
         "path": "design-doc"

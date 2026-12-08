@@ -1,0 +1,41 @@
+"""Execute the plugin's own Altium-free schematic directive rules (SchematicDirectivePlan.cs) through the
+SchematicDirectivePlanTests table (dotnet runs the linked source): re-plan states (a converged apply re-plans as
+all noop), text alignment and No ERC symbol names, the differential pair marker and No ERC suppression rules."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="module")
+def plan_cases():
+    if not shutil.which("dotnet"):
+        pytest.skip("the schematic directive table requires dotnet")
+    project = ROOT / "native/managed-plugin/tools/SchematicDirectivePlanTests/SchematicDirectivePlanTests.csproj"
+    result = subprocess.run(
+        ["dotnet", "run", "--project", str(project), "--configuration", "Release", "--verbosity", "quiet",
+         "-p:RestoreSources=" + str(ROOT / "vendor/nuget")],
+        capture_output=True, text=True, timeout=180, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return set(json.loads(result.stdout.strip().splitlines()[-1])["passed"])
+
+
+@pytest.mark.parametrize("case", [
+    "operation_state_table", "unknown_action_refused", "converged_only_when_all_noop",
+    "alignment_round_trip", "alignment_native_names", "alignment_unknown_refused",
+    "diff_pair_adds_marker", "diff_pair_keeps_rule_parameters", "diff_pair_false_refused",
+    "no_erc_suppress_all", "no_erc_subset", "no_erc_all_with_subset_refused", "no_erc_empty_subset_refused",
+    "no_erc_symbol_round_trip", "no_erc_symbol_unknown_refused", "rotation_quarter_turns",
+    "compare_gate_clean", "compare_gate_unsaved_refused", "compare_gate_stale_refused",
+    "omitted_field_non_default_is_pending", "omitted_field_default_is_noop", "apply_writes_what_compare_expects",
+    "requested_field_wins", "note_fill_not_written", "unwritten_field_not_compared",
+    "no_erc_whitespace_subset_is_empty", "no_erc_kinds_without_suppress_all_conflict",
+])
+def test_schematic_directive_plan_case_passed(plan_cases, case):
+    assert case in plan_cases
