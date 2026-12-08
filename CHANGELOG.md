@@ -7,6 +7,15 @@ which always share one version number.
 
 ### Added
 
+- OutJob output families in `outjob.outputs.plan` / `apply`: `kind` `netlist` (20 formats), `report` (single pin
+  nets, component cross reference, project hierarchy, test points with typed `units`/`formats`/`sides` settings),
+  `validation` (DRC, ERC, differences, footprint comparison, configuration compliance, component states) and `print`
+  (assembly, PCB, composite, drill, final, mask, power-plane and 3D prints of the board; harness wiring diagram and
+  layout drawing), created from Altium's own registrations and read back. `outjob.apply` `output_path` sets the
+  container's output folder (relative = under the project folder), read back by `outjob.inspect`.
+- `outjob.run` returns the new native errors of its validation outputs as `validation_findings` and stays succeeded;
+  before, a validation run on a design with findings failed with `NATIVE_MESSAGES_ERROR`.
+
 - `pcb.routing.quality` and `etch pcb route quality`: a read-only routing quality report as raw metrics per net, net
   class and region (routed length against the Manhattan pad tree, vias, corners, acute corners, stubs, neck-downs,
   widths outside the width rule, unrouted connections) and per differential pair (length skew, coupled length, gaps),
@@ -84,6 +93,9 @@ which always share one version number.
   number, plus `part_count`).
 
 ### Fixed
+
+- `outjob.outputs.plan` on an existing OutJob planned one `add-container` per output when several new outputs went
+  into the same missing container; it now plans it once.
 
 - SchLib apply accepted footprint model names only without `/` (`RB8/3.5` is a valid Altium footprint name; the
   name is a record value in the SchLib, not a storage key), refused zero-size ellipses that Altium's own symbols

@@ -358,9 +358,11 @@ internal static class OutJobOutputsActions
             if (string.IsNullOrWhiteSpace(bound) || !Path.GetFullPath(bound).Equals(Path.GetFullPath(project.DM_ProjectFullPath()), StringComparison.OrdinalIgnoreCase))
                 operations.Add(new { op = "bind-project", project = project.DM_ProjectFullPath(), current = bound });
             var outputers = Outputers(model);
+            // One add-container per missing container, however many wanted outputs go into it.
+            var plannedContainers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var want in wanted)
             {
-                if (!media.ContainsKey(want.Medium)) operations.Add(new { op = "add-container", name = want.Medium, kind = want.Preset.MediumKind });
+                if (!media.ContainsKey(want.Medium) && plannedContainers.Add(want.Medium)) operations.Add(new { op = "add-container", name = want.Medium, kind = want.Preset.MediumKind });
                 var match = Match(outputers, want);
                 if (match is null)
                 {

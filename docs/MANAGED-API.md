@@ -1435,7 +1435,12 @@ widen what a request may do.
   (a file under `BOM`, or named `Bill of Materials...` or `<BOM output name>-...`)
   is mandatory; absence fails with `BOM_OUTPUT_MISSING`. Newly added native
   Messages errors fail `outjob.run` with `NATIVE_MESSAGES_ERROR` even when the
-  process launcher returns. Template-free native folder BOM output is
+  process launcher returns, except validation findings: when every new error comes from a validation output of that
+  run (its output name or generator, for example `[Fatal Error] Footprint Comparison Report: Footprint Comparison
+  Validation failed`; compiler messages count only when the run's ERC output ran), the run stays `succeeded` and the
+  result carries `validation_findings` (`count`, `authority: native_messages`, `findings[]`: `source`,
+  `message_class`, `text`, `document`). Any other new error (for example compiler errors raised while a PDF
+  container compiles the project), or error rows that could not all be read, still fail the run. Template-free native folder BOM output is
   represented by persisted `General.BatchMode` (Altium 26.12: 0 CSV, 1 text,
   2 Excel .xlsx, 3 HTML, 4 XML with .xsl, 6 PDF; 5 and 7 write nothing); Excel-template output remains
   invalid when its template cannot be resolved. Real native
@@ -3947,6 +3952,29 @@ and the OutJob (a created OutJob is removed). With nothing to do it returns `sta
 A project with more than one PcbDoc (a board and its panel) refuses the project-relative source
 (`PROJECT_PCB_AMBIGUOUS`); give the PCB output an explicit `source` (the full path of a PcbDoc in the project,
 `OUTPUT_SOURCE_NOT_IN_PROJECT` otherwise). It is stored as that full path and kept by the re-plan.
+
+#### Output families (`kind: netlist | report | validation | print`)
+
+An `outputs` entry `{kind: <family>, type, name?, container?, settings?}` creates one of Altium's registered
+outputers by its stock registration (category, generator and default output name), so the OutJob looks as if the
+output had been added in Altium's OutJob editor. `type` picks the member; an unknown type fails with the list of
+supported ones.
+
+- `netlist` (20, container `Folder Structure`, source the project): `edif`, `pads`, `orcad-pcb2`, `protel`,
+  `protel2`, `multiwire`, `wirelist`, `cadnetix`, `calay`, `eesof`, `intergraph`, `mentor-boardstation`, `pcad`,
+  `pcadnlt`, `pcad-pcb`, `racal`, `rinf`, `scicards`, `tango`, `telesis`.
+- `report` (4, `Folder Structure`): `single-pin-nets`, `cross-reference`, `hierarchy` (project) and `test-points`
+  (the board; typed `settings`: `units` `metric|imperial`, `formats` list of `csv|text|ipc|spreadsheet`, `sides`
+  list of `top|bottom`, written into the outputer's record over Altium's stock record and read back; drift is planned
+  as `set-settings` with field, expected and current).
+- `validation` (6, `Folder Structure`): `drc`, `erc`, `differences`, `footprint-comparison`,
+  `configuration-compliance`, `component-states`. Their findings come back as `validation_findings` of `outjob.run`.
+- `print` (11, container `PDF`; run it with `output_kind: pdf`): `assembly-drawings`, `pcb-prints`, `composite`,
+  `drill-drawings`, `composite-drill-guide`, `final`, `mask-set`, `power-plane-set`, `pcb-3d-print` (the board) and
+  `harness-wiring-diagram`, `harness-layout-drawing` (the harness project's `.WirDoc` / `.LdrDoc`).
+
+Not offered: the board stack report and BOM checks (Altium 26.12's outputer factory refuses both registrations;
+`bom.validate` covers the BOM checks). Several outputs for one missing container plan one `add-container`.
 
 ### Uniform declared moves
 
