@@ -42,6 +42,14 @@ internal static class BomTableReader
                     schema,
                     accepted_schema = EtchBomSchema
                 });
+            // bom.export grouped=true writes the rows into groups and leaves parts empty; that is not a per-part table.
+            if (parts.GetArrayLength() == 0 && root.TryGetProperty("groups", out var groups) && groups.ValueKind == JsonValueKind.Array && groups.GetArrayLength() > 0)
+                throw new ApiException(422, "BOM_JSON_UNSUPPORTED", "This bom.export JSON is grouped (empty parts, rows in groups); bom.validate needs one row per part. Export with grouped=false.", new
+                {
+                    schema,
+                    groups = groups.GetArrayLength(),
+                    export_with = new { grouped = false }
+                });
             var headers = new List<string>();
             var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var cells = new List<Dictionary<int, string>>();
