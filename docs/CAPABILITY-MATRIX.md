@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **361**.
+Total actions: **365**.
 
 ## connectivity
 
@@ -368,6 +368,8 @@ Total actions: **361**.
 | `schematic.pin_swap_groups.apply` | `available` | yes | yes | Set swap groups on placed schematic pins (pin, part, part-pin and differential-pair swap IDs), hash-bound, with safe-save, close/reopen readback and byte-exact rollback. |
 | `schematic.pin_swap_groups.inspect` | `available` | no | yes | Read the swap groups of placed schematic pins (pin, part, part-pin and differential-pair swap IDs) without mutation. |
 | `schematic.plan` | `available` | no | yes | Hash-bound desired-state SchDoc primitive plan with stable-ID ownership and protected deletion; compare=true re-plans against the open sheet (noop/pending/conflict/missing per operation). |
+| `schematic.port_refs.apply` | `available` | yes | yes | Add or remove port cross references for the whole project through Altium's own Port Cross Reference command; hash-bound to the sheet set, checks the in-session readback, rolls back on mismatch. Session-only: Altium does not keep them in the saved sheets. |
+| `schematic.port_refs.inspect` | `available` | no | yes | Read every port of the project's schematic sheets with its in-session cross reference text (empty after a reload: Altium does not keep port cross references in the file), plus the sheet-set hash that schematic.port_refs.apply binds to. |
 | `schematic.sheet_book.accept` | `available` | yes | yes | Operator keep: re-baseline a candidate or work-root book state to the current native bytes of named pages and/or the project file so accepted edits no longer block as PLAN_STALE; state backup first. |
 | `schematic.sheet_book.apply` | `available` | yes | yes | 0.2.0 first-book and incremental page apply for candidate or daily work-root projects (never release roots) with same-project compile/netlist/Harness checks and all-file rollback. |
 | `schematic.sheet_book.plan` | `available` | no | yes | Read-only 0.2.0 book plan for candidate or daily work-root projects with exact published SchLib and per-document native hash bindings; a sheet edited since the last apply blocks with PLAN_STALE. |
@@ -375,6 +377,8 @@ Total actions: **361**.
 | `schematic.sheet_plan.plan` | `available` | no | yes | Create a stable-address semantic plan against the last managed sheet state. |
 | `schematic.sheet_plan.pull` | `available` | no | yes | Verify managed native object identities and reproduce the applied sheet plan including byte-exact meta. |
 | `schematic.sheet_plan.validate` | `available` | no | yes | Validate org.etch.sheet-drawing-plan geometry, crossing doctrine, same-sheet net-label policy and hash-bound library publication without touching Altium. |
+| `schematic.sheets.apply` | `available` | yes | yes | Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional DocumentNumber pattern), set shared title-block parameters and a local .SchDot template file reference (reference only: the drawn template is not refreshed) through the schematic API; hash-bound to the sheet set, saves only changed sheets, reopens and re-plans, rolls back on mismatch. |
+| `schematic.sheets.inspect` | `available` | no | yes | Read every project sheet's document parameters (SheetNumber, SheetTotal, DocumentNumber, title-block fields), local template file and template objects plus the sheet-set hash; with order/parameters/template_path it also returns the per-sheet re-plan and converged. |
 | `schematic.topology.inspect` | `available` | no | yes | Inspect native bus, bus-entry, signal-harness, connector-entry and compiled harness-definition topology. |
 | `symbol.placement.apply` | `available` | yes | yes | Instantiate missing components from a hash-bound SchLib; existing symbols are never moved. |
 | `symbol.placement.plan` | `available` | no | yes | Host-side hash-bound plan of managed symbol instances bound to SchLib addresses; XY is derived and never a plan key. |

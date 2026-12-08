@@ -4518,6 +4518,30 @@
       }
     },
     {
+      "action": "schematic.port_refs.apply",
+      "description": "Add or remove port cross references for the whole project through Altium's own Port Cross Reference command; hash-bound to the sheet set, checks the in-session readback, rolls back on mismatch. Session-only: Altium does not keep them in the saved sheets.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sheets_sha256": "handle",
+        "mode": "value",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.port_refs.inspect",
+      "description": "Read every port of the project's schematic sheets with its in-session cross reference text (empty after a reload: Altium does not keep port cross references in the file), plus the sheet-set hash that schematic.port_refs.apply binds to.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "project_path": "design-doc"
+      }
+    },
+    {
       "action": "schematic.project.refresh",
       "description": "Export one schematic-bundle per project SchDoc plus a project index, and capture changed-sheet native painter output in one batched job.",
       "effect": "write-host",
@@ -4688,6 +4712,39 @@
         "library_key": "handle",
         "plan_path": "input-path",
         "schlib_bundle_path": "output-path"
+      }
+    },
+    {
+      "action": "schematic.sheets.apply",
+      "description": "Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional DocumentNumber pattern), set shared title-block parameters and a local .SchDot template file reference (reference only: the drawn template is not refreshed) through the schematic API; hash-bound to the sheet set, saves only changed sheets, reopens and re-plans, rolls back on mismatch.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "document_number": "value",
+        "expected_sheets_sha256": "handle",
+        "order": "value",
+        "parameters": "value",
+        "project_path": "design-doc",
+        "sheet_order": "value",
+        "template_path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.sheets.inspect",
+      "description": "Read every project sheet's document parameters (SheetNumber, SheetTotal, DocumentNumber, title-block fields), local template file and template objects plus the sheet-set hash; with order/parameters/template_path it also returns the per-sheet re-plan and converged.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "document_number": "value",
+        "order": "value",
+        "parameters": "value",
+        "project_path": "design-doc",
+        "sheet_order": "value",
+        "template_path": "design-doc"
       }
     },
     {

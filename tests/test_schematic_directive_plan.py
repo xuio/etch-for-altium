@@ -27,7 +27,8 @@ def plan_cases():
 
 
 @pytest.mark.parametrize("case", [
-    "operation_state_table", "unknown_action_refused", "converged_only_when_all_noop",
+    "operation_state_table", "unknown_action_refused", "converged_only_when_all_noop", "port_cross_ref_process_parameters", "sheet_set_digest_order_and_case_free",
+    "port_cross_ref_readback_table", "changed_port_count_table",
     "alignment_round_trip", "alignment_native_names", "alignment_unknown_refused",
     "diff_pair_adds_marker", "diff_pair_keeps_rule_parameters", "diff_pair_false_refused",
     "no_erc_suppress_all", "no_erc_subset", "no_erc_all_with_subset_refused", "no_erc_empty_subset_refused",
@@ -36,6 +37,9 @@ def plan_cases():
     "omitted_field_non_default_is_pending", "omitted_field_default_is_noop", "apply_writes_what_compare_expects",
     "requested_field_wins", "note_fill_not_written", "unwritten_field_not_compared",
     "no_erc_whitespace_subset_is_empty", "no_erc_kinds_without_suppress_all_conflict",
+    "sheet_order_project_keeps_project_order", "sheet_order_name_sorts_file_names_case_free", "sheet_order_explicit_table",
+    "sheet_order_explicit_mismatch_refused", "sheet_order_unknown_or_conflict_refused", "sheet_parameters_numbering",
+    "sheet_parameters_without_numbering", "sheet_parameters_conflicts_refused", "sheet_parameter_state_table", "template_state_table",
 ])
 def test_schematic_directive_plan_case_passed(plan_cases, case):
     assert case in plan_cases

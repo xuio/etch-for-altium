@@ -4811,3 +4811,45 @@ into the error details instead: `details.evidence.connectivity_refresh` carries
 `on_disk_file_unchanged` and `flag_flipped_by` (`before_refresh`,
 `connectivity_refresh`, or `null` = flipped after the refresh). Altium on a 4-layer test board
 (clean copy): the refresh leaves the flag clear.
+
+### Port cross references (`schematic.port_refs.*`)
+
+`schematic.port_refs.inspect {project_path}` lists every port (sheet, name, cross_ref) and returns `sheets_sha256`.
+`schematic.port_refs.apply {project_path, mode: add|remove, expected_sheets_sha256}` runs `Sch:CrossReference`
+(`Action=AddToProject` / `Action=RemoveFromProject`), saves the sheets Altium marked modified (so no unsaved state is
+left) and checks the in-session readback (remove: no port keeps a cross reference; add: every port whose name is on more
+than one sheet has one). Refusals: `NATIVE_STATE_STALE` (sheet set changed), `UNSAVED_DOCUMENT_CHANGES` (an open sheet
+has unsaved edits), `FOREGROUND_BUSY` inside `PORT_CROSS_REF_ROLLED_BACK` when another instance holds the shared
+foreground (retry).
+
+**Port cross references are session-only.** Live on 26.12 with default preferences
+(`Schematic.UseAutomaticCrossReferences` = true): after add + save, a fresh job that reloads the sheets from disk reads
+every `ISch_Port.CrossRef` empty, and Altium's own render of the reloaded sheet draws no cross reference text. Altium does
+not keep them in the saved sheet; they exist only in the session that ran the command. Both actions say so in the result
+(`cross_ref_scope: "session"`, apply also `cross_refs_persisted: false` and a `note`). Consequences: `inspect` in a later
+job shows none; a repeated add (later job) rewrites the sheets and reports `changed_port_count` = every referenced port;
+`remove` in a later job has nothing to remove. etch does not write cross references into the files itself.
+
+### Sheet numbering, title-block parameters, template reference (`schematic.sheets.*`)
+
+`schematic.sheets.inspect {project_path, [order, sheet_order, document_number, parameters, template_path]}` lists every
+project sheet (project order) with its document parameters, `template_file_name`, `show_template_graphics` and SHA-256,
+plus `sheets_sha256`. With a spec it also returns `plan` (per sheet and parameter: create/update/noop; template:
+update/remove/noop) and `converged`. Read-only: hashes are checked before/after and the modified flag is restored.
+
+`schematic.sheets.apply {project_path, expected_sheets_sha256, order?, sheet_order?, document_number?, parameters?, template_path?}`:
+- `order`: `project` (project document order), `name` (file name, case-insensitive) or `explicit` (`sheet_order` = every
+  sheet file name exactly once). Writes `SheetNumber` = position and `SheetTotal` = sheet count, the result of Number
+  Schematic Sheets computed by etch through the API (no dialog).
+- `document_number`: pattern for `DocumentNumber`, `{n}` = sheet number (needs `order`).
+- `parameters`: shared document parameters (title-block fields such as `Revision`, `Title`) written to every sheet;
+  names match case-insensitively; SheetNumber/SheetTotal/DocumentNumber are refused there when the order rule sets them.
+- `template_path`: an existing local `.SchDot` inside an allowed root (`""` clears it). This sets the sheet's template
+  file reference (`ISch_Document.TemplateFileName`) only: live on 26.12 the existing template graphics and sheet size stay
+  as they were (Altium's own Design > Sheet Templates update is still needed to redraw them). Treat it as a reference write.
+
+Only sheets with a pending change are backed up and saved; then every sheet is closed, reopened and re-planned
+(`SHEETS_READBACK_MISMATCH` + byte-exact rollback inside `SHEETS_ROLLED_BACK` if not converged). A converged spec
+returns `status: noop`. Refusals: `NATIVE_STATE_STALE`, `UNSAVED_DOCUMENT_CHANGES` (table-tested, not live),
+`SHEET_ORDER_MISMATCH`, `SHEET_ORDER_CONFLICT`, `INVALID_SHEET_ORDER`, `NUMBERING_FIELD_CONFLICT`,
+`DOCUMENT_NUMBER_NEEDS_ORDER`, `SHEET_TEMPLATE_NOT_FOUND`, `EMPTY_SHEET_SPEC`.

@@ -86,6 +86,17 @@ which always share one version number.
   Truncated or uncaptured Messages rows still fail the run, and the failure names the reason in
   `details.validation_findings_refused`; an unexpected error while classifying fails the run with
   `classification_failed`.
+- `schematic.port_refs.inspect` / `schematic.port_refs.apply`: read every port's cross reference text, and add or remove
+  port cross references for the whole project through Altium's own Port Cross Reference command (hash-bound to the
+  sheet set, in-session readback, rolled back on mismatch). Sheet-only scope is not offered. The cross references are
+  session-only (live on 26.12, default preferences): after a reload they read back empty and Altium draws none, so a
+  later `inspect` shows none and a repeated add counts every port in `changed_port_count`; results carry
+  `cross_ref_scope: "session"` (apply: `cross_refs_persisted: false`).
+- `schematic.sheets.inspect` / `schematic.sheets.apply`: number a project's sheets by an order rule (project, name or
+  explicit list; `SheetNumber`, `SheetTotal`, optional `DocumentNumber` pattern), set shared title-block parameters and
+  a local template file reference, hash-bound, saved, reopened and re-planned (noop when converged). The template write
+  only changes the reference; the drawn template and sheet size are not refreshed. The unsaved-edits refusal is
+  table-tested, not live-proven.
 
 ### Fixed
 
