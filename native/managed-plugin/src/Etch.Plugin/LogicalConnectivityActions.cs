@@ -60,6 +60,11 @@ internal static class LogicalConnectivityActions
         var projectRoot = Path.GetDirectoryName(projectPath)!;
         var objects = placement.GetProperty("objects").EnumerateArray().Select(value => value.Clone()).ToList();
         var sheetNames = objects.Select(value => Required(value, "sheet")).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // The target sheets come from the placement recipe (sheet name + project folder), not from a *_path
+        // parameter, so the lifecycle cannot see them: lease them before the first open, and the project's own
+        // documents before every compile, or reconciliation reports UNEXPECTED_DOCUMENT_OPENED after a
+        // successful apply (live 26.12).
+        AutomationModule.LeaseDocumentPaths(sheetNames.Select(name => Path.Combine(projectRoot, name + ".SchDoc")).Where(File.Exists).ToArray());
         var backups = SnapshotSheets(projectRoot, sheetNames);
         var live = SnapshotSheets(projectRoot, sheetNames);
         var materialized = new List<object>();
@@ -79,6 +84,7 @@ internal static class LogicalConnectivityActions
             {
                 project_path = projectPath
             }, JsonOptions.Default));
+            LeaseProjectDocuments(project);
             project.DM_ClearViolations();
             var compiled = project.DM_Compile();
             if (!compiled)
@@ -155,6 +161,10 @@ internal static class LogicalConnectivityActions
             // deliberately never a state-critical apply precondition.
         }
     }
+
+    private static void LeaseProjectDocuments(EDP.IProject project) =>
+        AutomationModule.LeaseDocumentPaths(Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => EDP.IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
+            .Where(value => !string.IsNullOrWhiteSpace(value) && File.Exists(value!)).Select(value => value!).ToArray());
 
     private static object ApplySheet(IClient client, string path, List<JsonElement> objects, List<object> terminals, List<object> diagnoses, string projectPath, Dictionary<string, (string Backup, string Hash)> live, List<(string Designator, string Pin, string Net)> accepted)
     {
@@ -482,6 +492,7 @@ internal static class LogicalConnectivityActions
                     {
                         project_path = projectPath
                     }, JsonOptions.Default));
+                    LeaseProjectDocuments(project);
                     project.DM_ClearViolations();
                     project.DM_Compile();
                     var currentJoined = PinJoined(projectPath, designator, pinNumber, net, failOnAmbiguity: false);

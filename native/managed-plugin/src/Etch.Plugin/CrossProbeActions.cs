@@ -123,7 +123,11 @@ internal static class CrossProbeActions
     private static JsonArray SchematicObjects(IClient client, EDP.IProject project)
     {
         var rows = new JsonArray();
-        foreach (var source in PcbEcoActions.SchematicDocumentSources(project))
+        var sources = PcbEcoActions.SchematicDocumentSources(project);
+        // The project's sheets are not *_path parameters, so the lifecycle cannot see them: lease them before
+        // the first open or reconciliation fails the probe with UNEXPECTED_DOCUMENT_OPENED (live 26.12).
+        AutomationModule.LeaseDocumentPaths(sources.Select(source => source.Path).ToArray());
+        foreach (var source in sources)
         {
             _ = IClientHelper.GetDocumentByPath(client, source.Path) ?? IClientHelper.OpenDocument(client, "SCH", source.Path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", source.Path);
             var document = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(SCH.GlobalVars.SchServer!, source.Path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", source.Path);

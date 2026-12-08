@@ -52,6 +52,7 @@ which always share one version number.
 
 ### Fixed
 
+- `design.cross_probe.inspect` and `logical.connectivity.apply` no longer fail with `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` (`UNEXPECTED_DOCUMENT_OPENED`) after the native work succeeded: the project sheets the probe opens, the placement sheets, and the project documents compiled during an apply are now declared to the document lifecycle before they are opened.
 - The dialog monitor could stop with a regex timeout on a large dialog before it recorded the dialog. Text rules are
   now compiled once, run in linear time on bounded input, and a deny rule that cannot finish counts as a match.
 - `pcb.routing.process.apply`: the DRC delta compared Altium's renumbered violation names; it now compares rule and
