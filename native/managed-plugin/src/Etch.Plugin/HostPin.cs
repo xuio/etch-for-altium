@@ -14,6 +14,9 @@ namespace Etch.Plugin;
 /// (doctor fails), never silently.</summary>
 internal static class HostPin
 {
+    /// <summary>The Altium entry type of every Etch.Plugin build (the pinned build has the same one).</summary>
+    private const string EntryType = $"{nameof(CSharpPlugin)}.PluginFactory";
+
     private static string? _error;
 
     private static bool InDefaultContext => AssemblyLoadContext.GetLoadContext(typeof(HostPin).Assembly) == AssemblyLoadContext.Default;
@@ -31,7 +34,7 @@ internal static class HostPin
             if (HostPinCore.Resolve(id, HostPinCore.PinRoot, HostPinCore.BuildRoot) is not { } resolved)
                 return null;
             var assembly = new PinLoadContext(resolved.Folder).LoadFromAssemblyPath(resolved.HostPath);
-            var factory = assembly.GetType("CSharpPlugin.PluginFactory", throwOnError: true)!; // etch-self-reflection
+            var factory = assembly.GetType(EntryType, throwOnError: true)!; // etch-self-reflection
             var invoke = factory.GetMethod("InvokePluginFactory", BindingFlags.Instance | BindingFlags.Public) // etch-self-reflection
                 ?? throw new InvalidOperationException("the pinned build has no PluginFactory.InvokePluginFactory");
             return invoke.Invoke(Activator.CreateInstance(factory), [client]) // etch-self-reflection

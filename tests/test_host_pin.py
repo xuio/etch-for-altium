@@ -1,6 +1,6 @@
 """Per-instance host build ("host pin"): the rules the registered Etch.Plugin applies at Altium start (parse, verify,
 resolve) and the single active-host rule used where code looks up "the" Etch.Plugin assembly. Driven through
-ProviderDataCli on the Mac; the Windows-only loader (HostPin.cs) calls the same HostPinCore functions."""
+ProviderDataCli locally; the Windows-only loader (HostPin.cs) calls the same HostPinCore functions."""
 from __future__ import annotations
 
 import hashlib
