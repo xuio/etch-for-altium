@@ -2059,8 +2059,10 @@ widen what a request may do.
   SSH/HTTPS upstream and fail fast otherwise. The native provider rejects both bare and
   non-bare local push targets; the isolated release VM therefore keeps these
   two remote operations guarded pending an authorized real-upstream canary.
-- `vcs.refs.plan` / `vcs.refs.apply`: branch create/switch/delete, annotated tag
-  create/delete, fetch and fast-forward-only pull. Altium's typed VCS API has no ref
+- `vcs.refs.plan` / `vcs.refs.apply`: branch create/switch/delete, tag create/delete
+  (a `message` makes an annotated tag and needs a Git identity; without `message` the tag
+  is lightweight and needs none, so it works on a repository made by `vcs.initialize`),
+  fetch and fast-forward-only pull. Altium's typed VCS API has no ref
   operations, so these (and the read-only `git_refs` block of `vcs.inspect`) run the
   installed Git executable with a fixed argument list, no shell and no prompts;
   credentials in remote URLs and errors are redacted. Plans are hash-bound; refusals

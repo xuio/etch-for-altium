@@ -111,7 +111,25 @@ internal static class LibrarySchemaActions
                 schema,
                 supported = CurrentVersion(schema)
             });
-        var migrated = Migrate(document, target, out var chain, out var sourceVersion, out var lossProof);
+        JsonObject migrated;
+        MigrationStep[] chain;
+        string sourceVersion;
+        object lossProof;
+        try
+        {
+            migrated = Migrate(document, target, out chain, out sourceVersion, out lossProof);
+        }
+        catch (ApiException shape) when (shape.Code is "UNKNOWN_FIELD" or "LIBRARY_REQUIRED_FIELD" or "INVALID_FIELD_TYPE")
+        {
+            // This action migrates complete library IR documents only; generic versioned documents (and the
+            // schema-migration fixtures, which keep unknown fields on purpose) belong to schema.migration.preview.
+            throw new ApiException(shape.HttpStatus, shape.Code, shape.Message + " library.schema.plan migrates complete library IR documents (component, symbol, release, bundle, state); use schema.migration.preview for generic versioned documents.", new
+            {
+                cause = shape.Details,
+                schema = sourceSchema,
+                route = "schema.migration.preview"
+            });
+        }
         var sourceHash = HashFile(source);
         var output = CanonicalLibraryDocument(migrated);
         var outputHash = HashBytes(Encoding.UTF8.GetBytes(output));
@@ -703,16 +721,11 @@ internal static class LibrarySchemaActions
     }
     private static void ValidateSuppliedContentHash(JsonObject value)
     {
-        if (value["content_hash"] is not JsonValue suppliedValue)
-            return;
-        var supplied = suppliedValue.GetValue<string>();
-        var canonical = JsonNode.Parse(CanonicalLibraryDocument(value))!.AsObject();
-        var expected = StringValue(canonical, "content_hash");
-        if (!string.Equals(supplied, expected, StringComparison.Ordinal))
+        if (Canonical(() => LibraryIrCanonical.StaleHash(value)) is { } stale)
             throw new ApiException(409, "STALE_CONTENT_HASH", "Library IR content_hash does not match its canonical content.", new
             {
-                supplied,
-                expected
+                supplied = stale.Supplied,
+                expected = stale.Expected
             });
     }
 
@@ -769,49 +782,13 @@ internal static class LibrarySchemaActions
         }
     }
 
-    private static string CanonicalLibraryDocument(JsonObject source)
+    // Hash bases live in LibraryIrCanonical (shared with its Mac test tool); refusals keep their API codes.
+    private static string CanonicalLibraryDocument(JsonObject source) => Canonical(() => LibraryIrCanonical.Document(source));
+    private static JsonNode CanonicalNode(JsonNode node, string? parent, bool root) => Canonical(() => LibraryIrCanonical.Node(node, parent, root));
+    private static T Canonical<T>(Func<T> canonicalize)
     {
-        var value = source.DeepClone().AsObject();
-        value.Remove("content_hash");
-        var normalized = CanonicalNode(value, null, true).AsObject();
-        var hash = "sha256:" + HashBytes(Encoding.UTF8.GetBytes(normalized.ToJsonString(CanonicalJsonOptions) + "\n"));
-        normalized["content_hash"] = hash;
-        var final = CanonicalNode(normalized, null, false);
-        return final.ToJsonString(JsonOptions.Indented) + "\n";
-    }
-    private static JsonNode CanonicalNode(JsonNode node, string? parent, bool root)
-    {
-        if (node is JsonObject obj)
-        {
-            var result = new JsonObject();
-            foreach (var pair in obj.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-            {
-                if (root && pair.Key == "content_hash")
-                    continue;
-                result[pair.Key] = pair.Value is null ? null : CanonicalNode(pair.Value, pair.Key, false);
-            }
-            return result;
-        }
-        if (node is JsonArray array)
-        {
-            var items = array.Select(item => item is null ? null : CanonicalNode(item, parent, false)).ToList();
-            if (parent is "parts" or "pins" or "graphics" or "footprints" or "components" or "sourcing" && items.All(item => item is JsonObject))
-                items = items.OrderBy(item => item!["id"]?.GetValue<string>() ?? item["name"]?.GetValue<string>() ?? "", StringComparer.Ordinal).ToList();
-            return new JsonArray(items.Select(item => item?.DeepClone()).ToArray());
-        }
-        if (node is JsonValue scalar && scalar.GetValueKind() == JsonValueKind.Number)
-        {
-            if (scalar.TryGetValue<long>(out var nativeInteger))
-                return JsonValue.Create(nativeInteger)!;
-            if (!scalar.TryGetValue<JsonElement>(out var element))
-                throw new ApiException(400, "INVALID_LIBRARY_NUMBER", "Library IR number cannot be represented losslessly.");
-            if (element.TryGetInt64(out var integer))
-                return JsonValue.Create(integer)!;
-            if (element.TryGetDouble(out var number) && double.IsFinite(number) && number == Math.Truncate(number) && number >= long.MinValue && number <= long.MaxValue)
-                return JsonValue.Create((long)number)!;
-            throw new ApiException(400, "NON_INTEGRAL_LIBRARY_NUMBER", "Library IR permits only integral JSON numbers.");
-        }
-        return node.DeepClone();
+        try { return canonicalize(); }
+        catch (LibraryIrCanonicalException refusal) { throw new ApiException(400, refusal.Code, refusal.Message); }
     }
     private static JsonObject DeepMerge(JsonObject? left, JsonObject? right)
     {
