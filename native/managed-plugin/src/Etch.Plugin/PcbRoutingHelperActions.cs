@@ -61,12 +61,13 @@ internal static partial class PcbRoutingPathActions
         var clearance = AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance");
         var rulesUsed = new SortedDictionary<string, double>(StringComparer.Ordinal);
         var layerRows = new JsonArray();
-        var probeOther = Detached(server, board, "track", "PRBOTHER", JsonSerializer.SerializeToElement(new { layer = signal[0].Name, start_nm = new long[] { 0, 0 }, end_nm = new long[] { 1_000_000, 0 }, width_nm = 100_000 }, JsonOptions.Default), nets);
         var checkedPairs = 0;
         foreach (var layer in layers)
         {
             var width = givenWidth ?? PreferredWidth(server, board, nets, net!, layer);
             var probe = Detached(server, board, "track", "PRBCOR", TrackProps(net, layer.Name, frame.ToXY(0, 0), frame.ToXY(frame.Length, 0), width), nets);
+            // Pitch: the clearance to a no-net track on this layer (the bus nets' pairwise rules are not looked up).
+            var probeOther = Detached(server, board, "track", "PRBOTHER", JsonSerializer.SerializeToElement(new { layer = layer.Name, start_nm = new long[] { 0, 0 }, end_nm = new long[] { 1_000_000, 0 }, width_nm = 100_000 }, JsonOptions.Default), nets);
             var selfGap = Gap(board, probe, probeOther, clearance, rulesUsed);
             var onLayer = solids.Where(s => s.AllLayers || string.Equals(s.Copper.Layer, layer.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
             var blocked = new List<(double Lo, double Hi, int Owner)>();
@@ -153,7 +154,7 @@ internal static partial class PcbRoutingPathActions
                 + "widen search_mm for more); bands sorted by distance from the line, max_bands per layer (bands.total when more). Keepouts: Keep-Out-layer "
                 + "and Multi-Layer keepouts block every layer, a keepout on a copper layer that layer. blocked_by (no band): the widest blockers, or "
                 + "'off board' when the free bands lie outside the outline.",
-            ["not_checked"] = new JsonArray("internal-plane copper (negative)", "poured copper unless include_pours (a repour clears it)", "board cutouts inside the outline", "blind/buried via spans (every via blocks every layer)", "clearance-matrix gaps per object kind (the rule's minimum gap is used; verified re-checks with ActualCheck)"),
+            ["not_checked"] = new JsonArray("internal-plane copper (negative)", "poured copper unless include_pours (a repour clears it)", "board cutouts inside the outline", "blind/buried via spans (every via blocks every layer)", "clearance-matrix gaps per object kind (the rule's minimum gap is used; verified re-checks with ActualCheck)", "fits pitch: clearance to a no-net track on the layer, not the pairwise rule between the bus nets"),
             ["authority"] = HelperAuthority
         });
     }
@@ -183,7 +184,8 @@ internal static partial class PcbRoutingPathActions
         var directions = JsonFields.Numbers(parameters, "directions", 1, 36, "DIRECTIONS_INVALID") ?? [0, 45, 90, 135, 180, 225, 270, 315];
         var verify = JsonFields.Bool(parameters, "verify", true);
         var includePours = JsonFields.Bool(parameters, "include_pours", false);
-        var signal = CopperLayers(board).Where(l => !l.Plane).ToArray();
+        var copperLayers = CopperLayers(board);   // a through via meets keepouts on every copper layer, internal planes included
+        var signal = copperLayers.Where(l => !l.Plane).ToArray();
         double? givenD = null, givenH = null;
         if (parameters.TryGetProperty("via", out var via))
         {
@@ -249,7 +251,7 @@ internal static partial class PcbRoutingPathActions
                 var trackGap = own || !onPadLayer ? -1 : Gap(board, probeTrack, solid.Copper.Primitive, clearance, rulesUsed);
                 foreach (var piece in solid.Pieces)
                 {
-                    obstacles.Add(new(piece, viaGap, trackGap, mask, solid.Copper.Kind != "keepout" || solid.AllLayers || IsCopperLayer(signal, solid.Copper.Layer)));
+                    obstacles.Add(new(piece, viaGap, trackGap, mask, solid.Copper.Kind != "keepout" || solid.AllLayers || IsCopperLayer(copperLayers, solid.Copper.Layer)));
                     labels.Add(solid.Copper.Label);
                 }
             }

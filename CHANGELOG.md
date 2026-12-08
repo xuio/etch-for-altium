@@ -105,6 +105,9 @@ which always share one version number.
   are no longer counted as copper. The routing helpers check `width_mm` (`WIDTH_INVALID`), `directions` (1..36 finite
   numbers, `DIRECTIONS_INVALID`) and `from_mm`/`to_mm` (`POINT_INVALID`); the via-site mask block reports the
   smallest via expansion, the largest sliver rule and the values per net (`by_net`).
+  `pcb.routing.context` lists keepouts in its obstacle table (`keepout <family>`, layer `all` for Keep-Out-layer and
+  Multi-Layer keepouts); via suggestions treat keepouts on internal planes as obstacles; the corridor pitch is read per
+  layer.
 - `etch pcb route plan` moves a path end that sits on a corner removed by another path's miter chamfer onto the
   chamfer, and notes the move.
 

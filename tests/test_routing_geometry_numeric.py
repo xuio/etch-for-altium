@@ -77,6 +77,13 @@ static class Program {
         ? new List<(double, double, int)>() : RoutingGeometry.Blocked(f, region, reach).Select(b => (b.Lo, b.Hi, 0)).ToList(), 2 * M);
     Emit("keepout_top", Bands(TopBands(Top, true)));
     Emit("keepout_mech", Bands(TopBands(Mech1, false)));
+    // Obstacle rows (pcb.routing.context include obstacles) and a keepout on an internal plane (V6 InternalPlane1 = 39: copper).
+    const int Plane1 = 39;
+    var planeScope = RoutingGeometry.Keepout(true, Plane1, KeepOutLayer, Multi, true);
+    Emit("keepout_rows", new[] {
+      RoutingGeometry.KeepoutRow("region", RoutingGeometry.Keepout(true, Top, KeepOutLayer, Multi, true), "Top Layer"),
+      RoutingGeometry.KeepoutRow("track", RoutingGeometry.Keepout(false, KeepOutLayer, KeepOutLayer, Multi, false), "Keep-Out Layer"),
+      RoutingGeometry.KeepoutRow("fill", planeScope, "Internal Plane 1") }.Select(r => new[] { r.Kind, r.Layer }).ToArray());
     Emit("beyond_window", Bands(RoutingGeometry.FreeBands(new[] { (3.0 * M, 4.0 * M, 0) }, 2 * M)));
   }
 }
@@ -164,3 +171,8 @@ def test_a_top_keepout_region_blocks_the_top_corridor_and_a_mechanical_keepout_d
 def test_a_band_ending_at_the_window_is_limited_by_the_window_not_by_copper_beyond_it(out):
     (band,) = out["beyond_window"]
     assert close(band[:2], [-2.0, 2.0]) and band[2:] == [-1, -1]
+
+
+def test_context_obstacle_rows_name_keepouts_with_their_family_and_reach(out):
+    # a keepout on an internal plane is a copper-layer keepout: a through via meets it, so via suggestions treat it as an obstacle
+    assert out["keepout_rows"] == [["keepout region", "Top Layer"], ["keepout track", "all"], ["keepout fill", "Internal Plane 1"]]

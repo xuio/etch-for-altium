@@ -14,6 +14,10 @@ internal static class RoutingGeometry
     /// <summary>Routing reach of a track/arc/fill/region: a Keep-Out-layer object blocks every layer (Altium sets IsKeepout on
     /// it, the layer decides); a keepout-flagged object on Multi-Layer blocks every layer, on a copper layer only that layer;
     /// a keepout on any other layer (mechanical, overlay, ...) and every non-keepout object are no keepout here.</summary>
+    /// <summary>Obstacle-table row of a keepout: kind "keepout &lt;family&gt;", layer "all" when it blocks every layer.</summary>
+    internal static (string Kind, string? Layer) KeepoutRow(string family, KeepoutScope scope, string? layer) =>
+        ("keepout " + family, scope == KeepoutScope.AllLayers ? "all" : layer);
+
     internal static KeepoutScope Keepout(bool isKeepout, int layerId, int keepOutLayerId, int multiLayerId, bool copperLayer)
     {
         if (layerId == keepOutLayerId)

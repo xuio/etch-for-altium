@@ -139,7 +139,13 @@ internal static partial class PcbRoutingPathActions
             {
                 var abs = new[] { box[0] + origin[0], box[1] + origin[1], box[2] + origin[0], box[3] + origin[1] };
                 var rows = CopperOf(board, objects, pours).Where(c => (c.Net is null || !routing.Contains(c.Net)) && Overlaps(c.Box, abs, 0))
-                    .Select(c => new object?[] { c.Kind, c.Net, c.Layer, R(c.Box[0] - origin[0]), R(c.Box[1] - origin[1]), R(c.Box[2] - origin[0]), R(c.Box[3] - origin[1]), c.Kind == "pad" ? c.Label : null }).ToArray();
+                    .Select(c => new object?[] { c.Kind, c.Net, c.Layer, R(c.Box[0] - origin[0]), R(c.Box[1] - origin[1]), R(c.Box[2] - origin[0]), R(c.Box[3] - origin[1]), c.Kind == "pad" ? c.Label : null })
+                    .Concat(KeepoutsOf(board, objects).Where(k => Overlaps(k.Keepout.Box, abs, 0)).Select(k =>
+                    {
+                        var (kind, layer) = RoutingGeometry.KeepoutRow(k.Keepout.Kind, k.AllLayers ? RoutingGeometry.KeepoutScope.AllLayers : RoutingGeometry.KeepoutScope.OwnLayer, k.Keepout.Layer);
+                        var b = k.Keepout.Box;
+                        return new object?[] { kind, null, layer, R(b[0] - origin[0]), R(b[1] - origin[1]), R(b[2] - origin[0]), R(b[3] - origin[1]), null };
+                    })).ToArray();
                 result["obstacles"] = Table(["kind", "net", "layer", "l", "b", "r", "t", "ref"], rows.Take(maxRows), rows.Length);
                 result["obstacle_area_mm"] = new JsonArray(R(box[0]), R(box[1]), R(box[2]), R(box[3]));
             }
