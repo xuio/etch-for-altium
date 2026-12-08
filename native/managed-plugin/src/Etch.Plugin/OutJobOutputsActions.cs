@@ -29,8 +29,6 @@ internal static class OutJobOutputsActions
     [
         new("schematic-pdf", "Documentation", "Schematic Print", "Schematic Prints", "schematics", "PDF", "PDF"),
         new("step", "Export", "ExportSTEP", "Export STEP", "pcb", "Generate Files", "Folder Structure", StepRecord),
-        // Altium 26.12 registers no ExportDXF process; board DXF/DWG is the "Export AutoCAD dwg/dxf PCB" outputer of an OutJob.
-        new("dxf", "Export", "ExportDXF", "Export DXF", "pcb", "Generate Files", "Folder Structure"),
         new("pick-place", "Assembly", "Pick Place", "Generates pick and place files", "pcb", "Generate Files", "Folder Structure", PickPlaceRecord),
         new("gerber", "Fabrication", "Gerber", "Gerber Files", "pcb", "Generate Files", "Folder Structure", GerberRecord),
         new("gerber-x2", "Fabrication", "Gerber X2", "Gerber X2 Files", "pcb", "Generate Files", "Folder Structure"),

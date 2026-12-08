@@ -331,6 +331,10 @@ internal static class DraftsmanDrawingActions
             applied.Add(new JsonObject { { "op", "create_document" } });
             Fault(++count, faultAfter);
         }
+        // Draftsman resolves the bound board through the drawing's project: with the project closed, UpdateBoard on an
+        // existing drawing fails "Board ... is not available". Open the given project first (a no-op when it is open).
+        if (input.ProjectPath is not null && File.Exists(input.Path))
+            _ = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = input.ProjectPath }, JsonOptions.Default));
         var model = Open(client, input.Path);
         var added = new List<(DrawingDocumentItem Item, JsonObject Entry)>();
         foreach (var operation in operations.OfType<JsonObject>())
@@ -389,7 +393,12 @@ internal static class DraftsmanDrawingActions
         // UpdateBoard reads the bound board from its open PCB document.
         if (model.Document.SourceDocumentName is { Length: > 0 } source && File.Exists(source))
             _ = IClientHelper.GetDocumentByPath(client, source) ?? IClientHelper.OpenDocument(client, "PCB", source) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", source);
-        model.Actions.UpdateBoard();
+        try { model.Actions.UpdateBoard(); }
+        catch (Exception error) when (error.GetType().Name == "InformationMessageException" && error.Message.Contains("is not available", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ApiException(409, "DRAFTSMAN_BOARD_PROJECT_NOT_OPEN", "Draftsman cannot reach the bound board because the drawing's project is not open; pass project_path (apply opens it) or call workspace.open_project first.",
+                new { source = model.Document.SourceDocumentName, native = error.Message });
+        }
         foreach (var (item, entry) in added)
             Finish(model.Document, item, entry);
         // The document opens on its first sheet again.

@@ -5,6 +5,14 @@ which always share one version number.
 
 ## Unreleased
 
+### Fixed (board-side inspect and export)
+- `pcb.geometry.distance` resolves a `pcb.query` locator after the board was closed and reopened: track and text GUIDs regenerate on every open, so an identity miss now falls back to the locator fingerprint as a geometry key (unique match resolves, several are ambiguous, none is not found). `resolved_by` names the route.
+- `design.draftsman.drawing.apply` opens the given `project_path` before it updates an existing drawing; Draftsman reaches the bound board only through the open project. Without it, the update fails with `DRAFTSMAN_BOARD_PROJECT_NOT_OPEN` instead of a generic rollback.
+- `pcb.export format=dxf`: without a project it refuses with `DXF_EXPORT_NEEDS_OUTJOB` before opening the board (26.12 registers no direct DXF export command); with `project_path` it runs an OutJob that holds an AutoCAD dwg/dxf output and reads every fresh file back with the installed DXF parser.
+- `pcb.teardrops.inspect` also counts teardrops Altium generated itself (`native_teardrop_count`, by family and layer), separately from the etch-managed ones.
+- `pcb.panel.inspect` no longer reports the board's own region of a non-rectangular board as a panel cutout.
+- `pcb.drill_pairs.apply`: the catalogue, docs and the `DRILL_PAIR_SUBSTACK_REQUIRED` error say that every pair needs `substack_ids` and where to read them.
+
 ### Added
 
 - Routing helpers for a caller that routes itself (etch does not route; it checks and expands paths the caller

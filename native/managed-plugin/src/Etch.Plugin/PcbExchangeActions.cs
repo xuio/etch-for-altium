@@ -242,10 +242,10 @@ internal static class PcbExchangeActions
         try { command = ResolveCommand(client, aliases); }
         catch (ApiException error) when (format == "dxf" && error.Code == "NATIVE_EXCHANGE_COMMAND_NOT_REGISTERED")
         {
-            throw new ApiException(409, "DXF_EXPORT_NEEDS_OUTJOB", "This Altium registers no direct DXF export command; board DXF/DWG is exported through a project OutJob's ExportDXF outputer. The board was not opened.", new
+            throw new ApiException(409, "DXF_EXPORT_NEEDS_OUTJOB", "This Altium registers no direct DXF export command; board DXF/DWG is exported by an OutJob's 'Export AutoCAD dwg/dxf PCB' output. The board was not opened.", new
             {
                 aliases,
-                route = "outjob.outputs.apply outputs [{kind: \"dxf\"}], then pcb.export format=dxf with project_path, outjob_path, output_directory and output_medium"
+                route = "add an 'Export AutoCAD dwg/dxf PCB' output to a project OutJob in Altium's OutJob editor (outjob.outputs.apply cannot create this outputer yet), then pcb.export format=dxf with project_path, outjob_path, output_directory and output_medium"
             });
         }
         catch (ApiException error) when (format == "step" && error.Code == "NATIVE_EXCHANGE_COMMAND_NOT_REGISTERED")

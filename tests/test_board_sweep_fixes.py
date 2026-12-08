@@ -46,7 +46,8 @@ DXF = (POC / "NativeDxfImport.cs").read_text()
 
 
 def test_dxf_export_goes_through_the_outjob_outputer_with_parser_readback():
-    assert 'new("dxf", "Export", "ExportDXF", "Export DXF", "pcb", "Generate Files", "Folder Structure")' in OUTPUTS
+    # The outputer cannot be created through CreateOutputer under a known generator name yet (26.12 live: null).
+    assert 'new("dxf",' not in OUTPUTS
     export = between(EXCHANGE, "internal static object Export(", "private static (string Process")
     assert export.index('format == "dxf" && parameters.TryGetProperty("project_path", out _)') < export.index('JsonFields.Only(parameters, "pcb.export params"')
     # Without a project the direct route refuses before the board is opened, naming the OutJob route.
@@ -57,3 +58,12 @@ def test_dxf_export_goes_through_the_outjob_outputer_with_parser_readback():
     assert body.index("var before = DxfFiles(") < body.index("OutJobActions.Run(") < body.index("NativeDxfImport.ReadLayers(path)")
     layers = between(DXF, "internal static string[] ReadLayers(", "private static Dxf.IAcadBlock ModelBlock(")
     assert "importer.Open(path)" in layers and "DisposeTeigha()" in layers
+
+
+DRAWING = (POC / "DraftsmanDrawingActions.cs").read_text()
+
+
+def test_draftsman_update_opens_the_project_and_names_an_unbound_board():
+    opened = DRAWING.index("_ = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = input.ProjectPath }")
+    assert opened < DRAWING.index("var model = Open(client, input.Path);")
+    assert '"DRAFTSMAN_BOARD_PROJECT_NOT_OPEN"' in DRAWING and 'error.GetType().Name == "InformationMessageException"' in DRAWING
