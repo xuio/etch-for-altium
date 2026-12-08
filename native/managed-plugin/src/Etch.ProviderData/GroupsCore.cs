@@ -494,8 +494,10 @@ public static class GroupsCore
             {
                 var rotation = PlacementPlanCore.Normalize(part.Rotation + part.Delta);
                 // A part already at its target pose is not a move: re-planning a laid-out board gives no moves, so a
-                // second apply changes nothing (and re-places no designators).
-                if (part.X == part.LX + ox && part.Y == part.LY + oy && rotation == PlacementPlanCore.Normalize(part.Rotation))
+                // second apply changes nothing (and re-places no designators). Altium stores positions in 2.54 nm steps,
+                // so "at the target" allows the apply readback's 5 nm tolerance.
+                if (Math.Abs(part.X - (part.LX + ox)) <= UnmovedToleranceNm && Math.Abs(part.Y - (part.LY + oy)) <= UnmovedToleranceNm
+                    && rotation == PlacementPlanCore.Normalize(part.Rotation))
                     continue;
                 moves.Add(new JsonObject
                 {
@@ -535,6 +537,9 @@ public static class GroupsCore
     }
 
     /// <summary>sha256 over the canonical plan body (everything except plan_hash): what apply writes and where.</summary>
+    /// <summary>Position tolerance (nm) under which a part counts as already at its target (as the apply readback).</summary>
+    public const long UnmovedToleranceNm = 5;
+
     public static string PlanHash(JsonObject plan)
     {
         var body = new JsonObject();

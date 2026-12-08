@@ -88,7 +88,7 @@ def test_designator_size_classes_keep_sizes_and_report_clamps():
                                       "to": {"text_height_nm": 5_000_000, "stroke_width_nm": 50_000}}]
 
 
-def _moved(components, moves):
+def _moved(components, moves, jitter=0):
     """Apply the plan's moves to the component input (rigid move: rotate about the old origin, then translate)."""
     out = copy.deepcopy(components)
     by = {c["designator"]: c for c in out}
@@ -106,7 +106,7 @@ def _moved(components, moves):
                                     [max(p[0] for p in corners), max(p[1] for p in corners)]]
         for pin in c["pins"]:
             pin["at_nm"] = place(pin["at_nm"])
-        c["at_nm"], c["rotation_udeg"] = [tx, ty], move["to"]["rotation_udeg"]
+        c["at_nm"], c["rotation_udeg"] = [tx + jitter, ty - jitter], move["to"]["rotation_udeg"]
     return out
 
 
@@ -118,3 +118,23 @@ def test_replanning_a_laid_out_board_gives_no_moves(tmp_path):
     second = run("groups-plan", plan_input(groups, comps=_moved(board(), first["moves"])), tmp_path)
     assert second["moves"] == []
     assert [g["members"] for g in second["groups"]] == [g["members"] for g in first["groups"]]
+
+
+def test_replanning_with_altium_rounding_gives_no_moves(tmp_path):
+    """Altium stores positions in 2.54 nm steps: a part read back 1-5 nm off its target is not moved again."""
+    groups = derived(tmp_path)["groups"]
+    first = run("groups-plan", plan_input(groups), tmp_path)
+    for jitter in (1, 5):
+        again = run("groups-plan", plan_input(groups, comps=_moved(board(), first["moves"], jitter)), tmp_path)
+        assert again["moves"] == []
+    far = run("groups-plan", plan_input(groups, comps=_moved(board(), first["moves"], 6)), tmp_path)
+    assert far["moves"]
+
+
+def test_validate_placement_clears_the_drc_flag_only_through_the_guarded_restore():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbComponentStateActions.cs").read_text(encoding="utf-8")
+    body = text[text.index("internal static object ValidatePlacement("):]
+    body = body[:body.index("bool MainPassMatches(")]
+    assert "SetModified(false)" not in body
+    assert body.index("ReadOnlyJobFlags.Fingerprint(nativePath)") < body.index("PcbActions.RunDrc(") < body.index("ReadOnlyJobFlags.TryRestore(validated, nativePath")
