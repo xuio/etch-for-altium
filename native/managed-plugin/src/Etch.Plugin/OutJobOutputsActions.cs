@@ -26,7 +26,7 @@ internal static class OutJobOutputsActions
     internal sealed record Preset(string Kind, string Category, string Generator, string View, string Source, string MediumKind, string Medium, string? Configuration = null, BomReport? Report = null);
 
     /// <summary>The report settings of an assembly BOM (Altium's BOM_PartType report): one file format, grouped and
-    /// shown with the columns of <see cref="BomColumns"/>. Without these settings a new BOM_PartType outputer
+    /// shown with the columns of <see cref="Etch.ProviderData.BomReportCore.Columns"/>. Without these settings a new BOM_PartType outputer
     /// writes no file.</summary>
     internal sealed record BomReport(string Format, int BatchMode);
 
@@ -62,27 +62,35 @@ internal static class OutJobOutputsActions
     private const string ConfigurationParameter = "OutputConfigurationParameter1";
 
     // BOM_PartType report settings (the named parameters of Altium's own BOM outputs: Filter, General, GroupOrder,
-    // SortOrder, VisibleOrder). BatchMode selects the file format; read from Altium 26.12 output: 0 CSV, 1 text,
-    // 2 Excel (.xlsx), 3 HTML, 4 XML (+ .xsl), 6 PDF; 5 and 7 write no file without a template.
-    internal const int BomCsvBatchMode = 0;
-    internal const int BomXlsxBatchMode = 2;
-    // Altium's stock "no filter" value of a BOM output.
-    private const string BomFilter = "545046300E5446696C74657257726170706572000D46696C7465722E416374697665090F46696C7465722E43726974657269610A04000000000000000000";
-    /// <summary>BOM columns in report order: designators, quantity, value (Comment), footprint, manufacturer and part
-    /// number (component parameters and ActiveBOM's first part choice), description.</summary>
-    internal static readonly string[] BomColumns = ["Designator", "Quantity", "Comment", "Value", "Footprint", "Manufacturer", "Manufacturer Part Number", "Manufacturer 1", "Manufacturer Part 1", "Description"];
-    /// <summary>One BOM line per value, footprint and part number.</summary>
-    internal static readonly string[] BomGroupColumns = ["Comment", "Footprint", "Manufacturer Part Number", "Manufacturer Part 1"];
+    // SortOrder, VisibleOrder; rules in Etch.ProviderData.BomReportCore). BatchMode selects the file format.
+    internal const int BomCsvBatchMode = Etch.ProviderData.BomReportCore.CsvBatchMode;
+    internal const int BomXlsxBatchMode = Etch.ProviderData.BomReportCore.XlsxBatchMode;
 
-    /// <summary>The named parameters of a BOM_PartType outputer for one file format (never opens the file, never asks).</summary>
-    internal static (string Name, string Value)[] BomReportParameters(BomReport report) =>
-    [
-        ("Filter", BomFilter),
-        ("General", "OpenExported=False|AddToProject=False|ForceFit=False|NotFitted=False|Database=False|DatabasePriority=False|IncludePCBData=True|IncludeVaultData=False|ShowExportOptions=False|TemplateFilename=|BatchMode=" + report.BatchMode.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|FormWidth=1200|FormHeight=700|SupplierProdQty=1|SupplierAutoQty=False|SupplierUseCachedPricing=False|SupplierCurrency=<none>"),
-        ("GroupOrder", string.Join("|", BomGroupColumns.Select(column => column + "=True"))),
-        ("SortOrder", "Designator=Up|Comment=Up|Footprint=Up"),
-        ("VisibleOrder", string.Join("|", BomColumns.Select(column => column + "=100"))),
-    ];
+    /// <summary>The named parameters of a new BOM_PartType outputer for one file format (never opens the file, never asks).</summary>
+    internal static (string Name, string Value)[] BomReportParameters(BomReport report) => Etch.ProviderData.BomReportCore.Parameters(report.BatchMode);
+
+    /// <summary>The report's named parameters (first value per name).</summary>
+    private static Dictionary<string, string> ReportValues(WS_Interfaces.IWSM_Outputer outputer) =>
+        Enumerable.Range(0, outputer.DM_ParameterCount()).Select(index => outputer.DM_Parameters(index)).Where(value => value is not null)
+            .GroupBy(value => value!.DM_Name() ?? "", StringComparer.OrdinalIgnoreCase).ToDictionary(group => group.Key, group => group.First()!.DM_Value() ?? "", StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Owned General fields of an existing BOM report that differ from the preset (format, open, ask).</summary>
+    private static (string Field, string Expected, string Actual)[] ReportDrift(WS_Interfaces.IWSM_Outputer outputer, BomReport report) =>
+        Etch.ProviderData.BomReportCore.GeneralDrift(ReportValues(outputer).GetValueOrDefault("General"), report.BatchMode);
+
+    /// <summary>Sets the owned General fields of an existing BOM report; every other parameter and General field is
+    /// written back unchanged, in order.</summary>
+    private static void PatchReport(WS_Interfaces.IWSM_Outputer outputer, BomReport report)
+    {
+        var parameters = Enumerable.Range(0, outputer.DM_ParameterCount()).Select(index => outputer.DM_Parameters(index)).Where(value => value is not null)
+            .Select(value => (Name: value!.DM_Name() ?? "", Value: value.DM_Value() ?? "")).ToList();
+        var general = parameters.FindIndex(item => item.Name.Equals("General", StringComparison.OrdinalIgnoreCase));
+        if (general >= 0) parameters[general] = ("General", Etch.ProviderData.BomReportCore.PatchGeneral(parameters[general].Value, report.BatchMode));
+        else parameters.Add(("General", Etch.ProviderData.BomReportCore.PatchGeneral(null, report.BatchMode)));
+        outputer.DM_ClearParameters();
+        foreach (var (name, value) in parameters)
+            outputer.DM_AddParameter(name, value);
+    }
 
     private const string SchematicSource = "[Project Physical Documents]";
     private const string PcbSource = "[PCB Document]";
@@ -180,6 +188,8 @@ internal static class OutJobOutputsActions
                 }
                 else if (StaleBoardSource(project, want, match) is not null)
                     match.SetDocumentPath(StoredSource(project, want));
+                if (want.Preset.Report is { } wantedReport && ReportDrift(match, wantedReport).Length > 0)
+                    PatchReport(match, wantedReport);
                 if (!match.GetEnabledForOutputMedium(want.Medium))
                 {
                     if (!match.CanEnableForOutputMedium(medium)) throw new ApiException(422, "OUTPUT_CONTAINER_INCOMPATIBLE", want.View, new { medium = want.Medium });
@@ -316,6 +326,9 @@ internal static class OutJobOutputsActions
                 }
                 if (StaleBoardSource(project, want, match) is { } stale)
                     operations.Add(new { op = "set-source", kind = want.Preset.Kind, name = want.View, current = stale, source = Source(project, want) });
+                // An existing BOM report of this name must write the preset's format without opening or asking.
+                if (want.Preset.Report is { } report && ReportDrift(match, report) is { Length: > 0 } drift)
+                    operations.Add(new { op = "set-report", kind = want.Preset.Kind, name = want.View, format = report.Format, changes = drift.Select(row => new { field = row.Field, expected = row.Expected, current = row.Actual }).ToArray() });
                 if (!match.GetEnabledForOutputMedium(want.Medium))
                     operations.Add(new { op = "enable-output", kind = want.Preset.Kind, name = want.View, container = want.Medium });
             }
@@ -343,11 +356,13 @@ internal static class OutJobOutputsActions
     /// <summary>The BOM report settings read back by name: format, batch mode, grouped and shown columns.</summary>
     private static object ReportReadback(WS_Interfaces.IWSM_Outputer outputer, BomReport report)
     {
-        var values = Enumerable.Range(0, outputer.DM_ParameterCount()).Select(index => outputer.DM_Parameters(index)).Where(value => value is not null)
-            .GroupBy(value => value!.DM_Name() ?? "", StringComparer.OrdinalIgnoreCase).ToDictionary(group => group.Key, group => group.First()!.DM_Value() ?? "", StringComparer.OrdinalIgnoreCase);
-        string Field(string parameter, string field) => (values.GetValueOrDefault(parameter) ?? "").Split('|').Select(item => item.Split('=', 2)).Where(pair => pair.Length == 2 && pair[0].Equals(field, StringComparison.OrdinalIgnoreCase)).Select(pair => pair[1]).FirstOrDefault() ?? "";
+        var values = ReportValues(outputer);
+        string Field(string parameter, string field) => Etch.ProviderData.BomReportCore.Field(values.GetValueOrDefault(parameter), field);
         string[] Columns(string parameter) => (values.GetValueOrDefault(parameter) ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries).Select(item => item.Split('=', 2)[0]).ToArray();
-        return new { format = report.Format, batch_mode = Field("General", "BatchMode"), open_exported = Field("General", "OpenExported"), group_columns = Columns("GroupOrder"), columns = Columns("VisibleOrder"), parameters = values.Keys.ToArray() };
+        var drift = ReportDrift(outputer, report);
+        if (drift.Length > 0)
+            throw new ApiException(422, "OUTJOB_BOM_REPORT_READBACK_MISMATCH", "The BOM report settings did not read back as written.", new { name = outputer.DM_ViewName(), changes = drift.Select(row => new { field = row.Field, expected = row.Expected, actual = row.Actual }).ToArray() });
+        return new { format = report.Format, batch_mode = Field("General", "BatchMode"), open_exported = Field("General", "OpenExported"), show_export_options = Field("General", "ShowExportOptions"), group_columns = Columns("GroupOrder"), columns = Columns("VisibleOrder"), parameters = values.Keys.ToArray() };
     }
 
     private static (IProject Project, string Path, Wanted[] Wanted, string[] Warnings) Inputs(JsonElement parameters)

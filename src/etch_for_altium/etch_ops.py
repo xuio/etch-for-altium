@@ -1282,7 +1282,7 @@ def outputs(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, outj
         bridge.download_artifact(path, digest, target)
         downloaded.append({"file": str(target), "bytes": target.stat().st_size})
     return {"project": native, "outjob": native_outjob, "medium": medium, "output_directory": output_directory,
-            "files": downloaded, "warnings": warnings}
+            "files": downloaded, "warnings": warnings, "bom_report_outputs": list(result.get("bom_report_outputs") or [])}
 
 
 def _bare_name(path: str) -> bool:
@@ -1329,8 +1329,8 @@ NATIVE_PACKAGE_OUTPUTS = {
                  {"kind": "bom-report", "container": "BOM"}, {"kind": "bom-report-xlsx", "container": "BOM"},
                  {"kind": "bom", "container": "BOM"}),
 }
-#: File-name prefixes of the assembly BOM report (Altium's BOM_PartType outputs etch makes: "<output name>-<project>.<ext>").
-_BOM_REPORT_PREFIXES = ("Bill of Materials",)
+#: Output names of the BOM report etch makes; used only when the run did not name its BOM report outputs.
+_BOM_REPORT_NAMES = ("Bill of Materials", "Bill of Materials (Excel)")
 #: Error codes of an optional medium that are reported as a loud warning instead of failing the package.
 _OPTIONAL_MEDIUM_SKIPS = ("OUTPUT_MEDIUM_NOT_DECLARED", "IPC2581_")
 #: Altium's copper Gerber extensions: top, bottom, mid signal layers, internal planes.
@@ -1408,7 +1408,7 @@ def output_package(bridge: ManagedBridge, stager: etch_daily.Stager, project: st
         if (role, medium) == ("Fabrication", "Fabrication"):
             copper = _copper_check(bridge, stager, local or project, run, log)
         if (role, medium) == ("Assembly", "BOM"):
-            bom = bom_check(run["files"], log)
+            bom = bom_check(run["files"], log, run.get("bom_report_outputs"))
             run.setdefault("warnings", []).extend(bom.pop("warnings"))
     return {"project": str(local or project), "package": package, "outputs": runs, "copper_check": copper,
             "bom_check": bom,
@@ -1457,11 +1457,15 @@ def _native_package_outjob(bridge: ManagedBridge, stager: etch_daily.Stager, pro
     return name
 
 
-def bom_check(files: list[dict], log: Callable[[str], None]) -> dict:
+def bom_check(files: list[dict], log: Callable[[str], None], report_outputs: list[str] | None = None) -> dict:
     """Which BOM the assembly package carries: the assembly BOM report (CSV/Excel, one line per value, footprint and
-    part number) or only Altium's Simple BOM (the fallback, reported with a BOM_REPORT_MISSING warning)."""
+    part number) or only Altium's Simple BOM (the fallback, reported with a BOM_REPORT_MISSING warning).
+
+    ``report_outputs`` are the names of the run's BOM report outputs (outjob.run ``bom_report_outputs``); a report
+    writes "<output name>-<project>.<ext>", so a renamed report output is found and a Simple BOM is never taken for it."""
     names = [Path(str(item.get("file") or "")).name for item in files]
-    report = sorted(name for name in names if name.startswith(_BOM_REPORT_PREFIXES))
+    outputs = [name for name in (report_outputs if report_outputs is not None else _BOM_REPORT_NAMES) if name]
+    report = sorted(name for name in names if any(name.lower().startswith(output.lower() + "-") for output in outputs))
     simple = sorted(name for name in names if name not in report and Path(name).suffix.lower() in (".csv", ".txt", ".xlsx", ".xls", ".bom")
                     and not name.lower().startswith("status report"))
     check = {"report_files": report, "simple_bom_files": simple, "assembly_grade": bool(report), "warnings": []}

@@ -13,11 +13,14 @@ which always share one version number.
   footprint and part number; ActiveBOM part choices when the project has a BomDoc). Before, a new BOM report output
   had no settings and wrote no file. `etch outputs --package assembly|manufacturing` now makes both in the Assembly
   OutJob next to the Simple BOM, and reports `bom_check` (`assembly_grade`, report and Simple BOM files) with a
-  `BOM_REPORT_MISSING` warning when only the Simple BOM was written (for example an older Assembly OutJob).
+  `BOM_REPORT_MISSING` warning when only the Simple BOM was written (for example an older Assembly OutJob). An
+  existing BOM report output of the same name that writes another format, opens the file or shows the export
+  dialog is planned as `set-report` and corrected; the report files are found by the run's BOM report output names.
 - `outjob.run` recognises BOM files named after any BOM output, not only "Bill of Materials".
 - SchLib IR carries IEEE symbol glyphs (`ieee-symbol` primitives: glyph, orientation, mirror, line width, size)
   and symbol aliases (`aliases`), read, written and read back through Altium's API. A library with one of them no
-  longer refuses the whole pull or apply.
+  longer refuses the whole pull or apply (other primitives without a codec still block it). Aliases that clash with
+  a symbol name or another alias, and glyph numbers outside Altium's list, are refused before any write.
 
 ### Fixed
 

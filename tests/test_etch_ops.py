@@ -584,6 +584,14 @@ def test_bom_check_tells_the_assembly_report_from_the_simple_bom_fallback():
     assert report["assembly_grade"] and report["warnings"] == [] and lines == []
     assert report["report_files"] == ["Bill of Materials (Excel)-Board.xlsx", "Bill of Materials-Board.csv"]
     assert report["simple_bom_files"] == ["Board.csv"]
+    # Renamed report outputs come from the run: found by their names, and a Simple BOM is never counted as one.
+    renamed = etch_ops.bom_check([{"file": "out/BOM/Assembly BOM-Board.csv"}, {"file": "out/BOM/Board.csv"},
+                                  {"file": "out/BOM/Bill of Materials-Board.csv"}], lines.append, ["Assembly BOM"])
+    assert renamed["report_files"] == ["Assembly BOM-Board.csv"]
+    assert renamed["simple_bom_files"] == ["Bill of Materials-Board.csv", "Board.csv"]
+    none_named = etch_ops.bom_check([{"file": "out/BOM/Bill of Materials-Board.csv"}], lines.append, [])
+    assert not none_named["assembly_grade"]
+    lines.clear()
     fallback = etch_ops.bom_check([{"file": "out/BOM/Board.csv"}, {"file": "out/BOM/Board.txt"}], lines.append)
     assert not fallback["assembly_grade"] and fallback["simple_bom_files"] == ["Board.csv", "Board.txt"]
     assert fallback["warnings"][0]["code"] == "BOM_REPORT_MISSING" and "Simple BOM" in lines[0]

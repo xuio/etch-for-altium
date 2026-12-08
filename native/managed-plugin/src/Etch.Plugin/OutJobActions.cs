@@ -1017,6 +1017,7 @@ internal static class OutJobActions
         var configurationCount = 0;
         var expectsBom = false;
         var bomViews = new List<string>();
+        var bomReportViews = new List<string>();
         var missingFiles = new List<string>();
         var incompatibleOutputs = new List<string>();
         var pageMismatches = new List<object>();
@@ -1110,6 +1111,9 @@ internal static class OutJobActions
                 {
                     expectsBom = true;
                     bomViews.Add(native.DM_ViewName());
+                    // The BOM report (generator "BOM"), not the Simple BOM: its files are "<output name>-<project>.<ext>".
+                    if (native.DM_GeneratorName().Equals("BOM", StringComparison.OrdinalIgnoreCase))
+                        bomReportViews.Add(native.DM_ViewName());
                 }
                 phase = "check-output-compatibility";
                 // OutputMediumAdapter.Generate converts each list entry with
@@ -1579,6 +1583,7 @@ internal static class OutJobActions
             native_results = nativeResults,
             native_fallback_used = nativeFallbackUsed,
             expects_bom = expectsBom,
+            bom_report_outputs = bomReportViews,
             missing_intermediate_warnings = missingFiles,
             skipped_outputs = skippedOutputs,
             warnings = skippedOutputs,

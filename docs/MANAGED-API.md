@@ -3879,7 +3879,11 @@ outputer's named parameters (`Filter`, `General`, `GroupOrder`, `SortOrder`, `Vi
 Quantity, Comment, Value, Footprint, Manufacturer, Manufacturer Part Number, Manufacturer 1, Manufacturer Part 1,
 Description; one line per Comment, Footprint and part number; the file is never opened and no export dialog is
 shown. The readback row of a BOM report carries `report` (`format`, `batch_mode`, `group_columns`, `columns`,
-`parameters`). The report reads back as generator `BOM`. `ipc-2581` is created with a warning: `outjob.run` skips it with `IPC2581_EXPORTER_BROKEN` while Altium's
+`parameters`). The report reads back as generator `BOM`. An existing BOM report of the same name is matched,
+not trusted: when its `General` settings differ in `BatchMode`, `OpenExported` or `ShowExportOptions`, the plan
+lists `set-report` (`changes`: field, expected, current) and apply sets only those three fields (every other
+setting stays); a report that does not read back as written fails with `OUTJOB_BOM_REPORT_READBACK_MISMATCH`
+and rolls back. `outjob.run` returns `bom_report_outputs` (the names of the run's BOM report outputs). `ipc-2581` is created with a warning: `outjob.run` skips it with `IPC2581_EXPORTER_BROKEN` while Altium's
 installed exporter cannot run and refuses boards with negative planes, so give it its own container. A new `gerber`
 output plots the board's own copper layers: the stock record's copper entries are replaced by the board's signal
 layers and internal planes, read from its native layer stack (Altium's stock numbering: top `0x01000001`, mid layer n
