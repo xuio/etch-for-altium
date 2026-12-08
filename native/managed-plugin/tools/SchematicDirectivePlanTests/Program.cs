@@ -50,6 +50,30 @@ Case("no_erc_symbol_round_trip", () => NoErcSymbols.All(name => NoErcSymbolName(
 Case("no_erc_symbol_unknown_refused", () => Code(() => NoErcSymbolEnumName("star")) == "INVALID_NO_ERC_SYMBOL");
 Case("rotation_quarter_turns", () => QuarterTurns(0) == 0 && QuarterTurns(270) == 3 && Code(() => QuarterTurns(45)) == "INVALID_ROTATION");
 
+// Compare reads the open sheet: refuse unsaved edits and a file that moved away from the plan.
+Case("compare_gate_clean", () => Code(() => CompareGate(false, "ABC", "abc")) == "none");
+Case("compare_gate_unsaved_refused", () => Code(() => CompareGate(true, "abc", "abc")) == "UNSAVED_DOCUMENT_CHANGES");
+Case("compare_gate_stale_refused", () => Code(() => CompareGate(false, "def", "abc")) == "NATIVE_STATE_STALE");
+
+// Omitted bool fields: apply writes the table default, compare expects that same default.
+Case("omitted_field_non_default_is_pending", () =>
+    !BoolFieldMatches("text", "clip_to_rect", null, true) && !BoolFieldMatches("rectangle", "solid", null, true)
+    && !BoolFieldMatches("note", "collapsed", null, true) && !BoolFieldMatches("blanket", "collapsed", null, true)
+    && !BoolFieldMatches("compile-mask", "collapsed", null, true) && !BoolFieldMatches("image", "keep_aspect", null, false));
+Case("omitted_field_default_is_noop", () =>
+    BoolFieldMatches("text", "clip_to_rect", null, false) && BoolFieldMatches("text", "word_wrap", null, true) && BoolFieldMatches("note", "collapsed", null, false));
+Case("apply_writes_what_compare_expects", () =>
+    new[] { ("rectangle", "solid"), ("text", "transparent"), ("text", "word_wrap"), ("text", "show_border"), ("text", "clip_to_rect"),
+            ("note", "collapsed"), ("compile-mask", "collapsed"), ("blanket", "collapsed"), ("image", "keep_aspect"), ("image", "embedded") }
+    .All(f => BoolFieldMatches(f.Item1, f.Item2, null, WrittenBool(f.Item1, f.Item2, null)) && !BoolFieldMatches(f.Item1, f.Item2, null, !WrittenBool(f.Item1, f.Item2, null))));
+Case("requested_field_wins", () => BoolFieldMatches("text", "clip_to_rect", true, true) && !BoolFieldMatches("text", "clip_to_rect", true, false) && WrittenBool("note", "collapsed", true));
+Case("note_fill_not_written", () => WrittenBoolDefault("note", "solid") is null && WrittenBoolDefault("note", "transparent") is null
+    && Code(() => WrittenBool("note", "solid", null)) == "UNDECLARED_FIELD_DEFAULT");
+Case("unwritten_field_not_compared", () => BoolFieldMatches("port", "auto_size", null, true) && BoolFieldMatches("port", "auto_size", null, false));
+
+Case("no_erc_whitespace_subset_is_empty", () => Code(() => ValidateNoErc(false, "   ", " ")) == "NO_ERC_SUPPRESSION_REQUIRED" && Code(() => ValidateNoErc(true, "  ", null)) == "none");
+Case("no_erc_kinds_without_suppress_all_conflict", () => Code(() => ValidateNoErc(true, "Floating net labels", null)) == "NO_ERC_SUPPRESSION_CONFLICT");
+
 Console.WriteLine(string.Join("\n", failed.Select(f => "FAILED " + f)));
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed }));
 return failed.Count == 0 ? 0 : 1;

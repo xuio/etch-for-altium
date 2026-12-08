@@ -32,6 +32,10 @@ def plan_cases():
     "diff_pair_adds_marker", "diff_pair_keeps_rule_parameters", "diff_pair_false_refused",
     "no_erc_suppress_all", "no_erc_subset", "no_erc_all_with_subset_refused", "no_erc_empty_subset_refused",
     "no_erc_symbol_round_trip", "no_erc_symbol_unknown_refused", "rotation_quarter_turns",
+    "compare_gate_clean", "compare_gate_unsaved_refused", "compare_gate_stale_refused",
+    "omitted_field_non_default_is_pending", "omitted_field_default_is_noop", "apply_writes_what_compare_expects",
+    "requested_field_wins", "note_fill_not_written", "unwritten_field_not_compared",
+    "no_erc_whitespace_subset_is_empty", "no_erc_kinds_without_suppress_all_conflict",
 ])
 def test_schematic_directive_plan_case_passed(plan_cases, case):
     assert case in plan_cases

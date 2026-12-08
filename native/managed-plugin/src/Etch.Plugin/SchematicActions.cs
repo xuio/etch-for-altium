@@ -358,7 +358,11 @@ internal static class SchematicActions
     // conflict (create over a different object) or missing (update of an absent object).
     private static string[] CompareOperations(IClient client, Request request)
     {
+        var head = JsonSerializer.SerializeToNode(Inspect(client, JsonSerializer.SerializeToElement(new { path = request.Path }, JsonOptions.Default)), JsonOptions.Default)?.AsObject()
+            ?? throw new ApiException(422, "SCHEMATIC_INSPECTION_UNAVAILABLE", request.Path);
+        SchematicDirectivePlan.CompareGate(head["document_modified_before_inspection"]?.GetValue<bool>() ?? true, head["sha256"]?.GetValue<string>() ?? "", request.ExpectedSha256);
         var census = InspectAllPrimitives(client, request.Path);
+        SchematicDirectivePlan.CompareGate(false, HashFile(request.Path), request.ExpectedSha256);
         if (!census.Complete)
             throw new ApiException(422, "SCHEMATIC_CENSUS_INCOMPLETE", census.Reason ?? request.Path);
         using var json = JsonDocument.Parse(census.Primitives!.ToJsonString());
@@ -721,18 +725,22 @@ internal static class SchematicActions
                     rectangle.SetState_LineWidth(Int(properties, "line_width", 0));
                 if (kind == "compile-mask")
                 {
-                    ((SCH.ISch_CollapsibleRectangle)primitive).SetState_Collapsed(Bool(properties, "collapsed", false));
+                    ((SCH.ISch_CollapsibleRectangle)primitive).SetState_Collapsed(WrittenBool(properties, kind, "collapsed"));
                     break;
                 }
-                rectangle.SetState_IsSolid(Bool(properties, "solid", false));
-                rectangle.SetState_Transparent(Bool(properties, "transparent", false));
+                if (kind != "note")
+                {
+                    // Altium always draws notes filled; their fill is not an input.
+                    rectangle.SetState_IsSolid(WrittenBool(properties, kind, "solid"));
+                    rectangle.SetState_Transparent(WrittenBool(properties, kind, "transparent"));
+                }
                 if (kind is "text" or "note")
                 {
                     primitive.SetState_Text(RequiredString(properties, "text"));
                     var frame = (SCH.ISch_TextFrame)primitive;
-                    frame.SetState_WordWrap(Bool(properties, "word_wrap", true));
-                    frame.SetState_ShowBorder(Bool(properties, "show_border", true));
-                    frame.SetState_ClipToRect(Bool(properties, "clip_to_rect", false));
+                    frame.SetState_WordWrap(WrittenBool(properties, kind, "word_wrap"));
+                    frame.SetState_ShowBorder(WrittenBool(properties, kind, "show_border"));
+                    frame.SetState_ClipToRect(WrittenBool(properties, kind, "clip_to_rect"));
                     if (properties.TryGetProperty("alignment", out _))
                         SCH.ISch_TextFrameHelper.SetState_Alignment(frame, NativeAlignment(RequiredString(properties, "alignment")));
                     if (properties.TryGetProperty("text_margin_internal", out _))
@@ -741,7 +749,7 @@ internal static class SchematicActions
                     {
                         var note = (SCH.ISch_Note)primitive;
                         note.SetState_Author(JsonFields.String(properties, "author", "") ?? "");
-                        note.SetState_Collapsed(Bool(properties, "collapsed", false));
+                        note.SetState_Collapsed(WrittenBool(properties, kind, "collapsed"));
                     }
                 }
                 else if (kind == "image")
@@ -751,8 +759,8 @@ internal static class SchematicActions
                     if (!File.Exists(path))
                         throw new ApiException(404, "IMAGE_NOT_FOUND", path);
                     image.SetState_FileName(path);
-                    image.SetState_EmbedImage(Bool(properties, "embedded", true));
-                    image.SetState_KeepAspect(Bool(properties, "keep_aspect", true));
+                    image.SetState_EmbedImage(WrittenBool(properties, kind, "embedded"));
+                    image.SetState_KeepAspect(WrittenBool(properties, kind, "keep_aspect"));
                 }
                 break;
             case "junction":
@@ -848,7 +856,7 @@ internal static class SchematicActions
                     blanket.SetState_LineWidth(Int(properties, "line_width", 0));
                 if (properties.TryGetProperty("line_style", out _))
                     ((SCH.ISch_Blanket)primitive).SetState_LineStyle(JsonFields.Int(properties, "line_style"));
-                ((SCH.ISch_CollapsiblePolygon)primitive).SetState_Collapsed(Bool(properties, "collapsed", false));
+                ((SCH.ISch_CollapsiblePolygon)primitive).SetState_Collapsed(WrittenBool(properties, kind, "collapsed"));
                 break;
             case "parameter-set":
             case "directive":
@@ -1196,6 +1204,9 @@ internal static class SchematicActions
         _ => AltiumEnum.Value<SCH.TNoERCSymbol>("eNoERCSymbolTriangle")
     };
 
+    private static bool WrittenBool(JsonElement properties, string kind, string field) =>
+        SchematicDirectivePlan.WrittenBool(kind, field, properties.TryGetProperty(field, out _) ? JsonFields.Bool(properties, field, false) : null);
+
     private static SortedDictionary<string, string> DirectiveParameters(string kind, JsonElement properties)
     {
         var parameters = StringMap(properties, "parameters");
@@ -1408,7 +1419,12 @@ internal static class SchematicActions
         static bool PointMatches(JsonElement expected, JsonElement point) => expected.ValueKind == JsonValueKind.Array && expected.GetArrayLength() == 2 &&
             expected[0].GetInt32() == Coordinate(point, "x", "X") && expected[1].GetInt32() == Coordinate(point, "y", "Y");
         bool IntMatches(string expectedName, string actualName) => !properties.TryGetProperty(expectedName, out var expected) || JsonFields.Int(properties, expectedName) == specific.GetProperty(actualName).GetInt32();
-        bool BoolMatches(string expectedName, string actualName, bool fallback) => !properties.TryGetProperty(expectedName, out _) || JsonFields.Bool(properties, expectedName, fallback) == specific.GetProperty(actualName).GetBoolean();
+        bool BoolMatches(string expectedName, string actualName, bool fallback)
+        {
+            bool? requested = properties.TryGetProperty(expectedName, out _) ? JsonFields.Bool(properties, expectedName, fallback) : null;
+            return requested is null && SchematicDirectivePlan.WrittenBoolDefault(operation.Kind, expectedName) is null
+                || SchematicDirectivePlan.BoolFieldMatches(operation.Kind, expectedName, requested, specific.GetProperty(actualName).GetBoolean());
+        }
         if (properties.TryGetProperty("at_internal", out var at) && (!actual.TryGetProperty("location", out var location) || location.ValueKind != JsonValueKind.Object || !PointMatches(at, location)))
             return false;
         if (properties.TryGetProperty("color", out _) && JsonFields.Int(properties, "color") != actual.GetProperty("color").GetInt32())
@@ -1456,7 +1472,7 @@ internal static class SchematicActions
                     return false;
                 if (operation.Kind == "note" && (RequiredString(properties, "text") != specific.GetProperty("text").GetString() || !BoolMatches("word_wrap", "word_wrap", true) || !BoolMatches("show_border", "show_border", true)))
                     return false;
-                if (operation.Kind is "rectangle" or "text" or "note" or "image")
+                if (operation.Kind is "rectangle" or "text" or "image")
                     if (!BoolMatches("solid", "solid", false) || !BoolMatches("transparent", "transparent", false))
                         return false;
                 if (operation.Kind == "text" && (!string.Equals(RequiredString(properties, "text"), specific.GetProperty("text").GetString(), StringComparison.Ordinal) || !BoolMatches("word_wrap", "word_wrap", true) || !BoolMatches("show_border", "show_border", true)))
@@ -1819,7 +1835,7 @@ internal static class SchematicActions
             "line" or "bus-entry" => ["corner_internal", "line_width"],
             "rectangle" => ["corner_internal", "line_width", "solid", "transparent"],
             "text" => [.. TextFrameFields],
-            "note" => [.. TextFrameFields, "author", "collapsed"],
+            "note" => [.. TextFrameFields.Where(field => field is not ("solid" or "transparent")), "author", "collapsed"],
             "compile-mask" => ["corner_internal", "line_width", "collapsed"],
             "image" => ["corner_internal", "line_width", "file_path", "solid", "transparent", "keep_aspect", "embedded"],
             "junction" => ["size"],
