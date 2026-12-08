@@ -1392,7 +1392,12 @@ widen what a request may do.
   `collapsed`. `text` and `note` take `alignment` (`left`, `center`,
   `right`), `text_margin_internal` and `clip_to_rect`; `note` adds `author`
   and `collapsed`. `image` takes `embedded` (default true; false links the
-  file). Readback reports each of these fields.
+  file). Readback reports each of these fields. Observed on Altium 26.12:
+  `suppress_all=true` stores every native error kind and connection pair
+  (read back in `error_kinds` / `connection_pairs`); a subset No ERC is
+  stored and read back exactly, but ERC was seen to suppress a floating net
+  label under a non-matching subset, so do not rely on subsets for selective
+  suppression. A collapsed compile mask no longer masks its contents.
 - `schematic.plan` with `compare: true` reads the open sheet and gives every
   operation a `state`: `noop` (already in place), `pending`, `conflict`
   (create over a different object) or `missing` (update of an absent object),
