@@ -44,6 +44,12 @@ static int Run(string[] args)
                     results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "lifecycle-recovery":
+            {
+                // LifecycleRecovery.Blocks: does the preflight --finding refuse --action?
+                Console.WriteLine(new JsonObject { ["blocks"] = LifecycleRecovery.Blocks(Required(options, "finding"), Required(options, "action")) }.ToJsonString());
+                return 0;
+            }
             case "work-roots-partition":
             {
                 // server.json additionalWorkRoots against allowedRoots (EtchPaths.PartitionWorkRoots): kept + ignored.

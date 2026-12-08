@@ -153,6 +153,10 @@ which always share one version number.
 
 ### Fixed
 
+- A document whose file was deleted on disk (`STALE_OPEN_DOCUMENTS`) no longer blocks the way out: `system.ping`,
+  `workspace.inspect`, `workspace.close_document` and `workspace.close_documents` still run (the preflight lists it
+  under `notices`), and a path-less `workspace.close_documents` also closes such documents (`stale_count`). Before,
+  only an Altium restart cleared it.
 - `pcb.components.validate_placement` (and the `pcb-state` self test) left the board it opened open and marked
   modified after its DRC, and the open document then blocked every later job until Altium restarted. Net and
   differential-pair extents, which Altium computes on demand, no longer count as a design change for the
