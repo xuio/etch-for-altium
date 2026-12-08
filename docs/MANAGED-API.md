@@ -2780,7 +2780,18 @@ synthesizes it.
 `bom.validate` compiles the project and reconciles CSV designators, fitted/DNP
 variant state, native library identities and footprints against the EDP
 flattened parts. Column names are explicit and multipart identities are checked
-for conflicts.
+for conflicts. `bom_path` may also be etch's own `bom.export` JSON (schema
+`org.etch.bom`): each part becomes a row whose columns are the part fields in
+snake_case (`designator`, `footprint`, `library_reference`, `fitted`, ...), so
+the default column names match; other JSON is refused `BOM_JSON_UNSUPPORTED`. A grouped export
+(`grouped=true`: empty `parts`, rows in `groups`) is refused `BOM_JSON_UNSUPPORTED`
+too; export with `grouped=false` for validation.
+
+`passed` and `finding_count` cover only the BOM reconciliation findings.
+`violation_count` (also in `bom.export`) is Altium's compiler message count for
+the project, warnings included; it is reported for context and does not affect
+`passed`, so `violation_count` 1 with `finding_count` 0 and `passed` true is a
+consistent result. `project.compile_diagnostics` lists those messages.
 
 Manufacturing export formats use `outjob.run`; direct exchange export requires
 an installed native server command and a fresh hashed artifact. The typed

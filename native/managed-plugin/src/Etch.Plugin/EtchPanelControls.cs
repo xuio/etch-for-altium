@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -101,14 +102,18 @@ internal sealed class EtchSection : Panel, IEtchThemed
     internal string Title { get; }
     internal Panel Body { get; }
     /// <summary>Right-aligned header note (e.g. "paused", "12 rows").</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal string Note { get => _note; set { if (_note != value) { _note = value; _header.Invalidate(); } } }
     private string _note = "";
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal EtchTone? NoteTone { get => _noteTone; set { if (_noteTone != value) { _noteTone = value; _header.Invalidate(); } } }
     private EtchTone? _noteTone;
     /// <summary>Body height when docked Top and expanded.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int BodyHeight { get => _bodyHeight; set { if (_bodyHeight == value) return; _bodyHeight = value; Relayout(); } }
     private int _bodyHeight = 60;
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Expanded
     {
         get => _expanded;
@@ -193,8 +198,11 @@ internal sealed class EtchStatusLine : Control, IEtchThemed
     }
 
     /// <summary>Null: no dot, the text is indented like the dotted lines.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal EtchTone? Tone { get => _tone; set { if (_tone != value) { _tone = value; Invalidate(); } } }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Faded { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Link { get; set; }
 
     protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
@@ -234,7 +242,9 @@ internal sealed class EtchFlatButton : Control, IEtchThemed
         Width = PreferredWidth();
     }
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Toggle { get; init; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Selected { get => _selected; set { if (_selected != value) { _selected = value; Invalidate(); } } }
 
     internal int PreferredWidth()
@@ -292,10 +302,12 @@ internal sealed class EtchCheckBox : CheckBox, IEtchThemed
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
     }
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Strong { get; init; }
 
     /// <summary>The input that caused the latest toggle: "mouse" or "keyboard" (set just before Checked changes), or
     /// null after a change from code. Read once by the CheckedChanged handler, which then clears it.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal string? PendingInput { get; set; }
 
     public void Apply(EtchPalette palette) { _palette = palette; BackColor = palette.Body; ForeColor = palette.Text; Invalidate(); }
@@ -408,14 +420,19 @@ internal sealed class EtchLogView : ListView, IEtchThemed
     }
 
     /// <summary>Index of the column that shows the result dot (-1: none).</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int ResultColumn { get; set; } = -1;
     /// <summary>Index of the column that takes the spare width.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int StretchColumn { get; set; } = -1;
     /// <summary>Columns hidden first (in this order) when the panel is too narrow for all of them.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int[] HideOrder { get; set; } = [];
     /// <summary>Per column: below this width the column is dropped rather than shown truncated (hideable columns only).</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int[] MinReadable { get; set; } = [];
     /// <summary>Takes the spare width when <see cref="StretchColumn"/> is hidden.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int FallbackStretch { get; set; } = -1;
     /// <summary>Per-row dot tones, parallel to Items.</summary>
     internal List<EtchTone> Tones { get; } = [];

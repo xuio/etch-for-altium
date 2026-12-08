@@ -121,7 +121,11 @@ New-Item -ItemType Directory -Path $source | Out-Null
 tar -xzf $privateArchive -C $source
 if ($LASTEXITCODE -ne 0) { throw "Could not unpack $Archive" }
 & (Join-Path $source 'windows\build-plugin.ps1') -SourceRoot $source | Out-Null
-$dll = Join-Path $source 'native\managed-plugin\src\Etch.Plugin\bin\Release\net8.0-windows\Etch.Plugin.dll'
+# The build compiles for the .NET runtime of the Altium it targets (net10.0-windows against 26.12): take the newest build folder.
+$releaseBin = Join-Path $source 'native\managed-plugin\src\Etch.Plugin\bin\Release'
+$built = @(Get-ChildItem -LiteralPath $releaseBin -Directory -Filter 'net*-windows' -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll') } | Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll')).LastWriteTimeUtc } -Descending)
+$pluginOut = if ($built.Count -gt 0) { $built[0].FullName } else { Join-Path $releaseBin 'net8.0-windows' }
+$dll = Join-Path $pluginOut 'Etch.Plugin.dll'
 $releaseId = 'etch-dev-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + (Get-FileHash -Algorithm SHA256 -LiteralPath $dll).Hash.Substring(0, 12).ToLowerInvariant()
 
 # Planned stop: the watchdog sees the marker and exits instead of restarting Altium.

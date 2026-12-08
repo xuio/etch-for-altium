@@ -298,7 +298,10 @@ $hrid = 'Etch.Plugin'
 $guid = '6730802B-2CEF-45F0-AF88-4D9092A6F00A'
 $versionGuid = '093639B4-EB20-47AE-97C3-B5BBA6C66B22'
 if (-not $BuildOutput) {
-    $BuildOutput = Join-Path $SourceRoot 'native\managed-plugin\src\Etch.Plugin\bin\Release\net8.0-windows'
+    # The build compiles for the .NET runtime of the Altium it targets (net10.0-windows against 26.12): take the newest build folder.
+    $releaseBin = Join-Path $SourceRoot 'native\managed-plugin\src\Etch.Plugin\bin\Release'
+    $built = @(Get-ChildItem -LiteralPath $releaseBin -Directory -Filter 'net*-windows' -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll') } | Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll')).LastWriteTimeUtc } -Descending)
+    $BuildOutput = if ($built.Count -gt 0) { $built[0].FullName } else { Join-Path $releaseBin 'net8.0-windows' }
 }
 if($AltiumExtensionRoot){$registry=Get-Item -LiteralPath (Join-Path $AltiumExtensionRoot 'ExtensionsRegistry.xml') -ErrorAction Stop}
 else{

@@ -3,6 +3,9 @@ param(
     [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot),
     [string]$BuildOutput='',
     [switch]$SkipBuild,
+    # With -SkipBuild: the System folder of the Altium this instance runs. The deployed build must target its .NET
+    # runtime (net8.0 for 26.10, net10.0 for 26.12). Default: the installed Altium versions, if they all agree.
+    [string]$AltiumSystem='',
     [switch]$StageOnly,
     # Default: elevated %ProgramData%\Etch\receipts[\instances\<id>]\managed-worker-reload.json (admin-only), otherwise C:\Etch\evidence\... or the instance folder
     [string]$EvidencePath='',
@@ -110,7 +113,55 @@ if(Test-EtchElevated){
     }
 }
 if(-not $SkipBuild){& (Join-Path $SourceRoot 'windows\build-plugin.ps1') -SourceRoot $SourceRoot;if($LASTEXITCODE-ne 0){throw 'Managed build failed.'}}
-if(-not $BuildOutput){$BuildOutput=Join-Path $SourceRoot 'native\managed-plugin\src\Etch.Plugin\bin\Release\net8.0-windows'}
+# >>> etch-runtime-pick (tests/test_deploy_runtime_pick.py runs this block)
+# The build compiles for the .NET runtime of the Altium it targets (AltiumRuntime.props reads the same attribute).
+function Get-EtchAltiumRuntime([string]$System){
+    $sdk=Join-Path $System 'Altium.SDK.dll'
+    if(-not(Test-Path -LiteralPath $sdk -PathType Leaf)){return $null}
+    $m=[regex]::Match([IO.File]::ReadAllText($sdk,[Text.Encoding]::GetEncoding(28591)),'\.NETCoreApp,Version=v(\d+)\.(\d+)')
+    if($m.Success){"net$($m.Groups[1].Value).$($m.Groups[2].Value)"}else{'net8.0'}
+}
+function Resolve-EtchTargetRuntime([string]$AltiumSystem,[string]$AltiumRoot){
+    if($AltiumSystem){
+        $runtime=Get-EtchAltiumRuntime $AltiumSystem
+        if(-not $runtime){throw "-AltiumSystem ${AltiumSystem}: Altium.SDK.dll not found."}
+        return $runtime
+    }
+    $found=@(Get-ChildItem -LiteralPath $AltiumRoot -Directory -Filter 'AD*' -ErrorAction SilentlyContinue | ForEach-Object {
+        $system=Join-Path $_.FullName 'System';$runtime=Get-EtchAltiumRuntime $system
+        if($runtime){[pscustomobject]@{System=$system;Runtime=$runtime}}
+    })
+    $distinct=@($found | ForEach-Object { $_.Runtime } | Sort-Object -Unique)
+    if($distinct.Count -eq 1){return $distinct[0]}
+    if($distinct.Count -eq 0){throw "-SkipBuild: no Altium under $AltiumRoot to check the build's .NET runtime against; pass -AltiumSystem <the target Altium's System folder>."}
+    throw "-SkipBuild: the installed Altium versions run on different .NET runtimes ($(($found | ForEach-Object { "$($_.System)=$($_.Runtime)" }) -join '; ')); pass -AltiumSystem <the target Altium's System folder>."
+}
+function Select-EtchBuildOutput([string]$ReleaseBin,[string]$BuildOutput,[bool]$SkipBuild,[string]$AltiumSystem,[string]$AltiumRoot){
+    if($BuildOutput -and -not $SkipBuild){return $BuildOutput}
+    if($BuildOutput){
+        # An explicit folder: refuse a build for a newer runtime than the target (a net10 build does not load on .NET 8).
+        $leaf=[regex]::Match((Split-Path -Leaf $BuildOutput.TrimEnd('\','/')),'^net(\d+)\.\d+-windows$')
+        if($leaf.Success){
+            $target=Resolve-EtchTargetRuntime $AltiumSystem $AltiumRoot
+            if([int]$leaf.Groups[1].Value -gt [int]([regex]::Match($target,'\d+').Value)){throw "-SkipBuild: $BuildOutput targets a newer .NET than the target Altium ($target); it would not load. Rebuild with windows\build-plugin.ps1 -AltiumSystem <that Altium's System folder>."}
+        }
+        return $BuildOutput
+    }
+    $built=@(Get-ChildItem -LiteralPath $ReleaseBin -Directory -Filter 'net*-windows' -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll') } | Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll')).LastWriteTimeUtc } -Descending)
+    if(-not $SkipBuild){
+        # build-plugin.ps1 just rebuilt (--no-incremental), so the newest folder is the one it wrote.
+        if($built.Count -gt 0){return $built[0].FullName}
+        return (Join-Path $ReleaseBin 'net8.0-windows')
+    }
+    # -SkipBuild: an older build may exist for several runtimes; take the one for the target Altium, never the newest.
+    $target=Resolve-EtchTargetRuntime $AltiumSystem $AltiumRoot
+    $match=@($built | Where-Object { $_.Name -ieq "$target-windows" })
+    $names=if($built.Count -gt 0){(@($built | ForEach-Object { $_.Name })) -join ', '}else{'none'}
+    if($match.Count -eq 0){throw "-SkipBuild: no build for the target Altium's runtime $target in $ReleaseBin (found: $names). Build with windows\build-plugin.ps1 -AltiumSystem <that Altium's System folder> or drop -SkipBuild."}
+    return $match[0].FullName
+}
+# <<< etch-runtime-pick
+$BuildOutput=Select-EtchBuildOutput (Join-Path $SourceRoot 'native\managed-plugin\src\Etch.Plugin\bin\Release') $BuildOutput ([bool]$SkipBuild) $AltiumSystem 'C:\Program Files\Altium'
 $source=Join-Path $BuildOutput 'Etch.Worker.dll'
 if(-not(Test-Path -LiteralPath $source)){throw "Worker build output not found: $source"}
 $providerSource=Join-Path $BuildOutput 'Etch.ProviderData.dll'

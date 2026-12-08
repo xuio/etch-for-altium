@@ -907,7 +907,7 @@ ACTIONS: dict[str, dict] = {
         "review_html_path": "output-path", "review_queue_path": "output-path",
         "semantic_artifact_path": "output-path", "sync_artifact_path": "output-path",
         "sync_report_path": "output-path", "views": "value", "visual_directory": "output-path",
-        "visual_manifest_path": "input-path", "width": "value",
+        "visual_manifest_path": "output-path", "width": "value",
     }),
     'project.save_probe': _d('write-design', {"project_path": "design-doc", "routes": "value"}),
     'project.scaffold.apply': _d('write-design', {

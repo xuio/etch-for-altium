@@ -98,6 +98,11 @@ internal static class IpcFootprintActions
             ["ZIP"] = "ZIP"
         };
     private static readonly ConcurrentDictionary<string, SessionRecord> Sessions = new();
+    private static readonly TimeSpan BatchQuietWindow = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan BatchSettleLimit = TimeSpan.FromSeconds(120);
+    private static bool IsBatchWindowRecord(WindowRecord window) =>
+        window.Children.Any(child => child.ClassName == "TXPBitBtn" && child.Caption == "Add Files") &&
+        window.Children.Any(child => child.ClassName == "TXPBitBtn" && child.Caption == "Start");
     private static readonly ConcurrentDictionary<string, GenerationSession> GenerationSessions = new();
     private static readonly ConcurrentDictionary<string, byte> CancellationRequests = new();
     private static string ArmBatchDialogExpectation(string sessionId, string outputDirectory, DateTimeOffset deadlineUtc)
@@ -282,11 +287,6 @@ internal static class IpcFootprintActions
                 });
             return Generate(client, request, items);
         }
-        if (!request.ProbeOnly && Directory.EnumerateFileSystemEntries(request.OutputDirectory).Any())
-            throw new ApiException(409, "IPC_OUTPUT_DIRECTORY_NOT_EMPTY", "Native IPC batch generation requires a fresh empty output directory.", new
-            {
-                request.OutputDirectory
-            });
         var duplicateInputStem = request.InputFiles.GroupBy(path => Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1);
         if (duplicateInputStem is not null && request.OutputMode == "per-input-file")
             throw new ApiException(409, "IPC_DUPLICATE_INPUT_STEM", $"Multiple batch inputs would create the same PcbLib: {duplicateInputStem.Key}");
@@ -294,7 +294,16 @@ internal static class IpcFootprintActions
         var driver = new DialogDriver(client, request, items, () => CancellationRequests.ContainsKey(sessionId));
         var expectsNative3d = !request.ProbeOnly && request.Generate3dModel;
         var session = new SessionRecord(sessionId, DateTimeOffset.UtcNow, "running", null, null, expectsNative3d);
-        var lease = AutomationModule.BeginExclusiveOperation("ipc-native-batch");
+        // Lease first, then the empty check (a run finishing between the two could otherwise leave its output here).
+        var runStart = IpcOutputCleanup.BeginRun(request.OutputDirectory, request.ProbeOnly, () => AutomationModule.BeginExclusiveOperation("ipc-native-batch"));
+        if (runStart.NonEmptyEntries is { } entries)
+            throw new ApiException(409, "IPC_OUTPUT_DIRECTORY_NOT_EMPTY", "Native IPC batch generation requires a fresh empty output directory; a failed or canceled run removes only its own output, so these entries are from a successful run, another tool, or files Altium still held open. Use a new output_directory or empty this one.", new
+            {
+                request.OutputDirectory,
+                entries
+            });
+        var lease = runStart.Lease!;
+        var ownedLibraries = BatchLibraryPaths(request, items);
         Sessions[sessionId] = session;
         var dialogExpectationPath = ArmBatchDialogExpectation(sessionId, request.OutputDirectory, DateTimeOffset.UtcNow.AddSeconds(request.TimeoutSeconds));
         var stopwatch = Stopwatch.StartNew();
@@ -311,19 +320,24 @@ internal static class IpcFootprintActions
         {
             Sessions.TryRemove(sessionId, out _);
             ReleaseBatchDialogExpectation(dialogExpectationPath);
+            var launchCleanup = request.ProbeOnly ? null : IpcOutputCleanup.CleanFailedRun(request.OutputDirectory, ownedLibraries, runStart.StartedUtc);
             lease.Dispose();
             throw new ApiException(500, "IPC_BATCH_PROCESS_FAILED", invocationError.Message,
                 new
                 {
-                    exception = invocationError.GetType().FullName
+                    exception = invocationError.GetType().FullName,
+                    output_cleanup = launchCleanup
                 });
         }
         _ = Task.Run(() =>
         {
+            // The terminal status is published only after the cleanup below, so a poller that sees
+            // "failed"/"canceled" also sees output_cleanup.
+            SessionRecord? ended = null;
             try
             {
                 var observation = driver.Run();
-                Sessions[sessionId] = session with
+                ended = session with
                 {
                     Status = observation.Succeeded ? "succeeded" : observation.Error == "IPC_BATCH_CANCELED" ? "canceled" : "failed",
                     Observation = observation,
@@ -335,13 +349,32 @@ internal static class IpcFootprintActions
                 var canceled = ex is OperationCanceledException || ex.Message.Equals("IPC_BATCH_CANCELED", StringComparison.OrdinalIgnoreCase);
                 if (canceled)
                     driver.CancelAndCleanup();
-                Sessions[sessionId] = session with
+                ended = session with
                 {
                     Status = canceled ? "canceled" : "failed",
                     Error = ex.Message
                 };
             }
-            finally { CancellationRequests.TryRemove(sessionId, out _); ReleaseBatchDialogExpectation(dialogExpectationPath); lease.Dispose(); TrimSessions(); }
+            finally
+            {
+                CancellationRequests.TryRemove(sessionId, out _);
+                ReleaseBatchDialogExpectation(dialogExpectationPath);
+                // A failed or canceled run removes only what it can have written (expected PcbLibs, reports, STEP Models,
+                // created or changed since the start) before the lease is released; anything else stays and is listed.
+                // Closing the dialog does not stop Altium's generator: it can still write libraries and the report
+                // for a few seconds, so cleanup waits until the batch window is gone and the folder is quiet.
+                ended ??= session with { Status = "failed", Error = "IPC_BATCH_ENDED_WITHOUT_RESULT" };
+                if (!request.ProbeOnly && ended.Status is "failed" or "canceled")
+                {
+                    var settle = IpcOutputCleanup.WaitForQuiet(request.OutputDirectory, BatchQuietWindow, BatchSettleLimit,
+                        () => TopWindowsForCurrentProcess().Any(IsBatchWindowRecord));
+                    var cleanup = IpcOutputCleanup.CleanFailedRun(request.OutputDirectory, ownedLibraries, runStart.StartedUtc) with { SettleMs = settle.WaitedMs, Settled = settle.Settled };
+                    ended = ended with { OutputCleanup = cleanup };
+                }
+                Sessions[sessionId] = ended;
+                lease.Dispose();
+                TrimSessions();
+            }
         });
         return new
         {
@@ -1790,21 +1823,23 @@ internal static class IpcFootprintActions
     private sealed record TemplateContract(string Token, HashSet<string> AllFields, HashSet<string> InputFields, HashSet<string> RequiredInputFields, Dictionary<string, string> Formats);
     private sealed record IpcItem(string Family, string TemplateToken, string FootprintName, Dictionary<string, string> Fields, string SourcePath, int SourceLine);
     private sealed record GenerationSession(string SessionId, DateTimeOffset CreatedUtc, string Status, int Total, int Completed, int Current, GeneratedLibrary[] Outputs, string? Error, Dictionary<string, double> TimingsMs);
-    private sealed record SessionRecord(string SessionId, DateTimeOffset CreatedUtc, string Status, ProbeObservation? Observation, string? Error, bool Require3dModel);
+    private sealed record SessionRecord(string SessionId, DateTimeOffset CreatedUtc, string Status, ProbeObservation? Observation, string? Error, bool Require3dModel, IpcOutputCleanup.Result? OutputCleanup = null);
     private sealed record WindowRecord(long Handle, string ClassName, string Caption, int ControlId, bool Enabled, bool Visible, List<WindowRecord> Children);
     private sealed record GeneratedLibrary(string Path, long Bytes, string Sha256, int ComponentCount, string[] Components, string[] Descriptions, int PrimitiveCount, int BodyCount, string[] AppliedFields);
     private sealed record AutomationRecord(string AutomationId, string Name, string ClassName, string ControlType, bool Enabled, bool Offscreen, double? Left, double? Top, double? Width, double? Height);
     private sealed record ProbeObservation(bool Found, bool ClosePosted, bool Succeeded, string? Error, long? DialogHandle, string? DialogClass, string? DialogCaption, List<WindowRecord> Windows, List<AutomationRecord> Automation, List<GeneratedLibrary> GeneratedLibraries, string[] StepFiles, string[] ReportFiles, Dictionary<string, double> TimingsMs);
     private sealed record GeneratedOutputSet(string[] Libraries, string[] StepFiles, string[] ReportFiles);
 
+    private static string[] BatchLibraryPaths(BatchRequest request, IpcItem[] items) => request.OutputMode == "per-footprint"
+        ? items.Select(item => Path.Combine(request.OutputDirectory, item.FootprintName + ".PcbLib")).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+        : request.InputFiles.Select(path => Path.Combine(request.OutputDirectory, Path.GetFileNameWithoutExtension(path) + ".PcbLib")).ToArray();
+
     private sealed class DialogDriver(IClient client, BatchRequest request, IpcItem[] items, Func<bool> cancellationRequested)
     {
         private readonly IpcControlProfile profile = IpcControlProfile.Load();
         private string[] lastAddFileMessages = [];
-        private string ModelDirectory => Path.Combine(request.OutputDirectory, "STEP Models");
-        private string[] ExpectedLibraryPaths => request.OutputMode == "per-footprint"
-            ? items.Select(item => Path.Combine(request.OutputDirectory, item.FootprintName + ".PcbLib")).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
-            : request.InputFiles.Select(path => Path.Combine(request.OutputDirectory, Path.GetFileNameWithoutExtension(path) + ".PcbLib")).ToArray();
+        private string ModelDirectory => Path.Combine(request.OutputDirectory, IpcOutputCleanup.ModelFolderName);
+        private string[] ExpectedLibraryPaths => BatchLibraryPaths(request, items);
 
         internal ProbeObservation Run()
         {

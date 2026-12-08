@@ -15,7 +15,7 @@ internal static class ProjectReviewActions
     internal static object Run(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "project.review params", "project_path", "pcb_path", "report_path", "design_report_path", "drc_report_path", "sync_report_path", "sync_artifact_path", "visual_directory", "visual_manifest_path", "semantic_artifact_path", "review_queue_path", "review_html_path", "artifact_store_directory", "width", "height", "views", "force", "baseline_ms", "baseline_receipt_hash", "performance_classification", "retain_document_path", "expected_document_count");
-        JsonFields.Require(parameters, "project_path", "pcb_path", "drc_report_path", "sync_report_path", "visual_directory", "review_html_path");
+        JsonFields.Require(parameters, "project_path", "pcb_path", "report_path", "design_report_path", "drc_report_path", "sync_report_path", "sync_artifact_path", "visual_directory", "visual_manifest_path", "semantic_artifact_path", "review_queue_path", "review_html_path");
         var config = ServerConfig.Load();
         var projectPath = config.RequireAllowedPath(Required(parameters, "project_path"));
         var pcbPath = config.RequireAllowedPath(Required(parameters, "pcb_path"));

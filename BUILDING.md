@@ -73,8 +73,14 @@ analyzer, vendored under `vendor/nuget/`). One etch build runs on every supporte
 `X2.EXE` and its `System` folder, copied from an Altium 26.10.1.5 installation. Altium's binaries are proprietary:
 keep the set outside the repository (default `C:\Etch\altium-refs\26.10.1.5`, or `-AltiumRefs <folder>` /
 `ETCH_ALTIUM_REFS`) and never commit it. Without a reference set a development build falls back to the installed
-Altium's `System` folder (`-AltiumSystem <folder>` picks another one); that fails on Altium 26.12 and later, which
-reference .NET 10 assemblies. `-Release` refuses anything but the 26.10.1.5 set. The build records the Altium it
+Altium's `System` folder (`-AltiumSystem <folder>` picks another one). Altium 26.12 and later ship .NET 10
+assemblies (System.Runtime 10.0), which a `net8.0` compilation cannot use, so the target framework follows the
+reference set: `src/AltiumRuntime.props` reads the TargetFrameworkAttribute of `$(AltiumSystem)/Altium.SDK.dll` and
+compiles for `net10.0-windows` against 26.12 (`net8.0-windows` against 26.10 or when the file is missing;
+`-p:EtchAltiumRuntime=netN.0` overrides). Such a build needs the `Microsoft.WindowsDesktop.App.Ref` 10.0 pack in the
+NuGet cache, which the offline package source does not carry: fetch it once with
+`dotnet restore src/Etch.Worker/Etch.Worker.csproj -p:AltiumSystem=<26.12 System> -p:EnableWindowsTargeting=true --source vendor/nuget --source https://api.nuget.org/v3/index.json`.
+`-Release` refuses anything but the 26.10.1.5 set, so released builds stay `net8.0` (that assembly also runs in .NET 10 Altium). The build records the Altium it
 compiled against in its surface manifest (`compiled_against`).
 
 Draftsman is an Altium extension, not part of `System`, so the reference set also carries

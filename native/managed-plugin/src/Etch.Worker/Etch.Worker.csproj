@@ -14,6 +14,7 @@
     <AltiumSystem Condition="'$(AltiumSystem)' == ''">C:\Program Files\Altium\AD26\System</AltiumSystem>
     <DefineConstants>$(DefineConstants);WORKER_EMBED_SCHEMA_MIGRATION;ETCH_WORKER</DefineConstants>
   </PropertyGroup>
+  <Import Project="..\AltiumRuntime.props" />
   <!-- Draftsman ships as an extension, not in System. Its document model types are metadata-public; the typed drawing
        route (DraftsmanDrawingActions) compiles only when the extension assembly is present next to the given System. -->
   <PropertyGroup>
@@ -73,6 +74,7 @@
     <Compile Include="..\Etch.Plugin\ActiveBomActions.cs" Link="ActiveBomActions.cs" />
     <Compile Include="..\Etch.Plugin\ActiveBomPlan.cs" Link="ActiveBomPlan.cs" />
     <Compile Include="..\Etch.Plugin\BomActions.cs" Link="BomActions.cs" />
+    <Compile Include="..\Etch.Plugin\BomTableReader.cs" Link="BomTableReader.cs" />
     <Compile Include="..\Etch.Plugin\BomValidationActions.cs" Link="BomValidationActions.cs" />
     <Compile Include="..\Etch.Plugin\CamBitmapDialogDriver.cs" Link="CamBitmapDialogDriver.cs" />
     <Compile Include="..\Etch.Plugin\CamVerificationActions.cs" Link="CamVerificationActions.cs" />
@@ -93,6 +95,7 @@
     <Compile Include="..\Etch.Plugin\OutputFolders.cs" Link="OutputFolders.cs" />
     <Compile Include="..\Etch.Plugin\IpcControlProfile.cs" Link="IpcControlProfile.cs" />
     <Compile Include="..\Etch.Plugin\IpcFootprintActions.cs" Link="IpcFootprintActions.cs" />
+    <Compile Include="..\Etch.Plugin\IpcOutputCleanup.cs" Link="IpcOutputCleanup.cs" />
     <Compile Include="..\Etch.Plugin\JsonFields.cs" Link="JsonFields.cs" />
     <Compile Include="..\Etch.Plugin\LibraryActions.cs" Link="LibraryActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryMutationActions.cs" Link="LibraryMutationActions.cs" />

@@ -193,7 +193,7 @@
     },
     {
       "action": "bom.validate",
-      "description": "Compile and reconcile BOM designators, fitted state, library identities and footprints against native logical parts and project variants.",
+      "description": "Compile and reconcile BOM designators, fitted state, library identities and footprints against native logical parts and project variants; reads a CSV BOM or etch's own bom.export JSON.",
       "effect": "read",
       "family": "variant-bom",
       "maturity": "available",
@@ -3936,7 +3936,7 @@
         "sync_report_path": "output-path",
         "views": "value",
         "visual_directory": "output-path",
-        "visual_manifest_path": "input-path",
+        "visual_manifest_path": "output-path",
         "width": "value"
       }
     },
