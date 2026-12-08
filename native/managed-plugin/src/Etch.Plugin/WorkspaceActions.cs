@@ -778,34 +778,7 @@ internal static class WorkspaceActions
         };
     }
 
-    // Compile re-evaluates clock special strings (e.g. =CurrentTime) on parameters (object id 27) and on free text
-    // strings (object id 22, as on Altium's SpiritLevel example sheets); only the displayed clock text may change.
-    private static readonly Dictionary<int, string> ClockTextObjects = new() { [27] = "Parameter ", [22] = "Text String " };
-
-    private static bool PermittedCompileParameterChange(JsonObject before, JsonObject after)
-    {
-        var objectId = before["object_id"]?.GetValue<int>();
-        if (objectId is not int id || !ClockTextObjects.TryGetValue(id, out var prefix) || after["object_id"]?.GetValue<int>() != id ||
-            !JsonNode.DeepEquals(before["unique_id"], after["unique_id"]))
-            return false;
-        var oldValue = before["identifier"]?.GetValue<string>();
-        var newValue = after["identifier"]?.GetValue<string>();
-        if (before["description"]?.GetValue<string>() != prefix + (oldValue ?? "") ||
-            after["description"]?.GetValue<string>() != prefix + (newValue ?? ""))
-            return false;
-        var oldShape = (JsonObject)before.DeepClone();
-        var newShape = (JsonObject)after.DeepClone();
-        oldShape.Remove("identifier");
-        oldShape.Remove("description");
-        newShape.Remove("identifier");
-        newShape.Remove("description");
-        if (!JsonNode.DeepEquals(oldShape, newShape))
-            return false;
-        var clockPattern = @"^\d{1,2}:\d{2}:\d{2} (AM|PM)$";
-        return oldValue is not null && newValue is not null &&
-            Regex.IsMatch(oldValue, clockPattern, RegexOptions.CultureInvariant) && Regex.IsMatch(newValue, clockPattern, RegexOptions.CultureInvariant)
-            || id == 27 && oldValue == "Free Documents" && string.IsNullOrEmpty(newValue);
-    }
+    private static bool PermittedCompileParameterChange(JsonObject before, JsonObject after) => CompileTransientRules.PermittedChange(before, after);
 
     internal static object Compile(IClient client, JsonElement parameters, bool includeDiagnostics)
     {

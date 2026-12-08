@@ -24,6 +24,8 @@ def test_outcome_is_top_level_and_names_the_real_route():
 
 def test_empty_probe_folder_is_removed():
     body = _probe()
+    # Only a folder with no entries at all (no file, no subfolder) is removed; anything else is kept and reported.
+    assert "var folderKept = Directory.EnumerateFileSystemEntries(folder).Any();" in body
     assert body.index("Directory.Delete(folder)") < body.index("return new")
     assert "folder_relative = folderKept ?" in body
 

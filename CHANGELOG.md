@@ -54,12 +54,17 @@ which always share one version number.
 
 - `library.schema.plan` accepts the bundle `library.refresh` has just written: library bundles and library state are
   checked (and their migrated output stamped) on the provider hash basis they are written with, instead of the
-  component/symbol/release IR basis, which refused every fresh bundle as `STALE_CONTENT_HASH`. A document that is not
+  component/symbol/release IR basis, which refused every fresh bundle as `STALE_CONTENT_HASH`. As with
+  `library.refresh`, that basis leaves out `model_path`, `native_path`, `raw_sha256`, `model_checksum`,
+  `model_asset_sha256`, `unique_id` and the order of resources, by design. A document that is not
   library IR is still refused with the same code; the error now names `schema.migration.preview` as its route.
 - `schematic.topology.inspect` and `project.snapshot` work on projects whose sheets show the current time in a free
   text string (such as Altium's SpiritLevel example): the compile-transient check allows only that clock text to
-  change, as it already did for parameters. `project.snapshot` now compiles through the same guarded route as the
-  topology read, so the sheets it opens are leased and cleaned up instead of failing the lifecycle check.
+  change (12- or 24-hour clock), as it already did for parameters. `project.snapshot` now compiles through the same
+  guarded route as the topology read, so the sheets it opens are leased and cleaned up instead of failing the
+  lifecycle check. It now loads and declares every sheet of the project, so each sheet path must be inside the allowed
+  roots; the `violation_count` of a `PROJECT_COMPILE_FAILED` refusal comes from that compile. The snapshot schema is
+  now 1.2.0 (it adds `harness_documents`); `project.semantic_diff` reads 1.1.0 and 1.2.0 snapshots.
 - `vcs.refs` `tag.create` works on a repository made by `vcs.initialize`: without a `message` it creates a
   lightweight tag, which needs no Git identity; with a `message` it creates an annotated tag as before. The plan
   records `tag_kind`, and the identity refusal names the lightweight route.

@@ -301,7 +301,9 @@ internal static class SettingsCensus
         // A probe, not a backup: on 26.12.2.9 the public call returns without writing anything. Say so at the top
         // level and leave no empty probe folders behind.
         var written = File.Exists(file);
-        var folderKept = files.Length > 0;
+        // Remove the probe folder only when Altium left nothing in it at all (no file, no subfolder); otherwise keep
+        // it and report it, never fail the job on cleanup.
+        var folderKept = Directory.EnumerateFileSystemEntries(folder).Any();
         if (!folderKept)
             Directory.Delete(folder);
         return new
