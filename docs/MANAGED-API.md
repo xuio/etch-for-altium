@@ -2123,15 +2123,52 @@ single PcbDoc of each child folder); `IProject.DM_AddSourceDocument` adds the ch
 projects. It then runs Import from child projects, reloads the project and checks
 membership. No Altium 365 / Workspace server call is made. Altium has no public
 call that places a module or draws a connection, so a from-scratch MbsDoc has no
-modules; import fills modules that exist. `multiboard.import_children` plans
+modules until `multiboard.system.apply` adds them; import fills modules that exist. `multiboard.import_children` plans
 (`ProjectHelper.DoCompare` on the PrjMbd, MbsDoc as target) or applies the
-differences (all, or `only` by id prefix) with `IDifferenceManager.Action_PerformECOs`,
+differences (all, or `only` by id prefix) through each difference's own ECO (`IDifference.DoEcoAction`, all validated first; no ECO dialog),
 hash guard, save and readback. `multiboard.apply` without `template_path` and
 `multiboard.assembly.initialize` without `empty_template_path` let Altium create
 the empty document. `mba_paths` adds existing MbaDocs as nested sub-assemblies
 (`IMBA2_SDK_Document.AddMBAPart`); their parts read back with
 `parent_document_path`. Part matrices use the row-vector convention (translation
 in m30/m31/m32); a projective column is refused with `MBA_MATRIX_INVALID`.
+`multiboard.system.plan {project_path, modules?, connections?}` /
+`multiboard.system.apply {... , expected_sha256, expected_plan_hash}` build the system diagram
+declaratively. A module is `{designator, title?, child_project, board_file?, x, y, width, height}`
+(MbsDoc sheet units; `child_project` absolute or relative to the MbsDoc and a member of the PrjMbd;
+`board_file` defaults to the child's first board). A connection is `{from: "M1.X2", to: "M2.X1",
+kind}` with `kind` one of `direct`, `wire` (default), `cable`, `harness`; direction does not matter.
+Module entries come from the child project's components that carry the parameter
+`System=Connector` (Altium's rule for Import from child projects); the plan lists them per child
+(`child_connectors`) and refuses an endpoint that is not one
+(`MULTIBOARD_SYSTEM_ENTRY_NOT_A_CONNECTOR`). Modules match by designator and connections by their
+endpoint pair: an existing module bound to another project, or with another title, and an existing
+connection of another kind are conflicts (`MULTIBOARD_SYSTEM_CONFLICT` on apply), never rebinds or
+moves; objects that are not listed stay as they are (`unmanaged`). The plan's `warnings` name what
+it keeps without changing: a new module whose child project has no connectors (created without
+entries), a kept module whose bound board differs from the requested `board_file` (never rebound),
+new modules that overlap a module not listed in the request (checked when the overlay is present,
+otherwise a warning says the check was not made), and import differences already pending for
+modules on the sheet (`pending_import`; apply leaves them, `multiboard.project.import` applies
+them). The plan hash binds the MbsDoc sha256, the request, the diff, each child's connectors and the
+pending import differences, so a change to any of them makes apply refuse with 409
+`MULTIBOARD_SYSTEM_PLAN_STALE`; an apply with an old `expected_sha256` (for example a repeat after a
+successful apply) refuses with 409 `NATIVE_STATE_STALE`: plan again. An applied plan re-plans with
+`change_count` 0 and apply then returns `unchanged` without writing. Apply creates the modules,
+binds each through the module's own source/board setters (`IModuleDrawingObject.SetSource` /
+`SetBoard`, path relative to the MbsDoc; a requested `board_file` that Altium does not let the module
+take refuses with `MULTIBOARD_SYSTEM_BOARD_NOT_SETTABLE`), runs Import from child projects for the
+differences the new modules brought (only those: when one cannot be told apart from a difference
+already pending, apply rolls back with `MULTIBOARD_SYSTEM_IMPORT_AMBIGUOUS`), draws the connections,
+saves through the document, closes, reopens and checks the readback (every listed object, entries on
+every new module, entries of existing modules unchanged, counts), compiles the PrjMbd and reports its violations (`compile`); any failure restores the MbsDoc byte-identical
+(`MULTIBOARD_SYSTEM_ROLLED_BACK`). Placing modules and drawing connections needs the optional overlay:
+without it apply fails with 501 `OPTIONAL_RE_NOT_IN_BUILD` (`multiboard.system_route`), and when
+this Altium build lacks a member the route uses it fails with 422
+`MULTIBOARD_SYSTEM_ROUTE_UNAVAILABLE` before the first write. The PrjMbd is never saved.
+`multiboard.inspect` now also lists each module's `entries` (`id`, `designator`, `is_system`) and each
+connection's `entry_ends`.
+
 `multiboard.assembly.inspect` loads `.MbaDoc` assemblies
 through `IMBA_ServerDocument`/`IMBA2_SDK_Document` and returns native parts,
 transforms, bounds and mates. `multiboard.assembly.validate` (3.0.0) runs the

@@ -222,7 +222,7 @@ internal static partial class MultiBoardActions
         }
         return (module, native, document);
     }
-    private static object Module(object value) => new { designator = Text(value, "GetDesignator"), title = Text(value, "GetTitle"), source = Text(value, "GetSource"), source_guid = Text(value, "GetSourceGUID"), board_file = Text(value, "GetBoardFileName"), is_system = Boolean(value, "GetIsSystem"), entry_count = Count(value, "GetEntryCount"), component_count = Count(value, "GetComponentCount"), summary = Summary(value) };
+    private static object Module(object value) => new { designator = Text(value, "GetDesignator"), title = Text(value, "GetTitle"), source = Text(value, "GetSource"), source_guid = Text(value, "GetSourceGUID"), board_file = Text(value, "GetBoardFileName"), is_system = Boolean(value, "GetIsSystem"), entry_count = Count(value, "GetEntryCount"), entries = ModuleEntries(value), component_count = Count(value, "GetComponentCount"), summary = Summary(value) };
     private static object Connection(object value)
     {
         Call(value, "InitializeTemporaryComponents");
@@ -236,6 +236,7 @@ internal static partial class MultiBoardActions
             entry_count = endpoints.Length,
             adapter_entry_count = FirstCount(value, "GetEntryCount", "GetConnectionEntryCount", "GetNumberOfConnections"),
             endpoints,
+            entry_ends = ConnectionEnds(value),
             physical_connections = physicalConnections,
             component_count = FirstCount(value, "GetComponentCount"),
             internal_connection_count = FirstCount(value, "GetInternalConnectionCount"),
@@ -243,6 +244,19 @@ internal static partial class MultiBoardActions
             summary = Summary(value)
         };
     }
+    /// <summary>A module's entries through the typed model (ISdModule.GetEntry): id, designator, system flag.</summary>
+    private static object[] ModuleEntries(object value) => Enumerable.Range(0, Count(value, "GetEntryCount"))
+        .Select(index => Call(value, "GetEntry", index)).Where(entry => entry is not null)
+        .Select(entry => (object)new { id = Text(entry!, "GetId"), designator = Text(entry!, "GetDesignator"), is_system = Boolean(entry!, "GetIsSystem") }).ToArray();
+
+    /// <summary>A connection's ends through the typed model (ISdConnection.GetEntry): the connection entry and the module entry it is mated to.</summary>
+    private static object[] ConnectionEnds(object value) => Enumerable.Range(0, Count(value, "GetEntryCount"))
+        .Select(index => Call(value, "GetEntry", index)).Where(entry => entry is not null)
+        .Select(entry =>
+        {
+            var mated = Call(entry!, "GetMatedEntry");
+            return (object)new { id = Text(entry!, "GetId"), designator = Text(entry!, "GetDesignator"), mated_id = mated is null ? null : Text(mated, "GetId"), mated_designator = mated is null ? null : Text(mated, "GetDesignator") };
+        }).ToArray();
     private static object[] ConnectionPhysicals(object value)
     {
         if (ReOverlay.Current?.MultiBoard is null)
@@ -529,4 +543,6 @@ internal interface IMultiBoardRe
     void WriteProperty(object value, string name, object setting);
     object UnwrapAdapter(object value);
     object NativeContract(object data, bool hasModule, bool hasConnection, object? drawingSample, object? drawingDocument, object clientDocument, object? serverDocument);
+    /// <summary>Module and connection creation on the system sheet (multiboard.system.apply); null when the overlay has none.</summary>
+    IMultiBoardSystemRe? SystemRoute => null;
 }

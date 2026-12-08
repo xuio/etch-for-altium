@@ -18,7 +18,7 @@ namespace Etch.Plugin;
 /// (<c>IClient.OpenNewDocument</c>) and every document saves through its own server document. Child
 /// projects join through <c>IProject.DM_AddSourceDocument</c>. Import runs the comparator
 /// (<c>ProjectHelper.DoCompare</c> on the PrjMbd, MbsDoc as target) and performs the selected
-/// differences with <c>IDifferenceManager.Action_PerformECOs</c>. Workspace-server capability calls are
+/// differences one by one (<c>IDifference.DoEcoAction</c>, all validated first). Workspace-server capability calls are
 /// never made (they can open the sign-in form).
 /// </summary>
 internal static class MultiBoardProjectActions
@@ -140,7 +140,7 @@ internal static class MultiBoardProjectActions
                     [Path.GetFileName(systemPath)] = Hash(systemPath),
                     [assemblyPath is null ? "assembly" : Path.GetFileName(assemblyPath)] = assemblyPath is null ? null : Hash(assemblyPath)
                 },
-                authority = "IWorkspace.DM_CreateNewDocumentWithoutUsingTemplate (PrjMbd), IClient.OpenNewDocument (MbsDoc/MbaDoc), IServerDocument.DoSafeChangeFileNameAndSave, IProject.DM_AddSourceDocument, project server-document DoSafeFileSave, ProjectHelper.DoCompare + IDifferenceManager.Action_PerformECOs, close/reload readback"
+                authority = "IWorkspace.DM_CreateNewDocumentWithoutUsingTemplate (PrjMbd), IClient.OpenNewDocument (MbsDoc/MbaDoc), IServerDocument.DoSafeChangeFileNameAndSave, IProject.DM_AddSourceDocument, project server-document DoSafeFileSave, ProjectHelper.DoCompare + IDifference.DoEcoAction, close/reload readback"
             };
         }
         catch (Exception error)
@@ -196,8 +196,11 @@ internal static class MultiBoardProjectActions
         }
     }
 
+    /// <summary>The Import from child projects differences of the PrjMbd against its MbsDoc (compare only, nothing applied).</summary>
+    internal static object[] ImportDifferences(IClient client, IProject project, string mbsPath) => Compare(client, project, mbsPath).Described;
+
     /// <summary>Compare, select (all or <paramref name="only"/> by difference-id prefix), perform on the MbsDoc side, save it and read it back.</summary>
-    private static object ImportCore(IClient client, IProject project, string mbsPath, string[]? only)
+    internal static object ImportCore(IClient client, IProject project, string mbsPath, string[]? only)
     {
         var (differences, described, _) = Compare(client, project, mbsPath);
         var ids = described.Select(value => JsonSerializer.SerializeToElement(value, JsonOptions.Default).GetProperty("difference_id").GetString() ?? "").ToArray();
@@ -213,9 +216,15 @@ internal static class MultiBoardProjectActions
             selected += take ? 1 : 0;
         }
         var actions = differences.GetActionCount();
-        var performed = actions == 0 || differences.Action_PerformECOs(true);
-        if (!performed)
-            throw new ApiException(422, "MULTIBOARD_IMPORT_REJECTED", "Altium rejected the import ECO (Action_PerformECOs returned false).", new { selected, actions });
+        // Each selected difference performs its own ECO (IDifference.DoEcoAction, all validated first). The convenience
+        // Action_PerformECOs opens the Engineering Change Order dialog, which a headless job cannot show (E_UNEXPECTED).
+        // The shared typed route checks that the native set equals what was selected here.
+        var performed = true;
+        if (selected > 0)
+        {
+            try { PcbEcoActions.ExecuteSelectedDifferencesTyped(differences, selected, decision); }
+            catch (ApiException error) { throw new ApiException(422, "MULTIBOARD_IMPORT_REJECTED", "Altium rejected the import ECO: " + error.Message, new { selected, actions, native = error.Code, details = error.Details }); }
+        }
         System.Windows.Forms.Application.DoEvents();
         if (actions > 0)
             MultiBoardActions.SaveInPlace(client, mbsPath);
@@ -233,7 +242,7 @@ internal static class MultiBoardProjectActions
             differences = described.Take(40).ToArray(),
             module_count = readback.GetProperty("modules").GetArrayLength(),
             entry_count = readback.GetProperty("modules").EnumerateArray().Sum(value => value.GetProperty("entry_count").GetInt32()),
-            route = "ProjectHelper.DoCompare(eCompareOnly) + IDifferenceManager.SetActionTo(eUpdateDocument1) + Action_PerformECOs(true) + MbsDoc FileSave"
+            route = "ProjectHelper.DoCompare(eCompareOnly) + IDifferenceManager.SetActionTo(eUpdateDocument1) + IDifference.DoEcoAction (validate all, then perform) + MbsDoc FileSave"
         };
     }
 
@@ -297,7 +306,7 @@ internal static class MultiBoardProjectActions
         return notes;
     }
 
-    private static string SystemDocument(IProject project)
+    internal static string SystemDocument(IProject project)
     {
         var targets = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
             .Where(value => value is not null && value.EndsWith(".MbsDoc", StringComparison.OrdinalIgnoreCase)).Select(value => value!).ToArray();

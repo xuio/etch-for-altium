@@ -15,6 +15,16 @@ which always share one version number.
   ranked by escape length: rule via size, clearance to other-net copper, a clear straight escape track and no solder
   mask sliver; each site is re-checked with Altium's clearance check, and earlier pads' first sites count as obstacles
   for later pads.
+- `multiboard.system.plan` / `multiboard.system.apply`: a declarative system diagram for a multi-board project.
+  Modules (child project, title, position, size) are created and bound to their child projects, filled by Import from
+  child projects (entries are the child components with the parameter `System=Connector`) and joined by connections
+  between module entries (`direct`, `wire`, `cable`, `harness`). Hash- and plan-bound, idempotent (an applied plan
+  re-plans empty), close/reopen readback, byte-identical rollback; conflicts instead of rebinding or moving existing
+  modules. Apply needs the optional overlay route (501 `OPTIONAL_RE_NOT_IN_BUILD` without it, 422
+  `MULTIBOARD_SYSTEM_ROUTE_UNAVAILABLE` when the running Altium lacks a member it uses). Apply imports only what the
+  new modules bring and leaves import differences already pending for existing modules; the plan lists them and its
+  other warnings (child without connectors, kept board, overlap with unlisted modules). `multiboard.inspect` lists
+  module entries and connection entry ends.
 
 ### Fixed
 
@@ -27,6 +37,9 @@ which always share one version number.
 - `pcb.drill_pairs.apply`: the catalogue, docs and the `DRILL_PAIR_SUBSTACK_REQUIRED` error say that every pair needs `substack_ids` and where to read them.
 - `change_set.apply` ends every document after the reopen readback, also after a rollback: documents open before the apply stay open on success and are reopened on the restored file after a rollback; documents the apply opened are closed; Altium's reopen flag is cleared only while the file on disk is the committed (or restored) one. Each resource's end state is reported under `documents` (success) and in the rollback error details: `closed`, `open-saved`, `open-modified`, `not-open`, `closed-not-reopenable` (open before, no reopen route for its kind, closed to restore it after a rollback), `reopen-failed`, `close-failed`, `end-failed`. A failure at the end never undoes a committed write. Duplicate resource paths are refused (`DUPLICATE_RESOURCE_PATH`). Closing a project file can also close its other documents.
 - `multiboard.inspect` closes unmodified documents that opening the MbsDoc pulled in (also when the read fails) and hands modified ones to the job lifecycle, reported under `dependencies` (`closed`, `leased`, `lease_error`), instead of failing with an unexpected open document.
+- `multiboard.import_children` apply performs each selected difference through `IDifference.DoEcoAction` (all
+  validated first). `Action_PerformECOs` opened the Engineering Change Order dialog, which a job cannot show, and failed
+  with E_UNEXPECTED as soon as there was something to import.
 
 ### Changed
 

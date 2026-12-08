@@ -644,6 +644,43 @@ def _route_library_apply(run: "Run") -> dict[str, dict]:
     return {"library_apply_round_trip": {"status": "passed", "evidence_sha256": evidence}}
 
 
+def _route_multiboard_system(run: "Run") -> dict[str, dict]:
+    """multiboard.system.apply on a new two-board project: two modules bound to their child projects (the overlay's
+    editor route behind its canary), close/reopen readback, then an empty re-plan. The bundled child projects have no
+    System=Connector parts, so the case draws no connection."""
+    from .etch_upgrade import _nodemcu
+    folder = run.folder("route-multiboard-system")
+    children = []
+    for board in ("BOARD_A", "BOARD_B"):
+        for suffix in ("SchDoc", "PcbDoc"):
+            run.stage(_nodemcu(f"NODEMCU_ESP12.{suffix}"), rf"route-multiboard-system\{board}\NODEMCU_ESP12.{suffix}")
+        children.append(run.stage(_nodemcu("NODEMCU_ESP12.PrjPCB"), rf"route-multiboard-system\{board}\{board}.PrjPcb"))
+    project = rf"{folder}\system\SYSTEM.PrjMbd"
+    try:
+        run.job("system_project", "multiboard.project.create", {
+            "project_path": project, "child_projects": children}, write=True)
+    except RuntimeError as error:
+        if "MULTIBOARD_WRITES_DISABLED" in str(error):
+            raise CaseSkipped("multi-board writes are off on this host (server.json multiboardWritesEnabled)") from error
+        raise
+    request = {"project_path": project, "modules": [
+        {"designator": "M1", "title": "Board A", "child_project": children[0], "x": 100, "y": 200, "width": 200, "height": 200},
+        {"designator": "M2", "title": "Board B", "child_project": children[1], "x": 500, "y": 200, "width": 200, "height": 200}]}
+    plan, _ = run.job("system_plan", "multiboard.system.plan", request)
+    planned = plan.get("result") or {}
+    if planned.get("change_count") != 2 or planned.get("conflicts"):
+        raise RuntimeError(f"multiboard.system.plan: expected 2 module changes and no conflict, got {planned.get('change_count')}")
+    applied, evidence = run.job("system_apply", "multiboard.system.apply", {
+        **request, "expected_sha256": planned["sha256"], "expected_plan_hash": planned["plan_hash"]}, write=True)
+    result = applied.get("result") or {}
+    if result.get("status") != "applied" or sorted(result.get("created_modules") or []) != ["M1", "M2"]:
+        raise RuntimeError(f"multiboard.system.apply: modules not created: {result.get('status')}")
+    again, _ = run.job("system_replan", "multiboard.system.plan", request)
+    if (again.get("result") or {}).get("change_count") != 0:
+        raise RuntimeError("multiboard.system.plan: an applied system does not re-plan empty")
+    return {"multiboard_system": {"status": "passed", "modules": 2, "evidence_sha256": evidence}}
+
+
 def _route_draftsman(run: "Run") -> dict[str, dict]:
     raise CaseSkipped("expected-blocked")      # never reached: the route is marked blocked
 
@@ -675,6 +712,8 @@ ROUTES: tuple[RouteCase, ...] = (
               blocked="DRAFTSMAN-PROGRESS-DIALOG: Draftsman's 'Updating Board Information' progress window fails the job host-side"),
     RouteCase("harness", "harness-multiboard", "harness connector create, readback, delete", ("harness.apply", "schematic.inspect"),
               _route_harness),
+    RouteCase("multiboard-system", "harness-multiboard", "system diagram: two modules bound to child projects, readback, empty re-plan",
+              ("multiboard.project.create", "multiboard.system.plan", "multiboard.system.apply"), _route_multiboard_system),
 )
 
 

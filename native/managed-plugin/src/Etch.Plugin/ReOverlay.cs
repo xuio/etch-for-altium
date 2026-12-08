@@ -138,6 +138,7 @@ internal static partial class ReOverlay
         ["schematic.project.refresh"] = "full-sheet capture has no EMF artifact (SVG and PNG only)",
         ["schematic.pin.terminal.hunt"] = "runtime getter census omitted (getters list empty); SDK pin location/geometry only",
         ["multiboard.inspect"] = "no native model contract detail",
+        ["multiboard.system.apply"] = "creating modules and connections fails with 501 OPTIONAL_RE_NOT_IN_BUILD (multiboard.system_route); a plan with no change still returns unchanged",
         ["multiboard.assembly.apply"] = "mate_removals unavailable",
         ["multiboard.assembly.validate"] = "native Check Collisions cross-check unavailable (run Check Collisions in the UI)",
         ["design.swap_optimizer.probe"] = "typed swap-member census only",

@@ -606,3 +606,57 @@ def test_rules_import_route_fails_when_reimport_changes_the_rule_names(monkeypat
                        "pcb.rules.import": _ok({"rules_after": {"names": ["Clearance", "Extra"]}})})
     with pytest.raises(RuntimeError, match="rule names changed"):
         fam._route_rules_import(run)
+
+
+class _SystemRun:
+    """Scripted host for the multiboard-system route case: records every job, answers plan/apply from a script."""
+    root = r"C:\Etch\run"
+
+    def __init__(self, plans, apply=None, refuse=False):
+        self.plans, self.apply, self.refuse, self.sent = list(plans), apply, refuse, []
+
+    def folder(self, name): return rf"{self.root}\{name}"
+    def stage(self, source, relative): return rf"{self.root}\{relative}"
+
+    def job(self, name, action, params, **_):
+        self.sent.append((action, params))
+        if self.refuse and action == "multiboard.project.create":
+            raise RuntimeError(f"{action}: failed MULTIBOARD_WRITES_DISABLED Multi-board write actions are off")
+        if action == "multiboard.system.plan":
+            return {"result": self.plans.pop(0)}, "sha256:" + "0" * 64
+        if action == "multiboard.system.apply":
+            return {"result": self.apply}, "sha256:" + "1" * 64
+        return {"result": {"members": []}}, "sha256:" + "2" * 64
+
+
+def test_multiboard_system_route_binds_modules_and_replans_empty():
+    first = {"change_count": 2, "conflicts": [], "sha256": "abc", "plan_hash": "p1"}
+    run = _SystemRun([first, {"change_count": 0, "conflicts": []}], {"status": "applied", "created_modules": ["M2", "M1"]})
+    assert fam._route_multiboard_system(run)["multiboard_system"]["modules"] == 2
+    actions = [action for action, _ in run.sent]
+    assert actions == ["multiboard.project.create", "multiboard.system.plan", "multiboard.system.apply", "multiboard.system.plan"]
+    apply = run.sent[2][1]
+    assert apply["expected_sha256"] == "abc" and apply["expected_plan_hash"] == "p1"
+    assert [m["child_project"] for m in apply["modules"]] == [rf"{run.root}\route-multiboard-system\BOARD_A\BOARD_A.PrjPcb",
+                                                             rf"{run.root}\route-multiboard-system\BOARD_B\BOARD_B.PrjPcb"]
+
+
+def test_multiboard_system_route_fails_when_the_applied_system_does_not_replan_empty():
+    run = _SystemRun([{"change_count": 2, "conflicts": [], "sha256": "abc", "plan_hash": "p1"}, {"change_count": 1}],
+                     {"status": "applied", "created_modules": ["M1", "M2"]})
+    with pytest.raises(RuntimeError, match="re-plan empty"):
+        fam._route_multiboard_system(run)
+
+
+def test_multiboard_system_route_refuses_a_plan_with_conflicts_before_apply():
+    run = _SystemRun([{"change_count": 2, "conflicts": [{"code": "MULTIBOARD_SYSTEM_MODULE_CONFLICT"}], "sha256": "a", "plan_hash": "p"}])
+    with pytest.raises(RuntimeError, match="no conflict"):
+        fam._route_multiboard_system(run)
+    assert "multiboard.system.apply" not in [action for action, _ in run.sent]
+
+
+def test_multiboard_system_route_skips_when_multiboard_writes_are_off():
+    run = _SystemRun([], refuse=True)
+    with pytest.raises(fam.CaseSkipped, match="writes are off"):
+        fam._route_multiboard_system(run)
+    assert [action for action, _ in run.sent] == ["multiboard.project.create"]

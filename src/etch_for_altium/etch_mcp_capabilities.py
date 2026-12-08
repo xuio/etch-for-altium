@@ -531,6 +531,13 @@ ACTIONS: dict[str, dict] = {
         "expected_module_count": "value", "import_children": "value", "project_path": "design-doc",
         "system_path": "design-doc",
     }),
+    'multiboard.system.apply': _d('write-design', {
+        "connections": "value", "expected_plan_hash": "handle", "expected_sha256": "handle", "modules": "value",
+        "project_path": "design-doc",
+    }),
+    'multiboard.system.plan': _d('read', {
+        "connections": "value", "modules": "value", "project_path": "design-doc",
+    }),
     'outjob.activebom.create': _d('write-design', {
         "bom_path": "output-path", "expected_project_sha256": "handle", "project_path": "design-doc",
     }),

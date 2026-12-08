@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **353**.
+Total actions: **355**.
 
 ## connectivity
 
@@ -74,6 +74,8 @@ Total actions: **353**.
 | `multiboard.inspect` | `available` | no | reduced: no native model contract detail | Inspect MbsDoc modules, virtual modules, connections, conflicts and harness definitions through the native SystemDesigner logical model. |
 | `multiboard.project.create` | `available` | yes | yes | Create a new multi-board project without a template: PrjMbd, MbsDoc and optional MbaDoc made by Altium itself, child projects added, Import from child projects run, close/reload readback of membership and modules. |
 | `multiboard.reconcile` | `available` | yes | **release only** | Hash-bound native SystemDesigner graphical module/connection reconciliation with native serialization, rollback and close/reopen readback. |
+| `multiboard.system.apply` | `available` | yes | reduced: creating modules and connections fails with 501 OPTIONAL_RE_NOT_IN_BUILD (multiboard.system_route); a plan with no change still returns unchanged | Apply a multiboard.system.plan (expected_sha256 + expected_plan_hash): create the modules, bind them to their child projects, import their entries from the child projects, draw the connections, then save, close/reopen and check the readback; any failure restores the MbsDoc byte-identical. Needs the overlay route (501 OPTIONAL_RE_NOT_IN_BUILD without it, 422 MULTIBOARD_SYSTEM_ROUTE_UNAVAILABLE when its canary fails). |
+| `multiboard.system.plan` | `available` | no | yes | Plan a declarative system diagram on the PrjMbd's MbsDoc: modules bound to child projects (position, size, title) and connections between module entries (direct/wire/cable/harness); lists the child connectors (parameter System=Connector), changes, conflicts and a plan_hash; an applied plan re-plans empty. |
 
 ## import-export
 

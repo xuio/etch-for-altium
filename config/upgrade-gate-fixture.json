@@ -125,6 +125,8 @@
     "multiboard.native_types",
     "multiboard.project.create",
     "multiboard.reconcile",
+    "multiboard.system.apply",
+    "multiboard.system.plan",
     "outjob.activebom.create",
     "outjob.apply",
     "outjob.attach",
