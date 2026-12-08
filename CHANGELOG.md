@@ -52,6 +52,9 @@ which always share one version number.
 
 ### Fixed
 
+- `cam.verify.inspect`, `cam.verify.capture` and `cam.verify.dialog_probe` refuse an Altium design document
+  (PcbDoc, SchDoc, project, library, OutJob, Draftsman and multi-board files) with `CAM_INPUT_KIND_UNSUPPORTED` before
+  opening anything. A PcbDoc opened as a CAM file used to hold the host queue for minutes in the CAM dialog wait.
 - The dialog monitor could stop with a regex timeout on a large dialog before it recorded the dialog. Text rules are
   now compiled once, run in linear time on bounded input, and a deny rule that cannot finish counts as a match.
 - `pcb.routing.process.apply`: the DRC delta compared Altium's renumbered violation names; it now compares rule and
