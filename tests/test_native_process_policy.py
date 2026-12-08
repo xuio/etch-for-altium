@@ -13,6 +13,11 @@ def test_governed_candidates_run_only_under_host_scratch_roots_and_never_on_owne
     assert "EtchPaths.HasRootSegment" not in governed and "codex-research" not in source and "bal" "dower" not in source
     config = (POLICY.parent / "ServerConfig.cs").read_text()
     assert 'DefaultGovernedCandidateRoots = ["canaries", "candidates"]' in config
-    assert "(GovernedCandidateRoots ?? DefaultGovernedCandidateRoots).Any(root => EtchPaths.HasRootSegment(normalized, root)) && !IsProtectedPath(normalized)" in config
+    assert "(GovernedCandidateRoots ?? DefaultGovernedCandidateRoots).Any(root => EtchPaths.HasRootSegment(normalized, root))" in config
+    assert "|| EtchPaths.IsOwnInstanceCanary(normalized, InstanceConfiguration.WorkRoot, LinkAttributes)) && !IsProtectedPath(normalized)" in config
     assert '"goal:standing-autonomy-2026-08-26"' in governed
-    assert 'process.Equals("PCB:ManualRoute", StringComparison.OrdinalIgnoreCase) && !process.StartsWith("PinSwapper:"' in governed
+    assert '!GovernedRouterProcesses.Contains(process) && !process.StartsWith("PinSwapper:"' in governed
+    routers = source[source.index("GovernedRouterProcesses = new("):source.index("private static readonly HashSet<string> ExcludedActions")]
+    for process in ("PCB:ManualRoute", "PCB:Fanout", "ActiveRouteOptions:ActiveRouteCmd", "PCB:Gloss", "PCB:Retrace"):
+        assert f'"{process}"' in routers
+    assert "PCB:Autoroute" not in routers and "AutorouteEx" not in routers and "AdvancedRoute" not in routers

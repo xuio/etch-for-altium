@@ -57,6 +57,17 @@ Compared with 1.0.0:
 | pin-1 marker | not ruled | any mark (dot, chamfer, line, number); a house profile may require a filled top-overlay dot (`footprint.pin1_marker.filled_overlay_dot_required`) |
 | `etch lint` on a PcbLib or PcbLib bundle | no footprint rules | the footprint rules above plus `no_simple_extruded_3d_bodies` |
 
+## Behaviour changes in etch-default 1.3.0
+
+Compared with 1.2.0:
+
+| rule | 1.2.0 | 1.3.0 |
+|---|---|---|
+| pad shape (`footprint.pad_shape`) | not ruled | rounded (full-radius, 100 % corner) lands on leaded SMD packages (gull-wing and J-lead: SOIC, SOP/SSOP/TSSOP/MSOP, QFP, SOT, SOD, DPAK, SOJ, PLCC) and on the signal pins of no-lead packages (QFN, DFN, SON, PSON, LCC), pin 1 included; the exposed / die-attach pad stays rectangular. The family comes from the IPC-7351 name prefix (`leaded_name_prefixes`, `no_lead_name_prefixes`); the exposed pad is the `footprint.mask_and_paste` exposed-pad test. Chip passives, BGAs and through-hole pads are not governed. `exempt_footprints` lists exceptions, each with a reason. |
+| `etch ipc` | the generator's lands | `--pad-shape profile` (default): Altium's batch generator has no pad-shape input, so etch pulls each generated library, rounds the governed pads and applies the library natively; `--pad-shape wizard` keeps the generator's lands |
+| `etch lint` on a PcbLib or bundle | no pad-shape check | `pad_shape`: a rectangular (or less than 100 % rounded) signal land in a governed family, or a rounded exposed pad |
+| 3D source priority (`model3d.source_priority`) | manufacturer STEP, IPC generator, multi-solid | IPC generator first (its footprint and its 3D model for every package the wizard supports), a manufacturer STEP (licence recorded) only where the wizard has no such package, a detailed multi-solid body only where neither exists, with a per-part reason |
+
 ## Behaviour changes in etch-default 1.2.0
 
 Compared with 1.1.0, designator prefixes follow the part class (`symbol.designator_prefixes`):
@@ -220,7 +231,8 @@ finding below. A key covers all keys below it.
 | silkscreen never on lands; clearance; approved no-silk conventions; restrained overlay on small chips; others need body/orientation silk; a missing outline is reported as source debt; no silk between lands for uniformity | `footprint.silkscreen` | footprint check (`silk_off_copper`, `silk_clearance`; the profile clearance applies when the library policy names none); conventions: F18 |
 | radial electrolytics circular; a square body is a defect | `footprint.radial_electrolytic` | not yet enforced (F18) |
 | geometry follows the actual package; never scale a similar footprint | `footprint.geometry_follows_actual_package`, `footprint.scaling_a_similar_footprint_forbidden` | review rule (F18) |
-| model source priority: exact manufacturer STEP, IPC generator, detailed coloured multi-solid fallback; no third-party ECAD library models | `model3d.source_priority`, `model3d.forbidden_sources` | not yet enforced (F21) |
+| model source priority (1.3.0): IPC generator footprint and model, then an exact manufacturer STEP, then a detailed coloured multi-solid fallback; no third-party ECAD library models | `model3d.source_priority`, `model3d.forbidden_sources` | not yet enforced (F21) |
+| pad shape (1.3.0): rounded lands on leaded SMD packages and QFN/DFN/SON signal pins; exposed pad rectangular | `footprint.pad_shape` | `etch lint` (`pad_shape`) and `etch ipc` (`--pad-shape profile`) |
 | simple extrusions are not releasable | `model3d.simple_extrusion_policy` | footprint check (`no_simple_extruded_3d_bodies`) |
 | fallback models: only without a better source, detailed coloured multi-solid STEP with provenance and manifest, rebuilt from the pre-replacement staging library; the release builder refuses missing or changed payloads | `model3d.fallback` | not yet enforced (F21) |
 | payload, colour, transform and checksum survive import and read/save | `model3d.roundtrip_must_survive` | not yet enforced (F19) |

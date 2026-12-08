@@ -393,6 +393,27 @@ Check("winforms_settle_after_two_equal_captures", SettleKiCad([partial, full, fu
     var rules = new Box(Content("Rules", "", ""));
     Check("non_winforms_settle_is_a_no_op", WinFormsSettle.Run<Box>(rules, () => { calls++; return rules; }, box => box.Content, () => DateTimeOffset.UnixEpoch, _ => calls++, out var same) && calls == 0 && ReferenceEquals(same, rules));
 }
+// Dialog text matching: linear, bounded, fail closed for deny lists (the Fanout Options regex-timeout crash).
+{
+    string[] deny = [@"\bdelete\b", @"\bremove\b", @"\bconvert\b", @"\bupdate\s+(?:the\s+)?file\b", @"\boverwrite\b", @"\brecover(?:y|ed|ing)?\b", @"\bsave\s+changes\b"];
+    DialogTextMatch.Warm(deny);
+    var rows = string.Join("\n", Enumerable.Range(0, 200).Select(i => $"Fanout option {i}: Via placement mode Fanout_Inwards ✓ αβγ {new string('x', 7)}"));
+    Check("dialog_text_large_input_is_bounded", rows.Length <= DialogTextMatch.MaxInput);
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    var any = false;
+    for (var n = 0; n < 40; n++)
+        foreach (var pattern in deny)
+            any |= DialogTextMatch.Deny(rows, pattern);
+    Check("dialog_text_large_dialog_no_deny_word", !any);
+    Check("dialog_text_large_dialog_is_fast", clock.Elapsed < TimeSpan.FromSeconds(20));
+    Check("dialog_text_deny_word_matches", DialogTextMatch.Deny(rows + "\nDo you want to Delete it?", deny[0]));
+    var oversize = new string('a', DialogTextMatch.MaxInput + 1);
+    Check("dialog_text_oversize_deny_fails_closed", DialogTextMatch.Deny(oversize, deny[0]));
+    Check("dialog_text_oversize_allow_fails_open", !DialogTextMatch.Allow(oversize, "a+"));
+    Check("dialog_denied_oversize_title_fails_closed", DialogStructuralIdentity.Denied("TFanoutOptionsForm", oversize));
+    Check("dialog_denied_plain_title_passes", !DialogStructuralIdentity.Denied("TFanoutOptionsForm", "Fanout Options"));
+    Check("dialog_sign_in_still_denied", DialogStructuralIdentity.SignIn("TForm", "Sign in to Altium 365"));
+}
 Console.WriteLine(JsonSerializer.Serialize(new { passed = passed.Count, failed = 0, cases = passed }));
 
 sealed record Box(JsonElement Content);

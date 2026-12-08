@@ -294,6 +294,27 @@ internal static class WorkspaceActions
         _ => throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path)
     };
 
+    /// <summary>Open documents (every server module) whose file no longer exists on disk: the lifecycle's
+    /// STALE_OPEN_DOCUMENTS finding, which a path-less close sweep clears.</summary>
+    private static string[] StaleDocumentPaths(IClient client)
+    {
+        var stale = new List<string>();
+        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+        {
+            var module = client.GetServerModule(moduleIndex);
+            for (var documentIndex = 0; module is not null && documentIndex < module.GetDocumentCount(); documentIndex++)
+            {
+                var path = module.GetDocuments(documentIndex)?.GetFileName() ?? "";
+                if (IsStale(path))
+                    stale.Add(path);
+            }
+        }
+        return [.. stale.Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>An open document's file path that no longer exists on disk.</summary>
+    private static bool IsStale(string path) => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !File.Exists(path);
+
     internal static object CloseDocuments(IClient client, JsonElement parameters)
     {
         using var profSpan = Prof.Span("document.close");
@@ -332,9 +353,15 @@ internal static class WorkspaceActions
         if (JsonFields.Bool(parameters, "include_focused_document", sweepDefault) && IWorkspaceHelper.DM_FocusedDocument(workspace) is { } focused)
             if (!string.IsNullOrWhiteSpace(focused.DM_FullPath()))
                 requested.Add(focused.DM_FullPath());
+        // A path-less sweep also closes documents whose file was deleted on disk (stale: they block other jobs).
+        var stale = sweepDefault ? StaleDocumentPaths(client) : [];
+        foreach (var path in stale)
+            requested.Add(path);
         var closed = new List<string>();
         var skippedModified = new List<string>();
+        var skippedStaleModified = new List<object>();
         var alreadyClosed = new List<string>();
+        var forceModified = JsonFields.Bool(parameters, "force_modified", false);
         foreach (var path in requested.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
         {
             var document = IClientHelper.GetDocumentByPath(client, path);
@@ -343,7 +370,14 @@ internal static class WorkspaceActions
                 alreadyClosed.Add(path);
                 continue;
             }
-            if (document.GetModified() && !JsonFields.Bool(parameters, "force_modified", false))
+            // A stale document with unsaved edits is never closed, not even with force_modified (LifecycleRecovery.CloseDecision).
+            var decision = LifecycleRecovery.CloseDecision(document.GetModified(), IsStale(path), forceModified);
+            if (decision == "skip-stale-modified")
+            {
+                skippedStaleModified.Add(new { path, reason = LifecycleRecovery.StaleModifiedReason });
+                continue;
+            }
+            if (decision == "skip-modified")
             {
                 skippedModified.Add(path);
                 continue;
@@ -360,7 +394,9 @@ internal static class WorkspaceActions
             closed_count = closed.Count,
             closed,
             skipped_modified = skippedModified,
+            skipped_stale_modified = skippedStaleModified,
             already_closed = alreadyClosed,
+            stale_count = stale.Length,
             resource_actuals = new
             {
                 document_paths = closed.ToArray()
@@ -778,29 +814,7 @@ internal static class WorkspaceActions
         };
     }
 
-    private static bool PermittedCompileParameterChange(JsonObject before, JsonObject after)
-    {
-        if (before["object_id"]?.GetValue<int>() != 27 || after["object_id"]?.GetValue<int>() != 27 ||
-            !JsonNode.DeepEquals(before["unique_id"], after["unique_id"]))
-            return false;
-        var oldValue = before["identifier"]?.GetValue<string>();
-        var newValue = after["identifier"]?.GetValue<string>();
-        if (before["description"]?.GetValue<string>() != "Parameter " + (oldValue ?? "") ||
-            after["description"]?.GetValue<string>() != "Parameter " + (newValue ?? ""))
-            return false;
-        var oldShape = (JsonObject)before.DeepClone();
-        var newShape = (JsonObject)after.DeepClone();
-        oldShape.Remove("identifier");
-        oldShape.Remove("description");
-        newShape.Remove("identifier");
-        newShape.Remove("description");
-        if (!JsonNode.DeepEquals(oldShape, newShape))
-            return false;
-        var clockPattern = @"^\d{1,2}:\d{2}:\d{2} (AM|PM)$";
-        return oldValue is not null && newValue is not null &&
-            Regex.IsMatch(oldValue, clockPattern, RegexOptions.CultureInvariant) && Regex.IsMatch(newValue, clockPattern, RegexOptions.CultureInvariant)
-            || oldValue == "Free Documents" && string.IsNullOrEmpty(newValue);
-    }
+    private static bool PermittedCompileParameterChange(JsonObject before, JsonObject after) => CompileTransientRules.PermittedChange(before, after);
 
     internal static object Compile(IClient client, JsonElement parameters, bool includeDiagnostics)
     {
@@ -967,6 +981,7 @@ internal static class WorkspaceActions
                     {
                         index,
                         error_kind = (int)violation.Internal_DM_ErrorKind(),
+                        error_kind_name = ProjectOptionsActions.ErrorKindName((int)violation.Internal_DM_ErrorKind()),
                         error_level = (int)violation.Internal_DM_ErrorLevel(),
                         compilation_stage = (int)violation.Internal_DM_CompilationStage(),
                         descriptor = violation.DM_DescriptorString(),
@@ -1190,13 +1205,36 @@ internal static class WorkspaceActions
         return BuildHarnessInspection(project, null);
     }
 
+    /// <summary>"wiring-diagram" / "layout-drawing" for a Harness Design document (by extension or native kind), else null.</summary>
+    internal static string? HarnessDesignKind(string? path, string? nativeKind)
+    {
+        var extension = Path.GetExtension(path ?? "");
+        if (extension.Equals(".WirDoc", StringComparison.OrdinalIgnoreCase) || string.Equals(nativeKind, "HarnessWiringDiagram", StringComparison.OrdinalIgnoreCase))
+            return "wiring-diagram";
+        if (extension.Equals(".LdrDoc", StringComparison.OrdinalIgnoreCase) || string.Equals(nativeKind, "HarnessLayoutDrawing", StringComparison.OrdinalIgnoreCase))
+            return "layout-drawing";
+        return null;
+    }
+
     /// <summary>Projects harness state from an existing project and optional caller-owned logical-document pass.</summary>
     internal static object BuildHarnessInspection(IProject project, IReadOnlyList<IDocument>? logicalDocuments)
     {
         var documents = new List<object>();
         var source = logicalDocuments ?? Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)).Where(value => value is not null).Cast<IDocument>().ToArray();
+        // Harness Design documents (wiring diagrams, layout drawings) carry no schematic harness connectors or nets,
+        // so the count filter below never lists them; they get their own census so a project holding one does not
+        // read as harness-free.
+        var harnessDocuments = new List<object>();
         foreach (var document in source)
         {
+            var designKind = HarnessDesignKind(document.DM_FullPath(), document.DM_DocumentKind());
+            if (designKind is not null)
+                harnessDocuments.Add(new
+                {
+                    path = document.DM_FullPath(),
+                    kind = designKind,
+                    native_kind = document.DM_DocumentKind()
+                });
             if (document.DM_HarnessConnectorCount() == 0 && document.DM_HarnessNetCount() == 0)
                 continue;
             documents.Add(new
@@ -1236,6 +1274,8 @@ internal static class WorkspaceActions
             project = project.DM_ProjectFullPath(),
             document_count = documents.Count,
             documents = documents.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray(),
+            harness_document_count = harnessDocuments.Count,
+            harness_documents = harnessDocuments.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray(),
             definition_count = definitions.Count,
             definitions = definitions.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray(),
             definitions_available = definitionError is null,

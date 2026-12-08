@@ -665,7 +665,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
 
 #: Inputs these protocol verbs pass to the plugin unchanged: they must be absolute host paths (nothing is staged).
 _HOST_ONLY_PATHS = {"cross-probe": ("project", "pcb"), "upgrade-gate-run": ("project", "pcb", "pcblib", "schlib"),
-                    "swap-optimize-probe": ("project", "pcb"), "pin-swap-option-set": ("pcb",), "pcb stitch": ("pcb",)}
+                    "swap-optimize-probe": ("project", "pcb"), "pin-swap-option-set": ("pcb",), "pcb stitch": ("pcb",), "pcb route": ("pcb",)}
 
 
 def _require_input_paths(args: argparse.Namespace) -> None:
@@ -956,13 +956,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     open_p.add_argument("--close", action="store_true", help="close the project instead")
     outputs_p = sub.add_parser("outputs", help="Run an OutJob container on the host and download the generated files")
     outputs_p.add_argument("project")
-    outputs_p.add_argument("--package", choices=("fab", "assembly", "docs", "all"),
-                           help="Standard outputs: fab = Gerber/drill/IPC-2581 (+ copper-layer check), assembly = pick&place/STEP/BOM, "
-                                "docs = schematic/assembly/fabrication PDFs. CHANGES LOCAL PROJECT FILES on first use: a missing "
-                                "OutJob is added from --templates DIR and bound into the .PrjPcb (needs --allow-project-changes)")
+    outputs_p.add_argument("--package", choices=("fab", "assembly", "manufacturing", "docs", "all"),
+                           help="Standard outputs: fab = Gerber/NC drill/ODB++/IPC-2581 (+ copper-layer check), assembly = "
+                                "pick&place/STEP/BOM, manufacturing = fab + assembly, docs = schematic/assembly/fabrication PDFs. "
+                                "CHANGES PROJECT FILES on first use: a missing Fabrication/Assembly OutJob is made through Altium "
+                                "(or added from --templates DIR) and bound into the .PrjPcb (needs --allow-project-changes)")
     outputs_p.add_argument("--templates", metavar="DIR",
-                           help="Folder with template OutJobs (Fabrication.OutJob, Assembly.OutJob) for --package when the "
-                                "project has none (default: $ETCH_OUTJOB_TEMPLATES; etch ships no templates)")
+                           help="Folder with template OutJobs (Fabrication.OutJob, Assembly.OutJob) to use instead of the "
+                                "OutJobs etch makes through Altium (default: $ETCH_OUTJOB_TEMPLATES; local projects only)")
     outputs_p.add_argument("--allow-project-changes", action="store_true",
                            help="Let --package add a missing template OutJob to the local project and bind an unbound "
                                 "medium (changes the OutJob and the .PrjPcb)")
@@ -978,10 +979,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     sync_p.add_argument("--drc", action="store_true", help="Also run native DRC")
     sync_p.add_argument("--apply-eco", action="store_true", help="Apply the schematic -> PCB ECO (daily work root; "
                         "release plugin only, a source build shows and plans ECOs)")
-    sync_p.add_argument("--outputs", choices=("fab", "assembly", "docs", "all"), help="Also generate this output package")
+    sync_p.add_argument("--outputs", choices=("fab", "assembly", "manufacturing", "docs", "all"),
+                        help="Also generate this output package")
     sync_p.add_argument("--out", type=Path, help="Output destination (default ./etch-outputs/<project stem>)")
     sync_p.add_argument("--allow-project-changes", action="store_true",
-                        help="With --outputs: let a missing OutJob be added from $ETCH_OUTJOB_TEMPLATES and an unbound medium be "
+                        help="With --outputs: let a missing OutJob be made through Altium (or added from $ETCH_OUTJOB_TEMPLATES) and an unbound medium be "
                              "bound into the .PrjPcb (changes the local project)")
     sync_p.add_argument("--json", action="store_true")
     clean_p = sub.add_parser("clean", help="List stale host work-root slots; --yes removes them")
@@ -1066,6 +1068,33 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     copper_at_p.add_argument("--project", action="store_true",
                              help="Evaluate an SMD pad on a layer it has no copper on, projected (copper under its footprint, "
                                   "e.g. a reference plane); without it such a pad is indeterminate")
+    route_p = pcb_sub.add_parser("route", help="Routing helpers (etch does not route): context, quality, plan (read-only check) or apply paths you choose",
+                                 description="context: unrouted connections, dominant width/clearance/via/diff-pair rules per net, layers, pads "
+                                             "and nearby copper as compact tables. plan: expand a batch of paths (corner styles any/45/45-arc/90/"
+                                             "90-arc/rounded, differential pair, bus, one-pad escape) with rule widths and vias, check them read-only "
+                                             "with Altium's scoped clearance rules and list only the violations. apply: write the plan through "
+                                             "the topology writer under the batch's prefix (hash-bound; replaces only that batch) and report the DRC delta, "
+                                             "unrouted connections per net and the quality rows of the batch's nets. quality: read-only metrics "
+                                             "per net, net class and pair (length vs Manhattan, vias, corners, stubs, neck-downs, skew, gaps).")
+    route_p.add_argument("route_mode", choices=("context", "quality", "plan", "apply"), help="context | quality | plan | apply")
+    route_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (context, quality, plan)")
+    route_p.add_argument("--nets", help="context: comma-separated nets")
+    route_p.add_argument("--net-class", help="context: a net class")
+    route_p.add_argument("--component", help="context: component designator(s), comma-separated (their nets and pads, one read)")
+    route_p.add_argument("--area", help="context, quality: l,b,r,t in board mm (connections and obstacles inside; quality of copper inside)")
+    route_p.add_argument("--pairs", help="quality: extra differential pairs POS/NEG[,POS/NEG...] (the board's pair objects are always included)")
+    route_p.add_argument("--include", help="context: comma list of layers,rules,connections,pads,obstacles (default all)")
+    route_p.add_argument("--max-rows", type=int, default=400, help="context: rows per table (default 400)")
+    route_p.add_argument("--paths", help="plan: JSON batch {batch, defaults, paths:[{id, net|pair|bus|escape, layer, style, points, ...}]}")
+    route_p.add_argument("--plan", help="apply: the plan file `etch pcb route plan --out` wrote")
+    route_p.add_argument("--allow-violations", action="store_true", help="apply: write a plan that still lists violations")
+    route_p.add_argument("--replace", action="store_true", help="apply: replace the routes the batch already owns on the board")
+    route_p.add_argument("--no-repour", action="store_true", help="apply: do not repour the polygons after the write (default: repour "
+                         "before the DRC delta; refused together with --no-drc for a plan checked without poured copper)")
+    route_p.add_argument("--no-drc", action="store_true", help="apply: skip the DRC before/after (no DRC delta in the result)")
+    route_p.add_argument("--no-quality", action="store_true", help="apply: skip the quality rows of the batch's nets")
+    route_p.add_argument("--out", help="Write the context/plan/result JSON here")
+    route_p.add_argument("--json", action="store_true", help="Full JSON instead of the compact text")
     stitch_p = pcb_sub.add_parser("stitch", help="Via stitching/shielding from a spec: plan (read-only), apply the plan, or remove the group",
                                   description="plan: the desired etch-owned vias for a net (grid/staggered stitching over its pours, a polygon "
                                               "or the board; shielding rows along a signal net) clear of other-net copper, pads, keepouts, "
@@ -1243,6 +1272,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     ipc_p.add_argument("--per-footprint", action="store_true", help="One PcbLib per footprint instead of per input file")
     ipc_p.add_argument("--no-3d", action="store_true", help="Skip native 3D body generation")
     ipc_p.add_argument("--probe", action="store_true", help="Only open and close Altium's batch dialog (no generation)")
+    ipc_p.add_argument("--pad-shape", choices=("profile", "wizard"), default="profile",
+                       help="profile (default): rounded lands on leaded and QFN/DFN signal pins, exposed pad rectangular "
+                            "(drawing profile footprint.pad_shape); wizard: keep the generator's lands")
     sheets_p = sub.add_parser("sheets", help="plan/apply an sch-layout sheet book; keep/restore hand-edited pages (PLAN_STALE)")
     sheets_p.add_argument("sheets_mode", choices=("plan", "apply", "keep", "restore"))
     sheets_p.add_argument("items", nargs="+", help="plan/apply: the book JSON; keep/restore: page keys, e.g. DIGITAL; "
@@ -1252,6 +1284,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     sheets_p.add_argument("--library", help="plan/apply: published SchLib the book binds to")
     sheets_p.add_argument("--library-hashes", help="plan/apply: library publication record the book binds to")
     sheets_p.add_argument("--template", help="plan/apply: trusted SchDoc template for new sheets")
+    sheets_p.add_argument("--allow-warning", action="append", default=[], metavar="KIND",
+                          help="apply: an Altium compile WARNING kind this book accepts (repeatable), for example "
+                               "eError_NetsWithNoDrivingSource; the blocking error lists the kinds. Errors are never allowed")
     sheets_p.add_argument("--overwrite-host", action="store_true", help="Replace host files changed since the last sync")
     sheets_p.add_argument("--json", action="store_true")
     reuse_p = sub.add_parser("reuse", help="Reusable design blocks: capture a sheet + its layout, place it again with new designators and nets")
@@ -1938,6 +1973,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return _trace(args)
         if args.command == "spice":
             return _spice(args)
+        if args.command == "pcb route":
+            from . import etch_routing_paths
+            try:
+                return etch_routing_paths.run(args, lambda: _bridge(args))
+            except (etch_routing_paths.RouteError, ValueError, OSError, json.JSONDecodeError) as exc:
+                ux.emit_error({"error": {"code": "ROUTE_" + type(exc).__name__.upper(), "message": str(exc)}})
+                return 2
         if args.command == "pcb stitch":
             from . import etch_stitching
             try:
@@ -2154,7 +2196,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 summary = etch_ops.sheets(bridge, stager, args.items[0], project=args.project, target=args.target,
                                           library=args.library, library_hashes=args.library_hashes,
                                           template=args.template, apply=args.sheets_mode == "apply",
-                                          log=lambda line: print(line, file=sys.stderr))
+                                          log=lambda line: print(line, file=sys.stderr),
+                                          allow_warnings=args.allow_warning)
                 if args.json or not sys.stdout.isatty():
                     _print(summary)
                 etch_daily.emit_lines(etch_ops.format_sheets(summary))
@@ -2176,7 +2219,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     return 0 if value["passed"] else 3
                 if args.command == "outputs":
                     if not args.outjob:
-                        parser.error("etch outputs needs --package fab|assembly|all or --outjob NAME [--medium M]")
+                        parser.error("etch outputs needs --package fab|assembly|manufacturing|docs|all or --outjob NAME [--medium M]")
                     stem = Path(args.project.replace("\\", "/")).stem
                     _print(etch_ops.outputs(bridge, stager, args.project, args.outjob, medium=args.medium, kind=args.kind,
                                             destination=args.out or Path("etch-outputs") / stem,
@@ -2185,7 +2228,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     stem = Path(args.inputs[0].replace("\\", "/")).stem
                     _print(etch_ops.ipc(bridge, stager, args.inputs, destination=args.out or Path("etch-ipc") / stem,
                                         per_footprint=args.per_footprint, no_3d=args.no_3d, probe=args.probe,
-                                        log=lambda line: print(line, file=sys.stderr)))
+                                        pad_shape=args.pad_shape, log=lambda line: print(line, file=sys.stderr)))
                 return 0
             if args.command == "new":
                 stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite)

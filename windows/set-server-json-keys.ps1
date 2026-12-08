@@ -146,16 +146,31 @@ foreach ($file in $files) {
         if (-not $current) { $config | Add-Member -NotePropertyName $rename.Value -NotePropertyValue $old.Value }
         $changes += [ordered]@{ key = $rename.Value; from = ('renamed from ' + $rename.Name); to = (Show-Value $rename.Value $(if ($current) { $current.Value } else { $old.Value })) }
     }
+    $droppedRoots = @()
     foreach ($key in @($keys.PSObject.Properties)) {
         $existing = $config.PSObject.Properties[$key.Name]                      # case-insensitive lookup
         $before = if ($existing) { $existing.Value } else { $null }
+        $value = $key.Value
+        if ($key.Name -ceq 'additionalWorkRoots' -and $null -ne $value) {
+            # Site work roots fit only where this file's allowedRoots contain them: a root outside them is dropped here
+            # (and reported) instead of written into an instance whose plugin would never grant it.
+            $allowed = @($config.allowedRoots | Where-Object { $_ } | ForEach-Object { ([string]$_).Replace('/', '\').TrimEnd('\') })
+            $kept = @()
+            foreach ($root in @($value)) {
+                $plain = ([string]$root).TrimEnd('\')
+                $inside = $plain -notmatch '(^|\\)\.{1,2}(\\|$)' -and @($allowed | Where-Object {
+                    $plain.Equals($_, [StringComparison]::OrdinalIgnoreCase) -or $plain.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+                if ($inside) { $kept += [string]$root } else { $droppedRoots += [string]$root; Write-Host ("dropped: {0} additionalWorkRoots {1} (outside its allowedRoots)" -f $file, $root) }
+            }
+            $value = [object[]]$kept
+        }
         $same = $existing -and $existing.Name -ceq $key.Name -and
-            ((ConvertTo-Json -InputObject $before -Depth 32 -Compress) -ceq (ConvertTo-Json -InputObject $key.Value -Depth 32 -Compress))
+            ((ConvertTo-Json -InputObject $before -Depth 32 -Compress) -ceq (ConvertTo-Json -InputObject $value -Depth 32 -Compress))
         if ($same) { continue }
         # The plugin matches keys case-sensitively (camelCase): replace a differently cased key.
         if ($existing) { $config.PSObject.Properties.Remove($existing.Name) }
-        $config | Add-Member -NotePropertyName $key.Name -NotePropertyValue $key.Value
-        $changes += [ordered]@{ key = $key.Name; from = (Show-Value $key.Name $before); to = (Show-Value $key.Name $key.Value) }
+        $config | Add-Member -NotePropertyName $key.Name -NotePropertyValue $value
+        $changes += [ordered]@{ key = $key.Name; from = (Show-Value $key.Name $before); to = (Show-Value $key.Name $value) }
     }
     $status = if ($changes.Count -eq 0) { 'unchanged' } elseif ($Apply) { 'written' } else { 'planned' }
     if ($Apply -and $changes.Count -gt 0) {
@@ -175,6 +190,6 @@ foreach ($file in $files) {
         }
     }
     foreach ($change in $changes) { Write-Host ("{0}: {1} {2} -> {3}" -f $status, $file, $change.key, $change.to) }
-    $results += [ordered]@{ path = $file; status = $status; changes = $changes }
+    $results += [ordered]@{ path = $file; status = $status; changes = $changes; dropped_work_roots = $droppedRoots }
 }
 [ordered]@{ schema = 'org.etch.server-json-keys/1'; apply = [bool]$Apply; files = $results } | ConvertTo-Json -Depth 8 -Compress

@@ -127,3 +127,23 @@ def test_io_pin_numbers_clear_the_direction_marker():
     assert set(left) == {"1", "2", "4", "5"} or set(left) == {"1", "2"}  # the I/O side moves as one column
     assert all(pins[d]["designator_margin"] == f"{margin}mil" for d in left)
     assert "designator_margin" not in pins["3"]  # a side without I/O pins keeps Altium's default
+
+
+def test_bundle_resource_writes_every_part_of_a_multi_part_symbol():
+    from etch_for_altium.symbol_style import Group, Part, Pin, boxed, to_bundle_resource
+    symbol = boxed("TWO_PART", "U", [
+        Part("A", [Group("io", [Pin("1", "IN", "input")], side="left"), Group("out", [Pin("2", "OUT", "output")], side="right")]),
+        Part("PWR", [Group("vcc", [Pin("3", "VCC", "supply")]), Group("gnd", [Pin("4", "GND", "ground")])], kind="power")])
+    resource = to_bundle_resource(symbol)
+    assert resource["spec"]["part_count"] == 2
+    parts = {p["designator"]: p["part"] for p in resource["spec"]["primitives"] if p["kind"] == "pin"}
+    assert parts == {"1": 1, "2": 1, "3": 2, "4": 2}
+    bodies = [p["part"] for p in resource["spec"]["primitives"] if p["kind"] == "rectangle"]
+    assert bodies == [1, 2]
+
+
+def test_bundle_resource_keeps_the_single_part_short_form():
+    from etch_for_altium.symbol_style import Group, Part, Pin, boxed, to_bundle_resource
+    resource = to_bundle_resource(boxed("ONE", "U", [Part("A", [Group("io", [Pin("1", "IN", "input")])])]))
+    assert "part_count" not in resource["spec"]
+    assert all("part" not in p for p in resource["spec"]["primitives"] if p["kind"] == "pin")

@@ -1016,6 +1016,8 @@ internal static class OutJobActions
         bool? silentFileGeneration = null;
         var configurationCount = 0;
         var expectsBom = false;
+        var bomViews = new List<string>();
+        var bomReportViews = new List<string>();
         var missingFiles = new List<string>();
         var incompatibleOutputs = new List<string>();
         var pageMismatches = new List<object>();
@@ -1105,7 +1107,14 @@ internal static class OutJobActions
                     continue;
                 var native = (WS_Interfaces.IWSM_Outputer)(object)outputer;
                 activeOutput = native.DM_ViewName();
-                expectsBom |= native.DM_GeneratorName().Equals("BOM", StringComparison.OrdinalIgnoreCase) || native.DM_ViewName().Contains("Bill of Materials", StringComparison.OrdinalIgnoreCase);
+                if (native.DM_GeneratorName().Equals("BOM", StringComparison.OrdinalIgnoreCase) || native.DM_ViewName().Contains("Bill of Materials", StringComparison.OrdinalIgnoreCase))
+                {
+                    expectsBom = true;
+                    bomViews.Add(native.DM_ViewName());
+                    // The BOM report (generator "BOM"), not the Simple BOM: its files are "<output name>-<project>.<ext>".
+                    if (native.DM_GeneratorName().Equals("BOM", StringComparison.OrdinalIgnoreCase))
+                        bomReportViews.Add(native.DM_ViewName());
+                }
                 phase = "check-output-compatibility";
                 // OutputMediumAdapter.Generate converts each list entry with
                 // `(entry as EDP.IOutputer)?.ToClass<OutputConfiguration>()`.
@@ -1514,7 +1523,13 @@ internal static class OutJobActions
             });
         // Gerber's aperture-macro library (<board>-macro.APR_LIB) is empty by design when no
         // aperture macros are used; every other zero-byte artifact still invalidates the run.
-        var emptyByDesign = files.Where(value => value.bytes == 0 && value.path.EndsWith(".APR_LIB", StringComparison.OrdinalIgnoreCase)).Select(value => value.path).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+        // ODB++ writes empty entity files (a layer's "features" with no objects on it, empty attribute lists) and an empty
+        // netlist report when the board has nothing for them; these are part of the format, so a medium that runs
+        // Altium's ODB generator accepts zero-byte files inside its odb tree and its *_netlist.rep report.
+        var odb = configuredOutputs.Any(value => string.Equals(value.Native.DM_GeneratorName(), "ODB", StringComparison.OrdinalIgnoreCase));
+        var emptyByDesign = files.Where(value => value.bytes == 0 && (value.path.EndsWith(".APR_LIB", StringComparison.OrdinalIgnoreCase)
+                || (odb && Etch.ProviderData.OutputerGenerationCore.IsOdbEmptyByDesign(Path.GetRelativePath(outputDirectory, value.path)))))
+            .Select(value => value.path).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
         var zeroByteFiles = files.Where(value => value.bytes == 0 && !emptyByDesign.Contains(value.path)).Select(value => value.path).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
         if (zeroByteFiles.Length > 0)
             throw new ApiException(422, "ZERO_BYTE_OUTPUT", "Native generation produced one or more zero-byte artifacts. The release is invalid and no artifact may be removed or patched after generation.", new
@@ -1523,7 +1538,9 @@ internal static class OutJobActions
                 output_medium = medium,
                 files = zeroByteFiles
             });
-        if (kind == "folder" && expectsBom && !files.Any(value => value.path.Contains(Path.DirectorySeparatorChar + "BOM" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || Path.GetFileName(value.path).Contains("Bill of Materials", StringComparison.OrdinalIgnoreCase)))
+        if (kind == "folder" && expectsBom && !files.Any(value => value.path.Contains(Path.DirectorySeparatorChar + "BOM" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || Path.GetFileName(value.path).Contains("Bill of Materials", StringComparison.OrdinalIgnoreCase)
+                // A BOM report writes "<output name>-<project>.<ext>", whatever the output is called.
+                || bomViews.Any(view => view.Length > 0 && Path.GetFileName(value.path).StartsWith(view + "-", StringComparison.OrdinalIgnoreCase))))
             throw new ApiException(422, "BOM_OUTPUT_MISSING", "The selected native folder container completed without a fresh BOM artifact.", new
             {
                 path,
@@ -1566,6 +1583,7 @@ internal static class OutJobActions
             native_results = nativeResults,
             native_fallback_used = nativeFallbackUsed,
             expects_bom = expectsBom,
+            bom_report_outputs = bomReportViews,
             missing_intermediate_warnings = missingFiles,
             skipped_outputs = skippedOutputs,
             warnings = skippedOutputs,

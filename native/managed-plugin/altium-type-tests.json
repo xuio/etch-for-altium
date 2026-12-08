@@ -21,7 +21,7 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/AnnotationSwapActions.cs|as|PCB.IPCB_Pad": {
-      "count": 6,
+      "count": 8,
       "category": "single-kind-source"
     },
     "Etch.Plugin/AnnotationSwapActions.cs|as|PCB.IPCB_PinPair": {
@@ -29,10 +29,6 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/AnnotationSwapActions.cs|is not|PCB.IPCB_Primitive": {
-      "count": 1,
-      "category": "id-checked"
-    },
-    "Etch.Plugin/AnnotationSwapActions.cs|is|PCB.IPCB_Pad": {
       "count": 1,
       "category": "id-checked"
     },
@@ -337,6 +333,14 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/PcbMirrorActions.cs|is not|PCB.IPCB_MasterLayerStack2": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRoutingPathActions.cs|is|PCB.IPCB_ElectricalLayer": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRoutingPathActions.cs|is|PCB.IPCB_LayerObject": {
       "count": 1,
       "category": "single-kind-source"
     },

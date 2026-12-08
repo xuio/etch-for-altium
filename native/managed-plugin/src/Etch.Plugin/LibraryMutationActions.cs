@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.IO;
 using System.Diagnostics;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -1621,6 +1622,13 @@ internal static class LibraryMutationActions
             // AD build uses a non-legacy layer identity for a free SMD pad.
             rawPad2.SetState_StackCRUsePercentOnLayer(rawLayer, false);
             rawPad2.SetState_StackCRSizeOnLayer(rawLayer, corner);
+            // A Simple pad (the plan's pad_mode 0, as Altium's own footprint
+            // wizard writes rounded pads) keeps the top-layer corner radius
+            // when the mode is switched back after the stack writes.
+            // Only when the plan says pad_mode 0, or (no pad_mode) every layer matches: a TH pad with different
+            // mid/bottom sizes keeps its stack.
+            if (PadModeCore.SwitchBackToSimple(item))
+                rawPad2.SetState_Mode(AltiumEnum.Value<RT_PCB.TPadMode>("ePadMode_Simple"));
             rawPad2.InvalidateSizeShape();
             rawPad2.ReValidateSizeShape();
         }

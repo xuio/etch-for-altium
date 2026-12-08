@@ -131,7 +131,7 @@ etch eco path/to/project.PrjPcb [--apply] [--only ID]   # schematic -> PCB diffe
 etch eco path/to/project.PrjPcb --to schematic [--apply]   # back-annotate PCB changes (footprints, re-annotation, swaps) into the schematics
 # ECO apply: the release plugin applies ECOs; a plugin built from this source shows and plans them (--apply,
 # sync --apply-eco: 501 OPTIONAL_RE_NOT_IN_BUILD). Other release-only actions: docs/CAPABILITY-MATRIX.md.
-etch outputs path/to/project.PrjPcb --package fab|assembly|docs|all [--strict-outputs]  # Gerber/drill/IPC-2581 (+ copper-layer check), pick&place/STEP/BOM, PDFs -> ./etch-outputs/<stem>/<medium>/
+etch outputs path/to/project.PrjPcb --package fab|assembly|manufacturing|docs|all [--allow-project-changes] [--strict-outputs]  # Gerber/drill/ODB++/IPC-2581 (+ copper-layer check), pick&place/STEP/assembly BOM (CSV + Excel, Simple BOM fallback; BOM_REPORT_MISSING warning without it), PDFs -> ./etch-outputs/<stem>/<medium>/; a missing Fabrication/Assembly OutJob is made through Altium
 etch outputs path/to/project.PrjPcb --outjob Fab.OutJob [--medium Fabrication]   # any one OutJob container
 etch export path/to/project.PrjPcb [--out design.json]  # the design as JSON: parts, placement/heights, nets, BOM, outline, stackup, rules
 etch view netlist|parts|placement|stackup path/to/project.PrjPcb [--sheet G] [--net G] [--part G] [--fitted-only] [--format text|tsv|json]   # compact views of the export
@@ -170,7 +170,7 @@ etch find 'C:\...\B.PcbDoc' "InNet('GND') and IsPad"    # Altium's own query lan
 etch show 'C:\...\B.PcbDoc' --net GND | --designator C1 [--pad 1] | --pin U1-5 | --uid U | --drc-result r.json --index 3 | --record rec.json
                                                        # select + frame one object in Altium for you (view/selection only)
 etch selection [--json] [--selection-id ID] [--validate ID|file.json]   # what you selected in Altium, as records (schematic -> footprint when the project is open)
-etch ipc footprints/out/QFN-batch.csv [--per-footprint] # Altium IPC batch generator -> new PcbLib(s) in ./etch-ipc/
+etch ipc footprints/out/QFN-batch.csv [--per-footprint] [--pad-shape profile|wizard] # Altium IPC batch generator -> new PcbLib(s) in ./etch-ipc/ (profile: rounded leaded/QFN lands)
 etch job <id> --wait | --cancel                        # after --detach or --wait-timeout
 etch selftest                                          # host smoke test (~8 s): ready, dialogs, catalog, refresh/converge/render
 etch upgrade check [--family F ...] [--json]           # after an Altium update: self test, one smoke case per family with writes plus one case per native write route of that family (docs/ALTIUM-UPDATES.md), on throwaway copies of bundled fixtures (route inputs ETCH_CANARY_OUTJOB_FAB / _OUTJOB_ASSEMBLY / _RULES are site files; never your documents); per family passed (smoke + every route passed) | failed(reason) | skipped(reason) | not-self-testable; passed families get a selftest qualification record (altium-qualification.json, INSTALL.md) and may write; target <= 10 min; builds nothing; stops before staging (UPGRADE_CHECK_ALTIUM_INCOMPATIBLE) when the plugin reports this Altium build as incompatible, or (UPGRADE_CANARY_ROOT_NOT_ALLOWED) when the instance cannot stage under its canary root
@@ -678,7 +678,8 @@ native creation covers schematic harness connectivity and graphics.
   refuses to build a host connection). `etch describe <action>` prints what the catalogue states about side
   effects (modifies documents = the `mutating` flag; focus as worded in the description; it does not record
   documents outside the staging slot). `etch outputs --package` never writes into the local project unless
-  `--allow-project-changes` is given (adding a template OutJob or binding a medium changes the .PrjPcb).
+  `--allow-project-changes` is given (making a Fabrication/Assembly OutJob through Altium, adding a template OutJob
+  or binding a medium changes the .PrjPcb). The project may also be a host .PrjPcb path.
 - **`etch view`** prints one compact view of that export so a first read of a design fits an
   agent's context (a 4-layer test board, 242 parts / 154 nets: netlist 7 kB + parts 30 kB, placement 12 kB, versus 576 kB
   connectivity, 590 kB BOM and 5.3 MB placement for the raw reads). Kinds: `netlist` (one line per net: name, pin count,

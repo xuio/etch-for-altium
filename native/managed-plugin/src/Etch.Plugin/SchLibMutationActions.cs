@@ -65,6 +65,7 @@ internal static class SchLibMutationActions
             var library = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, request.Path) as SCH.ISch_Lib ?? throw new ApiException(422, "SCHLIB_NATIVE_UNAVAILABLE", request.Path);
             // Deletes run last: a new symbol is seeded by replicating an existing one, and AD26 cannot seed
             // from an empty library (deleting a new SchLib's placeholder first threw a NullReferenceException).
+            RequireNoLibraryAliasConflict(library, request.Operations);
             foreach (var operation in request.Operations.OrderBy(operation => operation.Action == "delete" ? 1 : 0))
                 using (Prof.Span("library.mutation.operation"))
                     applied.Add(ApplyOperation(server, library, operation));
@@ -212,6 +213,10 @@ internal static class SchLibMutationActions
             primitive.SetState_UniqueId(RequiredString(spec, "unique_id"));
         }
         ConfigureImplementations((SCHInterfaces.ISchComponent)component, operation.Implementations);
+        // Aliases: other names of the same symbol (ISch_Component alias list).
+        component.Alias_Clear();
+        foreach (var alias in operation.Aliases ?? [])
+            component.Alias_Add(alias);
         library.AddSchComponent(component);
         var created = SCH.ISch_LibHelper.GetState_SchComponentByLibRef(library, operation.ResultName);
         if (created is null || created.GetState_PartCountNoPart0() != operation.PartCount)
@@ -292,6 +297,7 @@ internal static class SchLibMutationActions
             "text" => AltiumEnum.Value<SCH.TObjectId>("eTextFrame"),
             "label" => AltiumEnum.Value<SCH.TObjectId>("eLabel"),
             "parameter" => AltiumEnum.Value<SCH.TObjectId>("eParameter"),
+            "ieee-symbol" => AltiumEnum.Value<SCH.TObjectId>("eSymbol"),
             _ => throw new ApiException(400, "UNSUPPORTED_SYMBOL_PRIMITIVE", kind)
         };
         var primitive = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, objectId, AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) ?? throw new ApiException(422, "SYMBOL_PRIMITIVE_CREATE_FAILED", kind);
@@ -309,8 +315,8 @@ internal static class SchLibMutationActions
         {
             case "pin":
                 var pin = (SCH.ISch_Pin)primitive;
-                if (spec.TryGetProperty("name", out _))
-                    pin.SetState_Name(JsonFields.String(spec, "name")!);
+                // A pin without a name reads back unset; a new pin starts as "0", so clear it explicitly.
+                pin.SetState_Name(spec.TryGetProperty("name", out _) ? JsonFields.String(spec, "name")! : null!);
                 pin.SetState_Designator(RequiredString(spec, "designator"));
                 var orientation = Int(spec, "orientation", 0);
                 if (orientation < 0 || orientation > 3)
@@ -422,6 +428,15 @@ internal static class SchLibMutationActions
             case "parameter":
                 var parameter = (SCH.ISch_Parameter)primitive;
                 ConfigureParameter(parameter, spec);
+                break;
+            case "ieee-symbol":
+                // ISch_Symbol: the IEEE glyph (Altium's TIeeeSymbol number), orientation, mirror, line width, scale.
+                var symbol = (SCH.ISch_Symbol)primitive;
+                symbol.SetState_Symbol(Int(spec, "symbol"));
+                symbol.SetState_Orientation(Int(spec, "orientation", 0));
+                symbol.SetState_IsMirrored(Bool(spec, "mirrored", false));
+                symbol.SetState_LineWidth(Int(spec, "line_width", 0));
+                symbol.SetState_ScaleFactor(Int(spec, "size_internal"));
                 break;
         }
         return primitive;
@@ -546,7 +561,7 @@ internal static class SchLibMutationActions
     private static void ValidatePrimitiveSpec(JsonElement spec, int partCount, int displayModeCount)
     {
         var kind = RequiredString(spec, "kind").ToLowerInvariant();
-        if (kind is not ("pin" or "rectangle" or "line" or "arc" or "elliptical-arc" or "ellipse" or "polygon" or "polyline" or "text" or "label" or "parameter" or "designator"))
+        if (kind is not ("pin" or "rectangle" or "line" or "arc" or "elliptical-arc" or "ellipse" or "polygon" or "polyline" or "text" or "label" or "parameter" or "designator" or "ieee-symbol"))
             throw new ApiException(400, "UNSUPPORTED_SYMBOL_PRIMITIVE", kind);
         JsonFields.Only(spec, $"{kind} symbol primitive", PrimitiveFields(kind));
         var part = Int(spec, "part", 1);
@@ -626,8 +641,10 @@ internal static class SchLibMutationActions
                 Double(spec, "end_angle_deg", 360);
                 break;
             case "ellipse":
-                if (Int(spec, "radius_internal") <= 0 || Int(spec, "secondary_radius_internal") < 0)
-                    throw new ApiException(400, "INVALID_PRIMITIVE_DIMENSION", "ellipse primary radius must be positive and secondary radius non-negative.");
+                // Native SchLibs carry zero-size ellipses (Altium's own jumper symbols: dots drawn as a radius-0 ellipse);
+                // the lossless writer keeps them, as it keeps degenerate polygons.
+                if (Int(spec, "radius_internal") < 0 || Int(spec, "secondary_radius_internal") < 0)
+                    throw new ApiException(400, "INVALID_PRIMITIVE_DIMENSION", "ellipse radii must be non-negative.");
                 break;
             case "polygon":
             case "polyline":
@@ -644,6 +661,20 @@ internal static class SchLibMutationActions
             case "label":
                 RequiredString(spec, "text");
                 ValidateLabel(spec);
+                break;
+            case "ieee-symbol":
+                // TIeeeSymbol: eNoSymbol (0) .. eInternalPullDown (36) in Altium 26.
+                var glyph = Int(spec, "symbol", -1);
+                if (!Etch.ProviderData.SchLibNameRules.IsIeeeSymbol(glyph))
+                    throw new ApiException(400, "INVALID_IEEE_SYMBOL", $"symbol must be Altium's IEEE symbol number 0..{Etch.ProviderData.SchLibNameRules.MaxIeeeSymbol}.");
+                var glyphOrientation = Int(spec, "orientation", 0);
+                if (glyphOrientation < 0 || glyphOrientation > 3)
+                    throw new ApiException(400, "INVALID_SYMBOL_ORIENTATION", "orientation must be between 0 and 3.");
+                if (spec.TryGetProperty("mirrored", out _))
+                    JsonFields.Bool(spec, "mirrored", false);
+                // Required: a glyph without a size would take Altium's default and drift on every plan.
+                if (Int(spec, "size_internal", 0) <= 0)
+                    throw new ApiException(400, "INVALID_PRIMITIVE_DIMENSION", "ieee-symbol needs a positive size_internal.");
                 break;
             case "parameter":
             case "designator":
@@ -694,8 +725,17 @@ internal static class SchLibMutationActions
             });
         if (component.GetProperty("part_count").GetInt32() != operation.PartCount)
             throw new ApiException(422, "SCHLIB_PART_COUNT_MISMATCH", operation.Name);
-        if (component.GetProperty("display_mode_count").GetInt32() != operation.DisplayModeCount || component.GetProperty("show_hidden_pins").GetBoolean() != operation.ShowHiddenPins || !string.Equals(component.GetProperty("description").GetString(), operation.Description, StringComparison.Ordinal))
-            throw new ApiException(422, "SCHLIB_COMPONENT_PROPERTY_MISMATCH", operation.Name);
+        if (component.GetProperty("display_mode_count").GetInt32() != operation.DisplayModeCount || component.GetProperty("show_hidden_pins").GetBoolean() != operation.ShowHiddenPins || !string.Equals(component.GetProperty("description").GetString() ?? "", operation.Description, StringComparison.Ordinal))
+            // An empty description reads back unset (null); the IR writes both as "".
+            throw new ApiException(422, "SCHLIB_COMPONENT_PROPERTY_MISMATCH", operation.Name, new
+            {
+                display_mode_count = new { expected = operation.DisplayModeCount, actual = component.GetProperty("display_mode_count").GetInt32() },
+                show_hidden_pins = new { expected = operation.ShowHiddenPins, actual = component.GetProperty("show_hidden_pins").GetBoolean() },
+                description = new { expected = operation.Description, actual = component.GetProperty("description").GetString() }
+            });
+        var actualAliases = component.TryGetProperty("aliases", out var aliasValue) && aliasValue.ValueKind == JsonValueKind.Array ? aliasValue.EnumerateArray().Select(value => value.GetString() ?? "").ToArray() : [];
+        if (!actualAliases.SequenceEqual(operation.Aliases ?? [], StringComparer.Ordinal))
+            throw new ApiException(422, "SCHLIB_COMPONENT_PROPERTY_MISMATCH", operation.Name, new { field = "aliases", expected = operation.Aliases ?? [], actual = actualAliases });
         var actualKind = component.TryGetProperty(ComponentKinds.Field, out var kindValue) ? kindValue.GetString() : ComponentKinds.Default;
         if (!string.Equals(actualKind, operation.ComponentKind, StringComparison.Ordinal))
             throw new ApiException(422, "SCHLIB_COMPONENT_PROPERTY_MISMATCH", operation.Name, new { field = ComponentKinds.Field, expected = operation.ComponentKind, actual = actualKind });
@@ -804,6 +844,11 @@ internal static class SchLibMutationActions
             case "parameter":
             case "designator":
                 if (!string.Equals(RequiredString(expected, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal) || !string.Equals(JsonFields.String(expected, "value", "") ?? "", specific.GetProperty("value").GetString() ?? "", StringComparison.Ordinal) || !SameBool("show_name", "show_name", false) || !LabelMatches())
+                    return false;
+                break;
+            case "ieee-symbol":
+                if (!SameInt("symbol", "symbol") || !SameInt("orientation", "orientation") || !SameBool("mirrored", "mirrored", false) || !SameInt("line_width", "line_width")
+                    || !SameInt("size_internal", "size_internal"))
                     return false;
                 break;
         }
@@ -932,7 +977,7 @@ internal static class SchLibMutationActions
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var value in operationsValue)
         {
-            JsonFields.Only(value, "SchLib operation", "action", "name", "target_name", "description", "part_count", "display_mode_count", "show_hidden_pins", "implementations", "primitives", ComponentKinds.Field);
+            JsonFields.Only(value, "SchLib operation", "action", "name", "target_name", "description", "part_count", "display_mode_count", "show_hidden_pins", "implementations", "primitives", "aliases", ComponentKinds.Field);
             var action = RequiredString(value, "action").ToLowerInvariant();
             if (action is not ("create" or "update" or "delete"))
                 throw new ApiException(400, "INVALID_OPERATION", action);
@@ -982,12 +1027,13 @@ internal static class SchLibMutationActions
                 foreach (var implementation in implementations)
                 {
                     JsonFields.Only(implementation, "symbol implementation", "description", "use_component_library", "model_name", "model_type", "integrated_model", "database_model", "datalinks_locked", "database_datalinks_locked", "is_current", "map_as_string", "model_vault_guid", "model_item_guid", "model_revision_guid", "datafile_links");
-                    NativeStorageKeyPolicy.RequireSafe(RequiredString(implementation, "model_name"), "model_name");
+                    // The footprint name is a record value in the SchLib, not a storage key ("RB8/3.5" is valid).
+                    NativeStorageKeyPolicy.RequireText(RequiredString(implementation, "model_name"), "model_name");
                     RequiredString(implementation, "model_type");
                     foreach (var link in Array(implementation, "datafile_links"))
                     {
                         JsonFields.Only(link, "symbol implementation link", "entity_name", "location", "file_kind");
-                        NativeStorageKeyPolicy.RequireSafe(RequiredString(link, "entity_name"), "entity_name");
+                        NativeStorageKeyPolicy.RequireText(RequiredString(link, "entity_name"), "entity_name");
                     }
                 }
             var targetName = JsonFields.String(value, "target_name");
@@ -997,8 +1043,14 @@ internal static class SchLibMutationActions
                 if (action != "update")
                     throw new ApiException(400, "TARGET_NAME_REQUIRES_UPDATE", name);
             }
-            operations.Add(new(action, name, targetName, JsonFields.String(value, "description", "") ?? "", partCount, displayModeCount, Bool(value, "show_hidden_pins", false), implementations, primitives, ComponentKinds.Requested(value)));
+            var aliases = Array(value, "aliases").Select(alias => alias.ValueKind == JsonValueKind.String ? alias.GetString()! : throw new ApiException(400, "INVALID_FIELD_TYPE", "aliases must be strings.")).ToArray();
+            RequireNoAliasConflict(targetName ?? name, aliases, []);
+            operations.Add(new(action, name, targetName, JsonFields.String(value, "description", "") ?? "", partCount, displayModeCount, Bool(value, "show_hidden_pins", false), implementations, primitives, ComponentKinds.Requested(value), aliases));
         }
+        // Aliases against the other symbols of this change (their names and aliases).
+        foreach (var operation in operations.Where(operation => operation.Action != "delete"))
+            RequireNoAliasConflict(operation.ResultName, operation.Aliases ?? [], operations.Where(other => other.Action != "delete" && !ReferenceEquals(other, operation))
+                .SelectMany(other => (other.Aliases ?? []).Append(other.ResultName)));
         return new(path, RequiredString(parameters, "expected_sha256"), [.. operations], JsonFields.Bool(parameters, "allow_delete", false));
     }
     private static string[] PrimitiveFields(string kind)
@@ -1016,6 +1068,7 @@ internal static class SchLibMutationActions
             "ellipse" => ["radius_internal", "secondary_radius_internal", "line_width", "solid", "transparent"],
             "polygon" => ["vertices_internal", "line_width", "solid", "transparent"],
             "polyline" => ["vertices_internal", "line_width", "solid", "transparent"],
+            "ieee-symbol" => ["symbol", "orientation", "mirrored", "line_width", "size_internal"],
             "parameter" or "designator" => ["name", "value", "show_name", "font_id", "font_spec", "orientation", "justification", "override_display_string", "mirrored", "autoposition", "hidden", "text_horz_anchor", "text_vert_anchor", "read_only_state", "description", "allow_library_synchronize", "allow_database_synchronize", "parameter_type"],
             _ => throw new ApiException(400, "UNSUPPORTED_SYMBOL_PRIMITIVE", kind)
         };
@@ -1033,6 +1086,46 @@ internal static class SchLibMutationActions
         node["unique_id"] = Convert.ToHexString(digest.AsSpan(0, 4));
         return JsonSerializer.SerializeToElement(node);
     }
+    /// <summary>Altium finds a symbol by its name and by its aliases alike: an alias must differ from the symbol's own name,
+    /// its other aliases and every other name and alias in the library (Etch.ProviderData.SchLibNameRules).</summary>
+    private static void RequireNoAliasConflict(string name, IReadOnlyList<string> aliases, IEnumerable<string> otherNames)
+    {
+        var conflicts = Etch.ProviderData.SchLibNameRules.AliasConflicts(name, aliases, otherNames);
+        if (conflicts.Length > 0)
+            throw new ApiException(400, conflicts[0].Code, $"{name}: alias '{conflicts[0].Alias}' conflicts.", new { symbol = name, conflicts = conflicts.Select(row => new { alias = row.Alias, code = row.Code }).ToArray() });
+    }
+
+    /// <summary>Names and aliases of the library's symbols that this change does not touch, against the change's
+    /// names and aliases: a new alias may not name an existing symbol, and a new name may not be an existing alias.</summary>
+    private static void RequireNoLibraryAliasConflict(SCH.ISch_Lib library, Operation[] operations)
+    {
+        var touched = new HashSet<string>(operations.Select(operation => operation.Name), StringComparer.OrdinalIgnoreCase);
+        var existing = new List<string>();
+        var iterator = SCH.ISch_LibHelper.SchLibIterator_Create(library) ?? throw new ApiException(422, "SCHLIB_ITERATOR_UNAVAILABLE", "alias check");
+        try
+        {
+            for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+            {
+                if (value.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eSchComponent"))
+                    continue;
+                var component = (SCH.ISch_Component)value;
+                if (touched.Contains(component.GetState_LibReference()))
+                    continue;
+                existing.Add(component.GetState_LibReference());
+                for (var index = 0; index < component.GetState_AliasCount(); index++)
+                    existing.Add(component.GetState_AliasAt(index));
+            }
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(library, ref owned); }
+        var existingSet = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
+        foreach (var operation in operations.Where(operation => operation.Action != "delete"))
+        {
+            RequireNoAliasConflict(operation.ResultName, operation.Aliases ?? [], existing);
+            if (existingSet.Contains(operation.ResultName))
+                throw new ApiException(409, "SYMBOL_ALIAS_NAME_TAKEN", $"{operation.ResultName} is already a symbol name or alias in the library.");
+        }
+    }
+
     private static void ClosePath(IClient client, string path)
     {
         for (var attempt = 0; attempt < 3; attempt++)
@@ -1082,7 +1175,7 @@ internal static class SchLibMutationActions
     private static bool Bool(JsonElement value, string name, bool fallback) => JsonFields.Bool(value, name, fallback);
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private sealed record Request(string Path, string ExpectedSha256, Operation[] Operations, bool AllowDelete);
-    private sealed record Operation(string Action, string Name, string? TargetName, string Description, int PartCount, int DisplayModeCount, bool ShowHiddenPins, JsonElement[] Implementations, JsonElement[] Primitives, string ComponentKind = ComponentKinds.Default)
+    private sealed record Operation(string Action, string Name, string? TargetName, string Description, int PartCount, int DisplayModeCount, bool ShowHiddenPins, JsonElement[] Implementations, JsonElement[] Primitives, string ComponentKind = ComponentKinds.Default, string[]? Aliases = null)
     {
         internal string ResultName => TargetName ?? Name;
     }

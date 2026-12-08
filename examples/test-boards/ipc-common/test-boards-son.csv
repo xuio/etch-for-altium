@@ -1,0 +1,4 @@
+SON,Package Specifications,,,,,,,,,,,,,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,,,,,,,,,,,,,,,,,,,,
+FootprintName,FootprintDescription,Dmin,Dmax,Emin,Emax,D2min,D2max,E2min,E2max,Bmin,Bmax,cmin,cmax,Lmin,Lmax,Amin,Amax,A1min,A1max,PinCount,Pitch,AbsentPins,PinOrder,DensityLevel,JTmin,JHmin,JSmin,DrawingNote,Z,C,G,X,Y,E2t,D2t,A,B,V1,V2,R1,R2,ViaCountE,ViaCountD,ViaPitchE,ViaPitchD,XY_Solder,X2Y2_Solder,XY_Paste,X2Y2_Paste,X_Paste,Y_Paste,X2_Paste,Y2_Paste,FillCountE,FillCountD,Fill_Gap
+XTAL3225-4,"Crystal 3.2 x 2.5 mm, 4-pad ceramic SMD (pads 1/3 crystal, 2/4 case ground)",3.1,3.3,2.4,2.6,,,,,1.1,1.3,,,0.7,0.9,,0.8,0.0,,4,2.2,,,N,,,,,2.6,1.6,0.6,1.4,1.0,,,2.5,3.2,3.1,4.1,2.5,3.2,,,,,,,,,,,,,,,
+OSC_3225_4P,"Clock oscillator, 3.2 x 2.5 mm ceramic SMD package, four pads (1 OE, 2 GND, 3 OUT, 4 VDD)",3.1,3.3,2.4,2.6,,,,,1.1,1.3,,,0.7,0.9,,1.0,0.0,,4,2.2,,,N,,,,,2.6,1.6,0.6,1.4,1.0,,,2.5,3.2,3.1,4.1,2.5,3.2,,,,,,,,,,,,,,,

@@ -37,6 +37,28 @@ public static class EtchPaths
         Volatile.Write(ref workRoots, [AutomationRootNew, .. extra]);
     }
 
+    /// <summary>Splits server.json "additionalWorkRoots" into the entries that are granted (a valid work root, see
+    /// <see cref="IsValidWorkRoot"/>, that lies at or below one of <paramref name="allowedRoots"/>) and the ignored rest
+    /// with a short reason each. An ignored entry is never granted; it no longer invalidates the whole configuration.</summary>
+    public static (string[] Kept, (string Root, string Reason)[] Ignored) PartitionWorkRoots(IEnumerable<string?>? roots, IEnumerable<string>? allowedRoots)
+    {
+        var allowed = (allowedRoots ?? []).Where(root => !string.IsNullOrWhiteSpace(root))
+            .Select(root => root.Replace('/', '\\').TrimEnd('\\')).ToArray();
+        var kept = new List<string>();
+        var ignored = new List<(string, string)>();
+        foreach (var root in roots ?? [])
+        {
+            if (!IsValidWorkRoot(root))
+                ignored.Add((root ?? "", "not a plain absolute folder such as D:\\Work"));
+            else if (!allowed.Any(anchor => root!.TrimEnd('\\').Equals(anchor, StringComparison.OrdinalIgnoreCase) ||
+                                            root!.TrimEnd('\\').StartsWith(anchor + "\\", StringComparison.OrdinalIgnoreCase)))
+                ignored.Add((root!, "outside this instance's allowedRoots"));
+            else
+                kept.Add(root!);
+        }
+        return ([.. kept], [.. ignored]);
+    }
+
     /// <summary>A work root must be a plain absolute local folder such as <c>D:\Work</c>: drive letter, colon,
     /// backslash, at least one segment, no relative/empty/dot segments, no wildcards or forward slashes.</summary>
     public static bool IsValidWorkRoot(string? value)
@@ -78,6 +100,19 @@ public static class EtchPaths
         if (daily is null || !Below(full, daily))
             return false;
         return !(releaseRoots ?? DefaultReleaseRoots).Select(PlainAbsolute).Any(root => root is not null && (Below(full, root) || full.Equals(root, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>Governed interactive candidate below the calling instance's own <c>&lt;work root&gt;\canaries\</c>:
+    /// both paths plain absolute (no <c>..</c>, <c>.</c>, stream or device form), the target strictly below that
+    /// folder, and no existing segment from the drive root down to the target a reparse point (fails closed).
+    /// Another instance's work root never matches because only the caller's own root is passed in.</summary>
+    public static bool IsOwnInstanceCanary(string? path, string? ownWorkRoot, Func<string, FileAttributes?> attributes)
+    {
+        var full = PlainAbsolute(path);
+        var root = PlainAbsolute(ownWorkRoot);
+        if (full is null || root is null || !Below(full, root + "\\canaries"))
+            return false;
+        return !HasReparseSegment(full, attributes);
     }
 
     /// <summary><c>X:\a\b</c> with no empty, <c>.</c>, <c>..</c>, dot/space-tail or colon segment; null otherwise.</summary>

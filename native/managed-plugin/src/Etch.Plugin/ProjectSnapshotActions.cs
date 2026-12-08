@@ -17,11 +17,23 @@ internal static class ProjectSnapshotActions
         var compile = JsonFields.Bool(parameters, "compile", true);
         if (compile)
         {
-            project.DM_ClearViolations();
-            if (!project.DM_Compile())
+            // Same guarded route as schematic.topology.inspect: the project's sheets are leased before compile opens
+            // them, and compile-transient edits (clock special strings) are verified against the saved bytes and
+            // cleared. A bare DM_Compile left those sheets unleased (UNEXPECTED_DOCUMENT_OPENED) and could leave a
+            // freshly opened sheet modified (UNEXPECTED_MODIFIED_DOCUMENT).
+            // This loads and declares every sheet of the project (each path must be inside the allowed roots), and
+            // violation_count in a PROJECT_COMPILE_FAILED refusal is the guarded compile's own count.
+            var compiled = JsonSerializer.SerializeToElement(WorkspaceActions.Compile(client,
+                JsonSerializer.SerializeToElement(new
+                {
+                    project_path = project.DM_ProjectFullPath(),
+                    load_mode = "loaded"
+                }, JsonOptions.Default),
+                includeDiagnostics: false), JsonOptions.Default);
+            if (!compiled.GetProperty("success").GetBoolean())
                 throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed before snapshot.", new
                 {
-                    violation_count = project.DM_ViolationCount()
+                    violation_count = compiled.GetProperty("violation_count").GetInt32()
                 });
         }
         return SnapshotCore(client, parameters, project, compile);
@@ -93,7 +105,7 @@ internal static class ProjectSnapshotActions
         var state = new
         {
             schema = "org.etch.project-snapshot",
-            version = "1.1.0",
+            version = "1.2.0",
             semanticState.project_path,
             semanticState.project_sha256,
             compiled,
@@ -302,8 +314,9 @@ internal static class ProjectSnapshotActions
     private static JsonElement State(JsonElement root) => root.TryGetProperty("state", out var state) ? state : root;
     private static void RequireSchema(JsonElement state)
     {
-        if (Text(state, "schema") != "org.etch.project-snapshot" || Text(state, "version") != "1.1.0")
-            throw new ApiException(400, "PROJECT_SNAPSHOT_SCHEMA_INVALID", "Expected org.etch.project-snapshot 1.1.0 with native schematic_topology.");
+        // 1.2.0 adds harness_documents to the harness block; 1.1.0 snapshots stay readable.
+        if (Text(state, "schema") != "org.etch.project-snapshot" || Text(state, "version") is not ("1.1.0" or "1.2.0"))
+            throw new ApiException(400, "PROJECT_SNAPSHOT_SCHEMA_INVALID", "Expected org.etch.project-snapshot 1.1.0 or 1.2.0 with native schematic_topology.");
     }
     private static Dictionary<string, string?> Documents(JsonElement state) => state.GetProperty("documents").EnumerateArray().ToDictionary(value => Text(value, "path")!, value => Text(value, "sha256"), StringComparer.OrdinalIgnoreCase);
     private static Dictionary<string, string?> SourceDocuments(JsonElement state) => state.GetProperty("documents").EnumerateArray().Where(value => !Bool(value, "virtual_document") && !(Text(value, "path") ?? "").EndsWith(".VirtualBOM", StringComparison.OrdinalIgnoreCase)).ToDictionary(value => Text(value, "path")!, value => Text(value, "sha256"), StringComparer.OrdinalIgnoreCase);

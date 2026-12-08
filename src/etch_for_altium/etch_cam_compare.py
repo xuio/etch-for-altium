@@ -354,6 +354,11 @@ class Gerber:
                 m = re.search(r"Layer_Physical_Order=(\d+)", word)
                 if m:
                     self.physical_order = int(m.group(1))
+                # Altium marks a negative plane layer with the X2 attribute in a comment
+                # ("G04 #@! TF.FilePolarity,Negative*") instead of %IPNEG*%.
+                if re.search(r"TF\.FilePolarity,Negative", word) and not self.negative:
+                    self.negative = True
+                    self._reason("negative image (plane layer): its copper is everything not drawn, not modelled")
                 continue
             if word.startswith(("M02", "M00", "M01")):
                 break

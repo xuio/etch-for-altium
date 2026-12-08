@@ -1,0 +1,729 @@
+{
+  "assets": [
+    {
+      "kind": "step",
+      "path": "8eb55d49d6116589ca75b3d1399050ef40e1630b21781bad5eb6ab20a1d2acdd.step",
+      "sha256": "8eb55d49d6116589ca75b3d1399050ef40e1630b21781bad5eb6ab20a1d2acdd"
+    },
+    {
+      "kind": "step",
+      "path": "224321728a12f1f877c5940af3a8b3bc40c75f4da7e7f51a148b1f9ab8bb21a2.step",
+      "sha256": "224321728a12f1f877c5940af3a8b3bc40c75f4da7e7f51a148b1f9ab8bb21a2"
+    },
+    {
+      "kind": "step",
+      "path": "e05b5a7a5a55985298097e413eed0a4e5d6b03dd28609f56840e719a1873ebe8.step",
+      "sha256": "e05b5a7a5a55985298097e413eed0a4e5d6b03dd28609f56840e719a1873ebe8"
+    },
+    {
+      "kind": "step",
+      "path": "1bbb9b4cbf0d5e5e62e569e434f390c9afec12aa7c442f2931a9ad4d37f753f3.step",
+      "sha256": "1bbb9b4cbf0d5e5e62e569e434f390c9afec12aa7c442f2931a9ad4d37f753f3"
+    }
+  ],
+  "content_hash": "sha256:992cd9b5465589ae4cda4c4118749d44221ed1a124e0dc2c248e2ab3c9a00e66",
+  "library_kind": "PcbLib",
+  "library_name": "ms-chip",
+  "resources": [
+    {
+      "address": "pcblib.footprint.capc1608x90n",
+      "kind": "footprint",
+      "name": "CAPC1608X90N",
+      "spec": {
+        "description": "Ceramic capacitor 0603 (1608 metric). IPC-7351B density N",
+        "primitives": [
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-03b8c1ea97d0aab7-000",
+            "width": "0.1mm",
+            "x1": "0mm",
+            "x2": "0mm",
+            "y1": "-0.45mm",
+            "y2": "0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-0a5a689b81cb5053-000",
+            "width": "0.05mm",
+            "x1": "-1.475mm",
+            "x2": "1.475mm",
+            "y1": "-0.725mm",
+            "y2": "-0.725mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-383ff439873679a8-000",
+            "width": "0.1mm",
+            "x1": "-0.85mm",
+            "x2": "0.85mm",
+            "y1": "-0.45mm",
+            "y2": "-0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-60e6ae8e4a52d3d6-000",
+            "width": "0.1mm",
+            "x1": "-0.85mm",
+            "x2": "0.85mm",
+            "y1": "0.45mm",
+            "y2": "0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-61cc8c83b20f2dfd-000",
+            "width": "0.05mm",
+            "x1": "-1.475mm",
+            "x2": "-1.475mm",
+            "y1": "-0.725mm",
+            "y2": "0.725mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-93eeae1fd097b592-000",
+            "width": "0.1mm",
+            "x1": "-0.45mm",
+            "x2": "0.45mm",
+            "y1": "0mm",
+            "y2": "0mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Overlay",
+            "unique_id": "pcb-96aedcecf8b68e1a-000",
+            "width": "0.127mm",
+            "x1": "-0.061498mm",
+            "x2": "0.0615mm",
+            "y1": "0.5135mm",
+            "y2": "0.5135mm"
+          },
+          {
+            "color_3d": "#808080",
+            "kind": "component-body",
+            "layer": "Mechanical 13",
+            "model_sha256": "8eb55d49d6116589ca75b3d1399050ef40e1630b21781bad5eb6ab20a1d2acdd",
+            "overall_height": "0.9mm",
+            "unique_id": "pcb-adc43f1efc2b0f16-000"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-b604539dbba83ca6-000",
+            "width": "0.05mm",
+            "x1": "-1.475mm",
+            "x2": "1.475mm",
+            "y1": "0.725mm",
+            "y2": "0.725mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-b7656ee9153610ea-000",
+            "width": "0.1mm",
+            "x1": "0.85mm",
+            "x2": "0.85mm",
+            "y1": "-0.45mm",
+            "y2": "0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Overlay",
+            "unique_id": "pcb-b8f34f777ee51918-000",
+            "width": "0.127mm",
+            "x1": "-0.061498mm",
+            "x2": "0.0615mm",
+            "y1": "-0.5135mm",
+            "y2": "-0.5135mm"
+          },
+          {
+            "corner_radius": "0.1125mm",
+            "designator": "2",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "roundedrectangular",
+            "unique_id": "pcb-befcae4b2558744b-000",
+            "x": "0.775mm",
+            "x_size": "0.9mm",
+            "y": "0mm",
+            "y_size": "0.95mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-e88889d852891e51-000",
+            "width": "0.1mm",
+            "x1": "-0.85mm",
+            "x2": "-0.85mm",
+            "y1": "-0.45mm",
+            "y2": "0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-f175657de3b29336-000",
+            "width": "0.05mm",
+            "x1": "1.475mm",
+            "x2": "1.475mm",
+            "y1": "-0.725mm",
+            "y2": "0.725mm"
+          },
+          {
+            "corner_radius": "0.1125mm",
+            "designator": "1",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "roundedrectangular",
+            "unique_id": "pcb-f525bc63d11d875f-000",
+            "x": "-0.775mm",
+            "x_size": "0.9mm",
+            "y": "0mm",
+            "y_size": "0.95mm"
+          }
+        ]
+      }
+    },
+    {
+      "address": "pcblib.footprint.indc2520x120n",
+      "kind": "footprint",
+      "name": "INDC2520X120N",
+      "spec": {
+        "description": "Chip power inductor 2520 (1008). IPC-7351B density N",
+        "primitives": [
+          {
+            "center_x": "-0.699999mm",
+            "center_y": "0.45mm",
+            "end_deg": "360",
+            "kind": "arc",
+            "layer": "Mechanical 13",
+            "radius": "0.25mm",
+            "start_deg": "0",
+            "unique_id": "pcb-00b8961aa4d6e0e8-000",
+            "width": "0.1mm"
+          },
+          {
+            "corner_radius": "0.13625mm",
+            "designator": "1",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "roundedrectangular",
+            "unique_id": "pcb-0e5e56d85dbca7ec-000",
+            "x": "-1.165mm",
+            "x_size": "1.09mm",
+            "y": "0mm",
+            "y_size": "2.22mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-21ed67fb28f653a0-000",
+            "width": "0.1mm",
+            "x1": "-0.5mm",
+            "x2": "0.500002mm",
+            "y1": "0mm",
+            "y2": "0mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Overlay",
+            "unique_id": "pcb-28ca8c00c3040883-000",
+            "width": "0.127mm",
+            "x1": "-0.3565mm",
+            "x2": "0.356502mm",
+            "y1": "1.1635mm",
+            "y2": "1.1635mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-3c251e5779b33e5f-000",
+            "width": "0.1mm",
+            "x1": "0mm",
+            "x2": "0mm",
+            "y1": "-0.5mm",
+            "y2": "0.500002mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-5b4b7fa4609d666c-000",
+            "width": "0.1mm",
+            "x1": "-1.35mm",
+            "x2": "1.35mm",
+            "y1": "-1.1mm",
+            "y2": "-1.1mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-63873911c76dee99-000",
+            "width": "0.1mm",
+            "x1": "-1.35mm",
+            "x2": "1.35mm",
+            "y1": "1.1mm",
+            "y2": "1.1mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-74329b673062086b-000",
+            "width": "0.05mm",
+            "x1": "-1.959999mm",
+            "x2": "1.96mm",
+            "y1": "1.36mm",
+            "y2": "1.36mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-80d003ca4c93ea4e-000",
+            "width": "0.1mm",
+            "x1": "-1.35mm",
+            "x2": "-1.35mm",
+            "y1": "-1.1mm",
+            "y2": "1.1mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-826c78a39857f46e-000",
+            "width": "0.1mm",
+            "x1": "1.35mm",
+            "x2": "1.35mm",
+            "y1": "-1.1mm",
+            "y2": "1.1mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Overlay",
+            "unique_id": "pcb-a69815986cb28a13-000",
+            "width": "0.127mm",
+            "x1": "-0.3565mm",
+            "x2": "0.356502mm",
+            "y1": "-1.1635mm",
+            "y2": "-1.1635mm"
+          },
+          {
+            "corner_radius": "0.13625mm",
+            "designator": "2",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "roundedrectangular",
+            "unique_id": "pcb-a8bb934e503d1f69-000",
+            "x": "1.165001mm",
+            "x_size": "1.09mm",
+            "y": "0mm",
+            "y_size": "2.22mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-b2967e2395eaf3dc-000",
+            "width": "0.05mm",
+            "x1": "-1.959999mm",
+            "x2": "1.96mm",
+            "y1": "-1.36mm",
+            "y2": "-1.36mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-d2cc66c15be42fdf-000",
+            "width": "0.05mm",
+            "x1": "-1.959999mm",
+            "x2": "-1.959999mm",
+            "y1": "-1.36mm",
+            "y2": "1.36mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-e9ec02b514cc85e7-000",
+            "width": "0.05mm",
+            "x1": "1.96mm",
+            "x2": "1.96mm",
+            "y1": "-1.36mm",
+            "y2": "1.36mm"
+          },
+          {
+            "color_3d": "#808080",
+            "kind": "component-body",
+            "layer": "Mechanical 13",
+            "model_sha256": "1bbb9b4cbf0d5e5e62e569e434f390c9afec12aa7c442f2931a9ad4d37f753f3",
+            "overall_height": "1.2mm",
+            "unique_id": "pcb-f20c5ffff78474fd-000"
+          }
+        ]
+      }
+    },
+    {
+      "address": "pcblib.footprint.ledc1608x80n",
+      "kind": "footprint",
+      "name": "LEDC1608X80N",
+      "spec": {
+        "description": "Chip LED 0603 (1608 metric). IPC-7351B density N",
+        "primitives": [
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-03b8c1ea97d0aab7-000",
+            "width": "0.1mm",
+            "x1": "0mm",
+            "x2": "0mm",
+            "y1": "-0.45mm",
+            "y2": "0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-0a5a689b81cb5053-000",
+            "width": "0.05mm",
+            "x1": "-1.475mm",
+            "x2": "1.475mm",
+            "y1": "-0.725mm",
+            "y2": "-0.725mm"
+          },
+          {
+            "color_3d": "#808080",
+            "kind": "component-body",
+            "layer": "Mechanical 13",
+            "model_sha256": "224321728a12f1f877c5940af3a8b3bc40c75f4da7e7f51a148b1f9ab8bb21a2",
+            "overall_height": "0.8mm",
+            "unique_id": "pcb-0bb60634ec95431b-000"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Overlay",
+            "unique_id": "pcb-31312b9f33753670-000",
+            "width": "0.127mm",
+            "x1": "-1.161501mm",
+            "x2": "-0.9715mm",
+            "y1": "0.9285mm",
+            "y2": "0.7385mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-383ff439873679a8-000",
+            "width": "0.1mm",
+            "x1": "-0.85mm",
+            "x2": "0.85mm",
+            "y1": "-0.45mm",
+            "y2": "-0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Overlay",
+            "unique_id": "pcb-3fdbbc6738f7e4fa-000",
+            "width": "0.127mm",
+            "x1": "-0.1365mm",
+            "x2": "0.1365mm",
+            "y1": "0.5135mm",
+            "y2": "0.5135mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Overlay",
+            "unique_id": "pcb-55727bc8f98e4f52-000",
+            "width": "0.127mm",
+            "x1": "-0.9715mm",
+            "x2": "-0.9715mm",
+            "y1": "0.7385mm",
+            "y2": "1.1185mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-60e6ae8e4a52d3d6-000",
+            "width": "0.1mm",
+            "x1": "-0.85mm",
+            "x2": "0.85mm",
+            "y1": "0.45mm",
+            "y2": "0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-61cc8c83b20f2dfd-000",
+            "width": "0.05mm",
+            "x1": "-1.475mm",
+            "x2": "-1.475mm",
+            "y1": "-0.725mm",
+            "y2": "0.725mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Overlay",
+            "unique_id": "pcb-74d3f3918282a724-000",
+            "width": "0.127mm",
+            "x1": "-0.1365mm",
+            "x2": "0.1365mm",
+            "y1": "-0.5135mm",
+            "y2": "-0.5135mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-93eeae1fd097b592-000",
+            "width": "0.1mm",
+            "x1": "-0.45mm",
+            "x2": "0.45mm",
+            "y1": "0mm",
+            "y2": "0mm"
+          },
+          {
+            "corner_radius": "0.103124mm",
+            "designator": "1",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "roundedrectangular",
+            "unique_id": "pcb-a3fc22f8b37aeb2c-000",
+            "x": "-0.8125mm",
+            "x_size": "0.825mm",
+            "y": "0mm",
+            "y_size": "0.95mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-b604539dbba83ca6-000",
+            "width": "0.05mm",
+            "x1": "-1.475mm",
+            "x2": "1.475mm",
+            "y1": "0.725mm",
+            "y2": "0.725mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-b7656ee9153610ea-000",
+            "width": "0.1mm",
+            "x1": "0.85mm",
+            "x2": "0.85mm",
+            "y1": "-0.45mm",
+            "y2": "0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Overlay",
+            "unique_id": "pcb-e059025c8268069d-000",
+            "width": "0.127mm",
+            "x1": "-1.161501mm",
+            "x2": "-0.9715mm",
+            "y1": "0.9285mm",
+            "y2": "1.1185mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-e88889d852891e51-000",
+            "width": "0.1mm",
+            "x1": "-0.85mm",
+            "x2": "-0.85mm",
+            "y1": "-0.45mm",
+            "y2": "0.45mm"
+          },
+          {
+            "kind": "fill",
+            "layer": "Mechanical 13",
+            "length": "0.22865mm",
+            "location_x": "-0.735675mm",
+            "location_y": "0mm",
+            "unique_id": "pcb-eac8d81fc411667e-000",
+            "width": "0.899998mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-f175657de3b29336-000",
+            "width": "0.05mm",
+            "x1": "1.475mm",
+            "x2": "1.475mm",
+            "y1": "-0.725mm",
+            "y2": "0.725mm"
+          },
+          {
+            "corner_radius": "0.103124mm",
+            "designator": "2",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "roundedrectangular",
+            "unique_id": "pcb-fc13474098ca5cee-000",
+            "x": "0.8125mm",
+            "x_size": "0.825mm",
+            "y": "0mm",
+            "y_size": "0.95mm"
+          }
+        ]
+      }
+    },
+    {
+      "address": "pcblib.footprint.resc1608x55n",
+      "kind": "footprint",
+      "name": "RESC1608X55N",
+      "spec": {
+        "description": "Chip resistor 0603 (1608 metric). IPC-7351B density N",
+        "primitives": [
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-104d7e248f7f7e82-000",
+            "width": "0.05mm",
+            "x1": "-1.450002mm",
+            "x2": "1.45mm",
+            "y1": "0.699999mm",
+            "y2": "0.699999mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-2fec09a184d9b582-000",
+            "width": "0.1mm",
+            "x1": "-0.450002mm",
+            "x2": "0.45mm",
+            "y1": "0mm",
+            "y2": "0mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-506a0097a9ab6d3f-000",
+            "width": "0.1mm",
+            "x1": "-0.85mm",
+            "x2": "0.849998mm",
+            "y1": "-0.450002mm",
+            "y2": "-0.450002mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-516996fdc9bb8b92-000",
+            "width": "0.1mm",
+            "x1": "-0.85mm",
+            "x2": "-0.85mm",
+            "y1": "-0.450002mm",
+            "y2": "0.45mm"
+          },
+          {
+            "corner_radius": "0.1mm",
+            "designator": "1",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "roundedrectangular",
+            "unique_id": "pcb-5abdcac89d0c9dbc-000",
+            "x": "-0.8mm",
+            "x_size": "0.8mm",
+            "y": "0mm",
+            "y_size": "0.9mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Overlay",
+            "unique_id": "pcb-6690328b48a8e88d-000",
+            "width": "0.127mm",
+            "x1": "-0.136502mm",
+            "x2": "0.1365mm",
+            "y1": "-0.513502mm",
+            "y2": "-0.513502mm"
+          },
+          {
+            "color_3d": "#808080",
+            "kind": "component-body",
+            "layer": "Mechanical 13",
+            "model_sha256": "e05b5a7a5a55985298097e413eed0a4e5d6b03dd28609f56840e719a1873ebe8",
+            "overall_height": "0.55mm",
+            "unique_id": "pcb-6dd9b9c36da1ea07-000"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-6f0cc41ace2e3927-000",
+            "width": "0.1mm",
+            "x1": "0mm",
+            "x2": "0mm",
+            "y1": "-0.450002mm",
+            "y2": "0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Top Overlay",
+            "unique_id": "pcb-c829485f2e46fcfd-000",
+            "width": "0.127mm",
+            "x1": "-0.136502mm",
+            "x2": "0.1365mm",
+            "y1": "0.5135mm",
+            "y2": "0.5135mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-d514e7125cb662b2-000",
+            "width": "0.05mm",
+            "x1": "1.45mm",
+            "x2": "1.45mm",
+            "y1": "-0.7mm",
+            "y2": "0.699999mm"
+          },
+          {
+            "corner_radius": "0.1mm",
+            "designator": "2",
+            "kind": "pad",
+            "layer": "Top Layer",
+            "shape": "roundedrectangular",
+            "unique_id": "pcb-d773bf99d8710c4a-000",
+            "x": "0.799998mm",
+            "x_size": "0.8mm",
+            "y": "0mm",
+            "y_size": "0.9mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-db5aca20f44d0b5e-000",
+            "width": "0.05mm",
+            "x1": "-1.450002mm",
+            "x2": "1.45mm",
+            "y1": "-0.7mm",
+            "y2": "-0.7mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-dc04b5a5381ab6e8-000",
+            "width": "0.1mm",
+            "x1": "0.849998mm",
+            "x2": "0.849998mm",
+            "y1": "-0.450002mm",
+            "y2": "0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 13",
+            "unique_id": "pcb-e68f28e48cfa257f-000",
+            "width": "0.1mm",
+            "x1": "-0.85mm",
+            "x2": "0.849998mm",
+            "y1": "0.45mm",
+            "y2": "0.45mm"
+          },
+          {
+            "kind": "track",
+            "layer": "Mechanical 15",
+            "unique_id": "pcb-f5c261f40e3c2d8d-000",
+            "width": "0.05mm",
+            "x1": "-1.450002mm",
+            "x2": "-1.450002mm",
+            "y1": "-0.7mm",
+            "y2": "0.699999mm"
+          }
+        ]
+      }
+    }
+  ],
+  "schema": "org.etch.library-bundle",
+  "version": "1.0.0"
+}

@@ -39,7 +39,7 @@
     },
     {
       "action": "altium.settings.backup_probe",
-      "description": "Probe Altium's own preference backup (IServerInternalOptionsManager.SaveSettingsToFiles) into a new folder under the instance work root, optionally reload the same file (LoadSettingsFromFiles) and compare the settings census fingerprint before and after; dialogs fail fast through the global dialog policy.",
+      "description": "Diagnostic probe, not a backup: call Altium's own preference save (IServerInternalOptionsManager.SaveSettingsToFiles) into a new folder under the instance work root and report outcome file-written or no-file-written (Altium 26.12 writes no file), optionally reload the same file (LoadSettingsFromFiles) and compare the settings census fingerprint before and after; dialogs fail fast through the global dialog policy. For a settings copy use settings.export.",
       "effect": "write-host",
       "family": "system",
       "maturity": "available-diagnostic",
@@ -1115,7 +1115,7 @@
     },
     {
       "action": "harness.inspect",
-      "description": "Inspect native harness counts and project definitions.",
+      "description": "Inspect native harness counts, project definitions and the Harness Design documents (wiring diagrams, layout drawings) in the project.",
       "effect": "read",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2101,7 +2101,7 @@
     },
     {
       "action": "outjob.outputs.apply",
-      "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, nc-drill) through Altium's native new-document, project membership and outputer factory; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 is skipped with a warning.",
+      "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
       "effect": "write-design",
       "family": "output",
       "maturity": "available",
@@ -2117,7 +2117,7 @@
     },
     {
       "action": "outjob.outputs.plan",
-      "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, nc-drill): create the OutJob, attach it, bind the project, add or enable outputs; empty when nothing is missing. IPC-2581 is skipped with a warning.",
+      "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom): create the OutJob, attach it, bind the project, add or enable outputs; empty when nothing is missing. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
       "effect": "read",
       "family": "output",
       "maturity": "available",
@@ -2626,7 +2626,7 @@
     },
     {
       "action": "pcb.export",
-      "description": "Run installed native DXF/IDF/STEP exporters or route manufacturing exchange formats through a native OutJob.",
+      "description": "Run installed native DXF/IDF exporters, route STEP through a project OutJob's ExportSTEP outputer (project_path + outjob_path + output_directory) when no native STEP export command is registered, and route manufacturing exchange formats through a native OutJob.",
       "effect": "read",
       "family": "import-export",
       "maturity": "available-native-guarded",
@@ -2715,6 +2715,76 @@
       "params": {
         "artifact_path": "output-path",
         "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.groups.apply",
+      "description": "Apply a pcb.groups.plan exactly: component poses (and optional component classes/rooms) in one native transaction, safe-save, reopen and exact pose readback, native DRC with the component-clearance pass before and after; nothing is unioned or locked; any failure restores the original file.",
+      "effect": "write-design",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "designators": "value",
+        "drc": "value",
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "plan": "value"
+      }
+    },
+    {
+      "action": "pcb.groups.derive",
+      "description": "Read-only component pre-grouping from the board netlist and component classes: anchor ICs and connectors with the parts that serve them (regulator inductor/bootstrap/feedback/input/output parts, crystal and load capacitors, connector protection and filters, LED and resistor, decoupling spread over rail pins, pull-ups/pull-downs/series parts), each with the pin it serves and a reason, plus unassigned parts and a compact table; editable input for pcb.groups.plan.",
+      "effect": "read",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "connectors": "value",
+        "courtyard_layers": "value",
+        "courtyard_margin_mm": "value",
+        "ground_nets": "value",
+        "path": "design-doc",
+        "power_nets": "value"
+      }
+    },
+    {
+      "action": "pcb.groups.move",
+      "description": "Translate named components rigidly by a delta (a normal move of a selection, e.g. one group's members; locked parts only with allow_locked and they stay locked) with save/reopen readback, DRC before and after and rollback.",
+      "effect": "write-design",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "allow_locked": "value",
+        "delta_nm": "value",
+        "designators": "value",
+        "drc": "value",
+        "expected_sha256": "handle",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.groups.plan",
+      "description": "Read-only hash-bound placement of accepted groups: each satellite beside the anchor pin it serves (two-pin parts turned so the shared-net pad faces the pin), courtyards apart, groups dropped side by side into a caller-given rectangle (on or off the board); locked parts move only with allow_locked and stay locked; optional component class and confinement room per group.",
+      "effect": "read",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "allow_locked": "value",
+        "artifact_path": "output-path",
+        "component_class": "value",
+        "courtyard_layers": "value",
+        "courtyard_margin_mm": "value",
+        "gap_mm": "value",
+        "grid_mm": "value",
+        "group_gap_mm": "value",
+        "groups": "value",
+        "path": "design-doc",
+        "rectangle_nm": "value",
+        "room": "value"
       }
     },
     {
@@ -2931,6 +3001,7 @@
         "managed_prefix": "value",
         "path": "design-doc",
         "split_planes": "value",
+        "split_region_nets": "value",
         "teardrops": "value"
       }
     },
@@ -3033,6 +3104,25 @@
       }
     },
     {
+      "action": "pcb.routing.context",
+      "description": "Read-only routing context for a caller that routes itself: unrouted connections with pad positions, the dominant width/clearance/via/diff-pair rules per net and layer from Altium's rule engine, copper layers, pads and nearby copper as compact tables (board frame, mm); etch does not route.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "area_mm": "value",
+        "component": "value",
+        "components": "value",
+        "include": "value",
+        "include_pours": "value",
+        "max_rows": "value",
+        "net_class": "value",
+        "nets": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.routing.inspect",
       "description": "Alias of pcb.advanced.inspect (identical payload): inspect native net/differential-pair routed lengths plus pad package length, propagation delay, native From-To topology and compiled xSignal-class membership; endpoint intent is managed through design.pcb while tuning geometry remains observe-only.",
       "effect": "read",
@@ -3046,6 +3136,69 @@
         "path": "design-doc",
         "project_path": "design-doc",
         "sample_limit": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.interactive.inspect",
+      "description": "Read-only interactive router preferences: the typed legacy conflict mode, the corner style and the router-related exported option keys (the session conflict mode is not in any public option).",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "all_keys": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.paths.check",
+      "description": "Read-only check of planned tracks, arcs and vias (built in memory, never added) against the board's copper and each other with the dominant clearance rule (enabled + scope + ActualCheck); returns only the violations with location and rule.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "ignore_prefix": "value",
+        "include_pours": "value",
+        "max_violations": "value",
+        "path": "design-doc",
+        "primitives": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.process.apply",
+      "description": "Candidate roots only: run one Altium router command as a process call on a native selection, no input events (fanout of one component, ActiveRoute on the connections of 1..8 nets, gloss or retrace of one owned route or of the owned copper of 1..8 nets); adopt the new copper as etch-owned, DRC delta, save/reopen readback, rollback on failure.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "allow_drc_delta": "value",
+        "allow_other_copper_changes": "value",
+        "component": "value",
+        "expected_sha256": "handle",
+        "id": "value",
+        "managed_prefix": "value",
+        "nets": "value",
+        "operation": "value",
+        "path": "design-doc",
+        "route_id": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.quality",
+      "description": "Read-only routing quality report as raw metrics per net, net class and region (no single score): routed length against the Manhattan pad tree, vias, corners (90-degree, acute), stubs, neck-downs, widths outside the width rule, unrouted connections, and per differential pair length skew, coupled length and gaps; returns the rule values used.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "area_mm": "value",
+        "include_rules": "value",
+        "max_rows": "value",
+        "net_class": "value",
+        "nets": "value",
+        "pairs": "value",
+        "path": "design-doc"
       }
     },
     {
@@ -4259,6 +4412,7 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "allowed_compile_warnings": "options",
         "expected_plan_hash": "handle",
         "fault_after_page": "test-only",
         "library_hashes_path": "output-path",
@@ -4872,7 +5026,7 @@
     },
     {
       "action": "vcs.refs.plan",
-      "description": "Plan a hash-bound branch create/switch/delete, annotated tag create/delete, fetch or fast-forward-only pull; reports typed refusals (dirty tree, unsaved or open project documents, unmerged branch, existing ref).",
+      "description": "Plan a hash-bound branch create/switch/delete, tag create (annotated with a message, lightweight without)/delete, fetch or fast-forward-only pull; reports typed refusals (dirty tree, unsaved or open project documents, unmerged branch, existing ref).",
       "effect": "read",
       "family": "vcs",
       "maturity": "available",

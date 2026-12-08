@@ -1,0 +1,79 @@
+"""Behavioural cases for two plugin cores that run on any OS (tool: native/managed-plugin/tools/ReadCoreTests).
+
+LibraryIrCanonical: library.schema.plan checks bundles and library state on the provider hash basis library.refresh
+stamps them with (before the fix every fresh bundle was refused STALE_CONTENT_HASH) and component/symbol/release IR on
+the IR basis. CompileTransientRules: a read-only compile may change only clock special-string text on parameters and
+free text strings (Altium's SpiritLevel example). The static checks pin that the plugin uses exactly these cores."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
+TOOL = ROOT / "native/managed-plugin/tools/ReadCoreTests/ReadCoreTests.csproj"
+ENV = {**os.environ, "DOTNET_ROLL_FORWARD": "Major"}
+CASES = [
+    "bundle: refresh-stamped bundle accepted",
+    "bundle: one changed pad refused (stale hash)",
+    "bundle: resource order is not part of the provider hash (by design)",
+    "bundle: model_path/unique_id are not part of the provider hash (by design)",
+    "bundle: canonical output keeps the provider hash",
+    "state: provider-stamped library state accepted",
+    "component IR: IR-stamped document accepted",
+    "component IR: changed field refused (stale hash)",
+    "component IR: provider-basis stamp refused (bases are not interchangeable)",
+    "component IR: non-integral number refused",
+    "compile: parameter clock text change accepted",
+    "compile: text string clock change accepted (SpiritLevel)",
+    "compile: 24-hour clock text accepted",
+    "compile: non-clock text change refused",
+    "compile: clock to non-clock text refused",
+    "compile: text string with a different unique id refused",
+    "compile: object id change refused",
+    "compile: designator change refused",
+    "compile: designator with clock-like text refused",
+    "compile: 'Free Documents' cleared on a parameter accepted",
+    "compile: 'Free Documents' cleared on a text string refused",
+    "compile: clock change with a moved location refused",
+    "compile: description not bound to the text refused",
+    "compile: invalid 24-hour value refused",
+]
+
+
+@pytest.fixture(scope="module")
+def cases() -> set[str]:
+    if not shutil.which("dotnet"):
+        pytest.skip("the read-core cases require dotnet")
+    result = subprocess.run(["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet"],
+                            capture_output=True, text=True, timeout=900, env=ENV)
+    lines = result.stdout.splitlines()
+    assert any(line.endswith(" 0 failed") for line in lines), result.stdout[-4000:] + result.stderr[-2000:]
+    assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-2000:]
+    return {line[5:] for line in lines if line.startswith("PASS ")}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_read_core(cases, case):
+    assert case in cases
+
+
+def test_plugin_uses_the_tested_cores():
+    schema = (PLUGIN / "LibrarySchemaActions.cs").read_text(encoding="utf-8")
+    assert "LibraryIrCanonical.Document(source)" in schema and "LibraryIrCanonical.StaleHash(value)" in schema
+    assert "private static bool ProviderHashed" not in schema
+    workspace = (PLUGIN / "WorkspaceActions.cs").read_text(encoding="utf-8")
+    assert "=> CompileTransientRules.PermittedChange(before, after);" in workspace
+    worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+    assert "LibraryIrCanonical.cs" in worker and "CompileTransientRules.cs" in worker
+
+
+def test_snapshot_compiles_through_the_guarded_route():
+    # project.snapshot runs only inside Altium; pin its wiring (live-proven on the SpiritLevel example).
+    source = (PLUGIN / "ProjectSnapshotActions.cs").read_text(encoding="utf-8")
+    body = source[source.index("internal static object Snapshot(IClient client, JsonElement parameters)"):]
+    body = body[:body.index("\n    }\n")]
+    assert "WorkspaceActions.Compile(client," in body and 'load_mode = "loaded"' in body and "project.DM_Compile()" not in body
+    assert 'version = "1.2.0"' in source and '"1.1.0" or "1.2.0"' in source

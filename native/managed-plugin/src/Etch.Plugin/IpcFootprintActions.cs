@@ -926,9 +926,32 @@ internal static class IpcFootprintActions
                 if (density.Trim().ToUpperInvariant() is not ("M" or "N" or "L"))
                     throw new ApiException(422, "IPC_DENSITY_INVALID", $"DensityLevel must be M (Most/Level A), N (Nominal/Level B), or L (Least/Level C): {path}:{lines[lineIndex].line}");
             }
+            CheckBallMatrix(contract.Token, fields, path, lines[lineIndex].line);
             items.Add(new IpcItem(family, contract.Token, name, fields, path, lines[lineIndex].line));
         }
         return items.ToArray();
+    }
+
+    /// <summary>BGA/LGA rows: Altium's generator removes the DepopulateBalls positions (and restores RepopulateBalls)
+    /// only for MatrixType SD (Selectively Depopulated); with F it places every position and ignores both columns, so a
+    /// footprint silently kept a ball the package does not have. Refused at input, as is a full matrix whose PinCount
+    /// is not Nmax.</summary>
+    internal static void CheckBallMatrix(string token, Dictionary<string, string> fields, string path, int line)
+    {
+        if (!token.Equals("BGA", StringComparison.OrdinalIgnoreCase) && !token.Equals("LGA", StringComparison.OrdinalIgnoreCase))
+            return;
+        var matrix = (fields.GetValueOrDefault("MatrixType") ?? "").Trim().ToUpperInvariant();
+        var depopulate = (fields.GetValueOrDefault("DepopulateBalls") ?? "").Trim();
+        var repopulate = (fields.GetValueOrDefault("RepopulateBalls") ?? "").Trim();
+        if ((depopulate.Length > 0 || repopulate.Length > 0) && matrix != "SD")
+            throw new ApiException(422, "IPC_DEPOPULATE_NEEDS_SD_MATRIX",
+                $"DepopulateBalls/RepopulateBalls take effect only with MatrixType SD (Selectively Depopulated); with {matrix} Altium's generator places every ball position: {path}:{line}",
+                new { matrix_type = matrix, depopulate_balls = depopulate, repopulate_balls = repopulate, use = "MatrixType=SD" });
+        if (matrix == "F" && int.TryParse(fields.GetValueOrDefault("PinCount"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var pins)
+            && int.TryParse(fields.GetValueOrDefault("Nmax"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var maximum) && pins != maximum)
+            throw new ApiException(422, "IPC_FULL_MATRIX_PIN_COUNT_MISMATCH",
+                $"A full matrix (MatrixType F) has every one of the Nmax={maximum} positions, but PinCount is {pins}; for missing balls use MatrixType SD with DepopulateBalls: {path}:{line}",
+                new { pin_count = pins, nmax = maximum });
     }
 
     private static string[] BatchConditionalRequiredFields(string token, Dictionary<string, string> fields)

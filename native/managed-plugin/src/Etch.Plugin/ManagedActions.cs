@@ -1,6 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -22,16 +24,56 @@ internal static class ManagedActions
             RenderActions.ResetDisplayRestoreFailure();
         object result;
         var walkSharing = BoardWalkCache.Enter(action);
-        try { result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters)); }
+        // Read actions leave the modified flags of the open documents they read as they found them (ReadOnlyJobFlags).
+        ReadOnlyJobFlags? readOnlyFlags = null;
+        JsonObject? readOnlyReport = null;
+        try
+        {
+            if (outermost)
+                ReadOnlyJobFlags.CurrentAction = action;
+            readOnlyFlags = outermost ? ReadOnlyJobFlags.Begin(client, action, parameters) : null;
+            result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));
+        }
+        catch (Exception error) when (outermost && MissingFile(error, action, parameters) is { } missing)
+        {
+            throw missing;
+        }
         finally
         {
             _executeDepth--;
             BoardWalkCache.Exit(walkSharing, outermost);
+            // A COM error while restoring a flag must not replace the action's own result or error.
+            try { readOnlyReport = readOnlyFlags?.Finish(); }
+            catch (Exception error) when (error is not OutOfMemoryException) { readOnlyReport = new JsonObject { ["restore_error"] = error.Message }; }
+            if (outermost)
+                ReadOnlyJobFlags.CurrentAction = null;
         }
         if (outermost)
             RenderActions.ThrowIfDisplayRestoreFailed();
-        return result;
+        return ReadOnlyJobFlags.Attach(result, readOnlyReport);
     }
+
+    /// <summary>A missing input file the caller declared, in a read action, is the caller's bad path: 404 FILE_NOT_FOUND
+    /// naming the path, with the original exception kept as the inner exception (also when a native wrapper carries the
+    /// .NET exception as its inner exception). Any other missing file stays the action's own failure.</summary>
+    internal static ApiException? MissingFile(Exception error, string action, JsonElement parameters)
+    {
+        for (var current = error; current is not null; current = current.InnerException)
+        {
+            if (current is ApiException)
+                return null;
+            if (current is FileNotFoundException or DirectoryNotFoundException)
+            {
+                var path = (current as FileNotFoundException)?.FileName ?? ReadOnlyFlagsCore.QuotedPath(current.Message);
+                var read = CapabilityCatalog.Find(action) is { Mutating: false };
+                return ReadOnlyFlagsCore.MissingIsDeclared(read, path, ReadOnlyFlagsCore.DeclaredPaths(parameters))
+                    ? new ApiException(404, "FILE_NOT_FOUND", current.Message, new { path }, error)
+                    : null;
+            }
+        }
+        return null;
+    }
+
     [ThreadStatic] private static int _executeDepth;
 
     private static object Dispatch(IClient client, string action, JsonElement parameters) => action switch
@@ -260,7 +302,12 @@ internal static class ManagedActions
         "pcb.maintenance.run" => PcbAdvancedActions.Maintain(client, parameters),
         "pcb.routing.inspect" => PcbAdvancedActions.Inspect(client, parameters),
         "pcb.routing.topology.inspect" => PcbTopologyActions.RoutingInspect(client, parameters),
+        "pcb.routing.context" => PcbRoutingPathActions.Context(client, parameters),
+        "pcb.routing.paths.check" => PcbRoutingPathActions.Check(client, parameters),
+        "pcb.routing.quality" => PcbRoutingPathActions.Quality(client, parameters),
         "pcb.routing.topology.apply" => PcbTopologyActions.RoutingApply(client, parameters),
+        "pcb.routing.interactive.inspect" => PcbInteractiveRouteActions.Inspect(client, parameters),
+        "pcb.routing.process.apply" => PcbInteractiveRouteActions.ProcessApply(client, parameters),
         "pcb.routing.tuning.plan" => PcbTuningActions.Plan(client, parameters),
         "pcb.routing.tuning.apply" => PcbTuningActions.Apply(client, parameters),
         "pcb.planes.inspect" => PcbTopologyActions.PlanesInspect(client, parameters),
@@ -279,6 +326,10 @@ internal static class ManagedActions
         "pcb.stitching.apply" => PcbBoardFinishActions.StitchingApply(client, parameters),
         "pcb.silkscreen.plan" => PcbBoardFinishActions.SilkscreenPlan(client, parameters),
         "pcb.placement.plan" => PcbPlacementActions.Plan(client, parameters),
+        "pcb.groups.derive" => PcbGroupActions.Derive(client, parameters),
+        "pcb.groups.plan" => PcbGroupActions.Plan(client, parameters),
+        "pcb.groups.apply" => PcbGroupActions.Apply(client, parameters),
+        "pcb.groups.move" => PcbGroupActions.Move(client, parameters),
         "pcb.silkscreen.apply" => PcbBoardFinishActions.SilkscreenApply(client, parameters),
         "pcb.testpoints.inspect" => PcbTopologyActions.TestpointsInspect(client, parameters),
         "pcb.testpoints.allocate" => PcbTopologyActions.TestpointsAllocate(client, parameters),

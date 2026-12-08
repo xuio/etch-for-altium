@@ -218,14 +218,19 @@ internal sealed class VcsGitCore
             case "tag.create":
             {
                 RefName(name, branch: false);
-                if (string.IsNullOrWhiteSpace(Str(request, "message")))
-                    throw new VcsGitRefusal(400, "VCS_TAG_MESSAGE_REQUIRED", "tag.create makes annotated tags and requires a non-empty message.");
+                // Git's own convention: a message makes an annotated tag (needs a Git identity), no message makes a
+                // lightweight tag (needs none, so it works on a repository made by vcs.initialize).
+                var tagMessage = Str(request, "message");
+                if (tagMessage is not null && string.IsNullOrWhiteSpace(tagMessage))
+                    throw new VcsGitRefusal(400, "VCS_TAG_MESSAGE_REQUIRED", "A tag message must not be blank: give a message for an annotated tag, or omit message for a lightweight tag.");
+                var annotated = tagMessage is not null;
                 target = Resolve(Str(request, "target") ?? "HEAD");
                 if (RefExists("refs/tags/" + name))
                     refusal = new(409, "VCS_TAG_EXISTS", $"Tag '{name}' already exists; tags are never moved.");
-                else if (string.IsNullOrWhiteSpace(Try("config", "user.email")) || string.IsNullOrWhiteSpace(Try("config", "user.name")))
-                    refusal = new(409, "VCS_GIT_IDENTITY_REQUIRED", "Annotated tags need user.name and user.email in the repository's Git configuration.");
+                else if (annotated && (string.IsNullOrWhiteSpace(Try("config", "user.email")) || string.IsNullOrWhiteSpace(Try("config", "user.name"))))
+                    refusal = new(409, "VCS_GIT_IDENTITY_REQUIRED", "An annotated tag (message given) needs user.name and user.email in the repository's Git configuration; set them, or omit message to create a lightweight tag.");
                 effects["creates"] = "refs/tags/" + name;
+                effects["tag_kind"] = annotated ? "annotated" : "lightweight";
                 break;
             }
             case "tag.delete":
@@ -308,7 +313,10 @@ internal sealed class VcsGitCore
                 Must("VCS_BRANCH_DELETE_FAILED", "branch", "-d", name!);
                 break;
             case "tag.create":
-                Must("VCS_TAG_CREATE_FAILED", "tag", "-a", name!, "-m", plan["message"]!.GetValue<string>(), target!);
+                if (plan["message"] is JsonValue tagText && tagText.TryGetValue<string>(out var annotation))
+                    Must("VCS_TAG_CREATE_FAILED", "tag", "-a", name!, "-m", annotation, target!);
+                else
+                    Must("VCS_TAG_CREATE_FAILED", "tag", name!, target!);
                 break;
             case "tag.delete":
                 Must("VCS_TAG_DELETE_FAILED", "tag", "-d", name!);

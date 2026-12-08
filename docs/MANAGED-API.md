@@ -496,6 +496,28 @@ widen what a request may do.
   update paths are source-built, with exact directory-snapshot rollback for
   updates, but remain canary-required and unpromoted until native apply,
   empty-second-plan and forced-failure rollback proofs pass.
+  Sheet book rules (`schematic.sheet_book.plan|apply`, `etch sheets`):
+  - The sheet template is copied into every new page, so it must be blank: a template with design objects (parts,
+    sheet symbols, sheet entries, ports, wires, buses, bus entries, net labels, power objects, junctions, harness
+    objects, blankets, directives, No ERC markers) is refused in the plan with `TEMPLATE_NOT_BLANK`, which names
+    each kind and count. Title-block graphics (lines, text, rectangles, images) and sheet parameters are allowed.
+  - Altium's Automatic net identifier scope compiles a project hierarchically only when some sheet symbol has a
+    sheet entry; otherwise it compiles flat and child-sheet parts lose their sheet path. A new book whose sheet
+    symbols have no entries is therefore created with the Hierarchical scope (`eFlatten_Hierarchical_GlobalPorts`:
+    sheet entry to port, power ports global); the receipt records it under `net_identifier_scope`, read back
+    after the cold reopen. An existing project in another scope is refused in the plan with
+    `BOOK_HIERARCHY_COMPILES_FLAT`; add a sheet entry or set the scope with `project.options.apply`.
+  - `expected_netlist` lists pins as `sheet:<PAGE>::<designator>.<pin>`. A multi-part pin may use the component
+    designator without the part suffix (`U1.B1` for `U1A.B1`) when the suffixed form is not listed. An
+    unconnected pin compiles as a one-pin net with an Altium auto name; it need not be listed: a one-pin net
+    whose member and net name the plan never mentions is reported in `unlisted_single_pin_nets`, not as a
+    mismatch. A pin Altium lists twice under the same net name counts once.
+  - `allowed_compile_warnings` (apply; CLI `etch sheets apply --allow-warning KIND`, repeatable) names Altium
+    compile WARNING kinds (TErrorKind names, for example `eError_NetsWithNoDrivingSource`) this book accepts.
+    Errors are never allowed. `PROJECT_COMPILE_DIAGNOSTICS` names the blocking kinds in `blocking_kinds`; each
+    compile violation row carries `error_kind_name`. The receipt records the list and the matched warnings.
+  - A rolled-back apply writes its journal to `*.rolled-back-<UTC>.json`, never to the receipt path, so a retry
+    into the same folder is not blocked by `BOOK_RECEIPT_EXISTS`.
 - `project.compile.explain`: runs the hash-aware native incremental compiler
   and records changed/removed documents, the reason for document-local versus
   full compilation, dependency scope, and optional full-compile semantic
@@ -862,6 +884,31 @@ widen what a request may do.
   XY remain observe-only; incomplete endpoints and identity ambiguity block
   management. The operator form is `etch pull Board.PcbDoc --bundle DIR`.
 - `pcb.components.inspect`: read-only exact component-placement inspection.
+- `pcb.groups.derive`: read-only component pre-grouping. Params: `path`, optional `connectors` (designator
+  prefixes; default J, P, CN, USB, CON; `X` counts as a connector unless its comment names a frequency),
+  `power_nets` / `ground_nets` (extra names; rails are also recognised by name and by three or more capacitors to
+  ground), `courtyard_layers`, `courtyard_margin_mm`, `artifact_path`. Returns `groups` (`name`, `anchor`,
+  `anchor_kind`, `block` = the anchor's first non-built-in component class, `members` with `role`, `serves`
+  `{designator, pin}` and `reason`), `unassigned` (with reasons), `nets` (ground/power) and a compact `table`.
+  Rule order: regulator, crystal, connector protection/filter (connector-local nets only; parts on a net that runs
+  straight to an IC pin go to the IC), LED + resistor, decoupling (bulk >= 1 uF at the smallest IC on the rail),
+  pull/series/filter at an IC pin. Cross-block parts with ICs of several other blocks stay unassigned.
+- `pcb.groups.plan`: read-only, hash-bound. Params: `path`, `groups` (derive's groups, edited freely),
+  `rectangle_nm` `[x1, y1, x2, y2]` (drop area; groups fill it in rows from the top-left corner; off-board is
+  allowed), `gap_mm` (0.2), `group_gap_mm` (2), `grid_mm` (0.05), `allow_locked` (false), `component_class`,
+  `room` (false; a room implies a class). Each satellite goes beside the pin it serves on the nearest edge of its
+  target's courtyard, a two-pin part turned so its pad on the shared net faces the pin, then slides along the edge
+  and outward until its courtyard clears the group; members without a target go in a row under the group. Returns
+  `moves` (`from`/`to` pose per component), `groups` (`box_nm`), `overflow` (groups that did not fit the
+  rectangle), `native_sha256` and `plan_hash`. Errors: `GROUPS_COMPONENT_LOCKED`, `GROUPS_COMPONENT_IN_TWO_GROUPS`,
+  `GROUPS_COMPONENT_NOT_FOUND`, `GROUPS_SERVES_CYCLE`.
+- `pcb.groups.apply`: `path`, `plan` (the plan object, unedited), `expected_sha256` (the plan's native hash
+  without `sha256:`), `drc` (default true). Checks the plan hash and every component's `from` pose, writes the
+  poses (and the optional classes/rooms) in one transaction, safe-saves, reopens, reads every pose back exactly and
+  reports native DRC (with the component-clearance pass) before and after, counted by rule and object kinds. Any
+  failure restores the original file (`PCB_GROUPS_APPLY_ROLLED_BACK`). No unions, no locks.
+- `pcb.groups.move`: `path`, `expected_sha256`, `designators`, `delta_nm` `[dx, dy]`, `allow_locked`, `drc`: a rigid move of the
+  named components (the user's "select the group and move it"), with readback, DRC delta and rollback.
 - `pcb.placement.plan`: read-only, deterministic placement proposal. Region: `room` (name; its component-class
   members are the default selection; the room layer picks the side) or `rectangle_nm` `[x1, y1, x2, y2]`; optional
   `designators`, `grid_mm` (default 0.5, relative to the board origin), `gap_mm` (default 0, courtyard to courtyard),
@@ -1032,7 +1079,22 @@ widen what a request may do.
   explicit net/component/differential-pair classes whose members are stable
   IR addresses, native confinement rooms bound to explicit component classes,
   internal named via templates with exact layer spans, and
-  master-stack controlled-impedance profile intent. Polygon resources manage
+  master-stack controlled-impedance profile intent. A layer-count change edits
+  the `layers` of `pcb/layer-stack/physical`: rows keep Top Layer first and
+  Bottom Layer last, `index` runs 0..n-1, an internal plane takes a
+  `layer_id` of `eV6_InternalPlane1..16`, `role: "internal-plane"` and a
+  `plane_net_address` (the address of a net resource, or null), every other
+  copper layer `role: "signal"`, and each row carries `copper_thickness_nm` and
+  a `dielectric` (or null). For example, two planes between Top and Bottom:
+  `{"index": 1, "layer_id": <eV6_InternalPlane1>, "name": "GND", "role": "internal-plane", "copper_thickness_nm": 17780, "dielectric": {...}, "plane_net_address": "<address of the GND net resource>"}`.
+  A wrong role is `LAYER_ROLE_MISMATCH` (the details name `expected_role`); an
+  internal plane whose net has no address makes the re-export lossy
+  (`POST_APPLY_OBSERVATION_LOSSY` with a `hint`). A dielectric's `loss_tangent_ppb` cannot be
+  written through Altium's API (the setter leaves the old value): a desired
+  value that differs from the observed one (0 for a new layer) is a plan
+  blocker, and the writer checks the value in memory before any save
+  (`LOSS_TANGENT_NOT_WRITABLE`). Set loss tangents in Altium's Layer Stack
+  Manager. Polygon resources manage
   the complete boundary segment list (including arcs), net and copper layer,
   enable/lock state and per-polygon pour settings. Cross-polygon precedence and
   shelving live in the document-scoped `pcb/polygon-manager/main` resource.
@@ -1367,10 +1429,12 @@ widen what a request may do.
   before selecting the requested medium, restores it in `finally`, restores the
   exact pre-run OutJob bytes, and returns matching before/after hashes. When an enabled
   folder container contains a BOM generator, a fresh Bill-of-Materials artifact
+  (a file under `BOM`, or named `Bill of Materials...` or `<BOM output name>-...`)
   is mandatory; absence fails with `BOM_OUTPUT_MISSING`. Newly added native
   Messages errors fail `outjob.run` with `NATIVE_MESSAGES_ERROR` even when the
   process launcher returns. Template-free native folder BOM output is
-  represented by persisted `General.BatchMode=1`; Excel-template output remains
+  represented by persisted `General.BatchMode` (Altium 26.12: 0 CSV, 1 text,
+  2 Excel .xlsx, 3 HTML, 4 XML with .xsl, 6 PDF; 5 and 7 write nothing); Excel-template output remains
   invalid when its template cannot be resolved. Real native
   canaries cover Draftsman-to-PDF, variant-specific PCB PDF, and fabrication
   output containing Gerber, ODB++ and PDF files. Guessed serialized generator
@@ -1644,7 +1708,8 @@ widen what a request may do.
   tables (bom, drill-table, layer-stack-legend) are accepted on the first sheet
   only (`DRAFTSMAN_TABLE_FIRST_SHEET_ONLY`): on a later sheet Altium raises an
   error dialog and the table loses its position; put them in their own drawing
-  document. Apply is hash-bound,
+  document. The plan reply carries `plan_hash` (the value apply takes as
+  `expected_plan_hash`; equal to `content_hash`, which stays). Apply is hash-bound,
   journaled, saves, closes, reopens, reads back and needs an empty second plan;
   any failure restores the file bytes (a created document is removed from the
   project and deleted). The applied operations (in the result and the receipt)
@@ -1996,8 +2061,10 @@ widen what a request may do.
   SSH/HTTPS upstream and fail fast otherwise. The native provider rejects both bare and
   non-bare local push targets; the isolated release VM therefore keeps these
   two remote operations guarded pending an authorized real-upstream canary.
-- `vcs.refs.plan` / `vcs.refs.apply`: branch create/switch/delete, annotated tag
-  create/delete, fetch and fast-forward-only pull. Altium's typed VCS API has no ref
+- `vcs.refs.plan` / `vcs.refs.apply`: branch create/switch/delete, tag create/delete
+  (a `message` makes an annotated tag and needs a Git identity; without `message` the tag
+  is lightweight and needs none, so it works on a repository made by `vcs.initialize`),
+  fetch and fast-forward-only pull. Altium's typed VCS API has no ref
   operations, so these (and the read-only `git_refs` block of `vcs.inspect`) run the
   installed Git executable with a fixed argument list, no shell and no prompts;
   credentials in remote URLs and errors are redacted. Plans are hash-bound; refusals
@@ -2137,12 +2204,61 @@ net/class/pair scope. Native apply must read the stackup and resulting rule
 objects back after close/reopen; calculated dimensions are never silently
 invented.
 
-Autonomous routing is out of scope. `pcb.routing.topology.inspect/apply` provides
+etch does not route; it checks and expands paths the caller chooses. `pcb.routing.context` reads what a caller
+needs to route by itself (unrouted connections with pad positions, the dominant width/clearance/via/diff-pair rules
+per net and layer from Altium's rule engine, copper layers, pads, nearby copper) as compact tables in board
+millimetres. `etch pcb route plan` expands a batch of caller-chosen paths (net, layer, waypoints or pad references,
+via markers, optional width/via override) in a routing style: the interactive router's corner styles (Any Angle, 45,
+45 with arc, 90, 90 with arc, rounded; `arc_radius_mm`, `miter_mm`, `bend`), a differential pair from one centreline
+at the pair rule's gap and width, a multi-route/bus at a pitch, or one pad's escape stub in a given direction. The plan
+checks the result read-only with `pcb.routing.paths.check` (the planned copper is built in memory and never added;
+dominant clearance rule, enabled + scope + ActualCheck, against the board and the batch itself) and lists only the
+violations; `etch pcb route apply` writes the hash-bound plan through `pcb.routing.topology.apply` under the batch's
+prefix. There is no autorouter, fanout generator or obstacle-resolving mode in this path. Ownership indices inside a
+prefix are allocated collision-free (hashed item, next free item on a collision, ids in ordinal order).
+`pcb.routing.context` takes `components` (a list) as well as `component`, so the pads and nets of several parts come
+back in one read; a read without `connections` and without `area_mm` skips the ratsnest refresh. `etch pcb route plan`
+reads all escape components in one call. `etch pcb route apply` runs `pcb.drc` before and after the write and reports
+the delta (rows keyed by rule and descriptor, unrouted connections counted per net because Altium renames an unrouted
+row once one end has copper), and the quality rows of the batch's nets; it repours all polygons before the
+second check (`--no-repour` skips that; refused together with `--no-drc` for a plan checked without poured copper,
+because an overlap with a pour would be saved unseen); `--no-drc` and `--no-quality` skip those reads. The plan and the
+apply result list the polygons of other nets the batch crosses (`pours_crossed`: name, net, layer, poured, shelved,
+locked, repours) and the apply result warns about crossed polygons that do not repour. A failure after the write
+(repour, DRC, quality) does not undo it: it is reported in `post_write_errors` next to `backup` and `output_sha256`.
+In `pcb.routing.quality` with `area_mm`, only copper whose midpoint lies inside is measured, `manhattan` and `ratio`
+are null (the pads are not clipped), and a segment cut at the area edge can count as a stub. Zero-length tracks are
+counted but take no part in corner or stub detection. `pcb.routing.topology.apply` replaces every primitive that
+shares one ownership index (a gloss/retrace split, or a track Altium split at a junction) by the desired one.
+`pcb.routing.quality` (`etch pcb route quality`) is a read-only report of the routed copper as raw metrics, without a
+single score: per net the track, arc and via counts, layers, routed length against the Manhattan length of a minimum
+spanning tree over the net's pad centres, corners (all, 90-degree, acute), stub ends (a track or arc end that meets no
+other copper of the net on its layer, no via and no pad), neck-downs (joins between different widths), segments outside
+the dominant width rule's min..max and unrouted connections; the same sums per net class and for the selection or
+`area_mm`; per differential pair (the board's pair objects plus `pairs`) both lengths, the skew, the coupled length and
+the edge-to-edge gaps of parallel segments (concentric arcs included). Pour pieces and internal planes are not counted.
+Return-path or plane-gap crossings are not computed (listed in `not_computed`). The width, clearance, via and
+differential-pair rule values used come back in `rules` (`include_rules: false` skips them).
+`pcb.routing.context` obstacles leave out only the nets the caller routes (`nets`, `net_class`, components); copper of
+nets that merely have a connection inside `area_mm` is listed. Poured copper (polygon pieces) is left out of the
+context obstacles and of `pcb.routing.paths.check` unless `include_pours` is true, because a repour after the write
+moves it clear of the new copper (`etch pcb route apply` repours by default). A batch's `defaults.via` or a path's `via`
+(`diameter_mm`, `hole_mm`) now sets the via size of its via markers; without it the net's routing via rule applies.
+`pcb.routing.process.apply` never touches a primitive reference after the router command (gloss and retrace replace
+the selected tracks): the targets are selected through their references before it, and afterwards the selection is
+cleared and the previous one restored by a fresh iteration. Gloss and retrace also take `nets` (1..8) instead of
+`route_id`: the owned tracks and arcs of `managed_prefix` on those nets, i.e. copper written by
+`etch pcb route apply` (that copper usually has no UniqueId). Copper that the command splits keeps the ownership
+index of the track it replaced, so a later `etch pcb route apply` of that batch sees two primitives for one id: plan
+it again with `--replace`.
+`pcb.routing.topology.inspect/apply` provides
 hash-bound desired state for native tracks, arcs and explicit-span vias, plus
 ownership- or UniqueID-addressed native net reconnect. `UnionIndex` is the
 durable ownership identity because Altium does not persist route UniqueIDs on all
 documents. Apply preserves unowned copper and verifies geometry, layer, net and
-ownership after safe-save/close/reopen.
+ownership after safe-save/close/reopen. A track whose start and end land on the
+same native coordinate is refused before anything is written (`ZERO_LENGTH_TRACK`,
+`route_ids`): Altium does not save a zero-length track.
 
 Union ownership bands. Altium numbers its own unions low: simple unions (Manage
 Unions) from 1 upward (`FindUnusedUnionIndex` returns the smallest free index,
@@ -2209,7 +2325,7 @@ edge-mounted connector is reported; a routed panel with a large enough gap and a
 The plan returns the computed `layout` (outline, array rectangle, pitch, rails, pads, score lines, cutouts) and
 the changes against the panel document: `create|set|update|replace|delete` for the document, outline, embedded
 board array, pads, score lines, cutouts and project membership. A converged panel plans no changes (`noop: true`).
-Apply takes the plan's `sha256` as `expected_sha256` (`absent` for a new document) and `project_sha256` as
+Apply takes the plan's `expected_sha256` (the file's `sha256`, or `absent` with `creates_document: true` for a new document) and `project_sha256` as
 `expected_project_sha256`; it creates a missing document through the `pcb.initialize` route with the panel
 outline, otherwise resets a changed outline through the `pcb.board_shape.apply` route, then creates or updates the
 `IPCB_EmbeddedBoard` (document path, row/column count, row/column spacing = board pitch, bottom-left origin mode,
@@ -2255,6 +2371,27 @@ length outside tolerance or a non-empty re-plan restores the original file
 (`CreateSmartUnion(eAccordion)`) can be created and registered through the public
 interfaces and survives save/reopen, but it generates no meander tracks and does
 not change the routed length outside the interactive tool, so etch does not use it.
+
+`pcb.routing.interactive.inspect` (read-only) reports the interactive router's public preferences: the typed
+legacy conflict mode (`IPCB_SystemOptions.InteractiveRouteMode`: ignore, walkaround or push), the corner style
+(`IPCB_InteractiveRoutingOptions.PlaceTrackMode`) and the router-related exported option keys. The conflict mode of
+a live routing session (including hug-and-push and stop-at-first) is not in any public option export.
+
+`pcb.routing.process.apply` runs one of Altium's router commands as a process call on a selection that etch makes
+through the API. It sends no keyboard or mouse input. `operation` is `fanout` (`component`: one designator,
+`PCB:Fanout Action=Selected`), `activeroute` (`nets`: 1 to 8 net names; their unrouted connections are selected,
+`ActiveRouteOptions:ActiveRouteCmd Action=SelectedPrims`), `gloss` or `retrace` (`route_id`: the owned copper of an
+earlier call, `Track=True`). It also takes `path`, `expected_sha256`, `managed_prefix` and `id`. It runs only on a
+governed candidate path. New tracks, arcs and vias become `<id>/<n>` in the topology ownership band of
+`managed_prefix`. Copper of other nets, or owned copper of another prefix, that the command changed fails the call
+unless `allow_other_copper_changes` is true. For gloss and retrace the result reports how many owned items are still
+present. The board is then saved, closed and reopened, the adopted copper is read back, and a batch DRC runs before
+and after: added violations fail the call unless `allow_drc_delta` is true. Any failure restores the original file
+(`PCB_ROUTING_PROCESS_ROLLED_BACK`). Whole-board commands (Situs, route all, fanout all) cannot be reached.
+
+Governed candidate paths are below `C:\Etch\canaries\` or `C:\Etch\candidates\`, or below the calling instance's
+own `<work root>\canaries\`. That last form must be a plain absolute path with no `..`, and no folder on the way may
+be a junction or symbolic link. Every other path is refused with `GOVERNED_INTERACTIVE_CANDIDATE_REQUIRED`.
 
 `pcb.diff_pairs.plan/apply` make native differential pairs from nets.
 `patterns: ["_P/_N", "+/-", "_DP/_DN", ...]` (any two different suffixes joined by
@@ -2500,8 +2637,18 @@ read partial). Input errors (no pads, pad not in the result, malformed pad
 reference, a net that differs from a result net only in case) exit 2 with
 `COPPER_AT_INPUT_INVALID`.
 
-`pcb.planes.inspect/apply` manages legacy internal-plane assignments and
-ownership-scoped split-plane polygons with poured-state readback.
+`pcb.planes.inspect/apply` manages internal-plane net assignments and the nets
+of split-plane regions. Altium derives the split planes of an internal plane from
+the split lines (tracks) drawn on that plane layer and rebuilds them on every
+open, so a split plane written directly is not saved: `split_planes` is refused
+before anything is written (`SPLIT_PLANE_NEEDS_SPLIT_LINES`). Draw the split
+boundary with `pcb.routing.topology.apply` (tracks on the plane layer, width =
+the split clearance, no net); after the save Altium has a region inside and the
+rest of the plane outside, both on the plane net. `split_region_nets: [{layer,
+at_nm, net_name}]` then sets the net of the smallest derived region that
+contains `at_nm` (`SPLIT_REGION_NOT_FOUND` if none does); the net survives
+save/reopen and a second apply is a noop. `pcb.planes.inspect` lists the derived
+regions (`unique_id` null, `ownership_index` 0) with their nets and outlines.
 `pcb.teardrops.inspect/apply` manages reviewed explicit contours as native,
 net-bound copper `IPCB_Region` objects. Altium's registered teardrop command and
 primitive TearDrop bit did not expose durable typed save/reopen state, so they
@@ -2555,7 +2702,11 @@ It also writes the manufacturing (DFM) rules: `minimum-annular-ring` (`min_nm`),
 0 to 180, track corners sharper than it are acid traps; optional `check_tracks_only`). Scope expressions, in-place edits,
 removal, close/reopen readback and `batch_check` work as for the other kinds, and `etch board pull`/`apply` carry them
 under Altium's names (`MinimumAnnularRing`, `HoleToHoleClearance`, `NetAntennae`, `AcuteAngle`). Board Outline Clearance
-has no public setter, so it stays a read-only (`unmanaged_rules`) rule. The rules report through DRC (`pcb.drc`);
+has no public setter, so it stays a read-only (`unmanaged_rules`) rule.
+Via and plane rules: `routing-via-style` (`min/max/preferred_diameter_nm`, `min/max/preferred_hole_nm`, `via_style`
+through-hole / blind-buried-pair / blind-buried-any / none), `plane-connect` (`connect_style` relief / direct / none,
+optional `expansion_nm`, `relief_width_nm`, `relief_entries`, `air_gap_nm`) and `plane-clearance` (`gap_nm`, the
+antipad clearance of other-net vias and pads in a plane). The rules report through DRC (`pcb.drc`);
 etch changes copper for a finding only through the opt-in `pcb.dfm_fix` actions below.
 `expected_sha256` takes bare hex or `sha256:` + hex.
 `batch_check: [kind, ...]` (rule kind names as in `rules`) puts those kinds into the board's batch DRC set (the
@@ -2696,14 +2847,22 @@ Pin/part swapping configures the target PCB component's native
 `EnablePinSwapping` state and creates/reads back the exact board-level pin-pair
 topology through `IPCB_PinPairsManager`. Typed normalization remains the first
 route and the installed `DM_CreateECO_SwapPin` stub remains excluded because it
-throws `NotImplementedException`. For the accepted provider the successful
-candidate route is Altium's native `RunManualPinSwapper`: the plugin enters a
-temporary routing context, enables subnet swapping with Shift+C, and selects
-the exact declared pads. Click coordinates come only from `IPCB_Pad` and
-`IPCBGraphicalViewInterface`; the target is the exact process-owned
-`TPCBView_GraphicalForm`. Foreground and visibility are explicit preconditions.
-The bounded input sequence is action-scoped and fully receipted; pixels,
-screen search, clipboard and guessed coordinates are forbidden.
+throws `NotImplementedException`. A swap operation picks one `execution_route`:
+
+- `native-normalize` (default): native pin-swap ECOs from the schematic side.
+- `typed-pad-net`: pin mode only. Exchanges the two pads' nets through
+  `IPCB_Primitive.SetState_Net` inside one PCB server transaction, then the
+  transaction below runs the reverse Design Update. Exact only for unrouted
+  pads: a net with tracks, arcs, vias, fills, regions or polygons stops with
+  `TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED` before any change. This route
+  registers no board pin-pair objects.
+- `native-pin-pairs`: `IPCB_PinPairsManager.SwapPins` over registered pin pairs.
+- `selection-command`: the plugin selects the exact pads through the object API
+  and runs the registered zero-parameter `PinSwapper` command on that selection.
+
+No route sends keyboard or mouse input, moves focus or clicks coordinates. The
+former `computed-coordinate` and `full-interactive` routes are gone; a plan that
+names them is blocked with `SWAP_EXECUTION_ROUTE_UNSUPPORTED`.
 
 After the PCB exchange, apply runs Altium's native reverse Design Update to
 write the net-label swap back to the schematic. The compiled two-member
@@ -2729,8 +2888,9 @@ component-specific PCB swap enablement, exact pin-pair objects, unrouted pads,
 and two labels/two physical pins on each target net. Five fresh forward runs,
 one forward/inverse pair, and the forced `NETLIST_MISMATCH` rollback passed.
 
-This promotion is candidate-only. Production use needs a separate operator
-decision for the exact plan and foreground synthesized-input action class. The
+The `typed-pad-net` route converged forward and inverse on Altium 26.12 on a
+copy of the public NodeMCU fixture (two unrouted pads, reverse update to the
+schematic, exact compiled two-member delta, no dialogs, no focus). The
 automatic swap optimizer is not promoted by this result: its installed native
 surface still exposes no complete typed proposal set before mutation.
 
@@ -3026,6 +3186,7 @@ from the drive root to the target; a failed attribute read refuses):
 | `schematic.sheet_book.apply` | applies, no approval | not allowed |
 | `schematic.sheet_plan.apply` | applies, no approval | sealed `approval_path` |
 | `design.pcb.apply` | applies without ledger or sealed approval; receipt `approval: "candidate-target"` | `approval_ledger_path` plus sealed `approval_path` |
+| `design.annotation_swap.apply` | applies without sealed approval when `approval_path` is absent and the project, board and every derived resource (schematics, `.Annotation`) are candidate targets (else 403 `ANNOTATION_SWAP_APPROVAL_REQUIRED`); receipt `approval: "candidate-target"`, no attribution entry | sealed `approval_path` plus `attribution_ledger_path` |
 
 ### Test-only approvals (development builds only)
 
@@ -3135,11 +3296,11 @@ PCB footprints: without an open, compiled project a schematic selection reports
 
 The read actions of C6 (`pcb.query`, `sch.query`, `altium.selection.get`, `design.show`
 targets, `pcb.geometry.distance` locators) return one record format, built only by
-`ObjectRecords` (schema `org.etch.object-record` 1.1.0): `document` (`pcb`/`sch`),
+`ObjectRecords` (schema `org.etch.object-record` 1.2.0): `document` (`pcb`/`sch`),
 `kind` (lower-case, hyphenated: `component`, `pad`, `track`, `board-cutout`, `board-region` (the board's own planning region / outline-sized phantom, never a cutout), `room`,
 `pin`, `net-label`, …), native `object_id`, `unique_id`, `designator` (a component's
 own source designator), `physical_designator` (1.1.0, PCB components only: the annotated
-Name text, e.g. `R1_CH1` in a multi-channel design; not in the fingerprint), `owner` `{kind, designator, unique_id}` for children, `pad` (pad or pin number),
+Name text, e.g. `R1_CH1` in a multi-channel design; not in the fingerprint), `owner` `{kind, designator, unique_id, physical_designator}` for children (`designator` is the owner's source designator, the same on every channel; `physical_designator` (1.2.0, PCB only) is its annotated Name text), `pad` (pad or pin number),
 `net`, `layer` (PCB), `bounds_mm` `[x1,y1,x2,y2]` (null when an object has no bounds,
 never zeros), `mapping` (schematic only) and `unavailable_fields`. The `locator`
 `{document_path, document_sha256, identity, unique_id, guid, dimension_guid,
@@ -3746,13 +3907,32 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
 
 Both take `project_path`, `path` (the `.OutJob`) and `outputs`: a list of `{kind, name?, container?}` with `kind`
 one of `schematic-pdf` (Schematic Print of every physical sheet, container `PDF`), `step` (ExportSTEP), `pick-place`,
-`gerber`, `nc-drill` (container `Folder Structure` by default); `ipc-2581` is accepted and skipped with a warning.
+`gerber`, `gerber-x2`, `nc-drill`, `odb` (ODB++), `ipc-2581` (IPC-2581 rev. B, metric), `bom` (Altium's Simple BOM:
+text and CSV), `bom-report` and `bom-report-xlsx` (container `Folder Structure` by default). `bom-report` and
+`bom-report-xlsx` are the assembly BOM: Altium's BOM report (`BOM_PartType`, output name `Bill of Materials` /
+`Bill of Materials (Excel)`, source the whole project, ActiveBOM data when the project has a BomDoc) in CSV or Excel
+(.xlsx). A new `BOM_PartType` outputer has no report settings and writes nothing, so etch writes them as the
+outputer's named parameters (`Filter`, `General`, `GroupOrder`, `SortOrder`, `VisibleOrder`): columns Designator,
+Quantity, Comment, Value, Footprint, Manufacturer, Manufacturer Part Number, Manufacturer 1, Manufacturer Part 1,
+Description; one line per Comment, Footprint and part number; the file is never opened and no export dialog is
+shown. The readback row of a BOM report carries `report` (`format`, `batch_mode`, `group_columns`, `columns`,
+`parameters`). The report reads back as generator `BOM`. An existing BOM report of the same name is matched,
+not trusted: when its `General` settings differ in `BatchMode`, `OpenExported` or `ShowExportOptions`, the plan
+lists `set-report` (`changes`: field, expected, current) and apply sets only those three fields (every other
+setting stays); a report that does not read back as written fails with `OUTJOB_BOM_REPORT_READBACK_MISMATCH`
+and rolls back. `outjob.run` returns `bom_report_outputs` (the names of the run's BOM report outputs). `ipc-2581` is created with a warning: `outjob.run` skips it with `IPC2581_EXPORTER_BROKEN` while Altium's
+installed exporter cannot run and refuses boards with negative planes, so give it its own container. A new `gerber`
+output plots the board's own copper layers: the stock record's copper entries are replaced by the board's signal
+layers and internal planes, read from its native layer stack (Altium's stock numbering: top `0x01000001`, mid layer n
+`0x01000000+n`, bottom `0x0100FFFF`, plane k `0x01010000+k`); the overlay, paste, mask and mechanical layers stay as in
+the stock record. The apply result lists them in `gerber_copper_layers`.
 The plan lists `create-outjob`, `attach`, `bind-project`, `add-container`, `add-output`, `set-source` and
 `enable-output` operations and their `plan_sha256`; it is empty when the OutJob already carries every output, matched by generator
 and output name. `outjob.outputs.apply` (`expected_project_sha256`, `expected_sha256` when the OutJob exists,
 optional `expected_plan_sha256`) performs exactly those operations: a missing OutJob is made by Altium
 (`IClient.OpenNewDocument` and a native save-as) and added to the project; outputs come from the registered
-outputer factory with their source and Altium's stock configuration record (Gerber, STEP, pick and place). A PCB
+outputer factory with their source and Altium's stock configuration record (Gerber, STEP, pick and place, IPC-2581,
+Simple BOM) or the BOM report settings above. A PCB
 output's source is Altium's project-relative `[PCB Document]` (the project's one PcbDoc, stored as an empty
 document path like Altium's stock OutJobs), so the OutJob keeps working after the project folder is moved or
 copied; schematic prints take `[Project Physical Documents]`. A bare board file name made Altium plot a new, empty

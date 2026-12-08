@@ -92,7 +92,7 @@ def test_worker_records_opened_modified_at_the_open_site_only() -> None:
     assert opener.index("GetDocumentByPath(client, path) is { } existing") < opener.index("TryFileSha256(path)") < opener.index("IClientHelper.OpenDocument(client, kind, path)") < opener.index("InMemoryFingerprint(path)")
     assert "SetModified" not in guard
     actions = (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
-    assert "try { result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters)); }" in actions
+    assert "result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));" in actions
     observe = body((PLUGIN / "SchematicStateActions.cs").read_text(encoding="utf-8"), "private static Observation ObserveSheet(IClient client, string path)")
     assert 'OpenedModifiedDocuments.Open(client, "SCH", path)' in observe
     capture = body((PLUGIN / "RenderActions.cs").read_text(encoding="utf-8"), "internal static IReadOnlyList<SchDocCapture> CaptureSchDocSheets(")

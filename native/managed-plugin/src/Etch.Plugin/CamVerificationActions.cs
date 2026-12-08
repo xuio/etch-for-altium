@@ -127,10 +127,16 @@ internal static partial class CamVerificationActions
         if (string.IsNullOrWhiteSpace(supplied))
             throw new ApiException(400, "PATH_REQUIRED", "CAM verification requires params.path.");
         var path = ServerConfig.Load().RequireAllowedPath(supplied);
+        // A design document opened as a CAM file hangs the CAM dialog wait for minutes; refuse it before opening anything.
+        if (NotCamExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            throw new ApiException(409, "CAM_INPUT_KIND_UNSUPPORTED", "CAM verification needs a CAM file (Gerber, ODB++, NC drill), not an Altium design document.", new { path });
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
         return path;
     }
+
+    private static readonly string[] NotCamExtensions =
+        [".PcbDoc", ".SchDoc", ".PrjPcb", ".PcbLib", ".SchLib", ".IntLib", ".OutJob", ".PcbDwf", ".PrjMbd", ".MbsDoc", ".MbaDoc", ".Harness", ".BomDoc"];
 
     private static IServerDocument OpenFresh(IClient client, string path)
     {

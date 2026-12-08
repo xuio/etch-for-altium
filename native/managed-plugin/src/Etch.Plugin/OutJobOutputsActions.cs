@@ -9,19 +9,26 @@ namespace Etch.Plugin;
 
 /// <summary>
 /// outjob.outputs.plan / outjob.outputs.apply: make an OutJob of a project carry a set of named outputs
-/// (schematic PDF, board STEP, pick and place, Gerber, NC drill). A missing OutJob is created by Altium itself
+/// (schematic PDF, board STEP, pick and place, Gerber, Gerber X2, NC drill, ODB++, IPC-2581, Simple BOM, assembly BOM report
+/// in CSV or Excel). A missing OutJob is created by Altium itself
 /// (IClient.OpenNewDocument + native save-as) and attached to the project; each missing output is created with the
 /// registered outputer factory (IWSM_OutputJobDocument.CreateOutputer), bound to its source and enabled in its output
 /// container; the output group is bound to the project. Native save, close, reopen, then every requested output is read
 /// back by generator, name, source and container. The plan lists exactly the operations apply performs; a second apply
-/// finds nothing to do and writes nothing. IPC-2581 is not created (skipped with a warning).
+/// finds nothing to do and writes nothing. A new Gerber output plots the board's own copper layers. IPC-2581 is created
+/// with a warning: outjob.run skips it while Altium's installed exporter cannot run.
 /// </summary>
 internal static class OutJobOutputsActions
 {
     internal const string PlanAction = "outjob.outputs.plan";
     internal const string ApplyAction = "outjob.outputs.apply";
 
-    internal sealed record Preset(string Kind, string Category, string Generator, string View, string Source, string MediumKind, string Medium, string? Configuration = null);
+    internal sealed record Preset(string Kind, string Category, string Generator, string View, string Source, string MediumKind, string Medium, string? Configuration = null, BomReport? Report = null);
+
+    /// <summary>The report settings of an assembly BOM (Altium's BOM_PartType report): one file format, grouped and
+    /// shown with the columns of <see cref="Etch.ProviderData.BomReportCore.Columns"/>. Without these settings a new BOM_PartType outputer
+    /// writes no file.</summary>
+    internal sealed record BomReport(string Format, int BatchMode);
 
     /// <summary>Supported output kinds: registration category, native generator, default output name, source, container.</summary>
     internal static readonly Preset[] Presets =
@@ -32,6 +39,15 @@ internal static class OutJobOutputsActions
         new("gerber", "Fabrication", "Gerber", "Gerber Files", "pcb", "Generate Files", "Folder Structure", GerberRecord),
         new("gerber-x2", "Fabrication", "Gerber X2", "Gerber X2 Files", "pcb", "Generate Files", "Folder Structure"),
         new("nc-drill", "Fabrication", "NC Drill", "NC Drill Files", "pcb", "Generate Files", "Folder Structure"),
+        new("odb", "Fabrication", "ODB", "ODB++ Files", "pcb", "Generate Files", "Folder Structure"),
+        new("ipc-2581", "Fabrication", "IPC2581", "IPC-2581 Files", "pcb", "Generate Files", "Folder Structure", Ipc2581Record),
+        // Altium's Simple BOM generator (text and CSV). It stays the fallback of the assembly BOM below.
+        new("bom", "Report", "SimpleBOM", "Simple BOM", "pcb", "Generate Files", "Folder Structure", "Record=SimpleBOMView|SimpleBOMMode=0"),
+        // The assembly BOM (Altium's BOM_PartType report, ActiveBOM data when the project has a BomDoc): a new
+        // BOM_PartType outputer has no report settings and writes nothing (26.12: "Files Generated: 0"), so etch
+        // writes them (BomReportParameters): one line per value, footprint and part number.
+        new("bom-report", "Report", "BOM_PartType", "Bill of Materials", "project", "Generate Files", "Folder Structure", null, new BomReport("csv", BomCsvBatchMode)),
+        new("bom-report-xlsx", "Report", "BOM_PartType", "Bill of Materials (Excel)", "project", "Generate Files", "Folder Structure", null, new BomReport("xlsx", BomXlsxBatchMode)),
     ];
 
     // A new outputer has no configuration record, and Altium then generates nothing useful (Gerber: no layer plotted,
@@ -41,11 +57,44 @@ internal static class OutJobOutputsActions
     private const string StepRecord = "Record=ExportSTEPView|ExportComponentOptions=0|ExportModelsOption=2|ExportHolesOption=0|CanSelectPrimitives=False|IncludeMechanicalPadHoles=False|IncludeElectricalPadHoles=False|IncludeFreePadHoles=False|ExportFoldedBoard=True|ExportFoldedBoardRate=100|ComponentSuffixType=0|ComponentSuffix= |ExportCopperOption=0|ExportCopperLayer=1|ExportPadAndViaBarrelsOnly=False|IgnoreBoardCopperLayerColors=False|ExportAsSinglePart=False";
     private const string PickPlaceRecord = "Record=PickPlaceView|Units=Metric|GenerateCSVFormat=True|GenerateTextFormat=False";
     private const string GerberRecord = "AddToAllLayerClasses.Set= |AddToAllPlots.Set=SerializeLayerHash.Version~2,ClassName~TLayerToBoolean|CentrePlots=False|DrillDrawingSymbol=GraphicsSymbol|DrillDrawingSymbolSize=500000|EmbeddedApertures=True|FilmBorderSize=10000000|FilmXSize=200000000|FilmYSize=160000000|FlashAllFills=False|FlashPadShapes=True|G54OnApertureChange=False|GenerateDRCRulesFile=True|GenerateReliefShapes=True|GerberUnit=Imperial|IncludeUnconnectedMidLayerPads=False|LayerClassesMirror.Set= |LayerClassesPlot.Set= |LeadingAndTrailingZeroesMode=SuppressLeadingZeroes|MaxApertureSize=2500000|MinusApertureTolerance=50|Mirror.Set=SerializeLayerHash.Version~2,ClassName~TLayerToBoolean|MirrorDrillDrawingPlots=False|MirrorDrillGuidePlots=False|NumberOfDecimals=5|OptimizeChangeLocationCommands=True|OriginPosition=Absolute|Panelize=False|Plot.Set=SerializeLayerHash.Version~2,ClassName~TLayerToBoolean,16973830~1,16973832~1,16973834~1,16777217~1,16777218~1,16777219~1,16842751~1,16973835~1,16973833~1,16973831~1,16908289~1,16908295~1,16908301~1,16908303~1,16908304~1,16973837~1,16973848~1,16973849~1|PlotPositivePlaneLayers=False|PlotUsedDrillDrawingLayerPairs=False|PlotUsedDrillGuideLayerPairs=False|PlusApertureTolerance=50|Record=GerberView|SoftwareArcs=False|Sorted=False";
+    // Altium's stock Fabrication OutJob IPC-2581 record (revision B, metric).
+    private const string Ipc2581Record = "Record=IPC2581View|IPC2581Version=B|MeasurementSystem=Metric|FloatingPointPrecision=6|IsWiseSupport=False";
     private const string ConfigurationParameter = "OutputConfigurationParameter1";
+
+    // BOM_PartType report settings (the named parameters of Altium's own BOM outputs: Filter, General, GroupOrder,
+    // SortOrder, VisibleOrder; rules in Etch.ProviderData.BomReportCore). BatchMode selects the file format.
+    internal const int BomCsvBatchMode = Etch.ProviderData.BomReportCore.CsvBatchMode;
+    internal const int BomXlsxBatchMode = Etch.ProviderData.BomReportCore.XlsxBatchMode;
+
+    /// <summary>The named parameters of a new BOM_PartType outputer for one file format (never opens the file, never asks).</summary>
+    internal static (string Name, string Value)[] BomReportParameters(BomReport report) => Etch.ProviderData.BomReportCore.Parameters(report.BatchMode);
+
+    /// <summary>The report's named parameters (first value per name).</summary>
+    private static Dictionary<string, string> ReportValues(WS_Interfaces.IWSM_Outputer outputer) =>
+        Enumerable.Range(0, outputer.DM_ParameterCount()).Select(index => outputer.DM_Parameters(index)).Where(value => value is not null)
+            .GroupBy(value => value!.DM_Name() ?? "", StringComparer.OrdinalIgnoreCase).ToDictionary(group => group.Key, group => group.First()!.DM_Value() ?? "", StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Owned General fields of an existing BOM report that differ from the preset (format, open, ask).</summary>
+    private static (string Field, string Expected, string Actual)[] ReportDrift(WS_Interfaces.IWSM_Outputer outputer, BomReport report) =>
+        Etch.ProviderData.BomReportCore.GeneralDrift(ReportValues(outputer).GetValueOrDefault("General"), report.BatchMode);
+
+    /// <summary>Sets the owned General fields of an existing BOM report; every other parameter and General field is
+    /// written back unchanged, in order.</summary>
+    private static void PatchReport(WS_Interfaces.IWSM_Outputer outputer, BomReport report)
+    {
+        var parameters = Enumerable.Range(0, outputer.DM_ParameterCount()).Select(index => outputer.DM_Parameters(index)).Where(value => value is not null)
+            .Select(value => (Name: value!.DM_Name() ?? "", Value: value.DM_Value() ?? "")).ToList();
+        var general = parameters.FindIndex(item => item.Name.Equals("General", StringComparison.OrdinalIgnoreCase));
+        if (general >= 0) parameters[general] = ("General", Etch.ProviderData.BomReportCore.PatchGeneral(parameters[general].Value, report.BatchMode));
+        else parameters.Add(("General", Etch.ProviderData.BomReportCore.PatchGeneral(null, report.BatchMode)));
+        outputer.DM_ClearParameters();
+        foreach (var (name, value) in parameters)
+            outputer.DM_AddParameter(name, value);
+    }
 
     private const string SchematicSource = "[Project Physical Documents]";
     private const string PcbSource = "[PCB Document]";
-    private static readonly HashSet<string> Skipped = new(StringComparer.Ordinal) { "ipc-2581" };
+    private const string ProjectSource = "[Project]";
 
     internal sealed record Wanted(Preset Preset, string View, string Medium, string? Board = null);
 
@@ -125,7 +174,13 @@ internal static class OutJobOutputsActions
                     group.AddConfiguration(match);
                     outputers.Add(match);
                     match.SetDocumentPath(StoredSource(project, want));
-                    if (want.Preset.Configuration is { } record)
+                    if (want.Preset.Report is { } report)
+                    {
+                        match.DM_ClearParameters();
+                        foreach (var (name, value) in BomReportParameters(report))
+                            match.DM_AddParameter(name, value);
+                    }
+                    else if (ConfigurationRecord(client, project, want) is { } record)
                     {
                         match.DM_ClearParameters();
                         match.DM_AddParameter(ConfigurationParameter, record);
@@ -133,6 +188,8 @@ internal static class OutJobOutputsActions
                 }
                 else if (StaleBoardSource(project, want, match) is not null)
                     match.SetDocumentPath(StoredSource(project, want));
+                if (want.Preset.Report is { } wantedReport && ReportDrift(match, wantedReport).Length > 0)
+                    PatchReport(match, wantedReport);
                 if (!match.GetEnabledForOutputMedium(want.Medium))
                 {
                     if (!match.CanEnableForOutputMedium(medium)) throw new ApiException(422, "OUTPUT_CONTAINER_INCOMPATIBLE", want.View, new { medium = want.Medium });
@@ -161,6 +218,7 @@ internal static class OutJobOutputsActions
                 project_backup = projectBackup,
                 outjob_backup = outjobBackup,
                 outputs,
+                gerber_copper_layers = LastCopperLayers.ToArray(),
                 authority = "IClient.OpenNewDocument (new OutJob), IProject.DM_AddSourceDocument, IWSM_OutputJobDocument.CreateOutputer, IWSM_OutputJob.AddConfiguration/SetProject, IWSM_Outputer.SetDocumentPath/EnableForOutputMedium, native safe-save, close/reopen readback and an empty re-plan"
             });
         }
@@ -178,6 +236,58 @@ internal static class OutJobOutputsActions
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob outputs apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, projectBackup, outjobBackup }); }
             throw new ApiException(422, "OUTJOB_OUTPUTS_APPLY_ROLLED_BACK", "OutJob outputs apply failed; the project and OutJob were restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details });
         }
+    }
+
+    /// <summary>The configuration record of a new outputer: the preset's stock record; for Gerber the plot set carries
+    /// the board's own copper layers (signal layers and internal planes, read from its native layer stack) instead of
+    /// the stock record's four.</summary>
+    private static string? ConfigurationRecord(IClient client, IProject project, Wanted want)
+    {
+        if (want.Preset.Configuration is not { } record || want.Preset.Kind != "gerber")
+            return want.Preset.Configuration;
+        var board = want.Board ?? ProjectBoard(project);
+        var copper = CopperLayerIds(client, board);
+        return Etch.ProviderData.OutputerGenerationCore.GerberRecordWithCopper(record, copper) ?? record;
+    }
+
+    /// <summary>The copper layers of the last Gerber record built (V6 id, native V7 id, plot-set id), for the apply result.</summary>
+    [ThreadStatic] private static List<object>? lastCopperLayers;
+    private static List<object> LastCopperLayers => lastCopperLayers ??= [];
+
+    /// <summary>The V7 ids of the board's copper layers (top, mid signal layers, internal planes, bottom) in stack order.</summary>
+    internal static long[] CopperLayerIds(IClient client, string boardPath)
+    {
+        var opened = IClientHelper.GetDocumentByPath(client, boardPath) is null;
+        if (opened)
+        {
+            AutomationModule.LeaseDocumentPaths([boardPath]);
+            if (IClientHelper.OpenDocument(client, "PCB", boardPath) is null) throw new ApiException(422, "PCBDOC_OPEN_FAILED", boardPath);
+        }
+        try
+        {
+            var board = McadActions.Board(boardPath);
+            var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", boardPath);
+            int top = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"), bottom = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
+            int plane1 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1"), plane16 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
+            var ids = new List<long>();
+            LastCopperLayers.Clear();
+            for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
+            {
+                var v6 = (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
+                var copper = (v6 >= top && v6 <= bottom) || (v6 >= plane1 && v6 <= plane16);
+                if (!copper)
+                    continue;
+                // Every stack layer object is a legacy layer object (as in DesignPcbStateActions); its native V7 id is
+                // used when it is already a plot-set id, else the stock numbering below.
+                long? native = Convert.ToInt64(PCB.IPCB_LayerObjectHelper.V7_LayerID((PCB.IPCB_LayerObject)(object)layer).GetID());
+                var id = Etch.ProviderData.OutputerGenerationCore.GerberLayerId(v6, top, bottom, plane1, native);
+                LastCopperLayers.Add(new { v6, native_id = native, plot_id = id });
+                ids.Add(id);
+            }
+            if (ids.Count < 2) throw new ApiException(422, "BOARD_COPPER_LAYERS_UNREADABLE", boardPath, new { ids });
+            return [.. ids];
+        }
+        finally { if (opened) Close(client, boardPath); }
     }
 
     /// <summary>The operations apply performs, in order; empty when the OutJob already carries every output.</summary>
@@ -216,6 +326,9 @@ internal static class OutJobOutputsActions
                 }
                 if (StaleBoardSource(project, want, match) is { } stale)
                     operations.Add(new { op = "set-source", kind = want.Preset.Kind, name = want.View, current = stale, source = Source(project, want) });
+                // An existing BOM report of this name must write the preset's format without opening or asking.
+                if (want.Preset.Report is { } report && ReportDrift(match, report) is { Length: > 0 } drift)
+                    operations.Add(new { op = "set-report", kind = want.Preset.Kind, name = want.View, format = report.Format, changes = drift.Select(row => new { field = row.Field, expected = row.Expected, current = row.Actual }).ToArray() });
                 if (!match.GetEnabledForOutputMedium(want.Medium))
                     operations.Add(new { op = "enable-output", kind = want.Preset.Kind, name = want.View, container = want.Medium });
             }
@@ -234,10 +347,22 @@ internal static class OutJobOutputsActions
             return wanted.Select(want =>
             {
                 var match = Match(outputers, want) ?? throw new ApiException(422, "OUTJOB_OUTPUT_NOT_READ_BACK", want.View, new { outputs = outputers.Select(value => new { name = value.DM_ViewName(), generator = value.DM_GeneratorName() }).ToArray() });
-                return (object)new { kind = want.Preset.Kind, name = match.DM_ViewName(), generator = match.DM_GeneratorName(), container = want.Medium, enabled = match.GetEnabledForOutputMedium(want.Medium), source = match.DM_GetDocumentPath(), raw_source = match.DM_GetRawDocumentPath(), configuration_record = Enumerable.Range(0, match.DM_ParameterCount()).Select(index => match.DM_Parameters(index)?.DM_Value()).FirstOrDefault(value => value is not null && value.Contains("Record=", StringComparison.Ordinal))?.Split('|').FirstOrDefault(field => field.StartsWith("Record=", StringComparison.Ordinal)) };
+                return (object)new { kind = want.Preset.Kind, name = match.DM_ViewName(), generator = match.DM_GeneratorName(), container = want.Medium, enabled = match.GetEnabledForOutputMedium(want.Medium), source = match.DM_GetDocumentPath(), raw_source = match.DM_GetRawDocumentPath(), configuration_record = Enumerable.Range(0, match.DM_ParameterCount()).Select(index => match.DM_Parameters(index)?.DM_Value()).FirstOrDefault(value => value is not null && value.Contains("Record=", StringComparison.Ordinal))?.Split('|').FirstOrDefault(field => field.StartsWith("Record=", StringComparison.Ordinal)), report = want.Preset.Report is { } report ? ReportReadback(match, report) : null };
             }).ToArray();
         }
         finally { if (opened) Close(client, path); }
+    }
+
+    /// <summary>The BOM report settings read back by name: format, batch mode, grouped and shown columns.</summary>
+    private static object ReportReadback(WS_Interfaces.IWSM_Outputer outputer, BomReport report)
+    {
+        var values = ReportValues(outputer);
+        string Field(string parameter, string field) => Etch.ProviderData.BomReportCore.Field(values.GetValueOrDefault(parameter), field);
+        string[] Columns(string parameter) => (values.GetValueOrDefault(parameter) ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries).Select(item => item.Split('=', 2)[0]).ToArray();
+        var drift = ReportDrift(outputer, report);
+        if (drift.Length > 0)
+            throw new ApiException(422, "OUTJOB_BOM_REPORT_READBACK_MISMATCH", "The BOM report settings did not read back as written.", new { name = outputer.DM_ViewName(), changes = drift.Select(row => new { field = row.Field, expected = row.Expected, actual = row.Actual }).ToArray() });
+        return new { format = report.Format, batch_mode = Field("General", "BatchMode"), open_exported = Field("General", "OpenExported"), show_export_options = Field("General", "ShowExportOptions"), group_columns = Columns("GroupOrder"), columns = Columns("VisibleOrder"), parameters = values.Keys.ToArray() };
     }
 
     private static (IProject Project, string Path, Wanted[] Wanted, string[] Warnings) Inputs(JsonElement parameters)
@@ -253,8 +378,9 @@ internal static class OutJobOutputsActions
         {
             JsonFields.Only(item, "output", "kind", "name", "container", "source");
             var kind = JsonFields.String(item, "kind") ?? throw new ApiException(400, "FIELD_REQUIRED", "outputs[].kind");
-            if (Skipped.Contains(kind)) { warnings.Add($"{kind}: not created (IPC-2581 stays skipped; use Gerber X2 or ODB++ outputs)"); continue; }
-            var preset = Presets.FirstOrDefault(value => value.Kind == kind) ?? throw new ApiException(400, "OUTPUT_KIND_UNSUPPORTED", kind, new { supported = Presets.Select(value => value.Kind).Concat(Skipped).ToArray() });
+            var preset = Presets.FirstOrDefault(value => value.Kind == kind) ?? throw new ApiException(400, "OUTPUT_KIND_UNSUPPORTED", kind, new { supported = Presets.Select(value => value.Kind).ToArray() });
+            if (kind == "ipc-2581")
+                warnings.Add("ipc-2581: while Altium's installed IPC-2581 exporter cannot run, outjob.run skips this output with a loud IPC2581_EXPORTER_BROKEN warning (and refuses boards with negative planes); keep it in its own container so it never stops the other outputs");
             var view = JsonFields.String(item, "name") is { Length: > 0 } name ? name : preset.View;
             var medium = JsonFields.String(item, "container") is { Length: > 0 } container ? container : preset.Medium;
             if (wanted.Any(value => value.View.Equals(view, StringComparison.OrdinalIgnoreCase))) throw new ApiException(400, "OUTPUT_NAME_DUPLICATE", view);
@@ -280,6 +406,7 @@ internal static class OutJobOutputsActions
     {
         var preset = want.Preset;
         if (preset.Source == "schematics") return SchematicSource;
+        if (preset.Source == "project") return ProjectSource;
         if (want.Board is not null) return want.Board;
         _ = ProjectBoard(project);
         return PcbSource;
@@ -290,6 +417,8 @@ internal static class OutJobOutputsActions
     {
         var preset = want.Preset;
         if (preset.Source == "schematics") return SchematicSource;
+        // A project report (the assembly BOM) reads the whole project, as in Altium's stock OutJobs.
+        if (preset.Source == "project") return "";
         // An explicit board (a project with more than one PcbDoc, e.g. a board and its panel) is stored as its full path.
         if (want.Board is not null) return want.Board;
         _ = ProjectBoard(project);
@@ -329,8 +458,12 @@ internal static class OutJobOutputsActions
         return hits.Length > 1 ? throw new ApiException(409, "OUTJOB_OUTPUT_AMBIGUOUS", want.View) : hits.FirstOrDefault();
     }
 
-    /// <summary>Generator identity ignoring case and spaces (the factory takes "Gerber X2"; readback may spell it without the space).</summary>
-    private static bool Same(string? native, string preset) => string.Equals((native ?? "").Replace(" ", ""), preset.Replace(" ", ""), StringComparison.OrdinalIgnoreCase);
+    /// <summary>Generator identity ignoring case and spaces (the factory takes "Gerber X2"; readback may spell it without the space).
+    /// The BOM report is created as "BOM_PartType" and reads back as generator "BOM".</summary>
+    private static bool Same(string? native, string preset) =>
+        string.Equals((native ?? "").Replace(" ", ""), preset.Replace(" ", ""), StringComparison.OrdinalIgnoreCase)
+        || preset == BomReportGenerator && string.Equals(native, "BOM", StringComparison.OrdinalIgnoreCase);
+    private const string BomReportGenerator = "BOM_PartType";
 
     private static IWSM_OutputJobDocument Model(string path)
     {

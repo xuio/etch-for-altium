@@ -850,7 +850,10 @@ internal static class DesignPcbStateActions
                 new
                 {
                     blockers = loss["blockers"]?.DeepClone(),
-                    reviewed_observe_only = loss["reviewed_observe_only"]?.DeepClone()
+                    reviewed_observe_only = loss["reviewed_observe_only"]?.DeepClone(),
+                    hint = loss["blockers"]?.ToJsonString().Contains("PLANE_NET_UNRESOLVED", StringComparison.Ordinal) == true
+                        ? "An internal plane carries a net that has no net resource address. Give every added internal-plane layer its plane_net_address (the address of a net resource in the same bundle) when you add it."
+                        : null
                 });
     }
 
@@ -1529,7 +1532,11 @@ internal static class DesignPcbStateActions
                 dielectric.SetState_DielectricMaterial(Required(dielectricSpec, "material"));
                 dielectric.SetState_DielectricHeight(NativeUnits.NanometersToCoord(Positive(dielectricSpec, "height_nm")));
                 dielectric.SetState_DielectricConstant(Positive(dielectricSpec, "dielectric_constant_ppm") / 1_000_000d);
-                dielectric.SetState_DielectricLossTangent(NonNegative(dielectricSpec, "loss_tangent_ppb") / 1_000_000_000d);
+                var lossTangent = NonNegative(dielectricSpec, "loss_tangent_ppb") / 1_000_000_000d;
+                dielectric.SetState_DielectricLossTangent(lossTangent);
+                if (Math.Abs(dielectric.GetState_DielectricLossTangent() - lossTangent) > 1e-12)
+                    throw new ApiException(422, "LOSS_TANGENT_NOT_WRITABLE", $"Altium kept loss tangent {dielectric.GetState_DielectricLossTangent()} on '{Required(spec, "name")}' after etch wrote {lossTangent}.",
+                        new { layer = Required(spec, "name"), written = lossTangent, read_back = dielectric.GetState_DielectricLossTangent(), stage = "in-memory" });
                 PCB.IPCB_DielectricLayerHelper.SetState_DielectricType(dielectric, (PCB.TDielectricType)RequiredInt(dielectricSpec, "type"));
                 dielectric.SetState_IsStiffener(dielectricSpec["is_stiffener"]?.GetValue<bool>() ?? false);
                 setter();
@@ -1570,7 +1577,13 @@ internal static class DesignPcbStateActions
                 throw new ApiException(422, "LAYER_ID_INVALID", id.ToString());
             var role = Required(layer, "role");
             if ((role == "internal-plane") != IsPlane(id))
-                throw new ApiException(422, "LAYER_ROLE_MISMATCH", Required(layer, "name"));
+            {
+                var expectedRole = IsPlane(id) ? "internal-plane" : "signal";
+                throw new ApiException(422, "LAYER_ROLE_MISMATCH",
+                    $"Layer '{Required(layer, "name")}' (layer_id {id}, {AltiumEnum.NameOf((PCB.TV6_Layer)id)}) needs role '{expectedRole}', not '{role}'. " +
+                    "Internal planes (eV6_InternalPlane1..16) take role 'internal-plane' and a plane_net_address (the address of a net resource, or null for no net); every other copper layer takes 'signal'.",
+                    new { name = Required(layer, "name"), layer_id = id, role, expected_role = expectedRole });
+            }
             if (layer["copper_thickness_nm"]?.GetValue<long>() is long copper && copper <= 0)
                 throw new ApiException(422, "COPPER_THICKNESS_INVALID", copper.ToString());
             if (layer["dielectric"] is JsonObject dielectric)

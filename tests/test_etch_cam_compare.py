@@ -218,3 +218,10 @@ def test_cli_exit_codes(tmp_path):
     (broken / "board.GTL").write_text(gerber(True, drop_n1=True))
     assert etch_cli.main(["cam", "compare", str(path), "--fab", str(broken)]) == 1
     assert etch_cli.main(["cam", "compare", str(path), "--fab", str(tmp_path / "missing")]) == 2
+
+
+def test_altium_negative_plane_polarity_comment_marks_the_layer_negative():
+    text = "G04 #@! TF.FilePolarity,Negative*\n%FSLAX25Y25*%\n%MOIN*%\n%ADD10C,0.01*%\nD10*\nX0Y0D03*\nM02*\n"
+    g = cam.Gerber(text, "b.GP1")
+    assert g.negative and any("negative image (plane layer)" in reason for reason in g.reasons)
+    assert not cam.Gerber(text.replace("Negative", "Positive"), "b.GTL").negative

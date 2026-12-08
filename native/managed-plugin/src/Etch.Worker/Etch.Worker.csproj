@@ -102,6 +102,8 @@
     <Compile Include="..\Etch.Plugin\LibraryPackageActions.cs" Link="LibraryPackageActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryRuleCheckActions.cs" Link="LibraryRuleCheckActions.cs" />
     <Compile Include="..\Etch.Plugin\LibrarySchemaActions.cs" Link="LibrarySchemaActions.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryIrCanonical.cs" Link="LibraryIrCanonical.cs" />
+    <Compile Include="..\Etch.Plugin\CompileTransientRules.cs" Link="CompileTransientRules.cs" />
     <Compile Include="..\Etch.Plugin\SchemaMigrationActions.cs" Link="SchemaMigrationActions.cs" />
     <Compile Include="..\Etch.ProviderData\SchemaMigrationCore.cs" Link="SchemaMigrationCore.cs" />
     <Compile Include="..\Etch.Plugin\LibraryStateActions.cs" Link="LibraryStateActions.cs" />
@@ -127,6 +129,7 @@
     <Compile Include="..\Etch.Plugin\GeometryDistanceActions.cs" Link="GeometryDistanceActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCollisionActions.cs" Link="PcbCollisionActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbPlacementActions.cs" Link="PcbPlacementActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbGroupActions.cs" Link="PcbGroupActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobActions.cs" Link="OutJobActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobMirrorActions.cs" Link="OutJobMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobStateActions.cs" Link="OutJobStateActions.cs" />
@@ -175,6 +178,8 @@
     <Compile Include="..\Etch.Plugin\PcbGridActions.cs" Link="PcbGridActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleActions.cs" Link="PcbRuleActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbDfmFixActions.cs" Link="PcbDfmFixActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbRoutingPathActions.cs" Link="PcbRoutingPathActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbRoutingQualityActions.cs" Link="PcbRoutingQualityActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleImportActions.cs" Link="PcbRuleImportActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleSystem.cs" Link="PcbRuleSystem.cs" />
     <Compile Include="..\Etch.Plugin\PcbBoardConstraintMigration.cs" Link="PcbBoardConstraintMigration.cs" />
@@ -186,6 +191,7 @@
     <Compile Include="..\Etch.Plugin\PcbBoardFinishActions.cs" Link="PcbBoardFinishActions.cs" />
     <Compile Include="..\Etch.Plugin\PanelActions.cs" Link="PanelActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbDiffPairActions.cs" Link="PcbDiffPairActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbInteractiveRouteActions.cs" Link="PcbInteractiveRouteActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderActions.cs" Link="RenderActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderSpeedCore.cs" Link="RenderSpeedCore.cs" />
     <Compile Include="..\Etch.Plugin\RenderHighlight.cs" Link="RenderHighlight.cs" />
@@ -212,6 +218,7 @@
     <Compile Include="..\Etch.Plugin\PcbComponentStateActions.cs" Link="PcbComponentStateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCopperActions.cs" Link="PcbCopperActions.cs" />
     <Compile Include="..\Etch.Plugin\ReadOnlyDocumentGuard.cs" Link="ReadOnlyDocumentGuard.cs" />
+    <Compile Include="..\Etch.Plugin\ReadOnlyJobFlags.cs" Link="ReadOnlyJobFlags.cs" />
     <Compile Include="..\Etch.Plugin\BoardWalkCache.cs" Link="BoardWalkCache.cs" />
     <Compile Include="..\Etch.Plugin\SchLibMutationActions.cs" Link="SchLibMutationActions.cs" />
     <Compile Include="..\Etch.Plugin\StepSemanticIdentity.cs" Link="StepSemanticIdentity.cs" />
@@ -241,6 +248,7 @@
     <Compile Include="..\Etch.Plugin\ActionDialogPolicy.cs" Link="ActionDialogPolicy.cs" />
     <Compile Include="..\Etch.Plugin\DialogAutomationCapture.cs" Link="DialogAutomationCapture.cs" />
     <Compile Include="..\Etch.Plugin\DialogStructuralIdentity.cs" Link="DialogStructuralIdentity.cs" />
+    <Compile Include="..\Etch.Plugin\DialogTextMatch.cs" Link="DialogTextMatch.cs" />
     <EmbeddedResource Include="..\..\..\..\config\dialog-structural-identities.json" LogicalName="Etch.DialogStructures.json" />
     <EmbeddedResource Include="..\..\..\..\config\sch-query-dialect.json" LogicalName="Etch.SchQueryDialect.json" />
     <Compile Include="..\Etch.Plugin\NativeBindings.cs" Link="NativeBindings.cs" />

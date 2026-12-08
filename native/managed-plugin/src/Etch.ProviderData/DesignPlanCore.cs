@@ -79,11 +79,12 @@ public static class DesignPlanCore
             operations.Add(operation);
             if (approved)
                 approvals.Add(tuple.DeepClone());
-            if (!promoted || !approved)
+            var unwritable = UnwritableChange(resourceType, changes);
+            if (!promoted || !approved || unwritable is not null)
             {
                 var blocker = operation.DeepClone().AsObject();
                 blocker["action"] = "blocked";
-                blocker["reason"] = !promoted ? $"writer not promoted for resource_type={resourceType}" : "exact approval tuple is absent";
+                blocker["reason"] = unwritable ?? (!promoted ? $"writer not promoted for resource_type={resourceType}" : "exact approval tuple is absent");
                 blockers.Add(blocker);
             }
         }
@@ -281,6 +282,47 @@ public static class DesignPlanCore
         && before is JsonValue left && after is JsonValue right
         && left.GetValueKind() == System.Text.Json.JsonValueKind.String && right.GetValueKind() == System.Text.Json.JsonValueKind.String
         && PcbLayerNames.Same(left.GetValue<string>(), right.GetValue<string>());
+
+    /// <summary>A change no native setter can make, refused at plan time. Altium 26.12 keeps a dielectric's loss tangent
+    /// at its old value after IPCB_DielectricLayer.SetState_DielectricLossTangent (read back in memory before the save),
+    /// so a desired loss_tangent_ppb that differs from the observed one can never converge.</summary>
+    internal static string? UnwritableChange(string resourceType, JsonArray changes)
+    {
+        if (resourceType != "layer-stack")
+            return null;
+        var paths = changes.Select(change => change?["path"]?.GetValue<string>() ?? "").ToArray();
+        return paths.Any(path => path.EndsWith("/loss_tangent_ppb", StringComparison.Ordinal)) || LossTangentInside(changes)
+            ? "loss_tangent_ppb is not writable through Altium's API (the dielectric keeps its old loss tangent); keep the observed value and set it in Altium's Layer Stack Manager"
+            : null;
+    }
+
+    // A coarse change (a layer added or removed replaces the whole layer list): every desired layer row must keep the
+    // loss tangent its layer has now (0 for a new layer, which is what Altium gives it).
+    private static bool LossTangentInside(JsonArray changes) => changes.Any(change =>
+        change?["path"]?.GetValue<string>() is { } path && !path.EndsWith("/loss_tangent_ppb", StringComparison.Ordinal)
+        && LayerLossTangents(change["before"]) is var before
+        && LayerLossTangents(change["after"]).Any(pair => pair.Value != before.GetValueOrDefault(pair.Key, 0)));
+
+    private static Dictionary<long, long> LayerLossTangents(JsonNode? node)
+    {
+        var values = new Dictionary<long, long>();
+        void Visit(JsonNode? value)
+        {
+            if (value is JsonObject row)
+            {
+                if (row["layer_id"] is JsonValue id && id.TryGetValue<long>(out var layerId)
+                    && row["dielectric"]?["loss_tangent_ppb"] is JsonValue loss && loss.TryGetValue<long>(out var ppb))
+                    values[layerId] = ppb;
+                foreach (var (_, child) in row)
+                    Visit(child);
+            }
+            else if (value is JsonArray array)
+                foreach (var child in array)
+                    Visit(child);
+        }
+        Visit(node);
+        return values;
+    }
 
     private static JsonArray Changes(JsonObject? before, JsonObject after)
     {
