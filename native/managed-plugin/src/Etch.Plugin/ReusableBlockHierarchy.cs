@@ -92,9 +92,9 @@ internal static partial class ReusableBlockActions
         };
     }
 
-    /// <summary>SCHDIR6: every SchDoc this call opens (parent, existing child, readback child) is closed again before it
+    /// <summary>Every SchDoc this call opens (parent, existing child, readback child) is closed again before it
     /// returns. Opening a sheet of a project the call loaded hidden can leave it flagged modified without any edit
-    /// (live SCHDIR5: top sheet + SL_Config_2E); that flag is cleared WITHOUT saving only under the fail-closed
+    /// (live 2026-12-08 on an example project: the top sheet and an existing child); that flag is cleared WITHOUT saving only under the fail-closed
     /// opened-modified rule (disk bytes and in-memory fingerprint unchanged since this call's open), else the sheet stays
     /// open and modified for the job lifecycle to refuse. Sheets open before the call are never touched.</summary>
     internal static object SheetFromSymbol(IClient client, JsonElement parameters, bool apply)

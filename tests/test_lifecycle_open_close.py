@@ -297,7 +297,7 @@ def test_project_loads_clear_only_their_own_transient_flag_and_never_save() -> N
 
 
 def test_sheet_from_symbol_closes_only_sheets_it_opened() -> None:
-    # SCHDIR6 (live): the hidden project load left the parent and an existing child open and modified, so the job
+    # Live 2026-12-08: the hidden project load left the parent and an existing child open and modified, so the job
     # lifecycle failed a successful plan/apply. Every sheet the call opens goes through JobSheets, which closes it again;
     # a modified one is cleared only under the fail-closed opened-modified rule, never for a sheet open before the call.
     source = (PLUGIN / "ReusableBlockHierarchy.cs").read_text(encoding="utf-8")
