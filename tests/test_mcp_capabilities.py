@@ -23,6 +23,8 @@ PERSON_ONLY = {"model apply", "library.model_transform.apply", "release approve"
                "system.upgrade_gate.accept_canary", "schematic.sheet_book.accept",
                # A manual Altium qualification approves writes on the user's word
                "upgrade qualify",
+               # Host-changing actions run only where the owner turned them on (server.json ownerApprovedActions)
+               "system.fault_canary", "system.upgrade_gate.run", "altium.settings.apply",
                # Wrappers that always run a person-only action inherit its step
                "sheets keep", "project complete", "etch_project_complete", "upgrade check",
                # Selftest runs a no-op library.converge on its fixture library
@@ -140,7 +142,9 @@ def test_read_only_refuses_every_non_read_name_and_restricted_exactly_the_person
             refused_restricted.add(name)
         full = authorize(Call(kind, name, {}), "full")
         assert not (isinstance(full, Refusal) and full.code in ("USER_STEP", "READ_ONLY")), (kind, name)
-    assert refused_restricted == PERSON_ONLY == set(etch_mcp_catalog.HUMAN_ONLY)
+    # `settings set` is a user step unless dry_run (a conditional reach of altium.settings.apply), so it is refused with
+    # empty params but is not person-only.
+    assert refused_restricted - {"settings set"} == PERSON_ONLY == set(etch_mcp_catalog.HUMAN_ONLY)
     # Conditional user steps: the restricted-flag params.
     for kind, name, flag in (("tool", "etch_upload_artifact", "overwrite"), ("tool", "etch_clean", "force"),
                              ("verb", "clean", "force"), ("tool", "etch_stage_library_bundle", "overwrite")):

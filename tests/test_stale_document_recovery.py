@@ -67,3 +67,15 @@ def test_close_documents_applies_the_close_decision_and_reports_stale_modified_s
     loop = close[close.index("foreach (var path in requested.OrderBy("):]
     assert loop.index("LifecycleRecovery.CloseDecision(document.GetModified(), IsStale(path), forceModified)") < loop.index("IClientHelper.CloseDocument(")
     assert "skipped_stale_modified = skippedStaleModified" in close
+def _review_close(stale: bool, modified: bool, force: bool) -> str:
+    run = subprocess.run(["dotnet", str(ensure_cli()), "review-rules", "--stale", str(stale).lower(), "--modified",
+                          str(modified).lower(), "--force", str(force).lower()], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)["close"]
+
+
+def test_close_never_drops_unsaved_edits_of_a_document_whose_file_is_gone():
+    assert _review_close(stale=True, modified=False, force=False) == "close"
+    assert _review_close(stale=True, modified=True, force=True) == "skip-stale-modified"
+    assert _review_close(stale=True, modified=True, force=False) == "skip-stale-modified"
+    assert _review_close(stale=False, modified=True, force=False) == "skip-modified"
+    assert _review_close(stale=False, modified=True, force=True) == "close"

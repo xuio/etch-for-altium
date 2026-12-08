@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using DXP;
+using Etch.ProviderData;
 using MBA = RT_MBA;
 using MBA2 = RT_MBA2.SDK;
 
@@ -327,6 +328,9 @@ internal static partial class MultiBoardAssemblyActions
             row["gating"] = !((string?)row["source"] == "etch-native-brep" && (string?)row["kind"] == "contact");
         int Unwaived(string source) => findings.Count(row => (string?)row["source"] == source && (string?)row["disposition"] != "waived" && (bool)row["gating"]!);
         var brepUnwaived = Unwaived("etch-native-brep");
+        // The ids this run reported are the only ones multiboard.assembly.waivers.apply accepts for this MbaDoc hash.
+        try { CollisionWaiverIds.Record(ServerConfig.Root, mbaHash, findings.Select(row => (string)row["collision_id"]!)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
         var nativeUnwaived = Unwaived("native-check-collisions");
         var unwaived = brepUnwaived + nativeUnwaived;
         var contacts = findings.Count(row => !(bool)row["gating"]! && (string?)row["disposition"] != "waived");
@@ -445,6 +449,18 @@ internal static partial class MultiBoardAssemblyActions
                 source = JsonFields.String(value, "source") is string source ? source is "etch-native-brep" or "native-check-collisions" ? source : throw new ApiException(400, "WAIVER_SOURCE_INVALID", source) : null
             });
         }
+        // A waiver names a collision the last validation of this exact MbaDoc reported; an invented id is refused.
+        var requestedIds = values.EnumerateArray().Select(value => Required(value, "collision_id")).ToArray();
+        var unknown = CollisionWaiverIds.UnknownIndexes(ServerConfig.Root, hash, requestedIds)
+            ?? throw new ApiException(409, CollisionWaiverIds.ValidationRequiredCode,
+                "Run multiboard.assembly.validate on this MbaDoc first: waivers name collision ids from the findings of a validation of the same file (sha256).");
+        if (unknown.Length > 0)
+            throw new ApiException(409, CollisionWaiverIds.UnknownCode,
+                "The last multiboard.assembly.validate of this MbaDoc did not report these collision ids; waive only reported findings.", new
+                {
+                    unknown_count = unknown.Length,
+                    waiver_indexes = unknown
+                });
         var body = new
         {
             schema = "org.etch.multiboard-collision-waivers",

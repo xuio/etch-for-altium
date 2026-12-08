@@ -35,7 +35,8 @@
       "params": {
         "allow_other_altium": "value",
         "changes": "value"
-      }
+      },
+      "restricted": "owner-approved"
     },
     {
       "action": "altium.settings.backup_probe",
@@ -716,7 +717,7 @@
     },
     {
       "action": "design.show",
-      "description": "Select and frame one known PCB/schematic object, object record or pcb.drc row in the live editor without hiding other documents; never runs DRC.",
+      "description": "Select and frame one known PCB/schematic object, object record or pcb.drc row in the live editor without hiding other documents (a PcbLib/SchLib: the named footprint/symbol made current); never runs DRC.",
       "effect": "write-host",
       "family": "workspace",
       "maturity": "available",
@@ -4847,7 +4848,8 @@
       "family": "system",
       "maturity": "available",
       "mutating": false,
-      "params": {}
+      "params": {},
+      "restricted": "owner-approved"
     },
     {
       "action": "system.messages_canary",
@@ -4973,7 +4975,8 @@
         "pcblib_path": "design-doc",
         "project_path": "design-doc",
         "schlib_path": "design-doc"
-      }
+      },
+      "restricted": "owner-approved"
     },
     {
       "action": "system.upgrade_gate.status",

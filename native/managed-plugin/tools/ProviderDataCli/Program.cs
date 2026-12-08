@@ -51,10 +51,62 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["decision"] = LifecycleRecovery.CloseDecision(B("modified"), B("stale"), B("force")) }.ToJsonString());
                 return 0;
             }
+            case "job-admission":
+            {
+                // JobAdmission.Check (submit and replay): --action --maturity [--mutating true] [--multiboard-writes true] [--canary a..] [--owner a..].
+                bool Flag(string key) => options.TryGetValue(key, out var values) && values.Contains("true");
+                var refusal = JobAdmission.Check(Required(options, "action"), Flag("mutating"), Required(options, "maturity"),
+                    Flag("multiboard-writes"), options.TryGetValue("canary", out var canary) ? canary : [],
+                    options.TryGetValue("owner", out var owner) ? owner : []);
+                Console.WriteLine(new JsonObject { ["status"] = refusal?.Status, ["code"] = refusal?.Code }.ToJsonString());
+                return 0;
+            }
+            case "review-rules":
+            {
+                // Pure rules behind finalize_focused (FocusedLibrarySource), close_documents (LifecycleRecovery.CloseDecision) and
+                // design.show (ShowTargetKinds): --focused/--library, --stale/--modified/--force (true|false), --path.
+                string? One(string key) => options.TryGetValue(key, out var values) && values.Count > 0 ? values[0] : null;
+                var kind = One("path") is { } showPath ? ShowTargetKinds.DocumentKind(showPath) : null;
+                var allowed = new JsonArray();
+                foreach (var item in kind is null ? [] : ShowTargetKinds.Allowed(kind)) allowed.Add((JsonNode?)item);
+                Console.WriteLine(new JsonObject
+                {
+                    ["library_problem"] = options.ContainsKey("focused") || options.ContainsKey("library") ? FocusedLibrarySource.Problem(One("focused"), One("library")) : null,
+                    ["close"] = options.ContainsKey("modified") ? LifecycleRecovery.CloseDecision(One("modified") == "true", One("stale") == "true", One("force") == "true") : null,
+                    ["show_kind"] = kind,
+                    ["show_allowed"] = allowed,
+                }.ToJsonString());
+                return 0;
+            }
             case "lifecycle-recovery":
             {
                 // LifecycleRecovery.Blocks: does the preflight --finding refuse --action?
                 Console.WriteLine(new JsonObject { ["blocks"] = LifecycleRecovery.Blocks(Required(options, "finding"), Required(options, "action")) }.ToJsonString());
+                return 0;
+            }
+            case "collision-waiver-ids":
+            {
+                // CollisionWaiverIds: --record (ids from a validation) then --request (waiver ids) for --root/--hash.
+                var root = Required(options, "root"); var hash = Required(options, "hash");
+                if (options.TryGetValue("record", out var recorded)) CollisionWaiverIds.Record(root, hash, recorded);
+                var unknown = CollisionWaiverIds.UnknownIndexes(root, hash, options.TryGetValue("request", out var requested) ? requested : []);
+                var indexes = new JsonArray();
+                foreach (var index in unknown ?? []) indexes.Add((JsonNode?)index);
+                Console.WriteLine(new JsonObject { ["validated"] = unknown is not null, ["unknown"] = indexes }.ToJsonString());
+                return 0;
+            }
+            case "owner-approved-action":
+            {
+                // OwnerApprovedActions: the host refusal for --action against server.json ownerApprovedActions (--enabled ...).
+                var enabled = options.TryGetValue("enabled", out var on) ? on : [];
+                var action = Required(options, "action");
+                Console.WriteLine(new JsonObject
+                {
+                    ["guarded"] = OwnerApprovedActions.IsGuarded(action),
+                    ["refusal"] = OwnerApprovedActions.Refusal(action, enabled),
+                    ["config_problem"] = OwnerApprovedActions.ConfigProblem(enabled),
+                    ["code"] = OwnerApprovedActions.Code,
+                }.ToJsonString());
                 return 0;
             }
             case "work-roots-partition":

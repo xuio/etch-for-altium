@@ -3441,7 +3441,11 @@ hiding the operator's other documents (`OpenShownDocument(hideOthers:false)` thr
 foreground lease) and must become the current view (`DOCUMENT_FOCUS_MISMATCH`). A document
 that is not open needs `retain_document_path` equal to `document_path`
 (`SHOW_DOCUMENT_NOT_OPEN`), otherwise the job lifecycle would close it again; a
-`retain_document_path` naming another document is refused (`SHOW_RETAIN_PATH_MISMATCH`). PCB: a 3D view
+`retain_document_path` naming another document is refused (`SHOW_RETAIN_PATH_MISMATCH`). Libraries: a
+`.PcbLib` takes target `{"kind": "footprint", "name": ...}` and a `.SchLib` `{"kind": "symbol", "name": ...}`;
+the library is focused and the named item made current (`FOOTPRINT_NOT_FOUND`, `SYMBOL_NOT_FOUND`,
+`SHOW_LIBRARY_ITEM_NOT_CURRENT`; without `name` the library is only focused). This is the headless setup for
+`ipc_footprint.finalize_focused`. PCB: a 3D view
 is switched to 2D (typed preparation, then `PCB:SwitchTo2D` at animation speed 0; no render
 profile; `PCB_SHOW_REQUIRES_2D`), the selection is cleared and the targets selected (a net:
 its members and the net object), and the union of `BoundingRectangleForSelection` (at least
@@ -4129,6 +4133,8 @@ evaluation or multi-board behaviour (rule sets, advanced/dynamic pour, true-arc
 rendering, zero solder-mask expansion, Z-axis clearance, OpenCASCADE MBA engine,
 polygon repour mode). `etch upgrade check` records the engine settings in its receipt.
 
+`altium.settings.apply`, `system.fault_canary` and `system.upgrade_gate.run` run only on an instance whose `server.json` lists them in `ownerApprovedActions` (default: none); otherwise the job is refused with 403 `OWNER_APPROVAL_REQUIRED` before it is queued.
+
 `altium.settings.apply` takes `{section, key, from, to}` changes. Each `from` must
 equal the current value (`SETTINGS_STALE` otherwise), every write is read back,
 and a value Altium does not adopt (`SETTINGS_WRITE_NOT_ADOPTED`; for example
@@ -4167,6 +4173,8 @@ writes no file for a caller-supplied list, so it is not a backup route yet.
 etch settings get [--engine] [key ...]
 etch settings set [section/]key=value ... [--dry-run]
 ```
+
+`etch settings set` runs `altium.settings.apply`, which is refused (`OWNER_APPROVAL_REQUIRED`) until the instance opts in. To enable: `windows\set-server-json-keys.ps1 -Path <instance config>\server.json -Json '{"ownerApprovedActions":["altium.settings.apply"]}' -Apply` (list only the actions you need); the host re-reads server.json, no restart needed.
 
 ### Enclosure bodies (`pcb.enclosure.plan`, `pcb.enclosure.apply`, schema `org.etch.pcb-enclosure` 1.0.0)
 
@@ -4315,6 +4323,12 @@ How the check works (see `MultiBoardBrepCheck.cs`):
 Finding IDs come from the same `{part_id, component_id, identity}` shape as native
 IDs, so one waiver covers both views of a pair. `waivers.apply` additionally
 accepts `engine` and `source` as provenance.
+`waivers.apply` accepts only collision IDs that the last
+`multiboard.assembly.validate` of the same MbaDoc (same sha256) reported: an
+unknown ID is refused with 409 `COLLISION_ID_UNKNOWN` (`unknown_count`,
+`waiver_indexes`), and without such a validation every waiver is refused with
+409 `COLLISION_VALIDATION_REQUIRED`. Validate keeps the reported IDs in the
+instance state folder (one file per MbaDoc hash, IDs only).
 
 Engine handling:
 

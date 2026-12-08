@@ -48,6 +48,9 @@ which always share one version number.
 - `multiboard.import_children` apply performs each selected difference through `IDifference.DoEcoAction` (all
   validated first). `Action_PerformECOs` opened the Engineering Change Order dialog, which a job cannot show, and failed
   with E_UNEXPECTED as soon as there was something to import.
+- `design.show` accepted only PcbDoc and SchDoc, so `ipc_footprint.finalize_focused` could not be set up without the UI. It now focuses a PcbLib or SchLib and makes the named footprint (`kind: "footprint"`) or symbol (`kind: "symbol"`) current.
+- `multiboard.assembly.waivers.apply` accepted any `collision_id`, including invented ones. It now accepts only ids reported by the last `multiboard.assembly.validate` of the same MbaDoc (`COLLISION_ID_UNKNOWN`, `COLLISION_VALIDATION_REQUIRED`).
+- `system.fault_canary`, `system.upgrade_gate.run` and `altium.settings.apply` were owner-only by documentation alone. The host now refuses them with 403 `OWNER_APPROVAL_REQUIRED` unless the instance's `server.json` lists them in the new `ownerApprovedActions` key (default empty), and MCP restricted and read-only access never run them (`etch settings set` included).
 
 ### Changed
 
@@ -65,6 +68,7 @@ which always share one version number.
   layer.
 - `etch pcb route plan` moves a path end that sits on a corner removed by another path's miter chamfer onto the
   chamfer, and notes the move.
+- Host-changing actions are off by default. `etch settings set` (over MCP in restricted mode as well) and any tool that runs `system.upgrade_gate.run` or `system.fault_canary`, including upgrade-gate maintenance runs, need the instance's `server.json` to list the action in `ownerApprovedActions`; otherwise the host refuses with `OWNER_APPROVAL_REQUIRED`. `etch settings set --dry-run` only plans locally and needs nothing. Enable with `windows\set-server-json-keys.ps1` (see STANDALONE.md); no restart needed.
 
 ## 1.8.4 - 2026-12-08
 

@@ -762,7 +762,9 @@ def test_every_catalog_name_is_classified_against_the_human_only_and_deny_tables
             elif row["kind"] == "action" and not maturity[name].startswith("available"):
                 assert code == "NOT_PROMOTED" and not recorder.ran(), (tool, name)
             elif tool == "etch_exec_read" and not row["read_only"]:
-                assert code == "NOT_READ_ONLY" and not recorder.ran(), (tool, name)
+                # `settings set` without dry_run reaches a person-only action (conditional user step)
+                expected = {"NOT_READ_ONLY", "USER_STEP"} if name == "settings set" else {"NOT_READ_ONLY"}
+                assert code in expected and not recorder.ran(), (tool, name)
             # Denied params are refused on every route, before anything runs.
             recorder = Recorder(monkeypatch)
             denied = call(recorder.server, tool, {"name": name, "params": {"fault_before_member": "m"}})

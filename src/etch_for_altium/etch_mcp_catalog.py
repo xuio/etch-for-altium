@@ -131,6 +131,9 @@ STEPS: dict[str, str] = {
                        "`etch upgrade qualify --manual --family <family> --reason \"...\"` themselves"),
     "profile control": ("starting, stopping or clearing the plugin profiler is the user's step in restricted MCP access: "
                         "read it with etch_profile, or ask the user to run `etch profile start|stop|clear`"),
+    "owner-approved": ("this action changes the Altium host itself (a deliberate fault, the upgrade-gate run, a raw "
+                       "preference write); it runs only for the owner, on a host that lists it in server.json "
+                       "ownerApprovedActions, never over MCP in restricted or read-only access"),
     "sheet-book-accept": ("accepting a sheet book approves its drawing plan; that is a decision only the user makes: "
                           "show the user the plan and let them accept it"),
 }
