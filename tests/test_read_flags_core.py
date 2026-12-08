@@ -1,0 +1,120 @@
+"""Unit tests of the pure decisions behind read-action flag restore, FILE_NOT_FOUND mapping, the rounded-pad Simple
+switch, the group designator sizes and the no-op group re-plan (ProviderDataCli read-flags-check / groups-plan)."""
+
+import copy
+import math
+
+from providerdata_cli import run_json
+from test_pcb_groups import board, derived, plan_input, run
+
+H = "a" * 64
+
+
+def check(*cases):
+    return run_json("read-flags-check", list(cases))
+
+
+def test_refusal_reasons():
+    assert check(
+        {"kind": "refusal", "hash_before": H, "hash_after": H, "fingerprint_before": "1:x", "fingerprint_after": "1:x"},
+        {"kind": "refusal", "hash_before": H, "hash_after": H.upper(), "fingerprint_before": "1:x", "fingerprint_after": "1:x"},
+        {"kind": "refusal", "hash_before": None, "hash_after": H, "fingerprint_before": "1:x", "fingerprint_after": "1:x"},
+        {"kind": "refusal", "hash_before": H, "hash_after": "b" * 64, "fingerprint_before": "1:x", "fingerprint_after": "1:x"},
+        {"kind": "refusal", "hash_before": H, "hash_after": H, "fingerprint_before": None, "fingerprint_after": "1:x"},
+        {"kind": "refusal", "hash_before": H, "hash_after": H, "fingerprint_before": "1:x", "fingerprint_after": "1:y"},
+    ) == [None, None, "file-unreadable", "file-hash-changed", "in-memory-unverifiable", "in-memory-changed"]
+
+
+def test_restore_allowlist():
+    actions = ["pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement", "pcb.inspect",
+               "schematic.inspect", "multiboard.inspect", None]
+    assert check(*({"kind": "restore_allowed", "action": a} for a in actions)) == [True, True, True, False, False, False, False]
+
+
+def test_quoted_path():
+    assert check(
+        {"kind": "quoted_path", "message": "Could not find a part of the path 'C:\\w\\a b.PcbDoc'."},
+        {"kind": "quoted_path", "message": "Could not find file ''."},
+        {"kind": "quoted_path", "message": "no quotes"},
+    ) == ["C:\\w\\a b.PcbDoc", None, None]
+
+
+def test_declared_paths_walk_path_keys_only_absolute_and_deduplicated():
+    params = {"path": "C:\\w\\a.PcbDoc", "artifact_path": "C:\\w\\out.json", "name": "C:\\w\\n.SchDoc",
+              "documents": [{"path": "c:\\W\\A.pcbdoc"}, {"path": "D:/x/s.SchDoc"}], "relative_path": "a.SchDoc",
+              "share_path": "\\\\srv\\s\\b.SchDoc", "paths": ["C:\\w\\c.SchDoc", 3]}
+    docs, every = check({"kind": "declared_paths", "params": params, "extensions": [".PcbDoc", ".SchDoc"]},
+                        {"kind": "declared_paths", "params": params, "extensions": []})
+    assert docs == ["C:\\w\\a.PcbDoc", "D:/x/s.SchDoc", "\\\\srv\\s\\b.SchDoc", "C:\\w\\c.SchDoc"]
+    assert every == ["C:\\w\\a.PcbDoc", "C:\\w\\out.json", "D:/x/s.SchDoc", "\\\\srv\\s\\b.SchDoc", "C:\\w\\c.SchDoc"]
+
+
+def test_missing_file_is_404_only_for_a_declared_path_of_a_read():
+    declared = ["C:\\w\\in\\a.PcbDoc", "C:\\w\\out.json"]
+    cases = [
+        (True, "C:\\w\\in\\a.PcbDoc", True),
+        (True, "c:/w/in/A.PCBDOC", True),
+        (True, "C:\\w\\in", True),          # missing directory of a declared file
+        (True, "C:\\w\\in2", False),        # sibling prefix is not the directory
+        (True, "C:\\Temp\\backup.bak", False),  # internal file
+        (True, "Some.Assembly.dll", False),  # assembly load
+        (True, None, False),
+        (False, "C:\\w\\in\\a.PcbDoc", False),  # mutating action keeps its own failure
+    ]
+    assert check(*({"kind": "missing_declared", "read": r, "missing": m, "declared": declared} for r, m, _ in cases)) \
+        == [want for _, _, want in cases]
+
+
+def test_pad_switches_back_to_simple_only_when_nothing_is_lost():
+    th = {"x_size_internal": 600000, "y_size_internal": 600000, "shape": "Rounded", "mid_x_size_internal": 500000}
+    smd = {"x_size_internal": 600000, "y_size_internal": 400000, "shape": "Rounded"}
+    assert check(
+        {"kind": "pad_simple", "item": dict(smd, pad_mode=0)},
+        {"kind": "pad_simple", "item": dict(smd, pad_mode=1)},
+        {"kind": "pad_simple", "item": smd},  # no pad_mode, identical layers
+        {"kind": "pad_simple", "item": th},   # no pad_mode, mid differs: keeps the stack
+        {"kind": "pad_simple", "item": dict(smd, bottom_shape="Rectangular")},
+        {"kind": "pad_simple", "item": dict(th, pad_mode=0)},  # explicit Simple wins
+    ) == [True, False, True, False, False, True]
+
+
+def test_designator_size_classes_keep_sizes_and_report_clamps():
+    [classes] = check({"kind": "silk_size_classes", "parts": [
+        ["R1", 1_000_000, 150_000], ["R2", 800_000, 100_000], ["R3", 1_000_000, 150_000], ["U1", 6_000_000, 20_000]]})
+    assert [(c["text_height_nm"], c["stroke_width_nm"], c["designators"]) for c in classes] == [
+        (1_000_000, 150_000, ["R1", "R3"]), (800_000, 100_000, ["R2"]), (5_000_000, 50_000, ["U1"])]
+    assert [c["changes"] for c in classes[:2]] == [[], []]
+    assert classes[2]["changes"] == [{"designator": "U1", "from": {"text_height_nm": 6_000_000, "stroke_width_nm": 20_000},
+                                      "to": {"text_height_nm": 5_000_000, "stroke_width_nm": 50_000}}]
+
+
+def _moved(components, moves):
+    """Apply the plan's moves to the component input (rigid move: rotate about the old origin, then translate)."""
+    out = copy.deepcopy(components)
+    by = {c["designator"]: c for c in out}
+    for move in moves:
+        c = by[move["designator"]]
+        (fx, fy), (tx, ty) = move["from"]["at_nm"], move["to"]["at_nm"]
+        turn = math.radians((move["to"]["rotation_udeg"] - move["from"]["rotation_udeg"]) / 1e6)
+
+        def place(p):
+            dx, dy = p[0] - fx, p[1] - fy
+            return [tx + round(dx * math.cos(turn) - dy * math.sin(turn)), ty + round(dx * math.sin(turn) + dy * math.cos(turn))]
+
+        corners = [place(p) for p in c["courtyard_points_nm"]]
+        c["courtyard_points_nm"] = [[min(p[0] for p in corners), min(p[1] for p in corners)],
+                                    [max(p[0] for p in corners), max(p[1] for p in corners)]]
+        for pin in c["pins"]:
+            pin["at_nm"] = place(pin["at_nm"])
+        c["at_nm"], c["rotation_udeg"] = [tx, ty], move["to"]["rotation_udeg"]
+    return out
+
+
+def test_replanning_a_laid_out_board_gives_no_moves(tmp_path):
+    groups = derived(tmp_path)["groups"]
+    first = run("groups-plan", plan_input(groups), tmp_path)
+    assert first["moves"]
+    assert all(m["from"] != m["to"] for m in first["moves"])  # no member is listed without a pose change
+    second = run("groups-plan", plan_input(groups, comps=_moved(board(), first["moves"])), tmp_path)
+    assert second["moves"] == []
+    assert [g["members"] for g in second["groups"]] == [g["members"] for g in first["groups"]]

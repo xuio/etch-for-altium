@@ -493,6 +493,10 @@ public static class GroupsCore
             foreach (var part in groupParts)
             {
                 var rotation = PlacementPlanCore.Normalize(part.Rotation + part.Delta);
+                // A part already at its target pose is not a move: re-planning a laid-out board gives no moves, so a
+                // second apply changes nothing (and re-places no designators).
+                if (part.X == part.LX + ox && part.Y == part.LY + oy && rotation == PlacementPlanCore.Normalize(part.Rotation))
+                    continue;
                 moves.Add(new JsonObject
                 {
                     ["designator"] = part.Designator,

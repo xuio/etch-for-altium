@@ -290,6 +290,7 @@ internal static class PcbActions
             family = ((PCB.TObjectId)objectId).ToString(),
             unique_id = primitive.GetState_UniqueId(),
             name = rule?.GetState_Name() ?? TryString(primitive, "GetState_Name"),
+            rule_kind = rule is null ? null : AltiumEnum.NameOf(PCB.IPCB_RuleHelper.GetState_RuleKind(rule)),
             designator = component is null
                 ? TryString(primitive, "GetState_Designator")
                 : PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? component.GetState_SourceDesignator() ?? "",

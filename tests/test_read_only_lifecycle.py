@@ -31,28 +31,20 @@ def _catalogue() -> list[tuple[str, bool]]:
     return [(name, flag == "true") for name, flag in rows]
 
 
-def _covers(action: str, mutating: bool) -> bool:
-    """Python mirror of ReadOnlyJobFlags.Covers."""
-    return not mutating and not action.startswith("workspace.") and action != "design.show"
+RESTORE_ACTIONS = {"pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement"}
 
 
-def test_covers_rule_matches_the_csharp_source():
+def test_restore_is_limited_to_the_allowlisted_read_actions():
     text = _text("ReadOnlyJobFlags.cs")
     covers = text[text.index("internal static bool Covers("):text.index("internal static ReadOnlyJobFlags? Begin(")]
-    assert "Mutating: false" in covers
-    assert 'StartsWith("workspace.", StringComparison.Ordinal)' in covers and 'action != "design.show"' in covers
-
-
-def test_every_read_action_is_covered_except_workspace_lifecycle_actions():
-    catalogue = _catalogue()
-    assert len(catalogue) > 300
-    reads = [name for name, mutating in catalogue if not mutating]
-    exempt = [name for name in reads if not _covers(name, False)]
-    assert all(name.startswith("workspace.") or name == "design.show" for name in exempt)
-    covered = [name for name in reads if _covers(name, False)]
-    for name in ("pcb.connectivity.inspect", "multiboard.inspect", "design.variant.query", "design.draftsman.query"):
-        assert name in covered
-    assert not any(_covers(name, True) for name, mutating in catalogue if mutating)
+    assert "ReadOnlyFlagsCore.RestoreAllowed(action)" in covers
+    core = (PLUGIN.parent / "Etch.ProviderData/ReadOnlyFlagsCore.cs").read_text(encoding="utf-8")
+    listed = set(re.findall(r'^\s+"([a-z0-9_.]+)",?$', core[core.index("RestoreActions"):core.index("RestoreAllowed")], re.M))
+    assert listed == RESTORE_ACTIONS
+    names = {name for name, _ in _catalogue()}
+    assert RESTORE_ACTIONS <= names
+    # The guard's restore follows the same allowlist (the outermost action), not the guard's free-text label.
+    assert "ReadOnlyFlagsCore.RestoreAllowed(CurrentAction)" in _body(text, "internal static bool TryRestore(")
 
 
 def test_execute_wraps_the_outermost_dispatch_and_attaches_the_report():
@@ -65,13 +57,13 @@ def test_execute_wraps_the_outermost_dispatch_and_attaches_the_report():
     # Finish runs in the finally block: a failed read still restores what it may.
     assert execute.index("finally", dispatch) < finish
     assert "ReadOnlyJobFlags.Attach(result, readOnlyReport)" in execute
+    # A COM error in Finish cannot replace the action's result or error.
+    assert "try { readOnlyReport = readOnlyFlags?.Finish(); }" in execute
 
 
 def test_flag_is_cleared_only_with_unchanged_file_and_fingerprint_and_never_saved():
     text = _text("ReadOnlyJobFlags.cs")
-    refusal = _body(text, "internal static string? Refusal(")
-    for reason in ("file-unreadable", "file-hash-changed", "in-memory-unverifiable", "in-memory-changed"):
-        assert f'"{reason}"' in refusal
+    assert "ReadOnlyFlagsCore.Refusal(" in text  # behaviour: test_read_flags_core.py
     finish = _body(text, "internal JsonObject? Finish()")
     assert finish.index("Refusal(") < finish.index("SetModified(false)")
     assert "DoSafeFileSave" not in text and "SetModified(true)" not in text
@@ -81,6 +73,12 @@ def test_flag_is_cleared_only_with_unchanged_file_and_fingerprint_and_never_save
     assert "document.GetModified()" in begin  # only documents that were clean when the read began
     fingerprint = _body(text, "internal static string? Fingerprint(")
     assert '"eViolationObject"' in fingerprint and '"eConnectionObject"' in fingerprint
+    # Same-size edits: text strings, designator/comment, rule descriptors; SchDoc strings and parameter values.
+    assert "PcbContent(value)" in fingerprint and "SchContent(path)" in fingerprint
+    pcb = _body(text, "private static string PcbContent(")
+    for getter in ("text.GetState_Text()", "GetState_Comment(component)", "rule.GetState_DescriptorString()", "rule.GetState_Scope1Expression()"):
+        assert getter in pcb
+    assert "parameter.GetState_Name()" in text and "SchIterator_Create(component)" in text
 
 
 def test_guarded_inspections_restore_a_flag_only_change():
@@ -92,9 +90,12 @@ def test_guarded_inspections_restore_a_flag_only_change():
 def test_missing_input_file_is_a_404_not_a_native_failure():
     text = _text("ManagedActions.cs")
     missing = _body(text, "internal static ApiException? MissingFile(")
-    assert 'new ApiException(404, "FILE_NOT_FOUND"' in missing
-    assert "FileNotFoundException" in missing and "DirectoryNotFoundException" in missing and "InnerException" in missing
-    assert "when (outermost && MissingFile(error) is { } missing)" in _body(text, "internal static object Execute(")
+    assert 'new ApiException(404, "FILE_NOT_FOUND", current.Message, new { path }, error)' in missing  # original kept as inner
+    assert "ReadOnlyFlagsCore.MissingIsDeclared(read, path, ReadOnlyFlagsCore.DeclaredPaths(parameters))" in missing
+    assert "Mutating: false" in missing
+    assert "when (outermost && MissingFile(error, action, parameters) is { } missing)" in _body(text, "internal static object Execute(")
+    for source in (PLUGIN / "MainThreadDispatcher.cs", PLUGIN.parent / "Etch.Worker/WorkerApiModels.cs"):
+        assert "Exception? inner = null) : Exception(message, inner)" in source.read_text(encoding="utf-8")
 
 
 def test_worker_compiles_the_new_source():

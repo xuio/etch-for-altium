@@ -29,7 +29,7 @@ def test_simple_rounded_pad_returns_to_simple_mode_after_the_stack_writes():
     assert local < last_corner < simple < body.index("InvalidateSizeShape()")
     # Only a pad the plan declares Simple goes back; an explicit local stack (pad_mode 1) keeps its mode.
     guard = body[body.rindex("if", 0, simple):simple]
-    assert 'JsonFields.Int(item, "pad_mode", 0) == 0' in guard
+    assert "PadModeCore.SwitchBackToSimple(item)" in guard  # behaviour: test_read_flags_core.py
 
 
 def test_readback_still_compares_pad_mode_exactly():

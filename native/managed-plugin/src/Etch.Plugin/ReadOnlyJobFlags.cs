@@ -8,13 +8,16 @@ using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
-/// <summary>Read actions (catalogue Mutating=false) must leave Altium's modified flags as they found them. Some native
-/// reads set the flag of a document they only looked at (a connectivity refresh, DRC markers, a cache rebuild), and the
-/// next close then refuses with UNSAVED_DOCUMENT_CHANGES. Before the action this records, for every declared document
-/// that is already open and not modified, its on-disk hash and an in-memory design fingerprint; afterwards a flag that
-/// became set is cleared only when both are unchanged (nothing was saved and no design object changed, so no operator
-/// edit made during the job's message pump can be lost). Otherwise the flag stays and the reason is reported.
-/// Nothing is ever saved. Documents the action opened itself stay with the job lifecycle's opened-modified rule.</summary>
+/// <summary>Some native reads set Altium's modified flag on a document they only looked at (a connectivity refresh, DRC
+/// markers), and the next close then refuses with UNSAVED_DOCUMENT_CHANGES. For the read actions in
+/// ReadOnlyFlagsCore.RestoreActions only, this records before the action, for every declared .PcbDoc/.SchDoc that is
+/// already open and not modified, its on-disk hash and an in-memory fingerprint; afterwards a flag that became set is
+/// cleared only when both are unchanged. The fingerprint covers, per PCB object, id, kind, layer, net, bounding box, via
+/// size, text strings, component designator and comment, and rule name/enabled/comment/scopes/descriptor; per SchDoc
+/// object, id, UniqueId, bounding box, and every label/text-frame/parameter string at sheet level and inside components.
+/// An edit those fields do not see (Altium's undo depth is not readable through the API) is not detected, which is why
+/// the restore is limited to the listed actions. Otherwise the flag stays and the reason is reported. Nothing is ever
+/// saved. Documents the action opened itself stay with the job lifecycle's opened-modified rule.</summary>
 internal sealed class ReadOnlyJobFlags
 {
     internal const string ResultKey = "read_only_modified_flags";
@@ -28,9 +31,11 @@ internal sealed class ReadOnlyJobFlags
         this.entries = entries;
     }
 
-    /// <summary>Workspace actions open, show and close documents on purpose; they are not reads of a design.</summary>
-    internal static bool Covers(string action) =>
-        CapabilityCatalog.Find(action) is { Mutating: false } && !action.StartsWith("workspace.", StringComparison.Ordinal) && action != "design.show";
+    /// <summary>The outermost catalogue action running on this thread (set by ManagedActions.Execute): the
+    /// ReadOnlyDocumentGuard restore applies only while it is one of ReadOnlyFlagsCore.RestoreActions.</summary>
+    [ThreadStatic] internal static string? CurrentAction;
+
+    internal static bool Covers(string action) => ReadOnlyFlagsCore.RestoreAllowed(action);
 
     internal static ReadOnlyJobFlags? Begin(IClient client, string action, JsonElement parameters)
     {
@@ -77,63 +82,37 @@ internal sealed class ReadOnlyJobFlags
     /// and design fingerprint are unchanged. True when the flag is now clear.</summary>
     internal static bool TryRestore(IServerDocument document, string path, string hashBefore, string hashAfter, string? fingerprintBefore)
     {
-        if (Refusal(hashBefore, hashAfter, fingerprintBefore, Fingerprint(path)) is not null)
+        if (!ReadOnlyFlagsCore.RestoreAllowed(CurrentAction) || Refusal(hashBefore, hashAfter, fingerprintBefore, Fingerprint(path)) is not null)
             return false;
         document.SetModified(false);
         return !document.GetModified();
     }
 
-    /// <summary>Null when the flag may be cleared: the file on disk and the in-memory design are both unchanged.</summary>
-    internal static string? Refusal(string? hashBefore, string? hashAfter, string? fingerprintBefore, string? fingerprintAfter)
-    {
-        if (string.IsNullOrWhiteSpace(hashBefore) || string.IsNullOrWhiteSpace(hashAfter))
-            return "file-unreadable";
-        if (!string.Equals(hashBefore, hashAfter, StringComparison.OrdinalIgnoreCase))
-            return "file-hash-changed";
-        if (string.IsNullOrWhiteSpace(fingerprintBefore) || string.IsNullOrWhiteSpace(fingerprintAfter))
-            return "in-memory-unverifiable";
-        return string.Equals(fingerprintBefore, fingerprintAfter, StringComparison.Ordinal) ? null : "in-memory-changed";
-    }
+    internal static string? Refusal(string? hashBefore, string? hashAfter, string? fingerprintBefore, string? fingerprintAfter) =>
+        ReadOnlyFlagsCore.Refusal(hashBefore, hashAfter, fingerprintBefore, fingerprintAfter);
 
     internal static object Attach(object result, JsonObject? report)
     {
         if (report is null)
             return result;
-        var node = result as JsonObject ?? JsonSerializer.SerializeToNode(result, JsonOptions.Default) as JsonObject;
-        if (node is null)
-            return result;
+        var serialized = result as JsonNode ?? JsonSerializer.SerializeToNode(result, JsonOptions.Default);
+        if (serialized is not JsonObject node)
+            return new JsonObject { ["result"] = serialized?.DeepClone(), ["resource_actuals"] = new JsonObject { [ResultKey] = report } };
         var actuals = node["resource_actuals"] as JsonObject ?? new JsonObject();
         actuals[ResultKey] = report;
         node["resource_actuals"] = actuals;
         return node;
     }
 
-    private static IEnumerable<string> DeclaredDocuments(JsonElement parameters)
-    {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        Walk(parameters, null);
-        return seen;
-        void Walk(JsonElement node, string? key)
-        {
-            if (node.ValueKind == JsonValueKind.Object)
-                foreach (var property in node.EnumerateObject())
-                    Walk(property.Value, property.Name);
-            else if (node.ValueKind == JsonValueKind.Array)
-                foreach (var item in node.EnumerateArray())
-                    Walk(item, key);
-            else if (node.ValueKind == JsonValueKind.String && key?.Contains("path", StringComparison.OrdinalIgnoreCase) == true
-                && node.GetString() is { Length: > 0 } value && Path.IsPathFullyQualified(value)
-                && Path.GetExtension(value).ToLowerInvariant() is ".pcbdoc" or ".schdoc")
-                seen.Add(Path.GetFullPath(value));
-        }
-    }
+    private static IEnumerable<string> DeclaredDocuments(JsonElement parameters) =>
+        ReadOnlyFlagsCore.DeclaredPaths(parameters, ".PcbDoc", ".SchDoc").Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Design objects of a loaded PcbDoc (violation markers and connection lines excluded: they are what a read
     /// refreshes) or a loaded SchDoc; null when the document cannot be read.</summary>
     internal static string? Fingerprint(string path)
     {
         if (path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
-            return OpenedModifiedDocuments.InMemoryFingerprint(path);
+            return OpenedModifiedDocuments.InMemoryFingerprint(path) is { } shape && SchContent(path) is { } content ? shape + "+" + content : null;
         if (!path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) || PCB.GlobalVars.PCBServer is not { } server)
             return null;
         try
@@ -153,7 +132,7 @@ internal sealed class ReadOnlyJobFlags
                 {
                     if (skip.Contains(value.Internal_GetState_ObjectID()))
                         continue;
-                    text.Append(PcbBoardFinishActions.Fingerprint(board, value)).Append('\n');
+                    text.Append(PcbBoardFinishActions.Fingerprint(board, value)).Append('|').Append(PcbContent(value)).Append('\n');
                     count++;
                 }
             }
@@ -162,4 +141,68 @@ internal sealed class ReadOnlyJobFlags
         }
         catch (Exception error) when (error is not ApiException) { return null; }
     }
+    /// <summary>What a same-size edit changes on a PCB object: text strings, component designator and comment, and rule
+    /// name, enabled state, comment, scopes and descriptor (the descriptor carries the rule's values).</summary>
+    private static string PcbContent(PCB.IPCB_Primitive value)
+    {
+        switch (value)
+        {
+            case PCB.IPCB_Text text:
+                return "t:" + text.GetState_Text();
+            case PCB.IPCB_Component component:
+                return "c:" + PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() + "\u001f" + PCB.IPCB_ComponentHelper.GetState_Comment(component)?.GetState_Text();
+            case PCB.IPCB_Rule rule:
+                return "r:" + rule.GetState_Name() + "\u001f" + rule.GetState_DRCEnabled() + "\u001f" + rule.GetState_Comment() + "\u001f" + rule.GetState_Scope1Expression()
+                    + "\u001f" + rule.GetState_Scope2Expression() + "\u001f" + rule.GetState_DescriptorString();
+            default:
+                return "";
+        }
+    }
+
+    /// <summary>SHA-256 over the strings of a loaded SchDoc: every label/text/parameter string at sheet level and every
+    /// component's designator, comment and parameter name=value. Null when it cannot be read.</summary>
+    private static string? SchContent(string path)
+    {
+        if (SCH.GlobalVars.SchServer is not { } server)
+            return null;
+        try
+        {
+            if (SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) is not { } schematic)
+                return null;
+            var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic);
+            if (iterator is null)
+                return null;
+            var text = new StringBuilder();
+            try
+            {
+                for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                {
+                    text.Append(SchStrings(value)).Append('\n');
+                    if (value is not SCH.ISch_Component component)
+                        continue;
+                    var children = SCH.ISch_BasicContainerHelper.SchIterator_Create(component);
+                    if (children is null)
+                        return null;
+                    try
+                    {
+                        for (var child = SCH.ISch_IteratorHelper.FirstSchObject(children); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(children))
+                            text.Append(' ').Append(SchStrings(child));
+                    }
+                    finally { var ownedChildren = children; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(component, ref ownedChildren); }
+                    text.Append('\n');
+                }
+            }
+            finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
+            return "s:sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant();
+        }
+        catch (Exception error) when (error is not ApiException) { return null; }
+    }
+
+    private static string SchStrings(SCH.ISch_BasicContainer value) => value switch
+    {
+        SCH.ISch_Parameter parameter => "p:" + parameter.GetState_Name() + "=" + parameter.GetState_Text(),
+        SCH.ISch_Label label => "l:" + label.GetState_Text(),
+        SCH.ISch_TextFrame frame => "f:" + frame.GetState_Text(),
+        _ => ""
+    };
 }

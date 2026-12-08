@@ -27,11 +27,21 @@ def test_apply_places_designators_after_the_pose_readback_and_before_the_final_d
     silk = apply.index("PcbBoardFinishActions.SilkscreenApply(client")
     assert readback < silk < apply.index("var drcAfter")
     call = apply[silk:apply.index("var drcAfter")]
-    assert "expected_sha256 = PcbTopologyActions.Hash(context.Path)" in call and "auto = new { }" in call
-    assert 'move["designator"]' in call  # only the moved parts
+    assert "expected_sha256 = PcbTopologyActions.Hash(context.Path)" in call
+    # One run per current designator size (only the moved parts); clamped sizes are reported.
+    assert "SilkPlacementCore.SizeClasses(DesignatorSizes(reopened, moves))" in apply
+    assert "auto = new { text_height_nm = size.TextHeightNm, stroke_width_nm = size.StrokeWidthNm }" in call
+    assert "size_changes" in apply
     assert ".AutoPosition_NameComment()" not in SOURCE.read_text(encoding="utf-8")  # measured worse than the placer
 
 
 def test_drc_summary_counts_silk_rows():
     drc = _body(SOURCE.read_text(encoding="utf-8"), "static object Drc(IClient client, string path)")
-    assert "silk_rows =" in drc and '"Silk"' in drc and '"Text"' in drc
+    assert "silk_rows =" in drc and '"Silk"' not in drc
+    assert '"eRule_SilkToSilkClearance" or "eRule_SilkToSolderMaskClearance"' in drc
+
+
+def test_apply_without_moves_is_a_no_op():
+    apply = _body(SOURCE.read_text(encoding="utf-8"), "internal static object Apply(")
+    noop = apply.index('status = "no-op"')
+    assert apply.index("moves.Length == 0") < noop < apply.index("PcbTopologyActions.Backup(context.Path)")

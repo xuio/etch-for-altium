@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -28,10 +29,12 @@ internal static class ManagedActions
         JsonObject? readOnlyReport = null;
         try
         {
+            if (outermost)
+                ReadOnlyJobFlags.CurrentAction = action;
             readOnlyFlags = outermost ? ReadOnlyJobFlags.Begin(client, action, parameters) : null;
             result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));
         }
-        catch (Exception error) when (outermost && MissingFile(error) is { } missing)
+        catch (Exception error) when (outermost && MissingFile(error, action, parameters) is { } missing)
         {
             throw missing;
         }
@@ -39,34 +42,38 @@ internal static class ManagedActions
         {
             _executeDepth--;
             BoardWalkCache.Exit(walkSharing, outermost);
-            readOnlyReport = readOnlyFlags?.Finish();
+            // A COM error while restoring a flag must not replace the action's own result or error.
+            try { readOnlyReport = readOnlyFlags?.Finish(); }
+            catch (Exception error) when (error is not OutOfMemoryException) { readOnlyReport = new JsonObject { ["restore_error"] = error.Message }; }
+            if (outermost)
+                ReadOnlyJobFlags.CurrentAction = null;
         }
         if (outermost)
             RenderActions.ThrowIfDisplayRestoreFailed();
         return ReadOnlyJobFlags.Attach(result, readOnlyReport);
     }
 
-    /// <summary>A missing input file is the caller's bad path, not a native failure: 404 FILE_NOT_FOUND naming the path
-    /// (also when a native wrapper carries the .NET exception as its inner exception).</summary>
-    internal static ApiException? MissingFile(Exception error)
+    /// <summary>A missing input file the caller declared, in a read action, is the caller's bad path: 404 FILE_NOT_FOUND
+    /// naming the path, with the original exception kept as the inner exception (also when a native wrapper carries the
+    /// .NET exception as its inner exception). Any other missing file stays the action's own failure.</summary>
+    internal static ApiException? MissingFile(Exception error, string action, JsonElement parameters)
     {
         for (var current = error; current is not null; current = current.InnerException)
         {
             if (current is ApiException)
                 return null;
             if (current is FileNotFoundException or DirectoryNotFoundException)
-                return new ApiException(404, "FILE_NOT_FOUND", current.Message, new { path = (current as FileNotFoundException)?.FileName ?? QuotedPath(current.Message) });
+            {
+                var path = (current as FileNotFoundException)?.FileName ?? ReadOnlyFlagsCore.QuotedPath(current.Message);
+                var read = CapabilityCatalog.Find(action) is { Mutating: false };
+                return ReadOnlyFlagsCore.MissingIsDeclared(read, path, ReadOnlyFlagsCore.DeclaredPaths(parameters))
+                    ? new ApiException(404, "FILE_NOT_FOUND", current.Message, new { path }, error)
+                    : null;
+            }
         }
         return null;
     }
 
-    /// <summary>.NET names the missing path in single quotes ("Could not find a part of the path 'C:\\x'.").</summary>
-    private static string? QuotedPath(string message)
-    {
-        var start = message.IndexOf('\'');
-        var end = message.LastIndexOf('\'');
-        return start >= 0 && end > start + 1 ? message[(start + 1)..end] : null;
-    }
     [ThreadStatic] private static int _executeDepth;
 
     private static object Dispatch(IClient client, string action, JsonElement parameters) => action switch
