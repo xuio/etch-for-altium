@@ -328,29 +328,37 @@ internal static class ChangeSetActions
     {
         var decision = ChangeSetEndCore.Decide(resource.open, resource.kind, rolledBack);
         var flagCleared = false;
+        var step = ChangeSetEndCore.EndFailed;
         try
         {
             var document = IClientHelper.GetDocumentByPath(client, resource.path);
             if (decision.Reopen && document is null)
             {
+                step = ChangeSetEndCore.ReopenFailed;
                 document = IClientHelper.OpenDocument(client, decision.OpenKind!, resource.path);
                 if (document is null)
                     return EndReport(resource, ChangeSetEndCore.ReopenFailed, flagCleared, "open returned no document");
             }
+            step = ChangeSetEndCore.EndFailed;
             if (document is not null && document.GetModified() && HashFile(resource.path).Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
             {
                 document.SetModified(false);
                 flagCleared = !document.GetModified();
             }
             if (decision.Close && document is not null)
+            {
+                step = ChangeSetEndCore.CloseFailed;
                 Close(client, resource.path);
+                step = ChangeSetEndCore.EndFailed;
+            }
             var state = decision.UnavailableState is { } unavailable && document is null ? unavailable
                 : ChangeSetEndCore.State(resource.open, document is not null, document?.GetModified() ?? false);
             return EndReport(resource, state, flagCleared, null);
         }
         catch (Exception error)
         {
-            return EndReport(resource, decision.Close ? ChangeSetEndCore.CloseFailed : ChangeSetEndCore.ReopenFailed, flagCleared, error.Message);
+            // The step that threw: reopen, close, or any other end step (hash, flag read/clear).
+            return EndReport(resource, step, flagCleared, error.Message);
         }
     }
 

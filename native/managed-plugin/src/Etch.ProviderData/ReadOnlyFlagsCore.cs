@@ -113,6 +113,8 @@ public static class ChangeSetEndCore
     public const string OpenModified = "open-modified";
     public const string ReopenFailed = "reopen-failed";
     public const string CloseFailed = "close-failed";
+    /// <summary>A step other than reopen or close failed (file hash, modified flag read or clear).</summary>
+    public const string EndFailed = "end-failed";
     public const string ClosedNotReopenable = "closed-not-reopenable";
 
     /// <summary>reopen: open the document again (with OpenKind) when the end finds it closed; close: close it;

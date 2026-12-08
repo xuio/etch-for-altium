@@ -33,7 +33,11 @@ def test_end_resource_never_throws_and_reports_its_state():
     text = (PLUGIN / "ChangeSetActions.cs").read_text(encoding="utf-8")
     end = _body(text, "private static object EndResource(")
     assert "ChangeSetEndCore.Decide(resource.open, resource.kind, rolledBack)" in end
-    assert "catch (Exception error)" in end and "ChangeSetEndCore.CloseFailed" in end and "throw" not in end
+    assert "catch (Exception error)" in end and "throw" not in end
+    # The reported state names the failing step: reopen, close, or end (hash / flag); not reopen-failed by default.
+    assert "var step = ChangeSetEndCore.EndFailed;" in end and "EndReport(resource, step, flagCleared, error.Message)" in end
+    assert end.index("step = ChangeSetEndCore.ReopenFailed;") < end.index("IClientHelper.OpenDocument(")
+    assert end.index("step = ChangeSetEndCore.CloseFailed;") < end.index("Close(client, resource.path)")
     assert end.index("Equals(expectedHash") < end.index("SetModified(false)")
     assert "DoSafeFileSave" not in end
     assert 'throw new ApiException(400, "DUPLICATE_RESOURCE_PATH", path)' in _body(text, "private static Resource[] ReadResources(")

@@ -18,44 +18,44 @@ internal static partial class MultiBoardActions
         JsonObject? dependencies = null;
         try
         {
-        var context = Open(client, path);
-        var data = context.Module.GetDocumentDataByPath(path) ?? context.ServerDocument?.GetData() ?? throw new ApiException(422, "MULTIBOARD_DATA_UNAVAILABLE", path, new
-        {
-            module_type = context.Module.GetType().FullName,
-            client_document_type = context.ClientDocument.GetType().FullName
-        });
-        var modules = Rows(data, "GetModuleCount", "GetModule", Module);
-        var virtualModules = Rows(data, "GetVirtualModuleCount", "GetVirtualModule", Module);
-        var connections = Rows(data, "GetConnectionCount", "GetConnection", Connection);
-        var conflicts = Rows(data, "GetConflictCount", "GetConflict", Summary);
-        var harnesses = Rows(data, "GetHarnessDefinitionCount", "GetHarnessDefinition", Summary);
-        var drawingObjects = context.ServerDocument is null ? [] : (Call(context.ServerDocument, "GetAllDrawingObjects") as System.Collections.IEnumerable)?.Cast<object>().ToArray() ?? [];
-        var drawingObjectTypes = drawingObjects.GroupBy(value => value.GetType().FullName ?? value.GetType().Name).Select(group => new { native_type = group.Key, count = group.Count() }).OrderBy(value => value.native_type).ToArray();
-        var drawingSample = drawingObjects.FirstOrDefault(value => (value.GetType().FullName ?? value.GetType().Name).Contains("Module", StringComparison.OrdinalIgnoreCase)) ?? drawingObjects.FirstOrDefault();
-        var drawingDocument = context.ServerDocument is null ? null : Call(context.ServerDocument, "GetCurrentDocument");
-        var contract = JsonFields.Bool(parameters, "include_native_contract", false) ? Contract(data, modules.Length != 0, connections.Length != 0, drawingSample, drawingDocument, context.ClientDocument, context.ServerDocument) : null;
-        var result = new
-        {
-            schema = "org.etch.multiboard-native",
-            version = "1.0.0",
-            connection_detail = ReOverlay.Current?.MultiBoard is null ? "omitted: physical connections and endpoints need the private overlay (public build)" : "full",
-            path,
-            sha256 = Hash(path),
-            document = Summary(data),
-            modules,
-            virtual_modules = virtualModules,
-            connections,
-            conflicts,
-            harness_definitions = harnesses,
-            drawing_object_count = drawingObjects.Length,
-            drawing_object_types = drawingObjectTypes,
-            native_contract = contract,
-            authority = "AD26 SystemDesigner server ISystemDesignServerModule/ISystemDesignServerDocument/ISdDocument typed native data model"
-        };
-        var node = JsonSerializer.SerializeToNode(result, JsonOptions.Default)!.AsObject();
-        dependencies = CloseOpenedDependencies(client, path, openBefore);
-        node["dependencies"] = dependencies;
-        return InspectionArtifacts.Complete(parameters, node);
+            var context = Open(client, path);
+            var data = context.Module.GetDocumentDataByPath(path) ?? context.ServerDocument?.GetData() ?? throw new ApiException(422, "MULTIBOARD_DATA_UNAVAILABLE", path, new
+            {
+                module_type = context.Module.GetType().FullName,
+                client_document_type = context.ClientDocument.GetType().FullName
+            });
+            var modules = Rows(data, "GetModuleCount", "GetModule", Module);
+            var virtualModules = Rows(data, "GetVirtualModuleCount", "GetVirtualModule", Module);
+            var connections = Rows(data, "GetConnectionCount", "GetConnection", Connection);
+            var conflicts = Rows(data, "GetConflictCount", "GetConflict", Summary);
+            var harnesses = Rows(data, "GetHarnessDefinitionCount", "GetHarnessDefinition", Summary);
+            var drawingObjects = context.ServerDocument is null ? [] : (Call(context.ServerDocument, "GetAllDrawingObjects") as System.Collections.IEnumerable)?.Cast<object>().ToArray() ?? [];
+            var drawingObjectTypes = drawingObjects.GroupBy(value => value.GetType().FullName ?? value.GetType().Name).Select(group => new { native_type = group.Key, count = group.Count() }).OrderBy(value => value.native_type).ToArray();
+            var drawingSample = drawingObjects.FirstOrDefault(value => (value.GetType().FullName ?? value.GetType().Name).Contains("Module", StringComparison.OrdinalIgnoreCase)) ?? drawingObjects.FirstOrDefault();
+            var drawingDocument = context.ServerDocument is null ? null : Call(context.ServerDocument, "GetCurrentDocument");
+            var contract = JsonFields.Bool(parameters, "include_native_contract", false) ? Contract(data, modules.Length != 0, connections.Length != 0, drawingSample, drawingDocument, context.ClientDocument, context.ServerDocument) : null;
+            var result = new
+            {
+                schema = "org.etch.multiboard-native",
+                version = "1.0.0",
+                connection_detail = ReOverlay.Current?.MultiBoard is null ? "omitted: physical connections and endpoints need the private overlay (public build)" : "full",
+                path,
+                sha256 = Hash(path),
+                document = Summary(data),
+                modules,
+                virtual_modules = virtualModules,
+                connections,
+                conflicts,
+                harness_definitions = harnesses,
+                drawing_object_count = drawingObjects.Length,
+                drawing_object_types = drawingObjectTypes,
+                native_contract = contract,
+                authority = "AD26 SystemDesigner server ISystemDesignServerModule/ISystemDesignServerDocument/ISdDocument typed native data model"
+            };
+            var node = JsonSerializer.SerializeToNode(result, JsonOptions.Default)!.AsObject();
+            dependencies = CloseOpenedDependencies(client, path, openBefore);
+            node["dependencies"] = dependencies;
+            return InspectionArtifacts.Complete(parameters, node);
         }
         finally
         {
