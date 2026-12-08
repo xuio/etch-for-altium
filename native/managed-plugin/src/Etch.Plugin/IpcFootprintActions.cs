@@ -290,7 +290,13 @@ internal static class IpcFootprintActions
         var session = new SessionRecord(sessionId, DateTimeOffset.UtcNow, "running", null, null, expectsNative3d);
         // Lease first, then the empty check (a run finishing between the two could otherwise leave its output here).
         var runStart = IpcOutputCleanup.BeginRun(request.OutputDirectory, request.ProbeOnly, () => AutomationModule.BeginExclusiveOperation("ipc-native-batch"));
-        var lease = runStart.Lease;
+        if (runStart.NonEmptyEntries is { } entries)
+            throw new ApiException(409, "IPC_OUTPUT_DIRECTORY_NOT_EMPTY", "Native IPC batch generation requires a fresh empty output directory; a failed or canceled run removes only its own output, so these entries are from a successful run, another tool, or files Altium still held open. Use a new output_directory or empty this one.", new
+            {
+                request.OutputDirectory,
+                entries
+            });
+        var lease = runStart.Lease!;
         var ownedLibraries = BatchLibraryPaths(request, items);
         Sessions[sessionId] = session;
         var dialogExpectationPath = ArmBatchDialogExpectation(sessionId, request.OutputDirectory, DateTimeOffset.UtcNow.AddSeconds(request.TimeoutSeconds));

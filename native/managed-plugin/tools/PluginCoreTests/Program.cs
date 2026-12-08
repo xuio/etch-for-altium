@@ -42,12 +42,13 @@ Case("ipc_begin_run_takes_lease_before_empty_check", () =>
     // Another run's output lands while this run waits for the lease: the check after the lease must see it.
     var output = Fresh("out");
     var lease = new FakeLease();
-    var code = ApiCode(() => IpcOutputCleanup.BeginRun(output, false, () =>
+    var start = IpcOutputCleanup.BeginRun(output, false, () =>
     {
         File.WriteAllText(Path.Combine(output, "Other.PcbLib"), "finished run");
         return lease;
-    }));
-    return code == "IPC_OUTPUT_DIRECTORY_NOT_EMPTY" && lease.Disposed && File.Exists(Path.Combine(output, "Other.PcbLib"));
+    });
+    return start.Lease is null && start.NonEmptyEntries!.SequenceEqual(["Other.PcbLib"]) && lease.Disposed
+        && File.Exists(Path.Combine(output, "Other.PcbLib"));
 });
 Case("ipc_begin_run_empty_directory_keeps_lease", () =>
 {
@@ -55,7 +56,7 @@ Case("ipc_begin_run_empty_directory_keeps_lease", () =>
     var lease = new FakeLease();
     var before = DateTime.UtcNow;
     var start = IpcOutputCleanup.BeginRun(output, false, () => lease);
-    return ReferenceEquals(start.Lease, lease) && !lease.Disposed && start.StartedUtc >= before && start.StartedUtc <= DateTime.UtcNow;
+    return ReferenceEquals(start.Lease, lease) && !lease.Disposed && start.NonEmptyEntries is null && start.StartedUtc >= before && start.StartedUtc <= DateTime.UtcNow;
 });
 Case("ipc_begin_run_probe_only_skips_empty_check", () =>
 {
@@ -88,8 +89,8 @@ Case("ipc_retry_precondition_satisfied_after_cleanup", () =>
     File.WriteAllText(Path.Combine(output, "partial.PcbLib"), "half");
     IpcOutputCleanup.CleanFailedRun(output, Libs(output, "partial.PcbLib"), started);
     var lease = new FakeLease();
-    IpcOutputCleanup.BeginRun(output, false, () => lease);   // the batch start check: directory must be empty
-    return !lease.Disposed;
+    var start = IpcOutputCleanup.BeginRun(output, false, () => lease);   // the batch start check: directory must be empty
+    return start.NonEmptyEntries is null && !lease.Disposed;
 });
 Case("ipc_foreign_entries_kept_and_listed", () =>
 {

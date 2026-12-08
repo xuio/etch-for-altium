@@ -54,8 +54,9 @@ def test_ipc_batch_cleans_failed_run_before_releasing_lease():
     finally_block = source.split("ended.Status is \"failed\" or \"canceled\"", 1)[1].split("TrimSessions();", 1)[0]
     assert "IpcOutputCleanup.CleanFailedRun(request.OutputDirectory, ownedLibraries, runStart.StartedUtc)" in finally_block
     assert finally_block.index("CleanFailedRun") < finally_block.index("lease.Dispose()")
-    # The empty check happens inside BeginRun, after the lease (behaviour covered by the core cases above).
-    assert "IPC_OUTPUT_DIRECTORY_NOT_EMPTY" not in source
+    # The empty check happens inside BeginRun, after the lease (behaviour covered by the core cases above); the
+    # handler throws the refusal itself so the error stays in the action's catalogued errors.
+    assert source.index("IpcOutputCleanup.BeginRun(") < source.index('"IPC_OUTPUT_DIRECTORY_NOT_EMPTY"') < source.index("runStart.Lease!")
     assert "IpcOutputCleanup.BeginRun(request.OutputDirectory, request.ProbeOnly, () => AutomationModule.BeginExclusiveOperation(\"ipc-native-batch\"))" in source
     worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
     assert "IpcOutputCleanup.cs" in worker

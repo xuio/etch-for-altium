@@ -21,11 +21,13 @@ internal static class IpcOutputCleanup
 
     internal sealed record Result(string Directory, string[] Removed, string[] Remaining, string? Error);
 
-    internal sealed record RunStart(IDisposable Lease, DateTime StartedUtc);
+    /// <summary>Lease is null and NonEmptyEntries set when the directory was not empty (the lease is released then).</summary>
+    internal sealed record RunStart(IDisposable? Lease, DateTime StartedUtc, string[]? NonEmptyEntries);
 
     /// <summary>
-    /// Takes the lease, then checks that <paramref name="directory"/> is empty. A refusal releases the lease before it
-    /// throws IPC_OUTPUT_DIRECTORY_NOT_EMPTY. A probe-only run writes nothing and skips the check.
+    /// Takes the lease, then checks that <paramref name="directory"/> is empty. When it is not, the lease is released
+    /// and the entries are returned for the caller's IPC_OUTPUT_DIRECTORY_NOT_EMPTY refusal. A probe-only run writes
+    /// nothing and skips the check.
     /// </summary>
     internal static RunStart BeginRun(string directory, bool probeOnly, Func<IDisposable> takeLease)
     {
@@ -34,18 +36,18 @@ internal static class IpcOutputCleanup
         try
         {
             if (!probeOnly && System.IO.Directory.Exists(directory) && System.IO.Directory.EnumerateFileSystemEntries(directory).Any())
-                throw new ApiException(409, "IPC_OUTPUT_DIRECTORY_NOT_EMPTY", "Native IPC batch generation requires a fresh empty output directory; a failed or canceled run removes only its own output, so these entries are from a successful run, another tool, or files Altium still held open. Use a new output_directory or empty this one.", new
-                {
-                    OutputDirectory = directory,
-                    entries = SampleEntries(directory)
-                });
+            {
+                var entries = SampleEntries(directory);
+                lease.Dispose();
+                return new(null, startedUtc, entries);
+            }
         }
         catch
         {
             lease.Dispose();
             throw;
         }
-        return new(lease, startedUtc);
+        return new(lease, startedUtc, null);
     }
 
     /// <summary>
