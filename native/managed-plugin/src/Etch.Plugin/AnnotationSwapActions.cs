@@ -1670,7 +1670,12 @@ internal static partial class AnnotationSwapActions
 
     private static JsonArray ConfigurePcbSwapMetadata(IClient client, NativeContext context, JsonElement[] operations, JsonObject plan)
     {
-        var targetUids = operations.Where(value => Required(value, "kind") == "swap").Select(value => PcbUid(context.Mirror, Required(value, "source_unique_id"))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // The PCB component carries its own source unique id; schematic pins and pair endpoints are keyed by the
+        // schematic uid of the operation. Map back, or every pad looks pin-less and no metadata is written.
+        var schematicUidByPcb = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var operation in operations.Where(value => Required(value, "kind") == "swap"))
+            schematicUidByPcb[PcbUid(context.Mirror, Required(operation, "source_unique_id"))] = Required(operation, "source_unique_id");
+        var targetUids = schematicUidByPcb.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (targetUids.Count == 0)
             return [];
         var pairEndpointKeys = operations.Where(value => Required(value, "kind") == "swap" && Required(value, "mode") == "pair").SelectMany(value => Array(value, "pin_pairs").SelectMany(pair => new[] { Endpoint(pair, "left"), Endpoint(pair, "right") }.Select(endpoint => $"{Required(value, "source_unique_id")}/{endpoint.PartId}/{endpoint.Pin}"))).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1690,8 +1695,10 @@ internal static partial class AnnotationSwapActions
         {
             foreach (var component in components)
             {
-                var uid = StableUid(component.GetState_SourceUniqueId());
+                var uid = schematicUidByPcb[StableUid(component.GetState_SourceUniqueId())];
                 var pins = context.Mirror["parts"]!.AsArray().OfType<JsonObject>().Where(value => value["source_unique_id"]!.GetValue<string>().Equals(uid, StringComparison.OrdinalIgnoreCase)).SelectMany(value => value["pins"]!.AsArray().OfType<JsonObject>()).ToArray();
+                if (pins.Length == 0)
+                    throw new ApiException(422, "PCB_SWAP_TARGET_PINS_MISSING", $"{uid}: the compiled schematic part has no pins to map onto the PCB pads.");
                 var pads = ComponentPads(board, component, context.PcbPath);
                 var pinConfigured = false;
                 var partConfigured = false;
