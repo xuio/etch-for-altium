@@ -111,7 +111,25 @@ internal static class LibrarySchemaActions
                 schema,
                 supported = CurrentVersion(schema)
             });
-        var migrated = Migrate(document, target, out var chain, out var sourceVersion, out var lossProof);
+        JsonObject migrated;
+        MigrationStep[] chain;
+        string sourceVersion;
+        object lossProof;
+        try
+        {
+            migrated = Migrate(document, target, out chain, out sourceVersion, out lossProof);
+        }
+        catch (ApiException shape) when (shape.Code is "UNKNOWN_FIELD" or "LIBRARY_REQUIRED_FIELD" or "INVALID_FIELD_TYPE")
+        {
+            // This action migrates complete library IR documents only; generic versioned documents (and the
+            // schema-migration fixtures, which keep unknown fields on purpose) belong to schema.migration.preview.
+            throw new ApiException(shape.HttpStatus, shape.Code, shape.Message + " library.schema.plan migrates complete library IR documents (component, symbol, release, bundle, state); use schema.migration.preview for generic versioned documents.", new
+            {
+                cause = shape.Details,
+                schema = sourceSchema,
+                route = "schema.migration.preview"
+            });
+        }
         var sourceHash = HashFile(source);
         var output = CanonicalLibraryDocument(migrated);
         var outputHash = HashBytes(Encoding.UTF8.GetBytes(output));
@@ -769,10 +787,22 @@ internal static class LibrarySchemaActions
         }
     }
 
+    // Library bundles and library state are provider documents: library.refresh and the state actions stamp them
+    // with the provider canonical hash (volatile keys dropped, resources ordered by address). Component, symbol and
+    // release IR use the library IR canonical form below. Checking a bundle against the IR basis refused every
+    // freshly refreshed bundle as STALE_CONTENT_HASH.
+    private static bool ProviderHashed(JsonObject value) =>
+        value["schema"] is JsonValue schema && schema.TryGetValue<string>(out var name) && name is BundleSchema or StateSchema;
+
     private static string CanonicalLibraryDocument(JsonObject source)
     {
         var value = source.DeepClone().AsObject();
         value.Remove("content_hash");
+        if (ProviderHashed(value))
+        {
+            value["content_hash"] = ProviderDocuments.QualifiedHash(value);
+            return value.ToJsonString(JsonOptions.Indented) + "\n";
+        }
         var normalized = CanonicalNode(value, null, true).AsObject();
         var hash = "sha256:" + HashBytes(Encoding.UTF8.GetBytes(normalized.ToJsonString(CanonicalJsonOptions) + "\n"));
         normalized["content_hash"] = hash;
