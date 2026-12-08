@@ -450,7 +450,7 @@ internal static partial class AnnotationSwapActions
             {
                 Rollback(client, backups);
                 var restored = VerifyRestored(backups);
-                oracle = ColdReplan(client, projectPath, pcbPath, operations, expectedDelta, updateMethod, syncPreflight, expected, beforeNet);
+                oracle = ColdReplan(client, backups, projectPath, pcbPath, operations, expectedDelta, updateMethod, syncPreflight, expected, beforeNet);
                 journal["in_memory_oracle"] = oracle.DeepClone();
                 journal["project_logs"] = MoveAsideProjectLogs(projectPath, logsBefore, backups);
                 journal["status"] = oracle["plan_hash_equal"]?.GetValue<bool>() == true && oracle["netlist_equal"]?.GetValue<bool>() == true ? "rolled-back" : "rollback-in-memory-dirty";
@@ -463,7 +463,7 @@ internal static partial class AnnotationSwapActions
                 journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 Write(journalPath, journal);
             }
-            catch (Exception rollback) { throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_FAILED", "Native annotation/swap apply and rollback both failed.", new { phase, failure = "rollback-exception", apply_error = error.ToString(), rollback_error = rollback.ToString(), journal_path = journalPath }); }
+            catch (Exception rollback) { throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_FAILED", "Native annotation/swap apply and rollback both failed.", new { phase, failure = "rollback-exception", apply_code = (error as ApiException)?.Code, apply_details = (error as ApiException)?.Details, apply_error = error.ToString(), rollback_error = rollback.ToString(), journal_path = journalPath }); }
             if (journal["status"]?.GetValue<string>() != "rolled-back")
                 throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_FAILED", "Apply failed and the bytes were restored, but Altium still holds the executed change in memory.", new { phase, failure = "in-memory-oracle", apply_error = error.Message, apply_code = (error as ApiException)?.Code, in_memory_oracle = oracle, journal_path = journalPath });
             if (error is ApiException api && api.Code == "NETLIST_MISMATCH")
@@ -583,7 +583,7 @@ internal static partial class AnnotationSwapActions
             var afterDiscard = VerifyRestored(backups);
             Fault(fault, "discarded");
             phase = "cold-readback";
-            var cold = ColdReplan(client, projectPath, pcbPath, operations, expectedDelta, updateMethod, syncPreflight, expected, beforeNet);
+            var cold = ColdReplan(client, backups, projectPath, pcbPath, operations, expectedDelta, updateMethod, syncPreflight, expected, beforeNet);
             if (cold["netlist_equal"]?.GetValue<bool>() != true)
                 throw new ApiException(422, "SWAP_TRIAL_COLD_NETLIST_MISMATCH", "Reopened compiled netlist differs from the baseline after discard.", cold);
             if (cold["plan_hash_equal"]?.GetValue<bool>() != true)
@@ -619,7 +619,7 @@ internal static partial class AnnotationSwapActions
             {
                 Rollback(client, backups);
                 restored = VerifyRestored(backups);
-                oracle = ColdReplan(client, projectPath, pcbPath, operations, expectedDelta, updateMethod, syncPreflight, expected, beforeNet);
+                oracle = ColdReplan(client, backups, projectPath, pcbPath, operations, expectedDelta, updateMethod, syncPreflight, expected, beforeNet);
                 logs = MoveAsideProjectLogs(projectPath, logsBefore, backups);
             }
             catch (Exception rollback) { throw new ApiException(500, "SWAP_TRIAL_ROLLBACK_FAILED", "Swap trial and its rollback both failed.", new { phase, failure = "rollback-exception", trial_error = error.ToString(), rollback_error = rollback.ToString() }); }
@@ -647,9 +647,10 @@ internal static partial class AnnotationSwapActions
     /// the plan. The executed change is gone only if the re-plan reproduces the tried plan's content hash
     /// and the baseline compiled netlist; restored bytes alone do not prove that (seen live).
     /// </summary>
-    private static JsonObject ColdReplan(IClient client, string projectPath, string pcbPath, JsonElement[] operations, JsonElement[] expectedDelta, string? updateMethod, string syncPreflight, string expectedPlanHash, JsonArray beforeNet)
+    private static JsonObject ColdReplan(IClient client, BackupEntry[] restored, string projectPath, string pcbPath, JsonElement[] operations, JsonElement[] expectedDelta, string? updateMethod, string syncPreflight, string expectedPlanHash, JsonArray beforeNet)
     {
         var workspace = (IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", ""));
+        var closedSheets = CloseRestoredSheets(client, restored);
         _ = workspace.DM_OpenProject(projectPath, true) ?? throw new ApiException(422, "PROJECT_OPEN_FAILED", projectPath);
         var cold = Context(client, JsonSerializer.SerializeToElement(new { project_path = projectPath, pcb_path = pcbPath }, JsonOptions.Default), true);
         var coldNet = NetState(cold.Flattened);
@@ -662,6 +663,7 @@ internal static partial class AnnotationSwapActions
             { "netlist_equal", JsonNode.DeepEquals(coldNet, beforeNet) },
             { "netlist_delta", Delta(beforeNet, coldNet) },
             { "blockers", replan["blockers"]?.DeepClone() },
+            { "closed_restored_sheets", closedSheets },
             { "authority", "same-path native reopen, full compile and plan rebuild (content hash + compiled netlist)" }
         };
     }
@@ -2309,7 +2311,8 @@ internal static partial class AnnotationSwapActions
         var twoEndedTargetNets = targetNetTopology.Count == endpointKeys.Count && targetNetTopology.OfType<JsonObject>().All(value => value["pin_count"]!.GetValue<int>() == 2 && value["remote_component_count"]!.GetValue<int>() == 1 && value["target_pin_count"]!.GetValue<int>() == 1);
         var ownershipConfirmed = ownerRows.Length == padIds.Count && ownerRows.All(value => !string.IsNullOrWhiteSpace(value["owner_unique_id"]?.GetValue<string>()) && !string.IsNullOrWhiteSpace(value["owner_source_unique_id"]?.GetValue<string>()));
         var padsBound = pads.OfType<JsonObject>().All(value => !string.IsNullOrWhiteSpace(value["net"]?.GetValue<string>()));
-        var padsUnrouted = DeclaresUnroute(operations) || pads.OfType<JsonObject>().All(value => value["routed_or_plane_connected"]?.GetValue<bool>() == false);
+        var plannedUnrouteNets = PlannedUnrouteNets(operations, plan);
+        var padsUnrouted = pads.OfType<JsonObject>().All(value => value["routed_or_plane_connected"]?.GetValue<bool>() == false || plannedUnrouteNets.Contains(value["net"]?.GetValue<string>() ?? ""));
         var passed = linksResolved && groupsAdvertised && pcbGroupsAdvertised && padMappingComplete && labelsPresent && twoEndedTargetNets && ownershipConfirmed && padsBound && padsUnrouted && nativePairObjectsComplete;
         if (!passed)
             throw new ApiException(422, "SWAP_FIXTURE_HEALTH_FAILED", "The schematic-first swap fixture must expose explicit net labels, exactly two physical pins on each target net, compiled pin/pad nets, the declared swap or Pair Group, complete pad mapping and ownership, native differential-pair objects in pair mode, complete links, and unrouted pads before a native swap attempt.", new
@@ -2326,7 +2329,8 @@ internal static partial class AnnotationSwapActions
                 native_differential_pair_objects_complete = nativePairObjectsComplete,
                 ownership_confirmed = ownershipConfirmed,
                 pads_bound = padsBound,
-                pads_unrouted = padsUnrouted
+                pads_unrouted = padsUnrouted,
+                planned_unroute_nets = plannedUnrouteNets.OrderBy(value => value, StringComparer.Ordinal).ToArray()
             });
         return new JsonObject { { "status", "passed" }, { "pair_mode", pairMode }, { "schematic_update_method", updateMethod }, { "component_links_resolved", linksResolved }, { "schematic_swap_groups_advertised", groupsAdvertised }, { "pcb_swap_groups_advertised", pcbGroupsAdvertised }, { "pcb_pad_mapping_complete", padMappingComplete }, { "explicit_net_labels_present", labelsPresent }, { "two_ended_target_nets", twoEndedTargetNets }, { "target_net_topology", targetNetTopology }, { "native_differential_pair_objects", nativePairObjects }, { "typed_pad_ownership_confirmation", ownershipConfirmed }, { "ownership_authority", "native IPCB_Component.Internal_Getstate_PadByName identity + IPCB_Pad owner-part mapping" }, { "verification_level", plan["verification_level"]!.DeepClone() }, { "authorized_pad_count", pads.Count }, { "pads_net_bound", padsBound }, { "pads_unrouted", padsUnrouted }, { "parts", parts }, { "authorized_pads", pads } };
     }
@@ -2443,6 +2447,27 @@ internal static partial class AnnotationSwapActions
                 throw new ApiException(422, "DOCUMENT_REOPEN_FAILED", path);
         }
     }
+    /// <summary>Rollback reopens the restored documents inside this job, and opening a sheet marks it modified, so the
+    /// guarded compile would refuse it. Close each sheet this job reopened, but only when its disk bytes equal the
+    /// recorded source hash; the cold compile then loads it itself under the primitive-census guard.</summary>
+    private static JsonArray CloseRestoredSheets(IClient client, BackupEntry[] restored)
+    {
+        var rows = new JsonArray();
+        foreach (var entry in restored.Where(value => value.Existed && value.Path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase)))
+        {
+            var document = IClientHelper.GetDocumentByPath(client, entry.Path);
+            if (document is null)
+                continue;
+            var actual = Hash(entry.Path);
+            if (!actual.Equals(entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_HASH_MISMATCH", entry.Path, new { expected = entry.Sha256, actual, stage = "cold-replan-close" });
+            document.SetModified(false);
+            Close(client, entry.Path);
+            rows.Add(new JsonObject { { "path", entry.Path }, { "sha256", "sha256:" + actual }, { "closed", true } });
+        }
+        return rows;
+    }
+
     private static void Rollback(IClient client, BackupEntry[] backups)
     {
         var projectPath = backups.Select(entry => entry.Path).Single(path => path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase));
@@ -2704,6 +2729,24 @@ internal static partial class AnnotationSwapActions
         finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
         return result;
     }
+    /// <summary>Nets whose routed copper the plan itself removes (routed_copper=unroute): exactly the plan's
+    /// unroute_copper rows with only free, unlocked tracks/arcs/vias. Copper the plan does not remove (fills,
+    /// regions, polygons, locked routing, any other net) still fails the unrouted-pad health check.</summary>
+    internal static HashSet<string> PlannedUnrouteNets(JsonElement[] operations, JsonObject plan)
+    {
+        var nets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!DeclaresUnroute(operations))
+            return nets;
+        foreach (var row in (plan["unroute_copper"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
+        {
+            int Count(string key) => row[key]?.GetValue<int>() ?? 0;
+            var net = row["net"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(net) && Count("locked_routing") == 0 && Count("fill") + Count("region") + Count("polygon") + Count("polygon_or_component_owned") == 0)
+                nets.Add(net);
+        }
+        return nets;
+    }
+
     private static bool DeclaresUnroute(JsonElement[] operations) => operations.Any(value => value.ValueKind == JsonValueKind.Object && JsonFields.String(value, "kind") == "swap" && JsonFields.String(value, "routed_copper") == "unroute");
 
     /// <summary>routed_copper=unroute: removes the tracks, arcs and vias of both nets of every declared pad pair

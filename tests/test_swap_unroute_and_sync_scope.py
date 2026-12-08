@@ -137,3 +137,31 @@ def test_swap_metadata_skips_pads_without_a_schematic_pin():
     body = body[:body.index('"PCB_SWAP_PIN_PAD_MAP_AMBIGUOUS"')]
     assert body.rstrip().endswith("throw new ApiException(422,")
     assert "if (matches.Length == 0)\n                        continue;\n                    if (matches.Length != 1)" in body
+
+
+def test_fixture_health_exempts_only_planned_unroute_copper():
+    health = _body(SWAP, "private static JsonObject SwapFixtureHealth(", "private static JsonArray PcbDifferentialPairEvidence(")
+    assert "DeclaresUnroute(operations) ||" not in health  # no blanket exemption
+    assert "PlannedUnrouteNets(operations, plan)" in health
+    assert 'plannedUnrouteNets.Contains(value["net"]' in health
+    assert "planned_unroute_nets" in health
+    planned = _body(SWAP, "internal static HashSet<string> PlannedUnrouteNets(", "private static bool DeclaresUnroute(")
+    assert "if (!DeclaresUnroute(operations))" in planned
+    assert 'plan["unroute_copper"]' in planned
+    for key in ("locked_routing", "fill", "region", "polygon", "polygon_or_component_owned"):
+        assert f'Count("{key}")' in planned
+
+
+def test_cold_replan_closes_job_reopened_sheets_after_hash_check():
+    cold = _body(SWAP, "private static JsonObject ColdReplan(", "private static string ProjectLogsPath(")
+    assert cold.index("CloseRestoredSheets(client, restored)") < cold.index("DM_OpenProject")
+    assert cold.index("DM_OpenProject") < cold.index("Context(client")
+    assert '"closed_restored_sheets"' in cold
+    close = _body(SWAP, "private static JsonArray CloseRestoredSheets(", "private static void Rollback(")
+    assert close.index("Hash(entry.Path)") < close.index("SetModified(false)") < close.index("Close(client, entry.Path)")
+    assert '"cold-replan-close"' in close and ".SchDoc" in close
+    assert len(re.findall(r"ColdReplan\(client, backups, ", SWAP)) == 3
+
+
+def test_rollback_failure_keeps_apply_code_and_details():
+    assert 'failure = "rollback-exception", apply_code = (error as ApiException)?.Code, apply_details = (error as ApiException)?.Details' in SWAP
