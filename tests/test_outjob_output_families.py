@@ -171,8 +171,58 @@ def test_one_validation_output_per_container():
     (r"out\a:b", {"error": "OUTPUT_PATH_INVALID_CHARACTER"}),
     (r"out\a?b", {"error": "OUTPUT_PATH_INVALID_CHARACTER"}),
     ("1:\\x", {"error": "OUTPUT_PATH_INVALID_CHARACTER"}),
+    (r"\\??\C:\x", {"error": "OUTPUT_PATH_INVALID_CHARACTER"}),
+    (r"\??\C:\x", {"error": "OUTPUT_PATH_ROOTED_WITHOUT_DRIVE"}),
+    ("//?/C:/x", {"error": "OUTPUT_PATH_DEVICE_NAMESPACE"}),
+    ("NUL", {"error": "OUTPUT_PATH_RESERVED_NAME"}),
+    (r"out\CON", {"error": "OUTPUT_PATH_RESERVED_NAME"}),
+    (r"out\com1.txt", {"error": "OUTPUT_PATH_RESERVED_NAME"}),
+    (r"out\LPT9", {"error": "OUTPUT_PATH_RESERVED_NAME"}),
+    (r"out\aux .pdf", {"error": "OUTPUT_PATH_RESERVED_NAME"}),
+    (r"D:\prn\x", {"error": "OUTPUT_PATH_RESERVED_NAME"}),
+    ("out\\COM\u00b9", {"error": "OUTPUT_PATH_RESERVED_NAME"}),
+    (r"out\console", r"C:\work\demo\out\console"),
+    (r"out\COM10", r"C:\work\demo\out\COM10"),
+    (r"out\nul_x", r"C:\work\demo\out\nul_x"),
 ])
 def test_output_folder_roots_stay_rooted_and_odd_forms_are_refused(requested, expected):
     # A drive root never collapses to drive-relative "C:"; device paths, incomplete UNC roots, ".." above a root and
     # names Windows would trim or reject are refused with their own codes.
     assert _check(folders=[{"project_folder": r"C:\work\demo", "requested": requested}])["folders"] == [expected]
+
+
+@pytest.mark.parametrize("project_folder,requested,expected", [
+    ("", "out", {"error": "OUTPUT_PATH_PROJECT_FOLDER_UNROOTED", "project_folder": ""}),
+    (r"work\demo", "out", {"error": "OUTPUT_PATH_PROJECT_FOLDER_UNROOTED", "project_folder": r"work\demo"}),
+    (r"C:\work\demo.", "out", {"error": "OUTPUT_PATH_PROJECT_FOLDER_UNSUPPORTED", "project_folder": r"C:\work\demo.",
+                                 "reason": "OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE"}),
+    (r"\\?\C:\work\demo", "out", {"error": "OUTPUT_PATH_PROJECT_FOLDER_UNSUPPORTED", "project_folder": r"\\?\C:\work\demo",
+                                       "reason": "OUTPUT_PATH_DEVICE_NAMESPACE"}),
+    (r"C:\..\demo", "out", {"error": "OUTPUT_PATH_PROJECT_FOLDER_UNSUPPORTED", "project_folder": r"C:\..\demo",
+                              "reason": "OUTPUT_PATH_ABOVE_ROOT"}),
+    # A full output folder never needs the project folder.
+    (r"\\?\C:\work\demo", r"D:\out", r"D:\out"),
+    ("", r"\\srv\share\out", r"\\srv\share\out"),
+    # The user's folder is checked first, so its own error is reported, not the project folder's.
+    (r"C:\work\demo.", "out.", {"error": "OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE"}),
+    ("C:\\", "out", "C:\\out"),
+    (r"\\srv\share\w", r"out\..\pdf", r"\\srv\share\w\pdf"),
+])
+def test_a_relative_folder_needs_a_plain_full_project_folder(project_folder, requested, expected):
+    # The project folder gets its own refusal codes, with details.project_folder, so its fault is never blamed on
+    # the requested folder.
+    assert _check(folders=[{"project_folder": project_folder, "requested": requested}])["folders"] == [expected]
+
+
+def test_two_existing_outputs_of_one_name_are_two_outputs():
+    out = _plan_rules({"existing": [], "wanted": [], "validation": [
+        # One container, one wanted DRC that matched existing outputer 0, plus outputer 0 itself: one output.
+        {"container": "Check", "output": "Design Rules Check", "identity": "outputer:0"},
+        {"container": "Check", "output": "Design Rules Check", "identity": "outputer:0"},
+        # Another container: two existing outputers that share a name are two outputs.
+        {"container": "Twin", "output": "Design Rules Check", "identity": "outputer:1"},
+        {"container": "Twin", "output": "Design Rules Check", "identity": "outputer:2"},
+        # A new wanted output keyed by its own name.
+        {"container": "New", "output": "Electrical Rules Check", "identity": "wanted:Electrical Rules Check"},
+    ]})
+    assert out["shared_validation_containers"] == {"Twin": ["Design Rules Check", "Design Rules Check"]}

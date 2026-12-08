@@ -47,11 +47,12 @@ COMPILER_FATAL = err("[Fatal Error]", "Compiler", "Sheet symbol references missi
 ERC = ("Electrical Rules Check", "ERC")
 
 
-def decide(tmp_path: Path, result: dict, errors: list[dict], *, action: str = "outjob.run", count: int | None = None, truncated: bool = False) -> dict:
+def decide(tmp_path: Path, result: dict, errors: list[dict], *, action: str = "outjob.run", count: int | None = None, truncated: bool = False,
+           project_path: str = PROJECT_PATH) -> dict:
     if not CLI.exists():
         pytest.skip("ProviderDataCli not built")
     data = {"action": action, "action_result": result, "new_error_count": len(errors) if count is None else count,
-            "truncated": truncated, "new_errors": errors, "project_text": PROJECT, "project_path": PROJECT_PATH}
+            "truncated": truncated, "new_errors": errors, "project_text": PROJECT, "project_path": project_path}
     path = tmp_path / "input.json"
     path.write_text(json.dumps(data))
     run = subprocess.run(["dotnet", str(CLI), "validation-findings", "--input", str(path)], capture_output=True, text=True, check=True)
@@ -62,16 +63,16 @@ CASES = [
     # (id, result, errors, kwargs, expected reason or None = run stays succeeded)
     ("drc-error-row-with-fresh-report", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {}, None),
     ("own-warning-row", run_result("Design Rules Check", "DRC"), [dict(DRC_ERROR, message_class=" [Warning] ")], {}, None),
-    # Finding 3: a [Fatal Error] row never counts, own source or not; it fails the run.
+    # A [Fatal Error] row never counts, own source or not; it fails the run.
     ("footprint-fatal-row-fails", run_result("Footprint Comparison Report", "FootprintComparison"), [FOOTPRINT], {}, "fatal_error_row"),
     ("drc-fatal-with-fresh-report-fails", run_result("Design Rules Check", "DRC"), [DRC_FAIL], {}, "fatal_error_row"),
-    # Finding 1: the class is matched exactly; the text never sets the severity.
+    # The class is matched exactly; the text never sets the severity.
     ("erc-compiler-empty-class-fatal-text", run_result(*ERC), [dict(COMPILER_OWN, message_class="", text="Fatal Error: cannot open sheet")], {}, "message_class_not_proven"),
     ("erc-compiler-unknown-class", run_result(*ERC), [dict(COMPILER_OWN, message_class="[Hint]")], {}, "message_class_not_proven"),
     ("erc-compiler-violation-class", run_result(*ERC), [dict(COMPILER_OWN, message_class="[Violation]")], {}, "message_class_not_proven"),
     ("own-source-empty-class", run_result("Design Rules Check", "DRC"), [dict(DRC_ERROR, message_class="")], {}, "message_class_not_proven"),
     ("erc-compiler-warning-of-own-project", run_result(*ERC), [dict(COMPILER_OWN, message_class="[Warning]")], {}, None),
-    # Finding 2: membership by full normalized path against the run project's own documents, never by file name.
+    # Membership by full normalized path against the run project's own documents, never by file name.
     ("erc-compiler-same-name-other-folder", run_result(*ERC), [dict(COMPILER_OWN, document=r"C:\other\Board.SchDoc")], {}, "error_not_from_validation_output"),
     ("erc-compiler-bare-file-name", run_result(*ERC), [dict(COMPILER_OWN, document="Board.SchDoc")], {}, "error_not_from_validation_output"),
     ("erc-compiler-path-case-and-slashes", run_result(*ERC), [dict(COMPILER_OWN, document="c:/W/layout/./BOARD.pcbdoc")], {}, None),
@@ -86,7 +87,18 @@ CASES = [
     ("D-generator-failure-without-report", run_result("Design Rules Check", "DRC", files=[STATUS]), [DRC_FAIL], {}, "no_fresh_report"),
     ("D-empty-report-is-not-fresh", run_result("Design Rules Check", "DRC", files=[dict(HTML, bytes=0), STATUS]), [DRC_FAIL], {}, "no_fresh_report"),
     ("truncated-delta", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {"truncated": True}, "messages_incomplete"),
+    # The row sample is capped, so more new errors than rows means rows were not captured; the decision fails it even
+    # when the truncated flag was not set.
     ("uncaptured-error-rows", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {"count": 3}, "messages_incomplete"),
+    ("uncaptured-rows-flagged-truncated", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {"count": 3, "truncated": True}, "messages_incomplete"),
+    # The project file's own path roots its documents: a drive-root or UNC project works; a relative or empty path
+    # cannot root anything, so a compiler row never matches.
+    ("erc-compiler-drive-root-project", run_result(*ERC), [dict(COMPILER_OWN, document=r"C:\Board.SchDoc")], {"project_path": r"C:\Demo.PrjPcb"}, None),
+    ("erc-compiler-unc-project", run_result(*ERC), [dict(COMPILER_OWN, document=r"\\srv\share\w\Board.SchDoc")], {"project_path": r"\\srv\share\w\Demo.PrjPcb"}, None),
+    ("erc-compiler-relative-project-path", run_result(*ERC), [dict(COMPILER_OWN, document=r"w\Board.SchDoc")], {"project_path": r"w\Demo.PrjPcb"}, "error_not_from_validation_output"),
+    ("erc-compiler-empty-project-path", run_result(*ERC), [COMPILER_OWN], {"project_path": ""}, "error_not_from_validation_output"),
+    ("erc-compiler-nt-object-path", run_result(*ERC), [dict(COMPILER_OWN, document=r"\??\C:\w\Board.SchDoc")], {}, "error_not_from_validation_output"),
+    ("erc-compiler-nt-object-path-unc-form", run_result(*ERC), [dict(COMPILER_OWN, document=r"\\??\C:\w\Board.SchDoc")], {}, "error_not_from_validation_output"),
     ("several-validation-outputs", dict(run_result("Design Rules Check", "DRC"), native_results=[
         {"output": "Design Rules Check", "generator": "DRC", "accepted": True},
         {"output": "Footprint Comparison Report", "generator": "FootprintComparison", "accepted": True}]), [FOOTPRINT], {}, "not_single_validation_output"),

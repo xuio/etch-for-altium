@@ -361,9 +361,13 @@ internal static class OutJobOutputsActions
             var outputers = Outputers(model);
             // Existing validation outputs enabled in a wanted container count too: one validation output per container.
             var validationContainers = wanted.Where(want => want.Member?.Family == "validation").Select(want => want.Medium).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            RefuseSharedValidationContainers(wanted.Where(want => want.Member?.Family == "validation").Select(want => (want.Medium, want.View))
-                .Concat(outputers.Where(value => Etch.ProviderData.OutputFamilyCore.Members.Any(member => member.Family == "validation" && Etch.ProviderData.OutputFamilyCore.SameGenerator(member, value.DM_GeneratorName())))
-                    .SelectMany(value => validationContainers.Where(value.GetEnabledForOutputMedium).Select(container => (container, value.DM_ViewName())))));
+            // Keyed by outputer identity, not view name: two existing outputs of one name are two outputs, and a wanted
+            // output that matches an existing one is that output.
+            RefuseSharedValidationContainers(wanted.Where(want => want.Member?.Family == "validation")
+                .Select(want => (want.Medium, want.View, (string?)(Match(outputers, want) is { } hit ? "outputer:" + outputers.IndexOf(hit) : "wanted:" + want.View)))
+                .Concat(outputers.Select((value, index) => (value, index))
+                    .Where(row => Etch.ProviderData.OutputFamilyCore.Members.Any(member => member.Family == "validation" && Etch.ProviderData.OutputFamilyCore.SameGenerator(member, row.value.DM_GeneratorName())))
+                    .SelectMany(row => validationContainers.Where(row.value.GetEnabledForOutputMedium).Select(container => (container, row.value.DM_ViewName(), (string?)("outputer:" + row.index))))));
             // One add-container per missing container, however many wanted outputs go into it.
             var toAdd = new HashSet<string>(Etch.ProviderData.OutJobOutputPlanCore.ContainersToAdd(media.Keys, wanted.Select(want => want.Medium)), StringComparer.OrdinalIgnoreCase);
             foreach (var want in wanted)
@@ -533,7 +537,10 @@ internal static class OutJobOutputsActions
     internal static bool NamesBoard(string raw, string board) =>
         !raw.StartsWith('[') && string.Equals(raw.Replace('/', '\\').Split('\\')[^1], board.Replace('/', '\\').Split('\\')[^1], StringComparison.OrdinalIgnoreCase);
 
-    private static void RefuseSharedValidationContainers(IEnumerable<(string Container, string Output)> validationOutputs)
+    private static void RefuseSharedValidationContainers(IEnumerable<(string Container, string Output)> validationOutputs) =>
+        RefuseSharedValidationContainers(validationOutputs.Select(row => (row.Container, row.Output, (string?)null)));
+
+    private static void RefuseSharedValidationContainers(IEnumerable<(string Container, string Output, string? Identity)> validationOutputs)
     {
         var shared = Etch.ProviderData.OutJobOutputPlanCore.SharedValidationContainers(validationOutputs);
         if (shared.Count > 0)

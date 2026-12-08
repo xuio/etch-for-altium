@@ -780,9 +780,10 @@ internal sealed class MainThreadDispatcher
     /// Otherwise the run fails and <paramref name="refusal"/> says why.</summary>
     private static bool TryReportValidationFindings(ManagedJob job, ref object? nativeResult, out string? refusal)
     {
-        refusal = "not_outjob_run";
+        refusal = job.Action != "outjob.run" ? "not_outjob_run" : nativeResult is null ? "no_native_result" : "messages_not_captured";
         if (job.Action != "outjob.run" || nativeResult is null || job.Messages is null)
             return false;
+        refusal = null;
         try
         {
             var node = nativeResult as System.Text.Json.Nodes.JsonObject ?? JsonSerializer.SerializeToNode(nativeResult) as System.Text.Json.Nodes.JsonObject;
@@ -798,7 +799,9 @@ internal sealed class MainThreadDispatcher
             nativeResult = node;
             return true;
         }
-        catch (Exception error) when (error is NotSupportedException or InvalidOperationException or System.Text.Json.JsonException or System.IO.IOException or UnauthorizedAccessException)
+        // Any non-fatal exception fails the run here: one escaping would leave the completion block before Complete
+        // and the writer-mutex release, so the job would hang instead of failing.
+        catch (Exception error) when (error is not (OutOfMemoryException or StackOverflowException or AccessViolationException or ThreadAbortException))
         {
             JobErrorLog.Write(job.Id, "validation-findings", error.ToString());
             refusal = "classification_failed";

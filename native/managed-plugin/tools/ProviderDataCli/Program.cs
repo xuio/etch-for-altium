@@ -269,7 +269,16 @@ static int Run(string[] args)
                 var folders = new JsonArray((spec["folders"] as JsonArray ?? []).Select(item =>
                 {
                     try { return (JsonNode?)OutputFolderCore.ResolveBase(item!["project_folder"]!.GetValue<string>(), item["requested"]!.GetValue<string>()); }
-                    catch (ApprovalInputException error) { return new JsonObject { ["error"] = error.Code }; }
+                    catch (ApprovalInputException error)
+                    {
+                        var refused = new JsonObject { ["error"] = error.Code };
+                        if (error.Details is JsonObject details && details["project_folder"] is { } folder)
+                        {
+                            refused["project_folder"] = folder.DeepClone();
+                            if (details["reason"] is { } reason) refused["reason"] = reason.DeepClone();
+                        }
+                        return refused;
+                    }
                 }).ToArray());
                 Console.WriteLine(new JsonObject { ["members"] = members, ["cases"] = cases, ["folders"] = folders }.ToJsonString()); return 0;
             }
@@ -664,11 +673,11 @@ static int Run(string[] args)
             }
             case "outjob-plan-rules":
             {
-                // --spec: {existing:[container], wanted:[container], validation:[{container, output}]}.
+                // --spec: {existing:[container], wanted:[container], validation:[{container, output, identity?}]}.
                 var raw=ProviderDocuments.Read(Required(options,"spec"));
                 static string[] Names(JsonNode? node)=>(node as JsonArray??[]).Select(item=>item!.GetValue<string>()).ToArray();
                 var add=OutJobOutputPlanCore.ContainersToAdd(Names(raw["existing"]),Names(raw["wanted"]));
-                var shared=OutJobOutputPlanCore.SharedValidationContainers((raw["validation"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["container"]!.GetValue<string>(),item["output"]!.GetValue<string>())));
+                var shared=OutJobOutputPlanCore.SharedValidationContainers((raw["validation"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["container"]!.GetValue<string>(),item["output"]!.GetValue<string>(),item["identity"]?.GetValue<string>())));
                 var sharedNode=new JsonObject();foreach(var (key,value) in shared) sharedNode[key]=new JsonArray(value.Select(name=>(JsonNode?)name).ToArray());
                 Console.WriteLine(new JsonObject{{"add_containers",new JsonArray(add.Select(name=>(JsonNode?)name).ToArray())},{"shared_validation_containers",sharedNode}}.ToJsonString());return 0;
             }

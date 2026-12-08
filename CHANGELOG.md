@@ -17,10 +17,14 @@ which always share one version number.
   (`OUTPUT_PATH_ROOTED_WITHOUT_DRIVE`), a drive-relative folder (`OUTPUT_PATH_DRIVE_RELATIVE`), a `\\?\` or `\\.\`
   device path (`OUTPUT_PATH_DEVICE_NAMESPACE`), a UNC folder without server or share (`OUTPUT_PATH_UNC_INCOMPLETE`),
   `..` above a drive or share root (`OUTPUT_PATH_ABOVE_ROOT`), a folder name ending in a space or dot
-  (`OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE`) and a character Windows does not allow in a name
-  (`OUTPUT_PATH_INVALID_CHARACTER`) are refused; a drive root such as `C:\` stays rooted.
+  (`OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE`), a character Windows does not allow in a name
+  (`OUTPUT_PATH_INVALID_CHARACTER`) and a reserved device name such as `NUL` or `com1.txt`
+  (`OUTPUT_PATH_RESERVED_NAME`) are refused; a drive root such as `C:\` stays rooted. A relative folder under a
+  project folder that is not a full path is refused with `OUTPUT_PATH_PROJECT_FOLDER_UNROOTED`, and under one the path
+  rules refuse with `OUTPUT_PATH_PROJECT_FOLDER_UNSUPPORTED` (`details.project_folder`, `details.reason`).
   `outjob.outputs.plan` / `apply` refuse a second validation output in one container
-  (`OUTJOB_VALIDATION_CONTAINER_SHARED`), because validation outputs in one folder overwrite each other's report.
+  (`OUTJOB_VALIDATION_CONTAINER_SHARED`, two existing outputs of the same name count as two), because validation
+  outputs in one folder overwrite each other's report.
 - `outjob.run` of a single validation output stays succeeded and returns that output's new native errors as
   `validation_findings` when the run ran exactly one accepted validation output, every new error is that output's
   own finding and the output wrote a fresh, non-empty report; before, a validation run on a design with findings
@@ -28,7 +32,8 @@ which always share one version number.
   `[Fatal Error]` row (for example a footprint comparison's "Validation failed") or an empty or unknown class fails
   the run. An ERC compiler row counts only when its document's full path is one of the run project's documents.
   Truncated or uncaptured Messages rows still fail the run, and the failure names the reason in
-  `details.validation_findings_refused`.
+  `details.validation_findings_refused`; an unexpected error while classifying fails the run with
+  `classification_failed`.
 
 - `pcb.routing.quality` and `etch pcb route quality`: a read-only routing quality report as raw metrics per net, net
   class and region (routed length against the Manhattan pad tree, vias, corners, acute corners, stubs, neck-downs,

@@ -156,8 +156,10 @@ public static class OutputFolderCore
     /// (OUTPUT_PATH_DEVICE_NAMESPACE), a UNC path without server or share (OUTPUT_PATH_UNC_INCOMPLETE), ".." above a
     /// drive or share root (OUTPUT_PATH_ABOVE_ROOT), a segment ending in a space or dot, which Windows would trim
     /// (OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE), a character Windows does not allow in a name
-    /// (OUTPUT_PATH_INVALID_CHARACTER) and a relative path whose ".." leaves the project folder
-    /// (OUTPUT_PATH_OUTSIDE_PROJECT).</summary>
+    /// (OUTPUT_PATH_INVALID_CHARACTER), a reserved device name such as NUL or COM1.txt (OUTPUT_PATH_RESERVED_NAME) and a
+    /// relative path whose ".." leaves the project folder (OUTPUT_PATH_OUTSIDE_PROJECT). A relative path under a project
+    /// folder that is not a full path refuses with OUTPUT_PATH_PROJECT_FOLDER_UNROOTED, one the parser refuses with
+    /// OUTPUT_PATH_PROJECT_FOLDER_UNSUPPORTED (details.project_folder, details.reason = the parser's code).</summary>
     public static string ResolveBase(string projectFolder, string requested) => Resolve(projectFolder, requested, true);
 
     /// <summary>A full, normalized Windows path for comparison (<paramref name="path"/> relative to
@@ -178,10 +180,22 @@ public static class OutputFolderCore
         var (root, segments) = Parse(requested, requested);
         if (root is not null)
             return Join(root, Collapse(segments, 0, false, requested, []));
-        var (baseRoot, baseSegments) = Parse(baseFolder, requested);
+        string? baseRoot;
+        List<string> parts;
+        try
+        {
+            string[] baseSegments;
+            (baseRoot, baseSegments) = Parse(baseFolder, baseFolder);
+            parts = baseRoot is null ? [] : Collapse(baseSegments, 0, false, baseFolder, []);
+        }
+        catch (ApprovalInputException error)
+        {
+            throw RefuseProjectFolder("OUTPUT_PATH_PROJECT_FOLDER_UNSUPPORTED",
+                "The project folder is not a plain full Windows path (" + error.Code + "), so a relative output folder cannot be resolved; give a full path.",
+                baseFolder, requested, error.Code);
+        }
         if (baseRoot is null)
-            throw Refuse("OUTPUT_PATH_PROJECT_FOLDER_UNROOTED", "The project folder is not a full path, so a relative output folder cannot be resolved; give a full path.", requested);
-        var parts = Collapse(baseSegments, 0, false, requested, []);
+            throw RefuseProjectFolder("OUTPUT_PATH_PROJECT_FOLDER_UNROOTED", "The project folder is not a full path, so a relative output folder cannot be resolved; give a full path.", baseFolder, requested, null);
         return Join(baseRoot, Collapse(segments, confineRelative ? parts.Count : 0, confineRelative, requested, parts));
     }
 
@@ -201,6 +215,8 @@ public static class OutputFolderCore
                 throw Refuse("OUTPUT_PATH_INVALID_CHARACTER", "A folder name holds a character Windows does not allow (< > : \" | ? * or a control character).", requested);
             if (segment.Length > 0 && (segment[^1] == ' ' || segment[^1] == '.'))
                 throw Refuse("OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE", "Windows trims a trailing space or dot from a folder name, so the folder would differ from the one requested.", requested);
+            if (IsReservedDeviceName(segment))
+                throw Refuse("OUTPUT_PATH_RESERVED_NAME", "A folder name is a reserved Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, also with an extension), which Windows maps to the device.", requested);
         }
         return (root, segments);
     }
@@ -262,6 +278,24 @@ public static class OutputFolderCore
             parts.Add(part);
         }
         return parts;
+    }
+
+    /// <summary>True for a Windows reserved device name: CON, PRN, AUX, NUL, COM0-9, LPT0-9 (and the superscript
+    /// digits), case-insensitive, with or without an extension, trailing spaces before the extension ignored.</summary>
+    public static bool IsReservedDeviceName(string segment)
+    {
+        var dot = segment.IndexOf('.');
+        var stem = (dot < 0 ? segment : segment[..dot]).TrimEnd(' ').ToUpperInvariant();
+        if (stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$") return true;
+        return stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
+            && (char.IsAsciiDigit(stem[3]) || stem[3] is '\u00b9' or '\u00b2' or '\u00b3');
+    }
+
+    private static ApprovalInputException RefuseProjectFolder(string code, string message, string projectFolder, string requested, string? reason)
+    {
+        var details = new JsonObject { ["field"] = "output_path", ["requested"] = requested, ["project_folder"] = projectFolder };
+        if (reason is not null) details["reason"] = reason;
+        return new(400, code, message) { Details = details };
     }
 
     private static ApprovalInputException Refuse(string code, string message, string requested) =>

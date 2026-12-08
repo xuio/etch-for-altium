@@ -1412,7 +1412,11 @@ widen what a request may do.
   `OUTPUT_PATH_DRIVE_RELATIVE`; a `\\?\` or `\\.\` device path, `OUTPUT_PATH_DEVICE_NAMESPACE`; a UNC folder without
   server or share, `OUTPUT_PATH_UNC_INCOMPLETE`; `..` above a drive or share root, `OUTPUT_PATH_ABOVE_ROOT`; a folder
   name ending in a space or dot (Windows would trim it), `OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE`; a character
-  Windows does not allow in a name, `OUTPUT_PATH_INVALID_CHARACTER`; a drive root such as `C:\` stays `C:\`),
+  Windows does not allow in a name, `OUTPUT_PATH_INVALID_CHARACTER`; a reserved Windows device name such as `NUL`,
+  `CON` or `com1.txt` as a folder name, `OUTPUT_PATH_RESERVED_NAME`; a relative folder under a project folder that is
+  not a full path, `OUTPUT_PATH_PROJECT_FOLDER_UNROOTED`, or one the path rules above refuse (for example a `\\?\`
+  long-path project folder), `OUTPUT_PATH_PROJECT_FOLDER_UNSUPPORTED` with `details.project_folder` and the parser's
+  code in `details.reason`; a drive root such as `C:\` stays `C:\`),
   generator enable state,
   print order, configuration-level variant and canonical paper kind with rollback and persisted
   close/reopen readback. `outjob.run` resolves and validates the typed native
@@ -1457,7 +1461,7 @@ widen what a request may do.
   example compiler errors raised while a PDF container compiles the project); the failure's
   `details.validation_findings_refused` names the reason (`messages_incomplete`, `not_single_validation_output`,
   `no_fresh_report`, `fatal_error_row`, `message_class_not_proven`, `error_not_from_validation_output`,
-  `classification_failed`, `not_outjob_run`, `run_not_succeeded`). To get findings, give the validation output a container of its own
+  `classification_failed`, `not_outjob_run`, `no_native_result`, `messages_not_captured`, `run_not_succeeded`). To get findings, give the validation output a container of its own
   and run that container (`output_medium`). Template-free native folder BOM output is
   represented by persisted `General.BatchMode` (Altium 26.12: 0 CSV, 1 text,
   2 Excel .xlsx, 3 HTML, 4 XML with .xsl, 6 PDF; 5 and 7 write nothing); Excel-template output remains
@@ -3987,7 +3991,8 @@ supported ones.
   as `set-settings` with field, expected and current).
 - `validation` (6, `Folder Structure`): `drc`, `erc`, `differences`, `footprint-comparison`,
   `configuration-compliance`, `component-states`. A run of exactly one of them returns its findings as
-  `validation_findings` of `outjob.run` (rules in the `outjob.run` section above). One validation output per
+  `validation_findings` of `outjob.run` (rules in the `outjob.run` section above; footprint-comparison logs
+  differences as `[Fatal Error]`, so such a run fails with `fatal_error_row` and keeps the report). One validation output per
   container: Altium's validation outputs in one folder overwrite each other's `<project>.html` report, so `plan` and
   `apply` refuse a second validation output in a container (new ones or an existing one enabled there) with 422
   `OUTJOB_VALIDATION_CONTAINER_SHARED` (`details.containers`); give each its own `container`.
