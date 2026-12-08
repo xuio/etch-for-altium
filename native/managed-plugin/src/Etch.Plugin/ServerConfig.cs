@@ -114,9 +114,11 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
             throw new InvalidDataException("GovernedCandidateRoots must be plain folder names under the automation root (no separators, drive or dot segments).");
         if ((config.ProtectedPathFragments ?? []).Any(value => string.IsNullOrWhiteSpace(value) || value.Trim('\\', '/').Length == 0))
             throw new InvalidDataException("ProtectedPathFragments must be non-empty path fragments.");
-        if ((config.AdditionalWorkRoots ?? []).Any(value => !EtchPaths.IsValidWorkRoot(value) ||
-            !config.AllowedRoots.Any(allowed => IsSameOrBelow(value.TrimEnd('\\'), allowed))))
-            throw new InvalidDataException("AdditionalWorkRoots must be plain absolute folders (e.g. D:\\Work) inside an allowed root.");
+        // An additionalWorkRoots entry that is not a plain folder inside an allowed root is ignored (never granted) and
+        // named in the server-config-ignored-work-roots diagnostic; the server starts with the remaining roots.
+        var (keptWorkRoots, ignoredWorkRoots) = EtchPaths.PartitionWorkRoots(config.AdditionalWorkRoots, config.AllowedRoots);
+        if (config.AdditionalWorkRoots is not null)
+            config = config with { AdditionalWorkRoots = keptWorkRoots };
         if (config.WorkerReloadBudget < 1 || config.WorkerReloadBudget > MaxWorkerReloadBudget)
             throw new InvalidDataException($"WorkerReloadBudget must be 1..{MaxWorkerReloadBudget} (the retained worker-generation hard limit).");
         if (config.WatchdogMaximumRestarts is < 0 or > 32 || config.WatchdogRestartWindowMinutes is < 1 or > 1440)
@@ -138,7 +140,27 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
             NoteIgnoredTestHostApprovals();
 #endif
         EtchPaths.SetAdditionalWorkRoots(config.AdditionalWorkRoots);
+        NoteIgnoredWorkRoots(ignoredWorkRoots);
         return config;
+    }
+
+    private static int _ignoredWorkRootCount;
+
+    /// <summary>Number of additionalWorkRoots entries the last applied server.json named but that were ignored
+    /// (/v1/health config.ignored_work_roots; the diagnostic names them).</summary>
+    internal static int IgnoredWorkRootCount => Volatile.Read(ref _ignoredWorkRootCount);
+
+    private static void NoteIgnoredWorkRoots((string Root, string Reason)[] ignored)
+    {
+        Volatile.Write(ref _ignoredWorkRootCount, ignored.Length);
+        if (ignored.Length == 0)
+            return;
+        try
+        {
+            AutomationModule.WriteDiagnostic("server-config-ignored-work-roots",
+                "additionalWorkRoots entries ignored (never granted): " + string.Join("; ", ignored.Select(item => $"{item.Root} ({item.Reason})")));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private static readonly ConfigFileCache<ServerConfig> Cache = new(
@@ -181,7 +203,8 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
             generation = state?.Generation ?? 0,
             applied_utc = state?.AppliedUtc,
             error_code = state?.ErrorCode,
-            error = state?.ErrorMessage
+            error = state?.ErrorMessage,
+            ignored_work_roots = state?.ErrorCode is null ? IgnoredWorkRootCount : 0
         };
     }
 
@@ -254,12 +277,6 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
 #endif
 
     internal static readonly string[] DefaultGovernedCandidateRoots = ["canaries", "candidates"];
-
-    private static bool IsSameOrBelow(string path, string root)
-    {
-        var anchor = root.Replace('/', '\\').TrimEnd('\\');
-        return path.Equals(anchor, StringComparison.OrdinalIgnoreCase) || path.StartsWith(anchor + "\\", StringComparison.OrdinalIgnoreCase);
-    }
 
     /// <summary>Under a configured governed-candidate root (anchored at the automation root) and not protected.</summary>
     internal bool IsGovernedCandidatePath(string normalized) =>

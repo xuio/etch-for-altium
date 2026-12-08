@@ -44,6 +44,19 @@ static int Run(string[] args)
                     results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "work-roots-partition":
+            {
+                // server.json additionalWorkRoots against allowedRoots (EtchPaths.PartitionWorkRoots): kept + ignored.
+                var (kept, ignored) = Etch.EtchPaths.PartitionWorkRoots(
+                    options.TryGetValue("root", out var workRoots) ? workRoots : [],
+                    options.TryGetValue("allowed", out var allowedRoots) ? allowedRoots : []);
+                var keptJson = new JsonArray();
+                foreach (var root in kept) keptJson.Add((JsonNode?)root);
+                var ignoredJson = new JsonArray();
+                foreach (var (root, reason) in ignored) ignoredJson.Add((JsonNode?)new JsonObject { ["root"] = root, ["reason"] = reason });
+                Console.WriteLine(new JsonObject { ["kept"] = keptJson, ["ignored"] = ignoredJson }.ToJsonString());
+                return 0;
+            }
             case "etch-path-check":
             {
                 // Path-guard facts for one path (anchored root guards).
@@ -1695,6 +1708,7 @@ static void RestoreOptional(string path,byte[]? before){if(before is null){if(Fi
 static int Usage(int code)
 {
     foreach (var line in OleStreamCommands.UsageLines) Console.Error.WriteLine(line);
+    Console.Error.WriteLine("etch work-roots-partition [--root DIR ...] [--allowed DIR ...]");
     Console.Error.WriteLine("etch evidence-plan --baseline DIR --pcblib-state JSON --schlib-state JSON --control-count N --output JSON");
     Console.Error.WriteLine("etch evidence-build --request JSON --output DIR");
     Console.Error.WriteLine("etch evidence-lock-build --request JSON --repo-root DIR --output JSON");

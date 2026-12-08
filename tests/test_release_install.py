@@ -191,8 +191,9 @@ def test_additional_work_roots_are_validated_and_anchor_canaries_and_candidates(
     paths = (ROOT / "native/managed-plugin/src/Etch.ProviderData/EtchPaths.cs").read_text()
     host = (ROOT / "native/managed-plugin/src/Etch.ProviderData/TestHostApprovalCore.cs").read_text()
     assert "string[]? AdditionalWorkRoots = null" in config
-    assert "!EtchPaths.IsValidWorkRoot(value)" in config and "IsSameOrBelow(value.TrimEnd" in config
-    assert config.index("EtchPaths.SetAdditionalWorkRoots(config.AdditionalWorkRoots)") > config.index("AdditionalWorkRoots must be")
+    # invalid or out-of-root entries are ignored, never granted (tests/test_additional_work_roots.py)
+    assert "if (!IsValidWorkRoot(root))" in paths and "outside this instance's allowedRoots" in paths
+    assert config.index("EtchPaths.SetAdditionalWorkRoots(config.AdditionalWorkRoots)") > config.index("EtchPaths.PartitionWorkRoots(")
     assert "WorkRoots.Any(root => path.StartsWith(root + " in paths and "Volatile.Write(ref workRoots" in paths
     assert "EtchPaths.WorkRoots.Select(work => work + " in host
     assert "AltiumAutomation" not in paths + config + host                    # monorepo roots live in host keys only
