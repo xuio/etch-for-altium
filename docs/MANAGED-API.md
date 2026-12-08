@@ -2844,8 +2844,17 @@ is `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`; an unknown value is
 `ROUTED_COPPER_POLICY_INVALID`. Apply checks every target before it removes
 anything, removes only the free, unlocked tracks, arcs and vias of the two nets,
 and fails with `PCB_UNROUTE_INCOMPLETE` if copper remains. The DRC gate accepts
-extra un-routed-net violations only where every primitive is a pad on a
-swapped net. Status: the plan census is checked live; an apply with `unroute`
+an extra un-routed-net violation only when the native rule kind is Un-Routed Net
+(`eRule_BrokenNets`), the net named in the native violation text is a planned
+unroute net, and both primitives are authorized pads of those nets (never by
+net alone); `native_drc_gate.unroute_exemption` lists the exempted rows. A swap
+target whose schematic pins cannot be found refuses
+`PCB_SWAP_TARGET_PINS_MISSING`. After a failure the cold re-plan first closes
+the sheets the job reopened, only when their disk bytes equal the recorded
+backup (else `ROLLBACK_HASH_MISMATCH`); during apply only PcbDocs are reopened,
+sheets stay closed for the guarded compile. Status: the plan census and the
+rollback of a failed `unroute` apply (byte-exact, re-plan hash and netlist
+equal, approval unconsumed) are checked live; a successful apply with `unroute`
 is not yet live-proven.
 
 Clean state and compile: the user's unsaved state is snapshotted before etch

@@ -15,11 +15,17 @@ which always share one version number.
   (`unroute_copper`: tracks, arcs, vias, locked routing, fills, regions, polygons) and binds it to the plan hash.
   Apply removes only free, unlocked tracks, arcs and vias of those nets, checks that none are left
   (`PCB_UNROUTE_INCOMPLETE`), then exchanges the pad nets; the swapped connections stay as ratsnest. The DRC
-  gate accepts extra un-routed-net violations only where every primitive is a pad on a swapped net. New plan
+  gate accepts an extra un-routed-net violation only when the native rule kind is Un-Routed Net
+  (`eRule_BrokenNets`), the net named in the native violation text is a planned unroute net, and both of its
+  primitives are authorized pads of those nets (never by net alone); the gate result lists the exempted rows
+  (`unroute_exemption`). A swap target whose schematic pins cannot be found refuses
+  `PCB_SWAP_TARGET_PINS_MISSING`. A failed apply re-plans cold only after closing the sheets it reopened, and
+  only when their disk bytes equal the recorded backup (else `ROLLBACK_HASH_MISMATCH`). New plan
   blockers: `TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED` (fill, region, polygon or polygon/component-owned
   copper on a swapped net), `PCB_SWAP_UNROUTE_LOCKED_ROUTING`, `ROUTED_COPPER_POLICY_INVALID`,
-  `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`. Status: the plan side is checked on a live board; an apply with
-  `unroute` has not been proven on a live board yet.
+  `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`. Status: the plan side is checked on a live board; the rollback of a
+  failed `unroute` apply is checked on a live board (byte-exact restore, re-plan hash and netlist equal, approval
+  left unconsumed); a successful apply with `unroute` has not been proven on a live board yet.
 - `design.annotation_swap.plan|apply`: the clean-document check snapshots the user's unsaved state before etch
   resolves or compiles, and the swap compiles through `project.compile`'s guarded route: only volatile generated
   parameters may change (else `COMPILE_TRANSIENT_NATIVE_DRIFT`), disk bytes are checked and the transient modified
