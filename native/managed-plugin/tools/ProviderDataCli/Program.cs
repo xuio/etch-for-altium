@@ -338,6 +338,31 @@ static int Run(string[] args)
                 var projected = DesignMerkle.IrNumbers(JsonNode.Parse(File.ReadAllText(Required(options, "spec"))));
                 Console.WriteLine(new JsonObject { ["value"] = projected, ["content_hash"] = DesignMerkle.QualifiedHash(projected!) }.ToJsonString()); return 0;
             }
+            case "board-sweep-core":
+            {
+                // BoardSweepCore rules for {"op": "key-match"|"fresh-dxf"|"dxf-content"|"native-teardrops", ...}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                JsonNode result = spec["op"]!.GetValue<string>() switch
+                {
+                    "key-match" => KeyMatch(spec),
+                    "fresh-dxf" => new JsonArray(BoardSweepCore.FreshDxfFiles(
+                        spec["before"]!.AsObject().ToDictionary(pair => pair.Key, pair => (pair.Value!["sha256"]!.GetValue<string>(), pair.Value!["ticks"]!.GetValue<long>()), StringComparer.OrdinalIgnoreCase),
+                        spec["after"]!.AsArray().Select(file => (file!["path"]!.GetValue<string>(), file!["sha256"]!.GetValue<string>(), file!["ticks"]!.GetValue<long>())))
+                        .Select(path => (JsonNode?)JsonValue.Create(path)).ToArray()),
+                    "dxf-content" => JsonValue.Create(BoardSweepCore.DxfHasContent(spec["layers"]!.AsArray().Select(layer => layer!.GetValue<string>()).ToArray(), spec["entities"]!.GetValue<int>())),
+                    "native-teardrops" => new JsonArray(BoardSweepCore.NativeTeardrops(spec["flags"]!.AsArray().Select(flag => flag!.GetValue<bool>()).ToArray(),
+                        spec["managed"]!.AsArray().Select(index => index!.GetValue<int>()).ToHashSet()).Select(index => (JsonNode?)JsonValue.Create(index)).ToArray()),
+                    var op => throw new InvalidDataException("unknown op " + op)
+                };
+                Console.WriteLine(new JsonObject { ["result"] = result }.ToJsonString()); return 0;
+
+                static JsonNode KeyMatch(JsonObject spec)
+                {
+                    var matches = BoardSweepCore.KeyMatches(spec["candidates"]!.AsArray().Select(item => (item!["kind"]!.GetValue<string>(), item!["fingerprint"]!.GetValue<string>())).ToArray(),
+                        spec["kind"]?.GetValue<string>(), spec["key"]!.GetValue<string>());
+                    return new JsonObject { ["outcome"] = BoardSweepCore.KeyMatchOutcome(matches.Length), ["matches"] = new JsonArray(matches.Select(index => (JsonNode?)JsonValue.Create(index)).ToArray()) };
+                }
+            }
             case "panel-layout":
             {
                 // PanelLayoutCore for {"panel": {...}, "board_size_nm": [w, h]}; layout errors print {"error": code}.

@@ -84,6 +84,12 @@ internal static class DraftsmanDrawingActions
         var journal = new JsonObject { { "schema", "org.etch.draftsman-drawing-journal" }, { "version", Version }, { "status", "prepared" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "backup_path", backup }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
         Stamp(journalPath, journal);
         var sourceHash = input.PcbPath is not null && File.Exists(input.PcbPath) ? QualifiedHash(input.PcbPath) : null;
+        // Draftsman resolves the bound board through the drawing's project: with the project closed, UpdateBoard on an
+        // existing drawing fails "Board ... is not available". Open the given project for the update and close it again
+        // afterwards (success or rollback) when this apply opened it.
+        var projectOpenedHere = !creating && input.ProjectPath is not null && OpenProjectForUpdate(client, input.ProjectPath);
+        try
+        {
         try
         {
             journal["status"] = "mutating";
@@ -141,6 +147,25 @@ internal static class DraftsmanDrawingActions
             catch (Exception rollback) { throw new ApiException(500, "DRAFTSMAN_ROLLBACK_FAILED", "Draftsman drawing apply and its rollback both failed.", new { apply_error = error.Message, rollback_error = rollback.Message, journal_path = journalPath }); }
             throw new ApiException(422, "DRAFTSMAN_DRAWING_APPLY_ROLLED_BACK", "Draftsman drawing apply failed; the document was restored.", new { error = error.Message, exception = error.GetType().FullName, at = error.StackTrace?.Split('\n').Take(3).Select(line => line.Trim()).ToArray(), code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, journal_path = journalPath, rollback_verified = true });
         }
+        }
+        finally
+        {
+            if (projectOpenedHere)
+                CloseProjectOpenedHere(client, input.ProjectPath!);
+        }
+    }
+
+    /// <summary>Opens the drawing's project for an update; true when it was not open before (the caller closes it again).</summary>
+    private static bool OpenProjectForUpdate(IClient client, string projectPath)
+    {
+        var opened = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+        return !JsonSerializer.SerializeToElement(opened, JsonOptions.Default).GetProperty("was_open").GetBoolean();
+    }
+
+    private static void CloseProjectOpenedHere(IClient client, string projectPath)
+    {
+        try { WorkspaceActions.CloseProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)); }
+        catch (Exception error) { AutomationModule.ReportActivity("draftsman.close-project", "Closing the project opened for the update failed: " + error.GetBaseException().Message); }
     }
 
     /// <summary>All sheets of a saved drawing to one PDF through the typed <c>IDrawingDocumentActions.ExportDocumentToPdfSilent</c>
@@ -389,7 +414,12 @@ internal static class DraftsmanDrawingActions
         // UpdateBoard reads the bound board from its open PCB document.
         if (model.Document.SourceDocumentName is { Length: > 0 } source && File.Exists(source))
             _ = IClientHelper.GetDocumentByPath(client, source) ?? IClientHelper.OpenDocument(client, "PCB", source) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", source);
-        model.Actions.UpdateBoard();
+        try { model.Actions.UpdateBoard(); }
+        catch (Exception error) when (error.GetType().Name == "InformationMessageException" && error.Message.Contains("is not available", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ApiException(409, "DRAFTSMAN_BOARD_PROJECT_NOT_OPEN", "Draftsman cannot reach the bound board because the drawing's project is not open; pass project_path (apply opens it) or call workspace.open_project first.",
+                new { source = model.Document.SourceDocumentName, native = error.Message });
+        }
         foreach (var (item, entry) in added)
             Finish(model.Document, item, entry);
         // The document opens on its first sheet again.

@@ -478,7 +478,16 @@ internal static class PcbTopologyActions
         var prefix = JsonFields.String(parameters, "managed_prefix");
         var ownershipScope = prefix is null ? null : "teardrop:" + prefix;
         var nativeSmart = EtchOwnership.NativeSmartUnionIndexes(context.Board);
-        var regions = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && !value.GetState_IsKeepout()).Cast<PCB.IPCB_Region>().Where(value => ownershipScope is not null ? OwnedBy(value, ownershipScope, nativeSmart) : (value.GetState_Name() ?? "").StartsWith("TEARDROP:", StringComparison.Ordinal)).Select(value => RoomActions.PrimitiveDetail(context.Board, value)).ToArray();
+        var all = Objects(context.Board);
+        var managed = all.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && !value.GetState_IsKeepout()).Cast<PCB.IPCB_Region>().Where(value => ownershipScope is not null ? OwnedBy(value, ownershipScope, nativeSmart) : (value.GetState_Name() ?? "").StartsWith("TEARDROP:", StringComparison.Ordinal)).ToArray();
+        var regions = managed.Select(value => RoomActions.PrimitiveDetail(context.Board, value)).ToArray();
+        // Teardrops Altium generated itself (Tools > Teardrops) carry the native TearDrop flag and are not etch-managed:
+        // counted separately so an etch-managed count of 0 is never read as "the board has no teardrops".
+        // managed is a subset of the same enumeration, so reference identity is exact here.
+        var managedIndexes = Enumerable.Range(0, all.Length).Where(index => managed.Any(owned => ReferenceEquals(owned, all[index]))).ToHashSet();
+        var native = Etch.ProviderData.BoardSweepCore.NativeTeardrops(all.Select(value => value.GetState_TearDrop()).ToArray(), managedIndexes).Select(index => all[index]).ToArray();
+        static object[] By(IEnumerable<string?> keys) => keys.GroupBy(key => key ?? "", StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => (object)new { name = group.Key, count = group.Count() }).ToArray();
         return InspectionArtifacts.Complete(parameters, new
         {
             path = context.Path,
@@ -486,6 +495,15 @@ internal static class PcbTopologyActions
             managed_prefix = prefix,
             teardrop_count = regions.Length,
             teardrops = regions,
+            teardrop_scope = "etch_managed",
+            native_teardrop_count = native.Length,
+            native_teardrops = new
+            {
+                scope = "native_tear_drop_flag_not_etch_managed",
+                by_family = By(native.Select(RoomActions.Family)),
+                by_layer = By(native.Select(value => RoomActions.LayerName(context.Board, value))),
+                net_count = native.Select(RoomActions.NetName).Where(name => !string.IsNullOrEmpty(name)).Distinct(StringComparer.OrdinalIgnoreCase).Count()
+            },
             authority = "AD26 native ownership-scoped copper IPCB_Region topology; explicit reviewed contour, net and layer; no synthetic auto-generation"
         });
     }

@@ -95,6 +95,24 @@ internal static class NativeDxfImport
         finally { try { importer.DisposeTeigha(); } catch { } if (importer is IDisposable disposable) disposable.Dispose(); }
     }
 
+    /// <summary>Layer names and model-space entity count of a DXF/DWG file read by the installed Altium.Dxf parser
+    /// (export readback; nothing is imported).</summary>
+    internal static (string[] Layers, int ModelSpaceEntities) ReadContent(string path)
+    {
+        var importer = new Altium.Dxf.CadFactory().CreateImporter();
+        try
+        {
+            importer.Open(path);
+            importer.SetActiveSpace(0);
+            var layers = Enumerable.Range(0, importer.GetLayerCount()).Select(importer.GetLayerName).Where(name => !string.IsNullOrEmpty(name)).ToArray();
+            int entities;
+            try { entities = ModelBlock(importer).GetItemsCount(); }
+            catch (ApiException error) when (error.Code == "DXF_MODEL_SPACE_MISSING") { entities = 0; }
+            return (layers, entities);
+        }
+        finally { try { importer.DisposeTeigha(); } catch { } if (importer is IDisposable disposable) disposable.Dispose(); }
+    }
+
     private static Dxf.IAcadBlock ModelBlock(Dxf.IAcadImporter importer)
     {
         foreach (var name in new[] { "*Model_Space", "*MODEL_SPACE", "Model_Space", "MODEL_SPACE" })

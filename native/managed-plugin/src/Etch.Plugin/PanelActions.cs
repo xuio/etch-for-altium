@@ -322,6 +322,8 @@ internal static class PanelActions
         var outlineId = outline is null ? null : ((PCB.IPCB_Primitive)outline).GetState_UniqueId();
         var outlinePoints = ReadOutline(board);
         long[]? outlineBox = outlinePoints.Length == 0 ? null : [outlinePoints.Min(p => p[0]), outlinePoints.Min(p => p[1]), outlinePoints.Max(p => p[0]), outlinePoints.Max(p => p[1])];
+        HashSet<nint>? boardRegions = null;
+        System.Text.Json.Nodes.JsonObject? outlineRaw = null;
         foreach (var value in PcbTopologyActions.Objects(board))
         {
             var kind = AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID());
@@ -355,8 +357,14 @@ internal static class PanelActions
                 var xs = Enumerable.Range(0, contour.GetState_Count()).Select(index => NativeUnits.CoordToNanometers(contour.GetState_PointX(index))).ToArray();
                 var ys = Enumerable.Range(0, contour.GetState_Count()).Select(index => NativeUnits.CoordToNanometers(contour.GetState_PointY(index))).ToArray();
                 var rectangle = xs.Length == 4 && xs.Distinct().Count() == 2 && ys.Distinct().Count() == 2;
-                // A cutout region spanning the whole board shape is Altium's own derived region, not a panel slot.
+                // A cutout region spanning the whole board shape is Altium's own derived region, not a panel slot. Rectangular
+                // boards match by box; any other shape goes through the shared board-region predicate (pcb.copper.inspect,
+                // object records), so a non-rectangular board's own region is never reported as a cutout.
                 if (rectangle && outlineBox is { } box && Same([xs.Min(), ys.Min(), xs.Max(), ys.Max()], box))
+                    continue;
+                boardRegions ??= PcbCopperActions.BoardRegionIdentities(board, new System.Text.Json.Nodes.JsonArray());
+                outlineRaw ??= PcbCopperActions.OutlineRaw(board);
+                if (PcbCopperActions.PhantomReason(board, (PCB.IPCB_Region)value, boardRegions, outlineRaw) is not null)
                     continue;
                 cutouts.Add(new Owned(value, rectangle ? [xs.Min(), ys.Min(), xs.Max(), ys.Max()] : [.. xs, .. ys]));
             }

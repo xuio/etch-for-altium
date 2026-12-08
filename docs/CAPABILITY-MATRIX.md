@@ -226,7 +226,7 @@ Total actions: **351**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
-| `pcb.drill_pairs.apply` | `available` | yes | yes | Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification. |
+| `pcb.drill_pairs.apply` | `available` | yes | yes | Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification; every pair needs {start_layer, stop_layer, kind} and a non-empty substack_ids (native layer-stack substack ids, as pcb.drill_pairs.inspect lists them). |
 | `pcb.drill_pairs.inspect` | `available` | no | yes | Inspect exact native regular, microvia, backdrill and counterhole layer-pair topology, plot flags and substack membership. |
 
 ## pcb-state

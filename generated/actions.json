@@ -2484,7 +2484,7 @@
     },
     {
       "action": "pcb.drill_pairs.apply",
-      "description": "Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification.",
+      "description": "Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification; every pair needs {start_layer, stop_layer, kind} and a non-empty substack_ids (native layer-stack substack ids, as pcb.drill_pairs.inspect lists them).",
       "effect": "write-design",
       "family": "pcb-construction",
       "maturity": "available",
