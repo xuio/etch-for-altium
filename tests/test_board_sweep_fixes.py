@@ -38,3 +38,22 @@ def test_drill_pairs_apply_documents_required_substack_ids():
     assert "non-empty substack_ids" in entry and "pcb.drill_pairs.inspect" in entry
     assert '"DRILL_PAIR_SUBSTACK_REQUIRED"' in DRILL and 'required = "substack_ids"' in DRILL
     assert "non-empty `substack_ids`" in DOCS and "DRILL_PAIR_SUBSTACK_REQUIRED" in DOCS
+
+
+EXCHANGE = (POC / "PcbExchangeActions.cs").read_text()
+OUTPUTS = (POC / "OutJobOutputsActions.cs").read_text()
+DXF = (POC / "NativeDxfImport.cs").read_text()
+
+
+def test_dxf_export_goes_through_the_outjob_outputer_with_parser_readback():
+    assert 'new("dxf", "Export", "ExportDXF", "Export DXF", "pcb", "Generate Files", "Folder Structure")' in OUTPUTS
+    export = between(EXCHANGE, "internal static object Export(", "private static (string Process")
+    assert export.index('format == "dxf" && parameters.TryGetProperty("project_path", out _)') < export.index('JsonFields.Only(parameters, "pcb.export params"')
+    # Without a project the direct route refuses before the board is opened, naming the OutJob route.
+    refusal = export.index('"DXF_EXPORT_NEEDS_OUTJOB"')
+    assert refusal < export.index("IClientHelper.GetDocumentByPath(client, boardPath)")
+    body = between(EXCHANGE, "private static object ExportDxfOutJob(", "private static IEnumerable<string> DxfFiles(")
+    assert "OutJobActions.Run(" in body and '"DXF_EXPORT_MISSING"' in body and '"DXF_EXPORT_NO_LAYERS"' in body
+    assert body.index("var before = DxfFiles(") < body.index("OutJobActions.Run(") < body.index("NativeDxfImport.ReadLayers(path)")
+    layers = between(DXF, "internal static string[] ReadLayers(", "private static Dxf.IAcadBlock ModelBlock(")
+    assert "importer.Open(path)" in layers and "DisposeTeigha()" in layers
