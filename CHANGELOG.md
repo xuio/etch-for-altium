@@ -33,6 +33,13 @@ which always share one version number.
   written fields against a native readback after save and reopen. `schematic.plan` `compare: true` re-plans
   against the saved sheet and reports `noop` for operations that are already in place; it refuses a sheet with
   unsaved edits.
+- `schematic.pin_swap_groups.inspect` and `schematic.pin_swap_groups.apply`: read and set the swap groups of placed
+  schematic pins (pin swap group, part swap group, part-pin mapping, differential-pair swap group), hash-bound, with
+  safe-save, close/reopen readback and byte-exact rollback.
+- `design.annotation_swap.plan|apply`: a swap operation may declare `routed_copper: "unroute"` on the
+  `typed-pad-net` route. The tracks, arcs and vias of the two swapped nets are removed before the pad nets are
+  exchanged, so the swapped connections are left as ratsnest. The apply DRC gate then accepts more un-routed-net
+  violations only; every other rule must not get worse. The default stays `refuse`.
 
 ### Fixed
 
@@ -61,6 +68,8 @@ which always share one version number.
 - `MODEL_ORIGIN_INVALID` and `MODEL_ROTATION_INVALID` name the field and the expected value.
 - Docs: `vcs.push` works with a local bare repository as upstream on Altium 26.12 (the catalogue and docs said
   local push targets are rejected).
+- `design.annotation_swap.*`: a multi-part component whose PCB link is carried by one of its parts no longer reports
+  its other parts as unlinked (`COMPONENT_LINK_INCOMPLETE`); swap targets resolve to the linked PCB component.
 
 ### Changed
 

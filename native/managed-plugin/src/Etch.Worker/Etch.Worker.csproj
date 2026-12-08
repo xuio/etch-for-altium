@@ -234,6 +234,7 @@
     <Compile Include="..\Etch.Plugin\SchematicDocumentActions.cs" Link="SchematicDocumentActions.cs" />
     <Compile Include="..\Etch.Plugin\SchematicStateActions.cs" Link="SchematicStateActions.cs" />
     <Compile Include="..\Etch.Plugin\SchematicComponentLinkActions.cs" Link="SchematicComponentLinkActions.cs" />
+    <Compile Include="..\Etch.Plugin\SchematicPinSwapGroupActions.cs" Link="SchematicPinSwapGroupActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryUpdateActions.cs" Link="LibraryUpdateActions.cs" />
     <Compile Include="..\Etch.Plugin\ServerConfig.cs" Link="ServerConfig.cs" />
     <Compile Include="..\Etch.Plugin\SettingsActions.cs" Link="SettingsActions.cs" />

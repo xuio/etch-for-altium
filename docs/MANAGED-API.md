@@ -2932,6 +2932,18 @@ resource; approval attribution is committed only after convergence. Acceptance r
 proved a three-difference apply and a forced post-execution rollback
 without an ECO dialog or focus dependency.
 
+Swap groups live on the placed schematic pins. `schematic.pin_swap_groups.inspect`
+reads them and `schematic.pin_swap_groups.apply` sets them: for each component
+(`stable_id`) and pin number, any of `swap_id_pin`, `swap_id_part`,
+`swap_id_part_pin` and `swap_id_pair`. The write is hash-bound and safe-saved,
+read back after reopening and rolled back byte-exact on failure. A pin swap
+plan accepts a pair only when both pins share a non-empty pin swap group
+(`PIN_SWAP_INELIGIBLE`). A differential-pair P/N swap is a pin swap of the
+pair's two pins in one group. The `typed-pad-net` route copies the groups to
+the PCB pads. On a routed board the swap must declare `routed_copper: "unroute"`
+(default `refuse`, `PCB_SWAP_PAD_ROUTED`); the two nets then lose their tracks,
+arcs and vias and the DRC gate accepts only more un-routed-net violations.
+
 `design.annotation_swap.inspect|plan|apply` is the mirror-first annotation swap surface.
 Inspection reports compiled logical and physical designators, stable source
 and part identities, all four native pin/part/pair swap identifiers, project

@@ -993,6 +993,10 @@ ACTIONS: dict[str, dict] = {
     'schematic.component_links.plan': _d('read', {
         "expected_sha256": "handle", "operations": "value", "path": "design-doc",
     }),
+    'schematic.pin_swap_groups.apply': _d('write-design', {
+        "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+    }),
+    'schematic.pin_swap_groups.inspect': _d('read', {"path": "design-doc", "stable_ids": "value"}),
     'schematic.library.make': _d('write-design', {"output_path": "output-path", "path": "design-doc"}),
     'schematic.parts_update.apply': _d('write-design', {
         "designators": "value", "expected_plan_hash": "handle", "expected_sha256": "handle", "keep_parameters": "value",

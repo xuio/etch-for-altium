@@ -205,6 +205,8 @@ internal static class CapabilityCatalog
         new("schematic.component_links.inspect", "schematic", "available", false, "Inspect native source-library and footprint datafile links on SchDoc components."),
         new("schematic.component_links.plan", "schematic", "available", false, "Hash-bound plan for relocating SchDoc component source and footprint library links."),
         new("schematic.component_links.apply", "schematic", "available", true, "Relocate native SchDoc component source and footprint links with rollback and readback."),
+        new("schematic.pin_swap_groups.inspect", "schematic", "available", false, "Read the swap groups of placed schematic pins (pin, part, part-pin and differential-pair swap IDs) without mutation."),
+        new("schematic.pin_swap_groups.apply", "schematic", "available", true, "Set swap groups on placed schematic pins (pin, part, part-pin and differential-pair swap IDs), hash-bound, with safe-save, close/reopen readback and byte-exact rollback."),
         new("schematic.library.make", "schematic", "available", true, "Design » Make Schematic Library: write one new SchLib with every symbol the SchDoc's project uses (quiet), read back by library reference."),
         new("schematic.parts_update.plan", "schematic", "available", false, "Update From Libraries plan: per placed part, the exact symbol, parameter and footprint/model differences against a SchLib."),
         new("schematic.parts_update.apply", "schematic", "available", true, "Update exactly the planned parts from the SchLib (unique ID, placement, designator and instance parameters kept), save, reopen and re-plan to empty; rollback on failure."),

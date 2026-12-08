@@ -394,6 +394,8 @@
               "schematic.pin.terminal.dm.hunt",
               "schematic.pin.terminal.hunt",
               "schematic.pin.terminal.svg.hunt",
+              "schematic.pin_swap_groups.apply",
+              "schematic.pin_swap_groups.inspect",
               "schematic.plan",
               "schematic.project.refresh",
               "schematic.refresh",
