@@ -1,7 +1,9 @@
 """Execute the plugin's own Altium-free cores through the PluginCoreTests table (same pattern as
-test_activebom_plan: dotnet runs the linked source). IPC: a failed or canceled native batch run removes its own output
-so a retry can reuse the output directory (links are removed, never followed; undeletable entries are reported).
-BOM: bom.validate reads etch's own bom.export JSON as well as CSV."""
+test_activebom_plan: dotnet runs the linked source). IPC: the batch takes the exclusive lease before the empty-folder
+check; a failed or canceled run removes only what it produced since it started (expected PcbLibs, *.htm* reports,
+STEP Models), keeps and lists everything else, and leaves links and their targets untouched. Cases that cannot run on
+this host (no symlink rights) are reported as skipped. BOM: bom.validate reads etch's own bom.export JSON as well as
+CSV and refuses a grouped export clearly."""
 import json
 import os
 from pathlib import Path
@@ -24,25 +26,37 @@ def core_cases():
         capture_output=True, text=True, timeout=180, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    return set(json.loads(result.stdout.strip().splitlines()[-1])["passed"])
+    report = json.loads(result.stdout.strip().splitlines()[-1])
+    skipped = {entry.split(": ", 1)[0]: entry for entry in report["skipped"]}
+    return set(report["passed"]), skipped
 
 
 @pytest.mark.parametrize("case", [
-    "ipc_failed_run_output_removed", "ipc_retry_precondition_satisfied_after_cleanup", "ipc_missing_directory_is_noop",
-    "ipc_link_removed_not_followed", "ipc_undeletable_entry_reported", "ipc_sample_entries_sorted_and_limited",
+    "ipc_begin_run_takes_lease_before_empty_check", "ipc_begin_run_empty_directory_keeps_lease",
+    "ipc_begin_run_probe_only_skips_empty_check", "ipc_failed_run_output_removed",
+    "ipc_retry_precondition_satisfied_after_cleanup", "ipc_foreign_entries_kept_and_listed",
+    "ipc_entries_older_than_run_kept", "ipc_missing_directory_is_noop", "ipc_links_kept_not_followed",
+    "ipc_undeletable_entry_reported", "ipc_sample_entries_sorted_and_limited",
+    "bom_grouped_export_refused_clearly", "bom_empty_ungrouped_export_still_empty",
     "bom_export_json_has_default_columns", "bom_export_json_rows_carry_values", "bom_json_detected_without_extension",
     "bom_pascal_case_json_maps_to_snake_case", "bom_foreign_json_refused", "bom_invalid_json_refused", "bom_csv_unchanged",
     "bom_csv_unterminated_quote_refused",
 ])
 def test_plugin_core_case_passed(core_cases, case):
-    assert case in core_cases
+    passed, skipped = core_cases
+    if case in skipped:
+        pytest.skip(skipped[case])
+    assert case in passed
 
 
 def test_ipc_batch_cleans_failed_run_before_releasing_lease():
     source = (ROOT / "native/managed-plugin/src/Etch.Plugin/IpcFootprintActions.cs").read_text(encoding="utf-8")
     finally_block = source.split("ended.Status is \"failed\" or \"canceled\"", 1)[1].split("TrimSessions();", 1)[0]
-    assert "IpcOutputCleanup.CleanFailedRun(request.OutputDirectory)" in finally_block
+    assert "IpcOutputCleanup.CleanFailedRun(request.OutputDirectory, ownedLibraries, runStart.StartedUtc)" in finally_block
     assert finally_block.index("CleanFailedRun") < finally_block.index("lease.Dispose()")
+    # The empty check happens inside BeginRun, after the lease (behaviour covered by the core cases above).
+    assert "IPC_OUTPUT_DIRECTORY_NOT_EMPTY" not in source
+    assert "IpcOutputCleanup.BeginRun(request.OutputDirectory, request.ProbeOnly, () => AutomationModule.BeginExclusiveOperation(\"ipc-native-batch\"))" in source
     worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
     assert "IpcOutputCleanup.cs" in worker
 

@@ -3,9 +3,11 @@ using Etch.Plugin;
 
 var passed = new List<string>();
 var failed = new List<string>();
+var skipped = new List<string>();
 void Case(string name, Func<bool> check)
 {
     try { (check() ? passed : failed).Add(name); }
+    catch (SkipCase reason) { skipped.Add(name + ": " + reason.Message); }
     catch (Exception error) { failed.Add(name + ": " + error.Message); }
 }
 string Fresh(string name)
@@ -14,58 +16,154 @@ string Fresh(string name)
     Directory.CreateDirectory(path);
     return path;
 }
+// Links need Developer Mode or admin on Windows: report the case as skipped there instead of failed.
+void Link(string path, string target, bool directory)
+{
+    try
+    {
+        if (directory) Directory.CreateSymbolicLink(path, target);
+        else File.CreateSymbolicLink(path, target);
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+    {
+        throw new SkipCase("symbolic links cannot be created here: " + error.Message);
+    }
+}
+string[] Libs(string output, params string[] names) => names.Select(name => Path.Combine(output, name)).ToArray();
+string ApiCode(Action action)
+{
+    try { action(); return "none"; }
+    catch (ApiException error) { return error.Code; }
+}
 
-// --- IPC failed-run output cleanup ---
+// --- IPC batch start (lease, then empty check) and failed-run output cleanup ---
+Case("ipc_begin_run_takes_lease_before_empty_check", () =>
+{
+    // Another run's output lands while this run waits for the lease: the check after the lease must see it.
+    var output = Fresh("out");
+    var lease = new FakeLease();
+    var code = ApiCode(() => IpcOutputCleanup.BeginRun(output, false, () =>
+    {
+        File.WriteAllText(Path.Combine(output, "Other.PcbLib"), "finished run");
+        return lease;
+    }));
+    return code == "IPC_OUTPUT_DIRECTORY_NOT_EMPTY" && lease.Disposed && File.Exists(Path.Combine(output, "Other.PcbLib"));
+});
+Case("ipc_begin_run_empty_directory_keeps_lease", () =>
+{
+    var output = Fresh("out");
+    var lease = new FakeLease();
+    var before = DateTime.UtcNow;
+    var start = IpcOutputCleanup.BeginRun(output, false, () => lease);
+    return ReferenceEquals(start.Lease, lease) && !lease.Disposed && start.StartedUtc >= before && start.StartedUtc <= DateTime.UtcNow;
+});
+Case("ipc_begin_run_probe_only_skips_empty_check", () =>
+{
+    var output = Fresh("out");
+    File.WriteAllText(Path.Combine(output, "keep.txt"), "x");
+    var lease = new FakeLease();
+    var start = IpcOutputCleanup.BeginRun(output, true, () => lease);
+    return !lease.Disposed && ReferenceEquals(start.Lease, lease);
+});
 Case("ipc_failed_run_output_removed", () =>
 {
     var output = Fresh("out");
+    var started = DateTime.UtcNow;
     File.WriteAllText(Path.Combine(output, "SOIC8.PcbLib"), "lib");
     File.WriteAllText(Path.Combine(output, "report.htm"), "report");
+    File.WriteAllText(Path.Combine(output, "summary.html"), "report");
     var models = Directory.CreateDirectory(Path.Combine(output, "STEP Models")).FullName;
     File.WriteAllText(Path.Combine(models, "SOIC8.step"), "step");
-    var readOnly = Path.Combine(output, "locked-by-attribute.PcbLib");
+    var readOnly = Path.Combine(output, "QFN16.PcbLib");
     File.WriteAllText(readOnly, "ro");
     File.SetAttributes(readOnly, FileAttributes.ReadOnly);
-    var result = IpcOutputCleanup.CleanFailedRun(output);
+    var result = IpcOutputCleanup.CleanFailedRun(output, Libs(output, "SOIC8.PcbLib", "qfn16.pcblib", "Never.PcbLib"), started);
     return Directory.Exists(output) && !Directory.EnumerateFileSystemEntries(output).Any()
-        && result.Removed.Length == 5 && result.Remaining.Length == 0 && result.Error is null;
+        && result.Removed.Length == 6 && result.Remaining.Length == 0 && result.Error is null;
 });
 Case("ipc_retry_precondition_satisfied_after_cleanup", () =>
 {
     var output = Fresh("out");
+    var started = DateTime.UtcNow;
     File.WriteAllText(Path.Combine(output, "partial.PcbLib"), "half");
-    IpcOutputCleanup.CleanFailedRun(output);
-    return !Directory.EnumerateFileSystemEntries(output).Any();   // the batch start check: directory must be empty
+    IpcOutputCleanup.CleanFailedRun(output, Libs(output, "partial.PcbLib"), started);
+    var lease = new FakeLease();
+    IpcOutputCleanup.BeginRun(output, false, () => lease);   // the batch start check: directory must be empty
+    return !lease.Disposed;
+});
+Case("ipc_foreign_entries_kept_and_listed", () =>
+{
+    // Written during the run by someone else: not a name the batch produces, so it stays.
+    var output = Fresh("out");
+    var started = DateTime.UtcNow;
+    File.WriteAllText(Path.Combine(output, "SOIC8.PcbLib"), "lib");
+    File.WriteAllText(Path.Combine(output, "notes.txt"), "user");
+    File.WriteAllText(Path.Combine(output, "Unexpected.PcbLib"), "export");
+    var folder = Directory.CreateDirectory(Path.Combine(output, "exports")).FullName;
+    File.WriteAllText(Path.Combine(folder, "a.csv"), "x");
+    var models = Directory.CreateDirectory(Path.Combine(output, "STEP Models")).FullName;
+    File.WriteAllText(Path.Combine(models, "SOIC8.step"), "step");
+    var oldModel = Path.Combine(models, "vendor.step");
+    File.WriteAllText(oldModel, "vendor");
+    File.SetLastWriteTimeUtc(oldModel, started.AddHours(-1));
+    File.SetCreationTimeUtc(oldModel, started.AddHours(-1));
+    var result = IpcOutputCleanup.CleanFailedRun(output, Libs(output, "SOIC8.PcbLib"), started);
+    var left = Directory.EnumerateFileSystemEntries(output).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
+    return left.SequenceEqual(["STEP Models", "Unexpected.PcbLib", "exports", "notes.txt"]) && File.Exists(oldModel)
+        && !File.Exists(Path.Combine(models, "SOIC8.step")) && File.Exists(Path.Combine(folder, "a.csv"))
+        && result.Remaining.Select(Path.GetFileName).Order(StringComparer.Ordinal).SequenceEqual(["Unexpected.PcbLib", "exports", "notes.txt", "vendor.step"])
+        && result.Removed.Select(Path.GetFileName).Order(StringComparer.Ordinal).SequenceEqual(["SOIC8.PcbLib", "SOIC8.step"]);
+});
+Case("ipc_entries_older_than_run_kept", () =>
+{
+    var output = Fresh("out");
+    File.WriteAllText(Path.Combine(output, "SOIC8.PcbLib"), "lib");
+    File.WriteAllText(Path.Combine(output, "report.htm"), "report");
+    var result = IpcOutputCleanup.CleanFailedRun(output, Libs(output, "SOIC8.PcbLib"), DateTime.UtcNow.AddHours(1));
+    return result.Removed.Length == 0 && result.Remaining.Length == 2 && Directory.EnumerateFileSystemEntries(output).Count() == 2;
 });
 Case("ipc_missing_directory_is_noop", () =>
 {
     var output = Path.Combine(Fresh("parent"), "never-created");
-    var result = IpcOutputCleanup.CleanFailedRun(output);
+    var result = IpcOutputCleanup.CleanFailedRun(output, Libs(output, "SOIC8.PcbLib"), DateTime.UtcNow);
     return result.Removed.Length == 0 && result.Remaining.Length == 0 && result.Error is null && !Directory.Exists(output);
 });
-Case("ipc_link_removed_not_followed", () =>
+Case("ipc_links_kept_not_followed", () =>
 {
+    // Links named like batch output (top level and inside STEP Models) stay; targets keep content and attributes.
     var output = Fresh("out");
     var outside = Fresh("outside");
     var keep = Path.Combine(outside, "keep.txt");
     File.WriteAllText(keep, "keep");
-    Directory.CreateSymbolicLink(Path.Combine(output, "link"), outside);
-    var result = IpcOutputCleanup.CleanFailedRun(output);
-    return File.Exists(keep) && !Directory.EnumerateFileSystemEntries(output).Any() && result.Removed.Length == 1;
+    File.SetAttributes(keep, FileAttributes.ReadOnly);
+    var started = DateTime.UtcNow;
+    Link(Path.Combine(output, "SOIC8.PcbLib"), keep, directory: false);
+    Link(Path.Combine(output, "report.htm"), Path.Combine(outside, "dangling.htm"), directory: false);
+    var models = Directory.CreateDirectory(Path.Combine(output, "STEP Models")).FullName;
+    Link(Path.Combine(models, "nested"), outside, directory: true);
+    try
+    {
+        var result = IpcOutputCleanup.CleanFailedRun(output, Libs(output, "SOIC8.PcbLib"), started);
+        return File.Exists(keep) && File.GetAttributes(keep).HasFlag(FileAttributes.ReadOnly)
+            && File.Exists(Path.Combine(output, "SOIC8.PcbLib")) && Directory.Exists(Path.Combine(models, "nested"))
+            && result.Remaining.Length == 3 && result.Removed.Length == 0;
+    }
+    finally { File.SetAttributes(keep, FileAttributes.Normal); }
 });
 Case("ipc_undeletable_entry_reported", () =>
 {
     if (OperatingSystem.IsWindows())
-        return true;   // the Windows lock case is a file Altium holds open; the Unix analogue is a read-only folder
+        throw new SkipCase("the Windows lock case is a file Altium holds open; the Unix analogue is a read-only folder");
     var output = Fresh("out");
-    var held = Directory.CreateDirectory(Path.Combine(output, "held")).FullName;
-    File.WriteAllText(Path.Combine(held, "open.PcbLib"), "open");
+    var started = DateTime.UtcNow;
+    var held = Directory.CreateDirectory(Path.Combine(output, "STEP Models")).FullName;
+    File.WriteAllText(Path.Combine(held, "open.step"), "open");
     File.WriteAllText(Path.Combine(output, "free.PcbLib"), "free");
     File.SetUnixFileMode(held, UnixFileMode.UserRead | UnixFileMode.UserExecute);
     try
     {
-        var result = IpcOutputCleanup.CleanFailedRun(output);
-        return result.Remaining.Any(path => path.EndsWith("open.PcbLib", StringComparison.Ordinal))
+        var result = IpcOutputCleanup.CleanFailedRun(output, Libs(output, "free.PcbLib"), started);
+        return result.Remaining.Any(path => path.EndsWith("open.step", StringComparison.Ordinal))
             && result.Removed.Any(path => path.EndsWith("free.PcbLib", StringComparison.Ordinal))
             && !File.Exists(Path.Combine(output, "free.PcbLib")) && Directory.Exists(held);
     }
@@ -81,11 +179,7 @@ Case("ipc_sample_entries_sorted_and_limited", () =>
 });
 
 // --- BOM table reader (bom.validate input) ---
-string Code(Action action)
-{
-    try { action(); return "none"; }
-    catch (ApiException error) { return error.Code; }
-}
+string Code(Action action) => ApiCode(action);
 // The shape bom.export writes (JsonSerializerDefaults.Web: camelCase, parameters as an object).
 const string ExportJson = """
 {
@@ -118,6 +212,13 @@ Case("bom_pascal_case_json_maps_to_snake_case", () =>
     return Col(rows, "library_reference") >= 0 && rows[1][Col(rows, "designator")] == "U1";
 });
 Case("bom_foreign_json_refused", () => Code(() => BomTableReader.Parse("""{"rows":[{"Designator":"U1"}]}""", ".json")) == "BOM_JSON_UNSUPPORTED");
+Case("bom_grouped_export_refused_clearly", () =>
+{
+    var grouped = """{"schema":"org.etch.bom","parts":[],"groups":[{"group_id":"g","quantity":2,"designators":["C1","C2"]}]}""";
+    try { BomTableReader.Parse(grouped, ".json"); return false; }
+    catch (ApiException error) { return error.Code == "BOM_JSON_UNSUPPORTED" && error.Message.Contains("grouped=false", StringComparison.Ordinal); }
+});
+Case("bom_empty_ungrouped_export_still_empty", () => BomTableReader.Parse("""{"schema":"org.etch.bom","parts":[],"groups":[]}""", ".json").Count <= 1);
 Case("bom_invalid_json_refused", () => Code(() => BomTableReader.Parse("{\"schema\": ", ".json")) == "BOM_JSON_INVALID");
 Case("bom_csv_unchanged", () =>
 {
@@ -126,8 +227,16 @@ Case("bom_csv_unchanged", () =>
 });
 Case("bom_csv_unterminated_quote_refused", () => Code(() => BomTableReader.Parse("Designator\n\"C1", ".csv")) == "BOM_CSV_INVALID");
 
-Console.WriteLine(JsonSerializer.Serialize(new { passed, failed }));
+Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
+
+internal sealed class SkipCase(string reason) : Exception(reason);
+
+internal sealed class FakeLease : IDisposable
+{
+    internal bool Disposed { get; private set; }
+    public void Dispose() => Disposed = true;
+}
 
 namespace Etch.Plugin
 {
