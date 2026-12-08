@@ -149,8 +149,9 @@ internal static class PcbConstraintRuleWrite
             var server = PcbBoardConstraintMigration.ConstraintViews(client, request.Path).FirstOrDefault()
                 ?? throw new ApiException(422, "CONSTRAINT_MANAGER_VIEW_NOT_OPENED", PcbBoardConstraintMigration.OpenProcess, new { current_kind = PcbBoardConstraintMigration.CurrentKind(client) });
             phase = "edit-constraint";
-            if ((object)server is not ConstraintsServerDocumentBase typed || typed.GetEditorView()?.Document is not IConstraintDocument document)
-                throw new ApiException(422, "CONSTRAINT_MANAGER_MODEL_UNAVAILABLE", "The Constraint Manager document does not expose its constraint model.", new { type = ((object)server).GetType().FullName });
+            var (typed, unwrap) = ManagedConstraintDocument(server);
+            if (typed is null || typed.GetEditorView()?.Document is not IConstraintDocument document)
+                throw new ApiException(422, "CONSTRAINT_MANAGER_MODEL_UNAVAILABLE", "The Constraint Manager document does not expose its constraint model.", new { type = ((object)server).GetType().FullName, unwrap, has_view = typed?.GetEditorView() is not null });
             var data = document.AllRules.Values.SelectMany(rules => rules).Where(value => string.Equals(value.Name, request.RuleName, StringComparison.Ordinal)).ToArray();
             if (data.Length != 1 || data[0] is not ClearanceData clearance)
                 throw new ApiException(422, "CONSTRAINT_MODEL_RULE_NOT_FOUND", "The Constraint Manager model has no single clearance constraint of that name.", new { matches = data.Select(value => value.GetType().Name).ToArray() });
@@ -265,5 +266,26 @@ internal static class PcbConstraintRuleWrite
         Pump(500);
         if (document.GetModified())
             throw new ApiException(422, "PROJECT_SAVE_FAILED", projectPath);
+    }
+
+    /// <summary>
+    /// The Constraint Manager's server document is a managed object, but the client's module/document lists hand it
+    /// out as a COM wrapper (System.__ComObject). The runtime's public ComWrappers.TryGetObject returns the managed
+    /// object behind such a wrapper when Altium exposed it through ComWrappers; nothing private is touched.
+    /// </summary>
+    internal static (ConstraintsServerDocumentBase? Document, string Route) ManagedConstraintDocument(object server)
+    {
+        if (server is ConstraintsServerDocumentBase direct) return (direct, "direct");
+        if (!System.Runtime.InteropServices.Marshal.IsComObject(server)) return (null, "not-com:" + server.GetType().FullName);
+        var unknown = System.Runtime.InteropServices.Marshal.GetIUnknownForObject(server);
+        try
+        {
+            if (!System.Runtime.InteropServices.ComWrappers.TryGetObject(unknown, out var managed)) return (null, "comwrappers-miss");
+            return managed is ConstraintsServerDocumentBase typed ? (typed, "comwrappers") : (null, "comwrappers-type:" + managed.GetType().FullName);
+        }
+        finally
+        {
+            System.Runtime.InteropServices.Marshal.Release(unknown);
+        }
     }
 }

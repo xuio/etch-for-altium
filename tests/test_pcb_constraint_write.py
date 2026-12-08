@@ -90,3 +90,15 @@ def test_registered_in_catalogue_dispatch_and_mcp():
     for name in ("pcb.constraints.clearance.plan", "pcb.constraints.clearance.apply"):
         assert f'new("{name}"' in catalog and f'"{name}" => PcbConstraintRuleWrite.' in actions
         assert name in ACTIONS
+
+
+def test_managed_document_resolver_uses_public_runtime_routes_and_reports_why_it_failed():
+    # Live 26.12 (CMWRITE3): the CM server document from the client's module lists is a System.__ComObject and
+    # ComWrappers.TryGetObject misses; the refusal must carry the wrapper type, the unwrap route and has_view.
+    resolver = _between(SOURCE, "internal static (ConstraintsServerDocumentBase? Document, string Route) ManagedConstraintDocument(", "\n    }\n}")
+    assert "server is ConstraintsServerDocumentBase direct" in resolver
+    assert "ComWrappers.TryGetObject(unknown, out var managed)" in resolver
+    assert "Marshal.Release(unknown)" in resolver
+    assert "ManagedConstraintDocument(server)" in APPLY
+    assert "unwrap, has_view" in APPLY
+    assert "SetState_ConstraintManagerData" not in SOURCE
