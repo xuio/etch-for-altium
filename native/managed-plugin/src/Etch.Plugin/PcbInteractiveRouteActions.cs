@@ -163,7 +163,7 @@ internal static class PcbInteractiveRouteActions
 
     /// <summary><c>pcb.routing.process.apply</c>: one Altium router command on exactly the caller's selection
     /// (fanout: one component; activeroute: the connections of 1..8 nets; gloss/retrace: the owned copper of one
-    /// earlier route id). Candidate roots only; the new copper is adopted as etch-owned, DRC delta, save/reopen
+    /// earlier route id, or of 1..8 nets under managed_prefix). Candidate roots only; the new copper is adopted as etch-owned, DRC delta, save/reopen
     /// readback, rollback on failure. Whole-board commands are not reachable.</summary>
     internal static object ProcessApply(IClient client, JsonElement parameters)
     {
@@ -224,7 +224,7 @@ internal static class PcbInteractiveRouteActions
                 // gloss/retrace the owned tracks and arcs of 1..8 nets of that prefix.
                 if (!parameters.TryGetProperty("nets", out var spec) || spec.ValueKind != JsonValueKind.Array || spec.GetArrayLength() is < 1 or > 8)
                     throw new ApiException(400, "ROUTER_NETS_REQUIRED", "route_id, or nets: 1..8 net names whose copper managed_prefix owns.");
-                var wanted = spec.EnumerateArray().Select(v => v.GetString() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var wanted = JsonFields.Strings(parameters, "nets").ToHashSet(StringComparer.OrdinalIgnoreCase);
                 foreach (var v in objects.Where(v => RoomActions.Family(v) is "track" or "arc" && PcbTopologyActions.IsOwnedBy(v, prefix) && wanted.Contains(RoomActions.NetName(v) ?? "")))
                 {
                     targets.Add(v);

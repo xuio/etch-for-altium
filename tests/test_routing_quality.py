@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import pytest
+
 from etch_for_altium import etch_routing_paths as rp
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,3 +133,93 @@ def test_obstacles_and_check_leave_pours_out_and_keep_area_nets():
     assert "!routing.Contains(c.Net)" in source
     assert "if (!includePours && p.GetState_InPolygon())" in source
     assert 'JsonFields.Bool(parameters, "include_pours", false)' in source
+
+
+class _ApplyBridge:
+    def __init__(self, fail=None):
+        self.calls, self.fail = [], fail
+
+    def call(self, action, params):
+        self.calls.append((action, params))
+        if action == self.fail:
+            raise RuntimeError("host down")
+        return {"result": {"output_sha256": "cd" * 32, "backup": "B", "changes": [{"op": "create"}], "violations": [], "nets": {"rows": []}}}
+
+
+def _plan(**extra):
+    plan = {"schema": rp.PLAN_SCHEMA, "batch": "b", "managed_prefix": "route-b", "source": {"path": "C:\\w\\b.PcbDoc", "sha256": "ab" * 32},
+            "counts": {"owned_before": 0}, "violation_count": 0, "include_pours": False, "pours_crossed": [],
+            "routes": [{"id": "a/A/track1", "family": "track", "properties": {"net_name": "A"}}], **extra}
+    plan["plan_sha256"] = rp.plan_hash(plan)
+    return plan
+
+
+@pytest.fixture
+def same_hash(monkeypatch):
+    from etch_for_altium import etch_daily
+
+    class Stager:
+        def __init__(self, *_):
+            pass
+
+        def remote_sha256(self, _path):
+            return "ab" * 32
+    monkeypatch.setattr(etch_daily, "Stager", Stager)
+    monkeypatch.setattr(etch_daily, "load_settings", lambda: {})
+
+
+def test_apply_repours_by_default_and_reads_rules_for_quality(same_hash):
+    bridge = _ApplyBridge()
+    out = rp.host_apply(bridge, _plan())
+    actions = [a for a, _ in bridge.calls]
+    assert actions == ["pcb.drc", "pcb.routing.topology.apply", "pcb.maintenance.run", "pcb.drc", "pcb.routing.quality"]
+    assert bridge.calls[-1][1]["include_rules"] is True and out["repoured"] is True
+
+
+def test_apply_refuses_no_repour_with_no_drc_for_a_plan_checked_without_pours(same_hash):
+    with pytest.raises(rp.RouteError, match="without poured copper"):
+        rp.host_apply(_ApplyBridge(), _plan(), repour=False, drc=False)
+    rp.host_apply(_ApplyBridge(), _plan(include_pours=True), repour=False, drc=False)
+
+
+def test_apply_warns_about_crossed_polygons_that_do_not_repour(same_hash):
+    crossed = [{"name": "GND_TOP", "net": "GND", "layer": "Top Layer", "poured": True, "shelved": False, "locked": True, "repours": False},
+               {"name": "GND_BOT", "net": "GND", "layer": "Bottom Layer", "poured": True, "shelved": False, "locked": False, "repours": True}]
+    out = rp.host_apply(_ApplyBridge(), _plan(pours_crossed=crossed))
+    assert len(out["warnings"]) == 1 and "GND_TOP" in out["warnings"][0] and "locked" in out["warnings"][0]
+    assert any(line.startswith("warning: polygon GND_TOP") for line in rp.apply_lines(out))
+
+
+@pytest.mark.parametrize("step", ["pcb.maintenance.run", "pcb.routing.quality"])
+def test_a_failure_after_the_write_keeps_backup_and_hash(same_hash, step):
+    out = rp.host_apply(_ApplyBridge(fail=step), _plan())
+    assert out["status"] == "applied" and out["backup"] == "B" and out["output_sha256"] == "cd" * 32
+    assert out["post_write_errors"][0]["step"] in ("repour", "quality")
+    assert any("error after the write" in line for line in rp.apply_lines(out))
+
+
+def test_drc_delta_tolerates_rows_without_a_rule():
+    d = rp.drc_delta({"violations": []}, {"violations": [{"short_descriptor": "x"}, _row("A", "y")]})
+    assert d["added_by_rule"] == {"": 1, "A": 1}
+
+
+def test_via_size_needs_both_numbers():
+    from test_routing_paths import CONTEXT
+    spec = {"batch": "v", "paths": [{"id": "a", "net": "SIG", "layer": "Top Layer", "via": {"diameter_mm": 0.6},
+                                     "points": [[0, 0], {"via": [1, 0], "layer": "Bottom Layer"}, [2, 0]]}]}
+    _, notes = rp.expand(spec, rp.Rules(CONTEXT))
+    assert any("only one of diameter_mm/hole_mm" in n for n in notes)
+    spec["paths"][0]["via"] = {"diameter_mm": "0.6", "hole_mm": 0.3}
+    with pytest.raises(rp.RouteError, match="numbers"):
+        rp.expand(spec, rp.Rules(CONTEXT))
+
+
+def test_review_fixes_in_the_host_sources():
+    adv = (PLUGIN / "PcbAdvancedActions.cs").read_text(encoding="utf-8")
+    assert "var want = hasId && choose.Contains(id);" in adv and "selectedNow && hasId" in adv
+    topo = (PLUGIN / "PcbTopologyActions.cs").read_text(encoding="utf-8")
+    assert "if (owned.Length > 1)" in topo
+    quality = (PLUGIN / "PcbRoutingQualityActions.cs").read_text(encoding="utf-8")
+    assert "var segs = all.Where(s => s.Length > 0).ToList();" in quality and "area is null ? ManhattanTree(" in quality
+    check = (PLUGIN / "PcbRoutingPathActions.cs").read_text(encoding="utf-8")
+    assert "pours_crossed = poursCrossed" in check

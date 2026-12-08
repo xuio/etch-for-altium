@@ -89,8 +89,10 @@ internal static partial class PcbRoutingPathActions
     /// <summary>Metrics of one net's routed copper. A segment end that meets nothing (no other end, segment body, via or
     /// pad on its layer) is a stub end; two ends that meet form a join: a corner when the direction turns, acute when the
     /// inside angle is below 90 degrees, a neck-down when the widths differ.</summary>
-    internal static NetQuality Measure(IReadOnlyList<Seg> segs, IReadOnlyList<Spot> vias, IReadOnlyList<Spot> pads, double? manhattan)
+    internal static NetQuality Measure(IReadOnlyList<Seg> all, IReadOnlyList<Spot> vias, IReadOnlyList<Spot> pads, double? manhattan)
     {
+        // A zero-length track has no direction: it would read as a corner against both neighbours. Counted, not joined.
+        var segs = all.Where(s => s.Length > 0).ToList();
         int corners = 0, corners90 = 0, acute = 0, stubs = 0, neckdowns = 0;
         for (var i = 0; i < segs.Count; i++)
             for (var end = 0; end < 2; end++)
@@ -131,7 +133,7 @@ internal static partial class PcbRoutingPathActions
                 if (!met)
                     stubs++;
             }
-        return new(segs.Count(s => s.Kind == "track"), segs.Count(s => s.Kind == "arc"), vias.Count, segs.Select(s => s.Layer).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(l => l, StringComparer.Ordinal).ToArray(),
+        return new(all.Count(s => s.Kind == "track"), all.Count(s => s.Kind == "arc"), vias.Count, segs.Select(s => s.Layer).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(l => l, StringComparer.Ordinal).ToArray(),
             segs.Sum(s => s.Length), manhattan, corners, corners90, acute, stubs, neckdowns, segs.Count == 0 ? null : segs.Min(s => s.Width), segs.Count == 0 ? null : segs.Max(s => s.Width));
     }
 
@@ -282,9 +284,10 @@ internal static partial class PcbRoutingPathActions
         {
             var own = segs.GetValueOrDefault(net) ?? [];
             var spots = padSpots.GetValueOrDefault(net) ?? [];
-            var q = Measure(own, vias.GetValueOrDefault(net) ?? [], spots, ManhattanTree(spots.Select(s => (s.X, s.Y)).ToArray()));
+            // With area_mm the copper is clipped to the area but the pads are not: no Manhattan length or ratio then.
+            var q = Measure(own, vias.GetValueOrDefault(net) ?? [], spots, area is null ? ManhattanTree(spots.Select(s => (s.X, s.Y)).ToArray()) : null);
             var outOfRule = own.Count(s => (widthRule.TryGetValue((net.ToUpperInvariant(), s.Layer.ToUpperInvariant()), out var w) || widthRule.TryGetValue((net.ToUpperInvariant(), "*"), out w))
-                && (s.Width < w.Min - 1 || s.Width > w.Max + 1));
+                && (s.Width < w.Min - 100 || s.Width > w.Max + 100));   // the rule table is rounded to 0.1 um
             perNet[net] = (q, outOfRule, unrouted.GetValueOrDefault(net));
         }
         static double? Ratio(double length, double? manhattan) => manhattan is > 0 && length > 0 ? Math.Round(length / manhattan.Value, 3) : null;
@@ -316,10 +319,13 @@ internal static partial class PcbRoutingPathActions
             if (pn is not null && nn is not null && (selected.Contains(pn) || selected.Contains(nn)))
                 pairs.Add((pair.GetState_Name() ?? pn + "/" + nn, pn, nn));
         }
-        if (parameters.TryGetProperty("pairs", out var given))
+        if (parameters.TryGetProperty("pairs", out var given) && given.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "PAIR_INVALID", "pairs: [[positive net, negative net], ...] of existing nets.");
+        if (parameters.TryGetProperty("pairs", out given))
             foreach (var item in given.EnumerateArray())
             {
-                var two = item.EnumerateArray().Select(v => v.GetString() ?? "").ToArray();
+                var two = item.ValueKind == JsonValueKind.Array && item.EnumerateArray().All(v => v.ValueKind == JsonValueKind.String)
+                    ? item.EnumerateArray().Select(v => v.GetString()!).ToArray() : [];
                 if (two.Length != 2 || !nets.ContainsKey(two[0]) || !nets.ContainsKey(two[1]))
                     throw new ApiException(400, "PAIR_INVALID", "pairs: [[positive net, negative net], ...] of existing nets.");
                 if (!pairs.Any(p => string.Equals(p.P, two[0], StringComparison.OrdinalIgnoreCase)))
@@ -345,7 +351,7 @@ internal static partial class PcbRoutingPathActions
             ["classes"] = Table(["class", "nets", "routed_nets", "length", "manhattan", "ratio", "vias", "corners", "acute", "stubs", "neckdowns", "width_out_of_rule", "unrouted"], classRows),
             ["pairs"] = Table(["pair", "positive", "negative", "length_p", "length_n", "skew", "coupled", "coupled_fraction", "gap_min", "gap_max"], pairRows),
             ["not_computed"] = new JsonArray("return_path_plane_gap_crossings"),
-            ["definitions"] = "length = tracks + arcs of the net (pours, planes excluded); manhattan = L1 minimum spanning tree over the net's pad centres; ratio = length / manhattan; corner = a join of two segment ends on one layer whose direction turns by more than 0.5 degrees (acute: inside angle below 89.5); stub = a track or arc end whose copper overlaps no other track, arc, via or pad of the net on its layer; neckdown = a join between different widths; width_out_of_rule = segments outside the dominant width rule's min..max; unrouted = ratsnest connections after a connectivity refresh; gaps are edge to edge.",
+            ["definitions"] = "length = tracks + arcs of the net (pours, planes excluded); manhattan = L1 minimum spanning tree over the net's pad centres; ratio = length / manhattan; corner = a join of two segment ends on one layer whose direction turns by more than 0.5 degrees (acute: inside angle below 89.5); stub = a track or arc end whose copper overlaps no other track, arc, via or pad of the net on its layer; neckdown = a join between different widths; width_out_of_rule = segments outside the dominant width rule's min..max; unrouted = ratsnest connections after a connectivity refresh; gaps are edge to edge; with area_mm only copper whose midpoint lies inside is measured, manhattan/ratio are null and a segment cut at the area edge can count as a stub.",
         };
         if (rules is not null)
             result["rules"] = rules;

@@ -11,7 +11,9 @@ which always share one version number.
   class and region (routed length against the Manhattan pad tree, vias, corners, acute corners, stubs, neck-downs,
   widths outside the width rule, unrouted connections) and per differential pair (length skew, coupled length, gaps),
   with the rule values used. `etch pcb route apply` now reports the DRC delta (keyed by rule and descriptor), the
-  unrouted connections per net before and after, and the quality rows of the batch's nets; `--repour` repours first.
+  unrouted connections per net before and after, and the quality rows of the batch's nets; it repours all polygons
+  before the second DRC (`--no-repour` skips that) and lists the polygons the batch crosses, warning about ones that
+  do not repour.
   `pcb.routing.context` reads several components in one call (`components`), and `etch pcb route plan` reads all
   escape components at once instead of one call per component.
   `pcb.routing.process.apply` no longer touches a primitive reference after the router command (gloss and retrace

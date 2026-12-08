@@ -1371,7 +1371,7 @@ VERBS: dict[str, dict] = {
         "allow_violations": "value", "area": "value", "component": "value", "include": "value",
         "max_rows": "value", "net_class": "value", "nets": "value", "out": "output-path", "paths": "input-path",
         "no_drc": "value", "no_quality": "value", "pairs": "value", "pcb": "design-doc", "plan": "input-path",
-        "repour": "value", "replace": "value", "route_mode": "value",
+        "no_repour": "value", "replace": "value", "route_mode": "value",
     }),
     'pcb stitch': _d('write-design', {
         "dry_run": "value", "net": "value", "no_repour": "value", "out": "output-path", "pcb": "design-doc",

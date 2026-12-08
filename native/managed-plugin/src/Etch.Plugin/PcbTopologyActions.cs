@@ -69,7 +69,18 @@ internal static class PcbTopologyActions
                     if (family is not ("track" or "arc" or "via"))
                         throw new ApiException(400, "ROUTE_FAMILY_UNSUPPORTED", family);
                     var props = Object(spec, "properties");
-                    var existing = initial.FirstOrDefault(value => value.GetState_UnionIndex() == ownership);
+                    var owned = initial.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
+                    // One id owning several primitives (a gloss/retrace split, or Altium splitting a track at a junction):
+                    // remove them all and create the desired primitive once, so no duplicate copper survives.
+                    if (owned.Length > 1)
+                    {
+                        if (owned.Any(value => !Route(value)))
+                            throw new ApiException(409, "ROUTE_OWNERSHIP_COLLISION", id);
+                        foreach (var value in owned)
+                            context.Board.RemovePCBObject(value);
+                        owned = [];
+                    }
+                    var existing = owned.FirstOrDefault();
                     var matches = existing is not null && RoomActions.Family(existing) == family && RoomActions.GeometryMatches(context.Board, existing, props) && MatchesPlacement(context.Board, existing, props);
                     if (matches)
                     {

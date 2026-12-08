@@ -166,11 +166,14 @@ internal static class PcbAdvancedActions
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
+                // Route copper often has no UniqueId: an empty id is never recorded or matched, so a restore cannot
+                // select every id-less primitive (they end up deselected instead).
                 var id = primitive.GetState_UniqueId();
+                var hasId = !string.IsNullOrEmpty(id);
                 var selectedNow = primitive.GetState_Selected();
-                if (before is not null && selectedNow)
+                if (before is not null && selectedNow && hasId)
                     before.Add(id);
-                var want = choose.Contains(id);
+                var want = hasId && choose.Contains(id);
                 if (want)
                     found.Add(id);
                 if (want != selectedNow)

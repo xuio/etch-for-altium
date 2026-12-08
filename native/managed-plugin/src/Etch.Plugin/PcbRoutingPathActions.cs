@@ -167,8 +167,27 @@ internal static partial class PcbRoutingPathActions
             planned.Add((JsonFields.String(spec, "group") ?? "", JsonFields.String(spec, "id") ?? "", primitive, net, RoomActions.LayerName(board, primitive), Box(primitive)));
         }
         // Poured copper (polygon pieces) is left out unless include_pours: a repour after the write moves it clear of the
-        // new copper. Fixed regions, fills, tracks, arcs, vias and pads are always checked.
-        var copper = CopperOf(board, PcbTopologyActions.Objects(board), JsonFields.Bool(parameters, "include_pours", false))
+        // new copper. Fixed regions, fills, tracks, arcs, vias and pads are always checked. The polygons of other nets the
+        // planned copper crosses are listed with their state, so the caller sees which ones a repour must clear (and which
+        // will not repour: shelved, not poured, locked).
+        var includePours = JsonFields.Bool(parameters, "include_pours", false);
+        var allObjects = PcbTopologyActions.Objects(board);
+        var poursCrossed = new List<object>();
+        if (!includePours)
+            foreach (var poly in allObjects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).Cast<PCB.IPCB_Polygon>())
+            {
+                var prim = (PCB.IPCB_Primitive)poly;
+                var polyNet = RoomActions.NetName(prim);
+                var polyLayer = RoomActions.LayerName(board, prim);
+                var box = Box(prim);
+                if (!planned.Any(p => (p.Net is null || !string.Equals(p.Net, polyNet, StringComparison.OrdinalIgnoreCase))
+                        && (p.Layer is null || string.Equals(p.Layer, polyLayer, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase))
+                        && Overlaps(p.Box, box, 0)))
+                    continue;
+                bool shelved = PcbPolygonNative.IsShelved(poly), poured = poly.GetState_Poured(), locked = ((PCB.IPCB_Group)poly).GetState_PrimitiveLock();
+                poursCrossed.Add(new { name = poly.GetState_Name(), net = polyNet, layer = polyLayer, poured, shelved, locked, repours = poured && !shelved && !locked });
+            }
+        var copper = CopperOf(board, allObjects, includePours)
             .Where(c => ignore is null || !PcbTopologyActions.IsOwnedBy(c.Primitive, ignore)).ToArray();
         var margin = MaxClearanceNm(board);
         var clearance = AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance");
@@ -217,6 +236,8 @@ internal static partial class PcbRoutingPathActions
             checked_pairs = checkedPairs,
             violation_count = violations.Count,
             truncated = violations.Count >= maxViolations,
+            include_pours = includePours,
+            pours_crossed = poursCrossed,
             violations,
             authority = Authority
         });

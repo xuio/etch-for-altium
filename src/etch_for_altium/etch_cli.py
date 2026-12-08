@@ -1089,7 +1089,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     route_p.add_argument("--plan", help="apply: the plan file `etch pcb route plan --out` wrote")
     route_p.add_argument("--allow-violations", action="store_true", help="apply: write a plan that still lists violations")
     route_p.add_argument("--replace", action="store_true", help="apply: replace the routes the batch already owns on the board")
-    route_p.add_argument("--repour", action="store_true", help="apply: repour all polygons after the write (before the DRC delta)")
+    route_p.add_argument("--no-repour", action="store_true", help="apply: do not repour the polygons after the write (default: repour "
+                         "before the DRC delta; refused together with --no-drc for a plan checked without poured copper)")
     route_p.add_argument("--no-drc", action="store_true", help="apply: skip the DRC before/after (no DRC delta in the result)")
     route_p.add_argument("--no-quality", action="store_true", help="apply: skip the quality rows of the batch's nets")
     route_p.add_argument("--out", help="Write the context/plan/result JSON here")

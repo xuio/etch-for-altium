@@ -2216,8 +2216,16 @@ prefix are allocated collision-free (hashed item, next free item on a collision,
 back in one read; a read without `connections` and without `area_mm` skips the ratsnest refresh. `etch pcb route plan`
 reads all escape components in one call. `etch pcb route apply` runs `pcb.drc` before and after the write and reports
 the delta (rows keyed by rule and descriptor, unrouted connections counted per net because Altium renames an unrouted
-row once one end has copper), and the quality rows of the batch's nets; `--repour` repours all polygons before the
-second check, `--no-drc` and `--no-quality` skip those reads.
+row once one end has copper), and the quality rows of the batch's nets; it repours all polygons before the
+second check (`--no-repour` skips that; refused together with `--no-drc` for a plan checked without poured copper,
+because an overlap with a pour would be saved unseen); `--no-drc` and `--no-quality` skip those reads. The plan and the
+apply result list the polygons of other nets the batch crosses (`pours_crossed`: name, net, layer, poured, shelved,
+locked, repours) and the apply result warns about crossed polygons that do not repour. A failure after the write
+(repour, DRC, quality) does not undo it: it is reported in `post_write_errors` next to `backup` and `output_sha256`.
+In `pcb.routing.quality` with `area_mm`, only copper whose midpoint lies inside is measured, `manhattan` and `ratio`
+are null (the pads are not clipped), and a segment cut at the area edge can count as a stub. Zero-length tracks are
+counted but take no part in corner or stub detection. `pcb.routing.topology.apply` replaces every primitive that
+shares one ownership index (a gloss/retrace split, or a track Altium split at a junction) by the desired one.
 `pcb.routing.quality` (`etch pcb route quality`) is a read-only report of the routed copper as raw metrics, without a
 single score: per net the track, arc and via counts, layers, routed length against the Manhattan length of a minimum
 spanning tree over the net's pad centres, corners (all, 90-degree, acute), stub ends (a track or arc end that meets no
@@ -2230,7 +2238,7 @@ differential-pair rule values used come back in `rules` (`include_rules: false` 
 `pcb.routing.context` obstacles leave out only the nets the caller routes (`nets`, `net_class`, components); copper of
 nets that merely have a connection inside `area_mm` is listed. Poured copper (polygon pieces) is left out of the
 context obstacles and of `pcb.routing.paths.check` unless `include_pours` is true, because a repour after the write
-moves it clear of the new copper (`etch pcb route apply --repour`). A batch's `defaults.via` or a path's `via`
+moves it clear of the new copper (`etch pcb route apply` repours by default). A batch's `defaults.via` or a path's `via`
 (`diameter_mm`, `hole_mm`) now sets the via size of its via markers; without it the net's routing via rule applies.
 `pcb.routing.process.apply` never touches a primitive reference after the router command (gloss and retrace replace
 the selected tracks): the targets are selected through their references before it, and afterwards the selection is
