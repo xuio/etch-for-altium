@@ -109,7 +109,10 @@ def test_failed_run_after_compile_records_the_sheet_as_etchs_own():
     context = context[:context.index("private static (string[] UserModified")] if "private static (string[] UserModified" in context else context[:6000]
     # The effect is recorded right after the post-compile readback, before the compile-failure throw.
     compile_at = context.index("compileStarted = true;")
-    assert compile_at < context.index("project.DM_Compile()") < context.index("CompileEffect(modifiedBefore")
+    assert compile_at < context.index("WorkspaceActions.Compile(client") < context.index("CompileEffect(modifiedBefore")
+    # The guarded project.compile route (transient flag cleared only for volatile parameters), never a bare compile.
+    assert "project.DM_Compile()" not in context
+    assert 'load_mode = "loaded"' in context and '"candidate_compile_transient_cleanup"' in context
     assert context.index("CompileEffect(modifiedBefore") < context.index('"PROJECT_COMPILE_FAILED"')
     # Any other throw after the compile reaches the finally path, which registers the sheets.
     finally_block = context[context.index("finally", compile_at):]
