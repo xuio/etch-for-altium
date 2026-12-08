@@ -3334,7 +3334,11 @@ hiding the operator's other documents (`OpenShownDocument(hideOthers:false)` thr
 foreground lease) and must become the current view (`DOCUMENT_FOCUS_MISMATCH`). A document
 that is not open needs `retain_document_path` equal to `document_path`
 (`SHOW_DOCUMENT_NOT_OPEN`), otherwise the job lifecycle would close it again; a
-`retain_document_path` naming another document is refused (`SHOW_RETAIN_PATH_MISMATCH`). PCB: a 3D view
+`retain_document_path` naming another document is refused (`SHOW_RETAIN_PATH_MISMATCH`). Libraries: a
+`.PcbLib` takes target `{"kind": "footprint", "name": ...}` and a `.SchLib` `{"kind": "symbol", "name": ...}`;
+the library is focused and the named item made current (`FOOTPRINT_NOT_FOUND`, `SYMBOL_NOT_FOUND`,
+`SHOW_LIBRARY_ITEM_NOT_CURRENT`; without `name` the library is only focused). This is the headless setup for
+`ipc_footprint.finalize_focused`. PCB: a 3D view
 is switched to 2D (typed preparation, then `PCB:SwitchTo2D` at animation speed 0; no render
 profile; `PCB_SHOW_REQUIRES_2D`), the selection is cleared and the targets selected (a net:
 its members and the net object), and the union of `BoundingRectangleForSelection` (at least

@@ -39,10 +39,14 @@ internal static class ShowActions
         var kind = JsonFields.String(target, "kind") ?? throw new ApiException(400, "FIELD_REQUIRED", "target.kind");
         var extension = Path.GetExtension(path).ToLowerInvariant();
         var isPcb = extension == ".pcbdoc";
-        if (!isPcb && extension != ".schdoc")
-            throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path);
-        if (kind != "locator" && !(isPcb ? PcbKinds : SchKinds).Contains(kind))
-            throw new ApiException(400, "SHOW_TARGET_KIND_INVALID", kind, new { document = isPcb ? "pcb" : "sch", allowed = (isPcb ? PcbKinds : SchKinds).Append("locator").ToArray() });
+        // Libraries: focus the PcbLib/SchLib and make the named footprint/symbol current (the state
+        // ipc_footprint.finalize_focused and other focused-library actions start from).
+        var library = extension switch { ".pcblib" => "pcblib", ".schlib" => "schlib", _ => null };
+        if (!isPcb && library is null && extension != ".schdoc")
+            throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path, new { allowed = new[] { ".PcbDoc", ".SchDoc", ".PcbLib", ".SchLib" } });
+        string[] allowedKinds = library switch { "pcblib" => ["footprint"], "schlib" => ["symbol"], _ => [.. (isPcb ? PcbKinds : SchKinds), "locator"] };
+        if (!allowedKinds.Contains(kind))
+            throw new ApiException(400, "SHOW_TARGET_KIND_INVALID", kind, new { document = library ?? (isPcb ? "pcb" : "sch"), allowed = allowedKinds });
 
         // A document etch opens is closed again by the job lifecycle unless retained, which would
         // leave nothing on screen; operator-open documents are inherited and stay as they are.
@@ -57,7 +61,7 @@ internal static class ShowActions
         AutomationModule.LeaseDocumentPaths([path]);
         var sha = Hash(path);
         var foregroundBefore = Foreground();
-        var document = WorkspaceActions.OpenShownDocument(client, isPcb ? "PCB" : "SCH", path, hideOthers: false);
+        var document = WorkspaceActions.OpenShownDocument(client, library?.ToUpperInvariant() ?? (isPcb ? "PCB" : "SCH"), path, hideOthers: false);
         WorkspaceActions.RequireCurrentView(client, path);
         // Read-only guard (ReadOnlyDocumentGuard): changed bytes fail with SHOW_MUTATED_FILE, a flag set during the call with
         // SHOW_MODIFIED_DOCUMENT; the flag is never reset (it stays set so the operator sees it).
@@ -66,7 +70,7 @@ internal static class ShowActions
                 ? new ApiException(500, "SHOW_MUTATED_FILE", message, details)
                 : new ApiException(500, "SHOW_MODIFIED_DOCUMENT", message, details));
         var modifiedBefore = guard.InitiallyModified;
-        var result = isPcb ? ShowPcb(client, path, sha, kind, target) : ShowSch(path, sha, kind, target);
+        var result = library is not null ? ShowLibraryItem(path, library, target) : isPcb ? ShowPcb(client, path, sha, kind, target) : ShowSch(path, sha, kind, target);
         var unchanged = guard.Verify();
         var current = WorkspaceActions.CurrentViewDocumentPath(client);
         // One flat result (§5 item 5): envelope fields first, then the per-document show fields.
@@ -99,6 +103,42 @@ internal static class ShowActions
             merged[name] = value;
         }
         return merged;
+    }
+
+    // ---------------------------------------------------------------- libraries
+
+    /// <summary>The library is focused; with target.name the footprint (PcbLib) or symbol (SchLib) becomes current.</summary>
+    private static object ShowLibraryItem(string path, string library, JsonElement target)
+    {
+        var name = JsonFields.String(target, "name");
+        string? current;
+        if (library == "pcblib")
+        {
+            var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
+            var pcbLib = PCB.IPCB_ServerInterfaceHelper.GetPCBLibraryByPath(server, path) ?? throw new ApiException(422, "PCBLIB_NOT_AVAILABLE_BY_PATH", path);
+            if (name is { Length: > 0 })
+            {
+                var component = PCB.IPCB_LibraryHelper.GetComponentByName(pcbLib, name) ?? throw new ApiException(404, "FOOTPRINT_NOT_FOUND", name);
+                PCB.IPCB_LibraryHelper.SetState_CurrentComponent(pcbLib, component);
+                pcbLib.SetBoardToComponentByName(name);
+                pcbLib.RefreshView();
+            }
+            current = PCB.IPCB_LibraryHelper.GetState_CurrentComponent(pcbLib)?.GetState_Pattern();
+        }
+        else
+        {
+            var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "Schematic server is unavailable.");
+            var schLib = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) as SCH.ISch_Lib ?? throw new ApiException(422, "SCHLIB_NOT_AVAILABLE_BY_PATH", path);
+            if (name is { Length: > 0 })
+            {
+                var component = SCH.ISch_LibHelper.GetState_SchComponentByLibRef(schLib, name) ?? throw new ApiException(404, "SYMBOL_NOT_FOUND", name);
+                SCH.ISch_LibHelper.SetState_Current_SchComponent(schLib, component);
+            }
+            current = SCH.ISch_LibHelper.GetState_Current_SchComponent(schLib)?.GetState_LibReference();
+        }
+        if (name is { Length: > 0 } && !string.Equals(current, name, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(422, "SHOW_LIBRARY_ITEM_NOT_CURRENT", "Altium did not make the named item current.", new { name, current });
+        return new { library_kind = library, current_item = current };
     }
 
     // ---------------------------------------------------------------- PCB

@@ -483,7 +483,7 @@ Total actions: **351**.
 | --- | --- | --- | --- | --- |
 | `altium.selection.get` | `available` | no | yes | Passive immutable snapshot of the operator's current selection in the current view's PcbDoc/SchDoc as paged object records with summary, context and passive schematic-to-PCB mapping; guarded double read, no Show/Open/Compile/foreground lease. |
 | `altium.selection.validate` | `available` | no | yes | Re-validate selection snapshot or object-record locators against open documents; 409 SELECTION_STALE with a per-object diff unless every object is unchanged. |
-| `design.show` | `available` | no | yes | Select and frame one known PCB/schematic object, object record or pcb.drc row in the live editor without hiding other documents; never runs DRC. |
+| `design.show` | `available` | no | yes | Select and frame one known PCB/schematic object, object record or pcb.drc row in the live editor without hiding other documents (a PcbLib/SchLib: the named footprint/symbol made current); never runs DRC. |
 | `design.workspace.apply` | `available` | yes | yes | Apply an approved candidate DsnWrk plan through native live-workspace import/export with byte-exact operator-state restoration, rollback, reopen/pull and empty-second-plan proof. |
 | `design.workspace.plan` | `available` | no | yes | Create a hash-bound low-tier DsnWrk create/update plan with ordered members, promoted settings and exact native guards. |
 | `design.workspace.pull` | `available` | no | yes | Mirror a saved DsnWrk into strict IR-v2 with ordered member identity, file-backed settings, explicit loss and native-hash cache; open-window state is excluded. |
