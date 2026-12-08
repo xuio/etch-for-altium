@@ -101,7 +101,8 @@ internal static class PcbConstraintRuleWrite
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        var request = Read(parameters, ApplyAction, "expected_sha256");
+        var request = Read(parameters, ApplyAction, "expected_sha256", "probe_route");
+        var objectRoute = JsonFields.String(parameters, "probe_route") == "object";
         var expected = JsonFields.String(parameters, "expected_sha256") ?? throw new ApiException(400, "FIELD_REQUIRED", "expected_sha256");
         if (!ServerConfig.IsCandidateOrDaily(request.Path))
             throw new ApiException(403, "CANDIDATE_TARGET_REQUIRED",
@@ -142,6 +143,17 @@ internal static class PcbConstraintRuleWrite
             // document closes; any other window fails the action and the folder is restored.
             using var policy = ActionDialogPolicy.Start(ApplyAction, PcbBoardConstraintMigration.AdvancedKeyErrorOnly, TimeSpan.FromSeconds(300));
             _policy = policy;
+            if (objectRoute)
+            {
+                phase = "edit-object";
+                var pcbServer = PCB.GlobalVars.PCBServer!;
+                pcbServer.PreProcess();
+                try { rule.BeginModify(); try { rule.SetState_Gap(NativeUnits.NanometersToCoord(request.MinimumNm)); } finally { rule.EndModify(); } }
+                finally { pcbServer.PostProcess(); }
+                IClientHelper.GetDocumentByPath(client, request.Path)?.SetModified(true);
+                model = new { route = "IPCB_ClearanceConstraint.SetState_Gap", live_gap_nm = GapNm(rule), live_data_changed = (((RT_PCB.IPCB_BoardEx)(object)board).GetState_ConstraintManagerData() ?? "") != beforeData };
+            }
+            else {
             phase = "open-constraint-manager";
             var openParameters = "";
             NativeProcessPolicy.Dispatch(client, PcbBoardConstraintMigration.OpenProcess, ref openParameters, IClientHelper.GetCurrentView(client));
@@ -173,6 +185,7 @@ internal static class PcbConstraintRuleWrite
                 ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", request.Path);
             if (!Same(GapNm(FindRule(live, request.RuleName)), request.MinimumNm))
                 throw new ApiException(422, "CONSTRAINT_SAVE_DID_NOT_UPDATE_RULE", PcbBoardConstraintMigration.SaveProcess, new { gap_nm = GapNm(FindRule(live, request.RuleName)), model });
+            }
             phase = "save-board";
             if (IClientHelper.GetDocumentByPath(client, request.Path) is { } doc && doc.GetModified())
                 doc.DoSafeFileSave("");
@@ -206,6 +219,43 @@ internal static class PcbConstraintRuleWrite
             if (afterData.Length == 0 || afterData == beforeData) problems.Add("the board's constraint data did not change");
             if (problems.Count != 0)
                 throw new ApiException(422, "CONSTRAINT_WRITE_READBACK_MISMATCH", string.Join("; ", problems), new { before_nm = beforeNm, after_nm = afterNm, model });
+            if (objectRoute)
+            {
+                // Probe: does the Constraint Manager keep the object write after it opens (sync from the board) and saves?
+                phase = "probe-cm-open";
+                var probeOpen = "";
+                NativeProcessPolicy.Dispatch(client, PcbBoardConstraintMigration.OpenProcess, ref probeOpen, IClientHelper.GetCurrentView(client));
+                Pump(1500);
+                var probeViews = PcbBoardConstraintMigration.ConstraintViews(client, request.Path).Count;
+                phase = "probe-cm-save";
+                var probeSave = "";
+                NativeProcessPolicy.Dispatch(client, PcbBoardConstraintMigration.SaveProcess, ref probeSave, IClientHelper.GetCurrentView(client));
+                Pump(1500);
+                var liveAfterCm = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, request.Path);
+                var cmLiveNm = liveAfterCm is null ? -1 : GapNm(FindRule(liveAfterCm, request.RuleName));
+                if (IClientHelper.GetDocumentByPath(client, request.Path) is { } cmDoc && cmDoc.GetModified())
+                    cmDoc.DoSafeFileSave("");
+                SaveProject(project, request.ProjectPath);
+                phase = "probe-cm-close";
+                PcbBoardConstraintMigration.ArmAdvancedKeyError(phase);
+                if (PcbBoardConstraintMigration.ConstraintViews(client, request.Path).Count != 0
+                    && string.Equals(PcbBoardConstraintMigration.CurrentKind(client), PcbBoardConstraintMigration.ViewKind, StringComparison.OrdinalIgnoreCase))
+                {
+                    var probeClose = "ObjectKind=Document";
+                    NativeProcessPolicy.Dispatch(client, PcbBoardConstraintMigration.CloseProcess, ref probeClose, IClientHelper.GetCurrentView(client));
+                    Pump(1500);
+                }
+                PcbBoardConstraintMigration.CloseBoardWithConstraintViews(client, request.Path);
+                Pump(500);
+                phase = "probe-cm-reopen";
+                var again = PcbBoardConstraintMigration.OpenBoard(client, request.Path);
+                var againNm = GapNm(FindRule(again, request.RuleName));
+                var againData = ((RT_PCB.IPCB_BoardEx)(object)again).GetState_ConstraintManagerData() ?? "";
+                model = new { route = "IPCB_ClearanceConstraint.SetState_Gap", first_reopen_nm = afterNm, first_data_changed = afterData != beforeData, cm_views = probeViews, cm_live_nm = cmLiveNm, cm_reopen_nm = againNm, cm_data_changed = againData != afterData, still_cm = PcbRuleSystem.UsesConstraintManager(again) };
+                if (!Same(againNm, request.MinimumNm))
+                    throw new ApiException(422, "PROBE_CM_SYNC_REVERTED", "The Constraint Manager round trip did not keep the object write.", model);
+                afterNm = againNm; afterData = againData;
+            }
             phase = "save-project-after-reopen";
             SaveProject(project, request.ProjectPath);
             if (PcbBoardConstraintMigration.ProjectModified(project))
