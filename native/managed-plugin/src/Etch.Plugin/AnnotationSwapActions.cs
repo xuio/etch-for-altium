@@ -2527,7 +2527,7 @@ internal static partial class AnnotationSwapActions
             foreach (var pair in Array(operation, "pin_pairs"))
                 foreach (var endpoint in new[] { Endpoint(pair, "left"), Endpoint(pair, "right") })
                 {
-                    var pad = component.Internal_Getstate_PadByName(endpoint.Pin) as PCB.IPCB_Pad ?? throw new ApiException(422, "PCB_SWAP_PAD_MISSING", $"{uid}/{endpoint.Pin}");
+                    var pad = (PCB.IPCB_Pad?)component.Internal_Getstate_PadByName(endpoint.Pin) ?? throw new ApiException(422, "PCB_SWAP_PAD_MISSING", $"{uid}/{endpoint.Pin}");
                     var name = pad.GetState_Net()?.GetState_Name();
                     if (!string.IsNullOrWhiteSpace(name))
                         nets.Add(name);
@@ -2543,8 +2543,8 @@ internal static partial class AnnotationSwapActions
         {
             iterator.SetState_FilterAll();
             for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                if (kinds.TryGetValue(value.Internal_GetState_ObjectID(), out var kind) && value is PCB.IPCB_Primitive primitive && (primitive.Internal_GetState_Net() as PCB.IPCB_Net)?.GetState_Name() is { } net && nets.Contains(net))
-                    doomed.Add((primitive, kind));
+                if (kinds.TryGetValue(value.Internal_GetState_ObjectID(), out var kind) && ((PCB.IPCB_Net?)((PCB.IPCB_Primitive)value).Internal_GetState_Net())?.GetState_Name() is { } net && nets.Contains(net))
+                    doomed.Add(((PCB.IPCB_Primitive)value, kind));
         }
         finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
         server.PreProcess();
