@@ -1433,7 +1433,7 @@ internal static class SchematicActions
             case "parameter-set":
             case "directive":
             case "differential-pair":
-                if (!string.Equals(JsonFields.String(properties, "name", "") ?? "", specific.GetProperty("name").GetString(), StringComparison.Ordinal) || !IntMatches("orientation", "orientation") || !IntMatches("style", "style"))
+                if (!string.Equals(JsonFields.String(properties, "name", "") ?? "", specific.GetProperty("name").GetString() ?? "", StringComparison.Ordinal) || !IntMatches("orientation", "orientation") || !IntMatches("style", "style"))
                     return false;
                 var actualParameters = specific.GetProperty("parameters").EnumerateObject().ToDictionary(value => value.Name, value => value.Value.GetString() ?? "", StringComparer.Ordinal);
                 if (!DirectiveParameters(operation.Kind, properties).OrderBy(v => v.Key).SequenceEqual(actualParameters.OrderBy(v => v.Key)))
