@@ -3122,6 +3122,26 @@
       }
     },
     {
+      "action": "pcb.routing.corridors",
+      "description": "Read-only free-corridor query for a caller that routes itself: per signal layer, the bands of offsets from a from-to line in which a straight track of the net's rule width (or width_mm) keeps the clearance rule to all other-net copper, keepouts and the board outline; each band with its bounding obstacles, a centreline, how many parallel tracks fit, and an ActualCheck re-check; own-net copper is no obstacle; etch does not route.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "from_mm": "value",
+        "include_pours": "value",
+        "layers": "value",
+        "max_bands": "value",
+        "net": "value",
+        "path": "design-doc",
+        "search_mm": "value",
+        "to_mm": "value",
+        "verify": "value",
+        "width_mm": "value"
+      }
+    },
+    {
       "action": "pcb.routing.inspect",
       "description": "Alias of pcb.advanced.inspect (identical payload): inspect native net/differential-pair routed lengths plus pad package length, propagation delay, native From-To topology and compiled xSignal-class membership; endpoint intent is managed through design.pcb while tuning geometry remains observe-only.",
       "effect": "read",
@@ -3256,6 +3276,28 @@
         "clearance_nm": "value",
         "path": "design-doc",
         "targets": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.vias.suggest",
+      "description": "Read-only via-site suggestions next to pads or a pad row: per pad the legal through-via centres along each direction from the pad edge (rule via size, clearance to other-net copper, keepouts and the board outline, a clear straight escape track, no solder mask sliver), ranked by escape length, each re-checked with ActualCheck; rank-1 sites of earlier pads count as obstacles for later ones.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "count": "value",
+        "directions": "value",
+        "include_pours": "value",
+        "layer": "value",
+        "max_escape_mm": "value",
+        "pads": "value",
+        "path": "design-doc",
+        "step_mm": "value",
+        "tented": "value",
+        "verify": "value",
+        "via": "value",
+        "width_mm": "value"
       }
     },
     {

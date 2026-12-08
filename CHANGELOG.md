@@ -7,6 +7,15 @@ which always share one version number.
 
 ### Added
 
+- `pcb.routing.corridors` and `etch pcb route corridors`: a read-only free-corridor query. Per signal layer it lists the
+  bands of offsets from a straight line between two points in which a track of the net's rule width keeps the
+  clearance rule to other-net copper, keepouts and the board outline, with the bounding copper on each side, how many
+  parallel tracks fit and a centreline re-checked with Altium's clearance check.
+- `pcb.routing.vias.suggest` and `etch pcb route vias`: read-only via-site suggestions next to pads or a pad row,
+  ranked by escape length: rule via size, clearance to other-net copper, a clear straight escape track and no solder
+  mask sliver; each site is re-checked with Altium's clearance check, and earlier pads' first sites count as obstacles
+  for later pads.
+
 - `pcb.routing.quality` and `etch pcb route quality`: a read-only routing quality report as raw metrics per net, net
   class and region (routed length against the Manhattan pad tree, vias, corners, acute corners, stubs, neck-downs,
   widths outside the width rule, unrouted connections) and per differential pair (length skew, coupled length, gaps),
@@ -86,6 +95,12 @@ which always share one version number.
   `odb` tree and its `*_netlist.rep` report) instead of failing the run with `ZERO_BYTE_OUTPUT`.
 
 ### Changed
+
+- `pcb.routing.context` pad rows give `size_x`/`size_y` as the copper extent along the board axes (rotation applied)
+  and add `rotation` and `shape`; a pad name used by several pads of one component gets a `#1`, `#2`, ... suffix on each
+  copy and a warning, and `etch pcb route plan` refuses the plain ref.
+- `etch pcb route plan` moves a path end that sits on a corner removed by another path's miter chamfer onto the
+  chamfer, and notes the move.
 
 - Security gate: governed candidate interactions also accept the calling instance's own `<work root>\\canaries\\` (plain absolute path, no junctions or links on the way). Other instances' folders and every other path are refused as before.
 - `design.annotation_swap`: new `typed-pad-net` swap route (pin mode, unrouted pads). It exchanges the two pads' nets

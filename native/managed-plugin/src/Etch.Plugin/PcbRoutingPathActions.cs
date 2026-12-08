@@ -50,7 +50,8 @@ internal static partial class PcbRoutingPathActions
                 if (nets.ContainsKey(member))
                     selected.Add(nets[member].GetState_Name());
         }
-        var pads = Pads(board, objects, origin);
+        var warnings = new List<string>();
+        var pads = Pads(board, objects, origin, warnings);
         // One component (component) or several (components): their nets are selected and all their pads are listed.
         var components = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (JsonFields.String(parameters, "component") is { } single)
@@ -121,8 +122,13 @@ internal static partial class PcbRoutingPathActions
         if (include.Contains("pads"))
         {
             var rows = pads.Where(p => (p.Designator is not null && components.Contains(p.Designator)) || (p.Net is not null && selected.Contains(p.Net) && (components.Count == 0 || parameters.TryGetProperty("nets", out _))))
-                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.SizeXNm), R(p.SizeYNm) }).ToArray();
-            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y"], rows.Take(maxRows), rows.Length);
+                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }).ToArray();
+            // size_x/size_y: copper extent along the board axes (rotation applied); rotation: absolute pad rotation (degrees).
+            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape"], rows.Take(maxRows), rows.Length);
+            var listed = rows.Select(r => ((string)r[0]!).Split('#')[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var dup = warnings.Where(w => listed.Contains(w.Split(' ')[1])).ToArray();
+            if (dup.Length > 0)
+                result["warnings"] = new JsonArray(dup.Select(w => (JsonNode)w).ToArray());
         }
         if (include.Contains("rules"))
             result["rules"] = Rules(server, board, nets, selected, layers.Where(l => !l.Plane).ToArray());
@@ -258,9 +264,15 @@ internal static partial class PcbRoutingPathActions
         return (path, document, guard, server, board);
     }
 
-    sealed record PadRow(string Ref, string? Designator, string? Net, long XNm, long YNm, string? Layer, long SizeXNm, long SizeYNm);
+    /// <summary>A pad: SizeX/SizeY are its own (unrotated) top sizes, ExtentX/ExtentY its copper extent along the board axes
+    /// (rotation applied; the bounding box for non-orthogonal rotations), Rotation the absolute pad rotation in degrees.</summary>
+    sealed record PadRow(string Ref, string? Designator, string? Net, long XNm, long YNm, string? Layer, long SizeXNm, long SizeYNm,
+        double Rotation, bool Round, long ExtentXNm, long ExtentYNm, PCB.IPCB_Pad Native);
 
-    static List<PadRow> Pads(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, long[] origin)
+    /// <summary>All pads with a unique ref per pad: a pad name used more than once on one component (e.g. the shell or VBUS pads
+    /// of a USB-C receptacle) gets "#1", "#2", ... in board order (x, then y) on every copy, and a warning, so a plain ref never
+    /// picks one copy silently.</summary>
+    static List<PadRow> Pads(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, long[] origin, List<string>? warnings = null)
     {
         var rows = new List<PadRow>();
         foreach (var p in objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")))
@@ -268,8 +280,20 @@ internal static partial class PcbRoutingPathActions
             var pad = (PCB.IPCB_Pad)p;
             var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(p);
             var designator = owner is null ? null : PCB.IPCB_ComponentHelper.GetState_Name(owner)?.GetState_Text();
+            long sx = Nm(pad.GetState_TopXSize()), sy = Nm(pad.GetState_TopYSize());
+            var rotation = pad.GetState_Rotation();
+            var shape = ((PCB.TShape)pad.Internal_GetState_TopShape()).ToString();
+            var round = shape.Contains("Round", StringComparison.OrdinalIgnoreCase) && !shape.Contains("Rect", StringComparison.OrdinalIgnoreCase);
+            var extent = RoutingGeometry.Extent(sx, sy, rotation);
             rows.Add(new((designator ?? "free") + "." + pad.GetState_Name(), designator, RoomActions.NetName(p), Nm(pad.GetState_XLocation()) - origin[0], Nm(pad.GetState_YLocation()) - origin[1],
-                RoomActions.LayerName(board, p), Nm(pad.GetState_TopXSize()), Nm(pad.GetState_TopYSize())));
+                RoomActions.LayerName(board, p), sx, sy, Math.Round(rotation, 3), round, (long)Math.Round(extent.X), (long)Math.Round(extent.Y), pad));
+        }
+        foreach (var group in rows.GroupBy(r => r.Ref, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToArray())
+        {
+            var copies = group.OrderBy(r => r.XNm).ThenBy(r => r.YNm).ToArray();
+            for (var i = 0; i < copies.Length; i++)
+                rows[rows.IndexOf(copies[i])] = copies[i] with { Ref = copies[i].Ref + "#" + (i + 1) };
+            warnings?.Add($"pad {group.Key} appears {copies.Length} times: refs " + string.Join(", ", copies.Select((r, i) => $"{r.Ref}#{i + 1} ({R(r.XNm)}, {R(r.YNm)})")));
         }
         return rows;
     }
