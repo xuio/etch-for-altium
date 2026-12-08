@@ -1,0 +1,165 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DXP;
+using Etch.ProviderData;
+
+namespace Etch.Plugin;
+
+/// <summary>Read actions (catalogue Mutating=false) must leave Altium's modified flags as they found them. Some native
+/// reads set the flag of a document they only looked at (a connectivity refresh, DRC markers, a cache rebuild), and the
+/// next close then refuses with UNSAVED_DOCUMENT_CHANGES. Before the action this records, for every declared document
+/// that is already open and not modified, its on-disk hash and an in-memory design fingerprint; afterwards a flag that
+/// became set is cleared only when both are unchanged (nothing was saved and no design object changed, so no operator
+/// edit made during the job's message pump can be lost). Otherwise the flag stays and the reason is reported.
+/// Nothing is ever saved. Documents the action opened itself stay with the job lifecycle's opened-modified rule.</summary>
+internal sealed class ReadOnlyJobFlags
+{
+    internal const string ResultKey = "read_only_modified_flags";
+    private sealed record Entry(string Path, string? Sha256, string? Fingerprint);
+    private readonly IClient client;
+    private readonly List<Entry> entries;
+
+    private ReadOnlyJobFlags(IClient client, List<Entry> entries)
+    {
+        this.client = client;
+        this.entries = entries;
+    }
+
+    /// <summary>Workspace actions open, show and close documents on purpose; they are not reads of a design.</summary>
+    internal static bool Covers(string action) =>
+        CapabilityCatalog.Find(action) is { Mutating: false } && !action.StartsWith("workspace.", StringComparison.Ordinal) && action != "design.show";
+
+    internal static ReadOnlyJobFlags? Begin(IClient client, string action, JsonElement parameters)
+    {
+        if (!Covers(action))
+            return null;
+        using var prof = Prof.Span("readonly_flags.begin");
+        var entries = new List<Entry>();
+        foreach (var path in DeclaredDocuments(parameters))
+        {
+            if (IClientHelper.GetDocumentByPath(client, path) is not { } document || document.GetModified())
+                continue;
+            entries.Add(new(path, DocumentLifecycleCore.TryFileSha256(path), Fingerprint(path)));
+        }
+        return entries.Count == 0 ? null : new(client, entries);
+    }
+
+    /// <summary>Restore what can be proven unchanged; returns the report (null when no flag changed).</summary>
+    internal JsonObject? Finish()
+    {
+        using var prof = Prof.Span("readonly_flags.finish");
+        var restored = new JsonArray();
+        var kept = new JsonArray();
+        foreach (var entry in entries)
+        {
+            if (IClientHelper.GetDocumentByPath(client, entry.Path) is not { } document || !document.GetModified())
+                continue;
+            var reason = Refusal(entry.Sha256, DocumentLifecycleCore.TryFileSha256(entry.Path), entry.Fingerprint, Fingerprint(entry.Path));
+            if (reason is null)
+            {
+                document.SetModified(false);
+                if (!document.GetModified())
+                {
+                    restored.Add(entry.Path);
+                    continue;
+                }
+                reason = "flag-did-not-clear";
+            }
+            kept.Add(new JsonObject { ["path"] = entry.Path, ["reason"] = reason });
+        }
+        return restored.Count + kept.Count == 0 ? null : new JsonObject { ["restored"] = restored, ["kept_modified"] = kept };
+    }
+
+    /// <summary>The ReadOnlyDocumentGuard step: clear a flag the read set when file (sha256 hex, as the guard hashes it)
+    /// and design fingerprint are unchanged. True when the flag is now clear.</summary>
+    internal static bool TryRestore(IServerDocument document, string path, string hashBefore, string hashAfter, string? fingerprintBefore)
+    {
+        if (Refusal(hashBefore, hashAfter, fingerprintBefore, Fingerprint(path)) is not null)
+            return false;
+        document.SetModified(false);
+        return !document.GetModified();
+    }
+
+    /// <summary>Null when the flag may be cleared: the file on disk and the in-memory design are both unchanged.</summary>
+    internal static string? Refusal(string? hashBefore, string? hashAfter, string? fingerprintBefore, string? fingerprintAfter)
+    {
+        if (string.IsNullOrWhiteSpace(hashBefore) || string.IsNullOrWhiteSpace(hashAfter))
+            return "file-unreadable";
+        if (!string.Equals(hashBefore, hashAfter, StringComparison.OrdinalIgnoreCase))
+            return "file-hash-changed";
+        if (string.IsNullOrWhiteSpace(fingerprintBefore) || string.IsNullOrWhiteSpace(fingerprintAfter))
+            return "in-memory-unverifiable";
+        return string.Equals(fingerprintBefore, fingerprintAfter, StringComparison.Ordinal) ? null : "in-memory-changed";
+    }
+
+    internal static object Attach(object result, JsonObject? report)
+    {
+        if (report is null)
+            return result;
+        var node = result as JsonObject ?? JsonSerializer.SerializeToNode(result, JsonOptions.Default) as JsonObject;
+        if (node is null)
+            return result;
+        var actuals = node["resource_actuals"] as JsonObject ?? new JsonObject();
+        actuals[ResultKey] = report;
+        node["resource_actuals"] = actuals;
+        return node;
+    }
+
+    private static IEnumerable<string> DeclaredDocuments(JsonElement parameters)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Walk(parameters, null);
+        return seen;
+        void Walk(JsonElement node, string? key)
+        {
+            if (node.ValueKind == JsonValueKind.Object)
+                foreach (var property in node.EnumerateObject())
+                    Walk(property.Value, property.Name);
+            else if (node.ValueKind == JsonValueKind.Array)
+                foreach (var item in node.EnumerateArray())
+                    Walk(item, key);
+            else if (node.ValueKind == JsonValueKind.String && key?.Contains("path", StringComparison.OrdinalIgnoreCase) == true
+                && node.GetString() is { Length: > 0 } value && Path.IsPathFullyQualified(value)
+                && Path.GetExtension(value).ToLowerInvariant() is ".pcbdoc" or ".schdoc")
+                seen.Add(Path.GetFullPath(value));
+        }
+    }
+
+    /// <summary>Design objects of a loaded PcbDoc (violation markers and connection lines excluded: they are what a read
+    /// refreshes) or a loaded SchDoc; null when the document cannot be read.</summary>
+    internal static string? Fingerprint(string path)
+    {
+        if (path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+            return OpenedModifiedDocuments.InMemoryFingerprint(path);
+        if (!path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) || PCB.GlobalVars.PCBServer is not { } server)
+            return null;
+        try
+        {
+            if (PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) is not { } board)
+                return null;
+            var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board);
+            if (iterator is null)
+                return null;
+            var skip = new HashSet<int> { (int)AltiumEnum.Value<PCB.TObjectId>("eViolationObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eConnectionObject") };
+            var text = new StringBuilder();
+            var count = 0;
+            try
+            {
+                iterator.SetState_FilterAll();
+                for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                {
+                    if (skip.Contains(value.Internal_GetState_ObjectID()))
+                        continue;
+                    text.Append(PcbBoardFinishActions.Fingerprint(board, value)).Append('\n');
+                    count++;
+                }
+            }
+            finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+            return count + ":sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant();
+        }
+        catch (Exception error) when (error is not ApiException) { return null; }
+    }
+}

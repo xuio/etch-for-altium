@@ -5,6 +5,12 @@ which always share one version number.
 
 ## Unreleased
 
+### Fixed
+- Library apply: a rounded-rectangle pad declared in Simple mode (pad_mode 0, as Altium's footprint wizard writes it) stays Simple after the corner radius is written, so the readback matches and the apply no longer rolls back. Profile pad rounding of chip, SON/QFN and leaded footprints converges.
+- Read actions leave Altium's modified flags as they found them: a flag that a read set on an open document is cleared when the file on disk and the in-memory design are both unchanged (reported under `resource_actuals.read_only_modified_flags`; nothing is saved). Guarded inspections such as `pcb.connectivity.inspect` restore a flag-only change instead of failing.
+- A missing input file or folder returns `FILE_NOT_FOUND` (404) naming the path instead of `ALTIUM_OPERATION_FAILED`.
+- `pcb.groups.apply` re-places the moved parts' designators with the silkscreen auto placer (`designators`: `auto` by default, or `keep`), so grouped parts no longer leave overlapping designator text; its DRC summaries count silkscreen rows (`silk_rows`).
+
 ### Added
 
 - Routing helpers for a caller that routes itself (etch does not route; it checks and expands paths the caller

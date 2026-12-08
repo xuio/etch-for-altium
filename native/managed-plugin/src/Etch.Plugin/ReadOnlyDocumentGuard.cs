@@ -8,8 +8,9 @@ using DXP;
 namespace Etch.Plugin;
 
 /// <summary>Shared read-only guard (ReadOnlyGuardCore decides). Begin before the read, then Seal/Verify before the result
-/// is returned or written as an artifact. The modified flag is never reset: a flag set during the call fails the action
-/// with the caller's *_MUTATED_* code and stays set in Altium. The failure factory is passed by the caller so each
+/// is returned or written as an artifact. A flag set during the call is cleared only when the file on disk and the in-memory
+/// design fingerprint (ReadOnlyJobFlags) are both unchanged, so the read leaves the document as it found it; any other change
+/// fails the action with the caller's *_MUTATED_* code and the flag stays set in Altium. The failure factory is passed by the caller so each
 /// action keeps its own literal error code (the catalogue derives errors from ApiException literals).</summary>
 internal sealed class ReadOnlyDocumentGuard
 {
@@ -27,7 +28,10 @@ internal sealed class ReadOnlyDocumentGuard
         this.fail = fail;
         InitiallyModified = document.GetModified();
         HashBefore = Hash(path);
+        fingerprintBefore = InitiallyModified ? null : ReadOnlyJobFlags.Fingerprint(path);
     }
+
+    private readonly string? fingerprintBefore;
 
     internal bool InitiallyModified { get; }
 
@@ -47,6 +51,12 @@ internal sealed class ReadOnlyDocumentGuard
     {
         var after = Hash(path);
         var modifiedAfter = document.GetModified();
+        // Only Altium's flag changed (e.g. a connectivity refresh): restore it, nothing was saved or edited.
+        if (!InitiallyModified && modifiedAfter && ReadOnlyJobFlags.TryRestore(document, path, HashBefore, after, fingerprintBefore))
+        {
+            modifiedAfter = false;
+            evidence["modified_flag_restored"] = true;
+        }
         var verdict = ReadOnlyGuardCore.Evaluate(InitiallyModified, modifiedAfter, HashBefore, after);
         if (verdict.Mutated)
         {

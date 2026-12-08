@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
 
@@ -22,15 +23,49 @@ internal static class ManagedActions
             RenderActions.ResetDisplayRestoreFailure();
         object result;
         var walkSharing = BoardWalkCache.Enter(action);
-        try { result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters)); }
+        // Read actions leave the modified flags of the open documents they read as they found them (ReadOnlyJobFlags).
+        ReadOnlyJobFlags? readOnlyFlags = null;
+        JsonObject? readOnlyReport = null;
+        try
+        {
+            readOnlyFlags = outermost ? ReadOnlyJobFlags.Begin(client, action, parameters) : null;
+            result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));
+        }
+        catch (Exception error) when (outermost && MissingFile(error) is { } missing)
+        {
+            throw missing;
+        }
         finally
         {
             _executeDepth--;
             BoardWalkCache.Exit(walkSharing, outermost);
+            readOnlyReport = readOnlyFlags?.Finish();
         }
         if (outermost)
             RenderActions.ThrowIfDisplayRestoreFailed();
-        return result;
+        return ReadOnlyJobFlags.Attach(result, readOnlyReport);
+    }
+
+    /// <summary>A missing input file is the caller's bad path, not a native failure: 404 FILE_NOT_FOUND naming the path
+    /// (also when a native wrapper carries the .NET exception as its inner exception).</summary>
+    internal static ApiException? MissingFile(Exception error)
+    {
+        for (var current = error; current is not null; current = current.InnerException)
+        {
+            if (current is ApiException)
+                return null;
+            if (current is FileNotFoundException or DirectoryNotFoundException)
+                return new ApiException(404, "FILE_NOT_FOUND", current.Message, new { path = (current as FileNotFoundException)?.FileName ?? QuotedPath(current.Message) });
+        }
+        return null;
+    }
+
+    /// <summary>.NET names the missing path in single quotes ("Could not find a part of the path 'C:\\x'.").</summary>
+    private static string? QuotedPath(string message)
+    {
+        var start = message.IndexOf('\'');
+        var end = message.LastIndexOf('\'');
+        return start >= 0 && end > start + 1 ? message[(start + 1)..end] : null;
     }
     [ThreadStatic] private static int _executeDepth;
 
