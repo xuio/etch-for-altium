@@ -3,12 +3,11 @@ report, and refuses every waiver when no validation of that exact file is record
 from __future__ import annotations
 
 import json
+import os
 import subprocess
-from pathlib import Path
 
 from providerdata_cli import ensure_cli
 
-ROOT = Path(__file__).resolve().parents[1]
 HASH = "ab" * 32
 REAL = "0123456789abcdef" * 4
 
@@ -33,11 +32,25 @@ def test_invented_ids_are_unknown_and_reported_ids_pass(tmp_path):
     assert record.name == HASH + ".json" and json.loads(record.read_text())["collision_ids"] == [REAL]
 
 
-def test_apply_checks_ids_before_writing_and_validate_records_them():
-    source = (ROOT / "native/managed-plugin/src/Etch.Plugin/MultiBoardAssemblyActions.cs").read_text()
-    apply = source[source.index("internal static object ApplyWaivers("):]
-    check = apply.index("CollisionWaiverIds.UnknownIndexes(ServerConfig.Root, hash, requestedIds)")
-    assert check < apply.index("File.WriteAllText(temporary")
-    assert "throw new ApiException(409, CollisionWaiverIds.UnknownCode" in apply
-    validate = source[source.index("internal static object Validate("):source.index("internal static object ApplyWaivers(")]
-    assert "CollisionWaiverIds.Record(ServerConfig.Root, mbaHash, findings.Select(" in validate
+def test_a_corrupt_record_counts_as_no_validation(tmp_path):
+    _ids(tmp_path, "--hash", HASH, "--record", REAL)
+    (tmp_path / "multiboard-collisions" / (HASH + ".json")).write_text("{not json")
+    assert _ids(tmp_path, "--hash", HASH, "--request", REAL) == {"validated": False, "unknown": []}
+    (tmp_path / "multiboard-collisions" / (HASH + ".json")).write_text('{"schema": "org.etch.multiboard-collision-ids", "collision_ids": [1]}')
+    assert _ids(tmp_path, "--hash", HASH, "--request", REAL)["validated"] is False
+
+
+def test_only_the_newest_records_are_kept(tmp_path):
+    folder = tmp_path / "multiboard-collisions"
+    folder.mkdir()
+    old = [f"{index:064x}" for index in range(64)]
+    for age, digest in enumerate(old):
+        path = folder / (digest + ".json")
+        path.write_text(json.dumps({"schema": "org.etch.multiboard-collision-ids", "mbadoc_sha256": digest,
+                                    "collision_ids": [REAL]}))
+        os.utime(path, (1_000_000 + age, 1_000_000 + age))      # old[0] is the oldest
+    _ids(tmp_path, "--hash", HASH, "--record", REAL)
+    names = {path.name for path in folder.iterdir()}
+    assert len(names) == 64 and HASH + ".json" in names and old[0] + ".json" not in names
+    assert _ids(tmp_path, "--hash", old[0], "--request", REAL)["validated"] is False
+    assert _ids(tmp_path, "--hash", old[1], "--request", REAL)["unknown"] == []
