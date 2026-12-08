@@ -26,7 +26,7 @@ def test_families_cover_the_netlisters_reports_validation_and_prints():
     assert {"edif", "pads", "orcad-pcb2", "protel", "wirelist"} <= netlists
     assert {t for f, t in members if f == "report"} == {"single-pin-nets", "cross-reference", "hierarchy", "test-points"}
     assert {t for f, t in members if f == "validation"} == {
-        "drc", "erc", "differences", "footprint-comparison", "bom-checks", "configuration-compliance", "component-states"}
+        "drc", "erc", "differences", "footprint-comparison", "configuration-compliance", "component-states"}
     assert {"assembly-drawings", "pcb-prints", "drill-drawings", "harness-wiring-diagram"} <= {t for f, t in members if f == "print"}
     # Factory identity: the registration category, generator and default name of Altium's .OUT registrations.
     edif = members[("netlist", "edif")]
@@ -36,7 +36,7 @@ def test_families_cover_the_netlisters_reports_validation_and_prints():
     # Prints go to a PDF container; harness prints read the project's wiring diagram document.
     assert {m["medium"] for (f, _), m in members.items() if f == "print"} == {"PDF"}
     assert members[("print", "harness-wiring-diagram")]["source"] == ".WirDoc"
-    assert members[("validation", "bom-checks")]["source"] == ".BomDoc"
+    assert members[("print", "harness-layout-drawing")]["source"] == ".LdrDoc"
     # Names are unique per family so a plan entry names exactly one generator.
     views = [(m["family"], m["view"]) for m in members.values()]
     assert len(views) == len(set(views))

@@ -77,7 +77,7 @@ public static class OutputFamilyCore
         new("validation", "erc", "Validation", "Electrical Rules Check", "Electrical Rules Check", "project", Files, Folder, Aliases: ["ERC"]),
         new("validation", "differences", "Validation", "Differences Report", "Differences Report", "pcb", Files, Folder, Aliases: ["DiffReport"]),
         new("validation", "footprint-comparison", "Validation", "Footprint Comparison Report", "Footprint Comparison Report", "pcb", Files, Folder, Aliases: ["FootprintComparison"]),
-        new("validation", "bom-checks", "Validation", "BOM", "BOM Checks", ".BomDoc", Files, Folder, Aliases: ["BOM Checks"]),
+        // BOM Checks: Altium 26.12's factory refuses it under "BOM" and "BOM Checks" (bom.validate covers the checks).
         new("validation", "configuration-compliance", "Validation", "Configuration compliance", "Configuration compliance", "project", Files, Folder, Aliases: ["ECCC"]),
         new("validation", "component-states", "Validation", "Component states check", "Components states", "project", Files, Folder, Aliases: ["ComponentState"]),
 
