@@ -5,6 +5,17 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+
+- `pcb.routing.corridors` and `etch pcb route corridors`: a read-only free-corridor query. Per signal layer it lists the
+  bands of offsets from a straight line between two points in which a track of the net's rule width keeps the
+  clearance rule to other-net copper, keepouts and the board outline, with the bounding copper on each side, how many
+  parallel tracks fit and a centreline re-checked with Altium's clearance check.
+- `pcb.routing.vias.suggest` and `etch pcb route vias`: read-only via-site suggestions next to pads or a pad row,
+  ranked by escape length: rule via size, clearance to other-net copper, a clear straight escape track and no solder
+  mask sliver; each site is re-checked with Altium's clearance check, and earlier pads' first sites count as obstacles
+  for later pads.
+
 ### Fixed
 
 - `design.cross_probe.inspect` and `logical.connectivity.apply` no longer fail with `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` (`UNEXPECTED_DOCUMENT_OPENED`) after the native work succeeded: the project sheets the probe opens, the placement sheets, and the project documents compiled during an apply are now declared to the document lifecycle before they are opened.
@@ -16,6 +27,23 @@ which always share one version number.
 - `pcb.drill_pairs.apply`: the catalogue, docs and the `DRILL_PAIR_SUBSTACK_REQUIRED` error say that every pair needs `substack_ids` and where to read them.
 - `change_set.apply` ends every document after the reopen readback, also after a rollback: documents open before the apply stay open on success and are reopened on the restored file after a rollback; documents the apply opened are closed; Altium's reopen flag is cleared only while the file on disk is the committed (or restored) one. Each resource's end state is reported under `documents` (success) and in the rollback error details: `closed`, `open-saved`, `open-modified`, `not-open`, `closed-not-reopenable` (open before, no reopen route for its kind, closed to restore it after a rollback), `reopen-failed`, `close-failed`, `end-failed`. A failure at the end never undoes a committed write. Duplicate resource paths are refused (`DUPLICATE_RESOURCE_PATH`). Closing a project file can also close its other documents.
 - `multiboard.inspect` closes unmodified documents that opening the MbsDoc pulled in (also when the read fails) and hands modified ones to the job lifecycle, reported under `dependencies` (`closed`, `leased`, `lease_error`), instead of failing with an unexpected open document.
+
+### Changed
+
+- `pcb.routing.context` pad rows give `size_x`/`size_y` as the copper extent along the board axes (rotation applied)
+  and add `rotation` and `shape`; a pad name used by several pads of one component gets a `#1`, `#2`, ... suffix on each
+  copy and a warning, and `etch pcb route plan` refuses the plain ref.
+- Routing keepouts: `pcb.routing.paths.check` (and `etch pcb route plan`), `pcb.routing.corridors` and
+  `pcb.routing.vias.suggest` treat Keep-Out-layer and Multi-Layer keepouts as obstacles on every signal layer and a
+  keepout on a copper layer as an obstacle on that layer; keepouts on other layers are skipped. Keepout-flagged objects
+  are no longer counted as copper. The routing helpers check `width_mm` (`WIDTH_INVALID`), `directions` (1..36 finite
+  numbers, `DIRECTIONS_INVALID`) and `from_mm`/`to_mm` (`POINT_INVALID`); the via-site mask block reports the
+  smallest via expansion, the largest sliver rule and the values per net (`by_net`).
+  `pcb.routing.context` lists keepouts in its obstacle table (`keepout <family>`, layer `all` for Keep-Out-layer and
+  Multi-Layer keepouts); via suggestions treat keepouts on internal planes as obstacles; the corridor pitch is read per
+  layer.
+- `etch pcb route plan` moves a path end that sits on a corner removed by another path's miter chamfer onto the
+  chamfer, and notes the move.
 
 ## 1.8.4 - 2026-12-08
 

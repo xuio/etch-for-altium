@@ -1075,9 +1075,28 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                              "with Altium's scoped clearance rules and list only the violations. apply: write the plan through "
                                              "the topology writer under the batch's prefix (hash-bound; replaces only that batch) and report the DRC delta, "
                                              "unrouted connections per net and the quality rows of the batch's nets. quality: read-only metrics "
-                                             "per net, net class and pair (length vs Manhattan, vias, corners, stubs, neck-downs, skew, gaps).")
-    route_p.add_argument("route_mode", choices=("context", "quality", "plan", "apply"), help="context | quality | plan | apply")
-    route_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (context, quality, plan)")
+                                             "per net, net class and pair (length vs Manhattan, vias, corners, stubs, neck-downs, skew, gaps). corridors: per "
+                                             "layer, the free bands for a straight track between two points (rule width and clearance, own-net copper "
+                                             "is no obstacle). vias: legal via sites next to pads ranked by escape length (rule via, clearance, "
+                                             "escape track, mask slivers).")
+    route_p.add_argument("route_mode", choices=("context", "quality", "corridors", "vias", "plan", "apply"), help="context | quality | corridors | vias | plan | apply")
+    route_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (context, quality, corridors, vias, plan)")
+    route_p.add_argument("--from", dest="start", help="corridors: X,Y start of the straight track (board mm)")
+    route_p.add_argument("--to", dest="end", help="corridors: X,Y end of the straight track (board mm)")
+    route_p.add_argument("--net", help="corridors: the net routed (its copper is no obstacle; its width rule is the default width)")
+    route_p.add_argument("--layers", help="corridors: comma list of signal layers (default all)")
+    route_p.add_argument("--width", type=float, help="corridors, vias: track width in mm (default: the net's preferred width rule)")
+    route_p.add_argument("--search", type=float, help="corridors: offsets searched on each side of the line, mm (default 2, max 25)")
+    route_p.add_argument("--max-bands", type=int, help="corridors: bands per layer, nearest the line first (default 3)")
+    route_p.add_argument("--pads", help="vias: comma list of pad refs (a pad row: earlier pads' first sites are obstacles for later ones)")
+    route_p.add_argument("--count", type=int, help="vias: sites per pad (default 3)")
+    route_p.add_argument("--max-escape", type=float, help="vias: furthest via centre from the pad edge, mm (default 2)")
+    route_p.add_argument("--step", type=float, help="vias: search step along each direction, mm (default 0.05)")
+    route_p.add_argument("--via", help="vias: DIAMETER/HOLE in mm (default: the net's routing via style rule)")
+    route_p.add_argument("--layer", help="vias: layer of the escape track (default: the pad's layer)")
+    route_p.add_argument("--angles", help="vias: comma list of escape directions in degrees (default 0,45,...,315)")
+    route_p.add_argument("--tented", choices=("yes", "no"), help="vias: whether new vias are tented (default: like most vias on the board)")
+    route_p.add_argument("--include-pours", action="store_true", help="corridors, vias: treat poured copper as an obstacle (default: skipped, a repour clears it)")
     route_p.add_argument("--nets", help="context: comma-separated nets")
     route_p.add_argument("--net-class", help="context: a net class")
     route_p.add_argument("--component", help="context: component designator(s), comma-separated (their nets and pads, one read)")

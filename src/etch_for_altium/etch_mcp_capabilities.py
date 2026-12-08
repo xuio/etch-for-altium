@@ -748,6 +748,8 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.routing.context': _d('read', {"area_mm": "value", "component": "value", "components": "value", "include": "value", "include_pours": "value", "max_rows": "value", "net_class": "value", "nets": "value", "path": "design-doc"}),
     'pcb.routing.paths.check': _d('read', {"ignore_prefix": "value", "include_pours": "value", "max_violations": "value", "path": "design-doc", "primitives": "value"}),
+    'pcb.routing.corridors': _d('read', {"from_mm": "value", "include_pours": "value", "layers": "value", "max_bands": "value", "net": "value", "path": "design-doc", "search_mm": "value", "to_mm": "value", "verify": "value", "width_mm": "value"}),
+    'pcb.routing.vias.suggest': _d('read', {"count": "value", "directions": "value", "include_pours": "value", "layer": "value", "max_escape_mm": "value", "pads": "value", "path": "design-doc", "step_mm": "value", "tented": "value", "verify": "value", "via": "value", "width_mm": "value"}),
     'pcb.routing.quality': _d('read', {"area_mm": "value", "include_rules": "value", "max_rows": "value", "net_class": "value", "nets": "value", "pairs": "value", "path": "design-doc"}),
     'pcb.routing.topology.inspect': _d('read', {
         "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",
@@ -1372,6 +1374,9 @@ VERBS: dict[str, dict] = {
         "max_rows": "value", "net_class": "value", "nets": "value", "out": "output-path", "paths": "input-path",
         "no_drc": "value", "no_quality": "value", "pairs": "value", "pcb": "design-doc", "plan": "input-path",
         "no_repour": "value", "replace": "value", "route_mode": "value",
+        "angles": "value", "count": "value", "end": "value", "include_pours": "value", "layer": "value", "layers": "value",
+        "max_bands": "value", "max_escape": "value", "net": "value", "pads": "value", "search": "value", "start": "value",
+        "step": "value", "tented": "value", "via": "value", "width": "value",
     }),
     'pcb stitch': _d('write-design', {
         "dry_run": "value", "net": "value", "no_repour": "value", "out": "output-path", "pcb": "design-doc",

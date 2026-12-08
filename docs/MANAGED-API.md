@@ -2251,6 +2251,43 @@ cleared and the previous one restored by a fresh iteration. Gloss and retrace al
 `etch pcb route apply` (that copper usually has no UniqueId). Copper that the command splits keeps the ownership
 index of the track it replaced, so a later `etch pcb route apply` of that batch sees two primitives for one id: plan
 it again with `--replace`.
+
+Two read-only geometry helpers answer the questions a caller otherwise works out by hand from pad boxes; neither
+routes. Both turn the board copper (tracks, arcs as chords, vias, pads as discs, capsules or rotated rectangles,
+regions, fills as boxes, keepouts, the board outline) into plane geometry, take the gap for each pair from the
+dominant clearance rule (unattached probes, never added), and re-check every answer they return with the shared
+`GatedActualCheck` (`verified`: `ok` or the copper it violates). Own-net copper is never an obstacle; poured copper only
+with `include_pours`; internal-plane copper is not checked.
+- `pcb.routing.corridors` (`etch pcb route corridors PCB --from X,Y --to X,Y [--net N] [--layers ..] [--width W]
+  [--search S] [--max-bands K]`): per signal layer, the bands of offsets from the straight from-to line at which a
+  track of the net's preferred width (or `width_mm`) with round ends keeps every clearance. Offsets are signed, left
+  of travel positive, rounded inward to 0.1 um; `search_mm` (default 2, at most 25) bounds the offsets on each side.
+  Each band row gives `offset_min`, `offset_max`, `fits` (parallel tracks at pitch = width + the net's clearance), the
+  centreline at the offset closest to the line (`x1`, `y1`, `x2`, `y2`), the copper bounding it on each side
+  (`limit_right`, `limit_left`; `window` = the search edge, widen `search_mm`) and `verified`. Bands are sorted by
+  distance from the line, `max_bands` per layer (default 3); `bands.total` and `omitted` say how many more there are.
+  Bands outside the board outline are dropped. A clearance rule with per-kind gaps is approximated by its minimum gap;
+  `verified` catches the difference.
+- `pcb.routing.vias.suggest` (`etch pcb route vias PCB --pads U1.1,U1.2,.. [--via D/H] [--count N] [--max-escape E]
+  [--step S] [--angles ..] [--tented yes|no] [--layer L] [--width W]`): per pad, the first legal through-via centre
+  along each direction (default every 45 degrees) from the pad edge outwards in `step_mm` steps (default 0.05) up to
+  `max_escape_mm` (default 2), ranked by escape length (pad edge to via centre), `count` per pad (default 3, at most
+  8). Legal: the via (the net's routing via style preferred size, or `via`) keeps its clearance to other-net copper,
+  keepouts and the board outline; the straight escape track from the pad centre (net width on the pad layer, or
+  `layer`/`width_mm`) keeps its clearance; and the via's solder mask opening is either merged with or at least the
+  minimum sliver away from every other opening (`mask`: `merged` or `clear`). Openings use the solder mask expansion
+  rule; vias count as open unless `tented` is true or most vias on the board are tented on both sides
+  (`mask.tented_source`). Pads are processed in the given order and each pad's rank-1 site is an obstacle for the
+  later pads, so a pad row gets sites that fit together. `limit` names the tightest obstacle and its margin; pads with
+  no legal site within reach are listed under `blocked`.
+
+`pcb.routing.context` pad rows now carry `size_x`/`size_y` as the copper extent along the board axes (rotation
+applied; for rotations that are not a multiple of 90 degrees, the bounding box of the rotated pad), plus `rotation`
+(absolute, degrees) and `shape` (`round` or `rect`). A pad name used by several pads of one component (for example the
+shell or VBUS pads of a USB-C receptacle) gets `#1`, `#2`, ... on every copy in board order (x, then y), and the
+context lists a warning; `etch pcb route plan` refuses the plain ref and names the copies. When a path ends on the
+corner point of another path of its net that a `miter_mm` chamfer removed, the plan moves that end onto the chamfer
+(where its last leg meets the chamfer, else the nearest chamfer point) and notes the move.
 `pcb.routing.topology.inspect/apply` provides
 hash-bound desired state for native tracks, arcs and explicit-span vias, plus
 ownership- or UniqueID-addressed native net reconnect. `UnionIndex` is the

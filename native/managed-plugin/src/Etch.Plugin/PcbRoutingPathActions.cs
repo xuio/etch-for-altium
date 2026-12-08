@@ -50,7 +50,8 @@ internal static partial class PcbRoutingPathActions
                 if (nets.ContainsKey(member))
                     selected.Add(nets[member].GetState_Name());
         }
-        var pads = Pads(board, objects, origin);
+        var warnings = new List<string>();
+        var pads = Pads(board, objects, origin, warnings);
         // One component (component) or several (components): their nets are selected and all their pads are listed.
         var components = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (JsonFields.String(parameters, "component") is { } single)
@@ -121,8 +122,13 @@ internal static partial class PcbRoutingPathActions
         if (include.Contains("pads"))
         {
             var rows = pads.Where(p => (p.Designator is not null && components.Contains(p.Designator)) || (p.Net is not null && selected.Contains(p.Net) && (components.Count == 0 || parameters.TryGetProperty("nets", out _))))
-                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.SizeXNm), R(p.SizeYNm) }).ToArray();
-            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y"], rows.Take(maxRows), rows.Length);
+                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }).ToArray();
+            // size_x/size_y: copper extent along the board axes (rotation applied); rotation: absolute pad rotation (degrees).
+            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape"], rows.Take(maxRows), rows.Length);
+            var listed = rows.Select(r => ((string)r[0]!).Split('#')[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var dup = warnings.Where(w => listed.Contains(w.Split(' ')[1])).ToArray();
+            if (dup.Length > 0)
+                result["warnings"] = new JsonArray(dup.Select(w => (JsonNode)w).ToArray());
         }
         if (include.Contains("rules"))
             result["rules"] = Rules(server, board, nets, selected, layers.Where(l => !l.Plane).ToArray());
@@ -133,7 +139,13 @@ internal static partial class PcbRoutingPathActions
             {
                 var abs = new[] { box[0] + origin[0], box[1] + origin[1], box[2] + origin[0], box[3] + origin[1] };
                 var rows = CopperOf(board, objects, pours).Where(c => (c.Net is null || !routing.Contains(c.Net)) && Overlaps(c.Box, abs, 0))
-                    .Select(c => new object?[] { c.Kind, c.Net, c.Layer, R(c.Box[0] - origin[0]), R(c.Box[1] - origin[1]), R(c.Box[2] - origin[0]), R(c.Box[3] - origin[1]), c.Kind == "pad" ? c.Label : null }).ToArray();
+                    .Select(c => new object?[] { c.Kind, c.Net, c.Layer, R(c.Box[0] - origin[0]), R(c.Box[1] - origin[1]), R(c.Box[2] - origin[0]), R(c.Box[3] - origin[1]), c.Kind == "pad" ? c.Label : null })
+                    .Concat(KeepoutsOf(board, objects).Where(k => Overlaps(k.Keepout.Box, abs, 0)).Select(k =>
+                    {
+                        var (kind, layer) = RoutingGeometry.KeepoutRow(k.Keepout.Kind, k.AllLayers ? RoutingGeometry.KeepoutScope.AllLayers : RoutingGeometry.KeepoutScope.OwnLayer, k.Keepout.Layer);
+                        var b = k.Keepout.Box;
+                        return new object?[] { kind, null, layer, R(b[0] - origin[0]), R(b[1] - origin[1]), R(b[2] - origin[0]), R(b[3] - origin[1]), null };
+                    })).ToArray();
                 result["obstacles"] = Table(["kind", "net", "layer", "l", "b", "r", "t", "ref"], rows.Take(maxRows), rows.Length);
                 result["obstacle_area_mm"] = new JsonArray(R(box[0]), R(box[1]), R(box[2]), R(box[3]));
             }
@@ -189,6 +201,7 @@ internal static partial class PcbRoutingPathActions
             }
         var copper = CopperOf(board, allObjects, includePours)
             .Where(c => ignore is null || !PcbTopologyActions.IsOwnedBy(c.Primitive, ignore)).ToArray();
+        var keepouts = KeepoutsOf(board, allObjects).ToArray();
         var margin = MaxClearanceNm(board);
         var clearance = AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance");
         var violations = new List<object>();
@@ -224,6 +237,26 @@ internal static partial class PcbRoutingPathActions
                 Test(i, other.Primitive, other.Net, other.Box, other.Label);
             for (var j = i + 1; j < planned.Count; j++)
                 Test(i, planned[j].Primitive, planned[j].Net, planned[j].Box, "planned " + planned[j].Path + " " + planned[j].Id);
+            foreach (var (keepout, all) in keepouts)
+            {
+                var mine = planned[i];
+                if (!Overlaps(mine.Box, keepout.Box, margin))
+                    continue;
+                checkedPairs++;
+                if (KeepoutHit(board, mine.Primitive, keepout, all, clearance) is not { } hit || violations.Count >= maxViolations)
+                    continue;
+                var at = new[] { (Math.Max(mine.Box[0], keepout.Box[0]) + Math.Min(mine.Box[2], keepout.Box[2])) / 2 - origin[0], (Math.Max(mine.Box[1], keepout.Box[1]) + Math.Min(mine.Box[3], keepout.Box[3])) / 2 - origin[1] };
+                violations.Add(new
+                {
+                    path = mine.Path,
+                    id = mine.Id,
+                    against = keepout.Label,
+                    at_mm = new[] { R(at[0]), R(at[1]) },
+                    rule = hit.Rule,
+                    gap_mm = R(hit.Gap),
+                    actual_mm = hit.Distance < 0 ? (double?)null : R(hit.Distance)
+                });
+            }
         }
         return guard.Seal(new
         {
@@ -258,9 +291,15 @@ internal static partial class PcbRoutingPathActions
         return (path, document, guard, server, board);
     }
 
-    sealed record PadRow(string Ref, string? Designator, string? Net, long XNm, long YNm, string? Layer, long SizeXNm, long SizeYNm);
+    /// <summary>A pad: SizeX/SizeY are its own (unrotated) top sizes, ExtentX/ExtentY its copper extent along the board axes
+    /// (rotation applied; the bounding box for non-orthogonal rotations), Rotation the absolute pad rotation in degrees.</summary>
+    sealed record PadRow(string Ref, string? Designator, string? Net, long XNm, long YNm, string? Layer, long SizeXNm, long SizeYNm,
+        double Rotation, bool Round, long ExtentXNm, long ExtentYNm, PCB.IPCB_Pad Native);
 
-    static List<PadRow> Pads(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, long[] origin)
+    /// <summary>All pads with a unique ref per pad: a pad name used more than once on one component (e.g. the shell or VBUS pads
+    /// of a USB-C receptacle) gets "#1", "#2", ... in board order (x, then y) on every copy, and a warning, so a plain ref never
+    /// picks one copy silently.</summary>
+    static List<PadRow> Pads(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, long[] origin, List<string>? warnings = null)
     {
         var rows = new List<PadRow>();
         foreach (var p in objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")))
@@ -268,8 +307,20 @@ internal static partial class PcbRoutingPathActions
             var pad = (PCB.IPCB_Pad)p;
             var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(p);
             var designator = owner is null ? null : PCB.IPCB_ComponentHelper.GetState_Name(owner)?.GetState_Text();
+            long sx = Nm(pad.GetState_TopXSize()), sy = Nm(pad.GetState_TopYSize());
+            var rotation = pad.GetState_Rotation();
+            var shape = ((PCB.TShape)pad.Internal_GetState_TopShape()).ToString();
+            var round = shape.Contains("Round", StringComparison.OrdinalIgnoreCase) && !shape.Contains("Rect", StringComparison.OrdinalIgnoreCase);
+            var extent = RoutingGeometry.Extent(sx, sy, rotation);
             rows.Add(new((designator ?? "free") + "." + pad.GetState_Name(), designator, RoomActions.NetName(p), Nm(pad.GetState_XLocation()) - origin[0], Nm(pad.GetState_YLocation()) - origin[1],
-                RoomActions.LayerName(board, p), Nm(pad.GetState_TopXSize()), Nm(pad.GetState_TopYSize())));
+                RoomActions.LayerName(board, p), sx, sy, Math.Round(rotation, 3), round, (long)Math.Round(extent.X), (long)Math.Round(extent.Y), pad));
+        }
+        foreach (var group in rows.GroupBy(r => r.Ref, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToArray())
+        {
+            var copies = group.OrderBy(r => r.XNm).ThenBy(r => r.YNm).ToArray();
+            for (var i = 0; i < copies.Length; i++)
+                rows[rows.IndexOf(copies[i])] = copies[i] with { Ref = copies[i].Ref + "#" + (i + 1) };
+            warnings?.Add($"pad {group.Key} appears {copies.Length} times: refs " + string.Join(", ", copies.Select((r, i) => $"{r.Ref}#{i + 1} ({R(r.XNm)}, {R(r.YNm)})")));
         }
         return rows;
     }
@@ -348,6 +399,48 @@ internal static partial class PcbRoutingPathActions
         };
     }
 
+    /// <summary>Keepouts as routing obstacles (Kind = the primitive family, Net null: a keepout blocks every net). AllLayers for
+    /// Keep-Out-layer and Multi-Layer keepouts; a keepout on a copper layer blocks that layer; other layers are skipped.</summary>
+    static IEnumerable<(Copper Keepout, bool AllLayers)> KeepoutsOf(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects)
+    {
+        var keepOutLayer = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_KeepOutLayer");
+        var multiLayer = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer");
+        foreach (var p in objects)
+        {
+            var kind = AltiumEnum.NameOf((PCB.TObjectId)p.Internal_GetState_ObjectID()) switch
+            {
+                "eTrackObject" => "track", "eArcObject" => "arc", "eFillObject" => "fill", "eRegionObject" => "region", _ => null
+            };
+            if (kind is null)
+                continue;
+            var scope = RoutingGeometry.Keepout(p.GetState_IsKeepout(), p.Internal_GetState_Layer(), keepOutLayer, multiLayer, RoomActions.LayerKind(p) == "copper");
+            if (scope == RoutingGeometry.KeepoutScope.None)
+                continue;
+            var layer = RoomActions.LayerName(board, p);
+            yield return (new Copper(p, kind, null, layer, Box(p), "keepout " + kind + " " + (scope == RoutingGeometry.KeepoutScope.AllLayers ? "all layers" : layer)),
+                scope == RoutingGeometry.KeepoutScope.AllLayers);
+        }
+    }
+
+    /// <summary>A probe/planned primitive against a keepout: null when it is on another layer or far enough, else (gap, distance, rule).</summary>
+    static (long Gap, long Distance, string Rule)? KeepoutHit(PCB.IPCB_Board board, PCB.IPCB_Primitive mine, Copper keepout, bool allLayers, PCB.TRuleKind clearance)
+    {
+        var myLayer = RoomActions.LayerName(board, mine);
+        if (!allLayers && !string.Equals(myLayer, keepout.Layer, StringComparison.OrdinalIgnoreCase) && !string.Equals(myLayer, "Multi-Layer", StringComparison.OrdinalIgnoreCase))
+            return null;
+        long gap = 0;
+        var rule = "keepout";
+        if (board.Internal_FindDominantRuleForObjectPair(mine, keepout.Primitive, (int)clearance) is { } found && ((PCB.IPCB_Rule)found).GetState_DRCEnabled())
+        {
+            gap = Nm(((PCB.IPCB_ClearanceConstraint)found).GetState_Gap());
+            rule = ((PCB.IPCB_Rule)found).GetState_Name();
+        }
+        long distance;
+        try { distance = Nm(board.PrimPrimDistance(mine, keepout.Primitive)); }
+        catch (COMException) { return (gap, -1, rule); }
+        return distance < Math.Max(gap, 1) ? (gap, distance, rule) : null;
+    }
+
     static IEnumerable<Copper> CopperOf(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, bool includePours = true)
     {
         foreach (var p in objects)
@@ -357,10 +450,12 @@ internal static partial class PcbRoutingPathActions
             var kind = AltiumEnum.NameOf((PCB.TObjectId)p.Internal_GetState_ObjectID()) switch
             {
                 "eTrackObject" => "track", "eArcObject" => "arc", "eViaObject" => "via", "ePadObject" => "pad", "eFillObject" => "fill",
-                "eRegionObject" when !p.GetState_IsKeepout() => "region", _ => null
+                // Copper regions only: board-shape, cutout and other non-copper regions (often on Multi-Layer) are no copper.
+                "eRegionObject" when !p.GetState_IsKeepout() && PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)p) == AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_Copper") => "region",
+                _ => null
             };
-            if (kind is null)
-                continue;
+            if (kind is null || PcbKeepoutState.IsKeepout(p))
+                continue;   // keepouts are no copper: KeepoutsOf lists them with their layer reach
             var layer = RoomActions.LayerName(board, p);
             if (kind is "track" or "arc" or "fill" or "region" && (RoomActions.LayerKind(p) != "copper" || OnPlane(p)))
                 continue;   // internal-plane copper is negative: vias through it follow the plane clearance rule, not Clearance

@@ -134,7 +134,8 @@ def turn(a: Point, v: Point, b: Point) -> tuple[float, float]:
 
 
 def segments(points: list[Point], *, arc_radius: float | None = None, miter: float | None = None,
-             radius_shift: list[float] | None = None, notes: list[str] | None = None, where: str = "") -> list[dict[str, Any]]:
+             radius_shift: list[float] | None = None, notes: list[str] | None = None, where: str = "",
+             cuts: list[tuple[Point, Point, Point]] | None = None) -> list[dict[str, Any]]:
     """Tracks (and arcs) along a polyline: an arc of radius arc_radius (minus radius_shift[i] * turn side at interior
     vertex i, which keeps the arcs of offset paths concentric) or a miter chamfer of leg length miter at each corner."""
     pieces: list[dict[str, Any]] = []
@@ -169,6 +170,8 @@ def segments(points: list[Point], *, arc_radius: float | None = None, miter: flo
             p1, p2 = (v[0] - u1[0] * t, v[1] - u1[1] * t), (v[0] + u2[0] * t, v[1] + u2[1] * t)
             pieces.append({"kind": "track", "a": cursor, "b": p1})
             pieces.append({"kind": "track", "a": p1, "b": p2})
+            if cuts is not None:
+                cuts.append((v, p1, p2))
             cursor = p2
         else:
             pieces.append({"kind": "track", "a": cursor, "b": v})
@@ -224,6 +227,9 @@ class Rules:
 
     def pad(self, ref: str) -> tuple[float, float, str | None, str | None]:
         hit = self.pads.get(ref.upper())
+        if hit is None and (copies := sorted(k for k in self.pads if k.startswith(ref.upper() + "#"))):
+            raise RouteError(f"pad {ref} is not unique (one name on several pads): use one of " + ", ".join(
+                f"{k} ({self.pads[k][0]}, {self.pads[k][1]})" for k in copies))
         if hit is None:
             raise RouteError(f"pad {ref} not found (pads are read for the batch's nets and escape components)")
         return hit
@@ -328,6 +334,7 @@ def expand(spec: dict[str, Any], rules: Rules) -> tuple[list[dict[str, Any]], li
     seen: set[str] = set()
     out: list[dict[str, Any]] = []
     notes: list[str] = []
+    cuts: list[tuple[str, str, str, Point, Point, Point]] = []   # (path, net, layer, cut corner, chamfer start, chamfer end)
     for index, raw in enumerate(paths):
         path = {**{k: v for k, v in defaults.items() if k != "via"}, **_only(raw, PATH_FIELDS, f"paths[{index}]")}
         pid = path.get("id")
@@ -397,9 +404,11 @@ def expand(spec: dict[str, Any], rules: Rules) -> tuple[list[dict[str, Any]], li
                     line = line + [_point(end_pads[k], rules, f"path {pid} end_pads")[0]]
                 shift = [member["offset"]] * len(line)
                 width = member["width"] if run_layer == layer or path.get("width_mm") or path.get("pair") or path.get("bus") else rules.width_of(member["net"], run_layer)
+                mine: list[tuple[Point, Point, Point]] = []
                 for piece in segments(line, arc_radius=arc, miter=miter, radius_shift=shift if (path.get("pair") or path.get("bus")) else None,
-                                      notes=notes, where=f"path {pid}"):
+                                      notes=notes, where=f"path {pid}", cuts=mine):
                     out.append({**piece, "path": pid, "net": member["net"], "layer": run_layer, "width": width})
+                cuts.extend((pid, member["net"], run_layer, *c) for c in mine)
             for r, marker, from_layer, to_layer in vias:
                 centre = expand_corners(runs[r][1], style, bend)
                 at = offset_polyline(centre, member["offset"])[-1] if len(centre) >= 2 else centre[-1]
@@ -415,7 +424,47 @@ def expand(spec: dict[str, Any], rules: Rules) -> tuple[list[dict[str, Any]], li
                 span = marker.get("span") or [None, None]
                 out.append({"kind": "via", "path": pid, "net": member["net"], "at": at, "diameter": marker.get("diameter_mm") or d,
                             "hole": marker.get("hole_mm") or h, "start_layer": span[0], "stop_layer": span[1], "from": from_layer, "to": to_layer})
+    snap_joins(out, cuts, notes)
     return out, notes
+
+
+def _on_segment(p: Point, a: Point, b: Point, eps: float = 1e-6) -> bool:
+    ab, ap = _sub(b, a), _sub(p, a)
+    length = _len(ab)
+    if length < eps:
+        return _len(ap) < eps
+    return abs(ab[0] * ap[1] - ab[1] * ap[0]) / length < eps and -eps <= (ab[0] * ap[0] + ab[1] * ap[1]) / length <= length + eps
+
+
+def snap_joins(pieces: list[dict[str, Any]], cuts: list[tuple[str, str, str, Point, Point, Point]], notes: list[str]) -> None:
+    """A path that ends (or starts) on a corner point of another path of its net that a miter chamfer removed would end off the
+    copper. Its end moves onto the chamfer: where its own last leg meets the chamfer (direction kept), else the nearest point."""
+    for pid, net, layer, corner, c1, c2 in cuts:
+        for piece in pieces:
+            if piece["kind"] != "track" or piece["net"] != net or piece["layer"] != layer or piece["path"] == pid:
+                continue
+            for end, other in (("a", "b"), ("b", "a")):
+                if _len(_sub(piece[end], corner)) > 1e-6:
+                    continue
+                if any(q is not piece and q["kind"] == "track" and q["net"] == net and q["layer"] == layer
+                       and (_on_segment(corner, q["a"], q["b"])) for q in pieces):
+                    continue   # the corner is still on other copper of the net
+                start, d = piece[other], _sub(corner, piece[other])
+                e = _sub(c2, c1)
+                den = d[0] * e[1] - d[1] * e[0]
+                at = None
+                if abs(den) > 1e-12:
+                    t = ((c1[0] - start[0]) * e[1] - (c1[1] - start[1]) * e[0]) / den
+                    u = ((c1[0] - start[0]) * d[1] - (c1[1] - start[1]) * d[0]) / den
+                    if t > 1e-9 and -1e-9 <= u <= 1 + 1e-9:
+                        at = (start[0] + d[0] * t, start[1] + d[1] * t)
+                if at is None:
+                    ee = e[0] * e[0] + e[1] * e[1]
+                    k = 0.0 if ee < 1e-18 else max(0.0, min(1.0, ((corner[0] - c1[0]) * e[0] + (corner[1] - c1[1]) * e[1]) / ee))
+                    at = (c1[0] + e[0] * k, c1[1] + e[1] * k)
+                piece[end] = at
+                notes.append(f"path {piece['path']}: join at ({corner[0]:.3f}, {corner[1]:.3f}) moved to ({at[0]:.4f}, {at[1]:.4f}) "
+                             f"on the miter chamfer of path {pid} (the corner point itself is not copper)")
 
 
 # ----------------------------------------------------------------------------------------------- routes and ownership
@@ -655,6 +704,45 @@ def host_quality(bridge: Any, path: str, **selection: Any) -> dict[str, Any]:
     return _result(bridge.call("pcb.routing.quality", params))
 
 
+def host_corridors(bridge: Any, path: str, **params: Any) -> dict[str, Any]:
+    return _result(bridge.call("pcb.routing.corridors", {"path": path, **{k: v for k, v in params.items() if v is not None}}))
+
+
+def host_vias(bridge: Any, path: str, **params: Any) -> dict[str, Any]:
+    return _result(bridge.call("pcb.routing.vias.suggest", {"path": path, **{k: v for k, v in params.items() if v is not None}}))
+
+
+def corridor_lines(value: dict[str, Any]) -> list[str]:
+    """One line per band: offsets (left of travel positive), parallel fits, suggested centreline, bounding copper, re-check."""
+    lines = [f"{value.get('path')} sha256 {str(value.get('sha256'))[:12]} (board frame, mm); corridor {value.get('from_mm')} -> {value.get('to_mm')}"
+             f" net {value.get('net') or '-'}, search +/-{value.get('search_mm')}" + ("" if value.get("include_pours") else ", pours skipped")]
+    for layer in value.get("layers") or []:
+        table = layer["bands"]
+        lines.append(f"{layer['layer']}: width {layer['width']} pitch {layer['pitch']}, {len(table['rows'])} band(s)"
+                     + (f" of {table['total']} (raise --max-bands)" if table.get("total", 0) > len(table["rows"]) else "")
+                     + ("" if table["rows"] else ": no free band (widen --search or try another layer)")
+                     + (f"; widest blockers: {'; '.join(layer['blocked_by'])}" if layer.get("blocked_by") else ""))
+        for lo, hi, fits, x1, y1, x2, y2, right, left, verified in table["rows"]:
+            lines.append(f"  offset {lo:+.4f}..{hi:+.4f} fits {fits}  line ({x1}, {y1})-({x2}, {y2})  right: {right}  left: {left}  {verified}")
+    lines.append("rules: " + ", ".join(f"{r['rule']} {r['gap']}" for r in value.get("rules") or []))
+    lines.append("not checked: " + "; ".join(value.get("not_checked") or []) + " (--json for definitions)")
+    return lines
+
+
+def via_lines(value: dict[str, Any]) -> list[str]:
+    mask = value.get("mask") or {}
+    lines = [f"{value.get('path')} sha256 {str(value.get('sha256'))[:12]} (board frame, mm); via d/hole per net: "
+             + ", ".join(f"{k} {v}" for k, v in (value.get("via") or {}).items())
+             + f"; mask: {'tented' if mask.get('tented') else 'open, expansion ' + str(mask.get('via_expansion'))} ({mask.get('tented_source')}), sliver {mask.get('sliver')}"]
+    lines += _table_lines("sites", value.get("sites"))
+    if value.get("blocked"):
+        lines.append("no legal site within reach (most frequent refusals): " + "; ".join(value["blocked"]) + " (raise --max-escape or give --angles)")
+    lines += [f"warning: {w}" for w in value.get("warnings") or []]
+    lines.append("rules: " + ", ".join(f"{r['rule']} {r['gap']}" for r in value.get("rules") or []))
+    lines.append("not checked: " + "; ".join(value.get("not_checked") or []) + " (--json for definitions)")
+    return lines
+
+
 def _table_lines(name: str, table: dict[str, Any] | None) -> list[str]:
     if not table or not table.get("rows"):
         return []
@@ -723,8 +811,27 @@ def plan_lines(value: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _xy(text: str, flag: str) -> list[float]:
+    try:
+        x, y = (float(v) for v in text.split(","))
+    except ValueError:
+        raise RouteError(f"{flag} is X,Y in board mm") from None
+    return [x, y]
+
+
+def _angles(text: str) -> list[float]:
+    """--angles: comma list of finite degrees (1..36 entries; the host checks the range again)."""
+    try:
+        values = [float(v) for v in text.split(",")]
+    except ValueError:
+        values = []
+    if not values or len(values) > 36 or not all(math.isfinite(v) for v in values):
+        raise RouteError("--angles is a comma list of 1..36 directions in degrees, e.g. 225,270,315")
+    return values
+
+
 def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
-    """etch pcb route context|quality|plan|apply."""
+    """etch pcb route context|quality|corridors|vias|plan|apply."""
     if args.route_mode == "context":
         if not args.pcb:
             raise RouteError("etch pcb route context needs the PcbDoc host path")
@@ -743,6 +850,30 @@ def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
         value = host_quality(bridge_factory(), args.pcb, nets=args.nets.split(",") if args.nets else None, net_class=args.net_class,
                              area_mm=area, pairs=pairs, max_rows=args.max_rows)
         lines = quality_lines(value)
+    elif args.route_mode == "corridors":
+        if not args.pcb or not args.start or not args.end:
+            raise RouteError("etch pcb route corridors needs the PcbDoc host path, --from X,Y and --to X,Y")
+        value = host_corridors(bridge_factory(), args.pcb, from_mm=_xy(args.start, "--from"), to_mm=_xy(args.end, "--to"), net=args.net,
+                               layers=args.layers.split(",") if args.layers else None, width_mm=args.width, search_mm=args.search,
+                               max_bands=args.max_bands, include_pours=True if args.include_pours else None)
+        lines = corridor_lines(value)
+    elif args.route_mode == "vias":
+        if not args.pcb or not args.pads:
+            raise RouteError("etch pcb route vias needs the PcbDoc host path and --pads U1.1[,U1.2...]")
+        via = None
+        if args.via:
+            d, _, h = args.via.partition("/")
+            try:
+                via = {"diameter_mm": float(d), "hole_mm": float(h)} if h else None
+            except ValueError:
+                via = None
+            if via is None:
+                raise RouteError("--via is DIAMETER/HOLE in mm, e.g. 0.6/0.3")
+        value = host_vias(bridge_factory(), args.pcb, pads=args.pads.split(","), count=args.count, max_escape_mm=args.max_escape,
+                          step_mm=args.step, via=via, width_mm=args.width, layer=args.layer,
+                          directions=_angles(args.angles) if args.angles else None,
+                          tented={"yes": True, "no": False}.get(args.tented or ""), include_pours=True if args.include_pours else None)
+        lines = via_lines(value)
     elif args.route_mode == "plan":
         if not args.pcb or not args.paths:
             raise RouteError("etch pcb route plan needs the PcbDoc host path and --paths")

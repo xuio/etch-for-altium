@@ -65,6 +65,26 @@ internal static class JsonFields
         return result;
     }
 
+    /// <summary>An array of minCount..maxCount finite numbers, or null when the field is absent; a wrong type, length or entry is a
+    /// 400 with <paramref name="code"/> that names the field (and the entry index).</summary>
+    internal static double[]? Numbers(JsonElement value, string name, int minCount, int maxCount, string code)
+    {
+        if (!value.TryGetProperty(name, out var item))
+            return null;
+        var count = minCount == maxCount ? $"{minCount}" : $"{minCount}..{maxCount}";
+        if (item.ValueKind != JsonValueKind.Array || item.GetArrayLength() < minCount || item.GetArrayLength() > maxCount)
+            throw new ApiException(400, code, $"{name} is an array of {count} finite numbers.");
+        var result = new double[item.GetArrayLength()];
+        var index = 0;
+        foreach (var entry in item.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Number || !entry.TryGetDouble(out var number) || !double.IsFinite(number))
+                throw new ApiException(400, code, $"{name}[{index}] must be a finite number.");
+            result[index++] = number;
+        }
+        return result;
+    }
+
     internal static bool Bool(JsonElement value, string name, bool fallback)
     {
         if (!value.TryGetProperty(name, out var item))
