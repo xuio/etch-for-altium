@@ -631,11 +631,23 @@ static int Run(string[] args)
                 var result=raw["action_result"];
                 Console.WriteLine(new JsonObject{{"applies",applies},{"details",applies?PostJobOutcomeCore.Details(raw["action"]?.GetValue<string>()??"",raw["check_details"],result,raw["result_spilled"]?.GetValue<bool>()??false,result,starts,nows):null}}.ToJsonString());return 0;
             }
+            case "host-pin-parse":
+            {
+                // Input: {instance_id, pin:{...}} -> {release_id} or {error}; the rule the registered build applies at Altium start.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{var pin=HostPinCore.Parse(raw["instance_id"]?.GetValue<string>()??"",System.Text.Encoding.UTF8.GetBytes(raw["pin"]?.ToJsonString()??"null"));
+                    Console.WriteLine(new JsonObject{{"release_id",pin.ReleaseId},{"host_sha256",pin.HostSha256}}.ToJsonString());}
+                catch(InvalidDataException ex){Console.WriteLine(new JsonObject{{"error",ex.Message}}.ToJsonString());}
+                return 0;
+            }
             case "dialog-registry-locate":
             {
-                // Input: {loaded:[{name,location}], existing:[paths], refused_roots?:[paths]} -> {path}.
+                // Input: {loaded:[{name,location,context?}], existing:[paths], refused_roots?:[paths]} -> {path}.
+                // context = the assembly's load context name; a host-pin copy of the host plugin wins (as in the worker).
                 var raw=ProviderDocuments.Read(Required(options,"input"));
-                var loaded=(raw["loaded"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["name"]?.GetValue<string>(),item["location"]?.GetValue<string>())).ToArray();
+                var rows=(raw["loaded"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(Name:item["name"]?.GetValue<string>(),Location:item["location"]?.GetValue<string>(),Context:item["context"]?.GetValue<string>())).ToArray();
+                var hosts=HostPinCore.ActiveHosts(rows,item=>item.Name,item=>item.Context);
+                var loaded=rows.Where(item=>item.Name!=DialogRegistryLocator.HostAssemblyName||hosts.Contains(item)).Select(item=>(item.Name,item.Location)).ToArray();
                 var existing=new HashSet<string>((raw["existing"] as JsonArray??[]).Select(item=>item!.GetValue<string>()),StringComparer.OrdinalIgnoreCase);
                 var refused=raw["refused_roots"] is JsonArray roots?roots.Select(item=>item!.GetValue<string>()).ToArray():null;
                 Console.WriteLine(new JsonObject{{"path",DialogRegistryLocator.Resolve(loaded,existing.Contains,refused)}}.ToJsonString());return 0;
