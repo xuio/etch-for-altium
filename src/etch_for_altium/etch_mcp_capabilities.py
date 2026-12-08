@@ -771,7 +771,7 @@ ACTIONS: dict[str, dict] = {
         "expected_sha256": "handle", "mode": "value", "path": "design-doc", "rules_file": "output-path",
     }),
     'pcb.stackup.apply': _d('write-design', {"expected_sha256": "handle", "layers": "value", "path": "design-doc"}),
-    'pcb.groups.apply': _d('write-design', {"drc": "value", "expected_sha256": "handle", "path": "design-doc", "plan": "value"}),
+    'pcb.groups.apply': _d('write-design', {"designators": "value", "drc": "value", "expected_sha256": "handle", "path": "design-doc", "plan": "value"}),
     'pcb.groups.derive': _d('read', {
         "artifact_path": "output-path", "connectors": "value", "courtyard_layers": "value", "courtyard_margin_mm": "value",
         "ground_nets": "value", "path": "design-doc", "power_nets": "value",

@@ -145,18 +145,14 @@ internal sealed class ReadOnlyJobFlags
     /// name, enabled state, comment, scopes and descriptor (the descriptor carries the rule's values).</summary>
     private static string PcbContent(PCB.IPCB_Primitive value)
     {
-        switch (value)
-        {
-            case PCB.IPCB_Text text:
-                return "t:" + text.GetState_Text();
-            case PCB.IPCB_Component component:
-                return "c:" + PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() + "\u001f" + PCB.IPCB_ComponentHelper.GetState_Comment(component)?.GetState_Text();
-            case PCB.IPCB_Rule rule:
-                return "r:" + rule.GetState_Name() + "\u001f" + rule.GetState_DRCEnabled() + "\u001f" + rule.GetState_Comment() + "\u001f" + rule.GetState_Scope1Expression()
-                    + "\u001f" + rule.GetState_Scope2Expression() + "\u001f" + rule.GetState_DescriptorString();
-            default:
-                return "";
-        }
+        if (AltiumCast.Pcb<PCB.IPCB_Text>(value, "eTextObject") is { } text)
+            return "t:" + text.GetState_Text();
+        if (AltiumCast.Pcb<PCB.IPCB_Component>(value, "eComponentObject") is { } component)
+            return "c:" + PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() + "\u001f" + PCB.IPCB_ComponentHelper.GetState_Comment(component)?.GetState_Text();
+        if (AltiumCast.Pcb<PCB.IPCB_Rule>(value, "eRuleObject") is { } rule)
+            return "r:" + rule.GetState_Name() + "\u001f" + rule.GetState_DRCEnabled() + "\u001f" + rule.GetState_Comment() + "\u001f" + rule.GetState_Scope1Expression()
+                + "\u001f" + rule.GetState_Scope2Expression() + "\u001f" + rule.GetState_DescriptorString();
+        return "";
     }
 
     /// <summary>SHA-256 over the strings of a loaded SchDoc: every label/text/parameter string at sheet level and every
@@ -178,7 +174,7 @@ internal sealed class ReadOnlyJobFlags
                 for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
                 {
                     text.Append(SchStrings(value)).Append('\n');
-                    if (value is not SCH.ISch_Component component)
+                    if (AltiumCast.Sch<SCH.ISch_Component>(value, "eSchComponent") is not { } component)
                         continue;
                     var children = SCH.ISch_BasicContainerHelper.SchIterator_Create(component);
                     if (children is null)
@@ -198,11 +194,14 @@ internal sealed class ReadOnlyJobFlags
         catch (Exception error) when (error is not ApiException) { return null; }
     }
 
-    private static string SchStrings(SCH.ISch_BasicContainer value) => value switch
+    private static string SchStrings(SCH.ISch_BasicContainer value)
     {
-        SCH.ISch_Parameter parameter => "p:" + parameter.GetState_Name() + "=" + parameter.GetState_Text(),
-        SCH.ISch_Label label => "l:" + label.GetState_Text(),
-        SCH.ISch_TextFrame frame => "f:" + frame.GetState_Text(),
-        _ => ""
-    };
+        if (AltiumCast.Sch<SCH.ISch_Parameter>(value, "eParameter", "eDesignator") is { } parameter)
+            return "p:" + parameter.GetState_Name() + "=" + parameter.GetState_Text();
+        if (AltiumCast.Sch<SCH.ISch_TextFrame>(value, "eTextFrame") is { } frame)
+            return "f:" + frame.GetState_Text();
+        if (AltiumCast.Sch<SCH.ISch_Label>(value, "eLabel", "eNetLabel", "ePort", "ePowerObject") is { } label)
+            return "l:" + label.GetState_Text();
+        return "";
+    }
 }
