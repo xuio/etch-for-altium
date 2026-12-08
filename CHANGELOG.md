@@ -11,6 +11,11 @@ which always share one version number.
   is refused with `BOM_JSON_UNSUPPORTED`, a malformed one with `BOM_JSON_INVALID`. A grouped export (`grouped=true`)
   is refused with `BOM_JSON_UNSUPPORTED` and asks for `grouped=false` instead of reporting an empty BOM. The docs now
   say that `violation_count` is Altium's compiler message count (warnings included) and does not affect `passed`.
+- A canceled IPC footprint batch now waits until Altium's generator stops writing (its batch window is gone and the
+  output folder has been quiet for 8 s, at most 120 s) before it cleans: closing the dialog does not stop the
+  generator, which wrote more libraries and the report after the earlier cleanup. The run's own `<library>.assets`
+  caches are removed too, and the session shows `failed`/`canceled` only together with `outputCleanup`
+  (now with `settleMs` and `settled`).
 - A failed or canceled IPC footprint batch removes the output it wrote before it releases its slot, so a retry is
   no longer refused with `IPC_OUTPUT_DIRECTORY_NOT_EMPTY`; the session lists what was removed (`outputCleanup`), and
   that refusal now names the entries it found. Only what the batch produces is removed (the expected PcbLibs, `*.htm*`
