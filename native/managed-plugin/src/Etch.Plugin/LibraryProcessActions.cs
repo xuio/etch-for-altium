@@ -16,8 +16,8 @@ internal static class LibraryProcessActions
 {
     /// <summary>Audited structural identities (config/dialog-structural-identities.json) of the
     /// "Library Report Settings" dialog (TReportLibraryForm), one per library kind.</summary>
-    internal const string SchReportAlias = "sha256:SCHREPORT";
-    internal const string PcbReportAlias = "sha256:PCBREPORT";
+    internal const string SchReportAlias = "sha256:cd2080214091f6d2e69f6eb267fca052d725d8e559bd34c6c64555be6f1732b7";
+    internal const string PcbReportAlias = "sha256:dab71eba216f59903407b67cf410f7b1311047c1efabdd91472ae158913b30b0";
     internal const string ReportDialogClass = "TReportLibraryForm";
     internal const string ReportDialogTitle = "Library Report Settings";
 
@@ -178,32 +178,138 @@ internal static class LibraryProcessActions
 
     internal static object MakeFromBoard(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "library.make_from_board params", "path", "mode");
+        JsonFields.Only(parameters, "library.make_from_board params", "path", "mode", "overwrite");
         var path = RequireCandidate(parameters, "library.make_from_board");
         if (!Path.GetExtension(path).Equals(".PcbDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "BOARD_KIND_UNSUPPORTED", path);
         var mode = Mode(parameters);
         const string process = "PCB:BuildPCBLibrary";
+        var folder = Path.GetDirectoryName(path)!;
+        // Altium writes the new library next to the board as <board>.PcbLib and opens it modified (no dialog, 26.12).
+        var output = Path.ChangeExtension(path, ".PcbLib");
+        var projects = ProjectsNaming(folder, Path.GetFileName(path));
+        if (projects.Length > 0)
+            throw new ApiException(409, "BOARD_IN_PROJECT", "library.make_from_board runs only on a free candidate board; Altium could add the new library to the board's project.", new { path, projects });
+        if (IClientHelper.GetDocumentByPath(client, output) is not null)
+            throw new ApiException(409, "OUTPUT_OPEN", "The board's library path is already open in Altium; close it first.", new { output_path = output });
+        if (File.Exists(output))
+        {
+            if (!JsonFields.Bool(parameters, "overwrite", false))
+                throw new ApiException(409, "OUTPUT_EXISTS", "library.make_from_board refuses to replace an existing file unless overwrite is true.", new { output_path = output });
+            File.Delete(output);
+        }
         var before = Hash(path);
+        var projectsBefore = ProjectHashes(folder);
         var document = WorkspaceActions.OpenShownDocument(client, "PCB", path);
         if (document.GetModified())
             throw new ApiException(409, "BOARD_MODIFIED", "library.make_from_board requires a saved candidate board.", new { path });
-        var census = RunCensused(client, process, "", Path.GetDirectoryName(path)!);
+        if (mode == "probe")
+        {
+            var census = RunCensused(client, process, "", folder);
+            CloseDiscarding(client, output);
+            if (File.Exists(output) && new FileInfo(output).Length == 0)
+                File.Delete(output);
+            var afterProbe = Hash(path);
+            return new
+            {
+                schema = "org.etch.library-make-from-board",
+                version = "0.1.0",
+                status = "probed",
+                candidate_only = true,
+                path,
+                process,
+                mode,
+                native_sha256_before = before,
+                native_sha256_after = afterProbe,
+                source_unchanged = before == afterProbe,
+                census
+            };
+        }
+
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
+        var expected = LibraryModelActions.BoardComponents(board).Select(component => component.GetState_Pattern())
+            .Where(name => !string.IsNullOrEmpty(name)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        var events = DispatchWithPolicy(client, "library.make_from_board", process, "AddLibraryToProject=False", []);
+        var created = IClientHelper.GetDocumentByPath(client, output)
+            ?? throw new ApiException(422, "MAKE_LIBRARY_NOT_CREATED", "Altium returned without opening the new library.", new { output_path = output, dialogs = Dialogs(events) });
+        created.DoSafeFileSave("");
+        var saved = !created.GetModified();
+        CloseDiscarding(client, output);
+        if (!saved || !File.Exists(output) || new FileInfo(output).Length == 0)
+            throw new ApiException(422, "MAKE_LIBRARY_SAVE_FAILED", output);
         var after = Hash(path);
+        if (after != before)
+            throw new ApiException(422, "MAKE_LIBRARY_MUTATED_BOARD", "Altium's Make PCB Library changed the candidate board bytes.", new { before, after });
+        var projectsAfter = ProjectHashes(folder);
+        if (!projectsAfter.SequenceEqual(projectsBefore))
+            throw new ApiException(422, "MAKE_LIBRARY_CHANGED_PROJECT", "A project file next to the board changed.", new { before = projectsBefore, after = projectsAfter });
+        var footprints = ReadFootprintNames(server, output);
+        var missing = expected.Except(footprints, StringComparer.OrdinalIgnoreCase).ToArray();
+        if (missing.Length > 0)
+            throw new ApiException(422, "MAKE_LIBRARY_INCOMPLETE", "The reopened library lacks footprints the board uses.", new { output_path = output, missing });
         return new
         {
             schema = "org.etch.library-make-from-board",
             version = "0.1.0",
-            status = "probed",
+            status = "written",
             candidate_only = true,
             path,
             process,
             mode,
             native_sha256_before = before,
             native_sha256_after = after,
-            source_unchanged = before == after,
-            census
+            source_unchanged = true,
+            library_path = output,
+            library_sha256 = Hash(output),
+            library_bytes = new FileInfo(output).Length,
+            board_footprints = expected.Length,
+            library_footprints = footprints.Length,
+            footprints,
+            added_to_project = false,
+            dialogs = Dialogs(events),
+            authority = "installed Altium Make PCB Library process; new library saved through the document API, closed, reopened from disk and compared with the board's footprint names"
         };
+    }
+
+    private static string[] ProjectsNaming(string folder, string boardFile) =>
+        Directory.GetFiles(folder, "*.PrjPcb")
+            .Where(project => File.ReadAllText(project).Contains(boardFile, StringComparison.OrdinalIgnoreCase))
+            .Select(Path.GetFileName).ToArray()!;
+
+    private static string[] ProjectHashes(string folder) =>
+        Directory.GetFiles(folder, "*.PrjPcb").Order(StringComparer.OrdinalIgnoreCase).Select(file => Path.GetFileName(file) + "=" + Hash(file)).ToArray();
+
+    private static void CloseDiscarding(IClient client, string path)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var document = IClientHelper.GetDocumentByPath(client, path);
+            if (document is null)
+                return;
+            IClientHelper.CloseDocument(client, document);
+            Thread.Sleep(50);
+        }
+        throw new ApiException(422, "MAKE_LIBRARY_CLOSE_FAILED", path);
+    }
+
+    private static string[] ReadFootprintNames(PCB.IPCB_ServerInterface server, string path)
+    {
+        var library = PCB.IPCB_ServerInterfaceHelper.LoadPCBLibraryFromFile(server, path)
+            ?? throw new ApiException(422, "MAKE_LIBRARY_READBACK_FAILED", path);
+        try
+        {
+            var names = new List<string>();
+            for (var index = 0; index < library.ComponentCount(); index++)
+                if (PCB.IPCB_LibraryHelper.GetComponent(library, index) is { } component)
+                    names.Add(component.GetState_Pattern());
+            return names.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+        finally
+        {
+            var owned = library;
+            PCB.IPCB_ServerInterfaceHelper.DestroyPCBLibrary(server, ref owned);
+        }
     }
 
     private static string RequireCandidate(JsonElement parameters, string action)

@@ -1061,7 +1061,7 @@ internal static partial class LibraryModelActions
         }
     }
 
-    private static PCB.IPCB_Component[] BoardComponents(PCB.IPCB_Board board)
+    internal static PCB.IPCB_Component[] BoardComponents(PCB.IPCB_Board board)
     {
         var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "");
         var values = new List<PCB.IPCB_Component>();

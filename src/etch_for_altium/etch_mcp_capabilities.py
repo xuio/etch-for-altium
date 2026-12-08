@@ -355,6 +355,8 @@ ACTIONS: dict[str, dict] = {
         "allow_delete": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
     }),
     'library.component_rule_check': _d('read', {"mode": "value", "path": "design-doc"}),
+    'library.make_from_board': _d('write-design', {"mode": "value", "overwrite": "value", "path": "design-doc"}),
+    'library.report': _d('read', {"mode": "value", "output_path": "output-path", "overwrite": "value", "path": "design-doc"}),
     'library.converge': _d('write-design', {
         "allow_delete": "value", "approval_output_path": "output-path", "approval_path": "output-path",
         "approvals": "value", "approvals_path": "output-path", "approve_electrical_risks": "value",

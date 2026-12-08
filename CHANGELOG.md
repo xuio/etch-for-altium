@@ -5,6 +5,11 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+
+- `library.report` (canary-only): runs Altium's own library report on a saved candidate SchLib or PcbLib through the exact recorded Library Report Settings dialog (never opens the result, never adds it to a project, etch-chosen output, existing output refused without `overwrite`); `mode: "probe"` fingerprints and cancels every dialog. Live: the settings dialog is answered; Altium then shows an Information message that is not yet declared, so a run currently stops fail-closed.
+- `library.make_from_board` (canary-only, free boards only): Altium's Make PCB Library; the new `<board>.PcbLib` is saved, closed, reopened from disk and compared with the board's footprint names; existing or open output refused. Run mode not yet live-proven.
+
 ### Fixed
 
 - `library.model_transform.preview` records the body's current transform on the editor board, the frame that

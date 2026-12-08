@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **351**.
+Total actions: **353**.
 
 ## connectivity
 
@@ -104,6 +104,7 @@ Total actions: **351**.
 | `library.component_rule_check` | `canary-required` | no | yes | Run Altium's native file-library Component Rule Check on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation. |
 | `library.initialize` | `available` | yes | yes | Create a clean SchLib (Altium OpenNewDocument, or a template) or PcbLib (from an allowlisted native template) with typed empty-library readback. |
 | `library.inspect` | `available` | no | yes | Extract promoted SchLib/PcbLib object summaries through managed typed APIs. |
+| `library.make_from_board` | `canary-required` | yes | yes | Run Altium's native Make PCB Library (PCB:BuildPCBLibrary) on a saved candidate board and save the new PcbLib to an etch-chosen path; refuses an existing output unless overwrite is set; probe mode fingerprints and cancels every dialog. |
 | `library.model.normalize` | `available` | no | yes | Let Altium import a vendor STEP into a detached component body and write it back out until its STEP identity is stable; returns Altium's file and identity so a first library apply converges. No document is opened or changed. |
 | `library.model_transform.apply` | `available` | yes | yes | Apply one previewed transform to the source PcbLib: stamped preview receipt on the exact source bytes, backup-first typed IPCB_Model write, safe-save/reopen readback and rollback. |
 | `library.model_transform.board_export_probe` | `canary-required` | no | yes | Stage one exact footprint in an empty disposable PcbDoc, export it through the registered ExportSTEP and optional IPC2581 outputers, and restore both candidate documents byte-exactly; independent measurement alone decides placement semantics. |
@@ -113,6 +114,7 @@ Total actions: **351**.
 | `library.package.compile` | `available` | yes | yes | Compile an exact LibPkg and require a fresh hashed IntLib output. |
 | `library.pad_mask.probe` | `available-diagnostic` | no | yes | Probe factory, ownership, cache and replication behavior for exact native pad mask-mode round trips without saving or mutating a library. |
 | `library.plan` | `available` | no | yes | Hash-bound desired-state PcbLib/SchLib mutation plan that preserves unowned components. |
+| `library.report` | `canary-required` | no | yes | Run Altium's native library report (Sch:/PCB:GenerateLibraryReport) on a saved candidate SchLib/PcbLib and require a fresh report file; source bytes must stay unchanged; probe mode fingerprints and cancels every dialog. |
 | `library.schema.apply` | `available` | yes | yes | Atomically publish a hash-bound library IR migration with rollback and target-schema readback. |
 | `library.schema.plan` | `available` | no | yes | Plan an explicit lossless versioned symbol/component/release IR migration. |
 | `library.template.apply` | `available` | yes | yes | Atomically publish a planned canonical Component IR manifest with stale-state guards, backup, rollback and readback. |
