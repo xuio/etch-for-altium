@@ -44,6 +44,12 @@ static int Run(string[] args)
                     results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "lifecycle-recovery":
+            {
+                // LifecycleRecovery.Blocks: does the preflight --finding refuse --action?
+                Console.WriteLine(new JsonObject { ["blocks"] = LifecycleRecovery.Blocks(Required(options, "finding"), Required(options, "action")) }.ToJsonString());
+                return 0;
+            }
             case "owner-approved-action":
             {
                 // OwnerApprovedActions: the host refusal for --action against server.json ownerApprovedActions (--enabled ...).

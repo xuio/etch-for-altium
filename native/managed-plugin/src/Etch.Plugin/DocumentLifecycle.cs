@@ -96,8 +96,10 @@ internal sealed class DocumentLifecycleSession
                 budget = ReloadableWorkerHost.ReloadBudget
             });
         var stale = initial.Values.Where(IsStale).Select(value => value.Path).ToArray();
+        // Ping, census and close still run with stale documents open (the way out without a restart); reported only.
+        var notices = new List<object>();
         if (stale.Length > 0)
-            findings.Add(new
+            (LifecycleRecovery.Blocks(LifecycleRecovery.StaleFinding, job.Action) ? findings : notices).Add(new
             {
                 code = "STALE_OPEN_DOCUMENTS",
                 count = stale.Length,
@@ -119,7 +121,8 @@ internal sealed class DocumentLifecycleSession
             reload_budget = ReloadableWorkerHost.ReloadBudget,
             reload_enabled = ReloadableWorkerHost.ReloadEnabled,
             reload_ceiling_disabled = ReloadableWorkerHost.ReloadCeilingDisabled,
-            findings
+            findings,
+            notices
         };
         job.LifecyclePreflight = preflight;
         DocumentLifecycle.Publish("health.lifecycle.preflight", job.Id, preflight);
