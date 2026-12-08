@@ -19,7 +19,57 @@ internal static class IpcOutputCleanup
     /// <summary>Slack for coarse file-system timestamps (the start time is taken before the empty check).</summary>
     private static readonly TimeSpan TimestampSlack = TimeSpan.FromSeconds(2);
 
-    internal sealed record Result(string Directory, string[] Removed, string[] Remaining, string? Error);
+    internal sealed record Result(string Directory, string[] Removed, string[] Remaining, string? Error)
+    {
+        /// <summary>How long the cleanup waited for the generator to stop writing, and whether it went quiet in time.</summary>
+        public double? SettleMs { get; init; }
+        public bool? Settled { get; init; }
+    }
+
+    internal sealed record Settle(bool Settled, double WaitedMs);
+
+    /// <summary>
+    /// Waits until <paramref name="busy"/> is false and the directory tree (names, sizes, write times) has not
+    /// changed for <paramref name="quiet"/>, at most <paramref name="limit"/>. Altium's batch generator keeps writing
+    /// for a while after its dialog is closed, so a failed or canceled run cleans only after this.
+    /// </summary>
+    internal static Settle WaitForQuiet(string directory, TimeSpan quiet, TimeSpan limit, Func<bool> busy, int pollMs = 250)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var last = TreeState(directory);
+        var stableSince = clock.Elapsed;
+        while (clock.Elapsed < limit)
+        {
+            System.Threading.Thread.Sleep(pollMs);
+            bool isBusy;
+            try { isBusy = busy(); } catch { isBusy = false; }
+            var current = TreeState(directory);
+            if (isBusy || current != last)
+            {
+                last = current;
+                stableSince = clock.Elapsed;
+            }
+            else if (clock.Elapsed - stableSince >= quiet)
+                return new(true, clock.Elapsed.TotalMilliseconds);
+        }
+        return new(false, clock.Elapsed.TotalMilliseconds);
+    }
+
+    private static string TreeState(string directory)
+    {
+        try
+        {
+            if (!System.IO.Directory.Exists(directory))
+                return "";
+            return string.Join("\n", new DirectoryInfo(directory).EnumerateFileSystemInfos("*", SearchOption.AllDirectories)
+                .Select(entry => $"{entry.FullName}|{(entry is FileInfo file ? file.Length : -1)}|{entry.LastWriteTimeUtc.Ticks}")
+                .OrderBy(line => line, StringComparer.Ordinal));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return "unreadable:" + error.Message;
+        }
+    }
 
     /// <summary>Lease is null and NonEmptyEntries set when the directory was not empty (the lease is released then).</summary>
     internal sealed record RunStart(IDisposable? Lease, DateTime StartedUtc, string[]? NonEmptyEntries);
@@ -60,6 +110,7 @@ internal static class IpcOutputCleanup
         if (!System.IO.Directory.Exists(directory))
             return new(directory, [], [], null);
         var libraries = expectedLibraryPaths.Select(Path.GetFileName).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var assetFolders = libraries.Select(name => Path.GetFileNameWithoutExtension(name) + ".assets").ToHashSet(StringComparer.OrdinalIgnoreCase);
         var since = runStartedUtc - TimestampSlack;
         var removed = new List<string>();
         var remaining = new List<string>();
@@ -71,7 +122,8 @@ internal static class IpcOutputCleanup
                     remaining.Add(entry.FullName);
                 else if (entry is DirectoryInfo folder)
                 {
-                    if (folder.Name.Equals(ModelFolderName, StringComparison.OrdinalIgnoreCase))
+                    // "<library>.assets" is etch's own provider cache, written when the run reads a generated library back.
+                    if (folder.Name.Equals(ModelFolderName, StringComparison.OrdinalIgnoreCase) || assetFolders.Contains(folder.Name))
                         RemoveFolder(folder, since, removed, remaining);
                     else
                         remaining.Add(entry.FullName);

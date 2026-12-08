@@ -82,6 +82,42 @@ Case("ipc_failed_run_output_removed", () =>
     return Directory.Exists(output) && !Directory.EnumerateFileSystemEntries(output).Any()
         && result.Removed.Length == 6 && result.Remaining.Length == 0 && result.Error is null;
 });
+Case("ipc_wait_for_quiet_waits_for_late_writes", () =>
+{
+    // Altium's generator writes libraries after its dialog closed; cleanup must see them.
+    var output = Fresh("out");
+    var started = DateTime.UtcNow;
+    var writer = Task.Run(async () => { await Task.Delay(300); File.WriteAllText(Path.Combine(output, "LATE.PcbLib"), "late"); });
+    var settle = IpcOutputCleanup.WaitForQuiet(output, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(10), () => false, 50);
+    writer.Wait();
+    var result = IpcOutputCleanup.CleanFailedRun(output, Libs(output, "LATE.PcbLib"), started);
+    return settle.Settled && settle.WaitedMs >= 750 && result.Removed.Length == 1 && !File.Exists(Path.Combine(output, "LATE.PcbLib"));
+});
+Case("ipc_wait_for_quiet_waits_while_busy", () =>
+{
+    var output = Fresh("out");
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    var settle = IpcOutputCleanup.WaitForQuiet(output, TimeSpan.FromMilliseconds(300), TimeSpan.FromSeconds(10), () => clock.ElapsedMilliseconds < 600, 50);
+    return settle.Settled && settle.WaitedMs >= 850;
+});
+Case("ipc_wait_for_quiet_gives_up_at_limit", () =>
+{
+    var output = Fresh("out");
+    var settle = IpcOutputCleanup.WaitForQuiet(output, TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(700), () => true, 50);
+    return !settle.Settled && settle.WaitedMs >= 700 && settle.WaitedMs < 3000;
+});
+Case("ipc_own_assets_folder_removed_foreign_assets_kept", () =>
+{
+    var output = Fresh("out");
+    var started = DateTime.UtcNow;
+    var cache = Directory.CreateDirectory(Path.Combine(output, "SOIC8.assets", ".provider-cache", "observed")).FullName;
+    File.WriteAllText(Path.Combine(cache, "x.json"), "{}");
+    var other = Directory.CreateDirectory(Path.Combine(output, "Other.assets")).FullName;
+    File.WriteAllText(Path.Combine(other, "keep.json"), "{}");
+    var result = IpcOutputCleanup.CleanFailedRun(output, Libs(output, "SOIC8.PcbLib"), started);
+    return !Directory.Exists(Path.Combine(output, "SOIC8.assets")) && File.Exists(Path.Combine(other, "keep.json"))
+        && result.Remaining.SequenceEqual([other]) && result.Error is null;
+});
 Case("ipc_retry_precondition_satisfied_after_cleanup", () =>
 {
     var output = Fresh("out");

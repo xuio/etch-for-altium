@@ -97,6 +97,11 @@ internal static class IpcFootprintActions
             ["ZIP"] = "ZIP"
         };
     private static readonly ConcurrentDictionary<string, SessionRecord> Sessions = new();
+    private static readonly TimeSpan BatchQuietWindow = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan BatchSettleLimit = TimeSpan.FromSeconds(120);
+    private static bool IsBatchWindowRecord(WindowRecord window) =>
+        window.Children.Any(child => child.ClassName == "TXPBitBtn" && child.Caption == "Add Files") &&
+        window.Children.Any(child => child.ClassName == "TXPBitBtn" && child.Caption == "Start");
     private static readonly ConcurrentDictionary<string, GenerationSession> GenerationSessions = new();
     private static readonly ConcurrentDictionary<string, byte> CancellationRequests = new();
     private static string ArmBatchDialogExpectation(string sessionId, string outputDirectory, DateTimeOffset deadlineUtc)
@@ -325,10 +330,13 @@ internal static class IpcFootprintActions
         }
         _ = Task.Run(() =>
         {
+            // The terminal status is published only after the cleanup below, so a poller that sees
+            // "failed"/"canceled" also sees output_cleanup.
+            SessionRecord? ended = null;
             try
             {
                 var observation = driver.Run();
-                Sessions[sessionId] = session with
+                ended = session with
                 {
                     Status = observation.Succeeded ? "succeeded" : observation.Error == "IPC_BATCH_CANCELED" ? "canceled" : "failed",
                     Observation = observation,
@@ -340,7 +348,7 @@ internal static class IpcFootprintActions
                 var canceled = ex is OperationCanceledException || ex.Message.Equals("IPC_BATCH_CANCELED", StringComparison.OrdinalIgnoreCase);
                 if (canceled)
                     driver.CancelAndCleanup();
-                Sessions[sessionId] = session with
+                ended = session with
                 {
                     Status = canceled ? "canceled" : "failed",
                     Error = ex.Message
@@ -352,11 +360,17 @@ internal static class IpcFootprintActions
                 ReleaseBatchDialogExpectation(dialogExpectationPath);
                 // A failed or canceled run removes only what it can have written (expected PcbLibs, reports, STEP Models,
                 // created or changed since the start) before the lease is released; anything else stays and is listed.
-                if (!request.ProbeOnly && Sessions.TryGetValue(sessionId, out var ended) && ended.Status is "failed" or "canceled")
+                // Closing the dialog does not stop Altium's generator: it can still write libraries and the report
+                // for a few seconds, so cleanup waits until the batch window is gone and the folder is quiet.
+                ended ??= session with { Status = "failed", Error = "IPC_BATCH_ENDED_WITHOUT_RESULT" };
+                if (!request.ProbeOnly && ended.Status is "failed" or "canceled")
                 {
-                    var cleanup = IpcOutputCleanup.CleanFailedRun(request.OutputDirectory, ownedLibraries, runStart.StartedUtc);
-                    Sessions[sessionId] = ended with { OutputCleanup = cleanup };
+                    var settle = IpcOutputCleanup.WaitForQuiet(request.OutputDirectory, BatchQuietWindow, BatchSettleLimit,
+                        () => TopWindowsForCurrentProcess().Any(IsBatchWindowRecord));
+                    var cleanup = IpcOutputCleanup.CleanFailedRun(request.OutputDirectory, ownedLibraries, runStart.StartedUtc) with { SettleMs = settle.WaitedMs, Settled = settle.Settled };
+                    ended = ended with { OutputCleanup = cleanup };
                 }
+                Sessions[sessionId] = ended;
                 lease.Dispose();
                 TrimSessions();
             }

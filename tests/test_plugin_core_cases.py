@@ -37,6 +37,8 @@ def core_cases():
     "ipc_retry_precondition_satisfied_after_cleanup", "ipc_foreign_entries_kept_and_listed",
     "ipc_entries_older_than_run_kept", "ipc_missing_directory_is_noop", "ipc_links_kept_not_followed",
     "ipc_undeletable_entry_reported", "ipc_sample_entries_sorted_and_limited",
+    "ipc_wait_for_quiet_waits_for_late_writes", "ipc_wait_for_quiet_waits_while_busy",
+    "ipc_wait_for_quiet_gives_up_at_limit", "ipc_own_assets_folder_removed_foreign_assets_kept",
     "bom_grouped_export_refused_clearly", "bom_empty_ungrouped_export_still_empty",
     "bom_export_json_has_default_columns", "bom_export_json_rows_carry_values", "bom_json_detected_without_extension",
     "bom_pascal_case_json_maps_to_snake_case", "bom_foreign_json_refused", "bom_invalid_json_refused", "bom_csv_unchanged",
@@ -54,6 +56,11 @@ def test_ipc_batch_cleans_failed_run_before_releasing_lease():
     finally_block = source.split("ended.Status is \"failed\" or \"canceled\"", 1)[1].split("TrimSessions();", 1)[0]
     assert "IpcOutputCleanup.CleanFailedRun(request.OutputDirectory, ownedLibraries, runStart.StartedUtc)" in finally_block
     assert finally_block.index("CleanFailedRun") < finally_block.index("lease.Dispose()")
+    # Altium keeps writing after its dialog closed: settle first, publish the terminal status only after cleanup.
+    assert finally_block.index("IpcOutputCleanup.WaitForQuiet(") < finally_block.index("CleanFailedRun")
+    assert finally_block.index("CleanFailedRun") < finally_block.index("Sessions[sessionId] = ended;") < finally_block.index("lease.Dispose()")
+    run_block = source.split("var observation = driver.Run();", 1)[1].split("finally", 1)[0]
+    assert "Sessions[sessionId] =" not in run_block
     # The empty check happens inside BeginRun, after the lease (behaviour covered by the core cases above); the
     # handler throws the refusal itself so the error stays in the action's catalogued errors.
     assert source.index("IpcOutputCleanup.BeginRun(") < source.index('"IPC_OUTPUT_DIRECTORY_NOT_EMPTY"') < source.index("runStart.Lease!")
