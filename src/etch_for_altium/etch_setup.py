@@ -1135,7 +1135,8 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
     from .etch_ops import active_bar_advisory, format_doctor
     if from_source:
         step(f"build the plugin from {TOOL_ROOT} against {altium.system} ({product.BUILD_SCRIPT})")
-        source_root, build_output = TOOL_ROOT, TOOL_ROOT / product.PLUGIN_BUILD_OUTPUT
+        # A dry run shows and hashes the folder the real run would deploy (the same pick as after the build).
+        source_root, build_output = TOOL_ROOT, plugin_build_output(TOOL_ROOT)
         if not dry:
             check_source_root(TOOL_ROOT, allow_writable=bool(getattr(args, "allow_writable_source", False)), log=log)
             # Refuse before the (long) build, not after it: the build output is a new DLL, so it is always installed.

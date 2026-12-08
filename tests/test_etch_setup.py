@@ -286,6 +286,23 @@ def test_setup_installs_a_release_on_a_later_altium(fake_altium, monkeypatch):
     assert any("differs from the build's Altium" in line and "etch upgrade check" in line for line in lines)
 
 
+def test_setup_from_source_dry_run_uses_the_real_build_folder_pick(fake_altium, monkeypatch, tmp_path):
+    picked = tmp_path / "net10.0-windows"
+    picked.mkdir()
+    (picked / product.PLUGIN_DLL).write_bytes(b"newest build")
+    asked = []
+    monkeypatch.setattr(etch_setup, "installed_receipt", lambda path=None: {})
+    monkeypatch.setattr(etch_setup, "plugin_build_output", lambda root=etch_setup.TOOL_ROOT: asked.append(root) or picked)
+    hashed = []
+    real_sha = etch_setup._sha256
+    monkeypatch.setattr(etch_setup, "_sha256", lambda path: hashed.append(Path(path)) or real_sha(path))
+    calls = []
+    etch_setup.setup(_args(dry_run=True, altium="26", from_source=True), log=lambda line: None, builds=fake_altium.builds,
+                     running=True, admin=False, sdks=["8.0.424"], script_runner=lambda *a: calls.append(a))
+    assert calls == [] and asked == [etch_setup.TOOL_ROOT]
+    assert picked / product.PLUGIN_DLL in hashed
+
+
 def test_setup_from_source_builds_against_the_detected_system(fake_altium, monkeypatch):
     calls = []
     monkeypatch.setattr(etch_setup, "installed_receipt", lambda path=None: {})
