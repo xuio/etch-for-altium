@@ -28,7 +28,7 @@ internal static class BomValidationActions
             if (flattened.Internal_DM_Parts(index) is IPart part)
                 parts.Add(new(part.DM_FullPhysicalDesignator() ?? "", part.DM_LibraryReference() ?? "", part.DM_SourceLibraryName() ?? "", part.DM_Footprint() ?? "", part.DM_UniqueId() ?? ""));
         var map = ColumnMap(parameters);
-        var csv = ReadCsv(bomPath);
+        var csv = BomTableReader.Read(bomPath);
         if (csv.Count < 2)
             throw new ApiException(422, "BOM_EMPTY", "BOM must contain a header and at least one row.");
         var headers = csv[0];
@@ -194,56 +194,6 @@ internal static class BomValidationActions
             result[pair.Name] = pair.Value.GetString()!;
         }
         return result;
-    }
-    private static List<string[]> ReadCsv(string path)
-    {
-        var rows = new List<string[]>();
-        var row = new List<string>();
-        var field = new StringBuilder();
-        var quoted = false;
-        var text = File.ReadAllText(path);
-        for (var i = 0; i < text.Length; i++)
-        {
-            var c = text[i];
-            if (quoted)
-            {
-                if (c == '"' && i + 1 < text.Length && text[i + 1] == '"')
-                {
-                    field.Append('"');
-                    i++;
-                }
-                else if (c == '"')
-                    quoted = false;
-                else
-                    field.Append(c);
-            }
-            else if (c == '"')
-                quoted = true;
-            else if (c == ',')
-            {
-                row.Add(field.ToString().Trim());
-                field.Clear();
-            }
-            else if (c == '\r' || c == '\n')
-            {
-                if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
-                    i++;
-                row.Add(field.ToString().Trim());
-                field.Clear();
-                rows.Add([.. row]);
-                row.Clear();
-            }
-            else
-                field.Append(c);
-        }
-        if (quoted)
-            throw new ApiException(422, "BOM_CSV_INVALID", "Unterminated quoted field.");
-        if (field.Length > 0 || row.Count > 0)
-        {
-            row.Add(field.ToString().Trim());
-            rows.Add([.. row]);
-        }
-        return rows;
     }
     private static string Cell(string[] row, int index) => index >= 0 && index < row.Length ? row[index].Trim() : "";
     private static string[] SplitDesignators(string value) => value.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
