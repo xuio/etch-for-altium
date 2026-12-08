@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
+using Etch.ProviderData;
 using EDP;
 using DXP;
 
@@ -189,16 +190,23 @@ internal static class LibraryProcessActions
     /// (Document style writes randomly named .wmf images, Browser style .jpg images).</summary>
     internal static string[] ReportFileSet(string output)
     {
+        // Only what Altium writes for one report: pages <stem><ext> and <stem>_<n><ext> (ext .html/.htm/.doc) plus the
+        // images those pages reference. Never a design file or any other file that merely shares the stem (sl.SchLib).
         var directory = Path.GetDirectoryName(output)!;
         var stem = Path.GetFileNameWithoutExtension(output);
+        var pagePattern = new System.Text.RegularExpressions.Regex(
+            "^" + System.Text.RegularExpressions.Regex.Escape(stem) + "(?:_[0-9]+)?\\.(?:html|htm|doc)$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         var pages = Directory.EnumerateFiles(directory)
-            .Where(file => Path.GetFileName(file).StartsWith(stem, StringComparison.OrdinalIgnoreCase)).ToArray();
+            .Where(file => pagePattern.IsMatch(Path.GetFileName(file))).ToArray();
         var referenced = pages
-            .Where(file => Path.GetExtension(file) is var ext && (ext.Equals(".html", StringComparison.OrdinalIgnoreCase) || ext.Equals(".doc", StringComparison.OrdinalIgnoreCase)))
             .SelectMany(file => ReferencePattern.Matches(File.ReadAllText(file)).Select(match => Path.Combine(directory, match.Groups[1].Value)))
-            .Where(File.Exists);
-        return pages.Concat(referenced).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray();
+            .Where(file => ReportImageExtensions.Contains(Path.GetExtension(file)) && File.Exists(file));
+        return pages.Concat(referenced).Where(file => !OutputFolderCore.IsDesignFile(file))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray();
     }
+
+    private static readonly System.Collections.Generic.HashSet<string> ReportImageExtensions = new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".wmf", ".emf", ".png", ".gif", ".bmp" };
 
     private static readonly System.Text.RegularExpressions.Regex ReferencePattern =
         new("(?:src|href)=\"([^\"/\\\\:?#]+)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -229,6 +237,7 @@ internal static class LibraryProcessActions
         var raw = JsonFields.String(parameters, "output_path");
         var output = raw is null ? fallback : ServerConfig.Load().RequireAllowedPath(raw);
         output = Path.GetFullPath(output).Replace('/', '\\');
+        OutputFolderCore.RefuseDesignFile(output, "output_path");   // never a design file (native backstop)
         if (!ServerConfig.Load().IsGovernedCandidatePath(output))
             throw new ApiException(403, "OUTPUT_CANDIDATE_REQUIRED", $"{action} writes only inside candidate roots.", new { output_path = output });
         if (!Path.GetExtension(output).Equals(requiredExtension, StringComparison.OrdinalIgnoreCase))

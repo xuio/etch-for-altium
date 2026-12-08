@@ -67,10 +67,35 @@ def test_make_from_board_never_touches_a_project_and_verifies_the_reopened_libra
     assert "ReadFootprintNames(server, output)" in make and "CloseDiscarding(client, output)" in make
 
 
+def _page_pattern(stem: str) -> "re.Pattern[str]":
+    # Rebuild the C# page pattern from the source so the names below are checked against the shipped expression.
+    body = re.search(r'"\^" \+ System\.Text\.RegularExpressions\.Regex\.Escape\(stem\) \+ "([^"]+)"', SOURCE).group(1)
+    return re.compile("^" + re.escape(stem) + body.replace("\\\\", "\\"), re.IGNORECASE)
+
+
 def test_report_file_set_follows_the_pages_image_references():
     file_set = _section("internal static string[] ReportFileSet(", "private static ActionDialogPolicy.Event[] DispatchWithPolicy(")
-    assert "StartsWith(stem" in file_set and "ReferencePattern.Matches(File.ReadAllText(file))" in file_set
-    assert '".doc"' in file_set and '".html"' in file_set and ".Where(File.Exists)" in file_set
+    assert "ReferencePattern.Matches(File.ReadAllText(file))" in file_set and "StartsWith(stem" not in file_set
+    assert "ReportImageExtensions.Contains(Path.GetExtension(file)) && File.Exists(file)" in file_set
+    assert "!OutputFolderCore.IsDesignFile(file)" in file_set
+
+
+def test_report_file_set_never_takes_a_file_that_only_shares_the_stem():
+    # Overwrite deletes the whole set: a source library next to sl.html must never be part of it.
+    pattern = _page_pattern("sl")
+    assert all(pattern.match(name) for name in ("sl.html", "SL.HTM", "sl.doc", "sl_1.html", "sl_41.html"))
+    assert not any(pattern.match(name) for name in ("sl.SchLib", "sl.PcbLib", "sl.PcbDoc", "slider.html", "sl_a.html",
+                                                    "sl_1.SchLib", "sl.html.bak", "sl-browser.html"))
+    images = SOURCE[SOURCE.index("ReportImageExtensions = new("):]
+    images = images[:images.index("};")]
+    assert ".SchLib" not in images and ".PcbLib" not in images and '".wmf"' in images and '".jpg"' in images
+
+
+def test_report_output_path_is_design_guarded_natively():
+    output = _section("private static string RequireOutput(", "IsGovernedCandidatePath(output)")
+    assert 'OutputFolderCore.RefuseDesignFile(output, "output_path");' in output
+    core = (ROOT / "native/managed-plugin/src/Etch.ProviderData/OutputFolderCore.cs").read_text(encoding="utf-8")
+    assert '["library.report"] = ["output_path"]' in core
 
 
 def test_dispatch_without_declared_dialogs_does_not_build_an_empty_allow_list():

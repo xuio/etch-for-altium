@@ -32,6 +32,7 @@ public static class OutputFolderCore
         ["bom.export"] = ["output_path"],
         ["library.model_transform.board_export_probe"] = ["output_path"],
         ["library.model_transform.export_probe"] = ["output_path"],
+        ["library.report"] = ["output_path"],
         ["library.schdoc_symbols.inspect"] = ["output_path"],
         ["library.state.canonicalize"] = ["output_path"],
         ["library.template.apply"] = ["output_path"],
