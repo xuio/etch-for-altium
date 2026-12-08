@@ -525,7 +525,7 @@ def test_output_package_makes_a_missing_outjob_through_altium_without_templates(
     applies = [params for action, params in bridge.calls if action == "outjob.outputs.apply"]
     assert [params["path"] for params in applies] == ["C:\\w\\Board-Fabrication.OutJob", "C:\\w\\Board-Assembly.OutJob"]
     assert [row["kind"] for row in applies[0]["outputs"]] == ["gerber", "nc-drill", "odb", "ipc-2581"]
-    assert [row["kind"] for row in applies[1]["outputs"]] == ["pick-place", "step", "bom"]
+    assert [row["kind"] for row in applies[1]["outputs"]] == ["pick-place", "step", "bom-report", "bom-report-xlsx", "bom"]
     assert applies[0]["expected_plan_sha256"] == "p1" and applies[0]["expected_project_sha256"] == "f" * 64
     assert "expected_sha256" not in applies[0] and pulled == [project, project]
     assert [medium for _, medium in runs] == ["Fabrication", "ODB", "IPC2581", "AssemblyData", "BOM"]
@@ -572,6 +572,29 @@ def test_output_package_runs_a_host_project_through_its_attached_outjobs(tmp_pat
     assert runs == [("C:\\w\\Board.PrjPcb", "Board-Assembly.OutJob", "AssemblyData"),
                     ("C:\\w\\Board.PrjPcb", "Board-Assembly.OutJob", "BOM")]
     assert value["project"] == "C:\\w\\Board.PrjPcb" and value["passed"]
+    # No BOM file at all: reported, not silently passed.
+    assert value["bom_check"]["assembly_grade"] is False
+    assert [row["code"] for row in value["warnings"]] == ["BOM_REPORT_MISSING"]
+
+
+def test_bom_check_tells_the_assembly_report_from_the_simple_bom_fallback():
+    lines = []
+    report = etch_ops.bom_check([{"file": "out/BOM/Bill of Materials-Board.csv"}, {"file": "out/BOM/Bill of Materials (Excel)-Board.xlsx"},
+                                 {"file": "out/BOM/Board.csv"}, {"file": "out/BOM/Status Report.Txt"}], lines.append)
+    assert report["assembly_grade"] and report["warnings"] == [] and lines == []
+    assert report["report_files"] == ["Bill of Materials (Excel)-Board.xlsx", "Bill of Materials-Board.csv"]
+    assert report["simple_bom_files"] == ["Board.csv"]
+    # Renamed report outputs come from the run: found by their names, and a Simple BOM is never counted as one.
+    renamed = etch_ops.bom_check([{"file": "out/BOM/Assembly BOM-Board.csv"}, {"file": "out/BOM/Board.csv"},
+                                  {"file": "out/BOM/Bill of Materials-Board.csv"}], lines.append, ["Assembly BOM"])
+    assert renamed["report_files"] == ["Assembly BOM-Board.csv"]
+    assert renamed["simple_bom_files"] == ["Bill of Materials-Board.csv", "Board.csv"]
+    none_named = etch_ops.bom_check([{"file": "out/BOM/Bill of Materials-Board.csv"}], lines.append, [])
+    assert not none_named["assembly_grade"]
+    lines.clear()
+    fallback = etch_ops.bom_check([{"file": "out/BOM/Board.csv"}, {"file": "out/BOM/Board.txt"}], lines.append)
+    assert not fallback["assembly_grade"] and fallback["simple_bom_files"] == ["Board.csv", "Board.txt"]
+    assert fallback["warnings"][0]["code"] == "BOM_REPORT_MISSING" and "Simple BOM" in lines[0]
 
 
 def test_apply_with_swapped_arguments_says_so():

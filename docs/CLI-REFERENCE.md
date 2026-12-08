@@ -131,7 +131,7 @@ etch eco path/to/project.PrjPcb [--apply] [--only ID]   # schematic -> PCB diffe
 etch eco path/to/project.PrjPcb --to schematic [--apply]   # back-annotate PCB changes (footprints, re-annotation, swaps) into the schematics
 # ECO apply: the release plugin applies ECOs; a plugin built from this source shows and plans them (--apply,
 # sync --apply-eco: 501 OPTIONAL_RE_NOT_IN_BUILD). Other release-only actions: docs/CAPABILITY-MATRIX.md.
-etch outputs path/to/project.PrjPcb --package fab|assembly|manufacturing|docs|all [--allow-project-changes] [--strict-outputs]  # Gerber/drill/ODB++/IPC-2581 (+ copper-layer check), pick&place/STEP/BOM, PDFs -> ./etch-outputs/<stem>/<medium>/; a missing Fabrication/Assembly OutJob is made through Altium
+etch outputs path/to/project.PrjPcb --package fab|assembly|manufacturing|docs|all [--allow-project-changes] [--strict-outputs]  # Gerber/drill/ODB++/IPC-2581 (+ copper-layer check), pick&place/STEP/assembly BOM (CSV + Excel, Simple BOM fallback; BOM_REPORT_MISSING warning without it), PDFs -> ./etch-outputs/<stem>/<medium>/; a missing Fabrication/Assembly OutJob is made through Altium
 etch outputs path/to/project.PrjPcb --outjob Fab.OutJob [--medium Fabrication]   # any one OutJob container
 etch export path/to/project.PrjPcb [--out design.json]  # the design as JSON: parts, placement/heights, nets, BOM, outline, stackup, rules
 etch view netlist|parts|placement|stackup path/to/project.PrjPcb [--sheet G] [--net G] [--part G] [--fitted-only] [--format text|tsv|json]   # compact views of the export

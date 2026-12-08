@@ -1429,10 +1429,12 @@ widen what a request may do.
   before selecting the requested medium, restores it in `finally`, restores the
   exact pre-run OutJob bytes, and returns matching before/after hashes. When an enabled
   folder container contains a BOM generator, a fresh Bill-of-Materials artifact
+  (a file under `BOM`, or named `Bill of Materials...` or `<BOM output name>-...`)
   is mandatory; absence fails with `BOM_OUTPUT_MISSING`. Newly added native
   Messages errors fail `outjob.run` with `NATIVE_MESSAGES_ERROR` even when the
   process launcher returns. Template-free native folder BOM output is
-  represented by persisted `General.BatchMode=1`; Excel-template output remains
+  represented by persisted `General.BatchMode` (Altium 26.12: 0 CSV, 1 text,
+  2 Excel .xlsx, 3 HTML, 4 XML with .xsl, 6 PDF; 5 and 7 write nothing); Excel-template output remains
   invalid when its template cannot be resolved. Real native
   canaries cover Draftsman-to-PDF, variant-specific PCB PDF, and fabrication
   output containing Gerber, ODB++ and PDF files. Guessed serialized generator
@@ -3905,9 +3907,20 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
 
 Both take `project_path`, `path` (the `.OutJob`) and `outputs`: a list of `{kind, name?, container?}` with `kind`
 one of `schematic-pdf` (Schematic Print of every physical sheet, container `PDF`), `step` (ExportSTEP), `pick-place`,
-`gerber`, `gerber-x2`, `nc-drill`, `odb` (ODB++), `ipc-2581` (IPC-2581 rev. B, metric) and `bom` (Altium's Simple BOM:
-text and CSV; a new `BOM_PartType` outputer has no report settings and writes nothing) (container `Folder Structure` by
-default). `ipc-2581` is created with a warning: `outjob.run` skips it with `IPC2581_EXPORTER_BROKEN` while Altium's
+`gerber`, `gerber-x2`, `nc-drill`, `odb` (ODB++), `ipc-2581` (IPC-2581 rev. B, metric), `bom` (Altium's Simple BOM:
+text and CSV), `bom-report` and `bom-report-xlsx` (container `Folder Structure` by default). `bom-report` and
+`bom-report-xlsx` are the assembly BOM: Altium's BOM report (`BOM_PartType`, output name `Bill of Materials` /
+`Bill of Materials (Excel)`, source the whole project, ActiveBOM data when the project has a BomDoc) in CSV or Excel
+(.xlsx). A new `BOM_PartType` outputer has no report settings and writes nothing, so etch writes them as the
+outputer's named parameters (`Filter`, `General`, `GroupOrder`, `SortOrder`, `VisibleOrder`): columns Designator,
+Quantity, Comment, Value, Footprint, Manufacturer, Manufacturer Part Number, Manufacturer 1, Manufacturer Part 1,
+Description; one line per Comment, Footprint and part number; the file is never opened and no export dialog is
+shown. The readback row of a BOM report carries `report` (`format`, `batch_mode`, `group_columns`, `columns`,
+`parameters`). The report reads back as generator `BOM`. An existing BOM report of the same name is matched,
+not trusted: when its `General` settings differ in `BatchMode`, `OpenExported` or `ShowExportOptions`, the plan
+lists `set-report` (`changes`: field, expected, current) and apply sets only those three fields (every other
+setting stays); a report that does not read back as written fails with `OUTJOB_BOM_REPORT_READBACK_MISMATCH`
+and rolls back. `outjob.run` returns `bom_report_outputs` (the names of the run's BOM report outputs). `ipc-2581` is created with a warning: `outjob.run` skips it with `IPC2581_EXPORTER_BROKEN` while Altium's
 installed exporter cannot run and refuses boards with negative planes, so give it its own container. A new `gerber`
 output plots the board's own copper layers: the stock record's copper entries are replaced by the board's signal
 layers and internal planes, read from its native layer stack (Altium's stock numbering: top `0x01000001`, mid layer n
@@ -3919,7 +3932,7 @@ and output name. `outjob.outputs.apply` (`expected_project_sha256`, `expected_sh
 optional `expected_plan_sha256`) performs exactly those operations: a missing OutJob is made by Altium
 (`IClient.OpenNewDocument` and a native save-as) and added to the project; outputs come from the registered
 outputer factory with their source and Altium's stock configuration record (Gerber, STEP, pick and place, IPC-2581,
-Simple BOM). A PCB
+Simple BOM) or the BOM report settings above. A PCB
 output's source is Altium's project-relative `[PCB Document]` (the project's one PcbDoc, stored as an empty
 document path like Altium's stock OutJobs), so the OutJob keeps working after the project folder is moved or
 copied; schematic prints take `[Project Physical Documents]`. A bare board file name made Altium plot a new, empty

@@ -26,7 +26,20 @@ which always share one version number.
   an undeclared argument refusal lists the accepted arguments; `etch_pull` on a host path names the `pull` call to
   use; `etch_describe` describes direct tools and gives `symbol.placement.apply` (place a SchLib symbol on a
   sheet) a worked recipe; its example call names `etch_exec` when the example writes a file.
-
+- Assembly-grade BOM output without a hand-configured OutJob. `outjob.outputs.apply` takes the new kinds
+  `bom-report` (CSV) and `bom-report-xlsx` (Excel): Altium's BOM report with its report settings written by etch
+  (designator, quantity, comment, value, footprint, manufacturer, part number, description; one line per value,
+  footprint and part number; ActiveBOM part choices when the project has a BomDoc). Before, a new BOM report output
+  had no settings and wrote no file. `etch outputs --package assembly|manufacturing` now makes both in the Assembly
+  OutJob next to the Simple BOM, and reports `bom_check` (`assembly_grade`, report and Simple BOM files) with a
+  `BOM_REPORT_MISSING` warning when only the Simple BOM was written (for example an older Assembly OutJob). An
+  existing BOM report output of the same name that writes another format, opens the file or shows the export
+  dialog is planned as `set-report` and corrected; the report files are found by the run's BOM report output names.
+- `outjob.run` recognises BOM files named after any BOM output, not only "Bill of Materials".
+- SchLib IR carries IEEE symbol glyphs (`ieee-symbol` primitives: glyph, orientation, mirror, line width, size)
+  and symbol aliases (`aliases`), read, written and read back through Altium's API. A library with one of them no
+  longer refuses the whole pull or apply (other primitives without a codec still block it). Aliases that clash with
+  a symbol name or another alias, and glyph numbers outside Altium's list, are refused before any write.
 - Routing helpers for a caller that routes itself (etch does not route; it checks and expands paths the caller
   chooses). `pcb.routing.context` (read-only) returns the unrouted connections with pad positions, the dominant
   width, clearance, routing-via and differential-pair rules per net and layer from Altium's rule engine, the copper
@@ -72,6 +85,9 @@ which always share one version number.
 
 ### Fixed
 
+- SchLib apply accepted footprint model names only without `/` (`RB8/3.5` is a valid Altium footprint name; the
+  name is a record value in the SchLib, not a storage key), refused zero-size ellipses that Altium's own symbols
+  contain, wrote unnamed pins as `0`, and treated an empty symbol description read back as unset as a mismatch.
 - Library apply: a rounded-rectangle pad declared in Simple mode (pad_mode 0, as Altium's footprint wizard writes it; or no pad_mode with identical top, mid and bottom layers) stays Simple after the corner radius is written; a through-hole pad with different layer sizes keeps its stack, so the readback matches and the apply no longer rolls back. Profile pad rounding of chip, SON/QFN and leaded footprints converges.
 - `pcb.connectivity.inspect`, `pcb.drc` and `pcb.components.validate_placement` leave Altium's modified flag as they found it: a flag one of them set on an open, previously unmodified document is cleared only when the file on disk is unchanged and an in-memory fingerprint is unchanged (per object: kind, id, layer, net, bounds; text strings, designator and comment, rule name, scopes and descriptor; schematic text and parameter values). Reported under `resource_actuals.read_only_modified_flags`; nothing is saved. Other reads keep the flag. An edit outside those fields is not detected.
 - A read action whose declared input file or folder is missing returns `FILE_NOT_FOUND` (404) naming the path instead of `ALTIUM_OPERATION_FAILED`; any other missing file keeps the action's own error.

@@ -229,6 +229,56 @@ static int Run(string[] args)
                     ? (JsonNode?)new JsonObject { { "name", repeat.Name }, { "first", repeat.First }, { "last", repeat.Last }, { "count", repeat.Count }, { "text", repeat.Text } } : null).ToArray());
                 Console.WriteLine(new JsonObject { { "operations", operations }, { "blockers", blockers }, { "parsed", parsed } }.ToJsonString()); return 0;
             }
+            case "library-output-rules-check":
+            {
+                // BomReportCore (report parameters, drift and patch of an existing report) and SchLibNameRules
+                // (storage keys, record values, IEEE glyph numbers, alias conflicts) for the tests.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var result = new JsonObject();
+                if (spec["bom"] is JsonArray bom)
+                {
+                    var rows = new JsonArray();
+                    foreach (var item in bom)
+                    {
+                        var batch = item!["batch_mode"]!.GetValue<int>();
+                        var general = item["general"]?.GetValue<string>();
+                        var parameters = new JsonObject();
+                        foreach (var (name, value) in BomReportCore.Parameters(batch)) parameters[name] = value;
+                        var drift = new JsonArray();
+                        foreach (var (field, expected, actual) in BomReportCore.GeneralDrift(general, batch))
+                            drift.Add(new JsonObject { ["field"] = field, ["expected"] = expected, ["actual"] = actual });
+                        var patched = BomReportCore.PatchGeneral(general, batch);
+                        rows.Add(new JsonObject { ["parameters"] = parameters, ["drift"] = drift, ["patched"] = patched, ["patched_drift"] = BomReportCore.GeneralDrift(patched, batch).Length });
+                    }
+                    result["bom"] = rows;
+                }
+                if (spec["names"] is JsonArray names)
+                {
+                    var rows = new JsonArray();
+                    foreach (var item in names)
+                    {
+                        var value = item!.GetValue<string>();
+                        rows.Add(new JsonObject { ["value"] = value, ["storage_key"] = SchLibNameRules.IsStorageKey(value), ["record_text"] = SchLibNameRules.IsRecordText(value) });
+                    }
+                    result["names"] = rows;
+                }
+                if (spec["glyphs"] is JsonArray glyphs)
+                    result["glyphs"] = new JsonArray(glyphs.Select(item => (JsonNode?)SchLibNameRules.IsIeeeSymbol(item!.GetValue<int>())).ToArray());
+                if (spec["aliases"] is JsonArray aliasCases)
+                {
+                    var rows = new JsonArray();
+                    foreach (var item in aliasCases)
+                    {
+                        var conflicts = SchLibNameRules.AliasConflicts(item!["name"]!.GetValue<string>(),
+                            item["aliases"]!.AsArray().Select(value => value!.GetValue<string>()).ToArray(),
+                            (item["others"]?.AsArray() ?? []).Select(value => value!.GetValue<string>()));
+                        rows.Add(new JsonArray(conflicts.Select(row => (JsonNode?)new JsonObject { ["alias"] = row.Alias, ["code"] = row.Code }).ToArray()));
+                    }
+                    result["aliases"] = rows;
+                }
+                Console.WriteLine(result.ToJsonString());
+                return 0;
+            }
             case "outputer-generation-check":
             {
                 // OutputerGenerationCore: generation member per sample outputer interface (26.10 shape, 26.12 shape, a
@@ -1733,6 +1783,7 @@ static int Usage(int code)
 {
     foreach (var line in OleStreamCommands.UsageLines) Console.Error.WriteLine(line);
     Console.Error.WriteLine("etch work-roots-partition [--root DIR ...] [--allowed DIR ...]");
+    Console.Error.WriteLine("etch library-output-rules-check --spec JSON");
     Console.Error.WriteLine("etch evidence-plan --baseline DIR --pcblib-state JSON --schlib-state JSON --control-count N --output JSON");
     Console.Error.WriteLine("etch evidence-build --request JSON --output DIR");
     Console.Error.WriteLine("etch evidence-lock-build --request JSON --repo-root DIR --output JSON");
