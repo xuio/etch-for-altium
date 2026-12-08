@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- `pcb.testpoints.release`: clears the testpoint flags that `pcb.testpoints.allocate` set. It takes the allocate
+  `chosen` rows as returned (camelCase `netName`/`xNm`/`yNm`/`ownershipIndex`) or in snake_case, matches each row by
+  net, position and a flag-free object family (a flagged via counts as a via), and refuses the whole plan with 409
+  `TESTPOINT_RELEASE_REFUSED` when a row no longer matches. A repeat release is a no-op. Limit: etch does not mark the
+  flags it sets, so a flag a human set on the same pad or via is cleared as well.
+
 - `pcb.routing.corridors` and `etch pcb route corridors`: a read-only free-corridor query. Per signal layer it lists the
   bands of offsets from a straight line between two points in which a track of the net's rule width keeps the
   clearance rule to other-net copper, keepouts and the board outline, with the bounding copper on each side, how many
@@ -60,6 +66,13 @@ which always share one version number.
   in the error details. Parts sharing one unique ID are refused by both plans (409 `ANNOTATE_DUPLICATE_STABLE_ID`).
 
 ### Fixed
+
+- `pcb.teardrops.apply` and `pcb.testpoints.allocate` no longer save the board when every item is a no-op; the file
+  hash stays unchanged.
+- `pcb.teardrops.apply` repours the affected polygons (`repour`: `auto` default, or `never`) and compares a DRC run
+  before and after (`drc`, default on). A rise in violations rolls the change back and fails with
+  `PCB_TEARDROP_TOPOLOGY_ROLLED_BACK` carrying `TEARDROP_DRC_REGRESSION` as the native code (rule names and counts in
+  the details). Before, a teardrop into an unrepoured pour added a clearance violation silently.
 
 - `design.cross_probe.inspect` and `logical.connectivity.apply` no longer fail with `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` (`UNEXPECTED_DOCUMENT_OPENED`) after the native work succeeded: the project sheets the probe opens, the placement sheets, and the project documents compiled during an apply are now declared to the document lifecycle before they are opened.
 - `pcb.geometry.distance` resolves a `pcb.query` locator after the board was closed and reopened: track and text GUIDs regenerate on every open, so an identity miss now falls back to the locator fingerprint as a geometry key (unique match resolves, several are ambiguous, none is not found). `resolved_by` names the route.
