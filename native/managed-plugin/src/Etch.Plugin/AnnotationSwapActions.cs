@@ -716,6 +716,9 @@ internal static partial class AnnotationSwapActions
         var modifiedBefore = OpenModifiedPaths(client);
         var preSheets = new Dictionary<string, SheetState>(StringComparer.OrdinalIgnoreCase);
         var postSheets = preSheets;
+        var compileStarted = false;
+        string[] userModified = [];
+        JsonObject? compileEffect = null;
         IProject project;
         try
         {
@@ -728,8 +731,13 @@ internal static partial class AnnotationSwapActions
                 var sheetPaths = PcbEcoActions.SchematicDocumentSources(project).Select(value => value.Path).ToArray();
                 preSheets = ReadSheets(client, sheetPaths, true);
                 project.DM_ClearViolations();
+                compileStarted = true;
                 var compiled = project.DM_Compile();
                 postSheets = ReadSheets(client, sheetPaths, false);
+                // Record etch's own compile effect at once, also when the compile failed, so a later run never
+                // mistakes a sheet this compile left modified for the user's unsaved work.
+                var projectDocuments = new[] { projectPath, pcbPath, annotationPath }.Concat(preSheets.Keys).ToArray();
+                (userModified, compileEffect) = CompileEffect(modifiedBefore, projectDocuments, preSheets, postSheets);
                 if (!compiled)
                     throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project did not compile before annotation/swap inspection.", new
                     {
@@ -737,7 +745,12 @@ internal static partial class AnnotationSwapActions
                     });
             }
         }
-        finally { if (annotationExists && File.Exists(PhysicalDialogMarker)) File.Delete(PhysicalDialogMarker); }
+        finally
+        {
+            if (compileStarted && compileEffect is null)
+                RecordInterruptedCompile(client, modifiedBefore, preSheets);
+            if (annotationExists && File.Exists(PhysicalDialogMarker)) File.Delete(PhysicalDialogMarker);
+        }
         var flat = IProjectHelper.DM_DocumentFlattened(project) ?? throw new ApiException(422, "FLATTENED_DOCUMENT_UNAVAILABLE", "Compile did not expose a flattened schematic document.");
         var pcbDoc = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)).FirstOrDefault(doc => doc is not null && Path.GetFullPath(doc.DM_FullPath()).Equals(Path.GetFullPath(pcbPath), StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(409, "PCBDOC_NOT_IN_PROJECT", pcbPath);
         var parts = new JsonArray();
@@ -785,8 +798,6 @@ internal static partial class AnnotationSwapActions
         mirror["content_hash"] = ProviderDocuments.QualifiedHash(mirror);
         if (!compile)
             return new(project, flat, pcbDoc, projectPath, pcbPath, mirror);
-        var projectDocuments = new[] { projectPath, pcbPath, Path.ChangeExtension(projectPath, ".Annotation") }.Concat(preSheets.Keys).ToArray();
-        var (userModified, compileEffect) = CompileEffect(modifiedBefore, projectDocuments, preSheets, postSheets);
         return new(project, flat, pcbDoc, projectPath, pcbPath, mirror) { UserModified = userModified, CompileEffect = compileEffect, PreCompileSheets = preSheets };
     }
 

@@ -100,3 +100,26 @@ def test_rollback_clears_modified_before_close():
     for source in (GROUPS, LINKS):
         catch = source[source.index("catch (Exception error)"):]
         assert catch.index("SetModified(false)") < catch.index("Close(client, path);")
+
+
+def test_failed_run_after_compile_records_the_sheet_as_etchs_own():
+    """A run that fails after etch's compile must not leave the compiled sheet looking like a user edit."""
+    state = (PLUGIN / "AnnotationSwapSheetState.cs").read_text()
+    context = SWAP[SWAP.index("private static NativeContext Context("):]
+    context = context[:context.index("private static (string[] UserModified")] if "private static (string[] UserModified" in context else context[:6000]
+    # The effect is recorded right after the post-compile readback, before the compile-failure throw.
+    compile_at = context.index("compileStarted = true;")
+    assert compile_at < context.index("project.DM_Compile()") < context.index("CompileEffect(modifiedBefore")
+    assert context.index("CompileEffect(modifiedBefore") < context.index('"PROJECT_COMPILE_FAILED"')
+    # Any other throw after the compile reaches the finally path, which registers the sheets.
+    finally_block = context[context.index("finally", compile_at):]
+    finally_block = finally_block[:finally_block.index("var flat =")]
+    assert "if (compileStarted && compileEffect is null)" in finally_block
+    assert "RecordInterruptedCompile(client, modifiedBefore, preSheets);" in finally_block
+    record = state[state.index("private static void RecordInterruptedCompile("):]
+    record = record[:record.index("private static void RequireUserClean(")]
+    # Documents dirty before etch opened the project stay user work; only sheets this compile dirtied register.
+    assert record.index("if (modifiedBefore.Contains(path))") < record.index("continue;") < record.index("EtchCompileDirty[path]")
+    assert "if (!after.Modified)" in record
+    # No synthetic change entry: the stored changes are only the object diff (a marker would fake a real change).
+    assert "EtchCompileDirty[path] = (after.Hash, SheetDiff(before, after));" in record

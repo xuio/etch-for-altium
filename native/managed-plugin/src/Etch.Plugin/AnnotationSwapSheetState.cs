@@ -140,6 +140,30 @@ internal static partial class AnnotationSwapActions
         return (user.ToArray(), new JsonObject { { "comparison", "ObjectRecords fingerprint per schematic object, before vs after etch's compile" }, { "real_object_change_count", real }, { "sheets", sheets } });
     }
 
+    /// <summary>etch's compile ran but the run failed before its effect was recorded (post-compile readback or
+    /// effect threw). Register every sheet this run found clean and the compile left modified as etch's own, so the
+    /// failed run never looks like a user edit later. Sheets modified before etch opened the project stay out (they
+    /// keep refusing as user work). A sheet that cannot be read stays unregistered: it refuses later (safe side).</summary>
+    private static void RecordInterruptedCompile(IClient client, HashSet<string> modifiedBefore, Dictionary<string, SheetState> pre)
+    {
+        foreach (var (path, before) in pre)
+        {
+            if (modifiedBefore.Contains(path))
+                continue;
+            try
+            {
+                var after = ReadSheet(client, path);
+                if (!after.Modified)
+                    continue;
+                EtchCompileDirty[path] = (after.Hash, SheetDiff(before, after));
+            }
+            catch (Exception)
+            {
+                // Unreadable after the failure: leave it unregistered, a later run refuses it as unsaved work.
+            }
+        }
+    }
+
     private static void RequireUserClean(NativeContext context)
     {
         if (context.UserModified.Length > 0)
