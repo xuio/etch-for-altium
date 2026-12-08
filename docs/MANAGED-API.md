@@ -2954,6 +2954,8 @@ pair's two pins in one group. The `typed-pad-net` route copies the groups to
 the PCB pads. On a routed board the swap must declare `routed_copper: "unroute"`
 (default `refuse`, `PCB_SWAP_PAD_ROUTED`); the two nets then lose their tracks,
 arcs and vias and the DRC gate accepts only more un-routed-net violations.
+Swap groups (`schematic.pin_swap_groups.apply`) are live-proven; a swap apply with
+`unroute` is not yet live-proven (its plan side is).
 
 `design.annotation_swap.inspect|plan|apply` is the mirror-first annotation swap surface.
 Inspection reports compiled logical and physical designators, stable source

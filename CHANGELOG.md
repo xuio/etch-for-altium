@@ -39,7 +39,8 @@ which always share one version number.
 - `design.annotation_swap.plan|apply`: a swap operation may declare `routed_copper: "unroute"` on the
   `typed-pad-net` route. The tracks, arcs and vias of the two swapped nets are removed before the pad nets are
   exchanged, so the swapped connections are left as ratsnest. The apply DRC gate then accepts more un-routed-net
-  violations only; every other rule must not get worse. The default stays `refuse`.
+  violations only; every other rule must not get worse. The default stays `refuse`. The plan side is checked
+  live; a swap apply with `unroute` is not yet live-proven.
 - `pcb.reannotate.plan` / `.apply`: positional PCB re-annotation (top then bottom, processing order, start index),
   optionally written back to the project's schematic sheets in the same job, with readback after save and reopen,
   re-plan to empty and rollback. Schematic parts are matched to PCB components by the component link, not by
