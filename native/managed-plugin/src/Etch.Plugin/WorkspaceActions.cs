@@ -305,12 +305,15 @@ internal static class WorkspaceActions
             for (var documentIndex = 0; module is not null && documentIndex < module.GetDocumentCount(); documentIndex++)
             {
                 var path = module.GetDocuments(documentIndex)?.GetFileName() ?? "";
-                if (!string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !File.Exists(path))
+                if (IsStale(path))
                     stale.Add(path);
             }
         }
         return [.. stale.Distinct(StringComparer.OrdinalIgnoreCase)];
     }
+
+    /// <summary>An open document's file path that no longer exists on disk.</summary>
+    private static bool IsStale(string path) => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !File.Exists(path);
 
     internal static object CloseDocuments(IClient client, JsonElement parameters)
     {
@@ -356,7 +359,9 @@ internal static class WorkspaceActions
             requested.Add(path);
         var closed = new List<string>();
         var skippedModified = new List<string>();
+        var skippedStaleModified = new List<object>();
         var alreadyClosed = new List<string>();
+        var forceModified = JsonFields.Bool(parameters, "force_modified", false);
         foreach (var path in requested.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
         {
             var document = IClientHelper.GetDocumentByPath(client, path);
@@ -365,7 +370,14 @@ internal static class WorkspaceActions
                 alreadyClosed.Add(path);
                 continue;
             }
-            if (document.GetModified() && !JsonFields.Bool(parameters, "force_modified", false))
+            // A stale document with unsaved edits is never closed, not even with force_modified (LifecycleRecovery.CloseDecision).
+            var decision = LifecycleRecovery.CloseDecision(document.GetModified(), IsStale(path), forceModified);
+            if (decision == "skip-stale-modified")
+            {
+                skippedStaleModified.Add(new { path, reason = LifecycleRecovery.StaleModifiedReason });
+                continue;
+            }
+            if (decision == "skip-modified")
             {
                 skippedModified.Add(path);
                 continue;
@@ -382,6 +394,7 @@ internal static class WorkspaceActions
             closed_count = closed.Count,
             closed,
             skipped_modified = skippedModified,
+            skipped_stale_modified = skippedStaleModified,
             already_closed = alreadyClosed,
             stale_count = stale.Length,
             resource_actuals = new

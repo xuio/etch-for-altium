@@ -44,6 +44,13 @@ static int Run(string[] args)
                     results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "close-decision":
+            {
+                // LifecycleRecovery.CloseDecision for --modified, --stale, --force (true/false).
+                bool B(string name) => Required(options, name) == "true";
+                Console.WriteLine(new JsonObject { ["decision"] = LifecycleRecovery.CloseDecision(B("modified"), B("stale"), B("force")) }.ToJsonString());
+                return 0;
+            }
             case "lifecycle-recovery":
             {
                 // LifecycleRecovery.Blocks: does the preflight --finding refuse --action?

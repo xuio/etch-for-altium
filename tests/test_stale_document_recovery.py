@@ -41,3 +41,29 @@ def test_preflight_reports_stale_documents_as_a_notice_for_recovery_and_the_swee
     close = close[close.index("internal static object CloseDocuments("):]
     assert "var stale = sweepDefault ? StaleDocumentPaths(client) : [];" in close
     assert close.index("StaleDocumentPaths(client)") < close.index("foreach (var path in requested.OrderBy(")
+
+
+def _close(modified: bool, stale: bool, force: bool) -> str:
+    run = subprocess.run(["dotnet", str(ensure_cli()), "close-decision", "--modified", str(modified).lower(),
+                          "--stale", str(stale).lower(), "--force", str(force).lower()], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)["decision"]
+
+
+def test_a_stale_document_with_unsaved_edits_survives_force_modified():
+    # Its file is gone: the open copy is the only copy, so even force_modified never discards it.
+    assert _close(modified=True, stale=True, force=True) == "skip-stale-modified"
+    assert _close(modified=True, stale=True, force=False) == "skip-stale-modified"
+    # A stale document without edits is closed (that is the recovery); live files keep the old rule.
+    assert _close(modified=False, stale=True, force=False) == "close"
+    assert _close(modified=False, stale=True, force=True) == "close"
+    assert _close(modified=True, stale=False, force=True) == "close"
+    assert _close(modified=True, stale=False, force=False) == "skip-modified"
+    assert _close(modified=False, stale=False, force=False) == "close"
+
+
+def test_close_documents_applies_the_close_decision_and_reports_stale_modified_skips():
+    close = (PLUGIN / "WorkspaceActions.cs").read_text()
+    close = close[close.index("internal static object CloseDocuments("):]
+    loop = close[close.index("foreach (var path in requested.OrderBy("):]
+    assert loop.index("LifecycleRecovery.CloseDecision(document.GetModified(), IsStale(path), forceModified)") < loop.index("IClientHelper.CloseDocument(")
+    assert "skipped_stale_modified = skippedStaleModified" in close
