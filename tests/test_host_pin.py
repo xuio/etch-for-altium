@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -243,7 +244,7 @@ def test_install_plugin_instance_path_leaves_registry_and_other_instances_alone(
 def test_dev_install_instance_path_stops_only_that_instance():
     text = (WINDOWS / "etch-dev-install-host.ps1").read_text(encoding="utf-8")
     assert "if (-not $InstanceId -and @(Get-Process -Name X2" in text
-    stop = text[text.index("if ($InstanceId) {\n    # Only this instance's X2"):text.index("$deadline = (Get-Date).AddSeconds(30)")]
+    stop = text[text.index("if ($InstanceId) {\n        # Only this instance's X2"):text.index("$deadline = (Get-Date).AddSeconds(30)")]
     instance_branch = stop[:stop.index("} else {")]
     assert "Stop-Process -Id $instanceProcessId" in instance_branch and "Get-Process -Name X2" not in instance_branch
     assert '$launchTask = "EtchInstance-$InstanceId"' in text and "$keysTarget = @{ Path = @($instanceConfig) }" in text
@@ -281,7 +282,7 @@ def test_instance_install_refuses_when_the_registered_build_cannot_read_pins():
     ("https://10.0.0.5:8766/instances/par8", "default", "-BaseUri https://10.0.0.5:8766 "),
 ])
 def test_dev_install_probes_the_named_instance_url(monkeypatch, settings, instance, expected):
-    # Live 12-08: the host root answered as 'default' and the per-instance install refused (nothing stopped).
+    # A host root URL answers as 'default': a named-instance install must probe /instances/<id> (else it refuses).
     calls = remote_deploy(monkeypatch, settings=settings, instance_id=instance)
     run = next(" ".join(c) for c in calls if "-File" in " ".join(c)) + " "
     assert expected in run
@@ -297,13 +298,61 @@ def test_settings_url_keeps_an_instance_path(monkeypatch):
 def test_dev_install_never_leaves_the_named_instance_stopped():
     dev = (WINDOWS / "etch-dev-install-host.ps1").read_text(encoding="utf-8")
     stop = dev.index("Stop-Process -Id $instanceProcessId")
-    # --previous without any pin refuses before the stop (live 12-08: it reached install-plugin after the stop).
+    # --previous without any pin refuses before the stop, so it never reaches install-plugin.ps1 with the instance down.
     assert dev.index("has no host pin to roll back") < dev.index("tar -xzf") < stop
-    # A refusal of install-plugin.ps1 after the stop starts that instance again and still fails the install.
-    wrapped = dev[dev.index("try { $installOutput = & (Join-Path $source 'windows\\install-plugin.ps1')"):]
-    catch = wrapped[wrapped.index("catch { if ($InstanceId)"):wrapped.index("\n", wrapped.index("catch {"))]
-    assert stop < dev.index("try { $installOutput")
-    assert "Start-ScheduledTask -TaskName $waitTask" in catch and dev.index("$waitTask = $launchTask") < stop and catch.count("throw") == 2
+    # One try from the stop through the --previous parse; its catch starts the instance again (driven below).
+    region = restart_region(dev)
+    assert region.index("try {") < region.index("Stop-Process -Id") < region.index("ConvertFrom-Json $installOutput") < region.index("\n} catch {\n")
+
+
+def restart_region(dev: str) -> str:
+    start = dev.index("$pinFile = if ($InstanceId)")
+    return dev[start:dev.index("\n}\n", dev.index("\n} catch {\n", start) + 3) + 3]
+
+
+# Each case: (fake install-plugin.ps1 body, -Previous, Get-ScheduledTask throws) -> the start must run and the message
+# must name the build the pin names afterwards. Process and task cmdlets are stubbed (a fake pid and task name).
+RESTART_CASES = {
+    "refused": ("throw 'refused before the pin'", "$false", "$false", "its previous host build (pin: none (shared build))"),
+    "pin-written": ("[IO.File]::WriteAllText($env:ETCH_HARNESS_PIN, '{\"release_id\":\"r-new\"}'); throw 'receipt write failed'",
+                    "$false", "$false", "the build its pin names now (r-new; before: none (shared build))"),
+    "previous-not-json": ("'not json'", "$true", "$false", "failed after the stop"),
+    "task-query": ("'{}'", "$false", "$true", "its previous host build"),
+}
+
+
+def restart_harness(region: str) -> str:
+    # Self-contained (own temp folder), so the same script runs in CI and on a Windows host by hand.
+    lines = ["$ErrorActionPreference = 'Stop'", "$results = @()",
+             "$root = Join-Path ([IO.Path]::GetTempPath()) ('etch-restart-harness-' + [guid]::NewGuid().ToString('N'))"]
+    for name, (body, previous, task_throws, _) in RESTART_CASES.items():
+        lines += [
+            f"$case = Join-Path $root '{name}'; $null = New-Item -ItemType Directory -Path (Join-Path $case 'windows')",
+            "Set-Content -LiteralPath (Join-Path $case 'windows\\install-plugin.ps1') -Encoding UTF8 -Value @'", body, "'@",
+            "$started = @(); $env:ETCH_HARNESS_PIN = Join-Path $case 'pin.json'",
+            "function Stop-Process { }", "function Get-Process { }", "function Stop-ScheduledTask { }",
+            "function Start-ScheduledTask { param($TaskName) $script:started += $TaskName }",
+            f"function Get-ScheduledTask {{ if ({task_throws}) {{ throw 'task query failed' }}; [pscustomobject]@{{ State = 'Ready' }} }}",
+            f"$InstanceId = 'zzharness'; $instanceProcessId = 999999; $waitTask = 'EtchInstance-zzharness'; $Previous = {previous}",
+            "$source = $case; $WorkRoot = $case; $releaseId = 'r-new'; $instanceArgs = @{}",
+            "try {",
+            region.replace("$pinFile = if ($InstanceId) {", "$pinFile = if ($InstanceId) { $env:ETCH_HARNESS_PIN } elseif ($false) {", 1),
+            f"  $results += '{name}|' + ($started -join ',') + '|no error' }} catch {{ $results += '{name}|' + ($started -join ',') + '|' + $_.Exception.Message }}",
+        ]
+    lines += ["Remove-Item -LiteralPath $root -Recurse -Force", "$results"]
+    return "\n".join(lines) + "\n"
+
+
+def test_dev_install_restart_on_failure_runs(tmp_path):
+    shell = shutil.which("powershell") or shutil.which("pwsh")
+    if not shell:
+        pytest.skip("PowerShell not available; the same harness is run on the Windows host")
+    script = tmp_path / "harness.ps1"
+    script.write_text(restart_harness(restart_region((WINDOWS / "etch-dev-install-host.ps1").read_text(encoding="utf-8"))), encoding="utf-8")
+    rows = subprocess.check_output([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], text=True).splitlines()
+    got = {row.split("|")[0]: row.split("|", 2) for row in rows if "|" in row}
+    for name, (*_, expected) in RESTART_CASES.items():
+        assert got[name][1] == "EtchInstance-zzharness" and expected in got[name][2], got[name]
 
 
 PIN_MARKER = "AbandonFailedStart"

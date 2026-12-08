@@ -222,26 +222,43 @@ $marker = if ($InstanceId -and $InstanceId -ne 'default') { Join-Path (Split-Pat
 # The watchdog (runtime user) deletes the marker, so it stays in its runtime-writable folder: created new, never through a link.
 $null = Write-EtchFileNoFollow $marker ([byte[]]@()) -KeepExisting
 $waitTask = $launchTask
-if ($InstanceId) {
-    # Only this instance's X2; every other Altium keeps running.
-    if ($instanceProcessId) { Stop-Process -Id $instanceProcessId -Force -ErrorAction SilentlyContinue }
-    $stillRunning = { $instanceProcessId -and (Get-Process -Id $instanceProcessId -ErrorAction SilentlyContinue) }
-} else {
-    Get-Process -Name X2 -ErrorAction SilentlyContinue | Stop-Process -Force
-    $stillRunning = { Get-Process -Name X2 -ErrorAction SilentlyContinue }
+# A per-instance install never leaves that instance stopped: any failure from the stop through the install output is
+# caught once, the instance is started again, and the message says which build its pin names now (install-plugin.ps1
+# may have failed before or after writing the pin).
+$pinFile = if ($InstanceId) { Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) "Etch\host-pins\$InstanceId.json" } else { $null }
+function Get-EtchPinRelease {
+    if (-not $pinFile -or -not (Test-Path -LiteralPath $pinFile -PathType Leaf)) { return 'none (shared build)' }
+    try { return "$((Get-Content -Raw -LiteralPath $pinFile | ConvertFrom-Json).release_id)" } catch { return 'an unreadable pin' }
 }
-$deadline = (Get-Date).AddSeconds(30)
-while ((& $stillRunning) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
-if (& $stillRunning) { throw 'X2.exe did not exit.' }
-$deadline = (Get-Date).AddSeconds(30)
-while ((Get-ScheduledTask -TaskName $waitTask).State -eq 'Running' -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
-if ((Get-ScheduledTask -TaskName $waitTask).State -eq 'Running') { Stop-ScheduledTask -TaskName $waitTask }
+$pinBefore = Get-EtchPinRelease
+try {
+    if ($InstanceId) {
+        # Only this instance's X2; every other Altium keeps running.
+        if ($instanceProcessId) { Stop-Process -Id $instanceProcessId -Force -ErrorAction SilentlyContinue }
+        $stillRunning = { $instanceProcessId -and (Get-Process -Id $instanceProcessId -ErrorAction SilentlyContinue) }
+    } else {
+        Get-Process -Name X2 -ErrorAction SilentlyContinue | Stop-Process -Force
+        $stillRunning = { Get-Process -Name X2 -ErrorAction SilentlyContinue }
+    }
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((& $stillRunning) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
+    if (& $stillRunning) { throw 'X2.exe did not exit.' }
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-ScheduledTask -TaskName $waitTask).State -eq 'Running' -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
+    if ((Get-ScheduledTask -TaskName $waitTask).State -eq 'Running') { Stop-ScheduledTask -TaskName $waitTask }
 
-# A per-instance install that install-plugin.ps1 refuses never leaves that instance stopped: start it again on its old build.
-try { $installOutput = & (Join-Path $source 'windows\install-plugin.ps1') -SourceRoot $source -ReleaseId $releaseId -ReceiptPath (Join-Path $WorkRoot $(if ($InstanceId) { "last-install-$InstanceId.json" } else { 'last-install.json' })) @instanceArgs | Out-String }
-catch { if ($InstanceId) { Start-ScheduledTask -TaskName $waitTask; throw "install-plugin.ps1 refused for instance '$InstanceId', which was started again on its previous host build: $($_.Exception.Message)" }; throw }
-# -Previous: the release to wait for is the restored pin's (none = back on the shared build).
-if ($Previous) { $releaseId = (ConvertFrom-Json $installOutput).release_id }
+    $installOutput = & (Join-Path $source 'windows\install-plugin.ps1') -SourceRoot $source -ReleaseId $releaseId -ReceiptPath (Join-Path $WorkRoot $(if ($InstanceId) { "last-install-$InstanceId.json" } else { 'last-install.json' })) @instanceArgs | Out-String
+    # -Previous: the release to wait for is the restored pin's (none = back on the shared build).
+    if ($Previous) { $releaseId = (ConvertFrom-Json $installOutput).release_id }
+} catch {
+    if (-not $InstanceId) { throw }
+    $failure = $_.Exception.Message
+    $pinAfter = Get-EtchPinRelease
+    try { Start-ScheduledTask -TaskName $waitTask }
+    catch { throw "The install for instance '$InstanceId' failed after the stop ($failure), and starting its task $waitTask again failed too: $($_.Exception.Message)" }
+    $build = if ($pinAfter -eq $pinBefore) { "its previous host build (pin: $pinBefore)" } else { "the build its pin names now ($pinAfter; before: $pinBefore)" }
+    throw "The install for instance '$InstanceId' failed after the stop; the instance was started again on ${build}: $failure"
+}
 
 # Dev host: hot reload of the worker (etch dev reload) is opt-in per server.json; release installs keep it off.
 # Set before Altium starts, in the default and every named instance config; all other keys stay as they are.
