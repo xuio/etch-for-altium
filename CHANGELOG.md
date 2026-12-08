@@ -59,6 +59,33 @@ which always share one version number.
   a modified sheet with a save prompt; a failed restore still tries every file (`ROLLBACK_FAILED`, details
   `restored` / `failed`) and still reopens the restored documents that were open before (`reopened`). Job-opened documents are closed on success and on error; a close failure is a warning, also
   in the error details. Parts sharing one unique ID are refused by both plans (409 `ANNOTATE_DUPLICATE_STABLE_ID`).
+- OutJob output families in `outjob.outputs.plan` / `apply`: `kind` `netlist` (19 formats), `report` (single pin
+  nets, project hierarchy, test points with typed `units`/`formats`/`sides` settings),
+  `validation` (DRC, ERC, differences, footprint comparison, configuration compliance, component states) and `print`
+  (assembly, PCB, composite, drill, final, mask, power-plane and 3D prints of the board; harness wiring diagram and
+  layout drawing), created from Altium's own registrations and read back. `outjob.apply` `output_path` sets the
+  container's output folder (relative = under the project folder), read back by `outjob.inspect`; a relative folder
+  that leaves the project folder (`OUTPUT_PATH_OUTSIDE_PROJECT`), a folder rooted without a drive
+  (`OUTPUT_PATH_ROOTED_WITHOUT_DRIVE`), a drive-relative folder (`OUTPUT_PATH_DRIVE_RELATIVE`), a `\\?\` or `\\.\`
+  device path (`OUTPUT_PATH_DEVICE_NAMESPACE`), a UNC folder without server or share (`OUTPUT_PATH_UNC_INCOMPLETE`),
+  `..` above a drive or share root (`OUTPUT_PATH_ABOVE_ROOT`), a folder name ending in a space or dot
+  (`OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE`), a character Windows does not allow in a name
+  (`OUTPUT_PATH_INVALID_CHARACTER`) and a reserved device name such as `NUL` or `com1.txt`
+  (`OUTPUT_PATH_RESERVED_NAME`) are refused; a drive root such as `C:\` stays rooted. A relative folder under a
+  project folder that is not a full path is refused with `OUTPUT_PATH_PROJECT_FOLDER_UNROOTED`, and under one the path
+  rules refuse with `OUTPUT_PATH_PROJECT_FOLDER_UNSUPPORTED` (`details.project_folder`, `details.reason`).
+  `outjob.outputs.plan` / `apply` refuse a second validation output in one container
+  (`OUTJOB_VALIDATION_CONTAINER_SHARED`, two existing outputs of the same name count as two), because validation
+  outputs in one folder overwrite each other's report.
+- `outjob.run` of a single validation output stays succeeded and returns that output's new native errors as
+  `validation_findings` when the run ran exactly one accepted validation output, every new error is that output's
+  own finding and the output wrote a fresh, non-empty report; before, a validation run on a design with findings
+  failed with `NATIVE_MESSAGES_ERROR`. Only rows whose Messages class is exactly `[Error]` or `[Warning]` count; a
+  `[Fatal Error]` row (for example a footprint comparison's "Validation failed") or an empty or unknown class fails
+  the run. An ERC compiler row counts only when its document's full path is one of the run project's documents.
+  Truncated or uncaptured Messages rows still fail the run, and the failure names the reason in
+  `details.validation_findings_refused`; an unexpected error while classifying fails the run with
+  `classification_failed`.
 
 ### Fixed
 
@@ -118,6 +145,20 @@ which always share one version number.
   scripts pick up the framework folder the build wrote. `deploy-managed-worker.ps1 -SkipBuild` deploys the build
   for the target Altium's .NET runtime (new `-AltiumSystem`, or the installed versions when they agree) and refuses a
   missing or newer-runtime build; `etch setup --from-source --dry-run` shows the folder the real run deploys.
+- `outjob.outputs.plan` / `apply` refuse a container in which two netlist or listing-report outputs write the same
+  `<project>.<ext>` file (they overwrote each other; only the last file survived) with `OUTJOB_OUTPUT_FILE_SHARED`
+  and `details.containers` (container -> extension -> output names). The Racal netlist and the component cross
+  reference report are not offered: Altium accepts both but wrote no file live (19 netlist formats, 3 reports).
+  The power-plane print set and the harness layout drawing print are not offered either: run live, each raised an
+  Altium `Error` message box that blocks Altium until restart (9 prints). `outjob.run` refuses a container of an
+  existing OutJob that holds either print with `OUTJOB_OUTPUT_NOT_RUNNABLE` (`details.outputs`) before it runs anything.
+- `outjob.outputs.plan` on an existing OutJob planned one `add-container` per output when several new outputs went
+  into the same missing container; it now plans it once.
+- `outjob.apply` with a relative `output_path` (a folder under the project folder) or a reserved name such as `CON`
+  failed with `PATH_NOT_ALLOWED` naming `C:\WINDOWS\system32\...`: the plugin's declared-document check resolved the
+  folder against Altium's working directory before the action ran. It now leaves a relative `output_path` of
+  `outjob.apply` to the action, which resolves it against the project folder and reports its own `OUTPUT_PATH_*`
+  codes; a full path still goes through the allowed roots unchanged (plugin change).
 
 ### Changed
 

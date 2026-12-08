@@ -294,6 +294,67 @@ static int Run(string[] args)
                     ? (JsonNode?)new JsonObject { { "name", repeat.Name }, { "first", repeat.First }, { "last", repeat.Last }, { "count", repeat.Count }, { "text", repeat.Text } } : null).ToArray());
                 Console.WriteLine(new JsonObject { { "operations", operations }, { "blockers", blockers }, { "parsed", parsed } }.ToJsonString()); return 0;
             }
+            case "output-family-check":
+            {
+                // OutputFamilyCore (OutJob output families: members, typed settings to record fields, record patch and
+                // drift) and OutputFolderCore.ResolveBase (container output folders) for the tests.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var members = new JsonArray(OutputFamilyCore.Members.Select(member => (JsonNode?)new JsonObject
+                {
+                    ["family"] = member.Family, ["type"] = member.Type, ["category"] = member.Category, ["generator"] = member.Generator, ["view"] = member.View,
+                    ["source"] = member.Source, ["medium_kind"] = member.MediumKind, ["medium"] = member.Medium, ["record"] = member.Record,
+                    ["aliases"] = new JsonArray((member.Aliases ?? []).Select(alias => (JsonNode?)alias).ToArray()),
+                    ["writes"] = new JsonArray((member.Writes ?? []).Select(ext => (JsonNode?)ext).ToArray()),
+                    ["settings"] = new JsonArray((member.Settings ?? []).Select(setting => (JsonNode?)new JsonObject { ["name"] = setting.Name, ["multi"] = setting.Multi, ["values"] = new JsonArray(setting.Values.Keys.Select(key => (JsonNode?)key).ToArray()) }).ToArray()),
+                }).ToArray());
+                var cases = new JsonArray();
+                foreach (var item in spec["cases"] as JsonArray ?? [])
+                {
+                    var (member, error, supported) = OutputFamilyCore.Resolve(item!["family"]!.GetValue<string>(), item["type"]?.GetValue<string>());
+                    var row = new JsonObject { ["error"] = error, ["supported"] = new JsonArray(supported.Select(value => (JsonNode?)value).ToArray()) };
+                    if (member is not null)
+                    {
+                        var settings = new Dictionary<string, object>(StringComparer.Ordinal);
+                        foreach (var (name, value) in item["settings"] as JsonObject ?? [])
+                            settings[name] = value is JsonArray list ? list.Select(entry => entry!.GetValue<string>()).ToArray() : value!.GetValue<string>();
+                        var (fields, fieldError, message) = OutputFamilyCore.Fields(member, settings);
+                        row["error"] = fieldError;
+                        row["message"] = message;
+                        row["fields"] = new JsonObject(fields.Select(pair => KeyValuePair.Create(pair.Key, (JsonNode?)pair.Value)));
+                        if (fieldError is null && member.Record is { } record)
+                        {
+                            var patched = OutputFamilyCore.Patch(item["record"]?.GetValue<string>() ?? record, fields);
+                            row["record"] = patched;
+                            row["drift_before"] = OutputFamilyCore.Drift(item["record"]?.GetValue<string>() ?? record, fields).Length;
+                            row["drift_after"] = OutputFamilyCore.Drift(patched, fields).Length;
+                        }
+                        row["same_generator"] = new JsonArray((item["natives"] as JsonArray ?? []).Select(native => (JsonNode?)OutputFamilyCore.SameGenerator(member, native!.GetValue<string>())).ToArray());
+                    }
+                    cases.Add(row);
+                }
+                var folders = new JsonArray((spec["folders"] as JsonArray ?? []).Select(item =>
+                {
+                    try { return (JsonNode?)OutputFolderCore.ResolveBase(item!["project_folder"]!.GetValue<string>(), item["requested"]!.GetValue<string>()); }
+                    catch (ApprovalInputException error)
+                    {
+                        var refused = new JsonObject { ["error"] = error.Code };
+                        if (error.Details is JsonObject details && details["project_folder"] is { } folder)
+                        {
+                            refused["project_folder"] = folder.DeepClone();
+                            if (details["reason"] is { } reason) refused["reason"] = reason.DeepClone();
+                        }
+                        return refused;
+                    }
+                }).ToArray());
+                // OutputFamilyCore.BlockedInMedium: the not-runnable outputs a container of a saved OutJob text holds.
+                var blocked = new JsonArray((spec["blocked"] as JsonArray ?? []).Select(item => (JsonNode?)new JsonArray(
+                    OutputFamilyCore.BlockedInMedium(item!["text"]!.GetValue<string>(), item["medium"]!.GetValue<string>())
+                        .Select(found => (JsonNode?)new JsonObject { ["index"] = found.Index, ["name"] = found.Name, ["native_type"] = found.NativeType, ["type"] = found.Type }).ToArray())).ToArray());
+                // OutputFolderCore.LeftToAction: which (action, field, value) the host's declared-path walk leaves to the action.
+                var leftToAction = new JsonArray((spec["left_to_action"] as JsonArray ?? []).Select(item =>
+                    (JsonNode?)OutputFolderCore.LeftToAction(item!["action"]!.GetValue<string>(), item["key"]!.GetValue<string>(), item["value"]!.GetValue<string>())).ToArray());
+                Console.WriteLine(new JsonObject { ["members"] = members, ["cases"] = cases, ["folders"] = folders, ["left_to_action"] = leftToAction, ["blocked"] = blocked }.ToJsonString()); return 0;
+            }
             case "library-output-rules-check":
             {
                 // BomReportCore (report parameters, drift and patch of an existing report) and SchLibNameRules
@@ -831,6 +892,30 @@ static int Run(string[] args)
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 var refusal=DocumentLifecycleCore.OpenedModifiedRefusal(raw["open_at_job_start"]?.GetValue<bool>()??throw new ArgumentException("open_at_job_start required"),raw["action_mutating"]?.GetValue<bool?>(),raw["hash_at_open"]?.GetValue<string>(),raw["hash_now"]?.GetValue<string>(),raw["fingerprint_at_open"]?.GetValue<string>(),raw["fingerprint_now"]?.GetValue<string>());
                 Console.WriteLine(new JsonObject{{"close_without_saving",refusal is null},{"refusal",refusal},{"ownership",refusal is null?DocumentLifecycleCore.OpenedModifiedDiscarded:null}}.ToJsonString());return 0;
+            }
+            case "validation-findings":
+            {
+                // Input: {action, action_result, new_error_count, truncated, new_errors:[{message_class,source,text,document}],
+                // project_text (the .PrjPcb text), project_path (its full path)}. Output: {run_fails, reason, result (with validation_findings when kept)}.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var errors=(raw["new_errors"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new ValidationFindingsCore.NativeError(item["message_class"]?.GetValue<string>()??"",item["source"]?.GetValue<string>()??"",item["text"]?.GetValue<string>()??"",item["document"]?.GetValue<string>()??"")).ToArray();
+                var capture=new ValidationFindingsCore.Capture(raw["new_error_count"]?.GetValue<int>()??0,raw["truncated"]?.GetValue<bool>()??false,errors);
+                var result=raw["action_result"]?.DeepClone() as JsonObject;
+                var reason=ValidationFindingsCore.Apply(raw["action"]?.GetValue<string>()??"",result,capture,ValidationFindingsCore.ProjectDocuments(raw["project_text"]?.GetValue<string>()??"",raw["project_path"]?.GetValue<string>()??""));
+                Console.WriteLine(new JsonObject{{"run_fails",reason is not null},{"reason",reason},{"result",result}}.ToJsonString());return 0;
+            }
+            case "outjob-plan-rules":
+            {
+                // --spec: {existing:[container], wanted:[container], validation:[{container, output, identity?}], files:[...]}.
+                var raw=ProviderDocuments.Read(Required(options,"spec"));
+                static string[] Names(JsonNode? node)=>(node as JsonArray??[]).Select(item=>item!.GetValue<string>()).ToArray();
+                var add=OutJobOutputPlanCore.ContainersToAdd(Names(raw["existing"]),Names(raw["wanted"]));
+                var shared=OutJobOutputPlanCore.SharedValidationContainers((raw["validation"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["container"]!.GetValue<string>(),item["output"]!.GetValue<string>(),item["identity"]?.GetValue<string>())));
+                var sharedNode=new JsonObject();foreach(var (key,value) in shared) sharedNode[key]=new JsonArray(value.Select(name=>(JsonNode?)name).ToArray());
+                // files:[{container, output, identity?, writes:[ext]}] -> shared_output_files {container:{EXT:[output]}}.
+                var files=OutJobOutputPlanCore.SharedOutputFiles((raw["files"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["container"]!.GetValue<string>(),item["output"]!.GetValue<string>(),item["identity"]?.GetValue<string>(),(IReadOnlyList<string>)Names(item["writes"]))));
+                var filesNode=new JsonObject();foreach(var (key,value) in files){var exts=new JsonObject();foreach(var (ext,names) in value) exts[ext]=new JsonArray(names.Select(name=>(JsonNode?)name).ToArray());filesNode[key]=exts;}
+                Console.WriteLine(new JsonObject{{"add_containers",new JsonArray(add.Select(name=>(JsonNode?)name).ToArray())},{"shared_validation_containers",sharedNode},{"shared_output_files",filesNode}}.ToJsonString());return 0;
             }
             case "post-job-outcome":
             {
@@ -2039,6 +2124,7 @@ static int Usage(int code)
     foreach (var line in OleStreamCommands.UsageLines) Console.Error.WriteLine(line);
     Console.Error.WriteLine("etch work-roots-partition [--root DIR ...] [--allowed DIR ...]");
     Console.Error.WriteLine("etch library-output-rules-check --spec JSON");
+    Console.Error.WriteLine("etch output-family-check --spec JSON");
     Console.Error.WriteLine("etch evidence-plan --baseline DIR --pcblib-state JSON --schlib-state JSON --control-count N --output JSON");
     Console.Error.WriteLine("etch evidence-build --request JSON --output DIR");
     Console.Error.WriteLine("etch evidence-lock-build --request JSON --repo-root DIR --output JSON");

@@ -637,6 +637,18 @@ internal static class OutJobActions
         return InspectionArtifacts.Complete(parameters, result);
     }
 
+    /// <summary>The full output folder of a container: null when not requested, "" to clear it, a relative folder
+    /// resolved against the project folder (never Altium's working directory), always inside the allowed roots.</summary>
+    internal static string? ResolveOutputBasePath(IProject project, string? requested)
+    {
+        if (requested is null || requested.Length == 0) return requested;
+        var folder = Path.GetDirectoryName(project.DM_ProjectFullPath()) ?? throw new ApiException(422, "PROJECT_FOLDER_UNAVAILABLE", project.DM_ProjectFullPath());
+        string resolved;
+        try { resolved = Etch.ProviderData.OutputFolderCore.ResolveBase(folder, requested); }
+        catch (Etch.ProviderData.ApprovalInputException error) { throw new ApiException(error.Status, error.Code, error.Message, (object?)error.Details); }
+        return ServerConfig.Load().RequireAllowedPath(resolved);
+    }
+
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "outjob.apply params", "project_path", "path", "expected_sha256", "target_medium", "output_path", "outputs");
@@ -698,9 +710,12 @@ internal static class OutJobActions
             var group = medium.OutputGroup() ?? throw new ApiException(422, "OUTPUT_GROUP_MODEL_UNAVAILABLE", targetName);
             group.SetProject((WS_Interfaces.IWSM_Project)(object)project);
             group.SetTargetOutputMediumName(medium.GetState_Name());
-            var outputPath = JsonFields.String(parameters, "output_path");
+            // output_path is the container's output folder (Altium's OutputBasePath, read back by outjob.inspect as
+            // output_base_path). A relative folder is relative to the project folder, as in Altium's own OutJobs; the
+            // result reports the resolved full path. Writing IWSM_OutputMedium.SetState_OutputPath did not persist.
+            var outputPath = ResolveOutputBasePath(project, JsonFields.String(parameters, "output_path"));
             if (outputPath is not null)
-                medium.SetState_OutputPath(outputPath);
+                (medium.Settings() ?? throw new ApiException(422, "OUTPUT_MEDIUM_SETTINGS_UNAVAILABLE", targetName)).SetState_OutputBasePath(outputPath);
             var all = Enumerable.Range(0, outputDocument.GetState_OutputerCount()).Select(i => EDP.IWSM_OutputJobDocumentHelper.GetState_Outputer(outputDocument, i)).Where(v => v is not null).Cast<EDP.IOutputer>().ToArray();
             var applied = new List<object>();
             foreach (var spec in specs)
@@ -784,6 +799,12 @@ internal static class OutJobActions
             var persistedDocument = IWorkspaceHelper.DM_GetOutputJobDocumentByPath(workspace, path) ?? throw new ApiException(422, "OUTJOB_MODEL_UNAVAILABLE", path);
             var persistedMedium = Enumerable.Range(0, persistedDocument.GetState_OutputMediumCount()).Select(index => EDP.IWSM_OutputJobDocumentHelper.GetState_OutputMedium(persistedDocument, index)).SingleOrDefault(value => value is not null && value.GetState_Name().Equals(targetName, StringComparison.OrdinalIgnoreCase));
             var boundProjectPath = persistedMedium is null ? "" : ((WS_Interfaces.IWSM_OutputMedium)(object)persistedMedium).OutputGroup()?.ProjectPath() ?? "";
+            if (outputPath is not null)
+            {
+                var persistedBase = persistedMedium is null ? null : ((WS_Interfaces.IWSM_OutputMedium)(object)persistedMedium).Settings()?.GetState_OutputBasePath();
+                if (!string.Equals(Etch.ProviderData.OutputFolderCore.NormalizeBase(persistedBase), Etch.ProviderData.OutputFolderCore.NormalizeBase(outputPath), StringComparison.OrdinalIgnoreCase))
+                    throw new ApiException(422, "OUTJOB_OUTPUT_PATH_NOT_PERSISTED", "The container's output folder did not read back as written after save/reopen.", new { requested = outputPath, actual = persistedBase });
+            }
             if (string.IsNullOrWhiteSpace(boundProjectPath) || !Path.GetFullPath(boundProjectPath).Equals(Path.GetFullPath(project.DM_ProjectFullPath()), StringComparison.OrdinalIgnoreCase))
                 throw new ApiException(422, "OUTJOB_PROJECT_BINDING_WRITE_FAILED", "The native OutJob output group did not retain the requested project binding after save/reopen.", new
                 {
@@ -976,6 +997,14 @@ internal static class OutJobActions
             {
                 requested = medium,
                 declared_media = declaredMedia
+            });
+        // Before anything runs (no compile, no generator): a container holding an output that raised a blocking Altium
+        // "Error" message box live (power-plane print set, harness layout drawing print) is refused, never run.
+        if (Etch.ProviderData.OutputFamilyCore.BlockedInMedium(File.ReadAllText(path), declared) is { Length: > 0 } blocked)
+            throw new ApiException(422, "OUTJOB_OUTPUT_NOT_RUNNABLE", "The container holds an output that raises a blocking Altium Error message box; remove it from the container or run it in Altium by hand.", new
+            {
+                output_medium = declared,
+                outputs = blocked.Select(item => new { index = item.Index, name = item.Name, native_type = item.NativeType, type = item.Type }).ToArray()
             });
         medium = declared;
         var declaredKind = DeclaredMediumKind(path, medium);

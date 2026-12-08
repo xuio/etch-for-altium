@@ -173,7 +173,7 @@ internal sealed class DocumentLease : IDisposable
         var lease = new DocumentLease(job.Id);
         try
         {
-            foreach (var path in Paths(job.Params).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
+            foreach (var path in Paths(job.Params, job.Action).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
             {
                 var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()))).ToLowerInvariant();
                 // Journals/manifests are instance-local, but document ownership is not.
@@ -255,21 +255,25 @@ internal sealed class DocumentLease : IDisposable
         return recovered.ToArray();
     }
 
-    internal static IEnumerable<string> Paths(JsonElement value, string? key = null)
+    /// <summary>The declared document paths of a job's parameters (fields naming a path, project or document), each through
+    /// the allowed-roots guard. A project-relative output folder of <paramref name="action"/>
+    /// (<see cref="Etch.ProviderData.OutputFolderCore.LeftToAction"/>) is left to the action, which resolves it against
+    /// the project folder first.</summary>
+    internal static IEnumerable<string> Paths(JsonElement value, string? action = null, string? key = null)
     {
         if (value.ValueKind == JsonValueKind.Object)
             foreach (var property in value.EnumerateObject())
-                foreach (var path in Paths(property.Value, property.Name))
+                foreach (var path in Paths(property.Value, action, property.Name))
                     yield return path;
         else if (value.ValueKind == JsonValueKind.Array)
             foreach (var item in value.EnumerateArray())
-                foreach (var path in Paths(item, key))
+                foreach (var path in Paths(item, action, key))
                     yield return path;
         else if (value.ValueKind == JsonValueKind.String && key is not null &&
             (key.Contains("path", StringComparison.OrdinalIgnoreCase) || key is "project" or "pcb" or "pcblib" or "schlib" or "schdoc") && key != "expected_paths")
         {
             var supplied = value.GetString();
-            if (!string.IsNullOrWhiteSpace(supplied))
+            if (!string.IsNullOrWhiteSpace(supplied) && !(action is not null && Etch.ProviderData.OutputFolderCore.LeftToAction(action, key, supplied)))
                 yield return ServerConfig.Load().RequireAllowedPath(supplied);
         }
     }

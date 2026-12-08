@@ -1434,9 +1434,25 @@ widen what a request may do.
   candidate OutJob through typed `IProject.DM_AddSourceDocument` with a native
   hash guard, safe-save/readback and rollback. `outjob.apply` (legacy direct
   writer with no plan or approval; use `design.outjob.plan`/`design.outjob.apply`
-  for managed changes) sets an authored OutJob's native target medium, output path, generator enable state,
+  for managed changes) sets an authored OutJob's native target medium, output folder (`output_path`: the container's
+  `OutputBasePath`, read back by `outjob.inspect` as `output_base_path`; a relative folder is under the project
+  folder and the result reports the resolved full path; a folder that does not read back after save and reopen fails
+  with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED`; refused with 400 and `details.field: output_path` before anything is
+  written: a relative folder whose `..` leaves the project folder, `OUTPUT_PATH_OUTSIDE_PROJECT`; a folder rooted
+  without a drive such as `\out`, `OUTPUT_PATH_ROOTED_WITHOUT_DRIVE`; a drive-relative folder such as `C:out` or `C:`,
+  `OUTPUT_PATH_DRIVE_RELATIVE`; a `\\?\` or `\\.\` device path, `OUTPUT_PATH_DEVICE_NAMESPACE`; a UNC folder without
+  server or share, `OUTPUT_PATH_UNC_INCOMPLETE`; `..` above a drive or share root, `OUTPUT_PATH_ABOVE_ROOT`; a folder
+  name ending in a space or dot (Windows would trim it), `OUTPUT_PATH_SEGMENT_TRAILING_DOT_OR_SPACE`; a character
+  Windows does not allow in a name, `OUTPUT_PATH_INVALID_CHARACTER`; a reserved Windows device name such as `NUL`,
+  `CON` or `com1.txt` as a folder name, `OUTPUT_PATH_RESERVED_NAME`; a relative folder under a project folder that is
+  not a full path, `OUTPUT_PATH_PROJECT_FOLDER_UNROOTED`, or one the path rules above refuse (for example a `\\?\`
+  long-path project folder), `OUTPUT_PATH_PROJECT_FOLDER_UNSUPPORTED` with `details.project_folder` and the parser's
+  code in `details.reason`; a drive root such as `C:\` stays `C:\`; a relative folder is never resolved against
+  Altium's working directory, and a full path must lie in the allowed roots),
+  generator enable state,
   print order, configuration-level variant and canonical paper kind with rollback and persisted
-  close/reopen readback. `outjob.run` resolves and validates the typed native
+  close/reopen readback. `outjob.run` writes into its required `output_directory` (a full path in the allowed
+  roots; missing: `FIELD_REQUIRED`); it does not fall back to the container's `output_path`. `outjob.run` resolves and validates the typed native
   output model first. Folder media execute each enabled `IWSM_Outputer`
   serially so one rejected generator cannot be hidden by a later success.
   PDF/print media first use the atomic typed `IWSM_OutputMedium.Generate` path;
@@ -1463,7 +1479,23 @@ widen what a request may do.
   (a file under `BOM`, or named `Bill of Materials...` or `<BOM output name>-...`)
   is mandatory; absence fails with `BOM_OUTPUT_MISSING`. Newly added native
   Messages errors fail `outjob.run` with `NATIVE_MESSAGES_ERROR` even when the
-  process launcher returns. Template-free native folder BOM output is
+  process launcher returns, except proven validation findings. The run stays `succeeded` and the result carries
+  `validation_findings` (`count`, `output_type`, `authority: native_messages`, `reports` (the fresh report paths),
+  `meaning`, `findings[]`: `source`, `message_class`, `text`, `document`) only when all of these hold: the run ran
+  exactly one output, it was accepted and it is a validation output; every new row's Messages class is exactly
+  `[Error]` or `[Warning]` (the severity is never taken from the text); every new error is that output's own finding
+  (its Messages source is the output's generator or view name, never the OutJob's display name; for an ERC output
+  also a `Compiler` row whose document's full path, from the message's `FullDocumentPath`, is one of the run
+  project's documents, compared as full normalized paths, never by file name); and the output wrote a fresh,
+  non-empty report file in this run (`Status Report.Txt` does not count). A `[Fatal Error]` row never counts as a
+  finding, whatever its source: it fails the run (so a footprint comparison that logs "Footprint Comparison
+  Validation failed" as `[Fatal Error]` fails). An empty, unknown or `[Violation]` class, a truncated Messages delta
+  (counts or rows cut off) or a new error row that was not captured fails the run, as does any other new error (for
+  example compiler errors raised while a PDF container compiles the project); the failure's
+  `details.validation_findings_refused` names the reason (`messages_incomplete`, `not_single_validation_output`,
+  `no_fresh_report`, `fatal_error_row`, `message_class_not_proven`, `error_not_from_validation_output`,
+  `classification_failed`, `not_outjob_run`, `no_native_result`, `messages_not_captured`, `run_not_succeeded`). To get findings, give the validation output a container of its own
+  and run that container (`output_medium`). Template-free native folder BOM output is
   represented by persisted `General.BatchMode` (Altium 26.12: 0 CSV, 1 text,
   2 Excel .xlsx, 3 HTML, 4 XML with .xsl, 6 PDF; 5 and 7 write nothing); Excel-template output remains
   invalid when its template cannot be resolved. Real native
@@ -4163,6 +4195,53 @@ and the OutJob (a created OutJob is removed). With nothing to do it returns `sta
 A project with more than one PcbDoc (a board and its panel) refuses the project-relative source
 (`PROJECT_PCB_AMBIGUOUS`); give the PCB output an explicit `source` (the full path of a PcbDoc in the project,
 `OUTPUT_SOURCE_NOT_IN_PROJECT` otherwise). It is stored as that full path and kept by the re-plan.
+
+#### Output families (`kind: netlist | report | validation | print`)
+
+An `outputs` entry `{kind: <family>, type, name?, container?, settings?}` creates one of Altium's registered
+outputers by its stock registration (category, generator and default output name), so the OutJob looks as if the
+output had been added in Altium's OutJob editor. `type` picks the member; an unknown type fails with the list of
+supported ones.
+
+- `netlist` (19, container `Folder Structure`, source the project): `edif`, `pads`, `orcad-pcb2`, `protel`,
+  `protel2`, `multiwire`, `wirelist`, `cadnetix`, `calay`, `eesof`, `intergraph`, `mentor-boardstation`, `pcad`,
+  `pcadnlt`, `pcad-pcb`, `rinf`, `scicards`, `tango`, `telesis`.
+- `report` (3, `Folder Structure`): `single-pin-nets`, `hierarchy` (project) and `test-points`
+  (the board; typed `settings`: `units` `metric|imperial`, `formats` list of `csv|text|ipc|spreadsheet`, `sides`
+  list of `top|bottom`, written into the outputer's record over Altium's stock record and read back; drift is planned
+  as `set-settings` with field, expected and current).
+- `validation` (6, `Folder Structure`): `drc`, `erc`, `differences`, `footprint-comparison`,
+  `configuration-compliance`, `component-states`. A run of exactly one of them returns its findings as
+  `validation_findings` of `outjob.run` (rules in the `outjob.run` section above; footprint-comparison logs
+  differences as `[Fatal Error]`, so such a run fails with `fatal_error_row` and keeps the report). One validation output per
+  container: Altium's validation outputs in one folder overwrite each other's `<project>.html` report, so `plan` and
+  `apply` refuse a second validation output in a container (new ones or an existing one enabled there) with 422
+  `OUTJOB_VALIDATION_CONTAINER_SHARED` (`details.containers`); give each its own `container`.
+- Files written twice: netlist and listing-report outputs (`single-pin-nets`, `hierarchy`) write
+  `<project>.<ext>` into their container's folder (`writes` per member, e.g. `NET`, `PRT`, `EDF`, `REP`), so two of
+  them in one container that write the same extension overwrite each other and only the last file survives (live: the
+  `.REP` reports in one container left only the hierarchy report). `plan` and `apply` refuse such a container
+  with 422 `OUTJOB_OUTPUT_FILE_SHARED`, `details.containers` = container -> extension -> output names (wanted outputs
+  plus existing ones enabled in a wanted container, one entry per outputer); give each its own `container`.
+- `print` (9, container `PDF`; run it with `output_kind: pdf`): `assembly-drawings`, `pcb-prints`, `composite`,
+  `drill-drawings`, `composite-drill-guide`, `final`, `mask-set`, `pcb-3d-print` (the board) and
+  `harness-wiring-diagram` (the harness project's `.WirDoc`). Netlists need a PCB project: the wire list netlist
+  wrote its `.NET` on a PCB project but no file on a harness project. A print run fails with `NATIVE_MESSAGES_ERROR`
+  when compiling the project adds errors to Messages even though the PDF is written (live: SpiritLevel's two
+  duplicate-net-name compiler errors with `pcb-3d-print`); that is the design's state, not the print.
+
+Not offered: the board stack report and BOM checks (Altium 26.12's outputer factory refuses both registrations;
+`bom.validate` covers the BOM checks), and two outputs Altium accepts but that wrote no file live (`Files Generated: 0`
+in the status report, each in its own container): the Racal netlist and the component cross reference report. Also
+not offered: the power-plane print set and the harness layout drawing print. Run live, each in its own container,
+both raised an Altium `Error` message box that blocks Altium until its process is restarted (the dialog monitor
+records a `DIALOG_POLICY_UNKNOWN` incident and hard-stops the instance; etch never clicks the box). `outjob.run` (also
+through `bom.export`, `change_set.apply`, `design.state.apply`) refuses a container that holds one of them in the saved
+OutJob (native type `Plane` or `Harness Layout Drawing Print` with a non-zero `OutputEnabled{n}_OutputMedium{m}`, whatever
+its global enable flag) with 422 `OUTJOB_OUTPUT_NOT_RUNNABLE` before it compiles or runs anything; `details.output_medium`
+and `details.outputs` (`index`, `name`, `native_type`, `type`). Remove the output from that container, or move it to a
+container of its own and run that one in Altium by hand.
+Several outputs for one missing container plan one `add-container`.
 
 ### Uniform declared moves
 

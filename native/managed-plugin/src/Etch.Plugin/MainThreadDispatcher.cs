@@ -529,7 +529,7 @@ internal sealed class MainThreadDispatcher
                     UpgradeGateState.RequireCurrent(job.Action);
                 job.DocumentLease = DocumentLease.Acquire(job, capability.Mutating);
                 if (capability.Mutating)
-                    filesAtStart = PostJobEvidence.Snapshot(job.Params);
+                    filesAtStart = PostJobEvidence.Snapshot(job.Params, job.Action);
                 lifecycle = DocumentLifecycleSession.Begin(job, _client);
                 job.TimingsMs["dispatch_preflight"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                 stage.Restart();
@@ -604,7 +604,8 @@ internal sealed class MainThreadDispatcher
                     job.TimingsMs["messages_after_and_diff"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                     stage.Restart();
                     profJob?.Stage("finalize");
-                    if (outcome == "succeeded" && FailsOnNativeMessageErrors(job.Action) && job.Messages.Delta.NewErrorCount > 0)
+                    if (outcome == "succeeded" && FailsOnNativeMessageErrors(job.Action) && job.Messages.Delta.NewErrorCount > 0
+                        && !TryReportValidationFindings(job, ref nativeResult, out var findingsRefusal))
                     {
                         outcome = "failed";
                         job.Error = new ApiError("NATIVE_MESSAGES_ERROR", "Altium reported one or more new native errors while the action was running.", new
@@ -612,7 +613,8 @@ internal sealed class MainThreadDispatcher
                             action = job.Action,
                             new_error_count = job.Messages.Delta.NewErrorCount,
                             message_artifact = job.Messages.Artifact?.Path,
-                            result_preserved = Etch.ProviderData.PostJobOutcomeCore.Applies(capability?.Mutating, actionReturned)
+                            result_preserved = Etch.ProviderData.PostJobOutcomeCore.Applies(capability?.Mutating, actionReturned),
+                            validation_findings_refused = job.Action == "outjob.run" ? findingsRefusal : null
                         });
                     }
                     if (capability?.Mutating == true && outcome == "succeeded")
@@ -778,6 +780,45 @@ internal sealed class MainThreadDispatcher
         }
         return null;
     }
+
+    /// <summary>outjob.run whose new native errors are proven findings of its one validation output
+    /// (ValidationFindingsCore): the run stays succeeded and the result carries <c>validation_findings</c>.
+    /// Otherwise the run fails and <paramref name="refusal"/> says why.</summary>
+    private static bool TryReportValidationFindings(ManagedJob job, ref object? nativeResult, out string? refusal)
+    {
+        refusal = job.Action != "outjob.run" ? "not_outjob_run" : nativeResult is null ? "no_native_result" : "messages_not_captured";
+        if (job.Action != "outjob.run" || nativeResult is null || job.Messages is null)
+            return false;
+        refusal = null;
+        try
+        {
+            var node = nativeResult as System.Text.Json.Nodes.JsonObject ?? JsonSerializer.SerializeToNode(nativeResult) as System.Text.Json.Nodes.JsonObject;
+            var delta = job.Messages.Delta;
+            var capture = new ValidationFindingsCore.Capture(delta.NewErrorCount,
+                delta.AddedTruncated || delta.SeverityCountsTruncated || delta.CurrentCountsTruncated,
+                delta.NewErrors.Select(row => new ValidationFindingsCore.NativeError(row.MessageClass ?? "", row.Source ?? "", row.Text ?? "", FullDocumentPath(row))).ToArray());
+            var project = node?["project"]?.GetValue<string>();
+            var documents = project is not null && System.IO.File.Exists(project) ? ValidationFindingsCore.ProjectDocuments(System.IO.File.ReadAllText(project), project) : [];
+            refusal = ValidationFindingsCore.Apply(job.Action, node, capture, documents);
+            if (refusal is not null)
+                return false;
+            nativeResult = node;
+            return true;
+        }
+        // Any non-fatal exception fails the run here: one escaping would leave the completion block before Complete
+        // and the writer-mutex release, so the job would hang instead of failing.
+        catch (Exception error) when (error is not (OutOfMemoryException or StackOverflowException or AccessViolationException or ThreadAbortException))
+        {
+            JobErrorLog.Write(job.Id, "validation-findings", error.ToString());
+            refusal = "classification_failed";
+            return false;
+        }
+    }
+
+    /// <summary>A Messages row's document as a full path (its callback's FullDocumentPath), else the panel's document
+    /// text, which is usually a bare file name and then never matches a project document.</summary>
+    private static string FullDocumentPath(NativeMessage row) =>
+        row.ParsedCallbackParameters?.GetValueOrDefault("FullDocumentPath") is { Length: > 0 } path ? path : row.Document ?? "";
 
     private static bool FailsOnNativeMessageErrors(string action) => action is "outjob.run" or "release.run" or "library.package.compile";
 
