@@ -110,3 +110,23 @@ def test_native_mb2_receipt_fixture_verifies_off_altium():
         "content_hash": json.loads(path.read_text(encoding="utf-8"))["content_hash"],
         "altium_required": False,
     }
+
+
+def test_review_params_the_handler_requires_are_catalogued_required():
+    # Every path the handler reads with JsonPath/Required throws FIELD_REQUIRED when absent, so the published
+    # parameter list must not call it optional, and the files it writes are outputs, not inputs.
+    import json
+    import re
+    from pathlib import Path
+    from etch_for_altium.etch_mcp_capabilities import ACTIONS
+
+    root = Path(__file__).resolve().parents[1]
+    handler = (root / "native/managed-plugin/src/Etch.Plugin/ProjectReviewActions.cs").read_text(encoding="utf-8")
+    run = handler.split("internal static object Run(", 1)[1].split("var total = Stopwatch.StartNew();", 1)[0]
+    read = set(re.findall(r'(?:JsonPath\(config, parameters|Required\(parameters), "([a-z_]+)"\)', run))
+    json_outputs = set(re.findall(r'JsonPath\(config, parameters, "([a-z_]+)"\)', run))
+    assert len(json_outputs) == 6 and len(read) == 12
+    params = json.loads((root / "generated/action-params.json").read_text(encoding="utf-8"))["actions"]["project.review"]["params"]
+    assert {name for name, spec in params.items() if spec.get("required")} == read
+    kinds = ACTIONS["project.review"]["params"]
+    assert all(kinds[name] == "output-path" for name in json_outputs)
