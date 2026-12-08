@@ -19,8 +19,10 @@ which always share one version number.
   or when `--previous` has no pin to restore, and starts the instance again if the install fails after the
   stop. It probes the instance's own URL (`/instances/<id>`), not the host root.
 - Pin-aware builds are recognised by the failed-pinned-start release hook in `Etch.Plugin.dll`. A per-instance
-  install refuses a build to pin or a registered build without it, and a shared install of such a build
-  refuses while any instance has a pin; all before the ACLs are touched. A pinned start that fails releases
+  install refuses a build to pin or a registered build without it. While any instance has a pin, a shared
+  install of such a build (`install-plugin.ps1` and `install-release.ps1`, also with an older package and
+  its own installer) refuses before the ACLs are touched, and `rollback-managed-plugin.ps1` (also via
+  `rollback-release.ps1`) refuses to restore one before the registry changes. A pinned start that fails releases
   its lease, listener and timer, and the active-host lookups count a pinned host only after it loaded.
   `--previous` / `-Unpin` remove the instance's own staged worker, and remote and local mode use the same
   instance URL.

@@ -403,3 +403,117 @@ def test_pre_pin_builds_are_refused_before_anything_changes():
     assert plugin.index("$hostSource=Join-Path $BuildOutput") < plugin.index("if (-not $InstanceId -and (Get-Process -Name X2")
     release = (WINDOWS / "install-release.ps1").read_text(encoding="utf-8")
     assert release.index(f".Contains('{PIN_MARKER}')") < release.index("-ProtectRootsOnly -RuntimeUser")
+
+
+# PowerShell harnesses on COPIES of the shared installers (scratch %ProgramData%, no Altium check, nothing elevated is
+# touched): written by the tests below, run by pytest where PowerShell exists and by hand on the Windows host
+# (powershell -File harness.ps1 -Copy copy.ps1). Each row: "<case>|ok|<result>" or "<case>|error|<message>".
+def harness_copy(script: str, replacements: list[tuple[str, str]]) -> str:
+    text = (WINDOWS / script).read_text(encoding="utf-8")
+    for old, new in replacements:
+        assert text.count(old) == 1, (script, old)
+        text = text.replace(old, new)
+    return text
+
+
+RELEASE_COPY = [
+    ("if(-not $StageOnly -and -not $InstanceId -and (Get-Process -Name X2 -ErrorAction SilentlyContinue)){throw 'Close Altium before activating a release.'}", ""),
+    ("$programDataEtch=Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Etch'", "$programDataEtch=$env:ETCH_HARNESS_PD"),
+    ("$null=& (Get-EtchVerifiedScript $payload $manifest 'windows/install-plugin.ps1') -ProtectRootsOnly -RuntimeUser $RuntimeUser",
+     "throw 'HARNESS: reached the ACL step'"),
+]
+# (pins present, Etch.Plugin.dll pin-aware) -> expected text in the row
+RELEASE_CASES = {
+    "no-pins-old": ("", "$false", "error|HARNESS: reached the ACL step"),
+    "pin-old": ("par8.json", "$false", "error|Instance(s) par8 have a host pin, and release r-old predates"),
+    "pin-new": ("par8.json", "$true", "error|HARNESS: reached the ACL step"),
+    "dotted-old": ("par8.previous.json,par8.bad-20261208T000000000Z.json", "$false", "error|HARNESS: reached the ACL step"),
+}
+HARNESS_HEAD = ["param([Parameter(Mandatory=$true)][string]$Copy)", "$ErrorActionPreference = 'Stop'", "$results = @()",
+                "$root = Join-Path ([IO.Path]::GetTempPath()) ('etch-pin-harness-' + [guid]::NewGuid().ToString('N'))",
+                "function Put([string]$Path, [string]$Text) { $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Path); [IO.File]::WriteAllText($Path, $Text) }",
+                "function Dll([string]$Path, $Aware) { Put $Path $(if ($Aware) { 'MZ host AbandonFailedStart' } else { 'MZ host 1.8.4' }) }",
+                "function Pins([string]$Pd, [string]$Names) { foreach ($name in ($Names -split ',' | Where-Object { $_ })) { Put (Join-Path $Pd \"host-pins\\$name\") '{}' } }"]
+
+
+def release_harness() -> str:
+    lines = list(HARNESS_HEAD)
+    for name, (pins, aware, _) in RELEASE_CASES.items():
+        lines += [
+            f"$case = Join-Path $root '{name}'; $pd = Join-Path $case 'pd'; $env:ETCH_HARNESS_PD = $pd; $pkg = Join-Path $case 'pkg'",
+            f"Pins $pd '{pins}'; Dll (Join-Path $pkg 'payload\\plugin\\Etch.Plugin.dll') {aware}",
+            "Put (Join-Path $pkg 'payload\\compat.json') '{\"required_actions\":[]}'; Put (Join-Path $pkg 'payload\\generated\\actions.json') '{\"actions\":[]}'",
+            "$files = @(foreach ($rel in 'plugin/Etch.Plugin.dll', 'compat.json', 'generated/actions.json') { $f = Join-Path $pkg ('payload\\' + $rel.Replace('/', '\\')); [ordered]@{ path = $rel; sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLowerInvariant(); length = (Get-Item -LiteralPath $f).Length } })",
+            "Put (Join-Path $pkg 'release.json') ([ordered]@{ schema = 'org.etch.altium-automation.release'; version = '1.0.0'; release_id = 'r-old'; compatibility = 'compat.json'; files = $files } | ConvertTo-Json -Depth 5)",
+            "$zip = Join-Path $case 'package.zip'; Compress-Archive -Path (Join-Path $pkg '*') -DestinationPath $zip",
+            f"try {{ $null = & $Copy -PackagePath $zip -InstallRoot $pd -AllowUnverified 3>$null; $results += '{name}|ok|' }} catch {{ $results += '{name}|error|' + $_.Exception.Message }}",
+        ]
+    lines += ["Remove-Item -LiteralPath $root -Recurse -Force", "$results"]
+    return "\n".join(lines) + "\n"
+
+
+ROLLBACK_COPY = [
+    ("if(Get-Process -Name X2 -ErrorAction SilentlyContinue){throw 'Close Altium before rollback.'}", ""),
+    ("$programData=[Environment]::GetFolderPath('CommonApplicationData')", "$programData=$env:ETCH_HARNESS_PD"),
+    ("Assert-AdminOnlyFile $ReceiptPath 'Rollback receipt'", "function Assert-AdminOnlyFile { }"),
+]
+# (pins present, the backup's Etch.Plugin build: '' none / pin-aware) -> expected row (|restored|=registry now equals the backup)
+ROLLBACK_CASES = {
+    "no-pins-old": ("", "old", "ok|restored|True"),
+    "pin-old": ("par8.json", "old", "error|Instance(s) par8 have a host pin, and the build this rollback restores"),
+    "pin-missing": ("par8.json", "missing", "error|Instance(s) par8 have a host pin, and the build this rollback restores"),
+    "pin-new": ("par8.json", "new", "ok|restored|True"),
+    "pin-no-plugin": ("par8.json", "", "ok|restored|True"),
+    "dotted-old": ("par8.previous.json,par8.bad-20261208T000000000Z.json", "old", "ok|restored|True"),
+}
+
+
+def rollback_harness() -> str:
+    lines = list(HARNESS_HEAD)
+    for name, (pins, build, _) in ROLLBACK_CASES.items():
+        item = "" if not build else "<Item HRID=\"Etch.Plugin\" Path=\"' + $build + '\"/>"
+        lines += [
+            f"$case = Join-Path $root '{name}'; $pd = Join-Path $case 'pd'; $env:ETCH_HARNESS_PD = $pd; $build = Join-Path $case 'r-old'",
+            f"Pins (Join-Path $pd 'Etch') '{pins}'" + ("; Dll (Join-Path $build 'Etch.Plugin.dll') " + ("$true" if build == "new" else "$false") if build in ("old", "new") else ""),
+            "$registry = Join-Path $pd 'Altium\\AD\\Extensions\\ExtensionsRegistry.xml'; Put $registry '<Extensions><Item HRID=\"Etch.Plugin\" Path=\"C:\\current\"/></Extensions>'",
+            f"$backup = Join-Path $pd 'Etch\\backups\\managed-plugin\\ExtensionsRegistry-20261208-1.xml'; Put $backup ('<Extensions>{item}</Extensions>')",
+            "$receipt = Join-Path $case 'receipt.json'; Put $receipt (@{ release_id = 'r-new'; registry_path = $registry; registry_backup = $backup } | ConvertTo-Json)",
+            f"try {{ $out = & $Copy -ReceiptPath $receipt -OutputReceipt (Join-Path $case 'out.json') | ConvertFrom-Json; $results += '{name}|ok|' + $out.status + '|' + ((Get-FileHash $registry).Hash -eq (Get-FileHash $backup).Hash) }}",
+            f"catch {{ $results += '{name}|error|' + $_.Exception.Message + '|' + ((Get-FileHash $registry).Hash -eq (Get-FileHash $backup).Hash) }}",
+        ]
+    lines += ["Remove-Item -LiteralPath $root -Recurse -Force", "$results"]
+    return "\n".join(lines) + "\n"
+
+
+def run_harness(tmp_path: Path, harness: str, copy: str) -> dict:
+    shell = shutil.which("powershell") or shutil.which("pwsh")
+    if not shell:
+        pytest.skip("PowerShell not available; the same harness is run on the Windows host")
+    (tmp_path / "harness.ps1").write_text(harness, encoding="utf-8")
+    (tmp_path / "copy.ps1").write_text(copy, encoding="utf-8")
+    rows = subprocess.check_output([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(tmp_path / "harness.ps1"),
+                                    "-Copy", str(tmp_path / "copy.ps1")], text=True).splitlines()
+    return {row.split("|", 1)[0]: row.split("|", 1)[1] for row in rows if "|" in row}
+
+
+def test_harness_copies_still_match_the_installers():
+    # The anchors the harness copies replace must stay in the scripts (else the harness would test something else).
+    harness_copy("install-release.ps1", RELEASE_COPY)
+    harness_copy("rollback-managed-plugin.ps1", ROLLBACK_COPY)
+    release = (WINDOWS / "install-release.ps1").read_text(encoding="utf-8")
+    assert release.index("if($pinned.Count){throw \"Instance(s)") < release.index("-ProtectRootsOnly -RuntimeUser")
+    rollback = (WINDOWS / "rollback-managed-plugin.ps1").read_text(encoding="utf-8")
+    assert rollback.index("'Etch\\host-pins'") < rollback.index("$null=Copy-EtchFileNoFollow $backup $registry")
+
+
+def test_shared_install_release_refuses_a_pre_pin_release_while_a_pin_exists(tmp_path):
+    got = run_harness(tmp_path, release_harness(), harness_copy("install-release.ps1", RELEASE_COPY))
+    for name, (*_, expected) in RELEASE_CASES.items():
+        assert got[name].startswith(expected), (name, got.get(name))
+
+
+def test_rollback_refuses_to_restore_a_pre_pin_build_while_a_pin_exists(tmp_path):
+    got = run_harness(tmp_path, rollback_harness(), harness_copy("rollback-managed-plugin.ps1", ROLLBACK_COPY))
+    for name, (*_, expected) in ROLLBACK_CASES.items():
+        assert got[name].startswith(expected), (name, got.get(name))
+    assert got["pin-old"].endswith("|False")   # refused before the registry was touched
