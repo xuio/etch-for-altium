@@ -17,11 +17,21 @@ internal static class ProjectSnapshotActions
         var compile = JsonFields.Bool(parameters, "compile", true);
         if (compile)
         {
-            project.DM_ClearViolations();
-            if (!project.DM_Compile())
+            // Same guarded route as schematic.topology.inspect: the project's sheets are leased before compile opens
+            // them, and compile-transient edits (clock special strings) are verified against the saved bytes and
+            // cleared. A bare DM_Compile left those sheets unleased (UNEXPECTED_DOCUMENT_OPENED) and could leave a
+            // freshly opened sheet modified (UNEXPECTED_MODIFIED_DOCUMENT).
+            var compiled = JsonSerializer.SerializeToElement(WorkspaceActions.Compile(client,
+                JsonSerializer.SerializeToElement(new
+                {
+                    project_path = project.DM_ProjectFullPath(),
+                    load_mode = "loaded"
+                }, JsonOptions.Default),
+                includeDiagnostics: false), JsonOptions.Default);
+            if (!compiled.GetProperty("success").GetBoolean())
                 throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed before snapshot.", new
                 {
-                    violation_count = project.DM_ViolationCount()
+                    violation_count = compiled.GetProperty("violation_count").GetInt32()
                 });
         }
         return SnapshotCore(client, parameters, project, compile);
