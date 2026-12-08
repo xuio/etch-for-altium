@@ -21,6 +21,11 @@ which always share one version number.
   Context obstacles now list the copper of nets that only have a connection in the area, poured copper is left out
   of the context obstacles and the path check unless `include_pours` is set, and a batch's `defaults.via` size is
   applied to its via markers.
+- MCP next steps: host errors carry a `hint` (a stale hash says to re-read or re-plan the document, a missing field
+  names the field, a wrong rules-file extension names `.RUL`); a refused design-file write names the user's own command;
+  an undeclared argument refusal lists the accepted arguments; `etch_pull` on a host path names the `pull` call to
+  use; `etch_describe` describes direct tools and gives `symbol.placement.apply` (place a SchLib symbol on a
+  sheet) a worked recipe; its example call names `etch_exec` when the example writes a file.
 
 - Routing helpers for a caller that routes itself (etch does not route; it checks and expands paths the caller
   chooses). `pcb.routing.context` (read-only) returns the unrouted connections with pad positions, the dominant
@@ -102,6 +107,22 @@ which always share one version number.
 
 ### Changed
 
+- MCP replies are compact by default; the full reply is one flag away. `etch_check` returns the first 20 DRC rows
+  per PcbDoc (`by_rule` still counts every violation; `limit` sets the number, `full: true` returns every row and
+  message). `etch_exec` and `etch_exec_read` take `verbose` (the full job or verb reply, as before, including live
+  progress lines) and `fields` (only these result keys); without `verbose` a job reply leaves out host bookkeeping
+  (instance, process, start/end times, timings, result size) and names what it left out in `omitted`, verb file
+  lists longer than 8 entries are summarised and live progress lines are dropped. `fields` never removes the
+  outcome, partial-success, approval-prompt, receipt, backup or hash keys. `etch_describe` leaves an action's static
+  notes, side-effect table and error list to `verbose: true` and names them in `omitted`.
+- `etch check` (CLI and MCP) lists a compile message that Altium repeats as a violation once, per document and
+  text, at the higher of the two severities. With `--drc` on a host project and no `--pcb`, it checks the PcbDoc
+  the project lists (`pcb_inferred`) and refuses with the list when the project has none or several.
+- `etch_search` matches every query word in the name, summary, description or option help, or a synonym of it,
+  ranks name hits first and returns 12 rows by default; with no full match it returns the closest rows marked
+  `match: "partial"`.
+- Over MCP, `pcb.groups.apply` accepts a plan whose `path` names the same file as the action's `path` (compared
+  case-insensitively after normalisation); any other design-file path in the plan is still refused.
 - Security gate: governed candidate interactions also accept the calling instance's own `<work root>\\canaries\\` (plain absolute path, no junctions or links on the way). Other instances' folders and every other path are refused as before.
 - `design.annotation_swap`: new `typed-pad-net` swap route (pin mode, unrouted pads). It exchanges the two pads' nets
   through the PCB object API and then runs the usual reverse design update and checks. The `computed-coordinate` and

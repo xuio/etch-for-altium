@@ -122,13 +122,35 @@ definitions instead of about 13k):
   (`sync`, `eco`, `islands`, `pcb gaps`, `model preview`, `board pull`, ...), the
   native actions and the raw host tools (health, activity, submit, cancel,
   replay, artifacts, UI captures). Rows are name, kind (`verb`, `action`, `tool`),
-  read-only flag and a one-line summary.
-- `etch_describe {name}`: parameters (type, required, default, choices) and an
+  read-only flag and a one-line summary; 12 rows unless `limit` says otherwise.
+  Every query word must appear in the name, summary, description or option help,
+  or a listed synonym of it (`gerber` also matches `outputs`, `graph` matches
+  `netlist`, `place` matches `placement`); rows with the words in their name come
+  first. When no row holds every word, the rows holding the most words come back
+  with `match: "partial"`; with none at all the reply carries a `hint`.
+- `etch_describe {name, verbose?}`: parameters (type, required, default, choices) and an
   example call. Verb parameters come from the `etch` argument parser, action
   parameters from the generated action catalogue, tool parameters from the tool
-  schema, so they cannot drift.
-- `etch_exec_read {name, params}` (read-only) and `etch_exec {name, params,
-  idempotency_key?}` (may change documents). The server classifies every name:
+  schema, so they cannot drift. The example names `etch_exec` whenever the
+  example call itself writes a file (a required output path). An action's static
+  notes (`note`, `source`, `guarantees`, `errors`) come only with `verbose: true`.
+  Actions whose parameters are nested recipes carry a worked `recipe` (for example
+  `symbol.placement.apply`, which places a SchLib symbol on a sheet). A direct
+  tool (`etch_pull`, `etch_check`, ...) is described too, as `kind: "direct-tool"`.
+- `etch_exec_read {name, params, fields?, verbose?}` (read-only) and `etch_exec {name, params,
+  idempotency_key?, fields?, verbose?}` (may change documents). Replies are compact by
+  default: a native action's job reply leaves out host bookkeeping (`instance_id`,
+  `process_id`, start/end times, timings, result size) and lists it in `omitted`; a
+  verb's file lists longer than 8 entries become `{count, dir, bytes, first}` and
+  live progress lines are dropped. `verbose: true` returns the full reply as before.
+  `fields` keeps only the named result keys and lists the rest in `fields_omitted`;
+  it never removes outcome, partial-success, approval-prompt (`command`,
+  `user_step`, `reason`, `risk*`), receipt, backup or hash keys. Raw host tools run
+  through `etch_exec` reply in full and say so in `ignored`. Known host errors carry
+  a `hint` (for a stale hash: re-read or re-plan, then pass the new hash; for a
+  missing field, the field). A call refused
+  because it would write a design file names the user's own command in `command`.
+  The server classifies every name:
   `etch_exec_read` refuses a mutating name and points to `etch_exec`. Verbs run
   as the `etch` command in a child process (same configuration, `--json`
   output, stderr lines in `log`); native actions run on the daily client and

@@ -392,6 +392,7 @@ def selftest(bridge: ManagedBridge, settings: etch_daily.EtchSettings,
 # --------------------------------------------------------------------------- daily project verbs
 
 _LEVELS = {0: "info", 1: "warning", 2: "error", 3: "fatal"}
+_SEVERITY = ("info", "warning", "error", "fatal")
 _DIAGNOSTICS_PAGE = 5000      # the native page maximum
 
 
@@ -416,26 +417,44 @@ def check(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc
     active = [item for item in violations if not item.get("suppressed")]
     levels = [_LEVELS.get(int(item.get("error_level", 0)), "info") for item in active]
     suppressed = [_LEVELS.get(int(item.get("error_level", 0)), "info") for item in violations if item.get("suppressed")]
-    seen = {str(item["text"]) for item in messages}
     for item, level in zip(active, levels):        # every counted violation is listed, once
         text = ": ".join(part for part in (item.get("descriptor"), item.get("detail")) if part)
-        if level != "info" and text not in seen:
-            messages.append({"severity": level, "document": _file_name(item.get("document")), "text": text})
-            seen.add(text)
+        if level == "info":
+            continue
+        document = _file_name(item.get("document"))
+        # Altium repeats a compile message as "<descriptor>: <message>": one row per (document, text), at the higher
+        # severity of the two (a violation without a document matches the message on any document).
+        same = next((row for row in messages if str(row["text"]) in (text, str(item.get("detail") or "\0"))
+                     and (document is None or row["document"] == document)), None)
+        if same is None:
+            messages.append({"severity": level, "document": document, "text": text})
+        elif _SEVERITY.index(level) > _SEVERITY.index(same["severity"] if same["severity"] in _SEVERITY else "info"):
+            same["severity"] = level
     summary = {"project": _file_name(native), "compiled": compiled.get("success"),
                "errors": sum(level in ("error", "fatal") for level in levels),
                "warnings": levels.count("warning"),
                "suppressed": {"errors": sum(level in ("error", "fatal") for level in suppressed),
                               "warnings": suppressed.count("warning")},
                "messages": messages, "drc": []}
+    inferred: list[str] = []
     if drc:
         if pcbs is None:
             if local_dir is None:
-                raise ValueError("etch check --drc on a host project needs --pcb <host PcbDoc path>")
-            pcbs = [etch_daily.slot_path(stager.settings, path) for path in sorted(local_dir.glob("*.PcbDoc"))]
+                pcbs = inferred = _project_pcbdocs(bridge, native)
+            else:
+                pcbs = [etch_daily.slot_path(stager.settings, path) for path in sorted(local_dir.glob("*.PcbDoc"))]
         for pcb in pcbs:
             stem = pcb.rsplit("\\", 1)[-1].rsplit(".", 1)[0]
-            result = bridge.call("pcb.drc", {"path": pcb, "report_path": f"{directory}\\{stem}.drc.html"})
+            try:
+                result = bridge.call("pcb.drc", {"path": pcb, "report_path": f"{directory}\\{stem}.drc.html"})
+            except ManagedBridgeError as exc:
+                code = str(((exc.payload or {}).get("error") or {}).get("code") or "") if isinstance(exc.payload, dict) else ""
+                if inferred and (code == "FILE_NOT_FOUND" or code.startswith("PCBDOC_")):
+                    error = etch_daily.InputError(code, f"DRC on {_file_name(pcb)}, the PcbDoc the project lists, "
+                                                        f"failed ({exc}): pass --pcb / pcb=[<host PcbDoc path>]")
+                    error.pcb_inferred = [_file_name(path) for path in inferred]
+                    raise error from exc
+                raise
             result = result.get("result", result)
             by_rule: dict[str, int] = {}
             for violation in result.get("violations") or []:
@@ -447,6 +466,8 @@ def check(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc
                                    "rows": [_drc_row(violation) for violation in result.get("violations") or []
                                             if isinstance(violation, dict)],
                                    "report": _file_name(result.get("report_path"))})
+    if inferred:
+        summary["pcb_inferred"] = [_file_name(path) for path in inferred]
     summary["passed"] = bool(summary["compiled"]) and summary["errors"] == 0 and all(item["passed"] for item in summary["drc"])
     return summary
 
@@ -497,6 +518,29 @@ def _drc_row(violation: dict) -> dict:
     row = {"rule": rule.get("name") or str(message or "?").split(" (")[0].strip(), "message": message,
            "objects": [item for item in (_drc_object(violation.get("primitive1")), _drc_object(violation.get("primitive2"))) if item]}
     return {key: value for key, value in row.items() if value not in (None, "", [])}
+
+
+def _project_pcbdocs(bridge: ManagedBridge, native: str) -> list[str]:
+    """The PcbDocs a host project lists (project.inspect after the compile loaded it): one is used; none or several
+    refuse with the list, because DRC on a guessed board is worse than asking."""
+    def listed() -> list[str] | None:
+        inspected = bridge.call("project.inspect", {})
+        inspected = inspected.get("result", inspected)
+        project = next((item for item in inspected.get("projects") or []
+                        if str(item.get("path") or item.get("project_path") or "").lower() == native.lower()), None)
+        if project is None:
+            return None
+        return [str(item["path"]) for item in project.get("documents") or []
+                if item.get("path") and str(item["path"]).lower().endswith(".pcbdoc")]
+    boards = listed()
+    if boards is None:
+        from . import etch_live
+        etch_live.open_project(bridge, native, compile=False)
+        boards = listed() or []
+    if len(boards) != 1:
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", f"etch check --drc on a host project needs --pcb (MCP: pcb=[...]): "
+                                    f"the project lists {len(boards)} PcbDocs" + (f": {', '.join(boards)}" if boards else ""))
+    return boards
 
 
 def _compile_violations(bridge: ManagedBridge, native: str) -> tuple[dict, list[dict]]:

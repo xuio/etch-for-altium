@@ -8,6 +8,7 @@ import contextvars
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import sys
 from typing import Any, Callable
@@ -315,7 +316,9 @@ DAILY_TOOLS = [
      "inputSchema": _schema({
          "project": {"type": "string", "description": "Daily: .PrjPcb (local file or host path)"},
          "drc": {"type": "boolean"}, "pcb": _STRINGS,
-         "limit": {"type": "integer", "minimum": 1, "description": "Daily: messages returned (default 40)"},
+         "limit": {"type": "integer", "minimum": 1, "description": "Daily: messages and DRC rows per PcbDoc returned "
+                                                                   "(default 40 messages, 20 rows)"},
+         "full": {"type": "boolean", "description": "Daily: every message and DRC row"},
          "path": {"type": "string"}, "index_path": {"type": "string"}, "report_path": {"type": "string"},
          "contract_path": {"type": "string"}, "verify": {"type": "boolean"}, "verify_native": {"type": "boolean"},
          "verify_bundles": {"type": "boolean"}, "design": {"type": "boolean"}, "options": {"type": "object"},
@@ -492,9 +495,10 @@ HYBRID_TOOLS = [
                                           "dry_run plans only; exit_code 3 = blocked. Release paths are refused.",
      "inputSchema": _schema({"library": _PATH, "desired": _PATH, "dry_run": _BOOL, "require_risk_approval": _BOOL,
                              "assets": _PATH, "overwrite_host": _BOOL}, ["library", "desired"])},
-    {"name": "etch_check", "description": "Compile/ERC a .PrjPcb (drc: + native DRC); counts and first messages, "
-                                          "exit_code 3 = failed (`etch check`).",
-     "inputSchema": _schema({"project": _PATH, "drc": _BOOL, "pcb": _STRINGS, "limit": {"type": "integer"}}, ["project"])},
+    {"name": "etch_check", "description": "Compile/ERC a .PrjPcb (drc: + native DRC); counts, DRC by rule and the first "
+                                          "rows (limit; full = all), exit_code 3 = failed (`etch check`).",
+     "inputSchema": _schema({"project": _PATH, "drc": _BOOL, "pcb": _STRINGS, "limit": {"type": "integer"},
+                             "full": _BOOL}, ["project"])},
     {"name": "etch_render", "description": "Render a library (only = names) or a document (SchDoc/PcbDoc/PrjPcb; "
                                            "part/net/region mm/layers/size WxH) to local PNGs (`etch render`).",
      "inputSchema": _schema({"library": _PATH, "document": _PATH, "output_directory": _PATH, "only": _STRINGS,
@@ -520,15 +524,18 @@ META_TOOLS = [
     {"name": "etch_search", "description": "Find anything else: client verbs (sync, eco, islands, spatial, model...), "
                                            "native actions and raw host tools. Rows: name, kind, read_only, summary.",
      "inputSchema": _schema({"query": _PATH, "read_only": _BOOL, "kind": {"enum": ["verb", "action", "tool"]},
-                             "limit": {"type": "integer"}})},
+                             "limit": {"type": "integer", "description": "rows (default 12)"}})},
     {"name": "etch_describe", "description": "Params (type, required, default, choices) and an example call for one "
-                                             "etch_search name.",
-     "inputSchema": _schema({"name": _PATH}, ["name"])},
-    {"name": "etch_exec_read", "description": "Run one read-only catalog name with params; mutating names are refused.",
-     "inputSchema": _schema({"name": _PATH, "params": {"type": "object"}}, ["name"])},
+                                             "etch_search name or direct tool; verbose adds errors and source notes.",
+     "inputSchema": _schema({"name": _PATH, "verbose": _BOOL}, ["name"])},
+    {"name": "etch_exec_read", "description": "Run one read-only catalog name with params; mutating names are refused. "
+                                              "fields keeps only these result keys; verbose returns the full job.",
+     "inputSchema": _schema({"name": _PATH, "params": {"type": "object"}, "fields": _STRINGS, "verbose": _BOOL},
+                            ["name"])},
     {"name": "etch_exec", "description": "Run one catalog name that may change documents. idempotency_key (native "
-                                         "actions) makes a retry safe.",
-     "inputSchema": _schema({"name": _PATH, "params": {"type": "object"}, "idempotency_key": _PATH}, ["name"])},
+                                         "actions) makes a retry safe; fields/verbose as etch_exec_read.",
+     "inputSchema": _schema({"name": _PATH, "params": {"type": "object"}, "idempotency_key": _PATH, "fields": _STRINGS,
+                             "verbose": _BOOL}, ["name"])},
 ]
 
 #: Legacy tools that only add to files (no overwrite of design content); every other non-read-only tool
@@ -805,7 +812,8 @@ def _daily_apply(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, 
 def _daily_pull(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     library = arguments["library"]
     if not etch_daily.is_client_file(library):
-        raise etch_daily.InputError("ARGUMENT_INVALID", f"not a local library file: {library} (for a host path pass path + bundle_path)")
+        raise etch_daily.InputError("ARGUMENT_INVALID", f"not a local library file: {library}. For a library on the host call etch_exec "
+                                  "name=pull params={path: <host library>, bundle: <host .json path>}")
     local = Path(library).expanduser()
     bundle = _local(arguments.get("bundle")) or local.with_name(local.stem + ".observed.json")
     stager = _stager(bridge, log, overwrite_host=bool(arguments.get("overwrite_host")))
@@ -855,10 +863,18 @@ def _daily_project_complete(bridge: Any, arguments: dict[str, Any], log: Log) ->
 def _daily_check(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     project = arguments["project"]
     etch_ops.require_resolvable(project)
-    summary = etch_ops.check(bridge, _stager(bridge, log), project, drc=bool(arguments.get("drc")),
-                             pcbs=_strings(arguments.get("pcb")) or None)
+    pcbs = _strings(arguments.get("pcb")) or None
+    summary = etch_ops.check(bridge, _stager(bridge, log), project, drc=bool(arguments.get("drc")), pcbs=pcbs)
     value = {**summary, "message_count": len(summary["messages"]), "exit_code": 0 if summary["passed"] else 3}
-    _cap(value, "messages", int(arguments.get("limit") or 40))
+    if not arguments.get("full"):
+        limit = int(arguments.get("limit") or 0)
+        _cap(value, "messages", limit or 40)
+        if value.get("messages_truncated"):
+            value["messages_hint"] = "full=true (or a larger limit) returns every message"
+        for board in value.get("drc") or []:
+            _cap(board, "rows", limit or 20)
+            if board.get("rows_truncated"):
+                board["rows_hint"] = "full=true (or a larger limit) returns every row; by_rule counts them all"
     return value
 
 
@@ -1342,6 +1358,8 @@ def _daily_error(exc: BaseException, bridge: Any) -> dict[str, Any]:
                                  timeout=getattr(bridge, "timeout_s", 30) if bridge is not None else 30)
     if hint:
         value["hint"] = hint
+    if getattr(exc, "pcb_inferred", None):
+        value["pcb_inferred"] = exc.pcb_inferred
     value["exit_code"] = 124 if isinstance(exc, JobWaitTimeout) else 2
     return value
 
@@ -1586,6 +1604,124 @@ def _preview_images(value: dict[str, Any]) -> list[dict[str, Any]]:
     return images
 
 
+#: Job envelope keys a compact etch_exec reply leaves out (verbose returns them): host bookkeeping, not the outcome.
+_JOB_NOISE = ("instance_id", "process_id", "startedUtc", "completedUtc", "timingsMs", "resultBytes",
+              "cancellationRequested", "stream")
+#: Hash parameter a *_STALE refusal names (the plan input to refresh).
+_STALE_KEYS = {"NATIVE_STATE_STALE": "expected_sha256", "LIBRARY_HASH_STALE": "expected_library_hash"}
+#: Fixed next steps for host error codes whose message alone does not say how to fix the call.
+_ERROR_HINTS = {
+    "RULES_FILE_EXTENSION_INVALID": "rules_file must end in .RUL",
+    "UNKNOWN_FIELD": "a param name is not accepted: etch_describe name={name} lists them",
+    "INVALID_FIELD_TYPE": "a param has the wrong type: etch_describe name={name}",
+    "FIELD_REQUIRED": "params.{message} is required: etch_describe name={name} lists the params",
+}
+
+
+def _progress_line(line: str) -> bool:
+    """Live progress lines (`progress <action> ...`) say nothing once the call has returned."""
+    return str(line).startswith("progress ")
+
+
+#: A file list longer than this is summarised in a compact verb reply (verbose lists every file).
+FILE_LIST_LIMIT = 8
+
+
+def _compact_files(files: list[Any]) -> Any:
+    """A long [{file, bytes}] list -> count, folder, total bytes and the first names (the files are on disk)."""
+    paths = [str(item.get("file")) for item in files if isinstance(item, dict) and item.get("file")]
+    if len(files) <= FILE_LIST_LIMIT or len(paths) != len(files):
+        return files
+    try:            # the verb already ran: a list that cannot be summarised is returned unchanged, never an error
+        folder = os.path.commonpath(paths) if len(set(map(os.path.dirname, paths))) > 1 else os.path.dirname(paths[0])
+        first = [os.path.relpath(path, folder) for path in paths[:FILE_LIST_LIMIT // 2]]
+        total = sum(int(item.get("bytes") or 0) for item in files)
+    except (ValueError, TypeError):
+        return files
+    return {"count": len(files), "dir": folder, "bytes": total, "first": first, "more": "verbose=true lists every file"}
+
+
+def _compact_verb(value: dict[str, Any]) -> dict[str, Any]:
+    """Compact client-verb reply (default): long file lists summarised, live progress lines dropped."""
+    value = dict(value)
+    if isinstance(value.get("log"), list):
+        value["log"] = [line for line in value["log"] if not _progress_line(line)]
+        if not value["log"]:
+            value.pop("log")
+    for key, item in list(value.items()):
+        if key == "files" and isinstance(item, list):
+            value[key] = _compact_files(item)
+        elif isinstance(item, list) and item and all(isinstance(row, dict) for row in item):
+            value[key] = [{**row, "files": _compact_files(row["files"])} if isinstance(row.get("files"), list) else row
+                          for row in item]
+    return value
+
+
+#: Keys `fields` never removes, at the top level and inside result: the outcome, partial success, approval
+#: prompts and the receipts, backups and hashes that prove what was written.
+_ALWAYS_KEPT = frozenset(_KEPT_FIELDS) | {"hint", "command", "user_step", "reason", "result_file", "result_inline"}
+
+
+def _safety_key(key: str) -> bool:
+    key = str(key).lower()
+    return key.startswith(("risk", "receipt", "backup")) or "hash" in key or "sha256" in key
+
+
+def _select_fields(value: dict[str, Any], fields: list[str]) -> dict[str, Any]:
+    """Only the named keys of the result (the outcome keys always stay); the rest are named in fields_omitted."""
+    keep = set(fields) | _ALWAYS_KEPT
+    target = value.get("result") if isinstance(value.get("result"), dict) else value
+    omitted = sorted(key for key in target if key not in keep and not _safety_key(key))
+    chosen = {key: item for key, item in target.items() if key in keep or _safety_key(key)}
+    if target is value:
+        return {**chosen, "fields_omitted": omitted}
+    return {**value, "result": chosen, "fields_omitted": omitted}
+
+
+def _error_hint(name: str, error: dict[str, Any]) -> str | None:
+    code = str(error.get("code") or "")
+    details = error.get("details") if isinstance(error.get("details"), dict) else {}
+    if code.endswith("_STALE"):
+        key = _STALE_KEYS.get(code)
+        what = f"{key} (the hash this call was planned against)" if key else "the expected hash"
+        return (f"{what} is not the file's current hash: the file changed since it was read, or the value was not read "
+                f"from it. Re-read or re-plan the document, check the plan still holds, then pass the hash that read "
+                f"returned; never copy the refused value back")
+    if code in _ERROR_HINTS:
+        return _ERROR_HINTS[code].format(name=name, message=error.get("message") or "?")
+    if code.endswith("_EXTENSION_INVALID"):
+        return f"wrong file extension: etch_describe name={name}"
+    return None
+
+
+def _shape_job(value: dict[str, Any], shape: dict[str, Any]) -> dict[str, Any]:
+    """Compact native job reply (default): no envelope bookkeeping or empty keys, a next-step hint on known
+    errors, only `fields` of the result when given. verbose keeps the full job, exactly as `etch call` prints it."""
+    if not shape.get("verbose"):
+        kept = {key: item for key, item in value.items()
+                if key not in _JOB_NOISE and not (item is None or (key in ("warnings", "progress") and not item))}
+        dropped = sorted(key for key in value if key not in kept and value[key] not in (None, [], {}, ""))
+        value = {**kept, **({"omitted": dropped, "more": "verbose=true"} if dropped else {})}
+    error = value.get("error")
+    if isinstance(error, dict) and "hint" not in value:
+        hint = _error_hint(str(shape.get("name") or ""), error)
+        if hint:
+            value["hint"] = hint
+    if shape.get("fields"):
+        value = _select_fields(value, list(shape["fields"]))
+    return value
+
+
+def _user_command(kind: str, name: str, params: dict[str, Any]) -> str:
+    """The command the user runs for a call MCP refuses to make (a design-file write)."""
+    if kind == "verb":
+        try:
+            return etch_mcp_catalog.human_command(name, params)
+        except ValueError:
+            pass
+    return f"etch call {name} --params-file <params.json>"
+
+
 class McpServer:
     def __init__(self, bridge: ManagedBridge, daily_bridge_factory: Callable[[], Any] | None = None, *,
                  profile: str = "hybrid", cli_args: list[str] | None = None):
@@ -1659,11 +1795,19 @@ class McpServer:
                 if name == "etch_search":
                     return _text_result(etch_mcp_catalog.search(
                         PROFILES["all"], arguments.get("query"), read_only=arguments.get("read_only"),
-                        kind=arguments.get("kind"), limit=int(30 if arguments.get("limit") is None else arguments["limit"])))
+                        kind=arguments.get("kind"), limit=int(12 if arguments.get("limit") is None else arguments["limit"])))
                 target = arguments.get("name") or arguments.get("action")
                 if not target:
                     raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_describe needs name")
-                return _text_result(etch_mcp_catalog.describe(str(target), PROFILES["all"]))
+                direct = next((tool for tool in self.listed_tools() if tool["name"] == target), None)
+                if direct is not None and str(target) not in etch_mcp_catalog.RAW_TOOLS \
+                        and etch_mcp_catalog.kind_of(str(target)) in (None, "tool"):
+                    schema = direct.get("inputSchema") or {}
+                    return _text_result({"name": target, "kind": "direct-tool", "description": direct.get("description"),
+                                         "params": schema.get("properties") or {}, "required": schema.get("required", []),
+                                         "call": f"call {target} directly (not through etch_exec)"})
+                return _text_result(etch_mcp_catalog.describe(str(target), PROFILES["all"],
+                                                              verbose=bool(arguments.get("verbose"))))
             except etch_mcp_catalog.PolicyRefusal as exc:
                 return _refused(exc)
             except (KeyError, TypeError, ValueError) as exc:
@@ -1675,8 +1819,9 @@ class McpServer:
         unknown = sorted(set(arguments) - set(((tool or {}).get("inputSchema") or {}).get("properties") or {}))
         if tool is not None and unknown:   # the listed schema of this profile is the tool's declared surface
             read = " is read-only and" if (tool.get("annotations") or {}).get("readOnlyHint") else ""
+            accepted = ", ".join(sorted((tool.get("inputSchema") or {}).get("properties") or {}))
             return _refused(etch_mcp_catalog.Refusal("UNDECLARED", f"{name}{read} takes only its listed arguments; "
-                                                     f"not: {', '.join(unknown)}"))
+                                                     f"not: {', '.join(unknown)}; accepted: {accepted}"))
         decision = etch_mcp_catalog.authorize(etch_mcp_catalog.Call("tool", str(name), arguments))
         if isinstance(decision, etch_mcp_catalog.Refusal):
             return _refused(decision)
@@ -1769,16 +1914,31 @@ class McpServer:
         decision = etch_mcp_catalog.authorize(etch_mcp_catalog.Call(kind or "action", name, params),
                                               read_only_route=read_only)
         if isinstance(decision, etch_mcp_catalog.Refusal):
+            if decision.code == "DESIGN_FILE" and not decision.command:
+                decision = etch_mcp_catalog.Refusal(decision.code, decision.message + (
+                    "; the user can run command" if kind == "verb" else
+                    "; the user can run command after you write params to that JSON file"),
+                    _user_command(kind or "action", name, params))
             return _refused(decision)
         params = decision.params
         entry = etch_mcp_catalog.lookup(name, PROFILES["all"])
         key = arguments.get("idempotency_key")
+        shape = {"verbose": bool(arguments.get("verbose")), "fields": _strings(arguments.get("fields")), "name": name}
         if entry["kind"] == "action":
-            return self._call_daily(_daily_call, {"action": name, "params": params, "idempotency_key": key})
+            return self._call_daily(_daily_call, {"action": name, "params": params, "idempotency_key": key}, shape=shape)
         if key:
             raise etch_daily.InputError("ARGUMENT_INVALID", "idempotency_key applies to native actions; verbs and raw tools key their own jobs")
         if entry["kind"] == "tool":
-            return self._call_tool({"name": name, "arguments": params}, internal=True)
+            result = self._call_tool({"name": name, "arguments": params}, internal=True)
+            ignored = [key for key in ("fields", "verbose") if arguments.get(key)]
+            if ignored:
+                try:
+                    reply = json.loads(result["content"][0]["text"])
+                    reply["ignored"] = f"{', '.join(ignored)}: raw host tools reply in full"
+                    result["content"][0]["text"] = json.dumps(reply, separators=(",", ":"), default=str, ensure_ascii=False)
+                except (KeyError, IndexError, TypeError, ValueError):
+                    pass
+            return result
         argv = [*self.cli_args, *etch_mcp_catalog.command_words(name), *etch_mcp_catalog.verb_argv(name, params)]
         token = _READ_ONLY_RUN.set(read_only)
         try:
@@ -1786,14 +1946,18 @@ class McpServer:
         finally:
             _READ_ONLY_RUN.reset(token)
         value = _cli_result(code, out, err)
-        if name == "apply" and isinstance(value, dict):
+        if name == "apply" and isinstance(value, dict):      # first: the approval prompt is never shaped away
             value = etch_mcp_catalog.risk_stop(value, params.get("path"),
                                                params.get("desired_positional") or params.get("desired"))
+        if not shape["verbose"] and isinstance(value, dict):
+            value = _compact_verb(value)
+        if shape["fields"] and isinstance(value, dict):
+            value = _select_fields(value, shape["fields"])
         images = _preview_images(value) if name == "model preview" and code == 0 else []
         return _text_result(value, failed=code not in (0, 1, 3), images=images)
 
     def _call_daily(self, handler: Callable[[Any, dict[str, Any], Log], dict[str, Any]],
-                    arguments: dict[str, Any]) -> dict[str, Any]:
+                    arguments: dict[str, Any], *, shape: dict[str, Any] | None = None) -> dict[str, Any]:
         log: list[str] = []
         bridge = None
         try:
@@ -1808,6 +1972,10 @@ class McpServer:
                 value, failed = handler(bridge, arguments, log.append), False
         except (ManagedBridgeError, ValueError, RuntimeError, OSError) as exc:
             value, failed = _daily_error(exc, bridge), True
+        if shape is not None and isinstance(value, dict):
+            value = _shape_job(value, shape)
+        if not (shape or {}).get("verbose"):
+            log = [line for line in log if not _progress_line(line)]
         if log:
             value["log"] = log[-_LIST_LIMIT:]
         warnings = getattr(bridge, "job_warnings", None)

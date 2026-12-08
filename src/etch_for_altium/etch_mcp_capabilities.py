@@ -1548,7 +1548,7 @@ TOOLS: dict[str, dict] = {
         "project": "input-path", "to": "value",
     }),
     'etch_check': _d('read', {
-        "contract_path": "input-path", "design": "value", "drc": "write-flag", "index_path": "input-path",
+        "contract_path": "input-path", "design": "value", "drc": "write-flag", "full": "value", "index_path": "input-path",
         "limit": "value", "options": "options", "path": "input-path", "pcb": "value",
         "previous_report_path": "input-path", "project": "input-path", "report_path": {"role": "output-path", "pointers": [["/project_path", "cwd", "if:verify_native"], ["/pcb_path", "cwd", "if:verify_native"], ["/child_pcb_bundles/*/path", "cwd", "if:verify_bundles"]]},
         "verify": "value", "verify_bundles": "value", "verify_native": "value",
@@ -1597,7 +1597,7 @@ TOOLS: dict[str, dict] = {
         "rollback_on_failure": "value",
     }, restricted='convergence apply', forwards='project.convergence.apply'),
     'etch_actions': _d('read', {"family": "value", "filter": "value", "read_only": "value"}),
-    'etch_describe': _d('read', {"name": "value"}),
+    'etch_describe': _d('read', {"name": "value", "verbose": "value"}),
     'etch_capabilities': _d('read', {}),
     'etch_activity': _d('read', {}),
     'etch_wait_idle': _d('read', {"stable_ms": "value", "timeout_ms": "value"}),
@@ -1684,6 +1684,7 @@ TOOLS: dict[str, dict] = {
         "journal": "output-path", "manifest": "input-path",
     }, restricted='release apply'),
     'etch_search': _d('read', {"kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
-    'etch_exec_read': _d('read', {"name": "value", "params": "value"}),
-    'etch_exec': _d('write-design', {"idempotency_key": "handle", "name": "value", "params": "value"}),
+    'etch_exec_read': _d('read', {"fields": "value", "name": "value", "params": "value", "verbose": "value"}),
+    'etch_exec': _d('write-design', {"fields": "value", "idempotency_key": "handle", "name": "value", "params": "value",
+                                     "verbose": "value"}),
 }
