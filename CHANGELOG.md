@@ -14,6 +14,8 @@ which always share one version number.
 - `pcb.teardrops.inspect` also counts teardrops Altium generated itself (`native_teardrop_count`, by family and layer), separately from the etch-managed ones.
 - `pcb.panel.inspect` no longer reports the board's own region of a non-rectangular board as a panel cutout.
 - `pcb.drill_pairs.apply`: the catalogue, docs and the `DRILL_PAIR_SUBSTACK_REQUIRED` error say that every pair needs `substack_ids` and where to read them.
+- `change_set.apply` ends every document after the reopen readback, also after a rollback: documents open before the apply stay open on success and are reopened on the restored file after a rollback; documents the apply opened are closed; Altium's reopen flag is cleared only while the file on disk is the committed (or restored) one. Each resource's end state is reported under `documents` (success) and in the rollback error details: `closed`, `open-saved`, `open-modified`, `not-open`, `closed-not-reopenable` (open before, no reopen route for its kind, closed to restore it after a rollback), `reopen-failed`, `close-failed`, `end-failed`. A failure at the end never undoes a committed write. Duplicate resource paths are refused (`DUPLICATE_RESOURCE_PATH`). Closing a project file can also close its other documents.
+- `multiboard.inspect` closes unmodified documents that opening the MbsDoc pulled in (also when the read fails) and hands modified ones to the job lifecycle, reported under `dependencies` (`closed`, `leased`, `lease_error`), instead of failing with an unexpected open document.
 
 ## 1.8.4 - 2026-12-08
 

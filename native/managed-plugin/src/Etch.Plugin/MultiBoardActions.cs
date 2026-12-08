@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
 using SD = Rt_SystemDesign.Interfaces;
@@ -13,41 +14,84 @@ internal static partial class MultiBoardActions
     {
         JsonFields.Only(parameters, "multiboard.inspect params", "path", "artifact_path", "include_native_contract");
         var path = PathValue(parameters, "path", mustExist: true);
-        var context = Open(client, path);
-        var data = context.Module.GetDocumentDataByPath(path) ?? context.ServerDocument?.GetData() ?? throw new ApiException(422, "MULTIBOARD_DATA_UNAVAILABLE", path, new
+        var openBefore = new HashSet<string>(WorkActions.OpenDocumentPaths(client), StringComparer.OrdinalIgnoreCase);
+        JsonObject? dependencies = null;
+        try
         {
-            module_type = context.Module.GetType().FullName,
-            client_document_type = context.ClientDocument.GetType().FullName
-        });
-        var modules = Rows(data, "GetModuleCount", "GetModule", Module);
-        var virtualModules = Rows(data, "GetVirtualModuleCount", "GetVirtualModule", Module);
-        var connections = Rows(data, "GetConnectionCount", "GetConnection", Connection);
-        var conflicts = Rows(data, "GetConflictCount", "GetConflict", Summary);
-        var harnesses = Rows(data, "GetHarnessDefinitionCount", "GetHarnessDefinition", Summary);
-        var drawingObjects = context.ServerDocument is null ? [] : (Call(context.ServerDocument, "GetAllDrawingObjects") as System.Collections.IEnumerable)?.Cast<object>().ToArray() ?? [];
-        var drawingObjectTypes = drawingObjects.GroupBy(value => value.GetType().FullName ?? value.GetType().Name).Select(group => new { native_type = group.Key, count = group.Count() }).OrderBy(value => value.native_type).ToArray();
-        var drawingSample = drawingObjects.FirstOrDefault(value => (value.GetType().FullName ?? value.GetType().Name).Contains("Module", StringComparison.OrdinalIgnoreCase)) ?? drawingObjects.FirstOrDefault();
-        var drawingDocument = context.ServerDocument is null ? null : Call(context.ServerDocument, "GetCurrentDocument");
-        var contract = JsonFields.Bool(parameters, "include_native_contract", false) ? Contract(data, modules.Length != 0, connections.Length != 0, drawingSample, drawingDocument, context.ClientDocument, context.ServerDocument) : null;
-        var result = new
+            var context = Open(client, path);
+            var data = context.Module.GetDocumentDataByPath(path) ?? context.ServerDocument?.GetData() ?? throw new ApiException(422, "MULTIBOARD_DATA_UNAVAILABLE", path, new
+            {
+                module_type = context.Module.GetType().FullName,
+                client_document_type = context.ClientDocument.GetType().FullName
+            });
+            var modules = Rows(data, "GetModuleCount", "GetModule", Module);
+            var virtualModules = Rows(data, "GetVirtualModuleCount", "GetVirtualModule", Module);
+            var connections = Rows(data, "GetConnectionCount", "GetConnection", Connection);
+            var conflicts = Rows(data, "GetConflictCount", "GetConflict", Summary);
+            var harnesses = Rows(data, "GetHarnessDefinitionCount", "GetHarnessDefinition", Summary);
+            var drawingObjects = context.ServerDocument is null ? [] : (Call(context.ServerDocument, "GetAllDrawingObjects") as System.Collections.IEnumerable)?.Cast<object>().ToArray() ?? [];
+            var drawingObjectTypes = drawingObjects.GroupBy(value => value.GetType().FullName ?? value.GetType().Name).Select(group => new { native_type = group.Key, count = group.Count() }).OrderBy(value => value.native_type).ToArray();
+            var drawingSample = drawingObjects.FirstOrDefault(value => (value.GetType().FullName ?? value.GetType().Name).Contains("Module", StringComparison.OrdinalIgnoreCase)) ?? drawingObjects.FirstOrDefault();
+            var drawingDocument = context.ServerDocument is null ? null : Call(context.ServerDocument, "GetCurrentDocument");
+            var contract = JsonFields.Bool(parameters, "include_native_contract", false) ? Contract(data, modules.Length != 0, connections.Length != 0, drawingSample, drawingDocument, context.ClientDocument, context.ServerDocument) : null;
+            var result = new
+            {
+                schema = "org.etch.multiboard-native",
+                version = "1.0.0",
+                connection_detail = ReOverlay.Current?.MultiBoard is null ? "omitted: physical connections and endpoints need the private overlay (public build)" : "full",
+                path,
+                sha256 = Hash(path),
+                document = Summary(data),
+                modules,
+                virtual_modules = virtualModules,
+                connections,
+                conflicts,
+                harness_definitions = harnesses,
+                drawing_object_count = drawingObjects.Length,
+                drawing_object_types = drawingObjectTypes,
+                native_contract = contract,
+                authority = "AD26 SystemDesigner server ISystemDesignServerModule/ISystemDesignServerDocument/ISdDocument typed native data model"
+            };
+            var node = JsonSerializer.SerializeToNode(result, JsonOptions.Default)!.AsObject();
+            dependencies = CloseOpenedDependencies(client, path, openBefore);
+            node["dependencies"] = dependencies;
+            return InspectionArtifacts.Complete(parameters, node);
+        }
+        finally
         {
-            schema = "org.etch.multiboard-native",
-            version = "1.0.0",
-            connection_detail = ReOverlay.Current?.MultiBoard is null ? "omitted: physical connections and endpoints need the private overlay (public build)" : "full",
-            path,
-            sha256 = Hash(path),
-            document = Summary(data),
-            modules,
-            virtual_modules = virtualModules,
-            connections,
-            conflicts,
-            harness_definitions = harnesses,
-            drawing_object_count = drawingObjects.Length,
-            drawing_object_types = drawingObjectTypes,
-            native_contract = contract,
-            authority = "AD26 SystemDesigner server ISystemDesignServerModule/ISystemDesignServerDocument/ISdDocument typed native data model"
-        };
-        return InspectionArtifacts.Complete(parameters, result);
+            // A failed read still closes what it opened; this cleanup never masks the read's own error.
+            if (dependencies is null)
+                try { CloseOpenedDependencies(client, path, openBefore); }
+                catch (Exception) { }
+        }
+    }
+
+    /// <summary>Opening an MbsDoc makes Altium open documents it depends on. Those the inspection opened (not open before,
+    /// not the declared MbsDoc) are closed when unmodified; a modified one is leased to the job lifecycle (its
+    /// opened-modified rule applies) instead of failing the read with UNEXPECTED_DOCUMENT_OPENED.</summary>
+    private static JsonObject CloseOpenedDependencies(IClient client, string path, HashSet<string> openBefore)
+    {
+        var closed = new JsonArray();
+        var leased = new List<string>();
+        foreach (var opened in WorkActions.OpenDocumentPaths(client).Where(value => !openBefore.Contains(value) && !value.Equals(path, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (IClientHelper.GetDocumentByPath(client, opened) is { } document && !document.GetModified())
+            {
+                try
+                {
+                    Close(client, opened);
+                    closed.Add(opened);
+                    continue;
+                }
+                catch (Exception) { }
+            }
+            leased.Add(opened);
+        }
+        string? leaseError = null;
+        if (leased.Count > 0)
+            try { AutomationModule.LeaseDocumentPaths([.. leased]); }
+            catch (Exception error) { leaseError = error.Message; }
+        return new JsonObject { ["closed"] = closed, ["leased"] = new JsonArray(leased.Select(value => (JsonNode?)value).ToArray()), ["lease_error"] = leaseError };
     }
 
     /// <summary>Save an open MbsDoc (e.g. after a native ECO) through its document-owned native file-save and close it.</summary>

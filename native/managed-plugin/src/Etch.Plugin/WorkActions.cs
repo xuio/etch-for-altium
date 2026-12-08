@@ -167,7 +167,7 @@ internal static class WorkActions
     private static bool Under(string path, string directory)
         => Path.GetFullPath(path).StartsWith(Path.GetFullPath(directory).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
-    private static string[] OpenDocumentPaths(IClient client)
+    internal static string[] OpenDocumentPaths(IClient client)
     {
         var paths = new List<string>();
         for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
