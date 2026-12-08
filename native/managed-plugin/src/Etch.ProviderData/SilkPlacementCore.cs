@@ -65,9 +65,41 @@ public static class SilkPlacementCore
         var positions = raw["positions"] is JsonArray p ? p.Select(v => v!.GetValue<string>()).ToArray() : AllPositions;
         if (positions.Length == 0 || positions.Any(v => !AllPositions.Contains(v)) || positions.Distinct().Count() != positions.Length)
             throw new InputException("SILK_AUTO_POSITIONS_INVALID", "positions: distinct values from " + string.Join(", ", AllPositions));
-        return new Settings(L("text_height_nm", 1_000_000, 300_000, 5_000_000), L("stroke_width_nm", 150_000, 50_000, 1_000_000), rotations, positions,
+        return new Settings(L("text_height_nm", 1_000_000, MinTextHeightNm, MaxTextHeightNm), L("stroke_width_nm", 150_000, MinStrokeWidthNm, MaxStrokeWidthNm), rotations, positions,
             L("courtyard_gap_nm", 100_000, 0, 5_000_000), L("silk_to_silk_nm", 150_000, 0, 2_000_000), L("silk_to_mask_nm", 100_000, 0, 2_000_000),
             L("board_edge_nm", 200_000, 0, 5_000_000), raw["inside_body_fallback"]?.GetValue<bool>() ?? true);
+    }
+
+    public const long MinTextHeightNm = 300_000, MaxTextHeightNm = 5_000_000, MinStrokeWidthNm = 50_000, MaxStrokeWidthNm = 1_000_000;
+
+    /// <summary>One auto-placer run: designators that share a text height and stroke, and the size changes it makes.</summary>
+    public sealed record SizeClass(long TextHeightNm, long StrokeWidthNm, string[] Designators, JsonObject[] Changes);
+
+    /// <summary>Keeps each part's current designator height and stroke for the auto placer: parts with the same size share
+    /// one run. A size outside the placer's range is clamped to it and listed as a change (from/to), never silent.</summary>
+    public static IReadOnlyList<SizeClass> SizeClasses(IEnumerable<(string Designator, long TextHeightNm, long StrokeWidthNm)> parts)
+    {
+        var classes = new List<(long H, long S, List<string> D, List<JsonObject> C)>();
+        foreach (var (designator, height, stroke) in parts)
+        {
+            var h = Math.Clamp(height, MinTextHeightNm, MaxTextHeightNm);
+            var s = Math.Clamp(stroke, MinStrokeWidthNm, MaxStrokeWidthNm);
+            var index = classes.FindIndex(value => value.H == h && value.S == s);
+            if (index < 0)
+            {
+                classes.Add((h, s, [], []));
+                index = classes.Count - 1;
+            }
+            classes[index].D.Add(designator);
+            if (h != height || s != stroke)
+                classes[index].C.Add(new JsonObject
+                {
+                    ["designator"] = designator,
+                    ["from"] = new JsonObject { ["text_height_nm"] = height, ["stroke_width_nm"] = stroke },
+                    ["to"] = new JsonObject { ["text_height_nm"] = h, ["stroke_width_nm"] = s }
+                });
+        }
+        return classes.Select(value => new SizeClass(value.H, value.S, [.. value.D], [.. value.C])).ToArray();
     }
 
     public static JsonObject SettingsJson(Settings s) => new()

@@ -727,6 +727,30 @@ static int Run(string[] args)
                 try{JsonNode result=args[0]=="silk-place"?SilkPlacementCore.Place(raw):SilkPlacementCore.Check(raw);Console.WriteLine(result.ToJsonString());return 0;}
                 catch(SilkPlacementCore.InputException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
             }
+            case "read-flags-check":
+            {
+                // ReadOnlyFlagsCore / PadModeCore / SilkPlacementCore.SizeClasses for a JSON array of {kind, ...} cases.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    var c = item!.AsObject();
+                    string? S(string name) => c[name]?.GetValue<string>();
+                    System.Text.Json.JsonElement E(string name) => System.Text.Json.JsonDocument.Parse(c[name]!.ToJsonString()).RootElement;
+                    results.Add(S("kind") switch
+                    {
+                        "refusal" => (JsonNode?)ReadOnlyFlagsCore.Refusal(S("hash_before"), S("hash_after"), S("fingerprint_before"), S("fingerprint_after")),
+                        "restore_allowed" => ReadOnlyFlagsCore.RestoreAllowed(S("action")),
+                        "quoted_path" => ReadOnlyFlagsCore.QuotedPath(S("message")!),
+                        "declared_paths" => new JsonArray(ReadOnlyFlagsCore.DeclaredPaths(E("params"), (c["extensions"] as JsonArray ?? []).Select(v => v!.GetValue<string>()).ToArray()).Select(v => (JsonNode?)v).ToArray()),
+                        "missing_declared" => ReadOnlyFlagsCore.MissingIsDeclared(c["read"]!.GetValue<bool>(), S("missing"), c["declared"]!.AsArray().Select(v => v!.GetValue<string>())),
+                        "pad_simple" => PadModeCore.SwitchBackToSimple(E("item")),
+                        "silk_size_classes" => new JsonArray(SilkPlacementCore.SizeClasses(c["parts"]!.AsArray().Select(v => (v![0]!.GetValue<string>(), v[1]!.GetValue<long>(), v[2]!.GetValue<long>())))
+                            .Select(v => (JsonNode?)new JsonObject { ["text_height_nm"] = v.TextHeightNm, ["stroke_width_nm"] = v.StrokeWidthNm, ["designators"] = new JsonArray(v.Designators.Select(d => (JsonNode?)d).ToArray()), ["changes"] = new JsonArray(v.Changes.Select(x => (JsonNode?)x.DeepClone()).ToArray()) }).ToArray()),
+                        var other => throw new InvalidDataException("unknown kind " + other)
+                    });
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "groups-derive":
             case "groups-plan":
             {

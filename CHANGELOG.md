@@ -72,6 +72,10 @@ which always share one version number.
 
 ### Fixed
 
+- Library apply: a rounded-rectangle pad declared in Simple mode (pad_mode 0, as Altium's footprint wizard writes it; or no pad_mode with identical top, mid and bottom layers) stays Simple after the corner radius is written; a through-hole pad with different layer sizes keeps its stack, so the readback matches and the apply no longer rolls back. Profile pad rounding of chip, SON/QFN and leaded footprints converges.
+- `pcb.connectivity.inspect`, `pcb.drc` and `pcb.components.validate_placement` leave Altium's modified flag as they found it: a flag one of them set on an open, previously unmodified document is cleared only when the file on disk is unchanged and an in-memory fingerprint is unchanged (per object: kind, id, layer, net, bounds; text strings, designator and comment, rule name, scopes and descriptor; schematic text and parameter values). Reported under `resource_actuals.read_only_modified_flags`; nothing is saved. Other reads keep the flag. An edit outside those fields is not detected.
+- A read action whose declared input file or folder is missing returns `FILE_NOT_FOUND` (404) naming the path instead of `ALTIUM_OPERATION_FAILED`; any other missing file keeps the action's own error.
+- `pcb.groups.apply` re-places the moved parts' designators with the silkscreen auto placer (`designators`: `auto` by default, or `keep`), keeping each designator's text height and stroke (a size outside the placer's range is clamped and listed in `size_changes`), so grouped parts no longer leave overlapping designator text; its DRC summaries count silk-to-silk and silk-to-solder-mask rows (`silk_rows`). `pcb.groups.plan` lists only parts whose pose changes, and an apply with nothing to move returns `no-op` without saving.
 - `pcb.routing.process.apply` selects and restores by UniqueId instead of holding primitive references across the
   router command (gloss and retrace replace the selected tracks).
 - An `additionalWorkRoots` entry in server.json that is not a plain folder inside the instance's `allowedRoots` no

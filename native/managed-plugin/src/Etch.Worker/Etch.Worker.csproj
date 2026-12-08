@@ -218,6 +218,7 @@
     <Compile Include="..\Etch.Plugin\PcbComponentStateActions.cs" Link="PcbComponentStateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCopperActions.cs" Link="PcbCopperActions.cs" />
     <Compile Include="..\Etch.Plugin\ReadOnlyDocumentGuard.cs" Link="ReadOnlyDocumentGuard.cs" />
+    <Compile Include="..\Etch.Plugin\ReadOnlyJobFlags.cs" Link="ReadOnlyJobFlags.cs" />
     <Compile Include="..\Etch.Plugin\BoardWalkCache.cs" Link="BoardWalkCache.cs" />
     <Compile Include="..\Etch.Plugin\SchLibMutationActions.cs" Link="SchLibMutationActions.cs" />
     <Compile Include="..\Etch.Plugin\StepSemanticIdentity.cs" Link="StepSemanticIdentity.cs" />

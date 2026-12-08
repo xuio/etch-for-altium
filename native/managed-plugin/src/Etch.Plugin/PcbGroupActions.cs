@@ -73,7 +73,13 @@ internal static class PcbGroupActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.groups.apply params", "path", "plan", "expected_sha256", "drc");
+        JsonFields.Only(parameters, "pcb.groups.apply params", "path", "plan", "expected_sha256", "drc", "designators");
+        // Moved parts keep their old designator offsets otherwise, and the texts overlap in dense groups. "auto" re-places
+        // the moved parts' designators with the pcb.silkscreen.apply auto placer (measured text boxes, clear of pads,
+        // courtyards and other silk); Altium's own AutoPosition_NameComment ignores neighbours and added silk rows.
+        var designatorMode = JsonFields.String(parameters, "designators", "auto");
+        if (designatorMode is not ("auto" or "keep"))
+            throw new ApiException(400, "GROUPS_DESIGNATOR_MODE_INVALID", "designators must be \"auto\" (default) or \"keep\".");
         var context = PcbTopologyActions.Open(client, parameters, true);
         var plan = parameters.TryGetProperty("plan", out var planValue) && planValue.ValueKind == JsonValueKind.Object
             ? JsonNode.Parse(planValue.GetRawText())!.AsObject() : throw new ApiException(400, "FIELD_REQUIRED", "plan");
@@ -89,6 +95,19 @@ internal static class PcbGroupActions
         var drcBefore = runDrc ? Drc(client, context.Path) : null;
         var moves = (plan["moves"] as JsonArray ?? []).OfType<JsonObject>().ToArray();
         var groups = (plan["groups"] as JsonArray ?? []).OfType<JsonObject>().ToArray();
+        // Every part already sits at its planned pose and no class or room is asked for: nothing to write.
+        if (moves.Length == 0 && plan["component_class"]?.GetValue<bool>() != true && plan["room"]?.GetValue<bool>() != true)
+            return new
+            {
+                status = "no-op",
+                path = context.Path,
+                plan_hash = plan["plan_hash"]!.GetValue<string>(),
+                moved = 0,
+                groups = groups.Select(group => group["name"]!.GetValue<string>()).ToArray(),
+                drc = runDrc ? new { before = drcBefore, after = drcBefore } : null,
+                output_sha256 = PcbTopologyActions.Hash(context.Path),
+                authority = "pcb.groups.plan moves (none) against the guarded file hash; nothing saved"
+            };
         var backup = PcbTopologyActions.Backup(context.Path);
         try
         {
@@ -124,6 +143,23 @@ internal static class PcbGroupActions
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var readback = Readback(reopened, moves);
+            object? designatorResult = null;
+            if (designatorMode == "auto" && moves.Length > 0)
+            {
+                // The placer keeps each part's own designator height and stroke: one run per size; a size outside the
+                // placer's range is clamped and reported in size_changes.
+                var classes = SilkPlacementCore.SizeClasses(DesignatorSizes(reopened, moves));
+                var runs = new List<object>();
+                foreach (var size in classes)
+                    runs.Add(PcbBoardFinishActions.SilkscreenApply(client, JsonSerializer.SerializeToElement(new
+                    {
+                        path = context.Path,
+                        expected_sha256 = PcbTopologyActions.Hash(context.Path),
+                        components = size.Designators,
+                        auto = new { text_height_nm = size.TextHeightNm, stroke_width_nm = size.StrokeWidthNm }
+                    }, JsonOptions.Default)));
+                designatorResult = new { runs, size_changes = classes.SelectMany(size => size.Changes).ToArray() };
+            }
             var drcAfter = runDrc ? Drc(client, context.Path) : null;
             return new
             {
@@ -135,6 +171,7 @@ internal static class PcbGroupActions
                 groups = groups.Select(group => group["name"]!.GetValue<string>()).ToArray(),
                 component_classes = plan["component_class"]?.GetValue<bool>() == true,
                 rooms = plan["room"]?.GetValue<bool>() == true,
+                designators = new { mode = designatorMode, silkscreen = designatorResult },
                 readback,
                 drc = runDrc ? new { before = drcBefore, after = drcAfter } : null,
                 output_sha256 = PcbTopologyActions.Hash(context.Path),
@@ -283,6 +320,19 @@ internal static class PcbGroupActions
         finally { primitive.EndModify(); }
     }
 
+    /// <summary>Current designator text height and stroke (nm) of the moved parts, in move order.</summary>
+    static IEnumerable<(string, long, long)> DesignatorSizes(PCB.IPCB_Board board, JsonObject[] moves)
+    {
+        var native = Components(board);
+        foreach (var move in moves)
+        {
+            var designator = move["designator"]!.GetValue<string>();
+            if (native.GetValueOrDefault(designator) is not { } component || PCB.IPCB_ComponentHelper.GetState_Name(component) is not { } text)
+                continue;
+            yield return (designator, NativeUnits.CoordToNanometers(text.GetState_Size()), NativeUnits.CoordToNanometers(text.GetState_Width()));
+        }
+    }
+
     static object[] Readback(PCB.IPCB_Board board, JsonObject[] moves)
     {
         var native = Components(board);
@@ -371,6 +421,8 @@ internal static class PcbGroupActions
             drc_passed = raw["drc_passed"]?.GetValue<bool>(),
             native_violation_count = raw["native_violation_count"]?.GetValue<int>(),
             by_name = byName,
+            // Silkscreen rows grouping can add: violations of the silk-to-silk and silk-to-solder-mask rule kinds.
+            silk_rows = (raw["violations"] as JsonArray ?? []).OfType<JsonObject>().Count(value => value["rule"]?["rule_kind"]?.GetValue<string>() is "eRule_SilkToSilkClearance" or "eRule_SilkToSolderMaskClearance"),
             collision
         };
     }
