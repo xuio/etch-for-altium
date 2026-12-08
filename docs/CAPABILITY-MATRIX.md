@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **361**.
+Total actions: **362**.
 
 ## connectivity
 
@@ -328,7 +328,7 @@ Total actions: **361**.
 | `pcb.stitching.apply` | `available` | yes | yes | Apply desired via-stitching groups through Altium's native stitching smart union and flood, with save/reopen readback. |
 | `pcb.stitching.inspect` | `available` | no | yes | Inspect native via-stitching groups: net, via count, step, via size and clearances. |
 | `pcb.stitching.plan` | `available` | no | yes | Compare desired via-stitching groups (one per net) with the native groups and list create, replace, delete or noop. |
-| `pcb.teardrops.apply` | `available` | yes | yes | Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership and exact save/reopen verification. |
+| `pcb.teardrops.apply` | `available` | yes | yes | Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership, a DRC guard (rollback on new violations) and exact save/reopen verification; an all-noop apply writes nothing. |
 | `pcb.teardrops.inspect` | `available` | no | yes | Inspect ownership-scoped native copper-region teardrop topology with exact contours, net and layer. |
 | `pcb.unions.create` | `available` | yes | yes | Create one native simple union from named primitives through Altium's own union allocator, with save/reopen readback. |
 | `pcb.unions.inspect` | `available` | no | yes | Inspect the native union table and every UnionIndex group with member fingerprints, and classify which groups etch owns. |
@@ -447,6 +447,7 @@ Total actions: **361**.
 | `pcb.mechanical.validate` | `available` | no | yes | Validate native model coverage plus Altium component-clearance and height DRC; require multi-view editor review for alignment and enclosure intent.; collision authority from the pcb.drc kind-24 pass only. |
 | `pcb.testpoints.allocate` | `available` | yes | yes | Deterministically allocate exposed existing native pads/vias as testpoints for required nets. |
 | `pcb.testpoints.inspect` | `available` | no | yes | Inspect native fabrication/assembly testpoint flags, geometry, obstruction and rule coverage. |
+| `pcb.testpoints.release` | `available` | yes | yes | Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other flags are refused. |
 | `pcb.testpoints.validate` | `available` | no | yes | Validate net coverage, physical access, minimum size and native fabrication testpoint rules. |
 | `workspace.messages` | `available` | no | yes | Return a filtered, paged snapshot of Altium's native Messages panel. |
 | `workspace.messages.clear` | `available` | yes | yes | Clear obsolete native Messages-panel entries with immediate count readback; job diagnostics preserve a bounded sample and artifact first. |

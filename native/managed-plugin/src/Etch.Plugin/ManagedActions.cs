@@ -344,6 +344,7 @@ internal static class ManagedActions
         "pcb.testpoints.inspect" => PcbTopologyActions.TestpointsInspect(client, parameters),
         "pcb.testpoints.allocate" => PcbTopologyActions.TestpointsAllocate(client, parameters),
         "pcb.testpoints.validate" => PcbTopologyActions.TestpointsValidate(client, parameters),
+        "pcb.testpoints.release" => PcbTopologyActions.TestpointsRelease(client, parameters),
         "pcb.drill_pairs.inspect" => PcbDrillActions.Inspect(client, parameters),
         "pcb.drill_pairs.apply" => PcbDrillActions.Apply(client, parameters),
         "pcb.board_setup.inspect" => BoardSetupActions.Inspect(client, parameters),

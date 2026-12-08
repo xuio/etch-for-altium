@@ -3498,15 +3498,17 @@
     },
     {
       "action": "pcb.teardrops.apply",
-      "description": "Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership and exact save/reopen verification.",
+      "description": "Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership, a DRC guard (rollback on new violations) and exact save/reopen verification; an all-noop apply writes nothing.",
       "effect": "write-design",
       "family": "routing",
       "maturity": "available",
       "mutating": true,
       "params": {
+        "drc": "value",
         "expected_sha256": "handle",
         "managed_prefix": "value",
         "path": "design-doc",
+        "repour": "value",
         "teardrops": "value"
       }
     },
@@ -3550,6 +3552,19 @@
       "params": {
         "artifact_path": "output-path",
         "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.testpoints.release",
+      "description": "Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other flags are refused.",
+      "effect": "write-design",
+      "family": "validation",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "testpoints": "value"
       }
     },
     {

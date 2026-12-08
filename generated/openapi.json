@@ -337,6 +337,7 @@
               "pcb.teardrops.inspect",
               "pcb.testpoints.allocate",
               "pcb.testpoints.inspect",
+              "pcb.testpoints.release",
               "pcb.testpoints.validate",
               "pcb.unions.create",
               "pcb.unions.inspect",
