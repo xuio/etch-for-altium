@@ -47,6 +47,45 @@ public static partial class HostPinCore
         return new Pin(instanceId, release!, host, provider);
     }
 
+    public sealed record Resolved(Pin Pin, string Folder, string HostPath);
+
+    /// <summary>The verified pin of <paramref name="instanceId"/> below <paramref name="pinRoot"/>, or null when the
+    /// instance has no pin (the registered build runs). Throws (nothing may be loaded) when the pin, the pin or build
+    /// root, the build folder or one of its two assemblies is a link or junction, a pinned file is missing, or the
+    /// SHA-256 of Etch.Plugin.dll / Etch.ProviderData.dll differs from the pin.</summary>
+    public static Resolved? Resolve(string instanceId, string pinRoot, string buildRoot)
+    {
+        var pinPath = Path.Combine(pinRoot, instanceId + ".json");
+        if (!File.Exists(pinPath))
+            return null;
+        RefuseLink(pinRoot);
+        RefuseLink(pinPath);
+        var pin = Parse(instanceId, File.ReadAllBytes(pinPath));
+        var folder = Path.Combine(buildRoot, pin.ReleaseId);
+        var host = Path.Combine(folder, HostFileName);
+        var provider = Path.Combine(folder, ProviderFileName);
+        foreach (var path in new[] { buildRoot, folder, host, provider })
+            RefuseLink(path);
+        RequireSha256(host, pin.HostSha256);
+        RequireSha256(provider, pin.ProviderSha256);
+        return new Resolved(pin, folder, host);
+    }
+
+    private static void RefuseLink(string path)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path))
+            throw new InvalidDataException($"{path} named by the host pin is missing");
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException($"{path} is a link or junction; the host pin is not followed");
+    }
+
+    private static void RequireSha256(string path, string sha256)
+    {
+        using var stream = File.OpenRead(path);
+        if (!string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)), sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"{Path.GetFileName(path)} does not match the host pin SHA-256");
+    }
+
     /// <summary>The loaded host plugin assemblies that count as "the" host: the copy loaded into the host-pin context
     /// when there is one (the registered copy is then only the loader), otherwise every loaded Etch.Plugin copy (callers
     /// keep refusing ambiguity).</summary>

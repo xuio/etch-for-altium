@@ -631,6 +631,17 @@ static int Run(string[] args)
                 var result=raw["action_result"];
                 Console.WriteLine(new JsonObject{{"applies",applies},{"details",applies?PostJobOutcomeCore.Details(raw["action"]?.GetValue<string>()??"",raw["check_details"],result,raw["result_spilled"]?.GetValue<bool>()??false,result,starts,nows):null}}.ToJsonString());return 0;
             }
+            case "host-pin-resolve":
+            {
+                // Input: {instance_id, pin_root, build_root} -> {state:"none"} | {state:"pinned", release_id, folder} | {error}:
+                // the pin + build checks (links, missing files, SHA-256) the registered build runs before loading a pinned build.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                string Text(string key)=>raw[key]?.GetValue<string>()??"";
+                try{var resolved=HostPinCore.Resolve(Text("instance_id"),Text("pin_root"),Text("build_root"));
+                    Console.WriteLine((resolved is null?new JsonObject{{"state","none"}}:new JsonObject{{"state","pinned"},{"release_id",resolved.Pin.ReleaseId},{"folder",resolved.Folder}}).ToJsonString());}
+                catch(Exception ex) when(ex is InvalidDataException or IOException or UnauthorizedAccessException){Console.WriteLine(new JsonObject{{"error",ex.Message}}.ToJsonString());}
+                return 0;
+            }
             case "host-pin-parse":
             {
                 // Input: {instance_id, pin:{...}} -> {release_id} or {error}; the rule the registered build applies at Altium start.

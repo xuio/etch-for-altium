@@ -1,7 +1,6 @@
 using System.IO;
 using System.Reflection;
 using System.Runtime.Loader;
-using System.Security.Cryptography;
 using DXP;
 using Etch.ProviderData;
 
@@ -27,21 +26,11 @@ internal static class HostPin
         string id;
         try { id = ServerConfig.InstanceId; }
         catch (Exception) { return null; }   // the registered build reports the bad instance id itself
-        var pinPath = HostPinCore.PinPath(id);
-        if (!File.Exists(pinPath))
-            return null;
         try
         {
-            RefuseLink(pinPath);
-            var pin = HostPinCore.Parse(id, File.ReadAllBytes(pinPath));
-            var folder = Path.Combine(HostPinCore.BuildRoot, pin.ReleaseId);
-            var host = Path.Combine(folder, HostPinCore.HostFileName);
-            var provider = Path.Combine(folder, HostPinCore.ProviderFileName);
-            foreach (var path in new[] { HostPinCore.BuildRoot, folder, host, provider })
-                RefuseLink(path);
-            Require(host, pin.HostSha256);
-            Require(provider, pin.ProviderSha256);
-            var assembly = new PinLoadContext(folder).LoadFromAssemblyPath(host);
+            if (HostPinCore.Resolve(id, HostPinCore.PinRoot, HostPinCore.BuildRoot) is not { } resolved)
+                return null;
+            var assembly = new PinLoadContext(resolved.Folder).LoadFromAssemblyPath(resolved.HostPath);
             var factory = assembly.GetType("CSharpPlugin.PluginFactory", throwOnError: true)!; // etch-self-reflection
             var invoke = factory.GetMethod("InvokePluginFactory", BindingFlags.Instance | BindingFlags.Public) // etch-self-reflection
                 ?? throw new InvalidOperationException("the pinned build has no PluginFactory.InvokePluginFactory");
@@ -53,19 +42,6 @@ internal static class HostPin
             _error = (ex is TargetInvocationException { InnerException: { } inner } ? inner : ex).Message;
             return null;
         }
-    }
-
-    private static void RefuseLink(string path)
-    {
-        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-            throw new IOException($"{path} is a link or junction; the host pin is not followed");
-    }
-
-    private static void Require(string path, string sha256)
-    {
-        using var stream = File.OpenRead(path);
-        if (!string.Equals(Convert.ToHexString(SHA256.HashData(stream)), sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"{Path.GetFileName(path)} does not match the host pin SHA-256");
     }
 
     /// <summary><c>/v1/health</c> <c>host_build</c>: the loaded build, where it came from, the registered build, this
