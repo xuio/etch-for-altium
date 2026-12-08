@@ -136,9 +136,7 @@ def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "defa
             selected += " -Previous"
         if mode == "install":   # the health check after the install probes the client's target URL
             host = target.rsplit("@", 1)[-1]
-            base = (_settings_url() or f"https://{host}:8766").split("/instances/", 1)[0]
-            # A named instance answers below /instances/<id>; the host root is the default instance.
-            selected += f" -BaseUri {base if instance_id == 'default' else f'{base}/instances/{instance_id}'}"
+            selected += f" -BaseUri {_instance_base_uri(_settings_url() or f'https://{host}:8766', instance_id)}"
         output = _run(["ssh", "-o", "BatchMode=yes", target,
                        f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{staging}\\{script}\" "
                        f"-Archive \"{staging}\\etch-dev.tar.gz\"{selected}"])
@@ -171,7 +169,7 @@ def host_build_check(health: dict) -> tuple[str, str, str, str] | None:
     unreadable = sorted(str(name) for name, release in pins.items() if not release)
     if unreadable:
         return ("warn", "host build", f"{loaded} ({build.get('source')}); unreadable host pin(s): {', '.join(unreadable)}",
-                "re-install those instances with `etch dev install --instance <id>` or `--previous`")
+                "re-install those instances with `etch dev install --instance <id>` or `--previous` (an unreadable pin is set aside)")
     differing = {str(name): str(release) for name, release in sorted(pins.items()) if release != registered}
     if differing:
         return ("warn", "host build", f"{loaded} ({build.get('source')}); instances on their own build: "
@@ -263,6 +261,13 @@ def dev_reload_refusal(health: dict | None) -> str | None:
     return None
 
 
+def _instance_base_uri(url: str, instance_id: str) -> str:
+    """The URL the dev install probes for ``instance_id``: a named instance answers below ``/instances/<id>``, the host
+    root is the default instance (whatever instance path the client's settings URL names)."""
+    base = url.split("/instances/", 1)[0]
+    return base if instance_id == "default" else f"{base}/instances/{instance_id}"
+
+
 def _settings_url() -> str | None:
     """The selected target's base URL from the client settings, or None."""
     try:
@@ -322,8 +327,10 @@ def _dev_deploy_local(script: str, host_incoming: str, instance_id: str, *, prev
             arguments += ["-InstanceId", instance_id]
         if previous:
             arguments.append("-Previous")
-        if script == "etch-dev-install-host.ps1" and (base_uri := _settings_url()):
-            arguments += ["-BaseUri", base_uri]   # local listener from server.json (http://127.0.0.1:8766 by default)
+        if script == "etch-dev-install-host.ps1" and ((settings := _settings_url()) or instance_id != "default"):
+            # Local listener from the settings URL (the script's default http://127.0.0.1:8766 otherwise), with the
+            # same instance path as the remote mode: the host root answers as 'default'.
+            arguments += ["-BaseUri", _instance_base_uri(settings or "http://127.0.0.1:8766", instance_id)]
         done = etch_platform.run_powershell(str(staging / script), file=True, arguments=arguments)
     finally:
         shutil.rmtree(staging, ignore_errors=True)

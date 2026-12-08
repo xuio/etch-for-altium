@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import types
 from pathlib import Path
 
 import pytest
@@ -265,7 +266,7 @@ def test_instance_install_refuses_when_the_registered_build_cannot_read_pins():
     plugin = (WINDOWS / "install-plugin.ps1").read_text(encoding="utf-8")
     install = plugin[plugin.index("if($InstanceId){\n    Assert-EtchRegisteredHostReadsPins"):plugin.index("$extensionRoot = Join-Path")]
     assert install.index("Assert-EtchRegisteredHostReadsPins") < install.index("New-EtchDirectoryNoLink $folder")
-    swap = plugin[plugin.index("        if($previousPin){"):plugin.index("        if(-not $currentPin){throw")]
+    swap = plugin[plugin.index("        if($previousPin){"):plugin.index("        if(-not $currentPin){\n")]
     assert swap.index("Assert-EtchRegisteredHostReadsPins") < swap.index("Write-EtchFileNoFollow $pinPath")
     assert "No pin was written." in plugin
     # The dev install refuses from the running instance's health before any process is stopped or anything unpacked.
@@ -286,6 +287,25 @@ def test_dev_install_probes_the_named_instance_url(monkeypatch, settings, instan
     calls = remote_deploy(monkeypatch, settings=settings, instance_id=instance)
     run = next(" ".join(c) for c in calls if "-File" in " ".join(c)) + " "
     assert expected in run
+
+
+@pytest.mark.parametrize("settings, instance, expected", [
+    ("http://127.0.0.1:8766", "par8", "http://127.0.0.1:8766/instances/par8"),
+    ("http://127.0.0.1:8766/instances/par2", "par8", "http://127.0.0.1:8766/instances/par8"),
+    (None, "par8", "http://127.0.0.1:8766/instances/par8"),
+    ("http://127.0.0.1:8766/instances/par2", "default", "http://127.0.0.1:8766"),
+    (None, "default", None),
+])
+def test_local_dev_install_probes_the_named_instance_url(monkeypatch, tmp_path, settings, instance, expected):
+    # Local mode runs the real _dev_deploy_local up to PowerShell; only the PowerShell call is faked.
+    from etch_for_altium import etch_platform
+    calls = []
+    monkeypatch.setattr(etch_ops, "_settings_url", lambda: settings)
+    monkeypatch.setattr(etch_platform, "run_powershell", lambda script, *, file, arguments, timeout=None: calls.append(arguments)
+                        or types.SimpleNamespace(returncode=0, stdout='{"status": "installed"}', stderr=""))
+    etch_ops._dev_deploy_local("etch-dev-install-host.ps1", str(tmp_path / "incoming"), instance)
+    args = calls[0]
+    assert (args[args.index("-BaseUri") + 1] if "-BaseUri" in args else None) == expected
 
 
 def test_settings_url_keeps_an_instance_path(monkeypatch):

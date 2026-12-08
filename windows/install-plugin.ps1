@@ -26,7 +26,9 @@ param(
     # only this instance. The registered build loads the pinned one at that instance's next Altium start.
     [ValidatePattern('^(default|[a-z][a-z0-9-]{0,31})$')][string]$InstanceId = '',
     # With -InstanceId: swap back to the previous pin (or, without one, remove the pin = back to the shared build).
-    [switch]$Previous
+    [switch]$Previous,
+    # With -InstanceId: remove the pin (back to the shared build) even when a previous pin exists.
+    [switch]$Unpin
 )
 $ErrorActionPreference = 'Stop'
 # >>> etch-nofollow (the same block in every script that writes while elevated; a test keeps the copies identical)
@@ -315,7 +317,8 @@ else{
     if($candidates.Count-ne 1){throw "Expected exactly one active Altium extension registry containing IPC Footprint Generator; found $($candidates.Count). Supply -AltiumExtensionRoot explicitly."}
     $registry=$candidates[0]
 }
-if($Previous -and -not $InstanceId){throw '-Previous goes with -InstanceId.'}
+if(($Previous -or $Unpin) -and -not $InstanceId){throw '-Previous and -Unpin go with -InstanceId.'}
+if($Previous -and $Unpin){throw 'Use -Previous or -Unpin, not both.'}
 # Per-instance host pins need pin-aware builds on both sides. The registered (shared) Etch.Plugin.dll loads the pin, the
 # pinned build runs next to it, and an older build (1.8.4 and before) does neither: it ignores pins, and pinned it
 # breaks the single-host lookups. "Pin-aware" = the build carries the failed-pinned-start release hook (the loader and
@@ -329,7 +332,7 @@ function Assert-EtchRegisteredHostReadsPins{
     if(-not(Test-EtchHostReadsPins $dll)){throw "The registered shared host build $($items[0]) predates per-instance host pins and would ignore a pin; do one shared install of a pin-aware build first. No pin was written."}
 }
 $hostSource=Join-Path $BuildOutput "$hrid.dll"
-if(-not $Previous -and (Test-Path -LiteralPath $hostSource -PathType Leaf)){
+if(-not $Previous -and -not $Unpin -and (Test-Path -LiteralPath $hostSource -PathType Leaf)){
     if($InstanceId){
         if(-not(Test-EtchHostReadsPins $hostSource)){throw "The build to pin ($hostSource) predates per-instance host pins: pinned next to the registered build it would break the host lookups. Pin a pin-aware build; nothing was changed."}
         Assert-EtchRegisteredHostReadsPins
@@ -360,8 +363,17 @@ if($InstanceId){
         if($null -eq (Get-EtchPathAttributes $Path)){return $null}
         $null=Assert-EtchNoLink $Path
         $bytes=[IO.File]::ReadAllBytes($Path)
-        $value=[Text.Encoding]::UTF8.GetString($bytes)|ConvertFrom-Json
-        if($value.schema -ne 'org.etch.host-pin' -or $value.instance_id -ne $InstanceId -or "$($value.release_id)" -notmatch '^[A-Za-z0-9_.-]{1,96}$'){throw "Refusing ${Path}: it is not a host pin of instance '$InstanceId'."}
+        try{
+            $value=[Text.Encoding]::UTF8.GetString($bytes)|ConvertFrom-Json
+            if($value.schema -ne 'org.etch.host-pin' -or $value.instance_id -ne $InstanceId -or "$($value.release_id)" -notmatch '^[A-Za-z0-9_.-]{1,96}$'){throw "it is not a host pin of instance '$InstanceId'"}
+        }catch{
+            # An unreadable pin never blocks the repair (a fresh install, -Previous or -Unpin): it is set aside as
+            # <id>.bad.json (never read by the loader, ids have no dot), reported in the receipt and treated as absent.
+            $bad=Join-Path $pinRoot "$InstanceId.bad.json"
+            $null=Move-EtchFileNoFollow $Path $bad
+            $script:setAsidePins+=@("$([IO.Path]::GetFileName($Path)) -> $([IO.Path]::GetFileName($bad)): $($_.Exception.Message)")
+            return $null
+        }
         [pscustomobject]@{bytes=$bytes;release_id="$($value.release_id)"}
     }
     # The instance's staged worker (worker\current) always matches its host build: written from the same folder.
@@ -372,16 +384,35 @@ if($InstanceId){
             if(Test-Path -LiteralPath $file -PathType Leaf){$null=Copy-EtchFileNoFollow $file (Join-Path $current $name)}
         }
     }
+    # Back on the shared build: a named instance's staged worker would outrank the worker next to the registered build
+    # (also after the NEXT shared install: old worker on a new host), so it is removed and the host's own worker runs.
+    # The default instance's worker\current is the shared one every shared install writes: it gets the registered worker.
+    function Get-EtchRegisteredRelease{
+        $registered=@(([xml][IO.File]::ReadAllText($registry.FullName)).Extensions.Item|Where-Object{$_.HRID -eq $hrid}|ForEach-Object{"$($_.Path)"})
+        if($registered.Count -ne 1 -or -not(Test-Path -LiteralPath (Join-Path $registered[0] 'Etch.Worker.dll'))){throw "No single registered $hrid release with a worker in $($registry.FullName); the pin was kept."}
+        $registered[0]
+    }
+    function Reset-EtchInstanceWorker([string]$Registered){
+        if($InstanceId -eq 'default'){Write-EtchInstanceWorker $Registered;return}
+        $current=Join-Path $instanceConfigRoot 'worker\current'
+        if($null -eq (Get-EtchPathAttributes $current)){return}
+        $null=Assert-EtchNoLink $current
+        foreach($name in @('Etch.Worker.dll','Etch.ProviderData.dll','Etch.Worker.pdb')){
+            $file=Join-Path $current $name
+            if($null -ne (Get-EtchPathAttributes $file)){Remove-Item -LiteralPath $file -Force}
+        }
+    }
     function Write-EtchHostPinReceipt([string]$Action,[string]$Release,[string]$Before){
         $receipt=[ordered]@{schema='org.etch.host-pin-install';version='1.0.0';status=$Action;installed_utc=(Get-Date).ToUniversalTime().ToString('o')
             instance_id=$InstanceId;release_id=$Release;previous_release_id=$Before;pin_path=$pinPath;registry_changed=$false
-            build_folder=$(if($Release){Join-Path $buildRoot $Release}else{$null});runtime_user=$RuntimeUser}
+            build_folder=$(if($Release){Join-Path $buildRoot $Release}else{$null});runtime_user=$RuntimeUser;set_aside_pins=@($script:setAsidePins)}
         $null=Write-EtchTextNoFollow $ReceiptPath ($receipt|ConvertTo-Json -Depth 6)
         $receipt|ConvertTo-Json -Depth 6
     }
+    $script:setAsidePins=@()
     $currentPin=Read-EtchHostPin $pinPath
-    if($Previous){
-        $previousPin=Read-EtchHostPin $previousPinPath
+    if($Previous -or $Unpin){
+        $previousPin=if($Previous){Read-EtchHostPin $previousPinPath}else{$null}
         if($previousPin){
             Assert-EtchRegisteredHostReadsPins
             if($null -eq (Get-EtchPathAttributes (Join-Path $buildRoot $previousPin.release_id))){throw "The previous host build $($previousPin.release_id) is gone from $buildRoot; nothing was changed."}
@@ -391,13 +422,16 @@ if($InstanceId){
             Write-EtchInstanceWorker (Join-Path $buildRoot $previousPin.release_id)
             return Write-EtchHostPinReceipt 'restored' $previousPin.release_id $(if($currentPin){$currentPin.release_id}else{$null})
         }
-        if(-not $currentPin){throw "Instance '$InstanceId' has neither a host pin nor a previous one: it already runs the shared build."}
+        if(-not $currentPin){
+            # Only an unreadable pin was there: setting it aside already put the instance back on the shared build.
+            if($script:setAsidePins.Count){Reset-EtchInstanceWorker (Get-EtchRegisteredRelease);return Write-EtchHostPinReceipt 'unpinned' $null $null}
+            throw "Instance '$InstanceId' has $(if($Unpin){'no host pin'}else{'neither a host pin nor a previous one'}): it already runs the shared build."
+        }
         # No previous pin: back to the shared (registered) build; the removed pin becomes the previous one.
-        $registered=@(([xml][IO.File]::ReadAllText($registry.FullName)).Extensions.Item|Where-Object{$_.HRID -eq $hrid}|ForEach-Object{"$($_.Path)"})
-        if($registered.Count -ne 1 -or -not(Test-Path -LiteralPath (Join-Path $registered[0] 'Etch.Worker.dll'))){throw "No single registered $hrid release with a worker in $($registry.FullName); the pin was kept."}
+        $registered=Get-EtchRegisteredRelease
         $null=Write-EtchFileNoFollow $previousPinPath $currentPin.bytes
         Remove-Item -LiteralPath $pinPath -Force
-        Write-EtchInstanceWorker $registered[0]
+        Reset-EtchInstanceWorker $registered
         return Write-EtchHostPinReceipt 'unpinned' $null $currentPin.release_id
     }
 }
