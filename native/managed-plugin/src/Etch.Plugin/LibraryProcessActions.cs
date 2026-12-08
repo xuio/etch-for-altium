@@ -184,20 +184,36 @@ internal static class LibraryProcessActions
             .Select(file => (object)new { name = Path.GetFileName(file), bytes = new FileInfo(file).Length })
             .ToArray();
 
-    /// <summary>The report file plus every companion Altium writes next to it (Browser style: name_N.html and
-    /// images): all files in the folder whose name starts with the report's file stem.</summary>
+    /// <summary>The report file plus every companion Altium writes next to it: files whose name starts with the
+    /// report's stem (Browser style name_N.html) and every same-folder file those HTML/.doc pages reference
+    /// (Document style writes randomly named .wmf images, Browser style .jpg images).</summary>
     internal static string[] ReportFileSet(string output)
     {
+        var directory = Path.GetDirectoryName(output)!;
         var stem = Path.GetFileNameWithoutExtension(output);
-        return Directory.EnumerateFiles(Path.GetDirectoryName(output)!)
-            .Where(file => Path.GetFileName(file).StartsWith(stem, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray();
+        var pages = Directory.EnumerateFiles(directory)
+            .Where(file => Path.GetFileName(file).StartsWith(stem, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var referenced = pages
+            .Where(file => Path.GetExtension(file) is var ext && (ext.Equals(".html", StringComparison.OrdinalIgnoreCase) || ext.Equals(".doc", StringComparison.OrdinalIgnoreCase)))
+            .SelectMany(file => ReferencePattern.Matches(File.ReadAllText(file)).Select(match => Path.Combine(directory, match.Groups[1].Value)))
+            .Where(File.Exists);
+        return pages.Concat(referenced).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray();
     }
+
+    private static readonly System.Text.RegularExpressions.Regex ReferencePattern =
+        new("(?:src|href)=\"([^\"/\\\\:?#]+)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     private static ActionDialogPolicy.Event[] DispatchWithPolicy(IClient client, string action, string process, string processParameters, ActionDialogPolicy.Allow[] allows)
     {
-        using var policy = ActionDialogPolicy.Start(action, allows, TimeSpan.FromSeconds(180));
         var parameters = processParameters;
+        if (allows.Length == 0)
+        {
+            // No dialog is expected: the always-on dialog monitor still stops on anything that appears.
+            NativeProcessPolicy.Dispatch(client, process, ref parameters, IClientHelper.GetCurrentView(client));
+            System.Windows.Forms.Application.DoEvents();
+            return [];
+        }
+        using var policy = ActionDialogPolicy.Start(action, allows, TimeSpan.FromSeconds(180));
         NativeProcessPolicy.Dispatch(client, process, ref parameters, IClientHelper.GetCurrentView(client));
         System.Windows.Forms.Application.DoEvents();
         return policy.Complete(TimeSpan.FromMilliseconds(800));

@@ -65,3 +65,14 @@ def test_make_from_board_never_touches_a_project_and_verifies_the_reopened_libra
     assert "AddLibraryToProject=False" in make
     assert '"MAKE_LIBRARY_MUTATED_BOARD"' in make and '"MAKE_LIBRARY_INCOMPLETE"' in make
     assert "ReadFootprintNames(server, output)" in make and "CloseDiscarding(client, output)" in make
+
+
+def test_report_file_set_follows_the_pages_image_references():
+    file_set = _section("internal static string[] ReportFileSet(", "private static ActionDialogPolicy.Event[] DispatchWithPolicy(")
+    assert "StartsWith(stem" in file_set and "ReferencePattern.Matches(File.ReadAllText(file))" in file_set
+    assert '".doc"' in file_set and '".html"' in file_set and ".Where(File.Exists)" in file_set
+
+
+def test_dispatch_without_declared_dialogs_does_not_build_an_empty_allow_list():
+    dispatch = _section("private static ActionDialogPolicy.Event[] DispatchWithPolicy(", "private static object[] Dialogs(")
+    assert dispatch.index("if (allows.Length == 0)") < dispatch.index("ActionDialogPolicy.Start(")
