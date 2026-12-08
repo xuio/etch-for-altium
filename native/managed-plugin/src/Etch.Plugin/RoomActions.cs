@@ -691,12 +691,16 @@ internal static class RoomActions
                 var coordinateAt = Point(props, "at_nm");
                 coordinate.SetState_XLocation(NativeUnits.NanometersToCoord(coordinateAt[0]));
                 coordinate.SetState_YLocation(NativeUnits.NanometersToCoord(coordinateAt[1]));
-                if (props.TryGetProperty("size_nm", out _))
-                    coordinate.SetState_Size(NativeUnits.NanometersToCoord(RequiredInteger(props, "size_nm")));
-                if (props.TryGetProperty("line_width_nm", out _))
-                    coordinate.SetState_LineWidth(NativeUnits.NanometersToCoord(RequiredInteger(props, "line_width_nm")));
-                if (props.TryGetProperty("text_height_nm", out _))
-                    coordinate.SetState_TextHeight(NativeUnits.NanometersToCoord(RequiredInteger(props, "text_height_nm")));
+                // Altium's own defaults when not given (10 mil cross, 10 mil line, 60 mil text, 10 mil stroke), then let the
+                // coordinate build its child tracks + text: without children it is dropped on save (live 12-08).
+                coordinate.SetState_Size(NativeUnits.NanometersToCoord(props.TryGetProperty("size_nm", out _) ? RequiredInteger(props, "size_nm") : 254000));
+                coordinate.SetState_LineWidth(NativeUnits.NanometersToCoord(props.TryGetProperty("line_width_nm", out _) ? RequiredInteger(props, "line_width_nm") : 254000));
+                coordinate.SetState_TextHeight(NativeUnits.NanometersToCoord(props.TryGetProperty("text_height_nm", out _) ? RequiredInteger(props, "text_height_nm") : 1524000));
+                coordinate.SetState_TextWidth(NativeUnits.NanometersToCoord(254000));
+                coordinate.SetState_Rotation(0);
+                coordinate.SetState_XSizeYSize_1();
+                // The location setters alone are not saved (reopen read [0, 0], live 12-09): move the built group, children included.
+                primitive.MoveToXY(NativeUnits.NanometersToCoord(coordinateAt[0]), NativeUnits.NanometersToCoord(coordinateAt[1]));
                 break;
         }
         var netName = JsonFields.String(props, "net_name");

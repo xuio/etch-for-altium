@@ -10,8 +10,8 @@ namespace Etch.Plugin;
 /// <c>pcb.primitives.inspect</c> lists free (not component, polygon, dimension or coordinate owned) text, fills, regions
 /// and coordinates. <c>pcb.primitives.apply</c> places keyed text, fills and regions (the key owns the object through the native
 /// UnionIndex, prefix "primitives") and removes keyed or listed ones (coordinates too); a re-run with the same geometry
-/// changes nothing. Placing a coordinate is refused (PRIMITIVE_COORDINATE_NOT_PERSISTED): Altium does not save one made
-/// through the object API.
+/// changes nothing. Coordinates are built with their child tracks/text (SetState_XSizeYSize) and then moved (MoveToXY):
+/// a bare coordinate with only the location setters is dropped on save, or reopens at [0, 0] (live 12-08/12-09).
 /// Geometry is written by <see cref="RoomActions.CreateGeometry"/> and read back by <see cref="RoomActions.GeometryMatches"/>.
 /// <c>pcb.assembly_designators.apply</c> adds one component-owned ".Designator" string per component on the
 /// mechanical layer of kind Assembly Top/Bottom (or named layers), centred on the component and sized to it.
@@ -334,10 +334,13 @@ internal static class PcbPrimitiveActions
                         props["name"] = name;
                     break;
                 case "coordinate":
-                    // Live 2026-12-08 (par4, WiFi.PcbDoc copy, job e3c96fa3): an object-API coordinate is on the board in
-                    // memory but Altium does not write it on save (reopen count 0). Refuse instead of losing it silently;
-                    // existing coordinates stay listable (inspect) and removable by id.
-                    throw new ApiException(422, "PRIMITIVE_COORDINATE_NOT_PERSISTED", key, new { hint = "Coordinates placed through the object API are not saved by Altium; place a text (and fill) marker instead. Existing coordinates can be listed with pcb.primitives.inspect and removed by id." });
+                    JsonFields.Only(item, "coordinate item", "key", "kind", "layer", "locked", "at_nm", "size_nm", "text_height_nm");
+                    props["at_nm"] = PointNode(item, "at_nm");
+                    if (item.TryGetProperty("size_nm", out _))
+                        props["size_nm"] = Integer(item, "size_nm", 0);
+                    if (item.TryGetProperty("text_height_nm", out _))
+                        props["text_height_nm"] = Integer(item, "text_height_nm", 0);
+                    break;
                 default:
                     throw new ApiException(400, "PRIMITIVE_KIND_INVALID", kind, new { allowed = Kinds });
             }
@@ -401,6 +404,7 @@ internal static class PcbPrimitiveActions
         var backup = PcbTopologyActions.Backup(context.Path);
         try
         {
+            var placed = new List<(PCB.IPCB_Text Text, Fit Fit)>();
             context.Server.PreProcess();
             try
             {
@@ -426,9 +430,11 @@ internal static class PcbPrimitiveActions
                     Place(text, fit, isBottom);
                     if (existing is not null)
                         ((PCB.IPCB_Primitive)text).EndModify();
+                    placed.Add((text, fit));
                 }
             }
             finally { context.Server.PostProcess(); }
+            var centring = placed.Select(item => Centre(item.Text, item.Fit)).GroupBy(passes => passes).ToDictionary(group => group.Key.ToString(), group => group.Count());
             // Save/reopen destroys every object of the old board: read the names now, never touch `component` after it.
             var names = work.Select(item => Designator(item.Component)).ToArray();
             PcbTopologyActions.SaveReopen(client, context);
@@ -463,6 +469,7 @@ internal static class PcbPrimitiveActions
                 layers,
                 summary,
                 changes = compactRows,
+                centring_passes = centring,
                 authority = AssemblyAuthority
             };
         }
@@ -574,12 +581,28 @@ internal static class PcbPrimitiveActions
         rect.SetState_Rotation(fit.Rotation);
         rect.SetState_XLocation(NativeUnits.NanometersToCoord(fit.CenterX));
         rect.SetState_YLocation(NativeUnits.NanometersToCoord(fit.CenterY));
-        // Centre the drawn string (the designator, not ".Designator") on the body: shift by the box centre offset.
-        var box = PCB.IPCB_PrimitiveHelper.BoundingRectangle(text);
-        var dx = NativeUnits.NanometersToCoord(fit.CenterX) - (box.X1 + (box.X2 - box.X1) / 2);
-        var dy = NativeUnits.NanometersToCoord(fit.CenterY) - (box.Y1 + (box.Y2 - box.Y1) / 2);
-        rect.SetState_XLocation(rect.GetState_XLocation() + dx);
-        rect.SetState_YLocation(rect.GetState_YLocation() + dy);
+        // No centring here: the bounding box is stale right after the setters (measured 12-08: the shift doubled the position).
+    }
+
+    // Centre the drawn string (the designator, not ".Designator") on the body after PostProcess, when the box is fresh.
+    // Returns the number of passes used (0 = already centred); stops after 3 passes and leaves the mismatch to readback.
+    static int Centre(PCB.IPCB_Text text, Fit fit)
+    {
+        var rect = (PCB.IPCB_RectangularPrimitive)text;
+        for (var pass = 0; pass < 3; pass++)
+        {
+            if (Fits(text, fit))
+                return pass;
+            var box = PCB.IPCB_PrimitiveHelper.BoundingRectangle(text);
+            var dx = NativeUnits.NanometersToCoord(fit.CenterX) - (box.X1 + (box.X2 - box.X1) / 2);
+            var dy = NativeUnits.NanometersToCoord(fit.CenterY) - (box.Y1 + (box.Y2 - box.Y1) / 2);
+            ((PCB.IPCB_Primitive)text).BeginModify();
+            rect.SetState_XLocation(rect.GetState_XLocation() + dx);
+            rect.SetState_YLocation(rect.GetState_YLocation() + dy);
+            ((PCB.IPCB_Primitive)text).EndModify();
+            ((PCB.IPCB_Primitive)text).GraphicallyInvalidate();
+        }
+        return Fits(text, fit) ? 3 : -1;
     }
 
     static object Measured(PCB.IPCB_Text text)
