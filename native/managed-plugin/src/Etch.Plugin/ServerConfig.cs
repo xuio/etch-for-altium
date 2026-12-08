@@ -33,7 +33,10 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
     bool WarmUpAtStart = true,
     // server.json "quietBatchWrites": mutating batch jobs (bulk, change sets, applies) run with Altium's screen updates
     // suspended (never jobs that render or capture); always restored when the job ends.
-    bool QuietBatchWrites = true)
+    bool QuietBatchWrites = true,
+    // server.json "ownerApprovedActions": exact names of the host-changing actions the owner turned on for this
+    // instance (OwnerApprovedActions.Actions); null/empty = all refused with OWNER_APPROVAL_REQUIRED.
+    string[]? OwnerApprovedActions = null)
 {
     /// <summary>Hard limit of retained worker generations (workerReloadBudget 1..this). Measured live on AD26 26.12: 46
     /// retained generations ran a full job mix without fault; the lifecycle memory ceiling ends a chain earlier.</summary>
@@ -106,6 +109,8 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
         if ((config.CanaryActionAllowlist ?? []).Any(string.IsNullOrWhiteSpace) ||
            (config.CanaryActionAllowlist ?? []).Distinct(StringComparer.Ordinal).Count() != (config.CanaryActionAllowlist ?? []).Length)
             throw new InvalidDataException("CanaryActionAllowlist must contain unique non-empty exact action names.");
+        if (Etch.ProviderData.OwnerApprovedActions.ConfigProblem(config.OwnerApprovedActions) is { } ownerProblem)
+            throw new InvalidDataException(ownerProblem);
         if (config.LifecycleMemoryCeilingBytes is < 536_870_912L or > 68_719_476_736L)
             throw new InvalidDataException("LifecycleMemoryCeilingBytes must be between 512 MiB and 64 GiB.");
         if (config.LifecycleMaximumOpenDocuments is < 1 or > 1024)

@@ -35,7 +35,8 @@
       "params": {
         "allow_other_altium": "value",
         "changes": "value"
-      }
+      },
+      "restricted": "owner-approved"
     },
     {
       "action": "altium.settings.backup_probe",
@@ -4774,7 +4775,8 @@
       "family": "system",
       "maturity": "available",
       "mutating": false,
-      "params": {}
+      "params": {},
+      "restricted": "owner-approved"
     },
     {
       "action": "system.messages_canary",
@@ -4900,7 +4902,8 @@
         "pcblib_path": "design-doc",
         "project_path": "design-doc",
         "schlib_path": "design-doc"
-      }
+      },
+      "restricted": "owner-approved"
     },
     {
       "action": "system.upgrade_gate.status",

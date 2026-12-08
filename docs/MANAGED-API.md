@@ -4015,6 +4015,8 @@ evaluation or multi-board behaviour (rule sets, advanced/dynamic pour, true-arc
 rendering, zero solder-mask expansion, Z-axis clearance, OpenCASCADE MBA engine,
 polygon repour mode). `etch upgrade check` records the engine settings in its receipt.
 
+`altium.settings.apply`, `system.fault_canary` and `system.upgrade_gate.run` run only on an instance whose `server.json` lists them in `ownerApprovedActions` (default: none); otherwise the job is refused with 403 `OWNER_APPROVAL_REQUIRED` before it is queued.
+
 `altium.settings.apply` takes `{section, key, from, to}` changes. Each `from` must
 equal the current value (`SETTINGS_STALE` otherwise), every write is read back,
 and a value Altium does not adopt (`SETTINGS_WRITE_NOT_ADOPTED`; for example

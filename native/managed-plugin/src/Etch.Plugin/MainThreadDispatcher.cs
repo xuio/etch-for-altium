@@ -100,6 +100,14 @@ internal sealed class MainThreadDispatcher
             {
                 action = request.Action
             });
+        // Host-changing actions (fault canary, upgrade-gate run, raw preference writes) run only where the owner
+        // listed them in this instance's server.json; no request field can turn them on.
+        if (OwnerApprovedActions.Refusal(request.Action, ServerConfig.Load().OwnerApprovedActions) is { } ownerRefusal)
+            throw new ApiException(403, OwnerApprovedActions.Code, ownerRefusal, new
+            {
+                action = request.Action,
+                host_key = OwnerApprovedActions.HostKey
+            });
         if (!capability.Maturity.StartsWith("available", StringComparison.Ordinal) &&
             !(capability.Maturity == "canary-required" && ServerConfig.Load().AllowsCanaryAction(request.Action)))
             throw new ApiException(409, "CAPABILITY_NOT_PROMOTED",

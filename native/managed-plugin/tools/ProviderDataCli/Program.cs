@@ -44,6 +44,20 @@ static int Run(string[] args)
                     results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "owner-approved-action":
+            {
+                // OwnerApprovedActions: the host refusal for --action against server.json ownerApprovedActions (--enabled ...).
+                var enabled = options.TryGetValue("enabled", out var on) ? on : [];
+                var action = Required(options, "action");
+                Console.WriteLine(new JsonObject
+                {
+                    ["guarded"] = OwnerApprovedActions.IsGuarded(action),
+                    ["refusal"] = OwnerApprovedActions.Refusal(action, enabled),
+                    ["config_problem"] = OwnerApprovedActions.ConfigProblem(enabled),
+                    ["code"] = OwnerApprovedActions.Code,
+                }.ToJsonString());
+                return 0;
+            }
             case "work-roots-partition":
             {
                 // server.json additionalWorkRoots against allowedRoots (EtchPaths.PartitionWorkRoots): kept + ignored.

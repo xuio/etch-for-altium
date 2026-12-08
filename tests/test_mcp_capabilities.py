@@ -23,6 +23,8 @@ PERSON_ONLY = {"model apply", "library.model_transform.apply", "release approve"
                "system.upgrade_gate.accept_canary", "schematic.sheet_book.accept",
                # A manual Altium qualification approves writes on the user's word
                "upgrade qualify",
+               # Host-changing actions run only where the owner turned them on (server.json ownerApprovedActions)
+               "system.fault_canary", "system.upgrade_gate.run", "altium.settings.apply", "settings set",
                # Wrappers that always run a person-only action inherit its step
                "sheets keep", "project complete", "etch_project_complete", "upgrade check",
                # Selftest runs a no-op library.converge on its fixture library
