@@ -82,6 +82,7 @@ internal static class ChangeSetActions
         string phase = "backup";
         JobProgress.Phase("Backing up the change set resources");
         string? current = null;
+        Dictionary<string, string> committedHashes;
         try
         {
             foreach (var resource in resources)
@@ -114,11 +115,13 @@ internal static class ChangeSetActions
             }
             phase = "close-reopen-verify";
             JobProgress.Phase("Closing, reopening and verifying");
-            var committedHashes = resources.ToDictionary(value => value.path, value => HashFile(value.path), StringComparer.OrdinalIgnoreCase);
+            committedHashes = resources.ToDictionary(value => value.path, value => HashFile(value.path), StringComparer.OrdinalIgnoreCase);
             foreach (var resource in resources)
             {
-                Close(client, resource.path);
-                if (resource.kind is "SchDoc" or "PcbDoc" or "SchLib" or "PcbLib")
+                // A document the user had open whose kind etch cannot reopen stays open (only its file hash is checked).
+                if (!ChangeSetEndCore.KeepOpenThroughVerify(resource.open, resource.kind))
+                    Close(client, resource.path);
+                if (ChangeSetEndCore.NativeReadback(resource.kind))
                 {
                     var server = resource.kind.StartsWith("Sch", StringComparison.Ordinal) ? "SCH" : "PCB";
                     if (IClientHelper.OpenDocument(client, server, resource.path) is null)
@@ -132,9 +135,47 @@ internal static class ChangeSetActions
                         actual = reopenedHash
                     });
             }
-            phase = "end";
-            var documentStates = resources.Select(resource => EndDocument(client, resource, committedHashes[resource.path])).ToArray();
-            return new
+        }
+        catch (Exception applyError)
+        {
+            var rollbackErrors = new List<object>();
+            foreach (var resource in resources)
+            {
+                try
+                {
+                    Close(client, resource.path);
+                    if (backups.TryGetValue(resource.path, out var backup))
+                    {
+                        File.Copy(backup, resource.path, true);
+                        if (HashFile(resource.path) != resource.sha256)
+                            throw new IOException("restored hash mismatch");
+                    }
+                }
+                catch (Exception ex) { rollbackErrors.Add(new { resource = resource.id, error = ex.Message }); }
+            }
+            // Documents the user had open are open again on the restored file; the ones the apply opened stay closed.
+            var rolledBackStates = resources.Select(resource => EndResource(client, resource, resource.sha256, rolledBack: true)).ToArray();
+            if (rollbackErrors.Count > 0)
+                throw new ApiException(500, "CHANGE_SET_ROLLBACK_FAILED", "Apply and rollback failed.", new
+                {
+                    phase,
+                    operation = current,
+                    apply_error = applyError.Message,
+                    rollback_errors = rollbackErrors,
+                    documents = rolledBackStates
+                });
+            throw new ApiException(422, "CHANGE_SET_APPLY_ROLLED_BACK", "The complete change set was restored.", new
+            {
+                phase,
+                operation = current,
+                error = applyError.Message,
+                backup_root = root,
+                documents = rolledBackStates
+            });
+        }
+        // Committed and verified: the end step never undoes the write; a failure is reported per document.
+        var documentStates = resources.Select(resource => EndResource(client, resource, committedHashes[resource.path], rolledBack: false)).ToArray();
+        return new
             {
                 status = "applied",
                 change_set_id = RequiredString(changeSet, "change_set_id"),
@@ -145,37 +186,6 @@ internal static class ChangeSetActions
                 backup_root = root,
                 authority = "managed SDK actions with all-resource file rollback"
             };
-        }
-        catch (Exception applyError)
-        {
-            var rollbackErrors = new List<object>();
-            foreach (var resource in resources)
-            {
-                try
-                {
-                    Close(client, resource.path);
-                    File.Copy(backups[resource.path], resource.path, true);
-                    if (HashFile(resource.path) != resource.sha256)
-                        throw new IOException("restored hash mismatch");
-                }
-                catch (Exception ex) { rollbackErrors.Add(new { resource = resource.id, error = ex.Message }); }
-            }
-            if (rollbackErrors.Count > 0)
-                throw new ApiException(500, "CHANGE_SET_ROLLBACK_FAILED", "Apply and rollback failed.", new
-                {
-                    phase,
-                    operation = current,
-                    apply_error = applyError.Message,
-                    rollback_errors = rollbackErrors
-                });
-            throw new ApiException(422, "CHANGE_SET_APPLY_ROLLED_BACK", "The complete change set was restored.", new
-            {
-                phase,
-                operation = current,
-                error = applyError.Message,
-                backup_root = root
-            });
-        }
     }
 
     private static JsonElement RequireChangeSet(JsonElement parameters)
@@ -195,6 +205,7 @@ internal static class ChangeSetActions
             throw new ApiException(400, "CHANGE_SET_RESOURCES_REQUIRED", "resources must be non-empty.");
         var config = ServerConfig.Load();
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = new List<Resource>();
         foreach (var value in values.EnumerateArray())
         {
@@ -203,6 +214,8 @@ internal static class ChangeSetActions
             if (!ids.Add(id))
                 throw new ApiException(400, "DUPLICATE_RESOURCE_ID", id);
             var path = config.RequireAllowedPath(RequiredString(value, "path"));
+            if (!paths.Add(path))
+                throw new ApiException(400, "DUPLICATE_RESOURCE_PATH", path);
             if (!File.Exists(path))
                 throw new ApiException(404, "RESOURCE_NOT_FOUND", path);
             var kind = RequiredString(value, "kind");
@@ -307,25 +320,42 @@ internal static class ChangeSetActions
             throw new ApiException(400, "DUPLICATE_ARRAY_ITEM", name);
         return result;
     }
-    /// <summary>The write's end, after the reopen readback: the file on disk is the committed one. A modified flag Altium
-    /// sets while reopening (nothing edited since the load) is cleared; a document the job opened is closed so the next job
-    /// starts clean; a document that was open before the apply stays open and its saved state is reported.</summary>
-    private static object EndDocument(IClient client, Resource resource, string committedHash)
+    /// <summary>The end of a change set for one resource (ChangeSetEndCore.Decide): a document the user had open is open
+    /// again (reopened when the end found it closed), one the apply opened is closed. A modified flag Altium sets while
+    /// reopening is cleared only while the file on disk is the expected one (committed, or restored after a rollback).
+    /// Never throws: a failure is reported as the resource's state.</summary>
+    private static object EndResource(IClient client, Resource resource, string expectedHash, bool rolledBack)
     {
-        var document = IClientHelper.GetDocumentByPath(client, resource.path);
+        var decision = ChangeSetEndCore.Decide(resource.open, resource.kind, rolledBack);
         var flagCleared = false;
-        if (document is not null && document.GetModified())
+        try
         {
-            if (!HashFile(resource.path).Equals(committedHash, StringComparison.OrdinalIgnoreCase))
-                throw new ApiException(422, "CHANGE_SET_REOPEN_HASH_MISMATCH", resource.path);
-            document.SetModified(false);
-            flagCleared = !document.GetModified();
+            var document = IClientHelper.GetDocumentByPath(client, resource.path);
+            if (decision.Reopen && document is null)
+            {
+                document = IClientHelper.OpenDocument(client, decision.OpenKind!, resource.path);
+                if (document is null)
+                    return EndReport(resource, ChangeSetEndCore.ReopenFailed, flagCleared, "open returned no document");
+            }
+            if (document is not null && document.GetModified() && HashFile(resource.path).Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+            {
+                document.SetModified(false);
+                flagCleared = !document.GetModified();
+            }
+            if (decision.Close && document is not null)
+                Close(client, resource.path);
+            var state = decision.UnavailableState is { } unavailable && document is null ? unavailable
+                : ChangeSetEndCore.State(resource.open, document is not null, document?.GetModified() ?? false);
+            return EndReport(resource, state, flagCleared, null);
         }
-        var state = ChangeSetEndCore.State(resource.open, document is not null, document?.GetModified() ?? false);
-        if (state == ChangeSetEndCore.Closed && document is not null)
-            Close(client, resource.path);
-        return new { resource.id, resource.path, open_before_apply = resource.open, state, reopen_flag_cleared = flagCleared };
+        catch (Exception error)
+        {
+            return EndReport(resource, decision.Close ? ChangeSetEndCore.CloseFailed : ChangeSetEndCore.ReopenFailed, flagCleared, error.Message);
+        }
     }
+
+    private static object EndReport(Resource resource, string state, bool flagCleared, string? error) =>
+        new { resource.id, resource.path, resource.kind, open_before_apply = resource.open, state, reopen_flag_cleared = flagCleared, error };
 
     private static void Close(IClient client, string path)
     {

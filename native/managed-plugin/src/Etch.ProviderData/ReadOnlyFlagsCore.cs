@@ -104,16 +104,51 @@ public static class PadModeCore
         item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : fallback;
 }
 
-/// <summary>How change_set.apply leaves each resource after its reopen readback.</summary>
+/// <summary>How change_set.apply leaves each resource at its end (after the reopen readback, or after a rollback).</summary>
 public static class ChangeSetEndCore
 {
     public const string Closed = "closed";
     public const string NotOpen = "not-open";
     public const string OpenSaved = "open-saved";
     public const string OpenModified = "open-modified";
+    public const string ReopenFailed = "reopen-failed";
+    public const string CloseFailed = "close-failed";
+    public const string ClosedNotReopenable = "closed-not-reopenable";
+
+    /// <summary>reopen: open the document again (with OpenKind) when the end finds it closed; close: close it;
+    /// UnavailableState: the state to report when a document the user had open cannot be reopened.</summary>
+    public sealed record Decision(bool Reopen, bool Close, string? OpenKind, string? UnavailableState);
+
+    /// <summary>The Altium document kind etch reopens a resource kind with; null when etch has no reopen route
+    /// (projects, packages, integrated libraries, harness and multi-board assembly files).</summary>
+    public static string? OpenKind(string kind) => kind switch
+    {
+        "SchDoc" or "SchLib" => "SCH",
+        "PcbDoc" or "PcbLib" => "PCB",
+        "OutJob" => "OUTPUTJOB",
+        "MbsDoc" => "SdDoc",
+        _ => null
+    };
+
+    /// <summary>Kinds whose readback reopens the saved file natively before the hash check.</summary>
+    public static bool NativeReadback(string kind) => kind is "SchDoc" or "PcbDoc" or "SchLib" or "PcbLib";
+
+    /// <summary>A user-opened document etch cannot reopen is not closed for the readback (its file hash is still checked).</summary>
+    public static bool KeepOpenThroughVerify(bool openBefore, string kind) => openBefore && OpenKind(kind) is null;
+
+    /// <summary>Same rule on success and after a rollback: what the user had open is open again, what the apply opened is
+    /// closed. The difference: after a rollback a user-opened document without a reopen route was closed to restore its
+    /// file, so it is reported closed-not-reopenable; on success it never left (KeepOpenThroughVerify).</summary>
+    public static Decision Decide(bool openBefore, string kind, bool rolledBack)
+    {
+        if (!openBefore)
+            return new(false, true, null, null);
+        var openKind = OpenKind(kind);
+        return new(openKind is not null, false, openKind, openKind is null && rolledBack ? ClosedNotReopenable : null);
+    }
 
     /// <summary>A document the apply opened is closed; one that was open before stays open (saved, or modified when
-    /// Altium would not clear the reopen flag); a resource kind the apply does not reopen is reported not open.</summary>
+    /// Altium would not clear the reopen flag); a resource that is not open is reported not open.</summary>
     public static string State(bool openBeforeApply, bool openNow, bool modifiedNow) =>
         !openNow ? NotOpen : !openBeforeApply ? Closed : modifiedNow ? OpenModified : OpenSaved;
 }

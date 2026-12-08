@@ -731,6 +731,8 @@ static int Run(string[] args)
                         "declared_paths" => new JsonArray(ReadOnlyFlagsCore.DeclaredPaths(E("params"), (c["extensions"] as JsonArray ?? []).Select(v => v!.GetValue<string>()).ToArray()).Select(v => (JsonNode?)v).ToArray()),
                         "missing_declared" => ReadOnlyFlagsCore.MissingIsDeclared(c["read"]!.GetValue<bool>(), S("missing"), c["declared"]!.AsArray().Select(v => v!.GetValue<string>())),
                         "pad_simple" => PadModeCore.SwitchBackToSimple(E("item")),
+                        "change_set_decide" => ChangeSetEndCore.Decide(c["open_before"]!.GetValue<bool>(), S("resource_kind")!, c["rolled_back"]!.GetValue<bool>()) is var d
+                            ? new JsonObject { ["reopen"] = d.Reopen, ["close"] = d.Close, ["open_kind"] = d.OpenKind, ["unavailable_state"] = d.UnavailableState, ["keep_open_through_verify"] = ChangeSetEndCore.KeepOpenThroughVerify(c["open_before"]!.GetValue<bool>(), S("resource_kind")!) } : null,
                         "change_set_end" => ChangeSetEndCore.State(c["open_before"]!.GetValue<bool>(), c["open_now"]!.GetValue<bool>(), c["modified_now"]!.GetValue<bool>()),
                         "silk_size_classes" => new JsonArray(SilkPlacementCore.SizeClasses(c["parts"]!.AsArray().Select(v => (v![0]!.GetValue<string>(), v[1]!.GetValue<long>(), v[2]!.GetValue<long>())))
                             .Select(v => (JsonNode?)new JsonObject { ["text_height_nm"] = v.TextHeightNm, ["stroke_width_nm"] = v.StrokeWidthNm, ["designators"] = new JsonArray(v.Designators.Select(d => (JsonNode?)d).ToArray()), ["changes"] = new JsonArray(v.Changes.Select(x => (JsonNode?)x.DeepClone()).ToArray()) }).ToArray()),

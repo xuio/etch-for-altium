@@ -145,3 +145,22 @@ def test_validate_placement_clears_the_drc_flag_only_through_the_guarded_restore
     body = body[:body.index("bool MainPassMatches(")]
     assert "SetModified(false)" not in body
     assert body.index("ReadOnlyJobFlags.Fingerprint(nativePath)") < body.index("PcbActions.RunDrc(") < body.index("ReadOnlyJobFlags.TryRestore(validated, nativePath")
+
+
+def _decide(open_before, kind, rolled_back):
+    return {"kind": "change_set_decide", "open_before": open_before, "resource_kind": kind, "rolled_back": rolled_back}
+
+
+def test_change_set_end_decision_per_kind_and_outcome():
+    kinds = ["SchDoc", "PcbDoc", "SchLib", "PcbLib", "OutJob", "MbsDoc", "PrjPcb", "MbaDoc", "Harness", "LibPkg", "IntLib"]
+    open_kind = {"SchDoc": "SCH", "SchLib": "SCH", "PcbDoc": "PCB", "PcbLib": "PCB", "OutJob": "OUTPUTJOB", "MbsDoc": "SdDoc"}
+    cases = [(b, k, r) for k in kinds for b in (True, False) for r in (False, True)]
+    got = check(*(_decide(b, k, r) for b, k, r in cases))
+    for (before, kind, rolled), d in zip(cases, got):
+        if not before:  # the apply opened it: close it, success or rollback
+            assert d == {"reopen": False, "close": True, "open_kind": None, "unavailable_state": None, "keep_open_through_verify": False}
+        elif kind in open_kind:  # the user had it open: open again, never closed at the end
+            assert d == {"reopen": True, "close": False, "open_kind": open_kind[kind], "unavailable_state": None, "keep_open_through_verify": False}
+        else:  # no reopen route: left open on success, reported after a rollback
+            assert d == {"reopen": False, "close": False, "open_kind": None,
+                         "unavailable_state": "closed-not-reopenable" if rolled else None, "keep_open_through_verify": True}

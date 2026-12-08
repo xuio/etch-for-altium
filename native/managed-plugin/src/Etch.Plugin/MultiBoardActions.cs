@@ -15,6 +15,9 @@ internal static partial class MultiBoardActions
         JsonFields.Only(parameters, "multiboard.inspect params", "path", "artifact_path", "include_native_contract");
         var path = PathValue(parameters, "path", mustExist: true);
         var openBefore = new HashSet<string>(WorkActions.OpenDocumentPaths(client), StringComparer.OrdinalIgnoreCase);
+        JsonObject? dependencies = null;
+        try
+        {
         var context = Open(client, path);
         var data = context.Module.GetDocumentDataByPath(path) ?? context.ServerDocument?.GetData() ?? throw new ApiException(422, "MULTIBOARD_DATA_UNAVAILABLE", path, new
         {
@@ -50,8 +53,17 @@ internal static partial class MultiBoardActions
             authority = "AD26 SystemDesigner server ISystemDesignServerModule/ISystemDesignServerDocument/ISdDocument typed native data model"
         };
         var node = JsonSerializer.SerializeToNode(result, JsonOptions.Default)!.AsObject();
-        node["dependencies"] = CloseOpenedDependencies(client, path, openBefore);
+        dependencies = CloseOpenedDependencies(client, path, openBefore);
+        node["dependencies"] = dependencies;
         return InspectionArtifacts.Complete(parameters, node);
+        }
+        finally
+        {
+            // A failed read still closes what it opened; this cleanup never masks the read's own error.
+            if (dependencies is null)
+                try { CloseOpenedDependencies(client, path, openBefore); }
+                catch (Exception) { }
+        }
     }
 
     /// <summary>Opening an MbsDoc makes Altium open documents it depends on. Those the inspection opened (not open before,
@@ -71,13 +83,15 @@ internal static partial class MultiBoardActions
                     closed.Add(opened);
                     continue;
                 }
-                catch (ApiException) { }
+                catch (Exception) { }
             }
             leased.Add(opened);
         }
+        string? leaseError = null;
         if (leased.Count > 0)
-            AutomationModule.LeaseDocumentPaths([.. leased]);
-        return new JsonObject { ["closed"] = closed, ["leased"] = new JsonArray(leased.Select(value => (JsonNode?)value).ToArray()) };
+            try { AutomationModule.LeaseDocumentPaths([.. leased]); }
+            catch (Exception error) { leaseError = error.Message; }
+        return new JsonObject { ["closed"] = closed, ["leased"] = new JsonArray(leased.Select(value => (JsonNode?)value).ToArray()), ["lease_error"] = leaseError };
     }
 
     /// <summary>Save an open MbsDoc (e.g. after a native ECO) through its document-owned native file-save and close it.</summary>
