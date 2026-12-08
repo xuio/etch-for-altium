@@ -1697,6 +1697,9 @@ internal static partial class AnnotationSwapActions
                 {
                     var name = pad.GetState_Name() ?? "";
                     var matches = pins.Where(value => value["number"]!.GetValue<string>().Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray();
+                    // A footprint pad without a schematic pin (thermal/mechanical pad) carries no swap ids: nothing to set.
+                    if (matches.Length == 0)
+                        continue;
                     if (matches.Length != 1)
                         throw new ApiException(422, "PCB_SWAP_PIN_PAD_MAP_AMBIGUOUS", $"{uid}/{name}", new
                         {

@@ -129,3 +129,11 @@ def test_failed_run_after_compile_records_the_sheet_as_etchs_own():
     # The pre-compile readback never opens a sheet (an open marks it modified and the guarded compile refuses it).
     assert "ReadSheets(client, sheetPaths, true)" not in context and "preSheets = ReadSheets(client, sheetPaths, false);" in context
     assert "pair.Value.Loaded ? pair.Value : postSheets[pair.Key]" in context
+
+
+def test_swap_metadata_skips_pads_without_a_schematic_pin():
+    """Live 12-08 (wifi canary, U2 pad 62): a footprint pad with no schematic pin is not ambiguous."""
+    body = SWAP[SWAP.index("private static JsonArray ConfigurePcbSwapMetadata("):]
+    body = body[:body.index('"PCB_SWAP_PIN_PAD_MAP_AMBIGUOUS"')]
+    assert body.rstrip().endswith("throw new ApiException(422,")
+    assert "if (matches.Length == 0)\n                        continue;\n                    if (matches.Length != 1)" in body
