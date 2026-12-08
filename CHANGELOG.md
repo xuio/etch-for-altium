@@ -5,6 +5,10 @@ which always share one version number.
 
 ## Unreleased
 
+### Fixed
+
+- `design.cross_probe.inspect` and `logical.connectivity.apply` no longer fail with `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` (`UNEXPECTED_DOCUMENT_OPENED`) after the native work succeeded: the project sheets the probe opens, the placement sheets, and the project documents compiled during an apply are now declared to the document lifecycle before they are opened.
+
 ## 1.8.4 - 2026-12-08
 
 ### Added
