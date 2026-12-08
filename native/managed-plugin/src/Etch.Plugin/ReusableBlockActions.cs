@@ -5,7 +5,7 @@ using DXP;
 
 namespace Etch.Plugin;
 
-internal static class ReusableBlockActions
+internal static partial class ReusableBlockActions
 {
     internal static object Inspect(IClient client, JsonElement parameters)
     {
@@ -61,17 +61,32 @@ internal static class ReusableBlockActions
             });
         if (specs.Select(value => value.StableId).Concat(deleted).Distinct(StringComparer.OrdinalIgnoreCase).Count() != specs.Length + deleted.Length)
             throw new ApiException(400, "DUPLICATE_INSTANCE_ID", "Instance and deletion stable IDs must be unique.");
+        var states = PlanStates(client, path, specs, deleted, allowUpdate, out _);
+        if (states.All(value => value.state == "unchanged"))
+            return new
+            {
+                status = "unchanged",
+                path,
+                input_sha256 = inputHash,
+                output_sha256 = HashFile(path),
+                applied = states.Select(value => new { value.stable_id, mode = "unchanged" }).ToArray(),
+                authority = "AD26 typed sheet-symbol readback equals the spec; nothing saved"
+            };
+        if (states.FirstOrDefault(value => value.state == "conflict") is { } conflict)
+            throw new ApiException(409, conflict.code ?? "BLOCK_INSTANCE_EXISTS", conflict.stable_id, conflict);
         var backup = Backup(path);
         try
         {
-            var document = preexisting ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+            var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
             var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
             var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
             var roots = RootObjects(schematic);
             var applied = new List<object>();
             foreach (var stableId in deleted)
             {
-                var existing = roots.FirstOrDefault(value => (value.GetState_UniqueId() ?? "").Equals(stableId, StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(404, "BLOCK_DELETE_TARGET_MISSING", stableId);
+                var existing = roots.FirstOrDefault(value => (value.GetState_UniqueId() ?? "").Equals(stableId, StringComparison.OrdinalIgnoreCase));
+                if (existing is null)
+                    continue; // desired-state delete: already absent
                 if (AltiumEnum.NameOf((SCH.TObjectId)existing.Internal_GetState_ObjectId()) is not "eSheetSymbol" and not "eReuseSheetSymbol")
                     throw new ApiException(409, "BLOCK_DELETE_KIND_MISMATCH", stableId);
                 schematic.UnRegisterSchObjectFromContainer(existing);
@@ -83,6 +98,11 @@ internal static class ReusableBlockActions
             }
             foreach (var spec in specs)
             {
+                if (states.First(value => value.stable_id == spec.StableId).state == "unchanged")
+                {
+                    applied.Add(new { stable_id = spec.StableId, mode = "unchanged" });
+                    continue;
+                }
                 var existing = roots.FirstOrDefault(value => (value.GetState_UniqueId() ?? "").Equals(spec.StableId, StringComparison.OrdinalIgnoreCase));
                 if (existing is not null && !allowUpdate)
                     throw new ApiException(409, "BLOCK_INSTANCE_EXISTS", spec.StableId);
@@ -107,7 +127,7 @@ internal static class ReusableBlockActions
             ClosePath(client, path);
             var reopened = IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", path);
             var reopenedSchematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(500, "SCHDOC_READBACK_FAILED", path);
-            var readback = RootObjects(reopenedSchematic).Where(value => specs.Any(spec => (value.GetState_UniqueId() ?? "").Equals(spec.StableId, StringComparison.OrdinalIgnoreCase)))
+            var readback = RootObjects(reopenedSchematic).Where(value => AltiumCast.IsSch(value, "eSheetSymbol", "eReuseSheetSymbol") && specs.Any(spec => (value.GetState_UniqueId() ?? "").Equals(spec.StableId, StringComparison.OrdinalIgnoreCase)))
                 .Select(value => SheetSymbolDetail((SCH.ISch_SheetSymbol)value)).OrderBy(value => value.stable_id, StringComparer.Ordinal).ToArray();
             foreach (var spec in specs)
             {
@@ -257,81 +277,7 @@ internal static class ReusableBlockActions
 
     private static void EnsureReadback(InstanceSpec spec, SheetSymbolReadback actual)
     {
-        static bool Near(long expected, long observed) => Math.Abs(expected - observed) <= 10;
-        var expectedMode = spec.Mode == "reusable-sheet" ? "reusable-sheet" : "hierarchical-sheet";
-        var differences = new List<object>();
-        if (!actual.mode.Equals(expectedMode, StringComparison.Ordinal))
-            differences.Add(new
-            {
-                field = "mode",
-                expected = expectedMode,
-                observed = actual.mode
-            });
-        if (!actual.name.Equals(spec.Name, StringComparison.Ordinal))
-            differences.Add(new
-            {
-                field = "name",
-                expected = spec.Name,
-                observed = actual.name
-            });
-        if (!actual.file_name.Equals(spec.FileName, StringComparison.OrdinalIgnoreCase))
-            differences.Add(new
-            {
-                field = "file_name",
-                expected = spec.FileName,
-                observed = actual.file_name
-            });
-        if (!Near(spec.AtNm[0], actual.x_nm) || !Near(spec.AtNm[1], actual.y_nm))
-            differences.Add(new
-            {
-                field = "at_nm",
-                expected = spec.AtNm,
-                observed = new[] { actual.x_nm, actual.y_nm }
-            });
-        if (!Near(spec.SizeNm[0], actual.width_nm) || !Near(spec.SizeNm[1], actual.height_nm))
-            differences.Add(new
-            {
-                field = "size_nm",
-                expected = spec.SizeNm,
-                observed = new[] { actual.width_nm, actual.height_nm }
-            });
-        if (spec.Parameters.Count != actual.parameters.Count || spec.Parameters.Any(pair => !actual.parameters.TryGetValue(pair.Key, out var value) || value != pair.Value))
-            differences.Add(new
-            {
-                field = "parameters",
-                expected = spec.Parameters,
-                observed = actual.parameters
-            });
-        foreach (var entry in spec.Entries)
-        {
-            var observed = actual.entries.FirstOrDefault(value => value.stable_id.Equals(entry.StableId, StringComparison.OrdinalIgnoreCase));
-            if (observed is null)
-            {
-                differences.Add(new
-                {
-                    field = "entry",
-                    stable_id = entry.StableId,
-                    code = "missing"
-                });
-                continue;
-            }
-            var expectedSide = entry.Side == "right" ? 1 : 0;
-            if (observed.name != entry.Name || observed.side != expectedSide || observed.io_type != entry.IoType || !Near(entry.AtNm[0], observed.x_nm) || !Near(entry.AtNm[1], observed.y_nm) || entry.HarnessType is not null && !string.Equals(entry.HarnessType, observed.harness_type, StringComparison.Ordinal))
-                differences.Add(new
-                {
-                    field = "entry",
-                    stable_id = entry.StableId,
-                    expected = entry,
-                    observed
-                });
-        }
-        if (actual.entries.Length != spec.Entries.Length)
-            differences.Add(new
-            {
-                field = "entry_count",
-                expected = spec.Entries.Length,
-                observed = actual.entries.Length
-            });
+        var differences = SheetHierarchyPlan.Differences(spec, actual);
         if (differences.Count > 0)
             throw new ApiException(422, "BLOCK_READBACK_MISMATCH", spec.StableId, new
             {
@@ -431,8 +377,4 @@ internal static class ReusableBlockActions
     }
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
 
-    private sealed record EntrySpec(string StableId, string Name, string Side, int IoType, long[] AtNm, string? HarnessType);
-    private sealed record InstanceSpec(string StableId, string Mode, string Name, string FileName, long[] AtNm, long[] SizeNm, Dictionary<string, string> Parameters, EntrySpec[] Entries);
-    private sealed record EntryReadback(string stable_id, string name, int side, int io_type, long x_nm, long y_nm, string? harness_type);
-    private sealed record SheetSymbolReadback(string stable_id, string mode, string name, string file_name, long x_nm, long y_nm, long width_nm, long height_nm, EntryReadback[] entries, Dictionary<string, string> parameters);
 }

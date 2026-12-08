@@ -74,6 +74,23 @@ Case("unwritten_field_not_compared", () => BoolFieldMatches("port", "auto_size",
 Case("no_erc_whitespace_subset_is_empty", () => Code(() => ValidateNoErc(false, "   ", " ")) == "NO_ERC_SUPPRESSION_REQUIRED" && Code(() => ValidateNoErc(true, "  ", null)) == "none");
 Case("no_erc_kinds_without_suppress_all_conflict", () => Code(() => ValidateNoErc(true, "Floating net labels", null)) == "NO_ERC_SUPPRESSION_CONFLICT");
 
+// Hierarchy blocks (SheetHierarchyPlan): plan states, symbol from ports, ports from entries.
+const long M = SheetHierarchyPlan.Mil;
+Case("block_instance_states", () => SheetHierarchyPlan.InstanceState(false, false, 0, false) == "create" && SheetHierarchyPlan.InstanceState(true, true, 0, false) == "unchanged"
+    && SheetHierarchyPlan.InstanceState(true, true, 2, true) == "update" && SheetHierarchyPlan.InstanceState(true, true, 2, false) == "conflict" && SheetHierarchyPlan.InstanceState(true, false, 0, true) == "conflict");
+Case("block_delete_states", () => SheetHierarchyPlan.DeleteState(false, false) == "unchanged" && SheetHierarchyPlan.DeleteState(true, true) == "delete" && SheetHierarchyPlan.DeleteState(true, false) == "conflict");
+var derived = SheetHierarchyPlan.SymbolFromPorts("S1", "explicit-instance", "ADC", "ADC.SchDoc", [1000 * M, 5000 * M], [("SDA", 3), ("CLK", 2), ("DOUT", 1), ("CLK", 2)]);
+Case("symbol_from_ports_sides_and_grid", () => derived.Entries.Length == 3 && derived.Entries.Single(e => e.Name == "DOUT").Side == "right" && derived.Entries.Single(e => e.Name == "DOUT").AtNm[0] == 1000 * M + derived.SizeNm[0]
+    && derived.Entries.Where(e => e.Side == "left").Select(e => e.Name).SequenceEqual(["CLK", "SDA"]) && derived.Entries.All(e => e.AtNm[1] % (100 * M) == 0) && derived.SizeNm.All(v => v % (100 * M) == 0) && derived.SizeNm[1] == 500 * M);
+SheetSymbolReadback Readback(InstanceSpec spec) => new(spec.StableId, "hierarchical-sheet", spec.Name, spec.FileName, spec.AtNm[0], spec.AtNm[1], spec.SizeNm[0], spec.SizeNm[1],
+    [.. spec.Entries.Select(e => new EntryReadback(e.StableId, e.Name, e.Side == "right" ? 1 : 0, e.IoType, e.AtNm[0], e.AtNm[1], null))], new Dictionary<string, string>());
+Case("derived_symbol_readback_is_unchanged", () => SheetHierarchyPlan.Differences(derived, Readback(derived)).Count == 0);
+Case("moved_symbol_differs", () => SheetHierarchyPlan.Differences(derived with { AtNm = [1100 * M, 5000 * M] }, Readback(derived)).Count == 1);
+var ports = SheetHierarchyPlan.PortsFromEntries(Readback(derived).entries);
+Case("ports_from_entries_one_per_name", () => ports.Length == 3 && ports.Single(p => p.Name == "DOUT").AtNm[0] == 6000 * M && ports.Single(p => p.Name == "CLK").IoType == 2 && ports.All(p => p.AtNm[1] <= 7000 * M));
+Case("port_diff_equal_missing_extra_io", () => SheetHierarchyPlan.PortDifferences(ports, [("CLK", 2), ("SDA", 3), ("DOUT", 1)]).Count == 0
+    && SheetHierarchyPlan.PortDifferences(ports, [("CLK", 3), ("SDA", 3), ("X", 0)]).Count == 3);
+
 Console.WriteLine(string.Join("\n", failed.Select(f => "FAILED " + f)));
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed }));
 return failed.Count == 0 ? 0 : 1;

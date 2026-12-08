@@ -7,6 +7,14 @@ which always share one version number.
 
 ### Added
 
+- Schematic hierarchy (sheet symbols and entries): `schematic.block.plan` is a read-only desired-state plan
+  (create/update/unchanged/conflict per sheet symbol, field differences, the SchDoc hash for apply).
+  `schematic.block.from_sheet` derives a sheet symbol from a child sheet's ports ("create sheet symbol from
+  sheet"; outputs on the right, the rest on the left, 100 mil grid). `schematic.block.sheet_from_symbol.plan/apply`
+  creates the child sheet named by a sheet symbol, one port per entry, and adds it to the project ("create sheet
+  from sheet symbol"; parent hash-bound, project backup, rollback, close/reopen port readback). Public object
+  API only, no process calls or dialogs.
+
 - `pcb.routing.corridors` and `etch pcb route corridors`: a read-only free-corridor query. Per signal layer it lists the
   bands of offsets from a straight line between two points in which a track of the net's rule width keeps the
   clearance rule to other-net copper, keepouts and the board outline, with the bounding copper on each side, how many
@@ -95,6 +103,10 @@ which always share one version number.
   change still fails the job.
 
 ### Changed
+
+- `schematic.block.apply` skips instances that already equal the SchDoc; an apply where every instance is equal
+  returns `status: "unchanged"` and saves nothing. Deleting an absent stable ID is no longer an error
+  (desired state: already deleted).
 
 - `pcb.routing.context` pad rows give `size_x`/`size_y` as the copper extent along the board axes (rotation applied)
   and add `rotation` and `shape`; a pad name used by several pads of one component gets a `#1`, `#2`, ... suffix on each

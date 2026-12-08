@@ -216,6 +216,8 @@
     <Compile Include="..\Etch.Plugin\VcsGitCore.cs" Link="VcsGitCore.cs" />
     <Compile Include="..\Etch.Plugin\GitProcess.cs" Link="GitProcess.cs" />
     <Compile Include="..\Etch.Plugin\ReusableBlockActions.cs" Link="ReusableBlockActions.cs" />
+    <Compile Include="..\Etch.Plugin\ReusableBlockHierarchy.cs" Link="ReusableBlockHierarchy.cs" />
+    <Compile Include="..\Etch.Plugin\SheetHierarchyPlan.cs" Link="SheetHierarchyPlan.cs" />
     <Compile Include="..\Etch.Plugin\ChannelActions.cs" Link="ChannelActions.cs" />
     <Compile Include="..\Etch.Plugin\RoomActions.cs" Link="RoomActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoomStateActions.cs" Link="PcbRoomStateActions.cs" />

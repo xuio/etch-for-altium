@@ -4230,7 +4230,7 @@
     },
     {
       "action": "schematic.block.apply",
-      "description": "Create or update native reusable/hierarchical block instances with rollback and close/reopen readback.",
+      "description": "Create or update native reusable/hierarchical block instances with rollback and close/reopen readback; instances equal to the SchDoc are skipped and an all-equal apply returns unchanged without saving.",
       "effect": "write-design",
       "family": "schematic",
       "maturity": "available",
@@ -4245,6 +4245,21 @@
       }
     },
     {
+      "action": "schematic.block.from_sheet",
+      "description": "Create sheet symbol from sheet: read a child SchDoc's ports and return a block instance (entries on the 100 mil grid, outputs right) for schematic.block.plan/apply.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "at_nm": "value",
+        "child_path": "design-doc",
+        "mode": "value",
+        "name": "value",
+        "stable_id": "value"
+      }
+    },
+    {
       "action": "schematic.block.inspect",
       "description": "Inspect native reusable and hierarchical sheet symbols, entries and parameters.",
       "effect": "read",
@@ -4254,6 +4269,48 @@
       "params": {
         "artifact_path": "output-path",
         "path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.block.plan",
+      "description": "Read-only desired-state plan for sheet symbols and entries: per instance create/update/unchanged/conflict with field differences, deletions, and the SchDoc hash for schematic.block.apply.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "allow_update": "value",
+        "delete_stable_ids": "value",
+        "instances": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.block.sheet_from_symbol.apply",
+      "description": "Create sheet from sheet symbol: new child SchDoc made by Altium, one port per sheet entry, added to the project; parent hash-bound, project backup, rollback, close/reopen port readback; repeat apply = unchanged.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "stable_id": "value"
+      }
+    },
+    {
+      "action": "schematic.block.sheet_from_symbol.plan",
+      "description": "Create sheet from sheet symbol, plan: the child SchDoc named by the symbol's file name, one port per entry, and its state (create/add_to_project/unchanged/conflict).",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "stable_id": "value"
       }
     },
     {
