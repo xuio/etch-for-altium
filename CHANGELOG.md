@@ -87,6 +87,7 @@ which always share one version number.
 
 ### Changed
 
+- The bundled maintainer known-good list is serial 7: it adds 1.8.4 on Altium 26.12.2.9 with the same 17 families as 1.8.3 (Draftsman and the multi-board harness hand-proven).
 - MCP replies are compact by default; the full reply is one flag away. `etch_check` returns the first 20 DRC rows
   per PcbDoc (`by_rule` still counts every violation; `limit` sets the number, `full: true` returns every row and
   message). `etch_exec` and `etch_exec_read` take `verbose` (the full job or verb reply, as before, including live
