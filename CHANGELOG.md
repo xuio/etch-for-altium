@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- `python -m etch_for_altium.variant_edit`: builds the desired `project-variants` bundle for `design.variant.plan`
+  from a pulled bundle and a declarative edit (variant name, variant parameters, not-fitted/fitted designators,
+  parameter variations). New variants get a unique ID derived from the name. Before, a real variant edit needed a
+  hand-built Merkle bundle.
+
 - `pcb.routing.corridors` and `etch pcb route corridors`: a read-only free-corridor query. Per signal layer it lists the
   bands of offsets from a straight line between two points in which a track of the net's rule width keeps the
   clearance rule to other-net copper, keepouts and the board outline, with the bounding copper on each side, how many
