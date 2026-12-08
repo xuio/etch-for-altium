@@ -1825,7 +1825,7 @@ internal static class LibraryMutationActions
                 if (item.TryGetProperty("model_origin_internal", out var origin))
                 {
                     if (origin.ValueKind != JsonValueKind.Array || origin.GetArrayLength() != 2)
-                        throw new ApiException(400, "MODEL_ORIGIN_INVALID", "");
+                        throw new ApiException(400, "MODEL_ORIGIN_INVALID", "model_origin_internal must be an array of two integers [x, y] in Altium internal units.");
                     origin[0].GetInt32();
                     origin[1].GetInt32();
                 }
@@ -1834,7 +1834,7 @@ internal static class LibraryMutationActions
                 if (item.TryGetProperty("model_rotation", out var rotations))
                 {
                     if (rotations.ValueKind != JsonValueKind.Array || rotations.GetArrayLength() != 3)
-                        throw new ApiException(400, "MODEL_ROTATION_INVALID", "");
+                        throw new ApiException(400, "MODEL_ROTATION_INVALID", "model_rotation must be an array of three finite angles [x, y, z] in degrees.");
                     foreach (var value in rotations.EnumerateArray())
                         Finite(value);
                 }
