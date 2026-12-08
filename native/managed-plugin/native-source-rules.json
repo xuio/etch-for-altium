@@ -847,7 +847,7 @@
       "files": [
         "src/Etch.Plugin/PcbComponentStateActions.cs"
       ],
-      "scope": "ValidatePlacement",
+      "scope": "ValidatePlacementOpened",
       "patterns": [
         "PcbActions\\.ResetErrorMarkers\\(",
         "RenderActions\\.RenderDocument\\(",
