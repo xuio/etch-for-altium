@@ -367,14 +367,23 @@ if($InstanceId){
             $value=[Text.Encoding]::UTF8.GetString($bytes)|ConvertFrom-Json
             if($value.schema -ne 'org.etch.host-pin' -or $value.instance_id -ne $InstanceId -or "$($value.release_id)" -notmatch '^[A-Za-z0-9_.-]{1,96}$'){throw "it is not a host pin of instance '$InstanceId'"}
         }catch{
-            # An unreadable pin never blocks the repair (a fresh install, -Previous or -Unpin): it is set aside as
-            # <id>.bad.json (never read by the loader, ids have no dot), reported in the receipt and treated as absent.
-            $bad=Join-Path $pinRoot "$InstanceId.bad.json"
-            $null=Move-EtchFileNoFollow $Path $bad
-            $script:setAsidePins+=@("$([IO.Path]::GetFileName($Path)) -> $([IO.Path]::GetFileName($bad)): $($_.Exception.Message)")
+            # An unreadable pin never blocks the repair (a fresh install, -Previous or -Unpin): it is treated as absent
+            # and set aside only at the commit point (Move-EtchBadHostPins), so a refusal before it leaves it in place.
+            $script:badPins+=@([pscustomobject]@{path=$Path;reason=$_.Exception.Message})
             return $null
         }
         [pscustomobject]@{bytes=$bytes;release_id="$($value.release_id)"}
+    }
+    # Right before the pin changes: each unreadable pin moves to <name>.bad-<utc>.json (one name per file and run, so a
+    # second one never replaces the first; never read by the loader: ids have no dot) and is listed in the receipt.
+    function Move-EtchBadHostPins{
+        $stamp=(Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssfffZ')
+        foreach($bad in $script:badPins){
+            $to=Join-Path $pinRoot "$([IO.Path]::GetFileNameWithoutExtension($bad.path)).bad-$stamp.json"
+            $null=Move-EtchFileNoFollow $bad.path $to
+            $script:setAsidePins+=@("$([IO.Path]::GetFileName($bad.path)) -> $([IO.Path]::GetFileName($to)): $($bad.reason)")
+        }
+        $script:badPins=@()
     }
     # The instance's staged worker (worker\current) always matches its host build: written from the same folder.
     function Write-EtchInstanceWorker([string]$From){
@@ -409,13 +418,16 @@ if($InstanceId){
         $null=Write-EtchTextNoFollow $ReceiptPath ($receipt|ConvertTo-Json -Depth 6)
         $receipt|ConvertTo-Json -Depth 6
     }
-    $script:setAsidePins=@()
+    $script:setAsidePins=@();$script:badPins=@()
     $currentPin=Read-EtchHostPin $pinPath
     if($Previous -or $Unpin){
         $previousPin=if($Previous){Read-EtchHostPin $previousPinPath}else{$null}
         if($previousPin){
             Assert-EtchRegisteredHostReadsPins
             if($null -eq (Get-EtchPathAttributes (Join-Path $buildRoot $previousPin.release_id))){throw "The previous host build $($previousPin.release_id) is gone from $buildRoot; nothing was changed."}
+            $restoredHost=Join-Path (Join-Path $buildRoot $previousPin.release_id) "$hrid.dll"
+            if(-not(Test-Path -LiteralPath $restoredHost -PathType Leaf) -or -not(Test-EtchHostReadsPins $restoredHost)){throw "The previous host build $($previousPin.release_id) has no pin-aware $hrid.dll (it predates per-instance host pins or is incomplete): pinned it would break the host lookups. Nothing was changed."}
+            Move-EtchBadHostPins
             # A swap: running -Previous again returns to the pin replaced now.
             if($currentPin){$null=Write-EtchFileNoFollow $previousPinPath $currentPin.bytes}else{Remove-Item -LiteralPath $previousPinPath -Force}
             $null=Write-EtchFileNoFollow $pinPath $previousPin.bytes
@@ -424,11 +436,12 @@ if($InstanceId){
         }
         if(-not $currentPin){
             # Only an unreadable pin was there: setting it aside already put the instance back on the shared build.
-            if($script:setAsidePins.Count){Reset-EtchInstanceWorker (Get-EtchRegisteredRelease);return Write-EtchHostPinReceipt 'unpinned' $null $null}
+            if($script:badPins.Count){$registered=Get-EtchRegisteredRelease;Move-EtchBadHostPins;Reset-EtchInstanceWorker $registered;return Write-EtchHostPinReceipt 'unpinned' $null $null}
             throw "Instance '$InstanceId' has $(if($Unpin){'no host pin'}else{'neither a host pin nor a previous one'}): it already runs the shared build."
         }
         # No previous pin: back to the shared (registered) build; the removed pin becomes the previous one.
         $registered=Get-EtchRegisteredRelease
+        Move-EtchBadHostPins
         $null=Write-EtchFileNoFollow $previousPinPath $currentPin.bytes
         Remove-Item -LiteralPath $pinPath -Force
         Reset-EtchInstanceWorker $registered
@@ -474,6 +487,7 @@ if($InstanceId){
         if((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $folder $pair[0])).Hash.ToLowerInvariant() -ne $pair[1]){throw "Copied $($pair[0]) in $folder does not match its source; the pin was not written."}
     }
     $pin=[ordered]@{schema='org.etch.host-pin';version='1.0.0';instance_id=$InstanceId;release_id=$ReleaseId;host_sha256=$dllHash;provider_sha256=$providerHash;installed_utc=(Get-Date).ToUniversalTime().ToString('o')}
+    Move-EtchBadHostPins
     if($currentPin){$null=Write-EtchFileNoFollow $previousPinPath $currentPin.bytes}
     $null=Write-EtchTextNoFollow $pinPath ($pin|ConvertTo-Json)
     Write-EtchInstanceWorker $folder

@@ -517,3 +517,80 @@ def test_rollback_refuses_to_restore_a_pre_pin_build_while_a_pin_exists(tmp_path
     for name, (*_, expected) in ROLLBACK_CASES.items():
         assert got[name].startswith(expected), (name, got.get(name))
     assert got["pin-old"].endswith("|False")   # refused before the registry was touched
+
+
+PIN_COPY = [
+    ("$programDataEtch=Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Etch'", "$programDataEtch=$env:ETCH_HARNESS_PD"),
+    ("$RuntimeUser=Resolve-EtchRuntimeUser $RuntimeUser\n$null=Protect-EtchTree -Root $programDataEtch -RuntimeUser $RuntimeUser -UserRights RX -Keep @('Plugin') -Writable @('provider-assets')\n$null=Protect-EtchTree -Root $DataRoot -RuntimeUser $RuntimeUser -UserRights M\n",
+     "$RuntimeUser='harness'\n"),
+]
+GOOD = "good"
+# case: (instance, current pin, previous pin, install args) -> (result prefix, pin files, worker\current\Etch.Worker.dll, set-aside count)
+# A pin value is a release id (a good pin), "junk" (unreadable) or "" (none). Builds: r0/r1 pin-aware, rold pre-pin, rgone missing.
+PIN_CASES = {
+    "unpin": ("zzh", "r1", "", "-Unpin", ("ok:unpinned", "zzh.previous.json", "none", "0")),
+    "unpin-default": ("default", "r1", "", "-Unpin", ("ok:unpinned", "default.previous.json", "registered worker", "0")),
+    "install-over-junk": ("zzh", "junk", "", "-ReleaseId r2", ("ok:installed", "zzh.bad-T.json,zzh.json", "r2 worker", "1")),
+    "refused-keeps-junk": ("zzh", "junk", "rgone", "-Previous", ("error:The previous host build rgone is gone", "zzh.json,zzh.previous.json", "old pinned worker", "-")),
+    "both-junk": ("zzh", "junk", "junk", "-Previous", ("ok:unpinned", "zzh.bad-T.json,zzh.previous.bad-T.json", "none", "2")),
+    "unpin-only-junk": ("zzh", "junk", "", "-Unpin", ("ok:unpinned", "zzh.bad-T.json", "none", "1")),
+    "previous-pre-pin": ("zzh", "r1", "rold", "-Previous", ("error:The previous host build rold has no pin-aware", "zzh.json,zzh.previous.json", "old pinned worker", "-")),
+    "previous-swap": ("zzh", "r1", "r0", "-Previous", ("ok:restored", "zzh.json,zzh.previous.json", "r0 worker", "0")),
+}
+
+
+def pin_harness() -> str:
+    lines = list(HARNESS_HEAD) + [
+        "function PinText([string]$Id, [string]$Release) { if ($Release -eq 'junk') { 'not a pin' } else { '{\"schema\":\"org.etch.host-pin\",\"instance_id\":\"' + $Id + '\",\"release_id\":\"' + $Release + '\"}' } }",
+        "function Build([string]$Pd, [string]$Release, $Aware) { $f = Join-Path $Pd \"host-builds\\$Release\"; Dll (Join-Path $f 'Etch.Plugin.dll') $Aware; Put (Join-Path $f 'Etch.Worker.dll') \"$Release worker\" }",
+    ]
+    for name, (instance, current, previous, args, _) in PIN_CASES.items():
+        lines += [
+            f"$case = Join-Path $root '{name}'; $pd = Join-Path $case 'pd'; $env:ETCH_HARNESS_PD = $pd; $id = '{instance}'",
+            "$reg = Join-Path $case 'registered'; Dll (Join-Path $reg 'Etch.Plugin.dll') $true; Put (Join-Path $reg 'Etch.Worker.dll') 'registered worker'",
+            "$ext = Join-Path $case 'ext'; Put (Join-Path $ext 'ExtensionsRegistry.xml') ('<Extensions><Item HRID=\"Etch.Plugin\" Path=\"' + $reg + '\"/></Extensions>')",
+            "$cfg = if ($id -eq 'default') { Join-Path $pd 'Plugin' } else { Join-Path $pd \"Plugin\\instances\\$id\" }; Put (Join-Path $cfg 'server.json') '{}'",
+            "Put (Join-Path $cfg 'worker\\current\\Etch.Worker.dll') 'old pinned worker'; $null = New-Item -ItemType Directory -Force -Path (Join-Path $pd 'receipts'), (Join-Path $pd 'host-pins')",
+            "Build $pd 'r0' $true; Build $pd 'r1' $true; Build $pd 'rold' $false",
+            "$src = Join-Path $case 'src'; $bo = Join-Path $case 'out'; Dll (Join-Path $bo 'Etch.Plugin.dll') $true; Put (Join-Path $bo 'Etch.Worker.dll') 'r2 worker'; Put (Join-Path $bo 'Etch.ProviderData.dll') 'provider'",
+            "foreach ($rel in 'config\\dialog-policy-registry.json', 'windows\\dismiss-altium-dialog.ps1', 'native\\managed-plugin\\manifest\\Etch.Plugin.ins', 'native\\managed-plugin\\manifest\\Etch.Plugin.rcs') { Put (Join-Path $src $rel) 'x' }",
+        ]
+        if current:
+            lines.append(f"Put (Join-Path $pd \"host-pins\\$id.json\") (PinText $id '{current}')")
+        if previous:
+            lines.append(f"Put (Join-Path $pd \"host-pins\\$id.previous.json\") (PinText $id '{previous}')")
+        flag, _, value = args.partition(" ")
+        call = f"{flag} '{value}'" if value else flag
+        lines += [
+            "$receipt = Join-Path $pd \"receipts\\host-pin-$id.json\"",
+            f"try {{ $null = & $Copy -InstanceId $id -AltiumExtensionRoot $ext -SourceRoot $src -BuildOutput $bo {call}; $result = 'ok:' + (Get-Content -Raw -LiteralPath $receipt | ConvertFrom-Json).status }} catch {{ $result = 'error:' + $_.Exception.Message }}",
+            "$pins = @(Get-ChildItem -LiteralPath (Join-Path $pd 'host-pins') -File | ForEach-Object { $_.Name -replace 'bad-\\d{8}T\\d{9}Z', 'bad-T' }) -join ','",
+            "$w = Join-Path $cfg 'worker\\current\\Etch.Worker.dll'; $worker = if (Test-Path -LiteralPath $w) { [IO.File]::ReadAllText($w) } else { 'none' }",
+            "$sa = if (Test-Path -LiteralPath $receipt) { @((Get-Content -Raw -LiteralPath $receipt | ConvertFrom-Json).set_aside_pins).Count } else { '-' }",
+            f"$results += '{name}|' + $result + '|' + $pins + '|' + $worker + '|' + $sa",
+        ]
+    lines += ["Remove-Item -LiteralPath $root -Recurse -Force", "$results"]
+    return "\n".join(lines) + "\n"
+
+
+def check_pin_rows(got: dict) -> None:
+    for name, (*_, (result, pins, worker, aside)) in PIN_CASES.items():
+        row = got[name].split("|")
+        assert row[0].startswith(result) and set(row[1].split(",")) == set(pins.split(",")) and row[2:] == [worker, aside], (name, got[name])
+
+
+def test_pin_install_unpin_set_aside_and_worker_reset_run(tmp_path):
+    # N-c/N-d/N-e/N-f: unpin and worker reset (named + default instance), set-aside only at the commit point with unique
+    # names, a refusal leaves the unreadable pin, -Previous refuses a pre-pin build. Runs on a copy (scratch ProgramData).
+    check_pin_rows(run_harness(tmp_path, pin_harness(), harness_copy("install-plugin.ps1", PIN_COPY)))
+
+
+def test_bad_pins_are_set_aside_only_at_the_commit_point():
+    plugin = (WINDOWS / "install-plugin.ps1").read_text(encoding="utf-8")
+    reader = plugin[plugin.index("function Read-EtchHostPin"):plugin.index("function Move-EtchBadHostPins")]
+    assert "Move-EtchFileNoFollow" not in reader and "$script:badPins+=" in reader
+    assert ".bad-$stamp.json" in plugin and "$InstanceId.bad.json" not in plugin
+    # Every commit point sets bad pins aside after its last refusal and before the pin or worker changes.
+    assert plugin.count("Move-EtchBadHostPins\n") + plugin.count("Move-EtchBadHostPins;") == 4
+    install = plugin[plugin.index("$pin=[ordered]@{schema='org.etch.host-pin'"):]
+    assert install.index("Move-EtchBadHostPins") < install.index("Write-EtchTextNoFollow $pinPath")

@@ -104,7 +104,10 @@ instance alone and restarts only its Altium; every other instance keeps its buil
   builds are not. `install-plugin.ps1` checks this before it changes anything (ACLs included): a per-instance
   install refuses a build to pin that is not pin-aware, and refuses while the registered build is not; a
   shared install of a build that is not pin-aware refuses while any `host-pins\<id>.json` exists (unpin those
-  instances first).
+  instances first). The same shared-install refusal is in `install-release.ps1` (before its ACL step, so an
+  older package never runs its own pin-unaware installer), and `rollback-managed-plugin.ps1` (also run by
+  `rollback-release.ps1`) refuses to restore a registry whose `Etch.Plugin` build is not pin-aware while a pin
+  exists. `-Previous` also refuses when the build it would restore is not pin-aware.
 - **Restart.** Only the instance's own Altium process (from its `/v1/health`) is stopped, through its planned-
   stop marker and scheduled task. If the install is refused after the stop, the instance is started again on
   its previous build. The install waits until health reports the pinned release (`host_build.source` =
@@ -112,13 +115,21 @@ instance alone and restarts only its Altium; every other instance keeps its buil
 - **Rollback.** `etch --instance <id> dev install --previous` swaps back to the previous pin; with no
   previous pin it removes the pin, so the instance runs the shared build again. Running it twice swaps back
   and forth. Without any pin it refuses before stopping anything.
+- **Limit: a pinned start counts once its module is created.** The pinned build's constructor catches its own
+  start errors (as the shared build does), so a pinned build whose HTTP listener fails inside the constructor
+  stays the host without HTTP; the registered build does not take over then (only when the pinned build throws
+  out of its factory). The dev install's wait for the pinned release then times out: run `--previous` (or
+  `-Unpin`) and restart the instance. Falling back there would mean undoing the constructor's other start
+  steps (panel, dialog monitor, library sync), which a loaded build cannot do cleanly.
 - **Unpin.** `install-plugin.ps1 -InstanceId <id> -Unpin` removes the instance's pin (it becomes the previous
   pin) and its own staged worker (`worker\current`), so the instance runs the shared build and worker again at
   its next Altium start; restart only that instance afterwards (its `EtchInstance-<id>` task). Without a pin it
   refuses. The dev CLI has no `--unpin` flag yet; `--previous` with no previous pin has the same effect.
 - **Unreadable pins.** A pin file that cannot be read or does not belong to the instance never blocks a repair:
-  a fresh install, `-Previous` or `-Unpin` moves it aside to `host-pins\<id>.bad.json` (the loader never reads
-  it), lists it in the receipt under `set_aside_pins` and treats the pin as absent.
+  a fresh install, `-Previous` or `-Unpin` treats the pin as absent and, only once the install goes ahead (after
+  every check that can still refuse), moves it aside to `host-pins\<name>.bad-<utc>.json` (one name per file
+  and run; the loader never reads it), lists it in the receipt under `set_aside_pins` and writes or resets the
+  instance's worker. A refused install leaves the unreadable pin where it was.
 - **Release equivalent.** `windows\install-release.ps1 -InstanceId <id>` (and `install-plugin.ps1
   -InstanceId <id> [-Previous]`) pins a verified release the same way; receipt
   `%ProgramData%\Etch\receipts\host-pin-<id>.json`.

@@ -99,12 +99,19 @@ public sealed class AutomationModule : ServerModule
     /// timer so the registered build can start in its place (see HostPin).</summary>
     internal static void AbandonFailedStart()
     {
-        _dispatchTimer?.Stop();
-        _dispatchTimer = null;
-        _httpHost?.Dispose();
-        _httpHost = null;
-        _instanceLease?.Dispose();
-        _instanceLease = null;
+        // Each release runs even when an earlier one throws (the lease last: a kept lease denies the registered build).
+        try { _dispatchTimer?.Stop(); }
+        finally
+        {
+            _dispatchTimer = null;
+            try { _httpHost?.Dispose(); }
+            finally
+            {
+                _httpHost = null;
+                try { _instanceLease?.Dispose(); }
+                finally { _instanceLease = null; }
+            }
+        }
     }
 
     /// <inheritdoc />

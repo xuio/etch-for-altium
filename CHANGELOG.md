@@ -11,8 +11,9 @@ which always share one version number.
   build is pinned per instance (SHA-256 checked at Altium start); `/v1/health` reports `host_build` and
   `etch doctor` adds a `host build` row (warn on mixed builds, fail when a pin was not loaded).
 - `install-plugin.ps1 -InstanceId <id> -Unpin` puts one instance back on the shared build and worker (its pin
-  becomes the previous one). An unreadable pin is moved aside to `host-pins\<id>.bad.json` and listed in the
-  receipt (`set_aside_pins`) instead of blocking a fresh install, `-Previous` or `-Unpin`.
+  becomes the previous one). An unreadable pin no longer blocks a fresh install, `-Previous` or `-Unpin`:
+  once the install goes ahead it is moved aside to `host-pins\<name>.bad-<utc>.json` (a unique name per file)
+  and listed in the receipt (`set_aside_pins`); a refused install leaves it in place.
 
 ### Fixed
 - A per-instance install refuses before stopping anything when the registered host build cannot read pins
@@ -23,7 +24,8 @@ which always share one version number.
   install of such a build (`install-plugin.ps1` and `install-release.ps1`, also with an older package and
   its own installer) refuses before the ACLs are touched, and `rollback-managed-plugin.ps1` (also via
   `rollback-release.ps1`) refuses to restore one before the registry changes. A pinned start that fails releases
-  its lease, listener and timer, and the active-host lookups count a pinned host only after it loaded.
+  its lease, listener and timer (each release runs even if an earlier one throws), and the active-host lookups
+  count a pinned host only after it loaded. `-Previous` refuses a previous build that is not pin-aware.
   `--previous` / `-Unpin` remove the instance's own staged worker, and remote and local mode use the same
   instance URL.
 
