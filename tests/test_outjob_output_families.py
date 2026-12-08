@@ -9,8 +9,8 @@ import pytest
 from providerdata_cli import run_json
 
 
-def _check(cases=(), folders=()):
-    return run_json("output-family-check", {"cases": list(cases), "folders": list(folders)})
+def _check(cases=(), folders=(), left_to_action=()):
+    return run_json("output-family-check", {"cases": list(cases), "folders": list(folders), "left_to_action": list(left_to_action)})
 
 
 def _members():
@@ -213,6 +213,31 @@ def test_a_relative_folder_needs_a_plain_full_project_folder(project_folder, req
     # The project folder gets its own refusal codes, with details.project_folder, so its fault is never blamed on
     # the requested folder.
     assert _check(folders=[{"project_folder": project_folder, "requested": requested}])["folders"] == [expected]
+
+
+@pytest.mark.parametrize("action,key,value,left", [
+    # outjob.apply's output_path is a project-relative folder: the host's declared-path walk (document lease, start
+    # snapshot) leaves every value that is not a full Windows path to the action, which resolves it against the project
+    # folder (never C:\WINDOWS\system32, the process working directory) and keeps its own OUTPUT_PATH_* codes.
+    ("outjob.apply", "output_path", "outputs5-rel", True),
+    ("outjob.apply", "output_path", r"Project Outputs\Fab", True),
+    ("outjob.apply", "output_path", "CON", True),                 # -> OUTPUT_PATH_RESERVED_NAME from the action
+    ("outjob.apply", "output_path", r"..\outside", True),        # -> OUTPUT_PATH_OUTSIDE_PROJECT
+    ("outjob.apply", "output_path", r"\rooted", True),           # -> OUTPUT_PATH_ROOTED_WITHOUT_DRIVE
+    ("outjob.apply", "output_path", "C:foo", True),               # -> OUTPUT_PATH_DRIVE_RELATIVE
+    # A full path stays on the generic allowed-roots guard, unchanged.
+    ("outjob.apply", "output_path", r"C:\Etch\out", False),
+    ("outjob.apply", "output_path", "C:/Etch/out", False),
+    ("outjob.apply", "output_path", r"\\srv\share\out", False),
+    ("outjob.apply", "output_path", r"\\.\CON", False),
+    # Only that field of that action: other paths and other actions' output_path (files) keep the guard.
+    ("outjob.apply", "path", "Outputs.OutJob", False),
+    ("outjob.apply", "project_path", "demo.PrjPcb", False),
+    ("bom.export", "output_path", "bom.csv", False),
+    ("library.package.compile", "output_path", "out", False),
+])
+def test_only_a_relative_outjob_output_folder_is_left_to_the_action(action, key, value, left):
+    assert _check(**{"left_to_action": [{"action": action, "key": key, "value": value}]})["left_to_action"] == [left]
 
 
 def test_two_existing_outputs_of_one_name_are_two_outputs():

@@ -1416,10 +1416,12 @@ widen what a request may do.
   `CON` or `com1.txt` as a folder name, `OUTPUT_PATH_RESERVED_NAME`; a relative folder under a project folder that is
   not a full path, `OUTPUT_PATH_PROJECT_FOLDER_UNROOTED`, or one the path rules above refuse (for example a `\\?\`
   long-path project folder), `OUTPUT_PATH_PROJECT_FOLDER_UNSUPPORTED` with `details.project_folder` and the parser's
-  code in `details.reason`; a drive root such as `C:\` stays `C:\`),
+  code in `details.reason`; a drive root such as `C:\` stays `C:\`; a relative folder is never resolved against
+  Altium's working directory, and a full path must lie in the allowed roots),
   generator enable state,
   print order, configuration-level variant and canonical paper kind with rollback and persisted
-  close/reopen readback. `outjob.run` resolves and validates the typed native
+  close/reopen readback. `outjob.run` writes into its required `output_directory` (a full path in the allowed
+  roots; missing: `FIELD_REQUIRED`); it does not fall back to the container's `output_path`. `outjob.run` resolves and validates the typed native
   output model first. Folder media execute each enabled `IWSM_Outputer`
   serially so one rejected generator cannot be hidden by a later success.
   PDF/print media first use the atomic typed `IWSM_OutputMedium.Generate` path;

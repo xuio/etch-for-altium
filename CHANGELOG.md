@@ -45,6 +45,11 @@ which always share one version number.
   Altium `Error` message box that blocks Altium until restart (9 prints).
 - `outjob.outputs.plan` on an existing OutJob planned one `add-container` per output when several new outputs went
   into the same missing container; it now plans it once.
+- `outjob.apply` with a relative `output_path` (a folder under the project folder) or a reserved name such as `CON`
+  failed with `PATH_NOT_ALLOWED` naming `C:\WINDOWS\system32\...`: the plugin's declared-document check resolved the
+  folder against Altium's working directory before the action ran. It now leaves a relative `output_path` of
+  `outjob.apply` to the action, which resolves it against the project folder and reports its own `OUTPUT_PATH_*`
+  codes; a full path still goes through the allowed roots unchanged (plugin change).
 
 ## 1.8.4 - 2026-12-08
 

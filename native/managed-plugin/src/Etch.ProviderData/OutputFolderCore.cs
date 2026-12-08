@@ -162,6 +162,25 @@ public static class OutputFolderCore
     /// OUTPUT_PATH_PROJECT_FOLDER_UNSUPPORTED (details.project_folder, details.reason = the parser's code).</summary>
     public static string ResolveBase(string projectFolder, string requested) => Resolve(projectFolder, requested, true);
 
+    /// <summary>Per action, the fields that hold a project-relative output folder, not a document: the action resolves a
+    /// relative value against the project folder (<see cref="ResolveBase"/>) and then confines the result to allowedRoots.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> ProjectRelativeFolderKeys = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["outjob.apply"] = ["output_path"],
+    };
+
+    /// <summary>True when the host's generic declared-path walk (document lease, start snapshot) must leave this value to
+    /// the action: a <see cref="ProjectRelativeFolderKeys"/> field whose value is not a fully qualified Windows path
+    /// (drive + separator, or <c>\\</c>). Resolving such a value there would use the process working directory
+    /// (C:\WINDOWS\system32) and refuse it with PATH_NOT_ALLOWED before the action's own OUTPUT_PATH_* checks. A fully
+    /// qualified value stays on the generic allowed-roots guard unchanged.</summary>
+    public static bool LeftToAction(string action, string key, string value) =>
+        ProjectRelativeFolderKeys.TryGetValue(action, out var keys) && keys.Contains(key, StringComparer.Ordinal) && !IsFullyQualifiedWindows(value);
+
+    private static bool IsFullyQualifiedWindows(string value) =>
+        value.Length >= 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' && value[2] is '\\' or '/'
+        || value.Length >= 2 && value[0] is '\\' or '/' && value[1] is '\\' or '/';
+
     /// <summary>A full, normalized Windows path for comparison (<paramref name="path"/> relative to
     /// <paramref name="baseFolder"/> when not rooted; ".." may leave the base folder), or null when the path is not
     /// one ResolveBase would accept as a location (no base for a relative path, device prefix, trailing dot or space,

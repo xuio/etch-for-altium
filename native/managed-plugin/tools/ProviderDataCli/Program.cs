@@ -294,7 +294,10 @@ static int Run(string[] args)
                         return refused;
                     }
                 }).ToArray());
-                Console.WriteLine(new JsonObject { ["members"] = members, ["cases"] = cases, ["folders"] = folders }.ToJsonString()); return 0;
+                // OutputFolderCore.LeftToAction: which (action, field, value) the host's declared-path walk leaves to the action.
+                var leftToAction = new JsonArray((spec["left_to_action"] as JsonArray ?? []).Select(item =>
+                    (JsonNode?)OutputFolderCore.LeftToAction(item!["action"]!.GetValue<string>(), item["key"]!.GetValue<string>(), item["value"]!.GetValue<string>())).ToArray());
+                Console.WriteLine(new JsonObject { ["members"] = members, ["cases"] = cases, ["folders"] = folders, ["left_to_action"] = leftToAction }.ToJsonString()); return 0;
             }
             case "library-output-rules-check":
             {

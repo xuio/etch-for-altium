@@ -10,11 +10,11 @@ namespace Etch.Plugin;
 internal static class PostJobEvidence
 {
     /// <summary>Length and write time of every declared target file (the document lease's paths). Never throws.</summary>
-    internal static PostJobOutcomeCore.FileAtStart[] Snapshot(JsonElement parameters)
+    internal static PostJobOutcomeCore.FileAtStart[] Snapshot(JsonElement parameters, string? action = null)
     {
         try
         {
-            return DocumentLease.Paths(parameters).Distinct(StringComparer.OrdinalIgnoreCase).Where(IsFile).Select(path =>
+            return DocumentLease.Paths(parameters, action).Distinct(StringComparer.OrdinalIgnoreCase).Where(IsFile).Select(path =>
             {
                 var info = new FileInfo(path);
                 return info.Exists ? new PostJobOutcomeCore.FileAtStart(path, true, info.Length, info.LastWriteTimeUtc) : new PostJobOutcomeCore.FileAtStart(path, false, 0, default);

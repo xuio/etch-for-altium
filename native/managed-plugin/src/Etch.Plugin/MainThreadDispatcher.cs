@@ -523,7 +523,7 @@ internal sealed class MainThreadDispatcher
                     UpgradeGateState.RequireCurrent(job.Action);
                 job.DocumentLease = DocumentLease.Acquire(job, capability.Mutating);
                 if (capability.Mutating)
-                    filesAtStart = PostJobEvidence.Snapshot(job.Params);
+                    filesAtStart = PostJobEvidence.Snapshot(job.Params, job.Action);
                 lifecycle = DocumentLifecycleSession.Begin(job, _client);
                 job.TimingsMs["dispatch_preflight"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                 stage.Restart();
