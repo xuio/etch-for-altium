@@ -803,7 +803,16 @@ def build_from_source(altium: AltiumInstall, *, root: Path = TOOL_ROOT, script_r
     exe = etch_platform.find_tool("dotnet")
     arguments = ["-SourceRoot", str(root), "-AltiumSystem", altium.system] + (["-Dotnet", exe] if exe else [])
     script_runner(root / product.BUILD_SCRIPT, arguments)
-    return root / product.PLUGIN_BUILD_OUTPUT
+    return plugin_build_output(root)
+
+
+def plugin_build_output(root: Path = TOOL_ROOT) -> Path:
+    """The Release folder the last plugin build wrote. build-plugin.ps1 compiles for the .NET runtime of the Altium it
+    builds against (src/AltiumRuntime.props), so a build against Altium 26.12 lands in net10.0-windows; released builds
+    (26.10.1.5 reference set) stay in net8.0-windows (product.PLUGIN_BUILD_OUTPUT, also the answer before any build)."""
+    default = root / product.PLUGIN_BUILD_OUTPUT
+    built = [d for d in default.parent.glob("net*-windows") if (d / product.PLUGIN_DLL).is_file()]
+    return max(built, key=lambda d: (d / product.PLUGIN_DLL).stat().st_mtime_ns) if built else default
 
 
 def write_local_config(path: Path, *, instance_id: str = "default", dry_run: bool = False) -> tuple[bool, str]:

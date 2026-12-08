@@ -80,5 +80,8 @@ if (-not (Test-Path -LiteralPath $project)) { throw "Project not found: $project
 # always notice an edit to a linked file. A stale worker would advertise a hash that does not match its source.
 & $Dotnet build $project -c Release --no-incremental --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:AltiumSystem=$AltiumSystem -p:RestoreIgnoreFailedSources=true "-p:EtchReleaseBuild=$(if($Release){'true'}else{'false'})" @draftsmanArgs
 if ($LASTEXITCODE -ne 0) { throw "Managed plugin build failed with exit code $LASTEXITCODE" }
-$output = Join-Path (Split-Path -Parent $project) 'bin\Release\net8.0-windows'
+# The build compiles for the .NET runtime of the Altium it targets (net10.0-windows against 26.12): take the newest build folder.
+$releaseBin = Join-Path (Split-Path -Parent $project) 'bin\Release'
+$built = @(Get-ChildItem -LiteralPath $releaseBin -Directory -Filter 'net*-windows' -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll') } | Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll')).LastWriteTimeUtc } -Descending)
+$output = if ($built.Count -gt 0) { $built[0].FullName } else { Join-Path $releaseBin 'net8.0-windows' }
 Get-ChildItem -LiteralPath $output -File | Select-Object Name,Length,@{n='sha256';e={(Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()}}

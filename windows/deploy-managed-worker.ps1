@@ -110,7 +110,12 @@ if(Test-EtchElevated){
     }
 }
 if(-not $SkipBuild){& (Join-Path $SourceRoot 'windows\build-plugin.ps1') -SourceRoot $SourceRoot;if($LASTEXITCODE-ne 0){throw 'Managed build failed.'}}
-if(-not $BuildOutput){$BuildOutput=Join-Path $SourceRoot 'native\managed-plugin\src\Etch.Plugin\bin\Release\net8.0-windows'}
+if(-not $BuildOutput){
+# The build compiles for the .NET runtime of the Altium it targets (net10.0-windows against 26.12): take the newest build folder.
+$releaseBin = Join-Path $SourceRoot 'native\managed-plugin\src\Etch.Plugin\bin\Release'
+$built = @(Get-ChildItem -LiteralPath $releaseBin -Directory -Filter 'net*-windows' -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll') } | Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll')).LastWriteTimeUtc } -Descending)
+$BuildOutput = if ($built.Count -gt 0) { $built[0].FullName } else { Join-Path $releaseBin 'net8.0-windows' }
+}
 $source=Join-Path $BuildOutput 'Etch.Worker.dll'
 if(-not(Test-Path -LiteralPath $source)){throw "Worker build output not found: $source"}
 $providerSource=Join-Path $BuildOutput 'Etch.ProviderData.dll'

@@ -59,3 +59,34 @@ def test_real_reference_sets_when_present():
         pytest.skip("no Altium reference set on this machine")
     for version, expected in present.items():
         assert _framework("Etch.Worker/Etch.Worker.csproj", Path.home() / "altium-static" / version / "System") == expected
+
+
+def test_worker_copy_follows_target_framework():
+    # The plugin copies the reloadable worker from the worker's output for the same framework, not a fixed net8 path.
+    project = (SRC / "Etch.Plugin/Etch.Plugin.csproj").read_text(encoding="utf-8")
+    assert "net8.0-windows" not in project.split('Name="CopyReloadableWorker"', 1)[1].split("</Target>", 1)[0]
+
+
+def test_build_output_is_the_newest_framework_folder(tmp_path):
+    from etch_for_altium import etch_product as product
+    from etch_for_altium.etch_setup import plugin_build_output
+
+    release = tmp_path / product.PLUGIN_BUILD_OUTPUT
+    assert plugin_build_output(tmp_path) == release                      # nothing built yet: the released layout
+    for index, name in enumerate(("net8.0-windows", "net10.0-windows")):
+        (release.parent / name).mkdir(parents=True, exist_ok=True)
+        dll = release.parent / name / product.PLUGIN_DLL
+        dll.write_bytes(b"x")
+        os.utime(dll, ns=(10**18 + index, 10**18 + index))
+    assert plugin_build_output(tmp_path) == release.parent / "net10.0-windows"
+    (release.parent / "net9.0-windows").mkdir()                          # a folder without a plugin is not a build
+    os.utime(release / product.PLUGIN_DLL, ns=(10**18 + 5, 10**18 + 5))  # a later 26.10 build wins again
+    assert plugin_build_output(tmp_path) == release
+
+
+@pytest.mark.parametrize("script", ["build-plugin.ps1", "deploy-managed-worker.ps1", "install-plugin.ps1",
+                                    "etch-dev-install-host.ps1"])
+def test_dev_scripts_find_the_framework_folder_the_build_wrote(script):
+    text = (ROOT / "windows" / script).read_text(encoding="utf-8")
+    assert "'net*-windows'" in text and "LastWriteTimeUtc" in text
+    assert "Release\\net8.0-windows'" not in text

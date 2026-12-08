@@ -85,8 +85,8 @@
     <ProjectReference Include="..\Etch.ProviderData\Etch.ProviderData.csproj" />
   </ItemGroup>
   <Target Name="CopyReloadableWorker" AfterTargets="Build">
-    <Copy SourceFiles="..\Etch.Worker\bin\$(Configuration)\net8.0-windows\Etch.Worker.dll" DestinationFolder="$(OutputPath)" />
-    <Copy SourceFiles="..\Etch.Worker\bin\$(Configuration)\net8.0-windows\Etch.Worker.pdb" DestinationFolder="$(OutputPath)" Condition="Exists('..\Etch.Worker\bin\$(Configuration)\net8.0-windows\Etch.Worker.pdb')" />
+    <Copy SourceFiles="..\Etch.Worker\bin\$(Configuration)\$(TargetFramework)\Etch.Worker.dll" DestinationFolder="$(OutputPath)" />
+    <Copy SourceFiles="..\Etch.Worker\bin\$(Configuration)\$(TargetFramework)\Etch.Worker.pdb" DestinationFolder="$(OutputPath)" Condition="Exists('..\Etch.Worker\bin\$(Configuration)\$(TargetFramework)\Etch.Worker.pdb')" />
   </Target>
   <ItemGroup>
     <!-- Global native-source rules as build errors (RS0030); see native-source-rules.json. -->
