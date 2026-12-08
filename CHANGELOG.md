@@ -9,20 +9,25 @@ which always share one version number.
 
 - MCP replies are compact by default; the full reply is one flag away. `etch_check` returns the first 20 DRC rows
   per PcbDoc (`by_rule` still counts every violation; `limit` sets the number, `full: true` returns every row and
-  message) and lists a compile message Altium repeats as a violation once. `etch_exec` and `etch_exec_read` take
-  `verbose` (the full job or verb reply, as before) and `fields` (only these result keys); without `verbose` a job
-  reply leaves out host bookkeeping, long verb file lists are summarised and queued-job log lines are dropped.
-  `etch_describe` leaves an action's static notes, side-effect table and error list to `verbose: true`. Progress
-  lines no longer appear in MCP `log`.
+  message). `etch_exec` and `etch_exec_read` take `verbose` (the full job or verb reply, as before, including live
+  progress lines) and `fields` (only these result keys); without `verbose` a job reply leaves out host bookkeeping
+  (instance, process, start/end times, timings, result size) and names what it left out in `omitted`, verb file
+  lists longer than 8 entries are summarised and live progress lines are dropped. `fields` never removes the
+  outcome, partial-success, approval-prompt, receipt, backup or hash keys. `etch_describe` leaves an action's static
+  notes, side-effect table and error list to `verbose: true` and names them in `omitted`.
+- `etch check` (CLI and MCP) lists a compile message that Altium repeats as a violation once, per document and
+  text, at the higher of the two severities. With `--drc` on a host project and no `--pcb`, it checks the PcbDoc
+  the project lists (`pcb_inferred`) and refuses with the list when the project has none or several.
 - `etch_search` matches every query word in the name, summary, description or option help, or a synonym of it,
   ranks name hits first and returns 12 rows by default; with no full match it returns the closest rows marked
   `match: "partial"`.
+- Over MCP, `pcb.groups.apply` accepts a plan whose `path` names the same file as the action's `path` (compared
+  case-insensitively after normalisation); any other design-file path in the plan is still refused.
 
 ### Added
 
-- MCP next steps: `etch_check` with `drc` on a host project and no `pcb` checks the PcbDoc with the project's
-  stem and says so; host errors carry a `hint` (a stale hash names the file's actual hash, a missing field names the
-  field, a wrong rules-file extension names `.RUL`); a refused design-file write names the user's own command;
+- MCP next steps: host errors carry a `hint` (a stale hash says to re-read or re-plan the document, a missing field
+  names the field, a wrong rules-file extension names `.RUL`); a refused design-file write names the user's own command;
   an undeclared argument refusal lists the accepted arguments; `etch_pull` on a host path names the `pull` call to
   use; `etch_describe` describes direct tools and gives `symbol.placement.apply` (place a SchLib symbol on a
   sheet) a worked recipe; its example call names `etch_exec` when the example writes a file.

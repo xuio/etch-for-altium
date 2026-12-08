@@ -140,12 +140,15 @@ definitions instead of about 13k):
 - `etch_exec_read {name, params, fields?, verbose?}` (read-only) and `etch_exec {name, params,
   idempotency_key?, fields?, verbose?}` (may change documents). Replies are compact by
   default: a native action's job reply leaves out host bookkeeping (`instance_id`,
-  `process_id`, start/end times, timings, result size, empty keys); a verb's file
-  lists longer than 8 entries become `{count, dir, bytes, first}` and queued-job
-  log lines are dropped. `verbose: true` returns the full reply as before.
-  `fields` keeps only the named result keys and lists the rest in `fields_omitted`.
-  Known host errors carry a `hint` with the next call (for a stale hash, the
-  file's actual hash to retry with; for a missing field, the field). A call refused
+  `process_id`, start/end times, timings, result size) and lists it in `omitted`; a
+  verb's file lists longer than 8 entries become `{count, dir, bytes, first}` and
+  live progress lines are dropped. `verbose: true` returns the full reply as before.
+  `fields` keeps only the named result keys and lists the rest in `fields_omitted`;
+  it never removes outcome, partial-success, approval-prompt (`command`,
+  `user_step`, `reason`, `risk*`), receipt, backup or hash keys. Raw host tools run
+  through `etch_exec` reply in full and say so in `ignored`. Known host errors carry
+  a `hint` (for a stale hash: re-read or re-plan, then pass the new hash; for a
+  missing field, the field). A call refused
   because it would write a design file names the user's own command in `command`.
   The server classifies every name:
   `etch_exec_read` refuses a mutating name and points to `etch_exec`. Verbs run
