@@ -16,7 +16,7 @@ namespace Etch.Plugin;
 /// returns only the violations. Both are read-only (<see cref="ReadOnlyDocumentGuard"/>); writes go through
 /// <c>pcb.routing.topology.apply</c>.
 /// </summary>
-internal static class PcbRoutingPathActions
+internal static partial class PcbRoutingPathActions
 {
     internal const string ContextSchema = "org.etch.pcb-routing-context";
     internal const string CheckSchema = "org.etch.pcb-routing-paths-check";
@@ -27,7 +27,7 @@ internal static class PcbRoutingPathActions
 
     internal static object Context(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.routing.context params", "path", "nets", "net_class", "component", "area_mm", "include", "max_rows");
+        JsonFields.Only(parameters, "pcb.routing.context params", "path", "nets", "net_class", "component", "components", "area_mm", "include", "include_pours", "max_rows");
         var (path, document, guard, server, board) = OpenReadOnly(client, parameters, "pcb.routing.context");
         var include = parameters.TryGetProperty("include", out _) ? JsonFields.Strings(parameters, "include").ToHashSet(StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(["connections", "rules", "layers", "obstacles", "pads"], StringComparer.OrdinalIgnoreCase);
@@ -51,12 +51,17 @@ internal static class PcbRoutingPathActions
                     selected.Add(nets[member].GetState_Name());
         }
         var pads = Pads(board, objects, origin);
-        var component = JsonFields.String(parameters, "component");
-        if (component is not null)
+        // One component (component) or several (components): their nets are selected and all their pads are listed.
+        var components = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (JsonFields.String(parameters, "component") is { } single)
+            components.Add(single);
+        if (parameters.TryGetProperty("components", out _))
+            components.UnionWith(JsonFields.Strings(parameters, "components"));
+        foreach (var designator in components)
         {
-            var own = pads.Where(p => string.Equals(p.Designator, component, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var own = pads.Where(p => string.Equals(p.Designator, designator, StringComparison.OrdinalIgnoreCase)).ToArray();
             if (own.Length == 0)
-                throw new ApiException(404, "COMPONENT_NOT_FOUND", component);
+                throw new ApiException(404, "COMPONENT_NOT_FOUND", designator);
             foreach (var pad in own.Where(p => p.Net is not null))
                 selected.Add(pad.Net!);
         }
@@ -69,10 +74,18 @@ internal static class PcbRoutingPathActions
         }
         if (selected.Count == 0 && area is null)
             throw new ApiException(400, "SELECTION_REQUIRED", "Give nets, net_class, component or area_mm.");
+        // Obstacles leave out only the nets the caller routes (explicit selection); nets that merely have a connection
+        // inside area_mm are other copper the caller must route around.
+        var routing = new HashSet<string>(selected, StringComparer.OrdinalIgnoreCase);
+        var pours = JsonFields.Bool(parameters, "include_pours", false);
 
-        var connectivity = ConnectivityActions.RefreshConnectivity(document, board, nets.Values.ToArray(), path);
-        guard.Note("connectivity_refresh", ConnectivityActions.RefreshEvidence(guard.InitiallyModified, connectivity));
-        objects = PcbTopologyActions.Objects(board);
+        // The ratsnest is only needed for connections (or an area selection); a pads/rules/layers read skips the refresh.
+        if (include.Contains("connections") || area is not null)
+        {
+            var connectivity = ConnectivityActions.RefreshConnectivity(document, board, nets.Values.ToArray(), path);
+            guard.Note("connectivity_refresh", ConnectivityActions.RefreshEvidence(guard.InitiallyModified, connectivity));
+            objects = PcbTopologyActions.Objects(board);
+        }
         var padAt = pads.Where(p => p.Net is not null).GroupBy(p => (p.Net!.ToUpperInvariant(), p.XNm, p.YNm)).ToDictionary(g => g.Key, g => g.First().Ref);
         var connections = new List<object?[]>();
         foreach (var c in objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eConnectionObject")))
@@ -107,7 +120,7 @@ internal static class PcbRoutingPathActions
             result["connections"] = Table(["net", "from", "x1", "y1", "to", "x2", "y2", "length"], connections.Take(maxRows), connections.Count);
         if (include.Contains("pads"))
         {
-            var rows = pads.Where(p => (component is not null && string.Equals(p.Designator, component, StringComparison.OrdinalIgnoreCase)) || (component is null && p.Net is not null && selected.Contains(p.Net)))
+            var rows = pads.Where(p => (p.Designator is not null && components.Contains(p.Designator)) || (p.Net is not null && selected.Contains(p.Net) && (components.Count == 0 || parameters.TryGetProperty("nets", out _))))
                 .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.SizeXNm), R(p.SizeYNm) }).ToArray();
             result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y"], rows.Take(maxRows), rows.Length);
         }
@@ -115,11 +128,11 @@ internal static class PcbRoutingPathActions
             result["rules"] = Rules(server, board, nets, selected, layers.Where(l => !l.Plane).ToArray());
         if (include.Contains("obstacles"))
         {
-            var box = area is not null ? area.Select(v => (long)Math.Round(v * Mm)).ToArray() : PadBox(pads, selected, component);
+            var box = area is not null ? area.Select(v => (long)Math.Round(v * Mm)).ToArray() : PadBox(pads, selected, components);
             if (box is not null)
             {
                 var abs = new[] { box[0] + origin[0], box[1] + origin[1], box[2] + origin[0], box[3] + origin[1] };
-                var rows = CopperOf(board, objects).Where(c => (c.Net is null || !selected.Contains(c.Net)) && Overlaps(c.Box, abs, 0))
+                var rows = CopperOf(board, objects, pours).Where(c => (c.Net is null || !routing.Contains(c.Net)) && Overlaps(c.Box, abs, 0))
                     .Select(c => new object?[] { c.Kind, c.Net, c.Layer, R(c.Box[0] - origin[0]), R(c.Box[1] - origin[1]), R(c.Box[2] - origin[0]), R(c.Box[3] - origin[1]), c.Kind == "pad" ? c.Label : null }).ToArray();
                 result["obstacles"] = Table(["kind", "net", "layer", "l", "b", "r", "t", "ref"], rows.Take(maxRows), rows.Length);
                 result["obstacle_area_mm"] = new JsonArray(R(box[0]), R(box[1]), R(box[2]), R(box[3]));
@@ -131,7 +144,7 @@ internal static class PcbRoutingPathActions
 
     internal static object Check(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.routing.paths.check params", "path", "primitives", "ignore_prefix", "max_violations");
+        JsonFields.Only(parameters, "pcb.routing.paths.check params", "path", "primitives", "ignore_prefix", "max_violations", "include_pours");
         var (path, _, guard, server, board) = OpenReadOnly(client, parameters, "pcb.routing.paths.check");
         var maxViolations = JsonFields.Int(parameters, "max_violations", 200);
         var ignore = JsonFields.String(parameters, "ignore_prefix");
@@ -153,7 +166,28 @@ internal static class PcbRoutingPathActions
             var primitive = Detached(server, board, family, "CHK" + planned.Count.ToString("X5"), props, nets);
             planned.Add((JsonFields.String(spec, "group") ?? "", JsonFields.String(spec, "id") ?? "", primitive, net, RoomActions.LayerName(board, primitive), Box(primitive)));
         }
-        var copper = CopperOf(board, PcbTopologyActions.Objects(board))
+        // Poured copper (polygon pieces) is left out unless include_pours: a repour after the write moves it clear of the
+        // new copper. Fixed regions, fills, tracks, arcs, vias and pads are always checked. The polygons of other nets the
+        // planned copper crosses are listed with their state, so the caller sees which ones a repour must clear (and which
+        // will not repour: shelved, not poured, locked).
+        var includePours = JsonFields.Bool(parameters, "include_pours", false);
+        var allObjects = PcbTopologyActions.Objects(board);
+        var poursCrossed = new List<object>();
+        if (!includePours)
+            foreach (var poly in allObjects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).Cast<PCB.IPCB_Polygon>())
+            {
+                var prim = (PCB.IPCB_Primitive)poly;
+                var polyNet = RoomActions.NetName(prim);
+                var polyLayer = RoomActions.LayerName(board, prim);
+                var box = Box(prim);
+                if (!planned.Any(p => (p.Net is null || !string.Equals(p.Net, polyNet, StringComparison.OrdinalIgnoreCase))
+                        && (p.Layer is null || string.Equals(p.Layer, polyLayer, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase))
+                        && Overlaps(p.Box, box, 0)))
+                    continue;
+                bool shelved = PcbPolygonNative.IsShelved(poly), poured = poly.GetState_Poured(), locked = ((PCB.IPCB_Group)poly).GetState_PrimitiveLock();
+                poursCrossed.Add(new { name = poly.GetState_Name(), net = polyNet, layer = polyLayer, poured, shelved, locked, repours = poured && !shelved && !locked });
+            }
+        var copper = CopperOf(board, allObjects, includePours)
             .Where(c => ignore is null || !PcbTopologyActions.IsOwnedBy(c.Primitive, ignore)).ToArray();
         var margin = MaxClearanceNm(board);
         var clearance = AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance");
@@ -202,6 +236,8 @@ internal static class PcbRoutingPathActions
             checked_pairs = checkedPairs,
             violation_count = violations.Count,
             truncated = violations.Count >= maxViolations,
+            include_pours = includePours,
+            pours_crossed = poursCrossed,
             violations,
             authority = Authority
         });
@@ -238,9 +274,9 @@ internal static class PcbRoutingPathActions
         return rows;
     }
 
-    static long[]? PadBox(List<PadRow> pads, ISet<string> nets, string? component)
+    static long[]? PadBox(List<PadRow> pads, ISet<string> nets, ISet<string> components)
     {
-        var own = pads.Where(p => component is not null ? string.Equals(p.Designator, component, StringComparison.OrdinalIgnoreCase) : p.Net is not null && nets.Contains(p.Net)).ToArray();
+        var own = pads.Where(p => components.Count > 0 ? p.Designator is not null && components.Contains(p.Designator) : p.Net is not null && nets.Contains(p.Net)).ToArray();
         if (own.Length == 0)
             return null;
         const long pad = 1_000_000;
@@ -312,10 +348,12 @@ internal static class PcbRoutingPathActions
         };
     }
 
-    static IEnumerable<Copper> CopperOf(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects)
+    static IEnumerable<Copper> CopperOf(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, bool includePours = true)
     {
         foreach (var p in objects)
         {
+            if (!includePours && p.GetState_InPolygon())
+                continue;
             var kind = AltiumEnum.NameOf((PCB.TObjectId)p.Internal_GetState_ObjectID()) switch
             {
                 "eTrackObject" => "track", "eArcObject" => "arc", "eViaObject" => "via", "ePadObject" => "pad", "eFillObject" => "fill",

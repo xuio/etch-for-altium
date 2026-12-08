@@ -3112,7 +3112,9 @@
       "params": {
         "area_mm": "value",
         "component": "value",
+        "components": "value",
         "include": "value",
+        "include_pours": "value",
         "max_rows": "value",
         "net_class": "value",
         "nets": "value",
@@ -3155,6 +3157,7 @@
       "mutating": false,
       "params": {
         "ignore_prefix": "value",
+        "include_pours": "value",
         "max_violations": "value",
         "path": "design-doc",
         "primitives": "value"
@@ -3162,7 +3165,7 @@
     },
     {
       "action": "pcb.routing.process.apply",
-      "description": "Candidate roots only: run one Altium router command as a process call on a native selection, no input events (fanout of one component, ActiveRoute on the connections of 1..8 nets, gloss or retrace of one owned route); adopt the new copper as etch-owned, DRC delta, save/reopen readback, rollback on failure.",
+      "description": "Candidate roots only: run one Altium router command as a process call on a native selection, no input events (fanout of one component, ActiveRoute on the connections of 1..8 nets, gloss or retrace of one owned route or of the owned copper of 1..8 nets); adopt the new copper as etch-owned, DRC delta, save/reopen readback, rollback on failure.",
       "effect": "write-design",
       "family": "routing",
       "maturity": "available",
@@ -3178,6 +3181,23 @@
         "operation": "value",
         "path": "design-doc",
         "route_id": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.quality",
+      "description": "Read-only routing quality report as raw metrics per net, net class and region (no single score): routed length against the Manhattan pad tree, vias, corners (90-degree, acute), stubs, neck-downs, widths outside the width rule, unrouted connections, and per differential pair length skew, coupled length and gaps; returns the rule values used.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "area_mm": "value",
+        "include_rules": "value",
+        "max_rows": "value",
+        "net_class": "value",
+        "nets": "value",
+        "pairs": "value",
+        "path": "design-doc"
       }
     },
     {

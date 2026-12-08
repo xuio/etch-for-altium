@@ -746,8 +746,9 @@ ACTIONS: dict[str, dict] = {
         "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc", "reconnect": "value",
         "routes": "value",
     }),
-    'pcb.routing.context': _d('read', {"area_mm": "value", "component": "value", "include": "value", "max_rows": "value", "net_class": "value", "nets": "value", "path": "design-doc"}),
-    'pcb.routing.paths.check': _d('read', {"ignore_prefix": "value", "max_violations": "value", "path": "design-doc", "primitives": "value"}),
+    'pcb.routing.context': _d('read', {"area_mm": "value", "component": "value", "components": "value", "include": "value", "include_pours": "value", "max_rows": "value", "net_class": "value", "nets": "value", "path": "design-doc"}),
+    'pcb.routing.paths.check': _d('read', {"ignore_prefix": "value", "include_pours": "value", "max_violations": "value", "path": "design-doc", "primitives": "value"}),
+    'pcb.routing.quality': _d('read', {"area_mm": "value", "include_rules": "value", "max_rows": "value", "net_class": "value", "nets": "value", "pairs": "value", "path": "design-doc"}),
     'pcb.routing.topology.inspect': _d('read', {
         "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",
     }),
@@ -1369,7 +1370,8 @@ VERBS: dict[str, dict] = {
     'pcb route': _d('write-design', {
         "allow_violations": "value", "area": "value", "component": "value", "include": "value",
         "max_rows": "value", "net_class": "value", "nets": "value", "out": "output-path", "paths": "input-path",
-        "pcb": "design-doc", "plan": "input-path", "replace": "value", "route_mode": "value",
+        "no_drc": "value", "no_quality": "value", "pairs": "value", "pcb": "design-doc", "plan": "input-path",
+        "no_repour": "value", "replace": "value", "route_mode": "value",
     }),
     'pcb stitch': _d('write-design', {
         "dry_run": "value", "net": "value", "no_repour": "value", "out": "output-path", "pcb": "design-doc",

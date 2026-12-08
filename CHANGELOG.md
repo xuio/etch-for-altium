@@ -7,6 +7,21 @@ which always share one version number.
 
 ### Added
 
+- `pcb.routing.quality` and `etch pcb route quality`: a read-only routing quality report as raw metrics per net, net
+  class and region (routed length against the Manhattan pad tree, vias, corners, acute corners, stubs, neck-downs,
+  widths outside the width rule, unrouted connections) and per differential pair (length skew, coupled length, gaps),
+  with the rule values used. `etch pcb route apply` now reports the DRC delta (keyed by rule and descriptor), the
+  unrouted connections per net before and after, and the quality rows of the batch's nets; it repours all polygons
+  before the second DRC (`--no-repour` skips that) and lists the polygons the batch crosses, warning about ones that
+  do not repour.
+  `pcb.routing.context` reads several components in one call (`components`), and `etch pcb route plan` reads all
+  escape components at once instead of one call per component.
+  `pcb.routing.process.apply` no longer touches a primitive reference after the router command (gloss and retrace
+  replace the selected tracks), and gloss/retrace take `nets` to work on the copper a direct-placement batch owns.
+  Context obstacles now list the copper of nets that only have a connection in the area, poured copper is left out
+  of the context obstacles and the path check unless `include_pours` is set, and a batch's `defaults.via` size is
+  applied to its via markers.
+
 - Routing helpers for a caller that routes itself (etch does not route; it checks and expands paths the caller
   chooses). `pcb.routing.context` (read-only) returns the unrouted connections with pad positions, the dominant
   width, clearance, routing-via and differential-pair rules per net and layer from Altium's rule engine, the copper
@@ -52,6 +67,8 @@ which always share one version number.
 
 ### Fixed
 
+- `pcb.routing.process.apply` selects and restores by UniqueId instead of holding primitive references across the
+  router command (gloss and retrace replace the selected tracks).
 - The dialog monitor could stop with a regex timeout on a large dialog before it recorded the dialog. Text rules are
   now compiled once, run in linear time on bounded input, and a deny rule that cannot finish counts as a match.
 - `pcb.routing.process.apply`: the DRC delta compared Altium's renumbered violation names; it now compares rule and

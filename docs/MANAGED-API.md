@@ -2212,6 +2212,41 @@ dominant clearance rule, enabled + scope + ActualCheck, against the board and th
 violations; `etch pcb route apply` writes the hash-bound plan through `pcb.routing.topology.apply` under the batch's
 prefix. There is no autorouter, fanout generator or obstacle-resolving mode in this path. Ownership indices inside a
 prefix are allocated collision-free (hashed item, next free item on a collision, ids in ordinal order).
+`pcb.routing.context` takes `components` (a list) as well as `component`, so the pads and nets of several parts come
+back in one read; a read without `connections` and without `area_mm` skips the ratsnest refresh. `etch pcb route plan`
+reads all escape components in one call. `etch pcb route apply` runs `pcb.drc` before and after the write and reports
+the delta (rows keyed by rule and descriptor, unrouted connections counted per net because Altium renames an unrouted
+row once one end has copper), and the quality rows of the batch's nets; it repours all polygons before the
+second check (`--no-repour` skips that; refused together with `--no-drc` for a plan checked without poured copper,
+because an overlap with a pour would be saved unseen); `--no-drc` and `--no-quality` skip those reads. The plan and the
+apply result list the polygons of other nets the batch crosses (`pours_crossed`: name, net, layer, poured, shelved,
+locked, repours) and the apply result warns about crossed polygons that do not repour. A failure after the write
+(repour, DRC, quality) does not undo it: it is reported in `post_write_errors` next to `backup` and `output_sha256`.
+In `pcb.routing.quality` with `area_mm`, only copper whose midpoint lies inside is measured, `manhattan` and `ratio`
+are null (the pads are not clipped), and a segment cut at the area edge can count as a stub. Zero-length tracks are
+counted but take no part in corner or stub detection. `pcb.routing.topology.apply` replaces every primitive that
+shares one ownership index (a gloss/retrace split, or a track Altium split at a junction) by the desired one.
+`pcb.routing.quality` (`etch pcb route quality`) is a read-only report of the routed copper as raw metrics, without a
+single score: per net the track, arc and via counts, layers, routed length against the Manhattan length of a minimum
+spanning tree over the net's pad centres, corners (all, 90-degree, acute), stub ends (a track or arc end that meets no
+other copper of the net on its layer, no via and no pad), neck-downs (joins between different widths), segments outside
+the dominant width rule's min..max and unrouted connections; the same sums per net class and for the selection or
+`area_mm`; per differential pair (the board's pair objects plus `pairs`) both lengths, the skew, the coupled length and
+the edge-to-edge gaps of parallel segments (concentric arcs included). Pour pieces and internal planes are not counted.
+Return-path or plane-gap crossings are not computed (listed in `not_computed`). The width, clearance, via and
+differential-pair rule values used come back in `rules` (`include_rules: false` skips them).
+`pcb.routing.context` obstacles leave out only the nets the caller routes (`nets`, `net_class`, components); copper of
+nets that merely have a connection inside `area_mm` is listed. Poured copper (polygon pieces) is left out of the
+context obstacles and of `pcb.routing.paths.check` unless `include_pours` is true, because a repour after the write
+moves it clear of the new copper (`etch pcb route apply` repours by default). A batch's `defaults.via` or a path's `via`
+(`diameter_mm`, `hole_mm`) now sets the via size of its via markers; without it the net's routing via rule applies.
+`pcb.routing.process.apply` never touches a primitive reference after the router command (gloss and retrace replace
+the selected tracks): the targets are selected through their references before it, and afterwards the selection is
+cleared and the previous one restored by a fresh iteration. Gloss and retrace also take `nets` (1..8) instead of
+`route_id`: the owned tracks and arcs of `managed_prefix` on those nets, i.e. copper written by
+`etch pcb route apply` (that copper usually has no UniqueId). Copper that the command splits keeps the ownership
+index of the track it replaced, so a later `etch pcb route apply` of that batch sees two primitives for one id: plan
+it again with `--replace`.
 `pcb.routing.topology.inspect/apply` provides
 hash-bound desired state for native tracks, arcs and explicit-span vias, plus
 ownership- or UniqueID-addressed native net reconnect. `UnionIndex` is the

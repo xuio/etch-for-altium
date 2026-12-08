@@ -403,7 +403,15 @@ def expand(spec: dict[str, Any], rules: Rules) -> tuple[list[dict[str, Any]], li
             for r, marker, from_layer, to_layer in vias:
                 centre = expand_corners(runs[r][1], style, bend)
                 at = offset_polyline(centre, member["offset"])[-1] if len(centre) >= 2 else centre[-1]
-                d, h = rules.via_of(member["net"])
+                # Via size: the marker, else the path's or the batch defaults' "via", else the net's routing via rule.
+                given = path.get("via") or defaults.get("via") or {}
+                if not isinstance(given, dict) or any(k in given and not isinstance(given[k], (int, float)) for k in ("diameter_mm", "hole_mm")):
+                    raise RouteError(f"path {pid}: via is {{diameter_mm, hole_mm}} in mm (numbers)")
+                if bool(given.get("diameter_mm")) != bool(given.get("hole_mm")):
+                    note = f"path {pid}: via gives only one of diameter_mm/hole_mm: the net's routing via rule is used for both"
+                    if note not in notes:
+                        notes.append(note)
+                d, h = (given["diameter_mm"], given["hole_mm"]) if given.get("diameter_mm") and given.get("hole_mm") else rules.via_of(member["net"])
                 span = marker.get("span") or [None, None]
                 out.append({"kind": "via", "path": pid, "net": member["net"], "at": at, "diameter": marker.get("diameter_mm") or d,
                             "hole": marker.get("hole_mm") or h, "start_layer": span[0], "stop_layer": span[1], "from": from_layer, "to": to_layer})
@@ -489,6 +497,8 @@ def build_plan(spec: dict[str, Any], context: dict[str, Any], check: Callable[[l
                    "arcs": sum(1 for p in pieces if p["kind"] == "arc"), "vias": sum(1 for p in pieces if p["kind"] == "via"),
                    "owned_before": owned_before, "checked_pairs": checked.get("checked_pairs")},
         "notes": notes,
+        "include_pours": bool(checked.get("include_pours", False)),
+        "pours_crossed": checked.get("pours_crossed") or [],
         "violation_count": checked.get("violation_count", len(violations)),
         "violations": violations,
         "routes": route_list,
@@ -514,8 +524,9 @@ def host_plan(bridge: Any, path: str, spec: dict[str, Any]) -> dict[str, Any]:
     if not nets:
         raise RouteError("the batch names no net")
     context = host_context(bridge, path, nets=nets, include=["rules", "pads", "layers"], max_rows=100000)
-    for designator in escape_components(spec):
-        extra = host_context(bridge, path, component=designator, include=["pads"], max_rows=100000)
+    escapes = escape_components(spec)
+    if escapes:   # all escape components' pads in one read (no rules: their other nets are not part of the batch)
+        extra = host_context(bridge, path, components=escapes, include=["pads"], max_rows=100000)
         context.setdefault("pads", {"columns": extra["pads"]["columns"], "rows": []})["rows"].extend(extra["pads"]["rows"])
         if extra.get("sha256") != context.get("sha256"):
             raise RouteError("the PcbDoc changed while it was read: plan again")
@@ -530,7 +541,58 @@ def host_plan(bridge: Any, path: str, spec: dict[str, Any]) -> dict[str, Any]:
     return build_plan(spec, context, check, owned_before=len(owned.get("routes") or []))
 
 
-def host_apply(bridge: Any, plan_value: dict[str, Any], *, allow_violations: bool = False, replace: bool = False) -> dict[str, Any]:
+def violation_key(row: dict[str, Any]) -> str:
+    """DRC row identity for a delta: rule + descriptor (Altium renumbers violation names on every run). An unrouted
+    connection is renamed when one end gets copper, so unrouted rows count per net."""
+    rule = ((row.get("rule") or {}).get("name") if isinstance(row.get("rule"), dict) else row.get("rule")) or ""
+    text = row.get("short_descriptor") or row.get("description") or ""
+    head = "Un-Routed Net Constraint: Net "
+    if text.startswith(head):
+        return f"{rule}|unrouted|{text[len(head):].split(' Between ')[0]}"
+    return f"{rule}|{text}"
+
+
+def drc_delta(before: dict[str, Any], after: dict[str, Any], *, limit: int = 50) -> dict[str, Any]:
+    """Rows added/removed between two pcb.drc results (multiset by violation_key) and unrouted connections per net."""
+    from collections import Counter
+    rows_b, rows_a = before.get("violations") or [], after.get("violations") or []
+    kb, ka = Counter(map(violation_key, rows_b)), Counter(map(violation_key, rows_a))
+
+    def surplus(rows: list[dict[str, Any]], mine: Counter, other: Counter) -> list[dict[str, Any]]:
+        seen: Counter = Counter()
+        out = []
+        for row in rows:
+            key = violation_key(row)
+            seen[key] += 1
+            if seen[key] > other.get(key, 0):
+                rule = row.get("rule")
+                out.append({"rule": rule.get("name") if isinstance(rule, dict) else rule,
+                            "descriptor": row.get("short_descriptor") or row.get("description")})
+        return out
+    added, removed = surplus(rows_a, ka, kb), surplus(rows_b, kb, ka)
+    unrouted: dict[str, list[int]] = {}
+    for key in set(kb) | set(ka):
+        if "|unrouted|" in key:
+            net = key.split("|unrouted|", 1)[1]
+            unrouted[net] = [kb.get(key, 0), ka.get(key, 0)]
+    by_rule = Counter(str(row["rule"] or "") for row in added)
+    return {"before": len(rows_b), "after": len(rows_a), "added_count": len(added), "removed_count": len(removed),
+            "added_by_rule": dict(sorted(by_rule.items())),
+            "added": added[:limit], "removed": removed[:limit],
+            "unrouted_by_net": {n: v for n, v in sorted(unrouted.items()) if v[0] != v[1]},
+            "unrouted_total": [sum(v[0] for v in unrouted.values()), sum(v[1] for v in unrouted.values())]}
+
+
+def plan_nets(plan_value: dict[str, Any]) -> list[str]:
+    return sorted({r["properties"]["net_name"] for r in plan_value.get("routes") or [] if (r.get("properties") or {}).get("net_name")})
+
+
+def _drc(bridge: Any, path: str) -> dict[str, Any]:
+    return _result(bridge.call("pcb.drc", {"path": path, "collision_check": False}))
+
+
+def host_apply(bridge: Any, plan_value: dict[str, Any], *, allow_violations: bool = False, replace: bool = False,
+               drc: bool = True, repour: bool = True, quality: bool = True) -> dict[str, Any]:
     if plan_value.get("schema") != PLAN_SCHEMA or plan_hash(plan_value) != plan_value.get("plan_sha256"):
         raise RouteError("not an unmodified routing-paths plan (plan_sha256 does not match its content)")
     if plan_value.get("violation_count") and not allow_violations:
@@ -538,16 +600,59 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, allow_violations: boo
     if plan_value["counts"].get("owned_before") and not replace:
         raise RouteError(f"batch {plan_value['batch']} already owns {plan_value['counts']['owned_before']} route(s) on the board: "
                          "apply with --replace to replace them with this plan")
+    if not plan_value.get("include_pours") and not repour and not drc:
+        raise RouteError("the plan was checked without poured copper: apply with a repour (default) or a DRC (drop --no-drc), "
+                         "otherwise an overlap with a pour is saved unseen")
     from . import etch_daily
     path, sha = plan_value["source"]["path"], plan_value["source"]["sha256"]
     current = (etch_daily.Stager(bridge, etch_daily.load_settings()).remote_sha256(path) or "").lower().removeprefix("sha256:")
     if current != str(sha).lower().removeprefix("sha256:"):
         raise RouteError(f"the PcbDoc changed since the plan (plan {str(sha)[:12]}, now {current[:12]}): plan again")
+    before = _drc(bridge, path) if drc else None
     applied = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": current, "managed_prefix": plan_value["managed_prefix"],
                                                                  "routes": plan_value["routes"], "reconnect": []}))
-    return {"status": "applied", "path": path, "batch": plan_value["batch"], "plan_sha256": plan_value["plan_sha256"],
-            "counts": plan_value["counts"], "backup": applied.get("backup"), "output_sha256": applied.get("output_sha256"),
-            "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop", "migrate")}}
+    out = {"status": "applied", "path": path, "batch": plan_value["batch"], "plan_sha256": plan_value["plan_sha256"],
+           "counts": plan_value["counts"], "backup": applied.get("backup"), "output_sha256": applied.get("output_sha256"),
+           "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop", "migrate")}}
+    crossed = plan_value.get("pours_crossed") or []
+    out["pours_crossed"] = crossed
+    out["warnings"] = [f"polygon {c.get('name')} ({c.get('net')}, {c.get('layer')}) is "
+                       + ", ".join(k for k in ("shelved", "locked") if c.get(k)) + ("" if c.get("poured") else (", " if c.get("shelved") or c.get("locked") else "") + "not poured")
+                       + ": a repour does not clear it from the new copper" for c in crossed if not c.get("repours", True)]
+    if crossed and not repour:
+        out["warnings"].append(f"{len(crossed)} polygon(s) crossed and no repour: their copper overlaps the new copper until repoured")
+    # The routes are saved at this point: a later failure is reported in the result with the backup and hash, never raised.
+    errors: list[dict[str, str]] = []
+
+    def step(name: str, fn: Callable[[], Any]) -> Any:
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001 - reported, the write above stands
+            errors.append({"step": name, "error": f"{type(exc).__name__}: {exc}"})
+            return None
+    if repour:
+        poured = step("repour", lambda: _result(bridge.call("pcb.maintenance.run", {"path": path, "expected_sha256": applied.get("output_sha256"),
+                                                                                    "operation": "repour-all"})))
+        if poured is not None:
+            out["output_sha256"] = poured.get("after_sha256") or out["output_sha256"]
+            out["repoured"] = True
+    if before is not None:
+        after = step("drc", lambda: _drc(bridge, path))
+        if after is not None:
+            out["drc"] = drc_delta(before, after)
+    nets = plan_nets(plan_value)
+    if quality and nets:
+        q = step("quality", lambda: host_quality(bridge, path, nets=nets, include_rules=True))
+        if q is not None:
+            out["quality"] = {k: v for k, v in q.items() if k in ("nets", "pairs")}
+    if errors:
+        out["post_write_errors"] = errors
+    return out
+
+
+def host_quality(bridge: Any, path: str, **selection: Any) -> dict[str, Any]:
+    params = {"path": path, **{k: v for k, v in selection.items() if v is not None}}
+    return _result(bridge.call("pcb.routing.quality", params))
 
 
 def _table_lines(name: str, table: dict[str, Any] | None) -> list[str]:
@@ -571,11 +676,46 @@ def context_lines(value: dict[str, Any]) -> list[str]:
     return lines
 
 
+def quality_lines(value: dict[str, Any]) -> list[str]:
+    lines = [f"{value.get('path')} sha256 {str(value.get('sha256'))[:12]} (board frame, mm)" + (f" area {value['area_mm']}" if value.get("area_mm") else "")]
+    lines += _table_lines("nets", value.get("nets"))
+    lines += _table_lines("classes", value.get("classes"))
+    lines += _table_lines("pairs", value.get("pairs"))
+    for kind in ("width", "clearance", "via", "diff_pair"):
+        lines += _table_lines(f"rule {kind}", (value.get("rules") or {}).get(kind))
+    if value.get("not_computed"):
+        lines.append("not computed: " + ", ".join(value["not_computed"]))
+    return lines
+
+
+def apply_lines(value: dict[str, Any]) -> list[str]:
+    lines = [f"{value['batch']}: applied {value['changes']} -> {str(value.get('output_sha256'))[:12]}" + (" (repoured)" if value.get("repoured") else "")
+             + (f", backup {value.get('backup')}" if value.get("post_write_errors") else "")]
+    lines += [f"warning: {w}" for w in value.get("warnings") or []]
+    lines += [f"error after the write ({e['step']}): {e['error']}" for e in value.get("post_write_errors") or []]
+    d = value.get("drc")
+    if d:
+        lines.append(f"drc {d['before']} -> {d['after']} rows: +{d['added_count']} -{d['removed_count']}; unrouted {d['unrouted_total'][0]} -> {d['unrouted_total'][1]}")
+        from collections import Counter
+        grouped = Counter((row["rule"], row["descriptor"]) for row in d["added"])
+        lines += [f"  + {rule}: {text}" + (f" (x{n})" if n > 1 else "") for (rule, text), n in grouped.items()]
+        if d["added_count"] > len(d["added"]):
+            lines.append(f"  + ... {d['added_count'] - len(d['added'])} more; added by rule: {d.get('added_by_rule')}")
+        lines += [f"  unrouted {net}: {a} -> {b}" for net, (a, b) in d["unrouted_by_net"].items()]
+    q = value.get("quality")
+    if q:
+        lines += _table_lines("quality", q.get("nets"))
+        lines += _table_lines("pairs", q.get("pairs"))
+    return lines
+
+
 def plan_lines(value: dict[str, Any]) -> list[str]:
     c = value["counts"]
     lines = [f"{value['managed_prefix']}: {c['paths']} paths -> {c['tracks']} tracks, {c['arcs']} arcs, {c['vias']} vias; "
              f"owned now {c['owned_before']}; checked pairs {c.get('checked_pairs')}; violations {value['violation_count']}"]
     lines += ["note: " + n for n in value.get("notes") or []]
+    lines += [f"crosses polygon {c.get('name')} ({c.get('net')}, {c.get('layer')})" + ("" if c.get("repours", True) else ": does NOT repour (shelved/locked/not poured)")
+              for c in value.get("pours_crossed") or []]
     for v in value.get("violations") or []:
         lines.append(f"violation {v.get('path')} {v.get('id')} vs {v.get('against')} at {v.get('at_mm')} rule {v.get('rule')} "
                      f"gap {v.get('gap_mm')} actual {v.get('actual_mm')}")
@@ -584,14 +724,25 @@ def plan_lines(value: dict[str, Any]) -> list[str]:
 
 
 def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
-    """etch pcb route context|plan|apply."""
+    """etch pcb route context|quality|plan|apply."""
     if args.route_mode == "context":
         if not args.pcb:
             raise RouteError("etch pcb route context needs the PcbDoc host path")
         area = [float(v) for v in args.area.split(",")] if args.area else None
+        components = [c for c in (args.component or "").split(",") if c]
         value = host_context(bridge_factory(), args.pcb, nets=args.nets.split(",") if args.nets else None, net_class=args.net_class,
-                             component=args.component, area_mm=area, include=args.include.split(",") if args.include else None, max_rows=args.max_rows)
+                             component=components[0] if len(components) == 1 else None, components=components if len(components) > 1 else None, area_mm=area, include=args.include.split(",") if args.include else None, max_rows=args.max_rows)
         lines = context_lines(value)
+    elif args.route_mode == "quality":
+        if not args.pcb:
+            raise RouteError("etch pcb route quality needs the PcbDoc host path")
+        area = [float(v) for v in args.area.split(",")] if args.area else None
+        pairs = [p.split("/") for p in args.pairs.split(",")] if getattr(args, "pairs", None) else None
+        if pairs and any(len(p) != 2 for p in pairs):
+            raise RouteError("--pairs is POS/NEG[,POS/NEG...]")
+        value = host_quality(bridge_factory(), args.pcb, nets=args.nets.split(",") if args.nets else None, net_class=args.net_class,
+                             area_mm=area, pairs=pairs, max_rows=args.max_rows)
+        lines = quality_lines(value)
     elif args.route_mode == "plan":
         if not args.pcb or not args.paths:
             raise RouteError("etch pcb route plan needs the PcbDoc host path and --paths")
@@ -601,8 +752,9 @@ def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
         if not args.plan:
             raise RouteError("etch pcb route apply needs --plan (the file etch pcb route plan wrote)")
         value = host_apply(bridge_factory(), json.loads(Path(args.plan).expanduser().read_text(encoding="utf-8")),
-                           allow_violations=args.allow_violations, replace=args.replace)
-        lines = [f"{value['batch']}: applied {value['changes']} -> {str(value.get('output_sha256'))[:12]}"]
+                           allow_violations=args.allow_violations, replace=args.replace, drc=not getattr(args, "no_drc", False),
+                           repour=not getattr(args, "no_repour", False), quality=not getattr(args, "no_quality", False))
+        lines = apply_lines(value)
     if getattr(args, "out", None):
         Path(args.out).expanduser().write_text(json.dumps(value, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(value, indent=1) if args.json else "\n".join(lines))
