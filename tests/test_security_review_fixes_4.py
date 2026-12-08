@@ -249,7 +249,9 @@ def test_lint_covers_every_module_and_the_managed_bridge_helpers():
     # restricted mode (risk_stop); selftest declares its library.converge;
     # _call_tool is the raw tool table (each row a forwarder, checked separately).
     reviewed = {("etch_cli.py", "_main"), ("etch_model.py", "apply"),
-                ("etch_ops.py", "apply_library"), ("etch_ops.py", "converge"), ("mcp_server.py", "_call_tool")}
+                ("etch_ops.py", "apply_library"), ("etch_ops.py", "converge"), ("mcp_server.py", "_call_tool"),
+                # etch_settings.apply runs only from the `settings set` verb, which declares its altium.settings.apply reach
+                ("etch_settings.py", "apply")}
     helpers = _bridge_helpers()
     assert helpers["plan_library_state"] == {"library.state.plan"}
     person_only = {name for name in etch_mcp_catalog.HUMAN_ONLY if name in caps.ACTIONS}

@@ -412,6 +412,10 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/ShowActions.cs|as|SCH.ISch_Lib": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/RenderActions.cs|as|SCH.ISch_Lib": {
       "count": 1,
       "category": "single-kind-source"
