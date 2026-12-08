@@ -3,6 +3,16 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+
+- MCP hybrid surface: `etch_summary` is now a direct tool of the default profile (14 tools, about 1.9k tokens of
+  definitions). `docs/CLIENTS-AND-MCP.md` listed `etch_summary`, `etch_ask` and `etch_erc_config` there although
+  the profile lacked them; `ask` and `erc-config` stay catalog verbs (`etch_exec_read name=ask`), as the docs now
+  say. The full profile is about 14.7k tokens, not 13k (docs, `etch mcp install --all-tools` help). A test keeps
+  the documented tool count and token figures within 10 % of the measured definitions.
+
 ## 1.8.5 - 2026-12-09
 
 ### Added

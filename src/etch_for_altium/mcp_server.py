@@ -203,7 +203,7 @@ DAILY_TOOLS = [
         "Like `etch summary`: one-call orientation - sheet hierarchy, component/net/pin counts, a part-kind histogram "
         "with the reasons, power rails, net/component classes, diff pairs, variants, parameter names, compile state "
         "(stale = Altium reported the project needs a compile) and, for a live project, the ERC configuration counts. "
-        "Call it before etch_ask." + _SNAPSHOT_READ + _LOCAL_PATHS),
+        "Call it first, then ask (etch_ask; hybrid: etch_exec_read name=ask)." + _SNAPSHOT_READ + _LOCAL_PATHS),
      "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
                                                                           "omit with snapshot"},
                              "snapshot": _SNAPSHOT_ARG,
@@ -520,6 +520,10 @@ HYBRID_TOOLS = [
                                                           "output_directory"])},
 ]
 
+# Compiled-design orientation is the one direct read beyond the daily verbs (about 0.3k tokens); ask (about 0.6k)
+# and erc-config stay in the catalog (etch_exec_read name=ask / erc-config) to keep the default surface small.
+HYBRID_TOOLS.insert(1, next(tool for tool in DAILY_TOOLS if tool["name"] == "etch_summary"))
+
 META_TOOLS = [
     {"name": "etch_search", "description": "Find anything else: client verbs (sync, eco, islands, spatial, model...), "
                                            "native actions and raw host tools. Rows: name, kind, read_only, summary.",
@@ -564,8 +568,8 @@ def _all_tools() -> list[dict[str, Any]]:
 #: Every profile's hints come from the declarations (_annotated), never from hand-written literals (quality 5).
 PROFILES = {"hybrid": [_annotated(tool) for tool in HYBRID_TOOLS + META_TOOLS], "all": _all_tools()}
 INSTRUCTIONS = (
-    "etch drives Altium on a host. The direct tools cover daily work (etch_status first; pull/apply libraries, check, "
-    "render, find/show, plan/review) and return compact JSON with exit_code. For everything else use etch_search, "
+    "etch drives Altium on a host. The direct tools cover daily work (etch_status first; etch_summary first for a project's "
+    "design questions, then etch_exec_read name=ask; pull/apply libraries, check, render, find/show, plan/review) and return compact JSON with exit_code. For everything else use etch_search, "
     "then etch_describe, then etch_exec_read (read-only, writes no file) or etch_exec (writes files or changes "
     "documents; keep idempotency keys). A USER_STEP refusal (restricted access) means the user runs that step: "
     "ask them to run the etch command the refusal names. A READ_ONLY refusal means the user set read-only access: "

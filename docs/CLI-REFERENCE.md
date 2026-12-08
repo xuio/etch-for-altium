@@ -252,7 +252,7 @@ Altium's own CAMtastic netlist compare is not used: its import, extract and comp
 and its results have no public typed read-back.
 
 MCP: `etch-mcp` uses the same `~/.config/etch` client and the same code as the CLI. By default it lists
-a hybrid surface of 13 tools: direct daily tools (`etch_status`, `etch_pull`, `etch_apply` (library,
+a hybrid surface of 14 tools: direct daily tools (`etch_status`, `etch_summary`, `etch_pull`, `etch_apply` (library,
 desired, dry_run, require_risk_approval, assets), `etch_check` (project, drc, pcb), `etch_render`
 (library with only/strict, or a SchDoc/PcbDoc/PrjPcb document), `etch_find`, `etch_show`, `etch_plan`,
 `etch_review`) plus `etch_search`, `etch_describe`, `etch_exec_read` and `etch_exec`, which reach every
