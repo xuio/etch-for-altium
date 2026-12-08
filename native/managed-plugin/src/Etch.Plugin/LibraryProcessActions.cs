@@ -23,16 +23,20 @@ internal static class LibraryProcessActions
 
     internal static object Report(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "library.report params", "path", "mode", "output_path", "overwrite");
+        JsonFields.Only(parameters, "library.report params", "path", "mode", "output_path", "overwrite", "style");
         var path = RequireCandidate(parameters, "library.report");
         var extension = Path.GetExtension(path);
         var isSch = extension.Equals(".SchLib", StringComparison.OrdinalIgnoreCase);
         if (!isSch && !extension.Equals(".PcbLib", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "LIBRARY_KIND_UNSUPPORTED", path);
         var mode = Mode(parameters);
+        var style = JsonFields.String(parameters, "style") ?? "document";
+        if (style is not ("document" or "browser"))
+            throw new ApiException(400, "REPORT_STYLE_UNSUPPORTED", "style must be document (one file, default) or browser (an HTML file set).", new { style });
+        var reportExtension = style == "document" ? DocumentReportExtension : ".html";
         var process = isSch ? "Sch:GenerateLibraryReport" : "PCB:GenerateLibraryReport";
         var output = mode == "run"
-            ? RequireOutput(parameters, "library.report", Path.ChangeExtension(path, isSch ? ".SchLib-report.html" : ".PcbLib-report.html"), ".html")
+            ? RequireOutput(parameters, "library.report", Path.ChangeExtension(path, (isSch ? ".SchLib-report" : ".PcbLib-report") + reportExtension), reportExtension, companions: true)
             : null;
         var before = Hash(path);
         var document = WorkspaceActions.OpenShownDocument(client, isSch ? "SCHLIB" : "PCBLIB", path);
@@ -60,11 +64,20 @@ internal static class LibraryProcessActions
         }
 
         var started = DateTime.UtcNow;
+        var directory = Path.GetDirectoryName(output!)!;
+        var snapshot = Snapshot(directory);
         var prepared = "";
         var allow = new ActionDialogPolicy.Allow(isSch ? SchReportAlias : PcbReportAlias, ReportDialogClass, ReportDialogTitle, "TXPBitBtn", "OK",
             Activation: ActionDialogPolicy.ControlActivation.UiaInvoke,
-            Prepare: new("report-settings", window => prepared = PrepareReportDialog(window, output!)));
-        var events = DispatchWithPolicy(client, "library.report", process, "", [allow]);
+            Prepare: new("report-settings", window => prepared = PrepareReportDialog(window, output!, style)));
+        // H88 operator grant (library.report only): Altium's closing OK-only "Information" box is answered OK only
+        // after etch has verified the chosen report file exists (non-empty, written by this run) and the source
+        // library bytes are unchanged. The message text is painted (not exposed), so it is pinned by its audited
+        // structure + content fingerprint. A failed check fails the action.
+        var information = new ActionDialogPolicy.Allow(ReportInformationAlias, "TMessageForm", "Information", "TXPBitBtn", "OK",
+            Activation: ActionDialogPolicy.ControlActivation.UiaInvoke,
+            Prepare: new("report-output-verified", window => VerifyReportBeforeInformationOk(window, path, before, output!, started)));
+        var events = DispatchWithPolicy(client, "library.report", process, "", [allow, information]);
         var after = Hash(path);
         if (after != before)
             throw new ApiException(422, "REPORT_MUTATED_LIBRARY", "Altium's library report changed the candidate library bytes.", new { before, after });
@@ -72,11 +85,13 @@ internal static class LibraryProcessActions
             throw new ApiException(422, "REPORT_OUTPUT_MISSING", "Altium returned from the library report without writing the chosen report file.", new
             {
                 output_path = output,
+                written_files = Written(directory, snapshot),
                 dialogs = Dialogs(events)
             });
         var bytes = new FileInfo(output!).Length;
         if (bytes == 0)
             throw new ApiException(422, "REPORT_OUTPUT_EMPTY", output!);
+        var written = Written(directory, snapshot);
         return new
         {
             schema = "org.etch.library-report",
@@ -93,7 +108,10 @@ internal static class LibraryProcessActions
             report_path = output,
             report_sha256 = Hash(output!),
             report_bytes = bytes,
-            report_format = "html (Browser style)",
+            report_style = style,
+            report_format = style == "document" ? "single document (Document style)" : "html file set (Browser style)",
+            written_count = written.Length,
+            written_files = written,
             dialog_settings = prepared,
             dialogs = Dialogs(events),
             authority = "installed Altium library report process; settings dialog answered through an exact audited structure with read-back before OK"
@@ -102,7 +120,7 @@ internal static class LibraryProcessActions
 
     /// <summary>Report settings: never open the result, never add it to a project, Browser style (HTML),
     /// output file = the etch-chosen path. Every write is read back; anything else fails closed.</summary>
-    private static string PrepareReportDialog(nint window, string output)
+    private static string PrepareReportDialog(nint window, string output, string style)
     {
         var root = System.Windows.Automation.AutomationElement.FromHandle(window);
         System.Windows.Automation.AutomationElement Find(string id) =>
@@ -118,14 +136,14 @@ internal static class LibraryProcessActions
             throw new InvalidOperationException("REPORT_DIALOG_OPEN_REPORT_STILL_ON");
         if (Toggle("cbAddToProject").Current.ToggleState != System.Windows.Automation.ToggleState.Off)
             throw new InvalidOperationException("REPORT_DIALOG_ADD_TO_PROJECT_ON");
-        var browser = Find("rbBrowserStyle");
+        var browser = Find(style == "document" ? "rbDocumentStyle" : "rbBrowserStyle");
         if (!browser.TryGetCurrentPattern(System.Windows.Automation.SelectionItemPattern.Pattern, out var rawSelect))
             throw new InvalidOperationException("REPORT_DIALOG_STYLE_SELECT_UNAVAILABLE");
         var select = (System.Windows.Automation.SelectionItemPattern)rawSelect;
         if (!select.Current.IsSelected)
             select.Select();
         if (!select.Current.IsSelected)
-            throw new InvalidOperationException("REPORT_DIALOG_BROWSER_STYLE_NOT_SELECTED");
+            throw new InvalidOperationException("REPORT_DIALOG_STYLE_NOT_SELECTED:" + style);
         var edit = Find("fneOutputFileName");
         if (!edit.TryGetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern, out var rawValue))
             throw new InvalidOperationException("REPORT_DIALOG_FILENAME_VALUE_UNAVAILABLE");
@@ -139,7 +157,41 @@ internal static class LibraryProcessActions
             .Cast<System.Windows.Automation.AutomationElement>()
             .Where(element => element.Current.AutomationId.StartsWith("xcb", StringComparison.Ordinal))
             .Select(element => element.Current.AutomationId + "=" + (element.TryGetCurrentPattern(System.Windows.Automation.TogglePattern.Pattern, out var t) ? ((System.Windows.Automation.TogglePattern)t).Current.ToggleState.ToString() : "?"));
-        return "cbOpenReport=Off; cbAddToProject=Off; rbBrowserStyle=selected; fneOutputFileName=read-back; content defaults kept: " + string.Join(", ", checks);
+        return "cbOpenReport=Off; cbAddToProject=Off; " + (style == "document" ? "rbDocumentStyle" : "rbBrowserStyle") + "=selected; fneOutputFileName=read-back; content defaults kept: " + string.Join(", ", checks);
+    }
+
+    internal const string DocumentReportExtension = ".doc";
+    internal const string ReportInformationAlias = "sha256:6bac2d565315faaa4fdffb15c0dd4b3ac6742acd732d59a9ae6308245f843cea";
+
+    private static string VerifyReportBeforeInformationOk(nint window, string source, string before, string output, DateTime started)
+    {
+        if (!File.Exists(output) || new FileInfo(output).Length == 0 || File.GetLastWriteTimeUtc(output) < started.AddSeconds(-2))
+            throw new InvalidOperationException("REPORT_INFORMATION_BEFORE_OUTPUT");
+        if (Hash(source) != before)
+            throw new InvalidOperationException("REPORT_INFORMATION_SOURCE_CHANGED");
+        return "output present + source unchanged; content " + ActionDialogPolicy.ContentSha256(window);
+    }
+
+    private static Dictionary<string, (long Bytes, DateTime Written)> Snapshot(string directory) =>
+        Directory.EnumerateFiles(directory).ToDictionary(file => file, file => (new FileInfo(file).Length, File.GetLastWriteTimeUtc(file)), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Every file in the output folder that is new or changed since the snapshot (the report and,
+    /// for the Browser style, its per-component pages and images).</summary>
+    private static object[] Written(string directory, Dictionary<string, (long Bytes, DateTime Written)> before) =>
+        Directory.EnumerateFiles(directory)
+            .Where(file => !before.TryGetValue(file, out var old) || old != (new FileInfo(file).Length, File.GetLastWriteTimeUtc(file)))
+            .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
+            .Select(file => (object)new { name = Path.GetFileName(file), bytes = new FileInfo(file).Length })
+            .ToArray();
+
+    /// <summary>The report file plus every companion Altium writes next to it (Browser style: name_N.html and
+    /// images): all files in the folder whose name starts with the report's file stem.</summary>
+    internal static string[] ReportFileSet(string output)
+    {
+        var stem = Path.GetFileNameWithoutExtension(output);
+        return Directory.EnumerateFiles(Path.GetDirectoryName(output)!)
+            .Where(file => Path.GetFileName(file).StartsWith(stem, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     private static ActionDialogPolicy.Event[] DispatchWithPolicy(IClient client, string action, string process, string processParameters, ActionDialogPolicy.Allow[] allows)
@@ -156,7 +208,7 @@ internal static class LibraryProcessActions
 
     /// <summary>Etch-chosen output: a governed candidate path with the required extension; an existing file is
     /// refused unless overwrite is set (then it is deleted first so Altium never raises its own overwrite prompt).</summary>
-    private static string RequireOutput(JsonElement parameters, string action, string fallback, string requiredExtension)
+    private static string RequireOutput(JsonElement parameters, string action, string fallback, string requiredExtension, bool companions = false)
     {
         var raw = JsonFields.String(parameters, "output_path");
         var output = raw is null ? fallback : ServerConfig.Load().RequireAllowedPath(raw);
@@ -167,11 +219,13 @@ internal static class LibraryProcessActions
             throw new ApiException(400, "OUTPUT_EXTENSION_UNSUPPORTED", $"{action} output must end in {requiredExtension}.", new { output_path = output });
         if (!Directory.Exists(Path.GetDirectoryName(output)))
             throw new ApiException(404, "OUTPUT_DIRECTORY_NOT_FOUND", output);
-        if (File.Exists(output))
+        var existing = companions ? ReportFileSet(output) : File.Exists(output) ? [output] : [];
+        if (existing.Length > 0)
         {
             if (!JsonFields.Bool(parameters, "overwrite", false))
-                throw new ApiException(409, "OUTPUT_EXISTS", $"{action} refuses to replace an existing file unless overwrite is true.", new { output_path = output });
-            File.Delete(output);
+                throw new ApiException(409, "OUTPUT_EXISTS", $"{action} refuses to replace an existing file unless overwrite is true.", new { output_path = output, existing_count = existing.Length, existing = existing.Take(10).Select(Path.GetFileName).ToArray() });
+            foreach (var file in existing)
+                File.Delete(file);
         }
         return output;
     }

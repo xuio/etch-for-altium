@@ -30,10 +30,26 @@ def test_both_actions_are_canary_only_and_refuse_non_candidates():
 
 def test_report_answers_only_the_settings_dialog_and_reads_every_setting_back():
     report = _section("internal static object Report(", "private static string PrepareReportDialog(")
-    assert "DispatchWithPolicy(client, \"library.report\", process, \"\", [allow])" in report
+    assert "DispatchWithPolicy(client, \"library.report\", process, \"\", [allow, information])" in report
     assert '"REPORT_MUTATED_LIBRARY"' in report and '"REPORT_OUTPUT_MISSING"' in report
+    assert '"REPORT_STYLE_UNSUPPORTED"' in report and '?? "document"' in report and "written_files" in report
     prepare = _section("private static string PrepareReportDialog(", "private static ActionDialogPolicy.Event[] DispatchWithPolicy(")
     assert "cbOpenReport" in prepare and "cbAddToProject" in prepare and "fneOutputFileName" in prepare
+    assert '"rbDocumentStyle"' in prepare and '"rbBrowserStyle"' in prepare
+
+
+def test_report_information_box_is_answered_only_after_output_and_source_are_verified():
+    report = _section("internal static object Report(", "private static string PrepareReportDialog(")
+    assert 'new ActionDialogPolicy.Allow(ReportInformationAlias, "TMessageForm", "Information", "TXPBitBtn", "OK"' in report
+    assert "VerifyReportBeforeInformationOk(window, path, before, output!, started)" in report
+    verify = _section("private static string VerifyReportBeforeInformationOk(", "private static Dictionary<")
+    assert "REPORT_INFORMATION_BEFORE_OUTPUT" in verify and "REPORT_INFORMATION_SOURCE_CHANGED" in verify
+    assert "Hash(source) != before" in verify
+
+
+def test_report_file_set_companions_are_refused_unless_overwrite():
+    output = _section("private static string RequireOutput(", "internal static object MakeFromBoard(")
+    assert "companions ? ReportFileSet(output)" in output and "foreach (var file in existing)" in output
 
 
 def test_existing_outputs_are_refused_unless_overwrite_is_set():

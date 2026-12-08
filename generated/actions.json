@@ -1582,7 +1582,7 @@
     },
     {
       "action": "library.report",
-      "description": "Run Altium's native library report (Sch:/PCB:GenerateLibraryReport) on a saved candidate SchLib/PcbLib and require a fresh report file; source bytes must stay unchanged; probe mode fingerprints and cancels every dialog.",
+      "description": "Run Altium's native library report (Sch:/PCB:GenerateLibraryReport) on a saved candidate SchLib/PcbLib: style document (one .doc file, default) or browser (HTML file set); lists every file written, refuses existing report files unless overwrite; source bytes must stay unchanged; probe mode fingerprints and cancels every dialog.",
       "effect": "read",
       "family": "library",
       "maturity": "canary-required",
@@ -1591,7 +1591,8 @@
         "mode": "value",
         "output_path": "output-path",
         "overwrite": "value",
-        "path": "design-doc"
+        "path": "design-doc",
+        "style": "value"
       }
     },
     {

@@ -114,7 +114,7 @@ Total actions: **353**.
 | `library.package.compile` | `available` | yes | yes | Compile an exact LibPkg and require a fresh hashed IntLib output. |
 | `library.pad_mask.probe` | `available-diagnostic` | no | yes | Probe factory, ownership, cache and replication behavior for exact native pad mask-mode round trips without saving or mutating a library. |
 | `library.plan` | `available` | no | yes | Hash-bound desired-state PcbLib/SchLib mutation plan that preserves unowned components. |
-| `library.report` | `canary-required` | no | yes | Run Altium's native library report (Sch:/PCB:GenerateLibraryReport) on a saved candidate SchLib/PcbLib and require a fresh report file; source bytes must stay unchanged; probe mode fingerprints and cancels every dialog. |
+| `library.report` | `canary-required` | no | yes | Run Altium's native library report (Sch:/PCB:GenerateLibraryReport) on a saved candidate SchLib/PcbLib: style document (one .doc file, default) or browser (HTML file set); lists every file written, refuses existing report files unless overwrite; source bytes must stay unchanged; probe mode fingerprints and cancels every dialog. |
 | `library.schema.apply` | `available` | yes | yes | Atomically publish a hash-bound library IR migration with rollback and target-schema readback. |
 | `library.schema.plan` | `available` | no | yes | Plan an explicit lossless versioned symbol/component/release IR migration. |
 | `library.template.apply` | `available` | yes | yes | Atomically publish a planned canonical Component IR manifest with stale-state guards, backup, rollback and readback. |
