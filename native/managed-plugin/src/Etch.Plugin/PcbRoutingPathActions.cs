@@ -195,6 +195,7 @@ internal static partial class PcbRoutingPathActions
             }
         var copper = CopperOf(board, allObjects, includePours)
             .Where(c => ignore is null || !PcbTopologyActions.IsOwnedBy(c.Primitive, ignore)).ToArray();
+        var keepouts = KeepoutsOf(board, allObjects).ToArray();
         var margin = MaxClearanceNm(board);
         var clearance = AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance");
         var violations = new List<object>();
@@ -230,6 +231,26 @@ internal static partial class PcbRoutingPathActions
                 Test(i, other.Primitive, other.Net, other.Box, other.Label);
             for (var j = i + 1; j < planned.Count; j++)
                 Test(i, planned[j].Primitive, planned[j].Net, planned[j].Box, "planned " + planned[j].Path + " " + planned[j].Id);
+            foreach (var (keepout, all) in keepouts)
+            {
+                var mine = planned[i];
+                if (!Overlaps(mine.Box, keepout.Box, margin))
+                    continue;
+                checkedPairs++;
+                if (KeepoutHit(board, mine.Primitive, keepout, all, clearance) is not { } hit || violations.Count >= maxViolations)
+                    continue;
+                var at = new[] { (Math.Max(mine.Box[0], keepout.Box[0]) + Math.Min(mine.Box[2], keepout.Box[2])) / 2 - origin[0], (Math.Max(mine.Box[1], keepout.Box[1]) + Math.Min(mine.Box[3], keepout.Box[3])) / 2 - origin[1] };
+                violations.Add(new
+                {
+                    path = mine.Path,
+                    id = mine.Id,
+                    against = keepout.Label,
+                    at_mm = new[] { R(at[0]), R(at[1]) },
+                    rule = hit.Rule,
+                    gap_mm = R(hit.Gap),
+                    actual_mm = hit.Distance < 0 ? (double?)null : R(hit.Distance)
+                });
+            }
         }
         return guard.Seal(new
         {
@@ -372,6 +393,48 @@ internal static partial class PcbRoutingPathActions
         };
     }
 
+    /// <summary>Keepouts as routing obstacles (Kind = the primitive family, Net null: a keepout blocks every net). AllLayers for
+    /// Keep-Out-layer and Multi-Layer keepouts; a keepout on a copper layer blocks that layer; other layers are skipped.</summary>
+    static IEnumerable<(Copper Keepout, bool AllLayers)> KeepoutsOf(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects)
+    {
+        var keepOutLayer = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_KeepOutLayer");
+        var multiLayer = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer");
+        foreach (var p in objects)
+        {
+            var kind = AltiumEnum.NameOf((PCB.TObjectId)p.Internal_GetState_ObjectID()) switch
+            {
+                "eTrackObject" => "track", "eArcObject" => "arc", "eFillObject" => "fill", "eRegionObject" => "region", _ => null
+            };
+            if (kind is null)
+                continue;
+            var scope = RoutingGeometry.Keepout(p.GetState_IsKeepout(), p.Internal_GetState_Layer(), keepOutLayer, multiLayer, RoomActions.LayerKind(p) == "copper");
+            if (scope == RoutingGeometry.KeepoutScope.None)
+                continue;
+            var layer = RoomActions.LayerName(board, p);
+            yield return (new Copper(p, kind, null, layer, Box(p), "keepout " + kind + " " + (scope == RoutingGeometry.KeepoutScope.AllLayers ? "all layers" : layer)),
+                scope == RoutingGeometry.KeepoutScope.AllLayers);
+        }
+    }
+
+    /// <summary>A probe/planned primitive against a keepout: null when it is on another layer or far enough, else (gap, distance, rule).</summary>
+    static (long Gap, long Distance, string Rule)? KeepoutHit(PCB.IPCB_Board board, PCB.IPCB_Primitive mine, Copper keepout, bool allLayers, PCB.TRuleKind clearance)
+    {
+        var myLayer = RoomActions.LayerName(board, mine);
+        if (!allLayers && !string.Equals(myLayer, keepout.Layer, StringComparison.OrdinalIgnoreCase) && !string.Equals(myLayer, "Multi-Layer", StringComparison.OrdinalIgnoreCase))
+            return null;
+        long gap = 0;
+        var rule = "keepout";
+        if (board.Internal_FindDominantRuleForObjectPair(mine, keepout.Primitive, (int)clearance) is { } found && ((PCB.IPCB_Rule)found).GetState_DRCEnabled())
+        {
+            gap = Nm(((PCB.IPCB_ClearanceConstraint)found).GetState_Gap());
+            rule = ((PCB.IPCB_Rule)found).GetState_Name();
+        }
+        long distance;
+        try { distance = Nm(board.PrimPrimDistance(mine, keepout.Primitive)); }
+        catch (COMException) { return (gap, -1, rule); }
+        return distance < Math.Max(gap, 1) ? (gap, distance, rule) : null;
+    }
+
     static IEnumerable<Copper> CopperOf(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, bool includePours = true)
     {
         foreach (var p in objects)
@@ -385,8 +448,8 @@ internal static partial class PcbRoutingPathActions
                 "eRegionObject" when !p.GetState_IsKeepout() && PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)p) == AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_Copper") => "region",
                 _ => null
             };
-            if (kind is null)
-                continue;
+            if (kind is null || PcbKeepoutState.IsKeepout(p))
+                continue;   // keepouts are no copper: KeepoutsOf lists them with their layer reach
             var layer = RoomActions.LayerName(board, p);
             if (kind is "track" or "arc" or "fill" or "region" && (RoomActions.LayerKind(p) != "copper" || OnPlane(p)))
                 continue;   // internal-plane copper is negative: vias through it follow the plane clearance rule, not Clearance

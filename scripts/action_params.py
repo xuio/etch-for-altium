@@ -39,6 +39,10 @@ EARLY_RETURN = re.compile(r'^(?P<indent>[ \t]*)if\s*\((?P<cond>.*)\)\s*return\b(
 # JsonFields helpers whose second argument is not "the one field read here" (Require lists fields,
 # Only/UnknownFields take a context string): never read them as typed getters with a fallback.
 NON_GETTERS = {"Only", "Require", "Missing", "UnknownFields"}
+# Getters whose arguments after the field are bounds or an error code, not a fallback value.
+NO_FALLBACK = {"Numbers"}
+# An error code handed to a JsonFields reader (it throws 400 with that code).
+READER_CODE = re.compile(r'JsonFields\.Numbers\([^;]*?"(?P<code>[A-Z][A-Z0-9_]+)"\s*\)')
 ENUM = r'\b{var}\s+is\s+(?P<neg>not\s+)?\(?(?P<values>"[^"]*"(?:\s+or\s+"[^"]*")+)'
 
 TYPE_BY_NAME = (("Strings", "string[]"), ("Array", "array"), ("Int", "integer"), ("Long", "integer"),
@@ -352,7 +356,7 @@ def describe(source: Source, cls: str, method: str) -> dict[str, object]:  # noq
             kind = _type(fn, source) if fn != "Require" else None
             if kind and "type" not in row:
                 row["type"] = kind
-            default = LITERAL_DEFAULT.match(rest)
+            default = LITERAL_DEFAULT.match(rest) if fn not in NO_FALLBACK else None
             if default and "default" not in row:
                 value = default.group("value")
                 if value[0].isupper():
@@ -373,6 +377,8 @@ def describe(source: Source, cls: str, method: str) -> dict[str, object]:  # noq
                     row["required"] = True
         for error in ERROR.finditer(body):
             errors.setdefault(error.group("code"), int(error.group("status")))
+        for error in READER_CODE.finditer(body):
+            errors.setdefault(error.group("code"), 400)
         if "JsonFields.Missing(" in body or re.search(r'\bRequired\w*\(', body):
             errors.setdefault("FIELD_REQUIRED", 400)
     followed, listed_helpers = _helper_calls(source, scope)

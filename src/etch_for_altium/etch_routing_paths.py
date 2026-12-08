@@ -819,6 +819,17 @@ def _xy(text: str, flag: str) -> list[float]:
     return [x, y]
 
 
+def _angles(text: str) -> list[float]:
+    """--angles: comma list of finite degrees (1..36 entries; the host checks the range again)."""
+    try:
+        values = [float(v) for v in text.split(",")]
+    except ValueError:
+        values = []
+    if not values or len(values) > 36 or not all(math.isfinite(v) for v in values):
+        raise RouteError("--angles is a comma list of 1..36 directions in degrees, e.g. 225,270,315")
+    return values
+
+
 def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
     """etch pcb route context|quality|corridors|vias|plan|apply."""
     if args.route_mode == "context":
@@ -852,12 +863,15 @@ def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
         via = None
         if args.via:
             d, _, h = args.via.partition("/")
-            via = {"diameter_mm": float(d), "hole_mm": float(h)} if h else None
+            try:
+                via = {"diameter_mm": float(d), "hole_mm": float(h)} if h else None
+            except ValueError:
+                via = None
             if via is None:
                 raise RouteError("--via is DIAMETER/HOLE in mm, e.g. 0.6/0.3")
         value = host_vias(bridge_factory(), args.pcb, pads=args.pads.split(","), count=args.count, max_escape_mm=args.max_escape,
                           step_mm=args.step, via=via, width_mm=args.width, layer=args.layer,
-                          directions=[float(v) for v in args.angles.split(",")] if args.angles else None,
+                          directions=_angles(args.angles) if args.angles else None,
                           tented={"yes": True, "no": False}.get(args.tented or ""), include_pours=True if args.include_pours else None)
         lines = via_lines(value)
     elif args.route_mode == "plan":

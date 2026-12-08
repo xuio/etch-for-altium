@@ -65,6 +65,19 @@ static class Program {
     Emit("mask", up.Select(x => new object[] { x.X / M, x.Y / M, x.Escape / M, x.MaskMerged }).ToArray());
     var tented = RoutingGeometry.ViaSites(0, 0, dir => RoutingGeometry.PadReach(1 * M, 1 * M, 0, false, dir), new double[] { 90 }, 0.3 * M, 0.1 * M, -1, 0.15 * M, 0.05 * M, 2 * M, mask);
     Emit("tented", tented.Select(x => new object[] { x.Y / M, x.MaskMerged }).ToArray());
+    // Keepouts: V6 ids as in Altium (Top 1, Mechanical1 57, KeepOut 56, MultiLayer 74); a region across the line y=0 on Top.
+    const int Top = 1, Mech1 = 57, KeepOutLayer = 56, Multi = 74;
+    Emit("keepout_scope", new[] {
+      RoutingGeometry.Keepout(true, Top, KeepOutLayer, Multi, true).ToString(), RoutingGeometry.Keepout(true, Mech1, KeepOutLayer, Multi, false).ToString(),
+      RoutingGeometry.Keepout(false, KeepOutLayer, KeepOutLayer, Multi, false).ToString(), RoutingGeometry.Keepout(true, Multi, KeepOutLayer, Multi, true).ToString(),
+      RoutingGeometry.Keepout(false, Top, KeepOutLayer, Multi, true).ToString() });
+    var region = new RoutingGeometry.Piece(0, 0, 0, 0, 0, RoutingGeometry.Rectangle(5 * M, -0.5 * M, 1 * M, 1 * M, 0));
+    List<RoutingGeometry.Band> TopBands(int layerId, bool copper) =>
+      RoutingGeometry.FreeBands(RoutingGeometry.Keepout(true, layerId, KeepOutLayer, Multi, copper) == RoutingGeometry.KeepoutScope.None
+        ? new List<(double, double, int)>() : RoutingGeometry.Blocked(f, region, reach).Select(b => (b.Lo, b.Hi, 0)).ToList(), 2 * M);
+    Emit("keepout_top", Bands(TopBands(Top, true)));
+    Emit("keepout_mech", Bands(TopBands(Mech1, false)));
+    Emit("beyond_window", Bands(RoutingGeometry.FreeBands(new[] { (3.0 * M, 4.0 * M, 0) }, 2 * M)));
   }
 }
 """
@@ -136,3 +149,18 @@ def test_via_sites_avoid_mask_slivers_and_accept_merged_openings(out):
     assert close([x, y, escape], [0, 0.9, 0.4]) and merged is True
     (y_tented, merged_tented), = out["tented"]
     assert close([y_tented], [0.8]) and merged_tented is False   # tented via: no opening, first clear site
+
+
+def test_a_top_keepout_region_blocks_the_top_corridor_and_a_mechanical_keepout_does_not(out):
+    assert out["keepout_scope"] == ["OwnLayer", "None", "AllLayers", "AllLayers", "None"]
+    # region (4.5..5.5, -1..0) grown by reach 0.3 (r 0.1 + 0.2): blocked offsets -1.3..+0.3 -> two bands, the line itself not free
+    below, above = out["keepout_top"]
+    assert close(below[:2], [-2.0, -1.3001]) and close(above[:2], [0.3001, 2.0])
+    assert all(not (b[0] <= 0 <= b[1]) for b in out["keepout_top"])
+    (whole,) = out["keepout_mech"]
+    assert close(whole[:2], [-2.0, 2.0]) and whole[2:] == [-1, -1]
+
+
+def test_a_band_ending_at_the_window_is_limited_by_the_window_not_by_copper_beyond_it(out):
+    (band,) = out["beyond_window"]
+    assert close(band[:2], [-2.0, 2.0]) and band[2:] == [-1, -1]

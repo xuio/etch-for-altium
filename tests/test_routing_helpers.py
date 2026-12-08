@@ -113,3 +113,15 @@ def test_vias_cli_passes_pads_via_and_tenting_and_lists_blocked_pads(capsys):
     assert "no legal site within reach (most frequent refusals): U2.6 (raise --max-escape or give --angles)" in text and "warning: pad X1.6 appears 2 times" in text
     with pytest.raises(rp.RouteError, match="DIAMETER/HOLE"):
         rp.run(_args(route_mode="vias", pads="U2.5", via="0.6"), lambda: Bridge({}))
+
+
+@pytest.mark.parametrize("via, angles, message", [
+    ("a/0.3", None, "DIAMETER/HOLE"),
+    ("0.6/x", None, "DIAMETER/HOLE"),
+    (None, "90,down", "--angles is a comma list"),
+    (None, "nan", "--angles is a comma list"),
+    (None, ",".join(["10"] * 37), "--angles is a comma list"),
+])
+def test_vias_cli_refuses_bad_via_and_angles_before_calling_the_host(via, angles, message):
+    with pytest.raises(rp.RouteError, match=message):
+        rp.run(_args(route_mode="vias", pads="U2.5", via=via, angles=angles), lambda: Bridge({}))

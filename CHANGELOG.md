@@ -99,6 +99,12 @@ which always share one version number.
 - `pcb.routing.context` pad rows give `size_x`/`size_y` as the copper extent along the board axes (rotation applied)
   and add `rotation` and `shape`; a pad name used by several pads of one component gets a `#1`, `#2`, ... suffix on each
   copy and a warning, and `etch pcb route plan` refuses the plain ref.
+- Routing keepouts: `pcb.routing.paths.check` (and `etch pcb route plan`), `pcb.routing.corridors` and
+  `pcb.routing.vias.suggest` treat Keep-Out-layer and Multi-Layer keepouts as obstacles on every signal layer and a
+  keepout on a copper layer as an obstacle on that layer; keepouts on other layers are skipped. Keepout-flagged objects
+  are no longer counted as copper. The routing helpers check `width_mm` (`WIDTH_INVALID`), `directions` (1..36 finite
+  numbers, `DIRECTIONS_INVALID`) and `from_mm`/`to_mm` (`POINT_INVALID`); the via-site mask block reports the
+  smallest via expansion, the largest sliver rule and the values per net (`by_net`).
 - `etch pcb route plan` moves a path end that sits on a corner removed by another path's miter chamfer onto the
   chamfer, and notes the move.
 

@@ -8,6 +8,23 @@ namespace Etch.Plugin;
 /// </summary>
 internal static class RoutingGeometry
 {
+    /// <summary>Which signal layers a keepout blocks.</summary>
+    internal enum KeepoutScope { None, AllLayers, OwnLayer }
+
+    /// <summary>Routing reach of a track/arc/fill/region: a Keep-Out-layer object blocks every layer (Altium sets IsKeepout on
+    /// it, the layer decides); a keepout-flagged object on Multi-Layer blocks every layer, on a copper layer only that layer;
+    /// a keepout on any other layer (mechanical, overlay, ...) and every non-keepout object are no keepout here.</summary>
+    internal static KeepoutScope Keepout(bool isKeepout, int layerId, int keepOutLayerId, int multiLayerId, bool copperLayer)
+    {
+        if (layerId == keepOutLayerId)
+            return KeepoutScope.AllLayers;
+        if (!isKeepout)
+            return KeepoutScope.None;
+        if (layerId == multiLayerId)
+            return KeepoutScope.AllLayers;
+        return copperLayer ? KeepoutScope.OwnLayer : KeepoutScope.None;
+    }
+
     internal sealed record Piece(double Ax, double Ay, double Bx, double By, double Radius, double[]? Polygon = null);
 
     internal static double PointSegment(double px, double py, double ax, double ay, double bx, double by)
@@ -202,7 +219,7 @@ internal static class RoutingGeometry
             if (b.Hi <= cursor)
                 continue;
             if (b.Lo > cursor)
-                Add(cursor, Math.Min(b.Lo, window), cursorBy, b.Owner);
+                Add(cursor, Math.Min(b.Lo, window), cursorBy, b.Lo >= window ? -1 : b.Owner);
             if (b.Hi > cursor)
                 (cursor, cursorBy) = (b.Hi, b.Owner);
             if (cursor >= window)

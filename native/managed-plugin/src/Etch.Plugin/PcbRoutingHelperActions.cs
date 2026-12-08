@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -82,7 +83,8 @@ internal static partial class PcbRoutingPathActions
                     blocked.Add((lo, hi, onLayer.Length));
             string Limit(int owner) => owner < 0 ? "window" : owner == onLayer.Length ? "board outline" : onLayer[owner].Copper.Label;
             // Bands beyond the board edge are free of copper but off the board: keep bands whose suggested centreline midpoint is inside.
-            var bands = RoutingGeometry.FreeBands(blocked, window).Where(b => contours.Length == 0 || InsideBoard(contours, frame.ToXY(frame.Length / 2, Math.Clamp(0, b.Lo, b.Hi)))).OrderBy(b => Math.Abs(Math.Clamp(0, b.Lo, b.Hi))).ToList();
+            var free = RoutingGeometry.FreeBands(blocked, window);
+            var bands = free.Where(b => contours.Length == 0 || InsideBoard(contours, frame.ToXY(frame.Length / 2, Math.Clamp(0, b.Lo, b.Hi)))).OrderBy(b => Math.Abs(Math.Clamp(0, b.Lo, b.Hi))).ToList();
             var rows = new List<object?[]>();
             foreach (var band in bands.Take(maxBands))
             {
@@ -99,7 +101,7 @@ internal static partial class PcbRoutingPathActions
                         if (!Overlaps(lineBox, solid.Copper.Box, (long)margin))
                             continue;
                         checkedPairs++;
-                        if (GeometryDistanceActions.GatedActualCheck(board, line, solid.Copper.Primitive, clearance, "ROUTING_CORRIDOR_MUTATED").Violation is not null)
+                        if (Hits(board, line, solid, clearance, "ROUTING_CORRIDOR_MUTATED"))
                         {
                             against = solid.Copper.Label;
                             break;
@@ -118,11 +120,13 @@ internal static partial class PcbRoutingPathActions
                 ["obstacles"] = onLayer.Length,
                 ["bands"] = table,
             });
+            var offBoard = free.Count - bands.Count;
             if (bands.Count == 0)
                 // Nothing free: the obstacles that block the widest offset ranges inside the window.
                 layerRows[^1]!["blocked_by"] = new JsonArray(blocked.Where(b => b.Hi > -window && b.Lo < window).GroupBy(b => b.Owner)
                     .Select(g => (Owner: g.Key, Lo: g.Min(b => b.Lo), Hi: g.Max(b => b.Hi))).OrderByDescending(b => Math.Min(b.Hi, window) - Math.Max(b.Lo, -window)).Take(3)
-                    .Select(b => (JsonNode)$"{Limit(b.Owner)} {R(Math.Max(b.Lo, -window)):+0.0###;-0.0###}..{R(Math.Min(b.Hi, window)):+0.0###;-0.0###}").ToArray());
+                    .Select(b => (JsonNode)string.Create(CultureInfo.InvariantCulture, $"{Limit(b.Owner)} {R(Math.Max(b.Lo, -window)):+0.0###;-0.0###}..{R(Math.Min(b.Hi, window)):+0.0###;-0.0###}"))
+                    .Prepend(offBoard > 0 ? string.Create(CultureInfo.InvariantCulture, $"off board: {offBoard} free band(s) lie outside the board outline") : null).OfType<JsonNode>().ToArray());
             if (bands.Count > maxBands)
                 layerRows[^1]!["omitted"] = $"{bands.Count - maxBands} band(s) further from the line: raise max_bands";
         }
@@ -146,7 +150,9 @@ internal static partial class PcbRoutingPathActions
                 + "[offset_min, offset_max] at which the track (width, round ends, from x1,y1 to x2,y2) keeps the clearance rule to all other-net copper, "
                 + "keepouts and the board outline (rounded inward to 0.1 um); x1..y2 is the centreline at the offset closest to the line; fits = parallel "
                 + "tracks at pitch (width + the net's clearance) inside the band; limit_* = the copper bounding the band (window = search_mm reached: "
-                + "widen search_mm for more); bands sorted by distance from the line, max_bands per layer (bands.total when more).",
+                + "widen search_mm for more); bands sorted by distance from the line, max_bands per layer (bands.total when more). Keepouts: Keep-Out-layer "
+                + "and Multi-Layer keepouts block every layer, a keepout on a copper layer that layer. blocked_by (no band): the widest blockers, or "
+                + "'off board' when the free bands lie outside the outline.",
             ["not_checked"] = new JsonArray("internal-plane copper (negative)", "poured copper unless include_pours (a repour clears it)", "board cutouts inside the outline", "blind/buried via spans (every via blocks every layer)", "clearance-matrix gaps per object kind (the rule's minimum gap is used; verified re-checks with ActualCheck)"),
             ["authority"] = HelperAuthority
         });
@@ -174,7 +180,7 @@ internal static partial class PcbRoutingPathActions
         var step = JsonFields.Double(parameters, "step_mm", 0.05) * Mm;
         if (maxEscape <= 0 || maxEscape > 10 * Mm || step < 0.005 * Mm || step > 1 * Mm)
             throw new ApiException(400, "VIA_SEARCH_INVALID", "0 < max_escape_mm <= 10 and 0.005 <= step_mm <= 1");
-        var directions = parameters.TryGetProperty("directions", out var dirs) ? dirs.EnumerateArray().Select(d => d.GetDouble()).ToArray() : [0, 45, 90, 135, 180, 225, 270, 315];
+        var directions = JsonFields.Numbers(parameters, "directions", 1, 36, "DIRECTIONS_INVALID") ?? [0, 45, 90, 135, 180, 225, 270, 315];
         var verify = JsonFields.Bool(parameters, "verify", true);
         var includePours = JsonFields.Bool(parameters, "include_pours", false);
         var signal = CopperLayers(board).Where(l => !l.Plane).ToArray();
@@ -188,6 +194,8 @@ internal static partial class PcbRoutingPathActions
                 throw new ApiException(400, "VIA_SIZE_INVALID", "via is {diameter_mm, hole_mm} with 0 < hole_mm < diameter_mm");
         }
         var givenWidth = parameters.TryGetProperty("width_mm", out _) ? JsonFields.Double(parameters, "width_mm", 0) * Mm : (double?)null;
+        if (givenWidth is not null && givenWidth <= 0)
+            throw new ApiException(400, "WIDTH_INVALID", "width_mm > 0");
 
         // Mask: via openings unless tented (parameter, else the board's vias: tented when most are tented on both sides).
         var vias = objects.Where(PcbBoardFinishActions.IsVia).Cast<PCB.IPCB_Via>().ToArray();
@@ -205,14 +213,15 @@ internal static partial class PcbRoutingPathActions
         var blockedPads = new JsonArray();
         var chosen = new List<(string Net, double X, double Y, double Radius, PCB.IPCB_Primitive Probe)>();
         var sizes = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        double sliver = 0, viaMaskUsed = -1;
+        double sliver = 0, viaMaskUsed = double.PositiveInfinity;
+        var maskByNet = new JsonObject();
         var checkedPairs = 0;
         var omitted = new List<string>();
         foreach (var target in targets)
         {
             var net = target.Net!;
             var (d, h) = givenD is not null ? (givenD.Value, givenH!.Value) : ViaStyle(server, board, nets, net);
-            sizes[net] = $"{R(d)}/{R(h)}";
+            sizes[net] = string.Create(CultureInfo.InvariantCulture, $"{R(d)}/{R(h)}");
             var layerName = JsonFields.String(parameters, "layer") ?? (target.Layer is { } pl && signal.Any(l => string.Equals(l.Name, pl, StringComparison.OrdinalIgnoreCase)) ? pl : signal[0].Name);
             var layer = signal.FirstOrDefault(l => string.Equals(l.Name, layerName, StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(404, "LAYER_NOT_FOUND", layerName);
             var width = givenWidth ?? PreferredWidth(server, board, nets, net, layer);
@@ -220,8 +229,10 @@ internal static partial class PcbRoutingPathActions
             var probeVia = Detached(server, board, "via", "PRBVIA", ViaProps(net, cx, cy, d, h), nets);
             var probeTrack = Detached(server, board, "track", "PRBESC", TrackProps(net, layer.Name, (cx, cy), (cx + Mm, cy), width), nets);
             var viaMask = tented ? -1 : MaskExpansion(board, probeVia);
-            viaMaskUsed = viaMask;
-            sliver = Sliver(board, probeVia);
+            var netSliver = Sliver(board, probeVia);
+            viaMaskUsed = Math.Min(viaMaskUsed, viaMask);
+            sliver = Math.Max(sliver, netSliver);
+            maskByNet[net] = new JsonObject { ["via_expansion"] = viaMask < 0 ? null : R(viaMask), ["sliver"] = R(netSliver) };
             var area = new[] { (long)(cx - margin), (long)(cy - margin), (long)(cx + margin), (long)(cy + margin) };
             var obstacles = new List<RoutingGeometry.Obstacle>();
             var labels = new List<string>();
@@ -289,7 +300,7 @@ internal static partial class PcbRoutingPathActions
                             if (!Overlaps(Box(probe), solid.Copper.Box, (long)margin))
                                 continue;
                             checkedPairs++;
-                            if (GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, clearance, "ROUTING_VIA_SITE_MUTATED").Violation is not null)
+                            if (Hits(board, probe, solid, clearance, "ROUTING_VIA_SITE_MUTATED"))
                                 against ??= solid.Copper.Label;
                         }
                     foreach (var other in probes.Skip(2))
@@ -302,7 +313,7 @@ internal static partial class PcbRoutingPathActions
                 if (rank == 1)
                     chosen.Add((net, site.X, site.Y, d / 2, siteProbe ?? Detached(server, board, "via", "PRBSITE", ViaProps(net, site.X, site.Y, d, h), nets)));
                 rows.Add([target.Ref, net, rank, R(site.X - origin[0]), R(site.Y - origin[1]), R(site.Escape), site.Direction,
-                    site.Limit < 0 ? null : labels[site.Limit] + " +" + R(site.Margin), site.MaskMerged ? "merged" : "clear",
+                    site.Limit < 0 ? null : labels[site.Limit] + " +" + R(site.Margin).ToString(CultureInfo.InvariantCulture), site.MaskMerged ? "merged" : "clear",
                     verify ? (against is null ? "ok" : "violates " + against) : "not run"]);
             }
         }
@@ -318,14 +329,15 @@ internal static partial class PcbRoutingPathActions
             ["blocked"] = blockedPads,
             ["omitted"] = omitted.Count == 0 ? null : string.Join("; ", omitted) + " (raise count, max 8)",
             ["via"] = new JsonObject(sizes.Select(s => KeyValuePair.Create(s.Key, (JsonNode?)s.Value))),
-            ["mask"] = new JsonObject { ["via_expansion"] = viaMaskUsed < 0 ? null : R(viaMaskUsed), ["sliver"] = R(sliver), ["tented"] = tented, ["tented_source"] = tentSource },
+            ["mask"] = new JsonObject { ["via_expansion"] = viaMaskUsed < 0 || double.IsInfinity(viaMaskUsed) ? null : R(viaMaskUsed), ["sliver"] = R(sliver), ["by_net"] = maskByNet, ["tented"] = tented, ["tented_source"] = tentSource },
             ["rules"] = new JsonArray(rulesUsed.Select(r => (JsonNode)new JsonObject { ["rule"] = r.Key, ["gap"] = R(r.Value) }).ToArray()),
             ["checked_pairs"] = checkedPairs,
             ["definitions"] = "Per pad, the first legal through-via centre along each direction (degrees, board frame) from the pad edge outwards in steps of "
                 + "step_mm up to max_escape_mm, ranked by escape (pad edge to via centre); legal = via clearance to all other-net copper, keepouts and the "
                 + "board outline, the straight escape track (pad centre to via, net width on the pad layer) keeps its clearance, and no solder mask sliver "
                 + "(openings either merged or at least the sliver rule apart; mask=merged says the opening joins another, e.g. its own pad). Rank 1 of "
-                + "each pad is an obstacle for the next pads (a pad row gets sites that fit together); limit = the tightest obstacle and its margin (mm).",
+                + "each pad is an obstacle for the next pads (a pad row gets sites that fit together); limit = the tightest obstacle and its margin (mm). mask: via_expansion = the smallest, sliver = the largest "
+                + "of the nets' rules (by_net per net).",
             ["not_checked"] = new JsonArray("internal-plane copper (negative)", "poured copper unless include_pours (a repour clears it)", "manual per-object mask expansions (the rule's expansion is used)", "board cutouts inside the outline", "blind/buried spans (sites are through vias)"),
             ["authority"] = HelperAuthority
         };
@@ -338,9 +350,9 @@ internal static partial class PcbRoutingPathActions
 
     static double[] Point(JsonElement parameters, string name)
     {
-        if (!parameters.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2)
+        if (!parameters.TryGetProperty(name, out _))
             throw new ApiException(400, "POINT_REQUIRED", name + " is [x, y] in board millimetres.");
-        return value.EnumerateArray().Select(v => v.GetDouble()).ToArray();
+        return JsonFields.Numbers(parameters, name, 2, 2, "POINT_INVALID")!;
     }
 
     static JsonElement TrackProps(string? net, string layer, (double X, double Y) a, (double X, double Y) b, double width) => net is null
@@ -349,6 +361,16 @@ internal static partial class PcbRoutingPathActions
 
     static JsonElement ViaProps(string net, double x, double y, double d, double h) =>
         JsonSerializer.SerializeToElement(new { net_name = net, at_nm = new[] { (long)Math.Round(x), (long)Math.Round(y) }, diameter_nm = (long)Math.Round(d), hole_diameter_nm = (long)Math.Round(h) }, JsonOptions.Default);
+
+    /// <summary>Altium's clearance check for a probe against copper; a keepout (not reported by that check for detached probes)
+    /// is hit on its own layer, or on every layer for Keep-Out-layer / Multi-Layer keepouts, when the probe comes closer than
+    /// the dominant clearance gap (touching when no rule applies).</summary>
+    static bool Hits(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, Solid solid, PCB.TRuleKind clearance, string code)
+    {
+        if (GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, clearance, code).Violation is not null)
+            return true;
+        return solid.Copper.Kind == "keepout" && KeepoutHit(board, probe, solid.Copper, solid.AllLayers, clearance) is not null;
+    }
 
     static double Gap(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, PCB.IPCB_Primitive other, PCB.TRuleKind kind, IDictionary<string, double> used)
     {
@@ -404,22 +426,9 @@ internal static partial class PcbRoutingPathActions
         foreach (var c in CopperOf(board, objects, includePours))
             if (Overlaps(c.Box, area, 0))
                 yield return new(c, PiecesOf(c), c.Kind == "via" || string.Equals(c.Layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase));
-        foreach (var p in objects)
-        {
-            var kind = AltiumEnum.NameOf((PCB.TObjectId)p.Internal_GetState_ObjectID()) switch
-            {
-                "eTrackObject" => "track", "eArcObject" => "arc", "eFillObject" => "fill", "eRegionObject" => "region", _ => null
-            };
-            if (kind is null || RoomActions.LayerKind(p) != "keepout")
-                continue;
-            var box = Box(p);
-            if (!Overlaps(box, area, 0))
-                continue;
-            var layer = RoomActions.LayerName(board, p);
-            var copper = new Copper(p, kind, null, layer, box, "keepout " + layer);
-            var all = layer is null || layer.Contains("Keep", StringComparison.OrdinalIgnoreCase) || string.Equals(layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase);
-            yield return new(copper with { Kind = "keepout" }, PiecesOf(copper), all);
-        }
+        foreach (var (keepout, all) in KeepoutsOf(board, objects))
+            if (Overlaps(keepout.Box, area, 0))
+                yield return new(keepout with { Kind = "keepout" }, PiecesOf(keepout), all);
     }
 
     static RoutingGeometry.Piece[] PiecesOf(Copper c)
