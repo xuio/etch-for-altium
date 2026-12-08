@@ -10,11 +10,20 @@ which always share one version number.
   instance; `--previous` rolls it back. `install-release.ps1` / `install-plugin.ps1` take `-InstanceId`. The
   build is pinned per instance (SHA-256 checked at Altium start); `/v1/health` reports `host_build` and
   `etch doctor` adds a `host build` row (warn on mixed builds, fail when a pin was not loaded).
+- `install-plugin.ps1 -InstanceId <id> -Unpin` puts one instance back on the shared build and worker (its pin
+  becomes the previous one). An unreadable pin is moved aside to `host-pins\<id>.bad.json` and listed in the
+  receipt (`set_aside_pins`) instead of blocking a fresh install, `-Previous` or `-Unpin`.
 
 ### Fixed
 - A per-instance install refuses before stopping anything when the registered host build cannot read pins
   or when `--previous` has no pin to restore, and starts the instance again if the install fails after the
   stop. It probes the instance's own URL (`/instances/<id>`), not the host root.
+- Pin-aware builds are recognised by the failed-pinned-start release hook in `Etch.Plugin.dll`. A per-instance
+  install refuses a build to pin or a registered build without it, and a shared install of such a build
+  refuses while any instance has a pin; all before the ACLs are touched. A pinned start that fails releases
+  its lease, listener and timer, and the active-host lookups count a pinned host only after it loaded.
+  `--previous` / `-Unpin` remove the instance's own staged worker, and remote and local mode use the same
+  instance URL.
 
 ## 1.8.4 - 2026-12-08
 

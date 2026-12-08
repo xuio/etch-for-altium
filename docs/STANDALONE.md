@@ -99,6 +99,12 @@ instance alone and restarts only its Altium; every other instance keeps its buil
 - **Who reads the pin.** The registered (shared) host build loads the pinned build when that instance's
   Altium starts. A registered build older than this feature ignores pins, so the install refuses until one
   shared install of a pin-aware build has been done; nothing is stopped then.
+- **Pin-aware builds.** A build is pin-aware only if its `Etch.Plugin.dll` carries the failed-pinned-start
+  release hook (`AbandonFailedStart`; the pin loader and the active-host rule came with it). 1.8.4 and older
+  builds are not. `install-plugin.ps1` checks this before it changes anything (ACLs included): a per-instance
+  install refuses a build to pin that is not pin-aware, and refuses while the registered build is not; a
+  shared install of a build that is not pin-aware refuses while any `host-pins\<id>.json` exists (unpin those
+  instances first).
 - **Restart.** Only the instance's own Altium process (from its `/v1/health`) is stopped, through its planned-
   stop marker and scheduled task. If the install is refused after the stop, the instance is started again on
   its previous build. The install waits until health reports the pinned release (`host_build.source` =
@@ -106,6 +112,13 @@ instance alone and restarts only its Altium; every other instance keeps its buil
 - **Rollback.** `etch --instance <id> dev install --previous` swaps back to the previous pin; with no
   previous pin it removes the pin, so the instance runs the shared build again. Running it twice swaps back
   and forth. Without any pin it refuses before stopping anything.
+- **Unpin.** `install-plugin.ps1 -InstanceId <id> -Unpin` removes the instance's pin (it becomes the previous
+  pin) and its own staged worker (`worker\current`), so the instance runs the shared build and worker again at
+  its next Altium start; restart only that instance afterwards (its `EtchInstance-<id>` task). Without a pin it
+  refuses. The dev CLI has no `--unpin` flag yet; `--previous` with no previous pin has the same effect.
+- **Unreadable pins.** A pin file that cannot be read or does not belong to the instance never blocks a repair:
+  a fresh install, `-Previous` or `-Unpin` moves it aside to `host-pins\<id>.bad.json` (the loader never reads
+  it), lists it in the receipt under `set_aside_pins` and treats the pin as absent.
 - **Release equivalent.** `windows\install-release.ps1 -InstanceId <id>` (and `install-plugin.ps1
   -InstanceId <id> [-Previous]`) pins a verified release the same way; receipt
   `%ProgramData%\Etch\receipts\host-pin-<id>.json`.
