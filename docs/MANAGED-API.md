@@ -4626,6 +4626,21 @@ similarly requires `allow_replace_owned`. `pcb.room.inspect` can limit geometry
 to `managed_addresses`, which are resolved to deterministic native ownership
 indices. See `REUSABLE-BLOCKS.md` for the complete lifecycle and contracts.
 
+### Schematic hierarchy (sheet symbols and child sheets)
+
+| Action | Mutating | Parameters | Result / refusals |
+| --- | --- | --- | --- |
+| `schematic.block.plan` | no | `path` (SchDoc), `instances` (same shape as `schematic.block.apply`), optional `deleted`, `allow_update` | per sheet symbol `create`/`update`/`unchanged`/`conflict` with field differences, `counts`, `converged`, `expected_sha256` for `schematic.block.apply`. Read-only guard: `READ_ONLY_INSPECTION_MUTATED_FILE`. |
+| `schematic.block.from_sheet` | no | `child_path`, `stable_id`, `at_nm`, optional `name`, `mode` | a block `instance` whose entries are the child sheet's ports (outputs right, the rest left, 100 mil grid), `port_count`, the child's SHA-256. Feed the instance to `schematic.block.plan/apply`. |
+| `schematic.block.sheet_from_symbol.plan` | no | `project_path`, `path` (parent SchDoc), `stable_id` (sheet symbol) | `child_path` from the symbol's file name, one port per distinct entry name, `state` `create`/`add_to_project`/`unchanged`/`conflict`, port `differences` for an existing child, `expected_sha256` of the parent. |
+| `schematic.block.sheet_from_symbol.apply` | yes | as plan + `expected_sha256` | `applied` (new child made by Altium, ports placed through the typed factory, added to the project, close/reopen port readback, `child_sha256`, `parent_sha256`, `project_backup`) or `unchanged`. Refusals: `NATIVE_STATE_STALE` (parent changed), `CHILD_SHEET_EXISTS_DIFFERENT` (409, with the plan), `SHEET_SYMBOL_NOT_FOUND`, `SHEET_SYMBOL_FILE_NAME_INVALID`; a failure after the write returns `SHEET_FROM_SYMBOL_ROLLED_BACK` (new child deleted, project file restored from the backup) or `ROLLBACK_FAILED` with the backup path. |
+
+Both `sheet_from_symbol` actions close every sheet they opened before returning and list them in
+`job_opened_sheets` (`closed`, `load-transient-cleared-closed`, `kept-modified` + reason). Loading the project can
+flag a sheet modified without any edit; such a flag is cleared without saving only when the sheet was not open
+before the call and its file hash and loaded contents are unchanged since the call opened it. Otherwise the sheet
+stays open and modified, and the job lifecycle refuses it. Sheets that were already open are never touched.
+
 ## Reusable design blocks (etch reuse)
 
 `etch reuse capture|plan|apply` (`src/etch_for_altium/etch_reuse.py`) is a client-side planner over existing

@@ -294,3 +294,19 @@ def test_project_loads_clear_only_their_own_transient_flag_and_never_save() -> N
     lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
     assert 'state.Path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)' in lifecycle
     assert "DocumentLifecycleCore.ProjectOpenedModifiedRefusal(recorded.Sha256BeforeOpen" in lifecycle
+
+
+def test_sheet_from_symbol_closes_only_sheets_it_opened() -> None:
+    # SCHDIR6 (live): the hidden project load left the parent and an existing child open and modified, so the job
+    # lifecycle failed a successful plan/apply. Every sheet the call opens goes through JobSheets, which closes it again;
+    # a modified one is cleared only under the fail-closed opened-modified rule, never for a sheet open before the call.
+    source = (PLUGIN / "ReusableBlockHierarchy.cs").read_text(encoding="utf-8")
+    opener = body(source, "internal IServerDocument Open(string path)")
+    assert opener.index("GetDocumentByPath(client, path) is { } existing") < opener.index("TryFileSha256(path)") < opener.index("IClientHelper.OpenDocument(client, \"SCH\", path)") < opener.index("InMemoryFingerprint(path)")
+    closer = body(source, "internal void CloseAll()")
+    assert closer.index("OpenedModifiedRefusal(false, false, hash, DocumentLifecycleCore.TryFileSha256(path), fingerprint, OpenedModifiedDocuments.InMemoryFingerprint(path))") < closer.index("document.SetModified(false)")
+    assert "kept-modified" in closer and "DoSafeFileSave" not in closer
+    # Reads of the parent and of child sheets never open a document outside the tracker.
+    for signature in ("private static object SheetFromSymbolCore(", "private static (string Name, int IoType)[] ReadPorts("):
+        assert "GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument" not in body(source, signature)
+    assert source.count("finally { sheets.CloseAll(); }") == 2

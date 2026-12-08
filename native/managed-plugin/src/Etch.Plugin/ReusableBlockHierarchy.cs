@@ -1,5 +1,7 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Etch.ProviderData;
 using DXP;
 using EDP;
 
@@ -72,7 +74,11 @@ internal static partial class ReusableBlockActions
         var mode = JsonFields.String(parameters, "mode") ?? "explicit-instance";
         if (mode is not ("repeated-channel" or "explicit-instance" or "reusable-sheet"))
             throw new ApiException(400, "INVALID_BLOCK_MODE", mode);
-        var ports = ReadPorts(client, childPath, "schematic.block.from_sheet", out var sha);
+        var sheets = new JobSheets(client);
+        (string Name, int IoType)[] ports;
+        string sha;
+        try { ports = ReadPorts(sheets, childPath, "schematic.block.from_sheet", out sha); }
+        finally { sheets.CloseAll(); }
         var name = JsonFields.String(parameters, "name") ?? Path.GetFileNameWithoutExtension(childPath);
         var spec = SheetHierarchyPlan.SymbolFromPorts(stableId, mode, name, Path.GetFileName(childPath), at, ports);
         return new
@@ -86,7 +92,23 @@ internal static partial class ReusableBlockActions
         };
     }
 
+    /// <summary>SCHDIR6: every SchDoc this call opens (parent, existing child, readback child) is closed again before it
+    /// returns. Opening a sheet of a project the call loaded hidden can leave it flagged modified without any edit
+    /// (live SCHDIR5: top sheet + SL_Config_2E); that flag is cleared WITHOUT saving only under the fail-closed
+    /// opened-modified rule (disk bytes and in-memory fingerprint unchanged since this call's open), else the sheet stays
+    /// open and modified for the job lifecycle to refuse. Sheets open before the call are never touched.</summary>
     internal static object SheetFromSymbol(IClient client, JsonElement parameters, bool apply)
+    {
+        var sheets = new JobSheets(client);
+        object result;
+        try { result = SheetFromSymbolCore(client, sheets, parameters, apply); }
+        finally { sheets.CloseAll(); }
+        var node = JsonSerializer.SerializeToNode(result, JsonOptions.Default)!.AsObject();
+        node["job_opened_sheets"] = JsonSerializer.SerializeToNode(sheets.Report, JsonOptions.Default);
+        return node;
+    }
+
+    private static object SheetFromSymbolCore(IClient client, JobSheets sheets, JsonElement parameters, bool apply)
     {
         JsonFields.Only(parameters, "schematic.block.sheet_from_symbol params", "project_path", "path", "stable_id", "expected_sha256");
         var project = WorkspaceActions.ResolveProject(parameters);
@@ -96,8 +118,7 @@ internal static partial class ReusableBlockActions
         var parentHash = HashFile(path);
         if (apply && !parentHash.Equals(RequiredString(parameters, "expected_sha256"), StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "NATIVE_STATE_STALE", "SchDoc changed after planning.", new { expected = JsonFields.String(parameters, "expected_sha256"), actual = parentHash });
-        if ((IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path)) is null)
-            throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+        sheets.Open(path);
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
         var symbol = AltiumCast.Sch<SCH.ISch_SheetSymbol>(RootObjects(schematic).FirstOrDefault(value => (value.GetState_UniqueId() ?? "").Equals(stableId, StringComparison.OrdinalIgnoreCase)), "eSheetSymbol", "eReuseSheetSymbol")
@@ -108,7 +129,7 @@ internal static partial class ReusableBlockActions
         var childPath = ServerConfig.Load().RequireAllowedPath(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, detail.file_name)));
         var ports = SheetHierarchyPlan.PortsFromEntries(detail.entries);
         var inProject = project.DM_IndexOfSourceDocument(childPath) >= 0;
-        List<object>? differences = File.Exists(childPath) ? SheetHierarchyPlan.PortDifferences(ports, ReadPorts(client, childPath, "schematic.block.sheet_from_symbol", out _)) : null;
+        List<object>? differences = File.Exists(childPath) ? SheetHierarchyPlan.PortDifferences(ports, ReadPorts(sheets, childPath, "schematic.block.sheet_from_symbol", out _)) : null;
         var state = differences is null ? "create" : differences.Count > 0 ? "conflict" : inProject ? "unchanged" : "add_to_project";
         var plan = new
         {
@@ -155,7 +176,7 @@ internal static partial class ReusableBlockActions
                 projectDocument.SetModified(true);
                 projectDocument.DoSafeFileSave("");
             }
-            var readback = SheetHierarchyPlan.PortDifferences(ports, ReadPorts(client, childPath, "schematic.block.sheet_from_symbol readback", out var childHash));
+            var readback = SheetHierarchyPlan.PortDifferences(ports, ReadPorts(sheets, childPath, "schematic.block.sheet_from_symbol readback", out var childHash));
             if (readback.Count > 0)
                 throw new ApiException(422, "CHILD_SHEET_READBACK_MISMATCH", childPath, readback);
             if (project.DM_IndexOfSourceDocument(childPath) < 0)
@@ -186,10 +207,10 @@ internal static partial class ReusableBlockActions
         }
     }
 
-    private static (string Name, int IoType)[] ReadPorts(IClient client, string path, string action, out string sha)
+    private static (string Name, int IoType)[] ReadPorts(JobSheets sheets, string path, string action, out string sha)
     {
         sha = HashFile(path);
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+        var document = sheets.Open(path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, action, static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
@@ -209,4 +230,49 @@ internal static partial class ReusableBlockActions
         size_nm = spec.SizeNm,
         entries = spec.Entries.Select(entry => new { stable_id = entry.StableId, name = entry.Name, side = entry.Side, io_type = entry.IoType, at_nm = entry.AtNm }).ToArray()
     };
+
+    /// <summary>SchDocs one call opened itself, with the disk hash taken before the open and the read-only in-memory
+    /// fingerprint taken right after it. CloseAll closes them; a modified one is first cleared without saving, and only
+    /// when DocumentLifecycleCore.OpenedModifiedRefusal allows it (every tracked sheet is a read-only input of the call:
+    /// a sheet the call writes is saved and closed first, and its readback open records the saved bytes).</summary>
+    private sealed class JobSheets(IClient client)
+    {
+        private readonly List<(string Path, string? Hash, string? Fingerprint)> opened = [];
+        internal List<object> Report { get; } = [];
+
+        internal IServerDocument Open(string path)
+        {
+            if (IClientHelper.GetDocumentByPath(client, path) is { } existing)
+                return existing;
+            var hash = DocumentLifecycleCore.TryFileSha256(path);
+            var document = IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+            opened.Add((Path.GetFullPath(path), hash, OpenedModifiedDocuments.InMemoryFingerprint(path)));
+            return document;
+        }
+
+        internal void CloseAll()
+        {
+            foreach (var (path, hash, fingerprint) in opened)
+            {
+                if (IClientHelper.GetDocumentByPath(client, path) is not { } document)
+                    continue;
+                var modified = document.GetModified();
+                if (modified)
+                {
+                    var refusal = DocumentLifecycleCore.OpenedModifiedRefusal(false, false, hash, DocumentLifecycleCore.TryFileSha256(path), fingerprint, OpenedModifiedDocuments.InMemoryFingerprint(path));
+                    if (refusal is null)
+                        document.SetModified(false);
+                    if (refusal is not null || document.GetModified())
+                    {
+                        Report.Add(new { path = Path.GetFileName(path), action = "kept-modified", reason = refusal ?? "flag-not-cleared" });
+                        continue;
+                    }
+                }
+                try { ClosePath(client, path); }
+                catch (ApiException) { Report.Add(new { path = Path.GetFileName(path), action = "close-failed", reason = (string?)null }); continue; }
+                Report.Add(new { path = Path.GetFileName(path), action = modified ? "load-transient-cleared-closed" : "closed", reason = (string?)null });
+            }
+            opened.Clear();
+        }
+    }
 }

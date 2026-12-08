@@ -13,7 +13,10 @@ which always share one version number.
   sheet"; outputs on the right, the rest on the left, 100 mil grid). `schematic.block.sheet_from_symbol.plan/apply`
   creates the child sheet named by a sheet symbol, one port per entry, and adds it to the project ("create sheet
   from sheet symbol"; parent hash-bound, project backup, rollback, close/reopen port readback). Public object
-  API only, no process calls or dialogs.
+  API only, no process calls or dialogs. Every sheet these actions open is closed again before they return; a
+  sheet that came up modified only because its project was loaded is closed without saving, and only when its
+  file bytes and loaded contents are unchanged (reported as `job_opened_sheets`). Sheets that were already open
+  are left as they were.
 
 - `pcb.routing.corridors` and `etch pcb route corridors`: a read-only free-corridor query. Per signal layer it lists the
   bands of offsets from a straight line between two points in which a track of the net's rule width keeps the
