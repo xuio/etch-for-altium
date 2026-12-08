@@ -215,7 +215,7 @@ def test_doctor_host_build_row():
 def test_install_plugin_instance_path_leaves_registry_and_other_instances_alone():
     text = (WINDOWS / "install-plugin.ps1").read_text(encoding="utf-8")
     block = text[text.index("if($InstanceId){\n    # Host pin paths"):text.index("$dllSource=Join-Path $BuildOutput")]
-    install = text[text.index("if($InstanceId){\n    $providerHash"):text.index("$extensionRoot = Join-Path")]
+    install = text[text.index("if($InstanceId){\n    Assert-EtchRegisteredHostReadsPins"):text.index("$extensionRoot = Join-Path")]
     assert "if (-not $InstanceId -and (Get-Process -Name X2" in text
     for part in (block, install):
         assert "$xml.Save" not in part and "XmlWriter" not in part and "Stop-Process" not in part
@@ -243,3 +243,18 @@ def test_install_release_passes_instance_through_and_keeps_shared_state():
     assert "-not $StageOnly -and -not $InstanceId -and (Get-Process -Name X2" in text
     assert text.index("if($InstanceId){\n            # One instance's host build only") < text.index("configure-managed-http-listener.ps1') `")
     assert "@instanceArgs" in text
+
+
+def test_instance_install_refuses_when_the_registered_build_cannot_read_pins():
+    # The pin is honoured only by a registered Etch.Plugin.dll with the pin loader; 1.8.4 and older ignore it.
+    plugin = (WINDOWS / "install-plugin.ps1").read_text(encoding="utf-8")
+    install = plugin[plugin.index("if($InstanceId){\n    Assert-EtchRegisteredHostReadsPins"):plugin.index("$extensionRoot = Join-Path")]
+    assert install.index("Assert-EtchRegisteredHostReadsPins") < install.index("New-EtchDirectoryNoLink $folder")
+    swap = plugin[plugin.index("        if($previousPin){"):plugin.index("        if(-not $currentPin){throw")]
+    assert swap.index("Assert-EtchRegisteredHostReadsPins") < swap.index("Write-EtchFileNoFollow $pinPath")
+    assert ".Contains('HostPinCore')" in plugin and "No pin was written." in plugin
+    # The dev install refuses from the running instance's health before any process is stopped or anything unpacked.
+    dev = (WINDOWS / "etch-dev-install-host.ps1").read_text(encoding="utf-8")
+    guard = dev.index("$before.PSObject.Properties['host_build']")
+    assert guard < dev.index("tar -xzf") < dev.index("Stop-Process -Id $instanceProcessId")
+    assert "-not $Previous -and $null -eq $before.PSObject.Properties['host_build']" in dev

@@ -357,10 +357,20 @@ if($InstanceId){
         $null=Write-EtchTextNoFollow $ReceiptPath ($receipt|ConvertTo-Json -Depth 6)
         $receipt|ConvertTo-Json -Depth 6
     }
+    # A pin is read only by a registered Etch.Plugin.dll that has the pin loader (HostPin/HostPinCore); an older
+    # registered build (1.8.4 and before) ignores it and the instance would keep the shared build. Refuse before writing.
+    function Assert-EtchRegisteredHostReadsPins{
+        $items=@(([xml][IO.File]::ReadAllText($registry.FullName)).Extensions.Item|Where-Object{$_.HRID -eq $hrid}|ForEach-Object{"$($_.Path)"})
+        if($items.Count -ne 1){throw "No single registered $hrid release in $($registry.FullName); no pin was written."}
+        $dll=Join-Path $items[0] "$hrid.dll"
+        if(-not(Test-Path -LiteralPath $dll -PathType Leaf)){throw "The registered $hrid release $($items[0]) has no $hrid.dll; no pin was written."}
+        if(-not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll)).Contains('HostPinCore')){throw "The registered shared host build $($items[0]) predates per-instance host pins and would ignore a pin; do one shared install of a pin-aware build first. No pin was written."}
+    }
     $currentPin=Read-EtchHostPin $pinPath
     if($Previous){
         $previousPin=Read-EtchHostPin $previousPinPath
         if($previousPin){
+            Assert-EtchRegisteredHostReadsPins
             if($null -eq (Get-EtchPathAttributes (Join-Path $buildRoot $previousPin.release_id))){throw "The previous host build $($previousPin.release_id) is gone from $buildRoot; nothing was changed."}
             # A swap: running -Previous again returns to the pin replaced now.
             if($currentPin){$null=Write-EtchFileNoFollow $previousPinPath $currentPin.bytes}else{Remove-Item -LiteralPath $previousPinPath -Force}
@@ -393,6 +403,7 @@ if($ExpectedDllSha256 -and $dllHash -ne $ExpectedDllSha256.ToLowerInvariant()){t
 if(-not $ReleaseId){$ReleaseId="$(Get-Date -Format 'yyyyMMdd-HHmmss')-$($dllHash.Substring(0,12))"}
 if($ReleaseId -notmatch '^[A-Za-z0-9_.-]{1,96}$'){throw 'ReleaseId contains unsupported characters.'}
 if($InstanceId){
+    Assert-EtchRegisteredHostReadsPins
     $providerHash=(Get-FileHash -Algorithm SHA256 -LiteralPath $providerSource).Hash.ToLowerInvariant()
     $folder=Join-Path $buildRoot $ReleaseId
     $files=[ordered]@{'Etch.Plugin.dll'=$dllSource;'Etch.Worker.dll'=$workerSource;'Etch.ProviderData.dll'=$providerSource

@@ -164,6 +164,8 @@ if ($InstanceId) {
         if ($before.instance_id -and $before.instance_id -ne $InstanceId) { throw "$BaseUri is instance '$($before.instance_id)', not '$InstanceId'; no process was stopped." }
         $instanceProcessId = [int]$before.process_id
         if (-not (Get-Process -Id $instanceProcessId -ErrorAction SilentlyContinue | Where-Object Name -eq 'X2')) { throw "Health of $BaseUri names process $instanceProcessId, which is not a running X2; no process was stopped." }
+        # Only a pin-aware registered build reports host_build and honours a pin (install-plugin.ps1 checks it again).
+        if (-not $Previous -and $null -eq $before.PSObject.Properties['host_build']) { throw "Instance '$InstanceId' runs a host build without per-instance pins (no host_build in $BaseUri/v1/health), so the registered shared build would ignore a pin; do one shared install of a pin-aware build first. No process was stopped." }
     } elseif ((Get-ScheduledTask -TaskName $launchTask).State -eq 'Running') {
         throw "Instance '$InstanceId' runs (task $launchTask) but $BaseUri/v1/health does not answer, so its X2 process is unknown; no process was stopped. Restart it with etch instance-ctl, then re-run."
     }
