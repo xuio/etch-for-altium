@@ -11,7 +11,7 @@ internal static class RoomActions
     private static readonly HashSet<int> GeometryIds =
     [
         (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject"),(int)AltiumEnum.Value<PCB.TObjectId>("eArcObject"),(int)AltiumEnum.Value<PCB.TObjectId>("eViaObject"),
-        (int)AltiumEnum.Value<PCB.TObjectId>("eFillObject"),(int)AltiumEnum.Value<PCB.TObjectId>("eTextObject"),(int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject"),(int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject"),(int)AltiumEnum.Value<PCB.TObjectId>("eDimensionObject")
+        (int)AltiumEnum.Value<PCB.TObjectId>("eFillObject"),(int)AltiumEnum.Value<PCB.TObjectId>("eTextObject"),(int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject"),(int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject"),(int)AltiumEnum.Value<PCB.TObjectId>("eDimensionObject"),(int)AltiumEnum.Value<PCB.TObjectId>("eCoordinateObject")
     ];
 
     internal static object Inspect(IClient client, JsonElement parameters)
@@ -598,6 +598,7 @@ internal static class RoomActions
             "region" or "keepout" => AltiumEnum.Value<PCB.TObjectId>("eRegionObject"),
             "polygon" => AltiumEnum.Value<PCB.TObjectId>("ePolyObject"),
             "dimension" => AltiumEnum.Value<PCB.TObjectId>("eDimensionObject"),
+            "coordinate" => AltiumEnum.Value<PCB.TObjectId>("eCoordinateObject"),
             _ => throw new ApiException(409, "ROOM_GEOMETRY_FAMILY_NOT_PROMOTED", family)
         };
         var dimensionKind = family == "dimension" ? DimensionKind(RequiredString(props, "kind")) : AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension");
@@ -684,6 +685,18 @@ internal static class RoomActions
                 break;
             case "dimension":
                 ConfigureDimension((PCB.IPCB_Dimension)primitive, props, dimensionKind);
+                break;
+            case "coordinate":
+                var coordinate = (PCB.IPCB_Coordinate)primitive;
+                var coordinateAt = Point(props, "at_nm");
+                coordinate.SetState_XLocation(NativeUnits.NanometersToCoord(coordinateAt[0]));
+                coordinate.SetState_YLocation(NativeUnits.NanometersToCoord(coordinateAt[1]));
+                if (props.TryGetProperty("size_nm", out _))
+                    coordinate.SetState_Size(NativeUnits.NanometersToCoord(RequiredInteger(props, "size_nm")));
+                if (props.TryGetProperty("line_width_nm", out _))
+                    coordinate.SetState_LineWidth(NativeUnits.NanometersToCoord(RequiredInteger(props, "line_width_nm")));
+                if (props.TryGetProperty("text_height_nm", out _))
+                    coordinate.SetState_TextHeight(NativeUnits.NanometersToCoord(RequiredInteger(props, "text_height_nm")));
                 break;
         }
         var netName = JsonFields.String(props, "net_name");
@@ -822,6 +835,7 @@ internal static class RoomActions
             "eRegionObject" => RegionDetail((PCB.IPCB_Region)primitive),
             "ePolyObject" => PolygonDetail((PCB.IPCB_Polygon)primitive),
             "eDimensionObject" => DimensionDetail((PCB.IPCB_Dimension)primitive),
+            "eCoordinateObject" => CoordinateDetail((PCB.IPCB_Coordinate)primitive),
             _ => new { kind = Family(primitive), supported_readback = false }
         };
         return new
@@ -854,6 +868,13 @@ internal static class RoomActions
             assembly_bottom = primitive.GetState_IsAssyTestPoint_Bottom()
         };
     }
+    private static object CoordinateDetail(PCB.IPCB_Coordinate value) => new
+    {
+        at_nm = new[] { NativeUnits.CoordToNanometers(value.GetState_XLocation()), NativeUnits.CoordToNanometers(value.GetState_YLocation()) },
+        size_nm = NativeUnits.CoordToNanometers(value.GetState_Size()),
+        line_width_nm = NativeUnits.CoordToNanometers(value.GetState_LineWidth()),
+        text_height_nm = NativeUnits.CoordToNanometers(value.GetState_TextHeight())
+    };
     private static object FillDetail(PCB.IPCB_Fill value)
     {
         var rect = (PCB.IPCB_RectangularPrimitive)value;
@@ -997,6 +1018,7 @@ internal static class RoomActions
             "eRegionObject" => RegionMatches((PCB.IPCB_Region)primitive, props),
             "ePolyObject" => PolygonMatches((PCB.IPCB_Polygon)primitive, props),
             "eDimensionObject" => DimensionMatches((PCB.IPCB_Dimension)primitive, props),
+            "eCoordinateObject" => PointMatches(Point(props, "at_nm"), [(long)NativeUnits.CoordToNanometers(((PCB.IPCB_Coordinate)primitive).GetState_XLocation()), NativeUnits.CoordToNanometers(((PCB.IPCB_Coordinate)primitive).GetState_YLocation())]),
             _ => false
         };
     }
@@ -1316,8 +1338,8 @@ internal static class RoomActions
         return true;
     }
     private static PCB.TDimensionKind DimensionKind(string value) => value.ToLowerInvariant() switch { "linear" => AltiumEnum.Value<PCB.TDimensionKind>("eLinearDimension"), "angular" => AltiumEnum.Value<PCB.TDimensionKind>("eAngularDimension"), "radial" => AltiumEnum.Value<PCB.TDimensionKind>("eRadialDimension"), "leader" => AltiumEnum.Value<PCB.TDimensionKind>("eLeaderDimension"), "datum" => AltiumEnum.Value<PCB.TDimensionKind>("eDatumDimension"), "baseline" => AltiumEnum.Value<PCB.TDimensionKind>("eBaselineDimension"), "center" => AltiumEnum.Value<PCB.TDimensionKind>("eCenterDimension"), "linear-diameter" => AltiumEnum.Value<PCB.TDimensionKind>("eLinearDiameterDimension"), "radial-diameter" => AltiumEnum.Value<PCB.TDimensionKind>("eRadialDiameterDimension"), _ => throw new ApiException(400, "DIMENSION_KIND_UNSUPPORTED", value) };
-    private static bool NativeGeometryFamily(string value) => value is "track" or "arc" or "via" or "fill" or "text" or "region" or "polygon" or "keepout" or "testpoint" or "dimension";
-    internal static string Family(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) switch { "eTrackObject" => "track", "eArcObject" => "arc", "eViaObject" => value.GetState_IsTestPoint_Top() || value.GetState_IsTestPoint_Bottom() || value.GetState_IsAssyTestPoint_Top() || value.GetState_IsAssyTestPoint_Bottom() ? "testpoint" : "via", "eFillObject" => "fill", "eTextObject" => "text", "eRegionObject" => value.GetState_IsKeepout() ? "keepout" : "region", "ePolyObject" => "polygon", "eDimensionObject" => "dimension", _ => ((PCB.TObjectId)value.Internal_GetState_ObjectID()).ToString() };
+    private static bool NativeGeometryFamily(string value) => value is "track" or "arc" or "via" or "fill" or "text" or "region" or "polygon" or "keepout" or "testpoint" or "dimension" or "coordinate";
+    internal static string Family(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) switch { "eTrackObject" => "track", "eArcObject" => "arc", "eViaObject" => value.GetState_IsTestPoint_Top() || value.GetState_IsTestPoint_Bottom() || value.GetState_IsAssyTestPoint_Top() || value.GetState_IsAssyTestPoint_Bottom() ? "testpoint" : "via", "eFillObject" => "fill", "eTextObject" => "text", "eRegionObject" => value.GetState_IsKeepout() ? "keepout" : "region", "ePolyObject" => "polygon", "eDimensionObject" => "dimension", "eCoordinateObject" => "coordinate", _ => ((PCB.TObjectId)value.Internal_GetState_ObjectID()).ToString() };
     internal static string? NetName(PCB.IPCB_Primitive primitive)
     {
         try
@@ -1507,6 +1529,14 @@ internal static class RoomActions
         if (spelled is not null)
         {
             primitive.SetState_Layer((int)PCB.IPCB_LayerObject_V7Helper.LayerId(spelled));
+            return;
+        }
+        // Mechanical layers are not in the V7 stack walk: match the board's mechanical layers by name (all of them, not
+        // only the fixed V6 Mechanical 1-16 keys above).
+        var mechanical = PcbPrimitiveActions.FindMechanicalLayer(board, requested);
+        if (mechanical is not null)
+        {
+            PCB.IPCB_PrimitiveHelper.SetState_V7Layer(primitive, mechanical.Value.Id);
             return;
         }
         throw new ApiException(409, "TARGET_LAYER_NOT_FOUND", requested);
