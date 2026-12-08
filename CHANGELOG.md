@@ -8,17 +8,24 @@ which always share one version number.
 ### Fixed
 
 - `bom.validate` reads etch's own `bom.export` JSON (schema `org.etch.bom`) as well as a CSV BOM; another JSON BOM
-  is refused with `BOM_JSON_UNSUPPORTED`, a malformed one with `BOM_JSON_INVALID`.
+  is refused with `BOM_JSON_UNSUPPORTED`, a malformed one with `BOM_JSON_INVALID`. A grouped export (`grouped=true`)
+  is refused with `BOM_JSON_UNSUPPORTED` and asks for `grouped=false` instead of reporting an empty BOM. The docs now
+  say that `violation_count` is Altium's compiler message count (warnings included) and does not affect `passed`.
 - A failed or canceled IPC footprint batch removes the output it wrote before it releases its slot, so a retry is
   no longer refused with `IPC_OUTPUT_DIRECTORY_NOT_EMPTY`; the session lists what was removed (`outputCleanup`), and
-  that refusal now names the entries it found.
+  that refusal now names the entries it found. Only what the batch produces is removed (the expected PcbLibs, `*.htm*`
+  reports, `STEP Models` content), and only if created or changed since the run started; other files and every link
+  stay and are listed as remaining, and a link target's attributes are never changed. The batch takes its slot before
+  it checks that the folder is empty, so a run that ends in between cannot leave its output to a later cleanup.
 - `project.review` lists `report_path`, `design_report_path`, `sync_artifact_path`, `visual_manifest_path`,
   `semantic_artifact_path` and `review_queue_path` as required (it always refused a review without them) and checks
   them up front; `visual_manifest_path` is catalogued as an output.
 - Building against Altium 26.12 (a development build; releases still compile against 26.10.1.5 for .NET 8): the
   plugin and worker compile for the .NET runtime of the Altium they are built against (.NET 10 for 26.12), the
   surface manifest error names the first invalid operations, and `etch setup --from-source` and the Windows dev
-  scripts pick up the framework folder the build wrote.
+  scripts pick up the framework folder the build wrote. `deploy-managed-worker.ps1 -SkipBuild` deploys the build
+  for the target Altium's .NET runtime (new `-AltiumSystem`, or the installed versions when they agree) and refuses a
+  missing or newer-runtime build; `etch setup --from-source --dry-run` shows the folder the real run deploys.
 
 ## 1.8.4 - 2026-12-08
 
