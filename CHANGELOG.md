@@ -3,7 +3,7 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
-## Unreleased
+## 1.8.5 - 2026-12-09
 
 ### Added
 
@@ -194,6 +194,21 @@ which always share one version number.
   Calls are followed to any depth (each method once per action). `DOCUMENT_CLOSE_FAILED` is no longer listed as an
   error of the annotate applies (it is a warning), and `PCBDOC_OPEN_FAILED` is no longer listed on
   `schematic.annotate.apply`.
+
+### Known issues
+
+- `schematic.pin_swap_groups.apply` is not yet proven live in Altium; `schematic.pin_swap_groups.inspect` is.
+- Port cross references added with `schematic.port_refs.apply` last for the Altium session only: Altium does not
+  save them, so after a reload they read back empty and are no longer drawn.
+- When `outjob.run` refuses a container (for example with `OUTJOB_OUTPUT_NOT_RUNNABLE`), it can leave an empty
+  output folder behind.
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- During a Constraint Manager board migration, Altium can show an internal error dialog with a Close button that
+  does not close when pressed. The migration then fails with `ACTION_DIALOG_REMAINED_OPEN` and the project is
+  restored byte-exact; close the dialog and run the migration again.
 
 ## 1.8.4 - 2026-12-08
 
