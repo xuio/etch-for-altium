@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- `schematic.plan` / `schematic.apply`: schematic directives and annotation graphics. No ERC markers take a
+  suppressed error subset, symbol and rotation; new kinds `differential-pair` (a parameter set with
+  `DifferentialPair=True`), `compile-mask` and `note` (author, collapsed); blankets take collapsed and line style;
+  text frames and notes take alignment, text margin and clipping; images can be linked instead of embedded. Each
+  field is read back after save and reopen. `schematic.plan` `compare: true` re-plans against the open sheet and
+  reports `noop` for operations that are already in place.
 - `pcb.routing.quality` and `etch pcb route quality`: a read-only routing quality report as raw metrics per net, net
   class and region (routed length against the Manhattan pad tree, vias, corners, acute corners, stubs, neck-downs,
   widths outside the width rule, unrouted connections) and per differential pair (length skew, coupled length, gaps),

@@ -1378,7 +1378,26 @@ widen what a request may do.
   ports, power ports, no-connects, lines, rectangles, text frames, embedded
   images, blankets, and directive/parameter sets with owned parameters. Apply is backup-first and requires safe-save, full document-cache
   eviction, close/reopen read-back, stale-state rejection, protected deletion
-  and byte-verified rollback. Reusable sheet symbols and native signal-harness
+  and byte-verified rollback.
+- Schematic directives and annotation graphics in the same plan/apply:
+  `no_erc` takes `active`, `suppress_all` (default true) or a native
+  `error_kinds` / `connection_pairs` subset with `suppress_all=false`,
+  `symbol` (`cross-thin`, `cross-small`, `cross-thick`, `checkbox`,
+  `triangle`) and `rotation`; only the named fields are written, so a bare
+  No ERC keeps Altium's defaults. `differential-pair` is a parameter set that
+  always carries `DifferentialPair=True` (plus optional rule parameters).
+  `parameter-set` with `ClassName` gives a net class on compile. `blanket`
+  takes `collapsed` and `line_style` (0 solid, 1 dashed, 2 dotted,
+  3 dash-dotted); `compile-mask` is a rectangle with `corner_internal` and
+  `collapsed`. `text` and `note` take `alignment` (`left`, `center`,
+  `right`), `text_margin_internal` and `clip_to_rect`; `note` adds `author`
+  and `collapsed`. `image` takes `embedded` (default true; false links the
+  file). Readback reports each of these fields.
+- `schematic.plan` with `compare: true` reads the open sheet and gives every
+  operation a `state`: `noop` (already in place), `pending`, `conflict`
+  (create over a different object) or `missing` (update of an absent object),
+  plus `pending_operation_count` and `converged`. A re-plan after a
+  successful apply is all `noop`. Reusable sheet symbols and native signal-harness
   objects are separately promoted writers with their own exact readback rules.
 - Production `schematic.sheet_plan.apply` needs a sealed, single-use approval
   of the exact native plan: write it with `schematic.sheet_plan.plan`

@@ -179,7 +179,7 @@ internal static class SchematicActions
             page_limit = limit
         }, JsonOptions.Default)), JsonOptions.Default)?.AsObject());
 
-    internal static object Plan(JsonElement parameters)
+    internal static object Plan(IClient client, JsonElement parameters)
     {
         var request = Parse(parameters);
         PreflightComponentLibraries(request);
@@ -190,13 +190,15 @@ internal static class SchematicActions
                 expected = request.ExpectedSha256,
                 actual
             });
+        var states = request.Compare ? CompareOperations(client, request) : null;
         var operations = request.Operations.Select((operation, index) => new
         {
             index,
             operation.Action,
             operation.StableId,
             operation.Kind,
-            destructive = operation.Action == "delete"
+            destructive = operation.Action == "delete",
+            state = states?[index]
         }).ToArray();
         return new
         {
@@ -205,6 +207,9 @@ internal static class SchematicActions
             native_sha256 = actual,
             operation_count = operations.Length,
             operations,
+            compared = request.Compare,
+            pending_operation_count = states?.Count(state => state != "noop"),
+            converged = states is null ? (bool?)null : SchematicDirectivePlan.Converged(states),
             preserves_unmanaged_resources = true,
             requires_expected_sha256 = true,
             authority = "hash-bound managed SchDoc stable-ID plan"
@@ -214,6 +219,8 @@ internal static class SchematicActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         var request = Parse(parameters);
+        if (request.Compare)
+            throw new ApiException(400, "COMPARE_IS_PLAN_ONLY", "compare is a schematic.plan option; apply always writes the planned operations.");
         PreflightComponentLibraries(request);
         var actual = HashFile(request.Path);
         if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
@@ -345,6 +352,29 @@ internal static class SchematicActions
                     apply_details = (applyError as ApiException)?.Details
                 });
         }
+    }
+
+    // Re-plan against the open sheet: each operation is noop (already in place), pending,
+    // conflict (create over a different object) or missing (update of an absent object).
+    private static string[] CompareOperations(IClient client, Request request)
+    {
+        var census = InspectAllPrimitives(client, request.Path);
+        if (!census.Complete)
+            throw new ApiException(422, "SCHEMATIC_CENSUS_INCOMPLETE", census.Reason ?? request.Path);
+        using var json = JsonDocument.Parse(census.Primitives!.ToJsonString());
+        var primitives = json.RootElement.EnumerateArray().Select(value => value.Clone()).ToArray();
+        var byId = primitives.Where(value => !string.IsNullOrWhiteSpace(value.GetProperty("unique_id").GetString()))
+            .GroupBy(value => value.GetProperty("unique_id").GetString()!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        return request.Operations.Select(operation =>
+        {
+            byId.TryGetValue(operation.StableId, out var primitive);
+            if (primitive.ValueKind == JsonValueKind.Undefined && operation.Action != "delete" && operation.Kind is "no-connect" or "no_erc")
+                primitive = FindNoErcAt(primitives, operation.Properties);
+            var exists = primitive.ValueKind != JsonValueKind.Undefined;
+            var matches = exists && operation.Action != "delete" && SchematicPrimitiveMatches(operation, primitive);
+            return SchematicDirectivePlan.OperationState(operation.Action, exists, matches);
+        }).ToArray();
     }
 
     private static void PreflightComponentLibraries(Request request)
@@ -682,19 +712,37 @@ internal static class SchematicActions
                 break;
             case "rectangle":
             case "text":
+            case "note":
+            case "compile-mask":
             case "image":
                 var rectangle = (SCH.ISch_Rectangle)primitive;
                 rectangle.SetState_Corner(Point(properties, "corner_internal"));
                 if (properties.TryGetProperty("line_width", out _))
                     rectangle.SetState_LineWidth(Int(properties, "line_width", 0));
+                if (kind == "compile-mask")
+                {
+                    ((SCH.ISch_CollapsibleRectangle)primitive).SetState_Collapsed(Bool(properties, "collapsed", false));
+                    break;
+                }
                 rectangle.SetState_IsSolid(Bool(properties, "solid", false));
                 rectangle.SetState_Transparent(Bool(properties, "transparent", false));
-                if (kind == "text")
+                if (kind is "text" or "note")
                 {
                     primitive.SetState_Text(RequiredString(properties, "text"));
                     var frame = (SCH.ISch_TextFrame)primitive;
                     frame.SetState_WordWrap(Bool(properties, "word_wrap", true));
                     frame.SetState_ShowBorder(Bool(properties, "show_border", true));
+                    frame.SetState_ClipToRect(Bool(properties, "clip_to_rect", false));
+                    if (properties.TryGetProperty("alignment", out _))
+                        SCH.ISch_TextFrameHelper.SetState_Alignment(frame, NativeAlignment(RequiredString(properties, "alignment")));
+                    if (properties.TryGetProperty("text_margin_internal", out _))
+                        frame.SetState_TextMargin(JsonFields.Int(properties, "text_margin_internal"));
+                    if (kind == "note")
+                    {
+                        var note = (SCH.ISch_Note)primitive;
+                        note.SetState_Author(JsonFields.String(properties, "author", "") ?? "");
+                        note.SetState_Collapsed(Bool(properties, "collapsed", false));
+                    }
                 }
                 else if (kind == "image")
                 {
@@ -703,7 +751,7 @@ internal static class SchematicActions
                     if (!File.Exists(path))
                         throw new ApiException(404, "IMAGE_NOT_FOUND", path);
                     image.SetState_FileName(path);
-                    image.SetState_EmbedImage(true);
+                    image.SetState_EmbedImage(Bool(properties, "embedded", true));
                     image.SetState_KeepAspect(Bool(properties, "keep_aspect", true));
                 }
                 break;
@@ -798,14 +846,18 @@ internal static class SchematicActions
                     blanket.SetState_Vertex(index + 1, Point(blanketVertices[index], 0));
                 if (properties.TryGetProperty("line_width", out _))
                     blanket.SetState_LineWidth(Int(properties, "line_width", 0));
+                if (properties.TryGetProperty("line_style", out _))
+                    ((SCH.ISch_Blanket)primitive).SetState_LineStyle(JsonFields.Int(properties, "line_style"));
+                ((SCH.ISch_CollapsiblePolygon)primitive).SetState_Collapsed(Bool(properties, "collapsed", false));
                 break;
             case "parameter-set":
             case "directive":
+            case "differential-pair":
                 var parameterSet = (SCH.ISch_ParameterSet)primitive;
                 parameterSet.SetState_Name(JsonFields.String(properties, "name", "") ?? "");
                 parameterSet.SetState_Orientation(Int(properties, "orientation", 0));
                 parameterSet.SetState_Style(Int(properties, "style", 0));
-                foreach (var pair in StringMap(properties, "parameters"))
+                foreach (var pair in DirectiveParameters(kind, properties))
                 {
                     var parameter = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(SCH.GlobalVars.SchServer!, AltiumEnum.Value<SCH.TObjectId>("eParameter"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) as SCH.ISch_Parameter
                         ?? throw new ApiException(422, "PARAMETER_CREATE_FAILED", pair.Key);
@@ -818,6 +870,7 @@ internal static class SchematicActions
                 break;
             case "no-connect":
             case "no_erc":
+                ApplyNoErc((SCH.ISch_NoERC)primitive, properties);
                 break;
             case "component":
                 var component = (SCH.ISch_Component)primitive;
@@ -926,17 +979,19 @@ internal static class SchematicActions
             "eBusEntry" => BusEntryDetail((SCH.ISch_Line)value),
             "eLine" => new { kind = "line", corner = SCH.ISch_LineHelper.GetState_Corner((SCH.ISch_Line)value), line_width = (int)SCH.ISch_LineHelper.GetState_LineWidth((SCH.ISch_Line)value) },
             "eRectangle" => RectangleDetail("rectangle", (SCH.ISch_Rectangle)value),
-            "eTextFrame" => new { kind = "text", text = value.GetState_Text(), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent(), word_wrap = ((SCH.ISch_TextFrame)value).GetState_WordWrap(), show_border = ((SCH.ISch_TextFrame)value).GetState_ShowBorder() },
+            "eTextFrame" => TextFrameDetail("text", (SCH.ISch_TextFrame)value),
+            "eNote" => TextFrameDetail("note", (SCH.ISch_TextFrame)value),
+            "eCompileMask" => new { kind = "compile-mask", corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), collapsed = ((SCH.ISch_CollapsibleRectangle)value).GetState_Collapsed() },
             "eImage" => new { kind = "image", file_name = ((SCH.ISch_Image)value).GetState_FileName(), embedded = ((SCH.ISch_Image)value).GetState_EmbedImage(), keep_aspect = ((SCH.ISch_Image)value).GetState_KeepAspect(), corner = SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth((SCH.ISch_Rectangle)value), solid = ((SCH.ISch_Rectangle)value).GetState_IsSolid(), transparent = ((SCH.ISch_Rectangle)value).GetState_Transparent() },
             "eJunction" => new { kind = "junction", size = SCH.ISch_JunctionHelper.GetState_Size((SCH.ISch_Junction)value) },
             "eNetLabel" => new { kind = "net-label", text = value.GetState_Text(), orientation = (int)SCH.ISch_LabelHelper.GetState_Orientation((SCH.ISch_Label)value) * 90 },
             "ePowerObject" => new { kind = "power-port", name = value.GetState_Text(), style = (int)SCH.ISch_PowerObjectHelper.GetState_Style((SCH.ISch_PowerObject)value), style_name = PowerStyleName((int)SCH.ISch_PowerObjectHelper.GetState_Style((SCH.ISch_PowerObject)value)), orientation = (int)SCH.ISch_LabelHelper.GetState_Orientation((SCH.ISch_Label)value) * 90 },
             "ePort" => new { kind = "port", name = ((SCH.ISch_Port)value).GetState_Name(), width_internal = ((SCH.ISch_Port)value).GetState_Width(), height_internal = ((SCH.ISch_Port)value).GetState_Height(), auto_size = ((SCH.ISch_Port)value).GetState_AutoSize(), harness_type = ReadHarnessType(value) },
             "eSignalHarness" => SignalHarnessDetail(value),
-            "eBlanket" => Polyline((SCH.ISch_Polygon)value, "blanket"),
+            "eBlanket" => BlanketDetail((SCH.ISch_Blanket)value),
             "eParameterSet" => ParameterSetDetail((SCH.ISch_ParameterSet)value),
             "eHarnessConnector" => HarnessDetail((SCH.ISch_HarnessConnector)value, includeNative),
-            "eNoERC" => new { kind = "no_erc" },
+            "eNoERC" => NoErcDetail((SCH.ISch_NoERC)value, includeNative),
             "eSchComponent" => ComponentDetail((SCH.ISch_Component)value),
             _ => new { kind = "other" }
         };
@@ -1045,6 +1100,108 @@ internal static class SchematicActions
             entries = entries.OrderBy(entry => JsonSerializer.Serialize(entry, JsonOptions.Default), StringComparer.Ordinal).ToArray()
         };
     }
+    private static object TextFrameDetail(string kind, SCH.ISch_TextFrame value)
+    {
+        var rectangle = (SCH.ISch_Rectangle)value;
+        var note = kind == "note" ? (SCH.ISch_Note)value : null;
+        return new
+        {
+            kind,
+            text = value.GetState_Text(),
+            corner = SCH.ISch_RectangleHelper.GetState_Corner(rectangle),
+            line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth(rectangle),
+            solid = rectangle.GetState_IsSolid(),
+            transparent = rectangle.GetState_Transparent(),
+            word_wrap = value.GetState_WordWrap(),
+            show_border = value.GetState_ShowBorder(),
+            clip_to_rect = value.GetState_ClipToRect(),
+            alignment = SchematicDirectivePlan.AlignmentName(AltiumEnum.NameOf(SCH.ISch_TextFrameHelper.GetState_Alignment(value)) ?? ""),
+            text_margin = value.GetState_TextMargin(),
+            author = note?.GetState_Author(),
+            collapsed = note?.GetState_Collapsed()
+        };
+    }
+
+    private static object BlanketDetail(SCH.ISch_Blanket value)
+    {
+        var polygon = (SCH.ISch_Polygon)value;
+        return new
+        {
+            kind = "blanket",
+            vertices = Enumerable.Range(1, polygon.GetState_VerticesCount()).Select(index => SCH.ISch_PolygonHelper.GetState_Vertex(polygon, index)).ToArray(),
+            line_width = (int)SCH.ISch_PolygonHelper.GetState_LineWidth(polygon),
+            line_style = value.Internal_GetState_LineStyle(),
+            collapsed = ((SCH.ISch_CollapsiblePolygon)value).GetState_Collapsed()
+        };
+    }
+
+    private static object NoErcDetail(SCH.ISch_NoERC value, bool includeNative) => new
+    {
+        kind = "no_erc",
+        active = value.GetIsActive(),
+        suppress_all = value.GetSuppressAll(),
+        error_kinds = value.GetStrErrorKindSetToSuppress() ?? "",
+        connection_pairs = value.GetStrConnectionPairsToSuppress() ?? "",
+        symbol = SchematicDirectivePlan.NoErcSymbolName(AltiumEnum.NameOf((SCH.TNoERCSymbol)value.Internal_GetSymbol()) ?? ""),
+        rotation = value.Internal_GetOrientation() * 90,
+        suppressable_errors = includeNative ? value.GetStrSuppressableErrors() : null
+    };
+
+    private static void ValidateNoErcProperties(JsonElement properties)
+    {
+        foreach (var name in new[] { "active", "suppress_all" })
+            JsonFields.Bool(properties, name, true);
+        var suppressAll = JsonFields.Bool(properties, "suppress_all", true);
+        var errorKinds = JsonFields.String(properties, "error_kinds", "");
+        var pairs = JsonFields.String(properties, "connection_pairs", "");
+        if (properties.TryGetProperty("suppress_all", out _) || !string.IsNullOrEmpty(errorKinds) || !string.IsNullOrEmpty(pairs))
+            SchematicDirectivePlan.ValidateNoErc(suppressAll, errorKinds, pairs);
+        if (properties.TryGetProperty("symbol", out _))
+            SchematicDirectivePlan.NoErcSymbolEnumName(RequiredString(properties, "symbol"));
+        if (properties.TryGetProperty("rotation", out _))
+            SchematicDirectivePlan.QuarterTurns(JsonFields.Int(properties, "rotation"));
+    }
+
+    // Only the fields the caller names are written, so a bare No ERC keeps Altium's defaults.
+    private static void ApplyNoErc(SCH.ISch_NoERC value, JsonElement properties)
+    {
+        if (properties.TryGetProperty("active", out _))
+            value.SetIsActive(JsonFields.Bool(properties, "active", true));
+        if (properties.TryGetProperty("suppress_all", out _) || properties.TryGetProperty("error_kinds", out _) || properties.TryGetProperty("connection_pairs", out _))
+        {
+            var suppressAll = JsonFields.Bool(properties, "suppress_all", true);
+            value.SetSuppressAll(suppressAll);
+            value.SetStrErrorKindSetToSuppress(suppressAll ? "" : JsonFields.String(properties, "error_kinds", "") ?? "");
+            value.SetStrConnectionPairsToSuppress(suppressAll ? "" : JsonFields.String(properties, "connection_pairs", "") ?? "");
+        }
+        if (properties.TryGetProperty("symbol", out _))
+            value.SetSymbol((int)NativeNoErcSymbol(RequiredString(properties, "symbol")));
+        if (properties.TryGetProperty("rotation", out _))
+            value.SetOrientation(SchematicDirectivePlan.QuarterTurns(JsonFields.Int(properties, "rotation")));
+    }
+
+    private static SCH.THorizontalAlign NativeAlignment(string alignment) => SchematicDirectivePlan.AlignmentEnumName(alignment) switch
+    {
+        "eLeftAlign" => AltiumEnum.Value<SCH.THorizontalAlign>("eLeftAlign"),
+        "eRightAlign" => AltiumEnum.Value<SCH.THorizontalAlign>("eRightAlign"),
+        _ => AltiumEnum.Value<SCH.THorizontalAlign>("eHorizontalCentreAlign")
+    };
+
+    private static SCH.TNoERCSymbol NativeNoErcSymbol(string symbol) => SchematicDirectivePlan.NoErcSymbolEnumName(symbol) switch
+    {
+        "eNoERCSymbolCrossThin" => AltiumEnum.Value<SCH.TNoERCSymbol>("eNoERCSymbolCrossThin"),
+        "eNoERCSymbolCrossSmall" => AltiumEnum.Value<SCH.TNoERCSymbol>("eNoERCSymbolCrossSmall"),
+        "eNoERCSymbolCrossThick" => AltiumEnum.Value<SCH.TNoERCSymbol>("eNoERCSymbolCrossThick"),
+        "eNoERCSymbolCheckBox" => AltiumEnum.Value<SCH.TNoERCSymbol>("eNoERCSymbolCheckBox"),
+        _ => AltiumEnum.Value<SCH.TNoERCSymbol>("eNoERCSymbolTriangle")
+    };
+
+    private static SortedDictionary<string, string> DirectiveParameters(string kind, JsonElement properties)
+    {
+        var parameters = StringMap(properties, "parameters");
+        return kind == "differential-pair" ? SchematicDirectivePlan.DifferentialPairParameters(parameters) : parameters;
+    }
+
     private static object ParameterSetDetail(SCH.ISch_ParameterSet value)
     {
         var parameters = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -1226,6 +1383,8 @@ internal static class SchematicActions
         "line" => AltiumEnum.Value<SCH.TObjectId>("eLine"),
         "rectangle" => AltiumEnum.Value<SCH.TObjectId>("eRectangle"),
         "text" => AltiumEnum.Value<SCH.TObjectId>("eTextFrame"),
+        "note" => AltiumEnum.Value<SCH.TObjectId>("eNote"),
+        "compile-mask" => AltiumEnum.Value<SCH.TObjectId>("eCompileMask"),
         "image" => AltiumEnum.Value<SCH.TObjectId>("eImage"),
         "net-label" => AltiumEnum.Value<SCH.TObjectId>("eNetLabel"),
         "power-port" => AltiumEnum.Value<SCH.TObjectId>("ePowerObject"),
@@ -1234,7 +1393,7 @@ internal static class SchematicActions
         "signal-harness" => AltiumEnum.Value<SCH.TObjectId>("eSignalHarness"),
         "harness-connector" => AltiumEnum.Value<SCH.TObjectId>("eHarnessConnector"),
         "blanket" => AltiumEnum.Value<SCH.TObjectId>("eBlanket"),
-        "parameter-set" or "directive" => AltiumEnum.Value<SCH.TObjectId>("eParameterSet"),
+        "parameter-set" or "directive" or "differential-pair" => AltiumEnum.Value<SCH.TObjectId>("eParameterSet"),
         "component" => AltiumEnum.Value<SCH.TObjectId>("eSchComponent"),
         _ => throw new ApiException(400, "UNSUPPORTED_SCHEMATIC_PRIMITIVE", kind)
     };
@@ -1243,7 +1402,7 @@ internal static class SchematicActions
         var specific = actual.GetProperty("specific");
         var properties = operation.Properties;
         var actualKind = specific.GetProperty("kind").GetString();
-        if (!(operation.Kind == "directive" && actualKind == "parameter-set") && !(operation.Kind == "no-connect" && actualKind == "no_erc") && !string.Equals(actualKind, operation.Kind, StringComparison.OrdinalIgnoreCase))
+        if (!(operation.Kind is "directive" or "differential-pair" && actualKind == "parameter-set") && !(operation.Kind == "no-connect" && actualKind == "no_erc") && !string.Equals(actualKind, operation.Kind, StringComparison.OrdinalIgnoreCase))
             return false;
         static int Coordinate(JsonElement point, string lower, string upper) => point.TryGetProperty(lower, out var value) ? value.GetInt32() : point.GetProperty(upper).GetInt32();
         static bool PointMatches(JsonElement expected, JsonElement point) => expected.ValueKind == JsonValueKind.Array && expected.GetArrayLength() == 2 &&
@@ -1266,25 +1425,38 @@ internal static class SchematicActions
                 var actualVertices = specific.GetProperty("vertices").EnumerateArray().ToArray();
                 if (expectedVertices.Length != actualVertices.Length || expectedVertices.Where((vertex, index) => !PointMatches(vertex, actualVertices[index])).Any() || !IntMatches("line_width", "line_width"))
                     return false;
+                if (operation.Kind == "blanket" && (!BoolMatches("collapsed", "collapsed", false) || !IntMatches("line_style", "line_style")))
+                    return false;
                 if (operation.Kind == "signal-harness" && properties.TryGetProperty("harness_type", out _) && !string.Equals(RequiredString(properties, "harness_type"), specific.GetProperty("harness_type").GetString(), StringComparison.Ordinal))
                     return false;
                 break;
             case "parameter-set":
             case "directive":
+            case "differential-pair":
                 if (!string.Equals(JsonFields.String(properties, "name", "") ?? "", specific.GetProperty("name").GetString(), StringComparison.Ordinal) || !IntMatches("orientation", "orientation") || !IntMatches("style", "style"))
                     return false;
                 var actualParameters = specific.GetProperty("parameters").EnumerateObject().ToDictionary(value => value.Name, value => value.Value.GetString() ?? "", StringComparer.Ordinal);
-                if (!StringMap(properties, "parameters").OrderBy(v => v.Key).SequenceEqual(actualParameters.OrderBy(v => v.Key)))
+                if (!DirectiveParameters(operation.Kind, properties).OrderBy(v => v.Key).SequenceEqual(actualParameters.OrderBy(v => v.Key)))
                     return false;
                 break;
             case "line":
             case "bus-entry":
             case "rectangle":
             case "text":
+            case "note":
+            case "compile-mask":
             case "image":
                 if (!PointMatches(properties.GetProperty("corner_internal"), specific.GetProperty("corner")) || !IntMatches("line_width", "line_width"))
                     return false;
-                if (operation.Kind is "rectangle" or "text" or "image")
+                if (operation.Kind is "compile-mask" or "note" && !BoolMatches("collapsed", "collapsed", false))
+                    return false;
+                if (operation.Kind is "text" or "note" && (!BoolMatches("clip_to_rect", "clip_to_rect", false) || !IntMatches("text_margin_internal", "text_margin")
+                    || properties.TryGetProperty("alignment", out _) && RequiredString(properties, "alignment") != specific.GetProperty("alignment").GetString()
+                    || operation.Kind == "note" && (JsonFields.String(properties, "author", "") ?? "") != (specific.GetProperty("author").GetString() ?? "")))
+                    return false;
+                if (operation.Kind == "note" && (RequiredString(properties, "text") != specific.GetProperty("text").GetString() || !BoolMatches("word_wrap", "word_wrap", true) || !BoolMatches("show_border", "show_border", true)))
+                    return false;
+                if (operation.Kind is "rectangle" or "text" or "note" or "image")
                     if (!BoolMatches("solid", "solid", false) || !BoolMatches("transparent", "transparent", false))
                         return false;
                 if (operation.Kind == "text" && (!string.Equals(RequiredString(properties, "text"), specific.GetProperty("text").GetString(), StringComparison.Ordinal) || !BoolMatches("word_wrap", "word_wrap", true) || !BoolMatches("show_border", "show_border", true)))
@@ -1292,7 +1464,7 @@ internal static class SchematicActions
                 if (operation.Kind == "image")
                 {
                     var expectedPath = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "file_path"));
-                    if (!string.Equals(expectedPath, specific.GetProperty("file_name").GetString(), StringComparison.OrdinalIgnoreCase) || !specific.GetProperty("embedded").GetBoolean() || !BoolMatches("keep_aspect", "keep_aspect", true))
+                    if (!string.Equals(expectedPath, specific.GetProperty("file_name").GetString(), StringComparison.OrdinalIgnoreCase) || JsonFields.Bool(properties, "embedded", true) != specific.GetProperty("embedded").GetBoolean() || !BoolMatches("keep_aspect", "keep_aspect", true))
                         return false;
                 }
                 break;
@@ -1347,6 +1519,21 @@ internal static class SchematicActions
                     if (expected.TryGetProperty("text_color", out _) && entry.GetProperty("text_color").GetInt32() != Int(expected, "text_color", 0))
                         return false;
                     if (expected.TryGetProperty("override_display", out _) && !string.Equals(entry.GetProperty("override_display").GetString(), RequiredString(expected, "override_display"), StringComparison.Ordinal))
+                        return false;
+                }
+                break;
+            case "no-connect":
+            case "no_erc":
+                if (!BoolMatches("active", "active", true) || !IntMatches("rotation", "rotation"))
+                    return false;
+                if (properties.TryGetProperty("symbol", out _) && RequiredString(properties, "symbol") != specific.GetProperty("symbol").GetString())
+                    return false;
+                if (properties.TryGetProperty("suppress_all", out _) || properties.TryGetProperty("error_kinds", out _) || properties.TryGetProperty("connection_pairs", out _))
+                {
+                    var suppressAll = JsonFields.Bool(properties, "suppress_all", true);
+                    if (suppressAll != specific.GetProperty("suppress_all").GetBoolean())
+                        return false;
+                    if (!suppressAll && ((JsonFields.String(properties, "error_kinds", "") ?? "") != specific.GetProperty("error_kinds").GetString() || (JsonFields.String(properties, "connection_pairs", "") ?? "") != specific.GetProperty("connection_pairs").GetString()))
                         return false;
                 }
                 break;
@@ -1443,6 +1630,7 @@ internal static class SchematicActions
                 JsonFields.Bool(properties, "transparent", false);
                 break;
             case "text":
+            case "note":
                 Point(properties, "corner_internal");
                 JsonFields.Int(properties, "line_width", 0);
                 RequiredString(properties, "text");
@@ -1450,6 +1638,18 @@ internal static class SchematicActions
                 JsonFields.Bool(properties, "transparent", false);
                 JsonFields.Bool(properties, "word_wrap", true);
                 JsonFields.Bool(properties, "show_border", true);
+                JsonFields.Bool(properties, "clip_to_rect", false);
+                JsonFields.Bool(properties, "collapsed", false);
+                JsonFields.String(properties, "author", "");
+                if (properties.TryGetProperty("alignment", out _))
+                    SchematicDirectivePlan.AlignmentEnumName(RequiredString(properties, "alignment"));
+                if (properties.TryGetProperty("text_margin_internal", out _) && JsonFields.Int(properties, "text_margin_internal") < 0)
+                    throw new ApiException(400, "INVALID_PRIMITIVE_DIMENSION", "text_margin_internal must be non-negative.");
+                break;
+            case "compile-mask":
+                Point(properties, "corner_internal");
+                JsonFields.Int(properties, "line_width", 0);
+                JsonFields.Bool(properties, "collapsed", false);
                 break;
             case "image":
                 Point(properties, "corner_internal");
@@ -1457,6 +1657,7 @@ internal static class SchematicActions
                 JsonFields.Bool(properties, "solid", false);
                 JsonFields.Bool(properties, "transparent", false);
                 JsonFields.Bool(properties, "keep_aspect", true);
+                JsonFields.Bool(properties, "embedded", true);
                 var image = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "file_path"));
                 if (!File.Exists(image))
                     throw new ApiException(404, "IMAGE_NOT_FOUND", image);
@@ -1506,13 +1707,19 @@ internal static class SchematicActions
                 foreach (var vertex in blanketVertices)
                     Point(vertex, 0);
                 JsonFields.Int(properties, "line_width", 0);
+                JsonFields.Bool(properties, "collapsed", false);
+                if (properties.TryGetProperty("line_style", out _) && JsonFields.Int(properties, "line_style") is < 0 or > 3)
+                    throw new ApiException(400, "INVALID_LINE_STYLE", "line_style is 0 solid, 1 dashed, 2 dotted or 3 dash-dotted.");
                 break;
             case "parameter-set":
             case "directive":
+            case "differential-pair":
                 JsonFields.String(properties, "name", "");
                 JsonFields.Int(properties, "orientation", 0);
                 JsonFields.Int(properties, "style", 0);
-                StringMap(properties, "parameters");
+                var directiveParameters = StringMap(properties, "parameters");
+                if (kind == "differential-pair")
+                    SchematicDirectivePlan.DifferentialPairParameters(directiveParameters);
                 break;
             case "harness-connector":
                 RequiredString(properties, "name");
@@ -1539,6 +1746,7 @@ internal static class SchematicActions
                 break;
             case "no-connect":
             case "no_erc":
+                ValidateNoErcProperties(properties);
                 break;
             case "component":
                 var libraryPath = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path"));
@@ -1569,7 +1777,7 @@ internal static class SchematicActions
     {
         if (parameters.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "INVALID_PARAMS", "schematic plan/apply requires an object.");
-        JsonFields.Only(parameters, "schematic plan/apply params", "path", "expected_sha256", "operations", "allow_delete");
+        JsonFields.Only(parameters, "schematic plan/apply params", "path", "expected_sha256", "operations", "allow_delete", "compare");
         var path = ServerConfig.Load().RequireAllowedPath(RequiredString(parameters, "path"));
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
@@ -1599,8 +1807,9 @@ internal static class SchematicActions
                 ValidateProperties(kind, properties);
             operations.Add(new(action, stableId, kind, properties));
         }
-        return new(path, expected, [.. operations], JsonFields.Bool(parameters, "allow_delete", false));
+        return new(path, expected, [.. operations], JsonFields.Bool(parameters, "allow_delete", false), JsonFields.Bool(parameters, "compare", false));
     }
+    private static readonly string[] TextFrameFields = ["corner_internal", "line_width", "text", "solid", "transparent", "word_wrap", "show_border", "alignment", "text_margin_internal", "clip_to_rect"];
     private static string[] PropertyFields(string kind)
     {
         string[] common = ["at_internal", "color", "area_color"];
@@ -1609,17 +1818,19 @@ internal static class SchematicActions
             "wire" or "bus" => ["vertices_internal", "line_width"],
             "line" or "bus-entry" => ["corner_internal", "line_width"],
             "rectangle" => ["corner_internal", "line_width", "solid", "transparent"],
-            "text" => ["corner_internal", "line_width", "text", "solid", "transparent", "word_wrap", "show_border"],
-            "image" => ["corner_internal", "line_width", "file_path", "solid", "transparent", "keep_aspect"],
+            "text" => [.. TextFrameFields],
+            "note" => [.. TextFrameFields, "author", "collapsed"],
+            "compile-mask" => ["corner_internal", "line_width", "collapsed"],
+            "image" => ["corner_internal", "line_width", "file_path", "solid", "transparent", "keep_aspect", "embedded"],
             "junction" => ["size"],
             "net-label" => ["text", "rotation"],
             "power-port" => ["name", "style_name", "rotation", "show_net_name"],
             "port" => ["name", "width_internal", "height_internal", "auto_size", "io_type_name", "side", "harness_type"],
             "signal-harness" => ["vertices_internal", "line_width", "harness_type"],
-            "blanket" => ["vertices_internal", "line_width"],
-            "parameter-set" or "directive" => ["name", "orientation", "style", "parameters"],
+            "blanket" => ["vertices_internal", "line_width", "collapsed", "line_style"],
+            "parameter-set" or "directive" or "differential-pair" => ["name", "orientation", "style", "parameters"],
             "harness-connector" => ["name", "width_internal", "height_internal", "line_width", "primary_connection_position_internal", "entries"],
-            "no-connect" or "no_erc" => [],
+            "no-connect" or "no_erc" => ["active", "suppress_all", "error_kinds", "connection_pairs", "symbol", "rotation"],
             "component" => ["library_path", "library_sha256", "lib_reference", "designator", "part_id", "comment", "rotation", "mirrored", "designator_text", "comment_text"],
             _ => throw new ApiException(400, "UNSUPPORTED_SCHEMATIC_PRIMITIVE", kind)
         };
@@ -1674,7 +1885,7 @@ internal static class SchematicActions
         }
         return result;
     }
-    private sealed record Request(string Path, string ExpectedSha256, Operation[] Operations, bool AllowDelete);
+    private sealed record Request(string Path, string ExpectedSha256, Operation[] Operations, bool AllowDelete, bool Compare);
     private sealed record Operation(string Action, string StableId, string Kind, JsonElement Properties);
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
 }
