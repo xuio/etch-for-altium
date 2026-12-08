@@ -1,4 +1,5 @@
-# CI: lint, generated-file checks, repository hygiene and the test suite on every push and pull request.
+# CI: lint, generated-file checks, repository hygiene and the test suite on pushes to main, release tags and pull
+# requests.
 #
 # The Altium plugin (Etch.Plugin/Etch.Worker) compiles against Altium's own DLLs, which cannot be on a hosted
 # runner, so it is built and tested by the maintainer (BUILDING.md). Everything else runs here: the Python package
@@ -7,6 +8,8 @@ name: ci
 
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
