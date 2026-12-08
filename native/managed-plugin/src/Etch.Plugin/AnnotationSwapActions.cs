@@ -384,7 +384,7 @@ internal static partial class AnnotationSwapActions
                 report_path = drcReport
             }, JsonOptions.Default));
             var drcJson = JsonSerializer.SerializeToNode(drc, JsonOptions.Default) as JsonObject ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "");
-            var drcGate = VerifyDrcNonRegression(preflightDrc, drcJson, DeclaresUnroute(operations) ? UnroutePadIds(saved) : null);
+            var drcGate = VerifyDrcNonRegression(preflightDrc, drcJson, DeclaresUnroute(operations) ? UnrouteDrcExemption(saved, PlannedUnrouteNets(operations, saved)) : null);
             journal["native_drc_gate"] = drcGate.DeepClone();
             Write(journalPath, journal);
             // Proof that only intended changes were saved: drop the final compile's in-memory state (object diff
@@ -2621,16 +2621,16 @@ internal static partial class AnnotationSwapActions
         var targetOnly = rows.OfType<JsonObject>().Count(row => row["valid_update_source"]?.GetValue<bool>() != true && row["valid_update_target"]?.GetValue<bool>() == true);
         return new(total, sourceActionable, targetOnly);
     }
-    private static JsonObject VerifyDrcNonRegression(JsonObject before, JsonObject after, IReadOnlySet<string>? unroutePadIds = null)
+    private static JsonObject VerifyDrcNonRegression(JsonObject before, JsonObject after, UnrouteExemption? exemption = null)
     {
         var beforeTotal = before["violation_count"]?.GetValue<int>() ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "Preflight DRC omitted violation_count.");
         var afterTotal = after["violation_count"]?.GetValue<int>() ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "Post-apply DRC omitted violation_count.");
         // A declared unroute (routed_copper=unroute) leaves the swapped connections as ratsnest: only un-routed-net
-        // rows whose primitives are all pads of the declared unroute nets may grow; every other row, including
-        // un-routed rows elsewhere, keeps the per-rule check.
-        bool Declared(JsonObject row) => unroutePadIds is not null && DeclaredUnroutedRow(row, unroutePadIds);
+        // rows on a declared unroute net whose two primitives are both authorized pads of those nets may grow; every
+        // other row, including un-routed rows elsewhere or by net alone, keeps the per-rule check.
+        bool Declared(JsonObject row) => exemption is not null && DeclaredUnroutedRow(row, exemption.PadIds, exemption.Nets);
         var unroutedGrowth = 0;
-        if (unroutePadIds is not null)
+        if (exemption is not null)
         {
             unroutedGrowth = Math.Max(0, Rows(after).Count(Declared) - Rows(before).Count(Declared));
             afterTotal -= unroutedGrowth;
@@ -2653,37 +2653,64 @@ internal static partial class AnnotationSwapActions
         if (before["drc_passed"]?.GetValue<bool>() == true && after["drc_passed"]?.GetValue<bool>() != true && unroutedGrowth == 0)
             regressions.Add(new JsonObject { { "kind", "clean-baseline-became-dirty" } });
         var result = new JsonObject { { "status", regressions.Count == 0 ? (afterTotal == 0 ? "clean" : "baseline-nonregressed") : "regressed" }, { "before_violation_count", beforeTotal }, { "after_violation_count", afterTotal }, { "before_warning_count", beforeWarnings }, { "after_warning_count", afterWarnings }, { "before_report_sha256", before["report_sha256"]?.DeepClone() }, { "after_report_sha256", after["report_sha256"]?.DeepClone() }, { "before_rule_profile", new JsonObject(beforeProfile.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => KeyValuePair.Create<string, JsonNode?>(pair.Key, pair.Value)).ToArray()) }, { "after_rule_profile", new JsonObject(afterProfile.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => KeyValuePair.Create<string, JsonNode?>(pair.Key, pair.Value)).ToArray()) }, { "regressions", regressions }, { "authority", "two native batch DRC runs; no increase in total, warnings, or any typed rule-identity bucket; a clean baseline must remain clean" } };
+        if (exemption is not null)
+            result["unroute_exemption"] = new JsonObject
+            {
+                { "match", "un-routed-net rule (eRule_BrokenNets) + net name from the native violation description in the declared unroute nets + both primitive pad unique ids in the authorized pad set of those nets" },
+                { "nets", new JsonArray(exemption.Nets.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray()) },
+                { "unrouted_growth", unroutedGrowth },
+                { "exempted_rows", new JsonArray(Rows(after).Where(Declared).Select(row => (JsonNode?)new JsonObject { { "net", UnroutedRowNet(row) }, { "pad1", (row["primitive1"] as JsonObject)?["unique_id"]?.DeepClone() }, { "pad2", (row["primitive2"] as JsonObject)?["unique_id"]?.DeepClone() }, { "description", row["description"]?.DeepClone() } }).ToArray()) }
+            };
         if (regressions.Count != 0)
         {
             // Diagnostics: the typed identity of every non-exempt post-apply row (rule kind + both primitives), so a
             // declared-unroute row that failed to match the exemption shows why.
             static JsonNode? Identity(JsonNode? value) => value is JsonObject o ? new JsonObject { { "object_kind", o["object_kind"]?.DeepClone() }, { "unique_id", o["unique_id"]?.DeepClone() }, { "rule_kind", o["rule_kind"]?.DeepClone() } } : null;
             result["after_rows"] = new JsonArray(Rows(after).Where(row => !Declared(row)).Take(20).Select(row => (JsonNode?)new JsonObject { { "rule", Identity(row["rule"]) }, { "primitive1", Identity(row["primitive1"]) }, { "primitive2", Identity(row["primitive2"]) } }).ToArray());
-            result["exempt_pad_ids"] = unroutePadIds is null ? null : new JsonArray(unroutePadIds.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
+            result["exempt_pad_ids"] = exemption is null ? null : new JsonArray(exemption.PadIds.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
         }
         if (regressions.Count != 0)
             throw new ApiException(422, "NATIVE_DRC_REGRESSION", "Native PCB DRC regressed from the transaction-bound preflight baseline.", result.DeepClone());
         return result;
     }
-    private static bool IsUnroutedRow(JsonObject row) => (row["rule"] as JsonObject)?["rule_kind"]?.GetValue<string>() == "eRule_UnRoutedNet";
+    // Native TRuleKind of the Un-Routed Net rule (live readback: AD26 reports eRule_BrokenNets, never "UnRoutedNet").
+    private static bool IsUnroutedRow(JsonObject row) => (row["rule"] as JsonObject)?["rule_kind"]?.GetValue<string>() == "eRule_BrokenNets";
     private static IEnumerable<JsonObject> Rows(JsonObject receipt) => (receipt["violations"] as JsonArray ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "Native DRC receipt omitted typed violations.")).OfType<JsonObject>();
 
-    /// <summary>An un-routed-net row whose every native primitive is a pad of a declared unroute net.</summary>
-    internal static bool DeclaredUnroutedRow(JsonObject row, IReadOnlySet<string> padIds)
+    internal sealed record UnrouteExemption(IReadOnlySet<string> PadIds, IReadOnlySet<string> Nets);
+
+    /// <summary>The net of a native un-routed-net violation, from its native description
+    /// ("Un-Routed Net Constraint: Net NAME Between Pad A-1(...) ... And Pad B-2(...) ..."); null when absent.</summary>
+    internal static string? UnroutedRowNet(JsonObject row)
+    {
+        var text = row["description"]?.GetValue<string>() ?? "";
+        const string marker = ": Net ";
+        var start = text.IndexOf(marker, StringComparison.Ordinal);
+        var end = start < 0 ? -1 : text.IndexOf(" Between ", start + marker.Length, StringComparison.Ordinal);
+        return end < 0 ? null : text[(start + marker.Length)..end];
+    }
+
+    /// <summary>An un-routed-net row on a declared unroute net whose two native primitives are both authorized pads
+    /// of the declared unroute nets. Never by net alone.</summary>
+    internal static bool DeclaredUnroutedRow(JsonObject row, IReadOnlySet<string> padIds, IReadOnlySet<string> nets)
     {
         if (!IsUnroutedRow(row))
             return false;
+        var net = UnroutedRowNet(row);
+        if (net is null || !nets.Contains(net))
+            return false;
         var ids = new[] { row["primitive1"], row["primitive2"] }.OfType<JsonObject>().Select(value => value["unique_id"]?.GetValue<string>()).ToArray();
-        return ids.Length > 0 && ids.All(value => !string.IsNullOrEmpty(value) && padIds.Contains(value));
+        return ids.Length == 2 && ids.All(value => !string.IsNullOrEmpty(value) && padIds.Contains(value));
     }
 
-    /// <summary>Board pads on the plan's unroute nets (the authorized pad-net set holds every pad of both nets of each pair).</summary>
-    private static HashSet<string> UnroutePadIds(JsonObject plan)
+    /// <summary>Board pads on the planned unroute nets (the authorized pad-net set holds every pad of both nets of
+    /// each pair) plus those nets: the only un-routed-net rows the DRC gate may exempt.</summary>
+    private static UnrouteExemption UnrouteDrcExemption(JsonObject plan, HashSet<string> nets)
     {
-        var nets = (plan["unroute_copper"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(value => value["net"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return (plan["authorized_pad_net_set"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+        var pads = (plan["authorized_pad_net_set"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
             .Where(value => nets.Contains(value["net"]?.GetValue<string>() ?? ""))
             .Select(value => value["pad_unique_id"]?.GetValue<string>() ?? "").Where(value => value.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new UnrouteExemption(pads, nets);
     }
 
     internal static string SyncPreflightPolicy(string? value) => value switch

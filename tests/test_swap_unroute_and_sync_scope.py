@@ -58,12 +58,25 @@ def test_unroute_removes_only_free_unlocked_routing_and_verifies():
 
 
 def test_drc_gate_exempts_only_unrouted_rows_between_declared_pads():
-    assert "VerifyDrcNonRegression(preflightDrc, drcJson, DeclaresUnroute(operations) ? UnroutePadIds(saved) : null)" in SWAP
+    assert "VerifyDrcNonRegression(preflightDrc, drcJson, DeclaresUnroute(operations) ? UnrouteDrcExemption(saved, PlannedUnrouteNets(operations, saved)) : null)" in SWAP
     gate = _body(SWAP, "private static JsonObject VerifyDrcNonRegression(", "private static IEnumerable<JsonObject> Rows(")
     assert "unroutedIdentities" not in gate
-    assert "DeclaredUnroutedRow(row, unroutePadIds)" in gate
+    assert "DeclaredUnroutedRow(row, exemption.PadIds, exemption.Nets)" in gate
     row = _body(SWAP, "internal static bool DeclaredUnroutedRow(", "/// <summary>Board pads")
-    assert "ids.Length > 0 && ids.All(" in row
+    # net first (never by pad set alone), then both primitives must be authorized pads (never by net alone)
+    assert row.index("!nets.Contains(net)") < row.index("ids.Length == 2 && ids.All(")
+    exemption = _body(SWAP, "private static UnrouteExemption UnrouteDrcExemption(", "internal static string SyncPreflightPolicy(")
+    assert 'nets.Contains(value["net"]' in exemption and "unroute_copper" not in exemption
+
+
+def test_unrouted_rule_kind_is_the_native_enum_name():
+    # live AD26 readback (PINSWAP7): Un-Routed Net rows carry rule_kind eRule_BrokenNets
+    assert 'rule_kind"]?.GetValue<string>() == "eRule_BrokenNets"' in SWAP
+    assert '"eRule_UnRoutedNet"' not in SWAP
+    parse = _body(SWAP, "internal static string? UnroutedRowNet(", "/// <summary>An un-routed-net row")
+    assert '": Net "' in parse and '" Between "' in parse
+    gate = _body(SWAP, "private static JsonObject VerifyDrcNonRegression(", "private static bool IsUnroutedRow(")
+    assert 'result["unroute_exemption"]' in gate and '"exempted_rows"' in gate
 
 
 def test_sync_preflight_policy_is_plan_bound_and_scoped():
