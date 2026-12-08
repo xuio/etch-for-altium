@@ -44,6 +44,16 @@ static int Run(string[] args)
                     results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "job-admission":
+            {
+                // JobAdmission.Check (submit and replay): --action --maturity [--mutating true] [--multiboard-writes true] [--canary a..] [--owner a..].
+                bool Flag(string key) => options.TryGetValue(key, out var values) && values.Contains("true");
+                var refusal = JobAdmission.Check(Required(options, "action"), Flag("mutating"), Required(options, "maturity"),
+                    Flag("multiboard-writes"), options.TryGetValue("canary", out var canary) ? canary : [],
+                    options.TryGetValue("owner", out var owner) ? owner : []);
+                Console.WriteLine(new JsonObject { ["status"] = refusal?.Status, ["code"] = refusal?.Code }.ToJsonString());
+                return 0;
+            }
             case "review-rules":
             {
                 // Pure rules behind finalize_focused (FocusedLibrarySource), close_documents (CloseDocumentRule) and

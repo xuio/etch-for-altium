@@ -260,10 +260,10 @@
       "files": [
         "src/Etch.Plugin/MainThreadDispatcher.cs"
       ],
-      "scope": "Enqueue",
+      "scope": "AdmitAction",
       "patterns": [
-        "Maturity\\.StartsWith\\(\"available\"",
-        "AllowsCanaryAction\\("
+        "JobAdmission\\.Check\\(",
+        "config\\.CanaryActionAllowlist"
       ],
       "reason": "Enqueue is the only gate between HTTP clients and the AD26 main thread: an action whose native canary has not been promoted must be refused unless the operator allowlisted it in server config, otherwise unproven native paths run against live documents.",
       "source": "test_model_placement_solver_native_core.py::test_native_solve_is_read_only_canary_and_calibration_bound (test retired 2026-09-27 with the M11-M13 solver; rule stays as a generic dispatch gate)"

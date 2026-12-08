@@ -102,10 +102,12 @@ def test_no_route_or_other_caller_can_change_the_pause():
 
 def test_dispatcher_refuses_at_enqueue_replay_and_dequeue():
     dispatcher = _read("MainThreadDispatcher.cs")
+    # Enqueue and Replay share one admission method, which checks the pause.
+    admit = dispatcher[dispatcher.index("private static ActionCapability AdmitAction("):]
+    assert "EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);" in admit[:1500]
     enqueue = dispatcher[dispatcher.index("internal ManagedJob Enqueue("):dispatcher.index("internal ManagedJob? Get(")]
-    assert "EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);" in enqueue
     replay = dispatcher[dispatcher.index("internal ManagedJob Replay("):]
-    assert "EtchPause.RequireJobAllowed(" in replay[:600]
+    assert "var capability = AdmitAction(request);" in enqueue[:300] and "var capability = AdmitAction(request);" in replay[:300]
     drain = dispatcher[dispatcher.index("private void RunJob("):]
     assert drain.index("EtchPause.RequireJobAllowed(job.Action") < drain.index("AltiumCompat.Preflight(") < drain.index("DocumentLease.Acquire(")
     complete = dispatcher[dispatcher.index("private void Complete("):]

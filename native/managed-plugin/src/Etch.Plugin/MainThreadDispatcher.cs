@@ -86,25 +86,7 @@ internal sealed class MainThreadDispatcher
 
     internal ManagedJob Enqueue(JobRequest request, string? clientHeader = null, string? remoteAddress = null)
     {
-        if (DialogPolicyMonitor.HardStop)
-            throw new ApiException(503, "DIALOG_OPERATOR_ATTENTION", "A blocking dialog requires operator attention before native jobs may be accepted.", DialogPolicyMonitor.HealthSummary());
-        NativeProcessPolicy.RequireActionAllowed(request.Action);
-        var capability = ReloadableWorkerHost.FindCapability(request.Action)
-            ?? throw new ApiException(404, "UNKNOWN_ACTION", $"Unknown action: {request.Action}");
-        // The user paused changes in the etch panel: refuse writes and self-test jobs (reads still run).
-        EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);
-        // Multi-board writes go through the SystemDesigner serializer, so they are off by default
-        // and stay off unless server.json turns them on.
-        if (capability.Mutating && request.Action.StartsWith("multiboard.", StringComparison.Ordinal) && !ServerConfig.Load().MultiboardWritesEnabled)
-            throw new ApiException(409, "MULTIBOARD_WRITES_DISABLED", "Multi-board write actions are off on this host (set multiboardWritesEnabled in server.json to turn them on).", new
-            {
-                action = request.Action
-            });
-        RequireOwnerApproved(request.Action);
-        if (!capability.Maturity.StartsWith("available", StringComparison.Ordinal) &&
-            !(capability.Maturity == "canary-required" && ServerConfig.Load().AllowsCanaryAction(request.Action)))
-            throw new ApiException(409, "CAPABILITY_NOT_PROMOTED",
-                $"{request.Action} is {capability.Maturity}; its native AD26 canary has not been promoted.", capability);
+        var capability = AdmitAction(request);
         lock (_enqueueGate)
         {
             if (_queue.Count >= _maxQueueDepth)
@@ -217,23 +199,33 @@ internal sealed class MainThreadDispatcher
         _queue.Enqueue(heir);
     }
 
-    /// <summary>Host-changing actions (fault canary, upgrade-gate run, raw preference writes) run only where the owner
-    /// listed them in this instance's server.json; no request field can turn them on. Enqueue and Replay both call this.</summary>
-    private static void RequireOwnerApproved(string action)
+    /// <summary>Every admission check a new job passes, for Enqueue AND Replay (one method, so the routes cannot drift):
+    /// dialog hard stop, native process policy, known action, etch pause, then the pure JobAdmission rules
+    /// (multi-board writes switch, owner-approved actions, maturity / canary allowlist).</summary>
+    private static ActionCapability AdmitAction(JobRequest request)
     {
-        if (OwnerApprovedActions.Refusal(action, ServerConfig.Load().OwnerApprovedActions) is { } ownerRefusal)
-            throw new ApiException(403, OwnerApprovedActions.Code, ownerRefusal, new
+        if (DialogPolicyMonitor.HardStop)
+            throw new ApiException(503, "DIALOG_OPERATOR_ATTENTION", "A blocking dialog requires operator attention before native jobs may be accepted.", DialogPolicyMonitor.HealthSummary());
+        NativeProcessPolicy.RequireActionAllowed(request.Action);
+        var capability = ReloadableWorkerHost.FindCapability(request.Action)
+            ?? throw new ApiException(404, "UNKNOWN_ACTION", $"Unknown action: {request.Action}");
+        // The user paused changes in the etch panel: refuse writes and self-test jobs (reads still run).
+        EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);
+        var config = ServerConfig.Load();
+        if (JobAdmission.Check(request.Action, capability.Mutating, capability.Maturity, config.MultiboardWritesEnabled,
+                config.CanaryActionAllowlist, config.OwnerApprovedActions) is { } refusal)
+            throw new ApiException(refusal.Status, refusal.Code, refusal.Message, refusal.Code switch
             {
-                action,
-                host_key = OwnerApprovedActions.HostKey
+                "CAPABILITY_NOT_PROMOTED" => capability,
+                "OWNER_APPROVAL_REQUIRED" => new { action = request.Action, host_key = OwnerApprovedActions.HostKey },
+                _ => new { action = request.Action }
             });
+        return capability;
     }
 
     internal ManagedJob Replay(string sourceJobId, JobRequest request, string? clientHeader = null, string? remoteAddress = null)
     {
-        RequireOwnerApproved(request.Action);   // a journaled guarded job is not re-run without the opt-in either
-        var capability = ReloadableWorkerHost.FindCapability(request.Action) ?? throw new ApiException(404, "UNKNOWN_ACTION", request.Action);
-        EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);
+        var capability = AdmitAction(request);   // a replay passes every admission check a new job does
         if (capability.Mutating && string.IsNullOrWhiteSpace(request.IdempotencyKey))
             throw new ApiException(400, "IDEMPOTENCY_KEY_REQUIRED", "Mutating job replay requires a fresh Idempotency-Key.");
         lock (_enqueueGate)
