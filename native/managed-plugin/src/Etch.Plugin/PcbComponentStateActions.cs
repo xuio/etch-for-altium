@@ -184,10 +184,32 @@ internal static class PcbComponentStateActions
     internal static object ValidatePlacement(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.components.validate_placement params", "path", "designators", "drc_report_path", "capture_output_directory", "views", "width", "height", "artifact_path");
+        // Every required field is checked before Inspect opens the document, so a bad call never leaves it open.
+        Required(parameters, "capture_output_directory");
+        Required(parameters, "drc_report_path");
+        var requestedPath = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
+        var openedByAction = IClientHelper.GetDocumentByPath(client, requestedPath) is null;
+        var hashAtStart = DocumentLifecycleCore.TryFileSha256(requestedPath);
+        try
+        {
+            return ValidatePlacementOpened(client, parameters, requestedPath, openedByAction, hashAtStart);
+        }
+        catch (Exception) when (openedByAction)
+        {
+            CloseAfterFailedRead(client, requestedPath, hashAtStart);
+            throw;
+        }
+    }
+
+    private static object ValidatePlacementOpened(IClient client, JsonElement parameters, string requestedPath, bool openedByAction, string? hashAtStart)
+    {
         var path = Required(parameters, "path");
         var designators = parameters.TryGetProperty("designators", out var requested) ? requested.EnumerateArray().Select(value => value.GetString()!).ToArray() : [];
         if (designators.Length == 0)
             throw new ApiException(400, "PLACEMENT_COMPONENTS_REQUIRED", "At least one declared component designator is required.");
+        // Whether the document was open before this action, and its file hash: a document the action opened itself is
+        // closed without saving when the guarded flag restore refuses (ReadOnlyFlagsCore.DrcReadFlagOutcome), so this
+        // read never leaves a document open and modified behind it.
         var inspect = Inspect(client, JsonSerializer.SerializeToElement(new
         {
             path,
@@ -202,7 +224,7 @@ internal static class PcbComponentStateActions
         var document = IClientHelper.GetDocumentByPath(client, nativePath);
         var initiallyModified = document?.GetModified() ?? false;
         // Before-state for the guarded flag restore after DRC (file hash + in-memory fingerprint, markers excluded).
-        var hashBefore = initiallyModified ? null : DocumentLifecycleCore.TryFileSha256(nativePath);
+        var hashBefore = initiallyModified ? null : hashAtStart;
         var fingerprintBefore = initiallyModified ? null : ReadOnlyJobFlags.Fingerprint(nativePath);
         var clearedBeforeCapture = PcbActions.ClearTransientViolations(nativePath);
         PcbActions.ResetErrorMarkers(client, nativePath);
@@ -230,9 +252,9 @@ internal static class PcbComponentStateActions
         var drcData = JsonSerializer.SerializeToElement(drc, JsonOptions.Default);
         var clearedAfterEvidence = PcbActions.ClearTransientViolations(nativePath);
         PcbActions.ResetErrorMarkers(client, nativePath);
-        // DRC sets the flag; clear it only when the file and the design fingerprint are unchanged (never unconditionally).
-        if (!initiallyModified && (IClientHelper.GetDocumentByPath(client, nativePath) ?? document) is { } validated && validated.GetModified())
-            ReadOnlyJobFlags.TryRestore(validated, nativePath, hashBefore ?? "", DocumentLifecycleCore.TryFileSha256(nativePath) ?? "", fingerprintBefore);
+        // DRC sets the flag; clear it only when the file and the design fingerprint are unchanged (never unconditionally),
+        // else close a document this action opened itself without saving.
+        var modifiedFlag = SettleDrcReadFlag(client, nativePath, document, initiallyModified, openedByAction, hashBefore, fingerprintBefore);
         // Component collisions come from pcb.drc's dedicated kind-24 pass (C3): the main pass only
         // carries them when the board's batch rule set includes Component Clearance. Room Definition
         // stays a main-pass rule.
@@ -293,8 +315,55 @@ internal static class PcbComponentStateActions
             render,
             capture_fresh = true,
             capture_views = views,
+            modified_flag = modifiedFlag,
             authority = "typed exact component readback, native IPCB_Board batch DRC and forced native RenderToDC selected-component captures"
         });
+    }
+
+    /// <summary>Leave the validated document as the action found it after DRC (ReadOnlyFlagsCore.DrcReadFlagOutcome decides):
+    /// clear the flag through the guarded restore, or close a document this action opened itself without saving. Never saves.</summary>
+    private static JsonObject SettleDrcReadFlag(IClient client, string path, IServerDocument? opened, bool initiallyModified, bool openedByAction, string? hashBefore, string? fingerprintBefore)
+    {
+        var document = IClientHelper.GetDocumentByPath(client, path) ?? opened;
+        var modifiedNow = document?.GetModified() ?? false;
+        string? refusal = null;
+        if (!initiallyModified && modifiedNow && document is not null
+            && ReadOnlyJobFlags.TryRestore(document, path, hashBefore ?? "", DocumentLifecycleCore.TryFileSha256(path) ?? "", fingerprintBefore, out refusal))
+            refusal = null;
+        var outcome = ReadOnlyFlagsCore.DrcReadFlagOutcome(initiallyModified, modifiedNow, openedByAction, refusal);
+        if (outcome == "discard-close" && document is not null)
+        {
+            document.SetModified(false);
+            if (!document.GetModified())
+                IClientHelper.CloseDocument(client, document);
+            if (IClientHelper.GetDocumentByPath(client, path) is { } still)
+            {
+                still.SetModified(true); // close failed: the document stays visibly modified
+                outcome = "discard-close-failed";
+            }
+        }
+        return new JsonObject { ["outcome"] = outcome, ["reason"] = refusal, ["opened_by_action"] = openedByAction };
+    }
+
+    /// <summary>The action failed after it opened the document itself: close it without saving while its file bytes are
+    /// unchanged (ReadOnlyFlagsCore.FailedReadOutcome). Never throws, so the original error is what the caller sees.</summary>
+    private static void CloseAfterFailedRead(IClient client, string path, string? hashAtStart)
+    {
+        try
+        {
+            var document = IClientHelper.GetDocumentByPath(client, path);
+            if (ReadOnlyFlagsCore.FailedReadOutcome(true, document is not null, hashAtStart, DocumentLifecycleCore.TryFileSha256(path)) != "discard-close" || document is null)
+                return;
+            var wasModified = document.GetModified();
+            document.SetModified(false);
+            IClientHelper.CloseDocument(client, document);
+            if (wasModified && IClientHelper.GetDocumentByPath(client, path) is { } still)
+                still.SetModified(true); // close failed: the document stays visibly modified
+        }
+        catch (Exception)
+        {
+            // the job lifecycle census still reports a document left open
+        }
     }
 
     private static string? ComponentClassName(string? scope)

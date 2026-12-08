@@ -35,6 +35,15 @@ which always share one version number.
   `details.validation_findings_refused`; an unexpected error while classifying fails the run with
   `classification_failed`.
 
+### Fixed
+
+- `outjob.outputs.plan` on an existing OutJob planned one `add-container` per output when several new outputs went
+  into the same missing container; it now plans it once.
+
+## 1.8.4 - 2026-12-08
+
+### Added
+
 - `pcb.routing.quality` and `etch pcb route quality`: a read-only routing quality report as raw metrics per net, net
   class and region (routed length against the Manhattan pad tree, vias, corners, acute corners, stubs, neck-downs,
   widths outside the width rule, unrouted connections) and per differential pair (length skew, coupled length, gaps),
@@ -111,75 +120,9 @@ which always share one version number.
   is still open. `to_bundle_resource` now writes multi-part symbols (every part's pins and graphics with their part
   number, plus `part_count`).
 
-### Fixed
-
-- `outjob.outputs.plan` on an existing OutJob planned one `add-container` per output when several new outputs went
-  into the same missing container; it now plans it once.
-
-- SchLib apply accepted footprint model names only without `/` (`RB8/3.5` is a valid Altium footprint name; the
-  name is a record value in the SchLib, not a storage key), refused zero-size ellipses that Altium's own symbols
-  contain, wrote unnamed pins as `0`, and treated an empty symbol description read back as unset as a mismatch.
-- Library apply: a rounded-rectangle pad declared in Simple mode (pad_mode 0, as Altium's footprint wizard writes it; or no pad_mode with identical top, mid and bottom layers) stays Simple after the corner radius is written; a through-hole pad with different layer sizes keeps its stack, so the readback matches and the apply no longer rolls back. Profile pad rounding of chip, SON/QFN and leaded footprints converges.
-- `pcb.connectivity.inspect`, `pcb.drc` and `pcb.components.validate_placement` leave Altium's modified flag as they found it: a flag one of them set on an open, previously unmodified document is cleared only when the file on disk is unchanged and an in-memory fingerprint is unchanged (per object: kind, id, layer, net, bounds; text strings, designator and comment, rule name, scopes and descriptor; schematic text and parameter values). Reported under `resource_actuals.read_only_modified_flags`; nothing is saved. Other reads keep the flag. An edit outside those fields is not detected.
-- A read action whose declared input file or folder is missing returns `FILE_NOT_FOUND` (404) naming the path instead of `ALTIUM_OPERATION_FAILED`; any other missing file keeps the action's own error.
-- `pcb.groups.apply` re-places the moved parts' designators with the silkscreen auto placer (`designators`: `auto` by default, or `keep`), keeping each designator's text height and stroke (a size outside the placer's range is clamped and listed in `size_changes`), so grouped parts no longer leave overlapping designator text; its DRC summaries count silk-to-silk and silk-to-solder-mask rows (`silk_rows`). `pcb.groups.plan` lists only parts whose pose changes, and an apply with nothing to move returns `no-op` without saving.
-- `pcb.routing.process.apply` selects and restores by UniqueId instead of holding primitive references across the
-  router command (gloss and retrace replace the selected tracks).
-- An `additionalWorkRoots` entry in server.json that is not a plain folder inside the instance's `allowedRoots` no
-  longer makes the whole configuration invalid (which refused every request with 503). The entry is ignored and never
-  granted, the plugin starts with the remaining roots, `server-config-ignored-work-roots.txt` names each ignored entry,
-  `/v1/health` reports their number as `config.ignored_work_roots`, and `etch doctor` warns about them.
-- `etch dev install` writes the client's staged `additionalWorkRoots` into an instance's server.json only where that
-  instance's `allowedRoots` contain them; other entries are dropped and listed in the install result
-  (`set-server-json-keys.ps1` reports them as `dropped_work_roots`). The other staged keys still reach every instance.
-- `etch dev install` no longer returns an error after a successful install when the host does not trust its own
-  renewed listener certificate: the final health probe trusts exactly the certificate the HTTPS listener has bound for
-  the target address and port, and refuses any other.
-- `pcb.export` through an OutJob (gerber, nc-drill, odb++ and other OutJob formats) without a `variant_name` failed with
-  `INVALID_FIELD_TYPE` because a null variant was forwarded to `outjob.run`; it is now forwarded only when given.
-- `cam.verify.inspect`, `cam.verify.capture` and `cam.verify.dialog_probe` refuse an Altium design document
-  (PcbDoc, SchDoc, project, library, OutJob, Draftsman and multi-board files) with `CAM_INPUT_KIND_UNSUPPORTED` before
-  opening anything. A PcbDoc opened as a CAM file used to hold the host queue for minutes in the CAM dialog wait.
-- `library.schema.plan` accepts the bundle `library.refresh` has just written: library bundles and library state are
-  checked (and their migrated output stamped) on the provider hash basis they are written with, instead of the
-  component/symbol/release IR basis, which refused every fresh bundle as `STALE_CONTENT_HASH`. As with
-  `library.refresh`, that basis leaves out `model_path`, `native_path`, `raw_sha256`, `model_checksum`,
-  `model_asset_sha256`, `unique_id` and the order of resources, by design. A document that is not
-  library IR is still refused with the same code; the error now names `schema.migration.preview` as its route.
-- `schematic.topology.inspect` and `project.snapshot` work on projects whose sheets show the current time in a free
-  text string (such as Altium's SpiritLevel example): the compile-transient check allows only that clock text to
-  change (12- or 24-hour clock), as it already did for parameters. `project.snapshot` now compiles through the same
-  guarded route as the topology read, so the sheets it opens are leased and cleaned up instead of failing the
-  lifecycle check. It now loads and declares every sheet of the project, so each sheet path must be inside the allowed
-  roots; the `violation_count` of a `PROJECT_COMPILE_FAILED` refusal comes from that compile. The snapshot schema is
-  now 1.2.0 (it adds `harness_documents`); `project.semantic_diff` reads 1.1.0 and 1.2.0 snapshots.
-- `vcs.refs` `tag.create` works on a repository made by `vcs.initialize`: without a `message` it creates a
-  lightweight tag, which needs no Git identity; with a `message` it creates an annotated tag as before. The plan
-  records `tag_kind`, and the identity refusal names the lightweight route.
-- `harness.inspect` (and the harness block of the snapshot and topology reads) lists the project's Harness Design
-  documents (wiring diagrams, layout drawings) as `harness_documents`; before, a project holding one read as having
-  0 documents.
-- `altium.settings.backup_probe` reports a top-level `outcome` (`file-written` / `no-file-written`) and no longer
-  leaves an empty folder behind; its description says it is a diagnostic probe, not a backup (Altium 26.12 writes no
-  file through this call; use `settings.export`).
-- The dialog monitor could stop with a regex timeout on a large dialog before it recorded the dialog. Text rules are
-  now compiled once, run in linear time on bounded input, and a deny rule that cannot finish counts as a match.
-- `pcb.routing.process.apply`: the DRC delta compared Altium's renumbered violation names; it now compares rule and
-  descriptor (unrouted connections counted per net). A failure while the document is being torn down no longer skips
-  the rollback.
-- `pcb.routing.topology.apply` and `pcb.teardrops.apply` no longer refuse large batches with
-  `DUPLICATE_ROUTE_OWNERSHIP` when two ids hash to the same 16-bit ownership item (about 170 routes per prefix):
-  ids are allocated in ordinal order and a taken item moves to the next free one, so thousands of routes per prefix
-  get distinct ownership indices. Ids without a collision keep the index they always had, so existing tags stay
-  readable. A repeated id is still refused.
-- `etch cam compare` recognises Altium's negative plane Gerbers (`G04 #@! TF.FilePolarity,Negative`, no `%IPNEG%`) and
-  names them among the indeterminate reasons. Negative planes are still not modelled, so a board with internal planes
-  reports its plane-layer islands as differences.
-- `outjob.run` accepts the zero-byte files Altium's ODB++ generator writes by design (empty entity files inside the
-  `odb` tree and its `*_netlist.rep` report) instead of failing the run with `ZERO_BYTE_OUTPUT`.
-
 ### Changed
 
+- The bundled maintainer known-good list is serial 7: it adds 1.8.4 on Altium 26.12.2.9 with the same 17 families as 1.8.3 (Draftsman and the multi-board harness hand-proven).
 - MCP replies are compact by default; the full reply is one flag away. `etch_check` returns the first 20 DRC rows
   per PcbDoc (`by_rule` still counts every violation; `limit` sets the number, `full: true` returns every row and
   message). `etch_exec` and `etch_exec_read` take `verbose` (the full job or verb reply, as before, including live
@@ -243,6 +186,95 @@ which always share one version number.
 - IPC batch footprints: `DepopulateBalls`/`RepopulateBalls` on a BGA/LGA row need `MatrixType` `SD` (Altium's
   generator ignores them for a full matrix and kept the ball), refused at input as `IPC_DEPOPULATE_NEEDS_SD_MATRIX`;
   a full matrix whose `PinCount` is not `Nmax` is `IPC_FULL_MATRIX_PIN_COUNT_MISMATCH`. New depopulate canary.
+
+### Fixed
+
+- A document whose file was deleted on disk (`STALE_OPEN_DOCUMENTS`) no longer blocks the way out: `system.ping`,
+  `workspace.inspect`, `workspace.close_document` and `workspace.close_documents` still run (the preflight lists it
+  under `notices`), and a path-less `workspace.close_documents` also closes such documents (`stale_count`). Before,
+  only an Altium restart cleared it. A stale document with unsaved edits is never closed, also not with
+  `force_modified` (its open copy is the only one): it is listed under `skipped_stale_modified` with the reason.
+- `pcb.components.validate_placement` (and the `pcb-state` self test) left the board it opened open and marked
+  modified after its DRC, and the open document then blocked every later job until Altium restarted. Net and
+  differential-pair extents, which Altium computes on demand, no longer count as a design change for the
+  modified-flag restore; a board the action opened itself is closed without saving when the restore still
+  refuses and the file is unchanged. The reply reports the outcome in `modified_flag`. Missing required fields are
+  now refused before the board is opened, and a board the action opened is closed without saving when the action
+  fails and the file is unchanged.
+- SchLib apply accepted footprint model names only without `/` (`RB8/3.5` is a valid Altium footprint name; the
+  name is a record value in the SchLib, not a storage key), refused zero-size ellipses that Altium's own symbols
+  contain, wrote unnamed pins as `0`, and treated an empty symbol description read back as unset as a mismatch.
+- Library apply: a rounded-rectangle pad declared in Simple mode (pad_mode 0, as Altium's footprint wizard writes it; or no pad_mode with identical top, mid and bottom layers) stays Simple after the corner radius is written; a through-hole pad with different layer sizes keeps its stack, so the readback matches and the apply no longer rolls back. Profile pad rounding of chip, SON/QFN and leaded footprints converges.
+- `pcb.connectivity.inspect`, `pcb.drc` and `pcb.components.validate_placement` leave Altium's modified flag as they found it: a flag one of them set on an open, previously unmodified document is cleared only when the file on disk is unchanged and an in-memory fingerprint is unchanged (per object: kind, id, layer, net, bounds; text strings, designator and comment, rule name, scopes and descriptor; schematic text and parameter values). Reported under `resource_actuals.read_only_modified_flags`; nothing is saved. Other reads keep the flag. An edit outside those fields is not detected.
+- A read action whose declared input file or folder is missing returns `FILE_NOT_FOUND` (404) naming the path instead of `ALTIUM_OPERATION_FAILED`; any other missing file keeps the action's own error.
+- `pcb.groups.apply` re-places the moved parts' designators with the silkscreen auto placer (`designators`: `auto` by default, or `keep`), keeping each designator's text height and stroke (a size outside the placer's range is clamped and listed in `size_changes`), so grouped parts no longer leave overlapping designator text; its DRC summaries count silk-to-silk and silk-to-solder-mask rows (`silk_rows`). `pcb.groups.plan` lists only parts whose pose changes, and an apply with nothing to move returns `no-op` without saving.
+- `pcb.routing.process.apply` selects and restores by UniqueId instead of holding primitive references across the
+  router command (gloss and retrace replace the selected tracks).
+- An `additionalWorkRoots` entry in server.json that is not a plain folder inside the instance's `allowedRoots` no
+  longer makes the whole configuration invalid (which refused every request with 503). The entry is ignored and never
+  granted, the plugin starts with the remaining roots, `server-config-ignored-work-roots.txt` names each ignored entry,
+  `/v1/health` reports their number as `config.ignored_work_roots`, and `etch doctor` warns about them.
+- `etch dev install` writes the client's staged `additionalWorkRoots` into an instance's server.json only where that
+  instance's `allowedRoots` contain them; other entries are dropped and listed in the install result
+  (`set-server-json-keys.ps1` reports them as `dropped_work_roots`). The other staged keys still reach every instance.
+- `etch dev install` no longer returns an error after a successful install when the host does not trust its own
+  renewed listener certificate: the final health probe trusts exactly the certificate the HTTPS listener has bound for
+  the target address and port, and refuses any other.
+- `pcb.export` through an OutJob (gerber, nc-drill, odb++ and other OutJob formats) without a `variant_name` failed with
+  `INVALID_FIELD_TYPE` because a null variant was forwarded to `outjob.run`; it is now forwarded only when given.
+- `cam.verify.inspect`, `cam.verify.capture` and `cam.verify.dialog_probe` refuse an Altium design document
+  (PcbDoc, SchDoc, project, library, OutJob, Draftsman and multi-board files) with `CAM_INPUT_KIND_UNSUPPORTED` before
+  opening anything. A PcbDoc opened as a CAM file used to hold the host queue for minutes in the CAM dialog wait.
+- `library.schema.plan` accepts the bundle `library.refresh` has just written: library bundles and library state are
+  checked (and their migrated output stamped) on the provider hash basis they are written with, instead of the
+  component/symbol/release IR basis, which refused every fresh bundle as `STALE_CONTENT_HASH`. As with
+  `library.refresh`, that basis leaves out `model_path`, `native_path`, `raw_sha256`, `model_checksum`,
+  `model_asset_sha256`, `unique_id` and the order of resources, by design. A document that is not
+  library IR is still refused with the same code; the error now names `schema.migration.preview` as its route.
+- `schematic.topology.inspect` and `project.snapshot` work on projects whose sheets show the current time in a free
+  text string (such as Altium's SpiritLevel example): the compile-transient check allows only that clock text to
+  change (12- or 24-hour clock), as it already did for parameters. `project.snapshot` now compiles through the same
+  guarded route as the topology read, so the sheets it opens are leased and cleaned up instead of failing the
+  lifecycle check. It now loads and declares every sheet of the project, so each sheet path must be inside the allowed
+  roots; the `violation_count` of a `PROJECT_COMPILE_FAILED` refusal comes from that compile. The snapshot schema is
+  now 1.2.0 (it adds `harness_documents`); `project.semantic_diff` reads 1.1.0 and 1.2.0 snapshots.
+- `vcs.refs` `tag.create` works on a repository made by `vcs.initialize`: without a `message` it creates a
+  lightweight tag, which needs no Git identity; with a `message` it creates an annotated tag as before. The plan
+  records `tag_kind`, and the identity refusal names the lightweight route.
+- `harness.inspect` (and the harness block of the snapshot and topology reads) lists the project's Harness Design
+  documents (wiring diagrams, layout drawings) as `harness_documents`; before, a project holding one read as having
+  0 documents.
+- `altium.settings.backup_probe` reports a top-level `outcome` (`file-written` / `no-file-written`) and no longer
+  leaves an empty folder behind; its description says it is a diagnostic probe, not a backup (Altium 26.12 writes no
+  file through this call; use `settings.export`).
+- The dialog monitor could stop with a regex timeout on a large dialog before it recorded the dialog. Text rules are
+  now compiled once, run in linear time on bounded input, and a deny rule that cannot finish counts as a match.
+- `pcb.routing.process.apply`: the DRC delta compared Altium's renumbered violation names; it now compares rule and
+  descriptor (unrouted connections counted per net). A failure while the document is being torn down no longer skips
+  the rollback.
+- `pcb.routing.topology.apply` and `pcb.teardrops.apply` no longer refuse large batches with
+  `DUPLICATE_ROUTE_OWNERSHIP` when two ids hash to the same 16-bit ownership item (about 170 routes per prefix):
+  ids are allocated in ordinal order and a taken item moves to the next free one, so thousands of routes per prefix
+  get distinct ownership indices. Ids without a collision keep the index they always had, so existing tags stay
+  readable. A repeated id is still refused.
+- `etch cam compare` recognises Altium's negative plane Gerbers (`G04 #@! TF.FilePolarity,Negative`, no `%IPNEG%`) and
+  names them among the indeterminate reasons. Negative planes are still not modelled, so a board with internal planes
+  reports its plane-layer islands as differences.
+- `outjob.run` accepts the zero-byte files Altium's ODB++ generator writes by design (empty entity files inside the
+  `odb` tree and its `*_netlist.rep` report) instead of failing the run with `ZERO_BYTE_OUTPUT`.
+
+### Known issues
+
+- The direct-placement route plan (`etch pcb route plan`) may not see copper keepouts, so a planned path can cross
+  one. `etch pcb route apply` still reports such crossings in its post-apply DRC delta; check that delta before
+  keeping a batch.
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- During a Constraint Manager board migration, Altium can show an internal error dialog with a Close button that
+  does not close when pressed. The migration then fails with `ACTION_DIALOG_REMAINED_OPEN` and the project is
+  restored byte-exact; close the dialog and run the migration again.
 
 ## 1.8.3 - 2026-12-07
 

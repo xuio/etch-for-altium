@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "etch-for-altium"
-version = "1.8.3"
+version = "1.8.4"
 description = "Let AI agents work in Altium Designer: CLI, MCP server and skills on Altium's own APIs and renders"
 readme = "README.md"
 requires-python = ">=3.11"

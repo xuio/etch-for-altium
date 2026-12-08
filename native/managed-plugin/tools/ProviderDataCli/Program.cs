@@ -44,6 +44,19 @@ static int Run(string[] args)
                     results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "close-decision":
+            {
+                // LifecycleRecovery.CloseDecision for --modified, --stale, --force (true/false).
+                bool B(string name) => Required(options, name) == "true";
+                Console.WriteLine(new JsonObject { ["decision"] = LifecycleRecovery.CloseDecision(B("modified"), B("stale"), B("force")) }.ToJsonString());
+                return 0;
+            }
+            case "lifecycle-recovery":
+            {
+                // LifecycleRecovery.Blocks: does the preflight --finding refuse --action?
+                Console.WriteLine(new JsonObject { ["blocks"] = LifecycleRecovery.Blocks(Required(options, "finding"), Required(options, "action")) }.ToJsonString());
+                return 0;
+            }
             case "work-roots-partition":
             {
                 // server.json additionalWorkRoots against allowedRoots (EtchPaths.PartitionWorkRoots): kept + ignored.
@@ -864,6 +877,10 @@ static int Run(string[] args)
                     {
                         "refusal" => (JsonNode?)ReadOnlyFlagsCore.Refusal(S("hash_before"), S("hash_after"), S("fingerprint_before"), S("fingerprint_after")),
                         "restore_allowed" => ReadOnlyFlagsCore.RestoreAllowed(S("action")),
+                        "without_derived_extent" => ReadOnlyFlagsCore.WithoutDerivedExtent(S("line")!),
+                        "drc_read_flag" => ReadOnlyFlagsCore.DrcReadFlagOutcome(c["initially_modified"]!.GetValue<bool>(), c["modified_now"]!.GetValue<bool>(),
+                            c["opened_by_action"]!.GetValue<bool>(), S("refusal")),
+                        "failed_read" => ReadOnlyFlagsCore.FailedReadOutcome(c["opened_by_action"]!.GetValue<bool>(), c["still_open"]!.GetValue<bool>(), S("hash_at_start"), S("hash_now")),
                         "quoted_path" => ReadOnlyFlagsCore.QuotedPath(S("message")!),
                         "declared_paths" => new JsonArray(ReadOnlyFlagsCore.DeclaredPaths(E("params"), (c["extensions"] as JsonArray ?? []).Select(v => v!.GetValue<string>()).ToArray()).Select(v => (JsonNode?)v).ToArray()),
                         "missing_declared" => ReadOnlyFlagsCore.MissingIsDeclared(c["read"]!.GetValue<bool>(), S("missing"), c["declared"]!.AsArray().Select(v => v!.GetValue<string>())),

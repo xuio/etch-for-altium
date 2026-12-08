@@ -28,6 +28,48 @@ public static class ReadOnlyFlagsCore
         return string.Equals(fingerprintBefore, fingerprintAfter, StringComparison.Ordinal) ? null : "in-memory-changed";
     }
 
+    /// <summary>PCB object kinds whose bounding box Altium derives from their members on demand: 0,0,0,0 right after the
+    /// open, the members' extent once a DRC or connectivity pass has computed it. Their members are fingerprinted
+    /// themselves, so the read-flag fingerprint leaves these boxes out (with them, the restore after DRC always refused).</summary>
+    public static readonly IReadOnlySet<string> DerivedExtentKinds = new HashSet<string>(StringComparer.Ordinal) { "eNetObject", "eDifferentialPairObject" };
+
+    /// <summary>A per-object fingerprint line "id|kind|union|layer|net|left,bottom,right,top[|...]" with the bounding box
+    /// blanked for a <see cref="DerivedExtentKinds"/> kind; every other line unchanged.</summary>
+    public static string WithoutDerivedExtent(string line)
+    {
+        var parts = line.Split('|');
+        if (parts.Length < 6 || !DerivedExtentKinds.Contains(parts[1]))
+            return line;
+        parts[5] = "";
+        return string.Join("|", parts);
+    }
+
+    /// <summary>What a read action that runs DRC (pcb.components.validate_placement) does with a document whose modified
+    /// flag the run set. "unchanged": the flag is clear, or was already set before the action (never touched).
+    /// "restored": file and design fingerprint unchanged, the flag is cleared and the job lifecycle closes or keeps the
+    /// document as usual. "discard-close": the action opened the document itself and the file bytes are unchanged, so
+    /// memory holds nothing but this read's own state; it is closed without saving (an in-memory difference such as a
+    /// DRC side effect cannot be the user's). "kept-modified": the document was open before the action (or its file
+    /// changed): the flag stays and the reason is reported. Nothing is ever saved.</summary>
+    public static string DrcReadFlagOutcome(bool initiallyModified, bool modifiedNow, bool openedByAction, string? refusal)
+    {
+        if (initiallyModified || !modifiedNow)
+            return "unchanged";
+        if (refusal is null)
+            return "restored";
+        return openedByAction && refusal is not ("file-unreadable" or "file-hash-changed") ? "discard-close" : "kept-modified";
+    }
+
+    /// <summary>validate_placement failed after it opened the document itself (a bad parameter, a render or DRC error):
+    /// "discard-close" while the file bytes are unchanged (a read never meant to edit it), "kept-file-changed" when the
+    /// bytes changed or cannot be read (the job lifecycle reports it), "none" when the action did not open it or it is closed.</summary>
+    public static string FailedReadOutcome(bool openedByAction, bool stillOpen, string? hashAtStart, string? hashNow)
+    {
+        if (!openedByAction || !stillOpen)
+            return "none";
+        return hashAtStart is not null && string.Equals(hashAtStart, hashNow, StringComparison.OrdinalIgnoreCase) ? "discard-close" : "kept-file-changed";
+    }
+
     /// <summary>Absolute Windows paths (drive or UNC) in string values whose key contains "path", at any depth, in order,
     /// without duplicates (case-insensitive). With extensions, only paths ending in one of them (case-insensitive).</summary>
     public static IReadOnlyList<string> DeclaredPaths(JsonElement parameters, params string[] extensions)

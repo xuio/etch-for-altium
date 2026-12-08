@@ -80,12 +80,20 @@ internal sealed class ReadOnlyJobFlags
 
     /// <summary>The ReadOnlyDocumentGuard step: clear a flag the read set when file (sha256 hex, as the guard hashes it)
     /// and design fingerprint are unchanged. True when the flag is now clear.</summary>
-    internal static bool TryRestore(IServerDocument document, string path, string hashBefore, string hashAfter, string? fingerprintBefore)
+    internal static bool TryRestore(IServerDocument document, string path, string hashBefore, string hashAfter, string? fingerprintBefore) =>
+        TryRestore(document, path, hashBefore, hashAfter, fingerprintBefore, out _);
+
+    /// <summary>As above; <paramref name="refusal"/> names why the flag stays set (null when it is now clear).</summary>
+    internal static bool TryRestore(IServerDocument document, string path, string hashBefore, string hashAfter, string? fingerprintBefore, out string? refusal)
     {
-        if (!ReadOnlyFlagsCore.RestoreAllowed(CurrentAction) || Refusal(hashBefore, hashAfter, fingerprintBefore, Fingerprint(path)) is not null)
+        refusal = !ReadOnlyFlagsCore.RestoreAllowed(CurrentAction) ? "action-not-allowed" : Refusal(hashBefore, hashAfter, fingerprintBefore, Fingerprint(path));
+        if (refusal is not null)
             return false;
         document.SetModified(false);
-        return !document.GetModified();
+        if (!document.GetModified())
+            return true;
+        refusal = "flag-did-not-clear";
+        return false;
     }
 
     internal static string? Refusal(string? hashBefore, string? hashAfter, string? fingerprintBefore, string? fingerprintAfter) =>
@@ -108,11 +116,20 @@ internal sealed class ReadOnlyJobFlags
         ReadOnlyFlagsCore.DeclaredPaths(parameters, ".PcbDoc", ".SchDoc").Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Design objects of a loaded PcbDoc (violation markers and connection lines excluded: they are what a read
-    /// refreshes) or a loaded SchDoc; null when the document cannot be read.</summary>
+    /// refreshes; net and differential-pair extents blanked: ReadOnlyFlagsCore.DerivedExtentKinds) or a loaded SchDoc; null when the document cannot be read.</summary>
     internal static string? Fingerprint(string path)
     {
         if (path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
             return OpenedModifiedDocuments.InMemoryFingerprint(path) is { } shape && SchContent(path) is { } content ? shape + "+" + content : null;
+        return PcbFingerprintText(path, out var count) is { } text
+            ? count + ":sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant()
+            : null;
+    }
+
+    /// <summary>The PcbDoc part of <see cref="Fingerprint"/>: one line per design object; null when it cannot be read.</summary>
+    internal static string? PcbFingerprintText(string path, out int count)
+    {
+        count = 0;
         if (!path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) || PCB.GlobalVars.PCBServer is not { } server)
             return null;
         try
@@ -124,7 +141,6 @@ internal sealed class ReadOnlyJobFlags
                 return null;
             var skip = new HashSet<int> { (int)AltiumEnum.Value<PCB.TObjectId>("eViolationObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eConnectionObject") };
             var text = new StringBuilder();
-            var count = 0;
             try
             {
                 iterator.SetState_FilterAll();
@@ -132,12 +148,12 @@ internal sealed class ReadOnlyJobFlags
                 {
                     if (skip.Contains(value.Internal_GetState_ObjectID()))
                         continue;
-                    text.Append(PcbBoardFinishActions.Fingerprint(board, value)).Append('|').Append(PcbContent(value)).Append('\n');
+                    text.Append(ReadOnlyFlagsCore.WithoutDerivedExtent(PcbBoardFinishActions.Fingerprint(board, value))).Append('|').Append(PcbContent(value)).Append('\n');
                     count++;
                 }
             }
             finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
-            return count + ":sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant();
+            return text.ToString();
         }
         catch (Exception error) when (error is not ApiException) { return null; }
     }
