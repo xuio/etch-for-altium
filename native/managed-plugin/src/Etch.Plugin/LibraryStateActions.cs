@@ -1652,9 +1652,9 @@ internal static class LibraryStateActions
                 primitives.Add(item);
             }
         }
+        // Aliases (other names of the same symbol) are carried as a spec field, written with ISch_Component.Alias_Add;
+        // the field is left out when there are none, so symbols without aliases hash as before.
         var aliases = component["aliases"]!.AsArray();
-        if (aliases.Count > 0)
-            blockers.Add(Block("symbol-alias-write-not-promoted", $"Symbol {name} contains aliases that the managed writer cannot yet recreate", aliases));
         var implementations = component["implementations"]!.AsArray();
         if (component["implementation_count"]!.GetValue<int>() != implementations.Count)
             blockers.Add(Block("symbol-implementation-write-not-covered", $"Symbol {name} contains non-footprint or multiple implementations outside the promoted binding codec", component));
@@ -1668,6 +1668,8 @@ internal static class LibraryStateActions
         }
         NormalizePrimitiveOrder(primitives, "sch");
         var schSpec = new JsonObject { { "description", component["description"]?.GetValue<string>() ?? "" }, { "part_count", component["part_count"]!.GetValue<int>() }, { "display_mode_count", component["display_mode_count"]!.GetValue<int>() }, { "show_hidden_pins", component["show_hidden_pins"]!.GetValue<bool>() }, { "implementations", normalizedImplementations }, { "primitives", primitives } };
+        if (aliases.Count > 0)
+            schSpec["aliases"] = aliases.DeepClone();
         ComponentKinds.CopyInto(component, schSpec);
         return schSpec;
     }
@@ -1827,7 +1829,7 @@ internal static class LibraryStateActions
 
     private static JsonObject? SchPrimitive(JsonObject c, JsonObject s, string kind)
     {
-        if (kind is not ("pin" or "rectangle" or "line" or "arc" or "elliptical-arc" or "ellipse" or "polygon" or "polyline" or "text" or "label" or "parameter" or "designator"))
+        if (kind is not ("pin" or "rectangle" or "line" or "arc" or "elliptical-arc" or "ellipse" or "polygon" or "polyline" or "text" or "label" or "parameter" or "designator" or "ieee-symbol"))
             return null;
         var i = new JsonObject { { "kind", kind }, { "unique_id", c["unique_id"]?.GetValue<string>() ?? StableId(c) }, { "part", c["owner_part_id"]?.GetValue<int>() ?? 1 }, { "display_mode", c["owner_display_mode"]?.GetValue<int>() ?? 0 } };
         if (c["x_internal"] is not null && c["y_internal"] is not null)
@@ -1887,6 +1889,10 @@ internal static class LibraryStateActions
                 foreach (var name in new[] { "text", "orientation", "justification", "override_display_string", "mirrored" })
                     Set(i, name, s, name);
                 SetPortableFont(i, s);
+                break;
+            case "ieee-symbol":
+                foreach (var name in new[] { "symbol", "orientation", "mirrored", "line_width", "size_internal" })
+                    Set(i, name, s, name);
                 break;
             case "parameter":
             case "designator":

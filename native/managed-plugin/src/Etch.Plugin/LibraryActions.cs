@@ -888,6 +888,7 @@ internal static class LibraryActions
                     "eLabel" => Label((SCH.ISch_Label)value),
                     "eDesignator" => Parameter((SCH.ISch_Parameter)value, "designator"),
                     "eParameter" => Parameter((SCH.ISch_Parameter)value, "parameter"),
+                    "eSymbol" => CodecSchIeeeSymbol((SCH.ISch_Symbol)value),
                     _ => new { kind = "other" }
                 };
                 result.Add(new
@@ -1145,9 +1146,22 @@ internal static class LibraryActions
             "eLabel" => CodecSchLabel((SCH.ISch_Label)value),
             "eDesignator" => CodecSchParameter((SCH.ISch_Parameter)value, "designator"),
             "eParameter" => CodecSchParameter((SCH.ISch_Parameter)value, "parameter"),
+            "eSymbol" => CodecSchIeeeSymbol((SCH.ISch_Symbol)value),
             _ => new JsonObject { ["kind"] = "other" }
         };
     }
+
+    /// <summary>An IEEE symbol primitive (ISch_Symbol: the glyph as Altium's TIeeeSymbol number, orientation, mirror,
+    /// line width and scale factor).</summary>
+    internal static JsonObject CodecSchIeeeSymbol(SCH.ISch_Symbol symbol) => new()
+    {
+        ["kind"] = "ieee-symbol",
+        ["symbol"] = symbol.Internal_GetState_Symbol(),
+        ["orientation"] = symbol.Internal_GetState_Orientation(),
+        ["mirrored"] = symbol.GetState_IsMirrored(),
+        ["line_width"] = symbol.Internal_GetState_LineWidth(),
+        ["size_internal"] = symbol.GetState_ScaleFactor()
+    };
 
     private static JsonObject CodecSchPin(SCH.ISch_Pin pin)
     {

@@ -202,6 +202,8 @@ ENUMS: dict[tuple[str | None, str], dict[int, str]] = {
                             5: "HiZ", 6: "Open Emitter", 7: "Power"},
     ("pad", "pad_mode"): {0: "Simple", 1: "Top-Middle-Bottom", 2: "Full Stack"},
     ("pad", "hole_type"): {0: "Round", 1: "Rect", 2: "Slot"},
+    # IEEE symbol glyphs (Altium's TIeeeSymbol, in its order).
+    ("ieee-symbol", "symbol"): {0: "No Symbol", 1: "Dot", 2: "Right Left Signal Flow", 3: "Clock", 4: "Active Low Input", 5: "Analog Signal In", 6: "Not Logic Connection", 7: "Shift Right", 8: "Postponed Output", 9: "Open Collector", 10: "HiZ", 11: "High Current", 12: "Pulse", 13: "Schmitt", 14: "Delay", 15: "Group Line", 16: "Group Bin", 17: "Active Low Output", 18: "Pi Symbol", 19: "Greater Equal", 20: "Less Equal", 21: "Sigma", 22: "Open Collector Pull Up", 23: "Open Emitter", 24: "Open Emitter Pull Up", 25: "Digital Signal In", 26: "And", 27: "Inverter", 28: "Or", 29: "Xor", 30: "Shift Left", 31: "Input Output", 32: "Open Circuit Output", 33: "Left Right Signal Flow", 34: "Bidirectional Signal Flow", 35: "Internal Pull Up", 36: "Internal Pull Down"},
     ("sch", "orientation"): {0: "0 Degrees", 1: "90 Degrees", 2: "180 Degrees", 3: "270 Degrees"},
     ("sch", "line_width"): {0: "Smallest", 1: "Small", 2: "Medium", 3: "Large"},
     ("sch", "line_style"): {0: "Solid", 1: "Dashed", 2: "Dotted", 3: "Dash Dotted"},
@@ -392,6 +394,7 @@ DEFAULTS: dict[tuple[str, str], dict[str, Any]] = {
     ("SchLib", "arc"): {"part": 1, "display_mode": 0},
     ("SchLib", "elliptical-arc"): {"part": 1, "display_mode": 0},
     ("SchLib", "text"): {"part": 1, "display_mode": 0},
+    ("SchLib", "ieee-symbol"): {"part": 1, "display_mode": 0, "orientation": 0, "mirrored": False},
 }
 #: Fields the default fill skips when an older form marker is present (font_id = pre-font_spec symbol IR).
 _SKIP_DEFAULT_WHEN = {"font_spec": "font_id"}

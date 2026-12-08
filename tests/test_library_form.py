@@ -301,3 +301,28 @@ def test_layers_are_written_with_altium_ui_names_and_both_spellings_read():
             if p.get("layer"):
                 p["layer"] = library_form.layer_id_name(p["layer"])
     assert library_state.content_hash(short) == library_state.content_hash(id_spelled) == library_state.content_hash(full)
+
+
+def test_ieee_symbol_glyph_round_trips_with_ui_names_and_mil():
+    full = {"kind": "ieee-symbol", "unique_id": "sch-000003", "part": 1, "display_mode": 0, "at_internal": [2800000, -2400000],
+            "color": 8388608, "area_color": 12632256, "symbol": 3, "orientation": 1, "mirrored": False, "line_width": 1,
+            "size_internal": 1000000}
+    short = library_form.compact_primitive(full, "SchLib")
+    assert short["symbol"] == "Clock" and short["orientation"] == "90 Degrees" and short["size"] == "100mil"
+    assert "mirrored" not in short and "part" not in short
+    assert library_form.expand_primitive(short, "SchLib") == full
+    assert library_form.expand_primitive({**short, "symbol": "schmitt"}, "SchLib")["symbol"] == 13
+    assert library_form.expand_primitive({**short, "symbol": 36}, "SchLib")["symbol"] == 36
+    with pytest.raises(library_form.FormError):
+        library_form.expand_primitive({**short, "symbol": "Spiral"}, "SchLib")
+
+
+def test_symbol_aliases_are_carried_and_absent_when_empty():
+    spec = {"description": "", "part_count": 1, "display_mode_count": 1, "show_hidden_pins": False, "implementations": [],
+            "aliases": ["ALT-NAME"], "primitives": []}
+    bundle = {"schema": "org.etch.library-bundle", "library_kind": "SchLib",
+              "resources": [{"address": "schlib.symbol.a", "kind": "symbol", "name": "A", "ownership": "managed", "spec": spec}]}
+    assert library_form.expand(library_form.compact(bundle))["resources"][0]["spec"]["aliases"] == ["ALT-NAME"]
+    plain = deepcopy(bundle)
+    del plain["resources"][0]["spec"]["aliases"]
+    assert "aliases" not in library_form.expand(library_form.compact(plain))["resources"][0]["spec"]

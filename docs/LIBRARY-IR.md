@@ -169,6 +169,9 @@ An implementation links a footprint: `model_name` and `map_as_string` (pin-to-pa
 model GUIDs, and the false `database_model`, `database_datalinks_locked`, `datalinks_locked`,
 `integrated_model`, `use_component_library`.
 
+A symbol's `aliases` (other names of the same symbol, Altium's alias list) is a list of names; it is left out when
+the symbol has none.
+
 Every symbol primitive has `kind`, `part` (1; 0 = all parts, the default for parameters and the designator),
 `display_mode` (0) and `unique_id`.
 
@@ -182,6 +185,7 @@ Every symbol primitive has `kind`, `part` (1; 0 = all parts, the default for par
 | `line` | `at`, `corner`, `line_width`, `line_style` (`Solid`), `color` |
 | `polyline`, `polygon` | `vertices`, `line_width`, `color`; `polygon` also `area_color`, `solid`, `transparent` (false) |
 | `arc`, `elliptical-arc`, `ellipse` | `at`, `radius`, `secondary_radius`, `start_deg`, `end_deg`, `line_width`, `color` |
+| `ieee-symbol` | `at`, `symbol` (the IEEE glyph by its Altium name: `Dot`, `Clock`, `Schmitt`, `Open Collector`, `High Current`, ...; or Altium's number), `orientation` (`0 Degrees`), `mirrored` (false), `line_width`, `size`, `color` |
 
 `font_spec` is `{"name", "size" (points), "rotation", "underline", "italic", "bold", "strikeout"}`; the older `size_internal` is still read.
 

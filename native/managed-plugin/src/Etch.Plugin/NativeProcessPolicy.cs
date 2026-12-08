@@ -225,4 +225,13 @@ internal static class NativeStorageKeyPolicy
                 });
         return value;
     }
+
+    /// <summary>A name stored as a record value, not as a storage key (a symbol's footprint model name, e.g. Altium's
+    /// own "RB8/3.5"): not blank, no control characters.</summary>
+    internal static string RequireText(string value, string field)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl))
+            throw new ApiException(400, "NATIVE_RECORD_TEXT_INVALID", "The value may not be blank or contain control characters.", new { field, value });
+        return value;
+    }
 }

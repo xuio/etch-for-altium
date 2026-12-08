@@ -15,6 +15,15 @@ which always share one version number.
   OutJob next to the Simple BOM, and reports `bom_check` (`assembly_grade`, report and Simple BOM files) with a
   `BOM_REPORT_MISSING` warning when only the Simple BOM was written (for example an older Assembly OutJob).
 - `outjob.run` recognises BOM files named after any BOM output, not only "Bill of Materials".
+- SchLib IR carries IEEE symbol glyphs (`ieee-symbol` primitives: glyph, orientation, mirror, line width, size)
+  and symbol aliases (`aliases`), read, written and read back through Altium's API. A library with one of them no
+  longer refuses the whole pull or apply.
+
+### Fixed
+
+- SchLib apply accepted footprint model names only without `/` (`RB8/3.5` is a valid Altium footprint name; the
+  name is a record value in the SchLib, not a storage key), refused zero-size ellipses that Altium's own symbols
+  contain, wrote unnamed pins as `0`, and treated an empty symbol description read back as unset as a mismatch.
 - Routing helpers for a caller that routes itself (etch does not route; it checks and expands paths the caller
   chooses). `pcb.routing.context` (read-only) returns the unrouted connections with pad positions, the dominant
   width, clearance, routing-via and differential-pair rules per net and layer from Altium's rule engine, the copper
