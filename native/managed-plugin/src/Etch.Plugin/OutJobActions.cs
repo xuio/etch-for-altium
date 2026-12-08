@@ -998,6 +998,14 @@ internal static class OutJobActions
                 requested = medium,
                 declared_media = declaredMedia
             });
+        // Before anything runs (no compile, no generator): a container holding an output that raised a blocking Altium
+        // "Error" message box live (power-plane print set, harness layout drawing print) is refused, never run.
+        if (Etch.ProviderData.OutputFamilyCore.BlockedInMedium(File.ReadAllText(path), declared) is { Length: > 0 } blocked)
+            throw new ApiException(422, "OUTJOB_OUTPUT_NOT_RUNNABLE", "The container holds an output that raises a blocking Altium Error message box; remove it from the container or run it in Altium by hand.", new
+            {
+                output_medium = declared,
+                outputs = blocked.Select(item => new { index = item.Index, name = item.Name, native_type = item.NativeType, type = item.Type }).ToArray()
+            });
         medium = declared;
         var declaredKind = DeclaredMediumKind(path, medium);
         if (declaredKind is null)

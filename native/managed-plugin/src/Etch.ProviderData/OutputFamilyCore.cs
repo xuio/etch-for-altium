@@ -161,4 +161,44 @@ public static class OutputFamilyCore
         static string Key(string? value) => (value ?? "").Replace(" ", "");
         return new[] { member.Generator }.Concat(member.Aliases ?? []).Any(name => Key(name).Equals(Key(native), StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>Outputs <c>outjob.run</c> never runs (native OutputType -> etch print type): run live, each raised an
+    /// Altium "Error" message box that blocks Altium until its process is restarted. Not offered by plan/apply either.</summary>
+    public static readonly IReadOnlyDictionary<string, string> NotRunnable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Plane"] = "power-plane-set",
+        ["Harness Layout Drawing Print"] = "harness-layout-drawing",
+    };
+
+    /// <summary>One <see cref="NotRunnable"/> output found in a container: its OutJob index, name and native type.</summary>
+    public sealed record BlockedOutput(int Index, string Name, string NativeType, string Type);
+
+    /// <summary>The <see cref="NotRunnable"/> outputs of the saved OutJob text that the container <paramref name="medium"/>
+    /// holds (<c>OutputEnabled{n}_OutputMedium{m}</c> not 0, whatever <c>OutputEnabled{n}</c> says), per
+    /// <c>[OutputGroup]</c> section. Medium names compare ignoring case, as outjob.run resolves them.</summary>
+    public static BlockedOutput[] BlockedInMedium(string outjobText, string medium)
+    {
+        var found = new List<BlockedOutput>();
+        foreach (var section in System.Text.RegularExpressions.Regex.Split(outjobText, @"(?m)^\[[^\]\r\n]*\]\r?$"))
+        {
+            var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var line in section.Split('\n'))
+                if (line.TrimEnd('\r') is var text && text.IndexOf('=') is > 0 and var at)
+                    keys.TryAdd(text[..at].Trim(), text[(at + 1)..].Trim());
+            var mediumIndex = keys.Where(pair => System.Text.RegularExpressions.Regex.IsMatch(pair.Key, @"^OutputMedium\d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                    && pair.Value.Equals(medium.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Select(pair => pair.Key["OutputMedium".Length..]).FirstOrDefault();
+            if (mediumIndex is null)
+                continue;
+            foreach (var (key, nativeType) in keys)
+            {
+                if (!key.StartsWith("OutputType", StringComparison.OrdinalIgnoreCase) || !int.TryParse(key["OutputType".Length..], out var index)
+                    || !NotRunnable.TryGetValue(nativeType, out var type))
+                    continue;
+                if (keys.GetValueOrDefault($"OutputEnabled{index}_OutputMedium{mediumIndex}") is { Length: > 0 } order && order != "0")
+                    found.Add(new BlockedOutput(index, keys.GetValueOrDefault($"OutputName{index}") ?? "", nativeType, type));
+            }
+        }
+        return found.OrderBy(item => item.Index).ToArray();
+    }
 }

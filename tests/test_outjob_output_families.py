@@ -9,8 +9,9 @@ import pytest
 from providerdata_cli import run_json
 
 
-def _check(cases=(), folders=(), left_to_action=()):
-    return run_json("output-family-check", {"cases": list(cases), "folders": list(folders), "left_to_action": list(left_to_action)})
+def _check(cases=(), folders=(), left_to_action=(), blocked=()):
+    return run_json("output-family-check", {"cases": list(cases), "folders": list(folders), "left_to_action": list(left_to_action),
+                                            "blocked": list(blocked)})
 
 
 def _members():
@@ -303,3 +304,39 @@ def test_every_netlist_and_listing_report_declares_the_files_it_writes():
     assert ("netlist", "racal") not in _members()
     # Component cross reference: accepted by Altium, but Files Generated: 0 live (own container), so not offered.
     assert ("report", "cross-reference") not in _members()
+
+
+def _outjob(outputs, media=("Print Job", "PDF", "Folder Structure")):
+    """A saved OutJob text in Altium's layout: one [OutputGroup1], its media, then each output with a per-medium
+    value (the print order; 0 = not in that container)."""
+    lines = ["[OutputJobFile]", "Version=1.0", "", "[OutputGroup1]", "Name=Job", "TargetOutputMedium=PDF"]
+    lines += [f"OutputMedium{m}={name}" for m, name in enumerate(media, 1)]
+    for n, (native_type, name, enabled, per_medium) in enumerate(outputs, 1):
+        lines += [f"OutputType{n}={native_type}", f"OutputName{n}={name}", f"OutputEnabled{n}={enabled}"]
+        lines += [f"OutputEnabled{n}_OutputMedium{m}={value}" for m, value in enumerate(per_medium, 1)]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def test_run_refuses_a_container_holding_a_print_that_blocks_altium():
+    text = _outjob([
+        ("Assembly", "Assembly Drawings", 1, (1, 1, 0)),
+        ("Plane", "Power-Plane Prints", 1, (10, 0, 0)),
+        ("Harness Layout Drawing Print", "Harness Layout Drawing Prints", 1, (0, 3, 0)),
+        ("Plane", "Planes off", 1, (0, 0, 0)),
+    ])
+    found = _check(blocked=[{"text": text, "medium": "pdf"}, {"text": text, "medium": "Print Job"},
+                            {"text": text, "medium": "Folder Structure"}, {"text": text, "medium": "Video"}])["blocked"]
+    assert found == [
+        [{"index": 3, "name": "Harness Layout Drawing Prints", "native_type": "Harness Layout Drawing Print",
+          "type": "harness-layout-drawing"}],
+        [{"index": 2, "name": "Power-Plane Prints", "native_type": "Plane", "type": "power-plane-set"}],
+        [],   # neither is in this container
+        [],   # not a declared container: outjob.run refuses it earlier with OUTPUT_MEDIUM_NOT_DECLARED
+    ]
+
+
+def test_a_blocked_print_counts_whatever_its_global_enable_flag_says():
+    # Only the per-container value decides membership; a held print is refused even with OutputEnabled{n}=0.
+    text = _outjob([("Plane", "Power-Plane Prints", 0, (0, 7, 0))])
+    assert _check(blocked=[{"text": text, "medium": "PDF"}])["blocked"] == [
+        [{"index": 1, "name": "Power-Plane Prints", "native_type": "Plane", "type": "power-plane-set"}]]

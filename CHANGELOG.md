@@ -42,7 +42,8 @@ which always share one version number.
   and `details.containers` (container -> extension -> output names). The Racal netlist and the component cross
   reference report are not offered: Altium accepts both but wrote no file live (19 netlist formats, 3 reports).
   The power-plane print set and the harness layout drawing print are not offered either: run live, each raised an
-  Altium `Error` message box that blocks Altium until restart (9 prints).
+  Altium `Error` message box that blocks Altium until restart (9 prints). `outjob.run` refuses a container of an
+  existing OutJob that holds either print with `OUTJOB_OUTPUT_NOT_RUNNABLE` (`details.outputs`) before it runs anything.
 - `outjob.outputs.plan` on an existing OutJob planned one `add-container` per output when several new outputs went
   into the same missing container; it now plans it once.
 - `outjob.apply` with a relative `output_path` (a folder under the project folder) or a reserved name such as `CON`

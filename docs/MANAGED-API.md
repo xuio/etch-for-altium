@@ -4016,8 +4016,12 @@ Not offered: the board stack report and BOM checks (Altium 26.12's outputer fact
 in the status report, each in its own container): the Racal netlist and the component cross reference report. Also
 not offered: the power-plane print set and the harness layout drawing print. Run live, each in its own container,
 both raised an Altium `Error` message box that blocks Altium until its process is restarted (the dialog monitor
-records a `DIALOG_POLICY_UNKNOWN` incident and hard-stops the instance; etch never clicks the box). `outjob.run` does
-not yet refuse such outputs that already exist in an OutJob: do not run their container.
+records a `DIALOG_POLICY_UNKNOWN` incident and hard-stops the instance; etch never clicks the box). `outjob.run` (also
+through `bom.export`, `change_set.apply`, `design.state.apply`) refuses a container that holds one of them in the saved
+OutJob (native type `Plane` or `Harness Layout Drawing Print` with a non-zero `OutputEnabled{n}_OutputMedium{m}`, whatever
+its global enable flag) with 422 `OUTJOB_OUTPUT_NOT_RUNNABLE` before it compiles or runs anything; `details.output_medium`
+and `details.outputs` (`index`, `name`, `native_type`, `type`). Remove the output from that container, or move it to a
+container of its own and run that one in Altium by hand.
 Several outputs for one missing container plan one `add-container`.
 
 ### Uniform declared moves
