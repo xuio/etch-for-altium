@@ -2834,8 +2834,29 @@ plan accepts a pair only when both pins share a non-empty pin swap group
 (`PIN_SWAP_INELIGIBLE`). A differential-pair P/N swap is a pin swap of the
 pair's two pins in one group. The `typed-pad-net` route copies the groups to
 the PCB pads. On a routed board the swap must declare `routed_copper: "unroute"`
-(default `refuse`, `PCB_SWAP_PAD_ROUTED`); the two nets then lose their tracks,
-arcs and vias and the DRC gate accepts only more un-routed-net violations.
+(default `refuse`, `PCB_SWAP_PAD_ROUTED`). The plan then reports
+`unroute_copper` per swapped net (tracks, arcs, vias, locked routing, fills,
+regions, polygons, polygon/component-owned copper), bound to the plan hash.
+Locked routing blocks the plan (`PCB_SWAP_UNROUTE_LOCKED_ROUTING`), and so do
+fills, regions, polygons and polygon/component-owned copper
+(`TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED`). `unroute` on any other route
+is `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`; an unknown value is
+`ROUTED_COPPER_POLICY_INVALID`. Apply checks every target before it removes
+anything, removes only the free, unlocked tracks, arcs and vias of the two nets,
+and fails with `PCB_UNROUTE_INCOMPLETE` if copper remains. The DRC gate accepts
+extra un-routed-net violations only where every primitive is a pad on a
+swapped net. Status: the plan census is checked live; an apply with `unroute`
+is not yet live-proven.
+
+`sync_preflight` (plan parameter, bound to the plan hash): `refuse` (default)
+refuses apply while the native comparator reports any difference in the update
+direction. `keep-unrelated` (PCB-origin routes only, else
+`SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED`) keeps source-actionable differences
+that existed before the swap and do not change connectivity. Update
+Schematics skips exactly their stable difference IDs and the post-sync check
+accepts only those IDs. A difference without a reported impact counts as
+connectivity. An invalid value is `SYNC_PREFLIGHT_POLICY_INVALID`. Not yet
+proven by a live apply.
 
 `design.annotation_swap.inspect|plan|apply` is the mirror-first annotation swap surface.
 Inspection reports compiled logical and physical designators, stable source

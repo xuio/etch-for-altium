@@ -11,9 +11,21 @@ which always share one version number.
   schematic pins (pin swap group, part swap group, part-pin mapping, differential-pair swap group), hash-bound, with
   safe-save, close/reopen readback and byte-exact rollback.
 - `design.annotation_swap.plan|apply`: a swap operation may declare `routed_copper: "unroute"` on the
-  `typed-pad-net` route. The tracks, arcs and vias of the two swapped nets are removed before the pad nets are
-  exchanged, so the swapped connections are left as ratsnest. The apply DRC gate then accepts more un-routed-net
-  violations only; every other rule must not get worse. The default stays `refuse`.
+  `typed-pad-net` route (default `refuse`). The plan lists the copper of the two swapped nets per net
+  (`unroute_copper`: tracks, arcs, vias, locked routing, fills, regions, polygons) and binds it to the plan hash.
+  Apply removes only free, unlocked tracks, arcs and vias of those nets, checks that none are left
+  (`PCB_UNROUTE_INCOMPLETE`), then exchanges the pad nets; the swapped connections stay as ratsnest. The DRC
+  gate accepts extra un-routed-net violations only where every primitive is a pad on a swapped net. New plan
+  blockers: `TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED` (fill, region, polygon or polygon/component-owned
+  copper on a swapped net), `PCB_SWAP_UNROUTE_LOCKED_ROUTING`, `ROUTED_COPPER_POLICY_INVALID`,
+  `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`. Status: the plan side is checked on a live board; an apply with
+  `unroute` has not been proven on a live board yet.
+- `design.annotation_swap.plan|apply`: new plan parameter `sync_preflight` (`refuse` default, or
+  `keep-unrelated`, PCB-origin routes only). With `keep-unrelated`, differences that existed before the swap,
+  can be fixed from the source side and do not change connectivity keep their stable IDs; Update Schematics
+  skips exactly those and the post-sync check accepts only those. A connectivity difference still refuses.
+  Errors: `SYNC_PREFLIGHT_POLICY_INVALID` (400), `SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED` (409). Not yet
+  proven by a live apply.
 
 - `pcb.routing.quality` and `etch pcb route quality`: a read-only routing quality report as raw metrics per net, net
   class and region (routed length against the Manhattan pad tree, vias, corners, acute corners, stubs, neck-downs,
