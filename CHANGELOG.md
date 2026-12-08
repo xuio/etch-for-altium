@@ -37,6 +37,10 @@ which always share one version number.
 
 ### Fixed
 
+- `outjob.outputs.plan` / `apply` refuse a container in which two netlist or listing-report outputs write the same
+  `<project>.<ext>` file (they overwrote each other; only the last file survived) with `OUTJOB_OUTPUT_FILE_SHARED`
+  and `details.containers` (container -> extension -> output names). The Racal netlist and the component cross
+  reference report are not offered: Altium accepts both but wrote no file live (19 netlist formats, 3 reports).
 - `outjob.outputs.plan` on an existing OutJob planned one `add-container` per output when several new outputs went
   into the same missing container; it now plans it once.
 
