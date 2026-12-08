@@ -4203,6 +4203,12 @@ How the check works (see `MultiBoardBrepCheck.cs`):
 Finding IDs come from the same `{part_id, component_id, identity}` shape as native
 IDs, so one waiver covers both views of a pair. `waivers.apply` additionally
 accepts `engine` and `source` as provenance.
+`waivers.apply` accepts only collision IDs that the last
+`multiboard.assembly.validate` of the same MbaDoc (same sha256) reported: an
+unknown ID is refused with 409 `COLLISION_ID_UNKNOWN` (`unknown_count`,
+`waiver_indexes`), and without such a validation every waiver is refused with
+409 `COLLISION_VALIDATION_REQUIRED`. Validate keeps the reported IDs in the
+instance state folder (one file per MbaDoc hash, IDs only).
 
 Engine handling:
 

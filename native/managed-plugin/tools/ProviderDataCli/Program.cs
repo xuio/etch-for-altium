@@ -50,6 +50,17 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["blocks"] = LifecycleRecovery.Blocks(Required(options, "finding"), Required(options, "action")) }.ToJsonString());
                 return 0;
             }
+            case "collision-waiver-ids":
+            {
+                // CollisionWaiverIds: --record (ids from a validation) then --request (waiver ids) for --root/--hash.
+                var root = Required(options, "root"); var hash = Required(options, "hash");
+                if (options.TryGetValue("record", out var recorded)) CollisionWaiverIds.Record(root, hash, recorded);
+                var unknown = CollisionWaiverIds.UnknownIndexes(root, hash, options.TryGetValue("request", out var requested) ? requested : []);
+                var indexes = new JsonArray();
+                foreach (var index in unknown ?? []) indexes.Add((JsonNode?)index);
+                Console.WriteLine(new JsonObject { ["validated"] = unknown is not null, ["unknown"] = indexes }.ToJsonString());
+                return 0;
+            }
             case "owner-approved-action":
             {
                 // OwnerApprovedActions: the host refusal for --action against server.json ownerApprovedActions (--enabled ...).
