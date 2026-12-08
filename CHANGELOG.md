@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- `pcb.constraints.clearance.plan` / `pcb.constraints.clearance.apply`: set the minimum of one named clearance constraint
+  on a Constraint Manager board through Altium's public Constraint Manager model, with fresh-reopen readback, folder
+  backup and restore, and the same refusals as the other rule writers (classic projects/boards are never converted).
+  Dialog policies may now bind one approved box to several named actions (`a|b` in `required_active_action`).
+
 - `pcb.routing.corridors` and `etch pcb route corridors`: a read-only free-corridor query. Per signal layer it lists the
   bands of offsets from a straight line between two points in which a track of the net's rule width keeps the
   clearance rule to other-net copper, keepouts and the board outline, with the bounding copper on each side, how many

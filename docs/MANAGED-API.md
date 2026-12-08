@@ -4109,6 +4109,20 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   board; after the save and a fresh open the board has all its classic rules again, and the constraint data
   records the four fanout rules as advanced constraints.
 
+- `pcb.constraints.clearance.plan` (`path` of a PcbDoc, `project_path`, `rule_name`, `minimum_mm`): read-only. Reads the
+  named clearance constraint of a Constraint Manager board and reports `planned` or `unchanged`, the current minimum,
+  the board hash for the apply and the refusals the apply would raise.
+- `pcb.constraints.clearance.apply` (same params plus `expected_sha256` of the PcbDoc): sets the single minimum of one
+  named clearance constraint through Altium's public Constraint Manager model (`ConstraintsManager:OpenPcbConstraintsManager`,
+  `ConstraintsServerDocumentBase.GetEditorView().Document` (`IConstraintDocument`), `ClearanceData.Minimum`,
+  `ConstraintsManager:Save`), saves board and project, closes, reopens and reads the rule back as `IPCB_ClearanceConstraint`.
+  Refusals before any change: `PROJECT_NOT_CONSTRAINT_MANAGER` / `BOARD_NOT_CONSTRAINT_MANAGER` (etch never converts;
+  see `project.constraint_manager.migrate`), `CANDIDATE_TARGET_REQUIRED`, `NATIVE_STATE_STALE`, `UNSAVED_DOCUMENT_CHANGES`;
+  an equal minimum returns `unchanged` without touching the file. A per-object-type clearance matrix is refused
+  (`CONSTRAINT_CLEARANCE_MATRIX_UNSUPPORTED`). Any later failure restores the project folder from the backup
+  (`CONSTRAINT_WRITE_ROLLED_BACK`). Altium's "given key 'Advanced'" error box is admitted only after the Constraint
+  Manager document closes, under the same registry policies and fingerprint as the board migration (`dialogs` in the result).
+
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 
 Both take `project_path`, `path` (the `.OutJob`) and `outputs`: a list of `{kind, name?, container?}` with `kind`

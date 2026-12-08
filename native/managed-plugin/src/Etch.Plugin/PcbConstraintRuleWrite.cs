@@ -132,8 +132,16 @@ internal static class PcbConstraintRuleWrite
         object? model = null;
         long afterNm = beforeNm;
         string afterData = beforeData;
+        PcbBoardConstraintMigration.DisarmAdvancedKeyError();
+        PcbBoardConstraintMigration.DrainAbsorbed();
+        object[] dialogs = [];
         try
         {
+            // One dialog session covers every native step: only Altium's 'Advanced' key error box is declared
+            // (registry policy shared with the board migration, H88) and only after the Constraint Manager
+            // document closes; any other window fails the action and the folder is restored.
+            using var policy = ActionDialogPolicy.Start(ApplyAction, PcbBoardConstraintMigration.AdvancedKeyErrorOnly, TimeSpan.FromSeconds(300));
+            _policy = policy;
             phase = "open-constraint-manager";
             var openParameters = "";
             NativeProcessPolicy.Dispatch(client, PcbBoardConstraintMigration.OpenProcess, ref openParameters, IClientHelper.GetCurrentView(client));
@@ -175,6 +183,7 @@ internal static class PcbConstraintRuleWrite
             // Same close order as the board migration: the Constraint Manager document through its own File » Close,
             // then the board.
             phase = "close-constraint-manager-view";
+            PcbBoardConstraintMigration.ArmAdvancedKeyError(phase);
             if (PcbBoardConstraintMigration.ConstraintViews(client, request.Path).Count != 0
                 && string.Equals(PcbBoardConstraintMigration.CurrentKind(client), PcbBoardConstraintMigration.ViewKind, StringComparison.OrdinalIgnoreCase))
             {
@@ -203,15 +212,24 @@ internal static class PcbConstraintRuleWrite
         }
         catch (Exception error)
         {
+            _policy = null;
+            PcbBoardConstraintMigration.DisarmAdvancedKeyError();
             PcbBoardConstraintMigration.Restore(client, folder, backup, filesBefore, request.Path, project);
             var api = error as ApiException;
             throw new ApiException(422, "CONSTRAINT_WRITE_ROLLED_BACK", "The Constraint Manager write failed; the project folder was restored from the backup.",
-                new { error = error.Message, code = api?.Code, details = api?.Details, phase, model, backup });
+                new { error = error.Message, code = api?.Code, details = api?.Details, phase, model, backup, dialogs = PcbBoardConstraintMigration.DrainAbsorbed() });
         }
+        finally
+        {
+            _policy = null;
+            PcbBoardConstraintMigration.DisarmAdvancedKeyError();
+        }
+        dialogs = PcbBoardConstraintMigration.DrainAbsorbed();
         var filesAfter = PcbBoardConstraintMigration.Files(folder);
         return new
         {
             status = "applied",
+            dialogs,
             changed = true,
             path = request.Path,
             project_path = request.ProjectPath,
@@ -227,12 +245,16 @@ internal static class PcbConstraintRuleWrite
         };
     }
 
-    /// <summary>Lets Altium process its message queue. No dialog is declared: an unexpected window is failed closed by
-    /// the global dialog monitor and this action rolls back.</summary>
+    [ThreadStatic] private static ActionDialogPolicy.Driver? _policy;
+
+    /// <summary>Lets Altium process its message queue under the apply's dialog session: a dialog the session fails
+    /// (anything but the declared box) surfaces here and the apply rolls back.</summary>
     private static void Pump(int milliseconds)
     {
         var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
-        while (DateTime.UtcNow < until) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(20); }
+        while (DateTime.UtcNow < until && _policy?.Failure is null) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(20); }
+        if (_policy?.Failure is { } failure)
+            throw failure;
     }
 
     private static void SaveProject(IProject project, string projectPath)

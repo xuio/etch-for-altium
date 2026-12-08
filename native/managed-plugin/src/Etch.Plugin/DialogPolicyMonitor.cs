@@ -755,7 +755,7 @@ internal static class DialogPolicyMonitor
         if (context.Mode == "active-action")
         {
             var running = _dispatcher?.DialogRunningAction;
-            var actionMatch = context.RequiredActiveAction.EndsWith("*", StringComparison.Ordinal) ? running?.StartsWith(context.RequiredActiveAction[..^1], StringComparison.Ordinal) == true : string.Equals(running, context.RequiredActiveAction, StringComparison.Ordinal);
+            var actionMatch = DialogPolicyActionPattern.Matches(context.RequiredActiveAction, running);
             if (!actionMatch)
                 return new(false, "active-action", "The dialog did not occur inside the exact operator-approved native action family.", age, null);
             if (string.IsNullOrWhiteSpace(context.CanaryActiveMarker) || !File.Exists(context.CanaryActiveMarker))
@@ -776,7 +776,7 @@ internal static class DialogPolicyMonitor
                 var processId = root.TryGetProperty("process_id", out var processValue) ? processValue.GetInt32() : -1;
                 var candidateOnly = root.TryGetProperty("candidate_only", out var candidateValue) && candidateValue.GetBoolean();
                 var expires = root.TryGetProperty("expires_utc", out var expiresValue) ? expiresValue.GetDateTimeOffset() : DateTimeOffset.MinValue;
-                var actionMatch = context.RequiredActiveAction.EndsWith("*", StringComparison.Ordinal) ? action?.StartsWith(context.RequiredActiveAction[..^1], StringComparison.Ordinal) == true : string.Equals(action, context.RequiredActiveAction, StringComparison.Ordinal);
+                var actionMatch = DialogPolicyActionPattern.Matches(context.RequiredActiveAction, action);
                 if (!actionMatch || processId != Environment.ProcessId || !candidateOnly || expires <= DateTimeOffset.UtcNow)
                     return new(false, "armed-action-token", "The bounded dialog marker did not match the exact action, process, candidate scope, or expiry contract.", age, null);
                 return new(true, "armed-action", "Exact short-lived candidate action token and dialog expectation marker were verified.", age, null);
@@ -1377,6 +1377,15 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
 internal sealed record DialogPolicyEnvironment(string Scope, bool CandidateOnly, bool ProductionContentAllowed, string[] AllowedRoots);
 internal sealed record DialogPolicy(string Id, string Category, string FingerprintSha256, DialogWindowFingerprint Fingerprint, DialogPolicyAction Action, DialogPolicyContext Context, int DailyThreshold, DialogOperatorApproval OperatorApproval, DialogPolicySafety Safety);
 internal sealed record DialogPolicyAction(string Kind, string ControlPath, int? ControlId, string ControlClass, string ControlText, int TimeoutMs);
+internal static class DialogPolicyActionPattern
+{
+    /// <summary>A required_active_action is one exact action name or a "prefix.*" family, or several of these
+    /// joined by "|" (one operator-approved dialog shared by a short list of named actions).</summary>
+    internal static bool Matches(string pattern, string? action) =>
+        action is not null && pattern.Split('|').Any(one => one.Length != 0 && (one.EndsWith("*", StringComparison.Ordinal)
+            ? action.StartsWith(one[..^1], StringComparison.Ordinal) : string.Equals(action, one, StringComparison.Ordinal)));
+}
+
 internal sealed record DialogPolicyContext(string Mode, int MaximumProcessAgeSeconds, bool RequireDispatcherIdle, string RequiredPriorWatchdogEvent, string WatchdogStatePath, string CanaryActiveMarker, string RequiredActiveAction);
 internal sealed record DialogPolicyContextResult(bool Allowed, string Mode, string Reason, double ProcessAgeSeconds, string? LaunchUtc);
 internal sealed record DialogOperatorApproval(string ApprovedDate, string Ruling, string ApprovedBy);

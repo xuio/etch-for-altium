@@ -40,7 +40,7 @@ internal static class PcbBoardConstraintMigration
     // The one declared dialog: exact class, title and structure, then the exact registry content fingerprint
     // (class, title, full message text, every control) before etch presses Close. Any other dialog is unknown:
     // closed unpressed, action failed and the folder restored.
-    private static readonly ActionDialogPolicy.Allow[] AdvancedKeyErrorOnly =
+    internal static readonly ActionDialogPolicy.Allow[] AdvancedKeyErrorOnly =
         [new(AdvancedKeyErrorAlias, "TShowException", "Error", "TXPSplitButton", "Close", Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyError)),
          new(AdvancedKeyErrorSendVariantAlias, "TShowException", "Error", "TXPSplitButton", "Send and Close",
              Activation: ActionDialogPolicy.ControlActivation.WindowClose, Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyErrorSendVariant))];
@@ -54,6 +54,12 @@ internal static class PcbBoardConstraintMigration
     /// never through its "Send and Close" button.</summary>
     internal static string VerifyAdvancedKeyErrorSendVariant(nint window) =>
         VerifyAdmitted(window, AdvancedKeyErrorSendVariantPolicyId, AdvancedKeyErrorSendVariantAlias, "WM_CLOSE");
+
+    /// <summary>Shared with pcb.constraints.clearance.apply (main, H88, 2026-12-09): the same box is admitted only
+    /// after the Constraint Manager document closes, with the same exact fingerprint check.</summary>
+    internal static void ArmAdvancedKeyError(string phase) { _phase = phase; _admitAdvancedKeyError = true; }
+    internal static void DisarmAdvancedKeyError() => _admitAdvancedKeyError = false;
+    internal static object[] DrainAbsorbed() { var list = new List<object>(); while (Absorbed.TryDequeue(out var item)) list.Add(item); return list.ToArray(); }
 
     private static string VerifyAdmitted(nint window, string policyId, string alias, string control)
     {
