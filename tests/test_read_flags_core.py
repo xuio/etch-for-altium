@@ -118,3 +118,10 @@ def test_replanning_a_laid_out_board_gives_no_moves(tmp_path):
     second = run("groups-plan", plan_input(groups, comps=_moved(board(), first["moves"])), tmp_path)
     assert second["moves"] == []
     assert [g["members"] for g in second["groups"]] == [g["members"] for g in first["groups"]]
+
+
+def test_change_set_end_state():
+    cases = [(False, True, False, "closed"), (False, True, True, "closed"), (True, True, False, "open-saved"),
+             (True, True, True, "open-modified"), (True, False, False, "not-open"), (False, False, False, "not-open")]
+    assert check(*({"kind": "change_set_end", "open_before": b, "open_now": o, "modified_now": m} for b, o, m, _ in cases)) \
+        == [want for *_, want in cases]

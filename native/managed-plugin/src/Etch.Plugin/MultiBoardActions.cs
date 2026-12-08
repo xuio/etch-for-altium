@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
 using SD = Rt_SystemDesign.Interfaces;
@@ -13,6 +14,7 @@ internal static partial class MultiBoardActions
     {
         JsonFields.Only(parameters, "multiboard.inspect params", "path", "artifact_path", "include_native_contract");
         var path = PathValue(parameters, "path", mustExist: true);
+        var openBefore = new HashSet<string>(WorkActions.OpenDocumentPaths(client), StringComparer.OrdinalIgnoreCase);
         var context = Open(client, path);
         var data = context.Module.GetDocumentDataByPath(path) ?? context.ServerDocument?.GetData() ?? throw new ApiException(422, "MULTIBOARD_DATA_UNAVAILABLE", path, new
         {
@@ -47,7 +49,35 @@ internal static partial class MultiBoardActions
             native_contract = contract,
             authority = "AD26 SystemDesigner server ISystemDesignServerModule/ISystemDesignServerDocument/ISdDocument typed native data model"
         };
-        return InspectionArtifacts.Complete(parameters, result);
+        var node = JsonSerializer.SerializeToNode(result, JsonOptions.Default)!.AsObject();
+        node["dependencies"] = CloseOpenedDependencies(client, path, openBefore);
+        return InspectionArtifacts.Complete(parameters, node);
+    }
+
+    /// <summary>Opening an MbsDoc makes Altium open documents it depends on. Those the inspection opened (not open before,
+    /// not the declared MbsDoc) are closed when unmodified; a modified one is leased to the job lifecycle (its
+    /// opened-modified rule applies) instead of failing the read with UNEXPECTED_DOCUMENT_OPENED.</summary>
+    private static JsonObject CloseOpenedDependencies(IClient client, string path, HashSet<string> openBefore)
+    {
+        var closed = new JsonArray();
+        var leased = new List<string>();
+        foreach (var opened in WorkActions.OpenDocumentPaths(client).Where(value => !openBefore.Contains(value) && !value.Equals(path, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (IClientHelper.GetDocumentByPath(client, opened) is { } document && !document.GetModified())
+            {
+                try
+                {
+                    Close(client, opened);
+                    closed.Add(opened);
+                    continue;
+                }
+                catch (ApiException) { }
+            }
+            leased.Add(opened);
+        }
+        if (leased.Count > 0)
+            AutomationModule.LeaseDocumentPaths([.. leased]);
+        return new JsonObject { ["closed"] = closed, ["leased"] = new JsonArray(leased.Select(value => (JsonNode?)value).ToArray()) };
     }
 
     /// <summary>Save an open MbsDoc (e.g. after a native ECO) through its document-owned native file-save and close it.</summary>

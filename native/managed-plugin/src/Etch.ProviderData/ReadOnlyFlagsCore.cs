@@ -103,3 +103,17 @@ public static class PadModeCore
     private static string Text(JsonElement item, string name, string fallback) =>
         item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : fallback;
 }
+
+/// <summary>How change_set.apply leaves each resource after its reopen readback.</summary>
+public static class ChangeSetEndCore
+{
+    public const string Closed = "closed";
+    public const string NotOpen = "not-open";
+    public const string OpenSaved = "open-saved";
+    public const string OpenModified = "open-modified";
+
+    /// <summary>A document the apply opened is closed; one that was open before stays open (saved, or modified when
+    /// Altium would not clear the reopen flag); a resource kind the apply does not reopen is reported not open.</summary>
+    public static string State(bool openBeforeApply, bool openNow, bool modifiedNow) =>
+        !openNow ? NotOpen : !openBeforeApply ? Closed : modifiedNow ? OpenModified : OpenSaved;
+}

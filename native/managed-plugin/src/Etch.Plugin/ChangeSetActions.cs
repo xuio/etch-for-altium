@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -131,6 +132,8 @@ internal static class ChangeSetActions
                         actual = reopenedHash
                     });
             }
+            phase = "end";
+            var documentStates = resources.Select(resource => EndDocument(client, resource, committedHashes[resource.path])).ToArray();
             return new
             {
                 status = "applied",
@@ -138,6 +141,7 @@ internal static class ChangeSetActions
                 plan_hash = actualPlan,
                 operations = results,
                 resources = resources.Select(value => new { value.id, value.path, input_sha256 = value.sha256, output_sha256 = committedHashes[value.path] }).ToArray(),
+                documents = documentStates,
                 backup_root = root,
                 authority = "managed SDK actions with all-resource file rollback"
             };
@@ -215,7 +219,7 @@ internal static class ChangeSetActions
                     actual
                 });
             var document = IClientHelper.GetDocumentByPath(client, path);
-            result.Add(new Resource(id, kind, path, actual, document?.GetModified() ?? false));
+            result.Add(new Resource(id, kind, path, actual, document?.GetModified() ?? false, document is not null));
         }
         return [.. result];
     }
@@ -303,6 +307,26 @@ internal static class ChangeSetActions
             throw new ApiException(400, "DUPLICATE_ARRAY_ITEM", name);
         return result;
     }
+    /// <summary>The write's end, after the reopen readback: the file on disk is the committed one. A modified flag Altium
+    /// sets while reopening (nothing edited since the load) is cleared; a document the job opened is closed so the next job
+    /// starts clean; a document that was open before the apply stays open and its saved state is reported.</summary>
+    private static object EndDocument(IClient client, Resource resource, string committedHash)
+    {
+        var document = IClientHelper.GetDocumentByPath(client, resource.path);
+        var flagCleared = false;
+        if (document is not null && document.GetModified())
+        {
+            if (!HashFile(resource.path).Equals(committedHash, StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(422, "CHANGE_SET_REOPEN_HASH_MISMATCH", resource.path);
+            document.SetModified(false);
+            flagCleared = !document.GetModified();
+        }
+        var state = ChangeSetEndCore.State(resource.open, document is not null, document?.GetModified() ?? false);
+        if (state == ChangeSetEndCore.Closed && document is not null)
+            Close(client, resource.path);
+        return new { resource.id, resource.path, open_before_apply = resource.open, state, reopen_flag_cleared = flagCleared };
+    }
+
     private static void Close(IClient client, string path)
     {
         for (var i = 0; i < 3; i++)
@@ -318,6 +342,7 @@ internal static class ChangeSetActions
     private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? field.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
-    private sealed record Resource(string id, string kind, string path, string sha256, bool modified);
+    private sealed record Resource(string id, string kind, string path, string sha256, bool modified, bool open);
     private sealed record Operation(string id, string action, string[] resources, string[] depends_on, JsonElement parameters);
 }
+
