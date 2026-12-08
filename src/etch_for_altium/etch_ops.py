@@ -88,19 +88,20 @@ def re_overlay_root() -> Path | None:
 
 
 def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "default",
-               health: dict | None = None) -> dict:
+               health: dict | None = None, previous: bool = False) -> dict:
     """Ship native/, windows/, config/ to the host and run the matching host script.
 
     ``reload`` rebuilds and hot-reloads the worker (worker-only changes, ~25 s);
     ``install`` rebuilds, installs a new host release and restarts Altium (~50 s).
-    A named instance only reloads its own Worker: the host release is shared, so
-    ``install`` goes through the default instance with every secondary closed.
+    ``install`` on the default instance installs the shared host release (every secondary closed, all restart).
+    ``install`` on a named instance installs a host build for that instance only (a host pin): only its Altium
+    restarts, the other instances keep running on their own builds. ``previous`` (install, named instance only)
+    puts the instance back on its previous pinned build, or on the shared build when it has none.
     """
     from .etch_instances import validate_instance
     instance_id = validate_instance(instance_id)
-    if mode == "install" and instance_id != "default":
-        raise ValueError("Host installation is shared: close other instances and install through default; "
-                         "use --instance for Worker reload only")
+    if previous and (mode != "install" or instance_id == "default"):
+        raise ValueError("--previous goes with `etch dev install` for a named instance (--instance <id>)")
     script = {"reload": "etch-dev-reload.ps1", "install": "etch-dev-install-host.ps1"}[mode]
     if mode == "reload":
         refusal = dev_reload_refusal(_target_health() if health is None else health)
@@ -108,7 +109,7 @@ def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "defa
             raise RuntimeError(refusal)
     host_incoming = HOST_INCOMING if instance_id == "default" else f"{HOST_INCOMING}-instances/{instance_id}"
     if target is None and etch_daily.is_local_mode():
-        return _dev_deploy_local(script, host_incoming, instance_id)
+        return _dev_deploy_local(script, host_incoming, instance_id, previous=previous)
     target = target or host_ssh_target()
     etch_platform.require_tool("ssh", "deploy to the host")
     started = time.monotonic()
@@ -131,9 +132,11 @@ def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "defa
             _run(["scp", "-q", "-o", "BatchMode=yes", str(TOOL_ROOT / "windows" / script), f"{target}:{remote}/{script}"])
         # No -WorkRoot: the script picks it (admin-only %ProgramData%\\Etch\\receipts when elevated, never C:\\Etch).
         selected = "" if instance_id == "default" else f" -InstanceId {instance_id}"
+        if previous:
+            selected += " -Previous"
         if mode == "install":   # the health check after the install probes the client's target URL
             host = target.rsplit("@", 1)[-1]
-            selected += f" -BaseUri {_settings_url() or f'https://{host}:8766'}"
+            selected += f" -BaseUri {_instance_base_uri(_settings_url() or f'https://{host}:8766', instance_id)}"
         output = _run(["ssh", "-o", "BatchMode=yes", target,
                        f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{staging}\\{script}\" "
                        f"-Archive \"{staging}\\etch-dev.tar.gz\"{selected}"])
@@ -147,6 +150,32 @@ def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "defa
     result = json.loads(output[start:]) if start >= 0 else {"output": output[-2000:]}
     result["wall_seconds"] = round(time.monotonic() - started, 1)
     return result
+
+
+def host_build_check(health: dict) -> tuple[str, str, str, str] | None:
+    """The `etch doctor` host-build row from ``/v1/health`` ``host_build`` (None for plugins without it): fail when
+    this instance has a host pin that is not loaded (it silently runs another build), warn when instances run
+    different host builds (allowed: per-instance install) or a pin cannot be read, else ok."""
+    build = health.get("host_build") if isinstance(health, dict) else None
+    if not isinstance(build, dict):
+        return None
+    loaded, registered = build.get("release_id"), build.get("registered_release_id")
+    pin = build.get("pin") if isinstance(build.get("pin"), dict) else None
+    pins = build.get("instance_pins") if isinstance(build.get("instance_pins"), dict) else {}
+    if pin is not None and (pin.get("error") or not pin.get("loaded")):
+        return ("fail", "host build", f"instance pin {pin.get('release_id') or '(unreadable)'} not loaded"
+                f"{': ' + str(pin['error']) if pin.get('error') else ''}; running {build.get('source')} build {loaded}",
+                "re-run `etch dev install --instance <id>`, or `etch dev install --instance <id> --previous` to go back")
+    unreadable = sorted(str(name) for name, release in pins.items() if not release)
+    if unreadable:
+        return ("warn", "host build", f"{loaded} ({build.get('source')}); unreadable host pin(s): {', '.join(unreadable)}",
+                "re-install those instances with `etch dev install --instance <id>` or `--previous` (an unreadable pin is set aside)")
+    differing = {str(name): str(release) for name, release in sorted(pins.items()) if release != registered}
+    if differing:
+        return ("warn", "host build", f"{loaded} ({build.get('source')}); instances on their own build: "
+                + ", ".join(f"{name} {release}" for name, release in differing.items()) + f"; shared {registered}",
+                "allowed (per-instance install); `etch dev install --instance <id> --previous` returns one")
+    return ("ok", "host build", f"{loaded} ({build.get('source') or 'shared'})", "")
 
 
 def worker_check(worker: dict) -> tuple[str, str, str, str]:
@@ -232,13 +261,20 @@ def dev_reload_refusal(health: dict | None) -> str | None:
     return None
 
 
+def _instance_base_uri(url: str, instance_id: str) -> str:
+    """The URL the dev install probes for ``instance_id``: a named instance answers below ``/instances/<id>``, the host
+    root is the default instance (whatever instance path the client's settings URL names)."""
+    base = url.split("/instances/", 1)[0]
+    return base if instance_id == "default" else f"{base}/instances/{instance_id}"
+
+
 def _settings_url() -> str | None:
     """The selected target's base URL from the client settings, or None."""
     try:
         url = str(etch_daily.load_settings().url or "").rstrip("/")
     except Exception:  # noqa: BLE001 - settings are optional here; the script keeps its default
         return None
-    return url if re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+", url) else None
+    return url if re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+(/instances/[a-z][a-z0-9-]{0,31})?", url) else None
 
 
 def _target_health() -> dict | None:
@@ -272,7 +308,7 @@ def _dev_archive(archive: Path) -> None:
                     filter=lambda info: None if Path(info.name).name in {"bin", "obj", ".DS_Store", "__pycache__", "tests"} else info)
 
 
-def _dev_deploy_local(script: str, host_incoming: str, instance_id: str) -> dict:
+def _dev_deploy_local(script: str, host_incoming: str, instance_id: str, *, previous: bool = False) -> dict:
     """Local mode: the same host script, run by PowerShell on this machine (no ssh/scp)."""
     started = time.monotonic()
     missing = [name for name in DEV_SOURCES if not (TOOL_ROOT / name).exists()]
@@ -289,8 +325,12 @@ def _dev_deploy_local(script: str, host_incoming: str, instance_id: str) -> dict
         arguments = ["-Archive", str(staging / "etch-dev.tar.gz")]
         if instance_id != "default":   # no -WorkRoot: the script picks an admin-only one when elevated
             arguments += ["-InstanceId", instance_id]
-        if script == "etch-dev-install-host.ps1" and (base_uri := _settings_url()):
-            arguments += ["-BaseUri", base_uri]   # local listener from server.json (http://127.0.0.1:8766 by default)
+        if previous:
+            arguments.append("-Previous")
+        if script == "etch-dev-install-host.ps1" and ((settings := _settings_url()) or instance_id != "default"):
+            # Local listener from the settings URL (the script's default http://127.0.0.1:8766 otherwise), with the
+            # same instance path as the remote mode: the host root answers as 'default'.
+            arguments += ["-BaseUri", _instance_base_uri(settings or "http://127.0.0.1:8766", instance_id)]
         done = etch_platform.run_powershell(str(staging / script), file=True, arguments=arguments)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -975,6 +1015,8 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
         add(*worker_check(health.get("worker") or {}))
         if row := worker_build_check(health.get("worker") or {},
                                      local_release=__version__ if etch_daily.is_local_mode() else None):
+            add(*row)
+        if row := host_build_check(health):
             add(*row)
         add(*pause_check(health))
         plugin_config = health.get("config")

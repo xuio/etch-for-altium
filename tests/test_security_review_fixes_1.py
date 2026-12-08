@@ -110,9 +110,9 @@ def test_dev_scripts_stage_in_the_admins_own_temp_not_below_the_work_root(name):
 
 def test_dev_install_keeps_only_the_receipt_below_the_work_root():
     s = _read(WINDOWS / "etch-dev-install-host.ps1")
-    assert "-ReceiptPath (Join-Path $WorkRoot 'last-install.json')" in s
+    assert "-ReceiptPath (Join-Path $WorkRoot $(if ($InstanceId) { \"last-install-$InstanceId.json\" } else { 'last-install.json' }))" in s
     # The stage is removed after the last script from it ran (install + server.json keys), before Altium starts.
-    assert s.index("$keysScript = Join-Path $source") < s.index("} finally {") < s.index("Start-ScheduledTask -TaskName $TaskName")
+    assert s.index("$keysScript = Join-Path $source") < s.index("} finally {") < s.index("Start-ScheduledTask -TaskName $launchTask")
 
 
 def _writers(name: str) -> str:

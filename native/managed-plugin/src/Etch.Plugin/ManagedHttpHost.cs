@@ -110,6 +110,7 @@ internal sealed class ManagedHttpHost : IDisposable
                     work_root = ServerConfig.DailyWorkRoot,
                     process_id = Environment.ProcessId,
                     worker = ReloadableWorkerHost.BriefStatus(),
+                    host_build = HostPin.Health(),
                     dialog_policy = DialogPolicyMonitor.HealthSummary(),
                     lifecycle = DocumentLifecycle.HealthSummary(),
                     notifications = AltiumNotifications.Health(),

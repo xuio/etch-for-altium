@@ -389,8 +389,9 @@ internal static class UpgradeGateState
     // the worker catalog. Any other catalog or binary difference fails closed.
     private static JsonObject DispatcherFingerprint(JsonObject worker)
     {
-        var hostAssembly = AppDomain.CurrentDomain.GetAssemblies().SingleOrDefault(value =>
-            string.Equals(value.GetName().Name, "Etch.Plugin", StringComparison.Ordinal));
+        // With a per-instance host build (host pin) two Etch.Plugin copies are loaded; the pinned one is the host.
+        var hostAssembly = HostPinCore.ActiveHosts(AppDomain.CurrentDomain.GetAssemblies(), value => value.GetName().Name,
+            value => System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(value)?.Name, HostPinCore.PinnedHostActive).SingleOrDefault();
         if (hostAssembly is null)
             return worker;
         var type = hostAssembly.GetType("Etch.Plugin.UpgradeGateState", throwOnError: true)!; // etch-self-reflection

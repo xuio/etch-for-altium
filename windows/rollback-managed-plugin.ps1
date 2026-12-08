@@ -88,6 +88,18 @@ if(-not $backup.StartsWith($backupRoot,[StringComparison]::OrdinalIgnoreCase) -o
 if(-not (Test-Path -LiteralPath $backup)){throw "Registry backup is missing: $backup"}
 Assert-AdminOnlyFile $backup 'Registry backup'
 [xml](Get-Content -LiteralPath $backup -Raw)|Out-Null
+# The backup's Etch.Plugin build becomes the shared build again. One that predates per-instance host pins (no
+# failed-pinned-start release hook, the marker install-plugin.ps1 checks) ignores every pin, so the pinned instances would
+# silently run it: refused while any instance has a pin (host-pins\<id>.json). A backup without Etch.Plugin is allowed.
+$pinned=@(Get-ChildItem -LiteralPath (Join-Path $programData 'Etch\host-pins') -Filter '*.json' -File -ErrorAction SilentlyContinue|Where-Object{$_.BaseName -notmatch '\.'}|ForEach-Object BaseName)
+if($pinned.Count){
+    $restored=@(([xml][IO.File]::ReadAllText($backup)).Extensions.Item|Where-Object{$_.HRID -eq 'Etch.Plugin'}|ForEach-Object{"$($_.Path)"})
+    if($restored.Count -gt 1){throw "The registry backup names $($restored.Count) Etch.Plugin builds and instance(s) $($pinned -join ', ') have a host pin; nothing was restored."}
+    if($restored.Count -eq 1){
+        $restoredDll=Join-Path $restored[0] 'Etch.Plugin.dll'
+        if(-not(Test-Path -LiteralPath $restoredDll -PathType Leaf) -or -not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($restoredDll)).Contains('AbandonFailedStart')){throw "Instance(s) $($pinned -join ', ') have a host pin, and the build this rollback restores ($($restored[0])) predates per-instance host pins or is missing: as the shared build it would silently drop every pin. Unpin them first (install-plugin.ps1 -InstanceId <id> -Unpin); nothing was restored."}
+    }
+}
 $before=(Get-FileHash -Algorithm SHA256 -LiteralPath $registry).Hash.ToLowerInvariant()
 $null=Copy-EtchFileNoFollow $backup $registry                     # never through a planted link (etch-nofollow)
 [xml](Get-Content -LiteralPath $registry -Raw)|Out-Null

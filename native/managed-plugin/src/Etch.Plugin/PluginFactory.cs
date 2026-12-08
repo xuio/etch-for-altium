@@ -11,5 +11,6 @@ namespace CSharpPlugin;
 public sealed class PluginFactory
 {
     /// <summary>Creates the server module for Altium's client host.</summary>
-    public object InvokePluginFactory(IClient client) => new Etch.Plugin.AutomationModule(client);
+    /// <remarks>An instance with a host pin runs its own host build: see <see cref="Etch.Plugin.HostPin"/>.</remarks>
+    public object InvokePluginFactory(IClient client) => Etch.Plugin.HostPin.Redirect(client) ?? new Etch.Plugin.AutomationModule(client);
 }
