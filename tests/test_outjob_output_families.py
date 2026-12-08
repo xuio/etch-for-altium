@@ -226,3 +226,52 @@ def test_two_existing_outputs_of_one_name_are_two_outputs():
         {"container": "New", "output": "Electrical Rules Check", "identity": "wanted:Electrical Rules Check"},
     ]})
     assert out["shared_validation_containers"] == {"Twin": ["Design Rules Check", "Design Rules Check"]}
+
+
+def _writes(family, type_):
+    return _members()[(family, type_)]["writes"]
+
+
+def test_outputs_writing_the_same_file_in_one_container_are_refused_by_name():
+    # Live (SpiritLevel, one container): single pin nets, cross reference and hierarchy all write <project>.REP and
+    # only the last survived. Protel and Cadnetix both write <project>.NET; PADS writes .NET and .PRT.
+    out = _plan_rules({"existing": [], "wanted": [], "validation": [], "files": [
+        {"container": "Reports", "output": "Report Single Pin Nets", "writes": ["REP"]},
+        {"container": "reports", "output": "Component Cross Reference Report", "writes": ["rep"]},
+        {"container": "Reports", "output": "Report Project Hierarchy", "writes": [".REP"]},
+        {"container": "Net", "output": "Protel", "writes": ["NET"]},
+        {"container": "Net", "output": "PADS", "writes": ["NET", "PRT"]},
+        {"container": "Net", "output": "EDIF for PCB", "writes": ["EDF"]},
+        {"container": "Alone", "output": "Calay", "writes": ["NET", "PRT"]},
+    ]})
+    assert out["shared_output_files"] == {
+        "Net": {"NET": ["PADS", "Protel"]},
+        "Reports": {"REP": ["Component Cross Reference Report", "Report Project Hierarchy", "Report Single Pin Nets"]},
+    }
+    assert out["shared_validation_containers"] == {}
+
+
+def test_a_wanted_output_that_is_the_existing_one_writes_its_file_once():
+    out = _plan_rules({"existing": [], "wanted": [], "validation": [], "files": [
+        # Wanted Protel matched existing outputer 3 (enabled there): one output, no refusal.
+        {"container": "Net", "output": "Protel", "identity": "outputer:3", "writes": ["NET"]},
+        {"container": "Net", "output": "Protel", "identity": "outputer:3", "writes": ["NET"]},
+        # Two existing outputers of one name in one container are two outputs and overwrite each other.
+        {"container": "Twin", "output": "Protel", "identity": "outputer:4", "writes": ["NET"]},
+        {"container": "Twin", "output": "Protel", "identity": "outputer:5", "writes": ["NET"]},
+        # A new wanted output next to an existing enabled one with the same extension.
+        {"container": "Mixed", "output": "Cadnetix", "identity": "wanted:Cadnetix", "writes": ["NET"]},
+        {"container": "Mixed", "output": "WireList", "identity": "outputer:6", "writes": ["NET"]},
+        # Different files in one container are fine.
+        {"container": "Ok", "output": "EDIF for PCB", "identity": "wanted:EDIF for PCB", "writes": ["EDF"]},
+        {"container": "Ok", "output": "Report Project Hierarchy", "identity": "outputer:7", "writes": ["REP"]},
+    ]})
+    assert out["shared_output_files"] == {"Mixed": {"NET": ["Cadnetix", "WireList"]}, "Twin": {"NET": ["Protel", "Protel"]}}
+
+
+def test_every_netlist_and_listing_report_declares_the_files_it_writes():
+    for member in _members().values():
+        if member["family"] == "netlist" or member["type"] in ("single-pin-nets", "cross-reference", "hierarchy"):
+            assert member["writes"] and all(ext == ext.upper() and "." not in ext for ext in member["writes"]), member
+    assert _writes("report", "hierarchy") == ["REP"]
+    assert ("netlist", "racal") not in _members()

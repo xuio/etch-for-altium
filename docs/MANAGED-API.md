@@ -3996,6 +3996,12 @@ supported ones.
   container: Altium's validation outputs in one folder overwrite each other's `<project>.html` report, so `plan` and
   `apply` refuse a second validation output in a container (new ones or an existing one enabled there) with 422
   `OUTJOB_VALIDATION_CONTAINER_SHARED` (`details.containers`); give each its own `container`.
+- Files written twice: netlist and listing-report outputs (`single-pin-nets`, `cross-reference`, `hierarchy`) write
+  `<project>.<ext>` into their container's folder (`writes` per member, e.g. `NET`, `PRT`, `EDF`, `REP`), so two of
+  them in one container that write the same extension overwrite each other and only the last file survives (live: the
+  three `.REP` reports in one container left only the hierarchy report). `plan` and `apply` refuse such a container
+  with 422 `OUTJOB_OUTPUT_FILE_SHARED`, `details.containers` = container -> extension -> output names (wanted outputs
+  plus existing ones enabled in a wanted container, one entry per outputer); give each its own `container`.
 - `print` (11, container `PDF`; run it with `output_kind: pdf`): `assembly-drawings`, `pcb-prints`, `composite`,
   `drill-drawings`, `composite-drill-guide`, `final`, `mask-set`, `power-plane-set`, `pcb-3d-print` (the board) and
   `harness-wiring-diagram`, `harness-layout-drawing` (the harness project's `.WirDoc` / `.LdrDoc`).

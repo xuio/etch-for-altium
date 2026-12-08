@@ -28,6 +28,25 @@ public static class OutJobOutputPlanCore
             .Where(group => group.Outputs.Length > 1)
             .ToDictionary(group => group.Key, group => group.Outputs, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Files written twice in one container. Netlist and report outputs write <c>&lt;project&gt;.&lt;ext&gt;</c>
+    /// into the container's folder (<c>Writes</c>: the extensions each output writes, as Altium names them), so two
+    /// outputs in one container that write the same extension overwrite each other's file and only the last one
+    /// survives. Rows are the same output when their <c>Identity</c> matches (null: the output name), as in
+    /// <see cref="SharedValidationContainers(IEnumerable{ValueTuple{string, string, string}})"/>. Returns container -> extension
+    /// (upper case) -> the output names writing it (one entry per output), only where two or more outputs write it.</summary>
+    public static SortedDictionary<string, SortedDictionary<string, string[]>> SharedOutputFiles(IEnumerable<(string Container, string Output, string? Identity, IReadOnlyList<string> Writes)> outputs) =>
+        new(outputs
+            .GroupBy(row => row.Container, StringComparer.OrdinalIgnoreCase)
+            .Select(group => (group.Key, Files: new SortedDictionary<string, string[]>(group
+                .GroupBy(row => row.Identity ?? "name:" + row.Output, StringComparer.OrdinalIgnoreCase)
+                .Select(output => (output.First().Output, Writes: output.SelectMany(row => row.Writes).Select(ext => ext.Trim().TrimStart('.').ToUpperInvariant()).Where(ext => ext.Length > 0).Distinct()))
+                .SelectMany(output => output.Writes.Select(ext => (Ext: ext, output.Output)))
+                .GroupBy(row => row.Ext, StringComparer.Ordinal)
+                .Where(file => file.Count() > 1)
+                .ToDictionary(file => file.Key, file => file.Select(row => row.Output).OrderBy(name => name, StringComparer.Ordinal).ToArray()), StringComparer.Ordinal)))
+            .Where(group => group.Files.Count > 0)
+            .ToDictionary(group => group.Key, group => group.Files, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Name-keyed form: rows with the same container and output name are one output.</summary>
     public static SortedDictionary<string, string[]> SharedValidationContainers(IEnumerable<(string Container, string Output)> validationOutputs) =>
         SharedValidationContainers(validationOutputs.Select(row => (row.Container, row.Output, (string?)null)));

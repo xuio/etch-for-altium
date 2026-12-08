@@ -252,6 +252,7 @@ static int Run(string[] args)
                     ["family"] = member.Family, ["type"] = member.Type, ["category"] = member.Category, ["generator"] = member.Generator, ["view"] = member.View,
                     ["source"] = member.Source, ["medium_kind"] = member.MediumKind, ["medium"] = member.Medium, ["record"] = member.Record,
                     ["aliases"] = new JsonArray((member.Aliases ?? []).Select(alias => (JsonNode?)alias).ToArray()),
+                    ["writes"] = new JsonArray((member.Writes ?? []).Select(ext => (JsonNode?)ext).ToArray()),
                     ["settings"] = new JsonArray((member.Settings ?? []).Select(setting => (JsonNode?)new JsonObject { ["name"] = setting.Name, ["multi"] = setting.Multi, ["values"] = new JsonArray(setting.Values.Keys.Select(key => (JsonNode?)key).ToArray()) }).ToArray()),
                 }).ToArray());
                 var cases = new JsonArray();
@@ -686,13 +687,16 @@ static int Run(string[] args)
             }
             case "outjob-plan-rules":
             {
-                // --spec: {existing:[container], wanted:[container], validation:[{container, output, identity?}]}.
+                // --spec: {existing:[container], wanted:[container], validation:[{container, output, identity?}], files:[...]}.
                 var raw=ProviderDocuments.Read(Required(options,"spec"));
                 static string[] Names(JsonNode? node)=>(node as JsonArray??[]).Select(item=>item!.GetValue<string>()).ToArray();
                 var add=OutJobOutputPlanCore.ContainersToAdd(Names(raw["existing"]),Names(raw["wanted"]));
                 var shared=OutJobOutputPlanCore.SharedValidationContainers((raw["validation"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["container"]!.GetValue<string>(),item["output"]!.GetValue<string>(),item["identity"]?.GetValue<string>())));
                 var sharedNode=new JsonObject();foreach(var (key,value) in shared) sharedNode[key]=new JsonArray(value.Select(name=>(JsonNode?)name).ToArray());
-                Console.WriteLine(new JsonObject{{"add_containers",new JsonArray(add.Select(name=>(JsonNode?)name).ToArray())},{"shared_validation_containers",sharedNode}}.ToJsonString());return 0;
+                // files:[{container, output, identity?, writes:[ext]}] -> shared_output_files {container:{EXT:[output]}}.
+                var files=OutJobOutputPlanCore.SharedOutputFiles((raw["files"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["container"]!.GetValue<string>(),item["output"]!.GetValue<string>(),item["identity"]?.GetValue<string>(),(IReadOnlyList<string>)Names(item["writes"]))));
+                var filesNode=new JsonObject();foreach(var (key,value) in files){var exts=new JsonObject();foreach(var (ext,names) in value) exts[ext]=new JsonArray(names.Select(name=>(JsonNode?)name).ToArray());filesNode[key]=exts;}
+                Console.WriteLine(new JsonObject{{"add_containers",new JsonArray(add.Select(name=>(JsonNode?)name).ToArray())},{"shared_validation_containers",sharedNode},{"shared_output_files",filesNode}}.ToJsonString());return 0;
             }
             case "post-job-outcome":
             {

@@ -338,6 +338,7 @@ internal static class OutJobOutputsActions
     {
         var operations = new List<object>();
         RefuseSharedValidationContainers(wanted.Where(want => want.Member?.Family == "validation").Select(want => (want.Medium, want.View)));
+        RefuseSharedOutputFiles(wanted.Where(want => want.Member?.Writes is { Length: > 0 }).Select(want => (want.Medium, want.View, (string?)null, (IReadOnlyList<string>)want.Member!.Writes!)));
         opened = false;
         if (!File.Exists(path))
         {
@@ -368,6 +369,13 @@ internal static class OutJobOutputsActions
                 .Concat(outputers.Select((value, index) => (value, index))
                     .Where(row => Etch.ProviderData.OutputFamilyCore.Members.Any(member => member.Family == "validation" && Etch.ProviderData.OutputFamilyCore.SameGenerator(member, row.value.DM_GeneratorName())))
                     .SelectMany(row => validationContainers.Where(row.value.GetEnabledForOutputMedium).Select(container => (container, row.value.DM_ViewName(), (string?)("outputer:" + row.index))))));
+            // Outputs writing <project>.<ext>: wanted ones plus existing ones enabled in a wanted container, keyed like validation.
+            var fileContainers = wanted.Where(want => want.Member?.Writes is { Length: > 0 }).Select(want => want.Medium).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            RefuseSharedOutputFiles(wanted.Where(want => want.Member?.Writes is { Length: > 0 })
+                .Select(want => (want.Medium, want.View, (string?)(Match(outputers, want) is { } hit ? "outputer:" + outputers.IndexOf(hit) : "wanted:" + want.View), (IReadOnlyList<string>)want.Member!.Writes!))
+                .Concat(outputers.Select((value, index) => (value, index, writes: WritesOf(value.DM_GeneratorName())))
+                    .Where(row => row.writes.Length > 0)
+                    .SelectMany(row => fileContainers.Where(row.value.GetEnabledForOutputMedium).Select(container => (container, row.value.DM_ViewName(), (string?)("outputer:" + row.index), (IReadOnlyList<string>)row.writes)))));
             // One add-container per missing container, however many wanted outputs go into it.
             var toAdd = new HashSet<string>(Etch.ProviderData.OutJobOutputPlanCore.ContainersToAdd(media.Keys, wanted.Select(want => want.Medium)), StringComparer.OrdinalIgnoreCase);
             foreach (var want in wanted)
@@ -546,6 +554,17 @@ internal static class OutJobOutputsActions
         if (shared.Count > 0)
             throw new ApiException(422, "OUTJOB_VALIDATION_CONTAINER_SHARED", "One validation output per container: Altium's validation outputs in one folder overwrite each other's <project>.html report.", new { containers = shared });
     }
+
+    private static void RefuseSharedOutputFiles(IEnumerable<(string Container, string Output, string? Identity, IReadOnlyList<string> Writes)> outputs)
+    {
+        var shared = Etch.ProviderData.OutJobOutputPlanCore.SharedOutputFiles(outputs);
+        if (shared.Count > 0)
+            throw new ApiException(422, "OUTJOB_OUTPUT_FILE_SHARED", "Outputs in one container that write the same <project>.<ext> file overwrite each other; give each its own container.", new { containers = shared });
+    }
+
+    /// <summary>The extensions an existing outputer writes, from the family member with its generator (none when unknown).</summary>
+    private static string[] WritesOf(string? generator) =>
+        Etch.ProviderData.OutputFamilyCore.Members.FirstOrDefault(member => member.Writes is { Length: > 0 } && Etch.ProviderData.OutputFamilyCore.SameGenerator(member, generator))?.Writes ?? [];
 
     private static WS_Interfaces.IWSM_Outputer? Match(List<WS_Interfaces.IWSM_Outputer> outputers, Wanted want)
     {
