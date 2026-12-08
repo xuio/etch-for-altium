@@ -447,7 +447,7 @@ Total actions: **362**.
 | `pcb.mechanical.validate` | `available` | no | yes | Validate native model coverage plus Altium component-clearance and height DRC; require multi-view editor review for alignment and enclosure intent.; collision authority from the pcb.drc kind-24 pass only. |
 | `pcb.testpoints.allocate` | `available` | yes | yes | Deterministically allocate exposed existing native pads/vias as testpoints for required nets. |
 | `pcb.testpoints.inspect` | `available` | no | yes | Inspect native fabrication/assembly testpoint flags, geometry, obstruction and rule coverage. |
-| `pcb.testpoints.release` | `available` | yes | yes | Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other flags are refused. |
+| `pcb.testpoints.release` | `available` | yes | yes | Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other rows are refused. The board carries no etch mark on the flag, so a flag a human set on the same pad/via is cleared too. |
 | `pcb.testpoints.validate` | `available` | no | yes | Validate net coverage, physical access, minimum size and native fabrication testpoint rules. |
 | `workspace.messages` | `available` | no | yes | Return a filtered, paged snapshot of Altium's native Messages panel. |
 | `workspace.messages.clear` | `available` | yes | yes | Clear obsolete native Messages-panel entries with immediate count readback; job diagnostics preserve a bounded sample and artifact first. |

@@ -3556,7 +3556,7 @@
     },
     {
       "action": "pcb.testpoints.release",
-      "description": "Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other flags are refused.",
+      "description": "Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other rows are refused. The board carries no etch mark on the flag, so a flag a human set on the same pad/via is cleared too.",
       "effect": "write-design",
       "family": "validation",
       "maturity": "available",

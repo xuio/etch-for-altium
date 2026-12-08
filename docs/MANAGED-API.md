@@ -2760,6 +2760,17 @@ primitive TearDrop bit did not expose durable typed save/reopen state, so they
 are rejected rather than reported as supported. `pcb.testpoints.inspect`,
 `allocate` and `validate` use native fabrication/assembly pad/via flags,
 physical side accessibility, style/usage rules and optional native DRC.
+An `allocate` or `teardrops.apply` whose items are all already in place returns
+`status: "noop"` and writes nothing (the file keeps its hash). `teardrops.apply`
+repours pours on touched layers (`repour: "auto"|"never"`) and, with `drc: true`
+(default), runs the native DRC before and after; any new violation restores the
+original and fails with `422 TEARDROP_DRC_REGRESSION`. `pcb.testpoints.release`
+clears flags given rows of the allocate result's `chosen` list (net, x/y, side,
+optional family/ownership index); a row with no single matching pad/via refuses
+the whole call (`409 TESTPOINT_RELEASE_REFUSED`, nothing changed), and rows whose
+flag is already clear are no-ops. Limit: Altium stores only the flag, with no
+etch mark, so release cannot tell a flag a human set on the same pad/via from
+one etch set; it trusts the allocate receipt.
 
 `pcb.drill_pairs.inspect/apply` covers regular, microvia, backdrill and
 counterhole layer-pair topology. Apply supports merge and explicitly authorized

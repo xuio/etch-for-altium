@@ -329,7 +329,7 @@ internal static class CapabilityCatalog
         new("pcb.silkscreen.apply", "routing", "available", true, "Apply designator/comment autoposition, Altium's silkscreen clipping or collision-free designator placement (auto), with save/reopen readback."),
         new("pcb.testpoints.inspect", "validation", "available", false, "Inspect native fabrication/assembly testpoint flags, geometry, obstruction and rule coverage."),
         new("pcb.testpoints.allocate", "validation", "available", true, "Deterministically allocate exposed existing native pads/vias as testpoints for required nets."),
-        new("pcb.testpoints.release", "validation", "available", true, "Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other flags are refused."),
+        new("pcb.testpoints.release", "validation", "available", true, "Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other rows are refused. The board carries no etch mark on the flag, so a flag a human set on the same pad/via is cleared too."),
         new("pcb.testpoints.validate", "validation", "available", false, "Validate net coverage, physical access, minimum size and native fabrication testpoint rules."),
         new("pcb.drill_pairs.inspect", "pcb-construction", "available", false, "Inspect exact native regular, microvia, backdrill and counterhole layer-pair topology, plot flags and substack membership."),
         new("pcb.drill_pairs.apply", "pcb-construction", "available", true, "Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification; every pair needs {start_layer, stop_layer, kind} and a non-empty substack_ids (native layer-stack substack ids, as pcb.drill_pairs.inspect lists them)."),
