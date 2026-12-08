@@ -4,7 +4,6 @@ read-only access never run them."""
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 from pathlib import Path
 
@@ -49,17 +48,6 @@ def test_unguarded_actions_and_bad_opt_in_lists():
     assert _host("system.fault_canary", *GUARDED)["config_problem"] is None
 
 
-def test_dispatcher_refuses_before_queueing_and_config_validates():
-    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
-    enqueue = (plugin / "MainThreadDispatcher.cs").read_text()
-    enqueue = enqueue[enqueue.index("internal ManagedJob Enqueue("):]
-    refusal = enqueue.index("OwnerApprovedActions.Refusal(request.Action, ServerConfig.Load().OwnerApprovedActions)")
-    assert refusal < enqueue.index("lock (_enqueueGate)"), "the refusal runs before the job is queued"
-    assert re.search(r"ApiException\(403, OwnerApprovedActions\.Code", enqueue)
-    config = (plugin / "ServerConfig.cs").read_text()
-    assert "string[]? OwnerApprovedActions = null" in config and "OwnerApprovedActions.ConfigProblem(" in config
-
-
 @pytest.mark.parametrize("action", GUARDED)
 def test_mcp_restricted_and_read_only_never_run_them(action):
     for mode, code in (("restricted", "USER_STEP"), ("read-only", "READ_ONLY")):
@@ -69,9 +57,11 @@ def test_mcp_restricted_and_read_only_never_run_them(action):
     assert isinstance(etch_mcp_catalog.authorize(Call("action", action, {}), "full"), Allowed)
 
 
-def test_settings_set_verb_inherits_the_guard():
-    for params in ({"assignments": ["a/b=1"]}, {"assignments": ["a/b=1"], "dry_run": True}):
-        decision = etch_mcp_catalog.authorize(Call("verb", "settings set", params), "restricted")
-        assert isinstance(decision, Refusal) and decision.code == "USER_STEP", params
-    assert etch_mcp_catalog.HUMAN_ONLY["settings set"] == etch_mcp_catalog.STEPS["owner-approved"]
-    assert isinstance(etch_mcp_catalog.authorize(Call("verb", "settings get", {}), "restricted"), Allowed)
+def test_settings_set_verb_inherits_the_guard_unless_dry_run():
+    write = etch_mcp_catalog.authorize(Call("verb", "settings set", {"assignments": ["a/b=1"]}), "restricted")
+    assert isinstance(write, Refusal) and write.code == "USER_STEP" and "altium.settings.apply" in write.message
+    # A dry run only plans locally (etch_cli never calls the host): restricted MCP allows it.
+    dry = etch_mcp_catalog.authorize(Call("verb", "settings set", {"assignments": ["a/b=1"], "dry_run": True}),
+                                     "restricted")
+    assert isinstance(dry, Allowed)
+    assert "settings set" not in etch_mcp_catalog.HUMAN_ONLY

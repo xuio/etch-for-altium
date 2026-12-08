@@ -153,7 +153,7 @@ which always share one version number.
 
 ### Changed
 
-- Host-changing actions are off by default. `etch settings set` (also with `--dry-run`, over MCP in restricted mode) and any tool that runs `system.upgrade_gate.run` or `system.fault_canary`, including upgrade-gate maintenance runs, need the instance's `server.json` to list the action in `ownerApprovedActions`; otherwise the host refuses with `OWNER_APPROVAL_REQUIRED`. Enable with `windows\set-server-json-keys.ps1` (see STANDALONE.md); no restart needed.
+- Host-changing actions are off by default. `etch settings set` (over MCP in restricted mode as well) and any tool that runs `system.upgrade_gate.run` or `system.fault_canary`, including upgrade-gate maintenance runs, need the instance's `server.json` to list the action in `ownerApprovedActions`; otherwise the host refuses with `OWNER_APPROVAL_REQUIRED`. `etch settings set --dry-run` only plans locally and needs nothing. Enable with `windows\set-server-json-keys.ps1` (see STANDALONE.md); no restart needed.
 - MCP replies are compact by default; the full reply is one flag away. `etch_check` returns the first 20 DRC rows
   per PcbDoc (`by_rule` still counts every violation; `limit` sets the number, `full: true` returns every row and
   message). `etch_exec` and `etch_exec_read` take `verbose` (the full job or verb reply, as before, including live

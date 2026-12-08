@@ -1315,7 +1315,7 @@ VERBS: dict[str, dict] = {
     'job': _d('write-host', {"cancel": "value", "id": "handle", "wait": "value"}),
     'settings get': _d('read', {"engine": "value", "keys": "value"}),
     'settings set': _d('write-host', {"assignments": "value", "dry_run": "value"},
-                       reaches=[["altium.settings.apply"]]),
+                       reaches=[["altium.settings.apply", "unless:dry_run"]]),
     'dialog status': _d('read', {}),
     'dialog dismiss': _d('write-host', {}),
     'dialog clear': _d('write-host', {}),
