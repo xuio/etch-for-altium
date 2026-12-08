@@ -165,3 +165,11 @@ def test_cold_replan_closes_job_reopened_sheets_after_hash_check():
 
 def test_rollback_failure_keeps_apply_code_and_details():
     assert 'failure = "rollback-exception", apply_code = (error as ApiException)?.Code, apply_details = (error as ApiException)?.Details' in SWAP
+
+
+def test_fixture_health_maps_target_uids_to_pcb_like_the_plan():
+    health = _body(SWAP, "private static JsonObject SwapFixtureHealth(", "private static JsonArray PcbDifferentialPairEvidence(")
+    assert "var pcbUids = uids.Select(uid => PcbUid(context.Mirror, uid))" in health
+    assert 'pcbUids.Contains(StableUid(value["owner_source_unique_id"]' in health
+    assert 'uids.Contains(StableUid(value["owner_source_unique_id"]' not in health
+    assert "target_pad_rows" in health and "pcb_target_uids" in health

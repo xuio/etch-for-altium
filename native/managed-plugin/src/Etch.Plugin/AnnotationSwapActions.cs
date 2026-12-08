@@ -2296,7 +2296,9 @@ internal static partial class AnnotationSwapActions
         var pads = (JsonArray)plan["authorized_pad_net_set"]!.DeepClone();
         var padIds = pads.OfType<JsonObject>().Select(value => value["pad_unique_id"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var ownerRows = context.Mirror["pcb_pad_owner_readback"]!.AsArray().OfType<JsonObject>().Where(value => value["kind"]?.GetValue<string>() == "pad" && padIds.Contains(value["pad_unique_id"]?.GetValue<string>() ?? "")).ToArray();
-        var targetRows = ownerRows.Where(value => uids.Contains(StableUid(value["owner_source_unique_id"]?.GetValue<string>()))).ToArray();
+        // PCB pads carry the PCB component's source unique id, which can differ from the schematic one: map it the same way the plan does.
+        var pcbUids = uids.Select(uid => PcbUid(context.Mirror, uid)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var targetRows = ownerRows.Where(value => pcbUids.Contains(StableUid(value["owner_source_unique_id"]?.GetValue<string>()))).ToArray();
         var groupField = pairMode ? "pair_swap_id" : "pin_swap_id";
         var links = LinkState(context);
         var linksResolved = links.Issues.Length == 0;
@@ -2330,7 +2332,10 @@ internal static partial class AnnotationSwapActions
                 ownership_confirmed = ownershipConfirmed,
                 pads_bound = padsBound,
                 pads_unrouted = padsUnrouted,
-                planned_unroute_nets = plannedUnrouteNets.OrderBy(value => value, StringComparer.Ordinal).ToArray()
+                planned_unroute_nets = plannedUnrouteNets.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
+                pcb_target_uids = pcbUids.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
+                expected_swap_groups = expectedGroups.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
+                target_pad_rows = new JsonArray(ownerRows.Select(row => (JsonNode?)new JsonObject { { "pad_unique_id", row["pad_unique_id"]?.DeepClone() }, { "pad_name", row["pad_name"]?.DeepClone() }, { "owner_source_unique_id", row["owner_source_unique_id"]?.DeepClone() }, { "owner_part_id", row["owner_part_id"]?.DeepClone() }, { "swap_id_pad", row["swap_id_pad"]?.DeepClone() } }).ToArray())
             });
         return new JsonObject { { "status", "passed" }, { "pair_mode", pairMode }, { "schematic_update_method", updateMethod }, { "component_links_resolved", linksResolved }, { "schematic_swap_groups_advertised", groupsAdvertised }, { "pcb_swap_groups_advertised", pcbGroupsAdvertised }, { "pcb_pad_mapping_complete", padMappingComplete }, { "explicit_net_labels_present", labelsPresent }, { "two_ended_target_nets", twoEndedTargetNets }, { "target_net_topology", targetNetTopology }, { "native_differential_pair_objects", nativePairObjects }, { "typed_pad_ownership_confirmation", ownershipConfirmed }, { "ownership_authority", "native IPCB_Component.Internal_Getstate_PadByName identity + IPCB_Pad owner-part mapping" }, { "verification_level", plan["verification_level"]!.DeepClone() }, { "authorized_pad_count", pads.Count }, { "pads_net_bound", padsBound }, { "pads_unrouted", padsUnrouted }, { "parts", parts }, { "authorized_pads", pads } };
     }
