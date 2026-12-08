@@ -1,0 +1,102 @@
+"""design.annotation_swap routed_copper=unroute and sync_preflight scoping; schematic.pin_swap_groups guards.
+
+Source-level contracts (the native paths need a live Altium instance)."""
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
+SWAP = (PLUGIN / "AnnotationSwapActions.cs").read_text()
+ECO = (PLUGIN / "PcbEcoActions.cs").read_text()
+GROUPS = (PLUGIN / "SchematicPinSwapGroupActions.cs").read_text()
+LINKS = (PLUGIN / "SchematicComponentLinkActions.cs").read_text()
+
+
+def _body(source, start, end):
+    body = source[source.index(start):]
+    return body[:body.index(end)]
+
+
+def test_routed_copper_policy_blockers_are_named():
+    assert 'Blocker("ROUTED_COPPER_POLICY_INVALID", routedCopper)' in SWAP
+    assert re.search(r'routedCopper == "unroute" && .*!= "typed-pad-net"\)\s*\n\s*blockers\.Add\(Blocker\("ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED"', SWAP)
+
+
+def test_plan_lists_unroute_copper_and_blocks_what_apply_would_refuse():
+    plan = SWAP[SWAP.index("private static JsonObject BuildPlan("):]
+    census = plan.index("NetCopperCensus(board, unrouteNets)")
+    assert census < plan.index('plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);')
+    assert 'plan["unroute_copper"] = rows;' in plan
+    # Same code as the apply-time refusal, so a 0-blocker plan does not fail at apply on poured nets.
+    assert 'Blocker("TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED"' in plan
+    assert 'Blocker("PCB_SWAP_UNROUTE_LOCKED_ROUTING"' in plan
+
+
+def test_census_classifies_fixed_and_locked_copper():
+    census = _body(SWAP, "private static Dictionary<string, NetCopper> NetCopperCensus(", "\n    }\n")
+    for kind in ('"fill"', '"region"', '"polygon"'):
+        assert kind in census
+    assert "GetState_InPolygon() || primitive.GetState_InComponent()" in census
+    assert "!primitive.GetState_Moveable()" in census
+    assert "internal int Fixed => Fill + Region + Polygon + Owned;" in SWAP
+
+
+def test_exec_validates_every_target_before_unrouting():
+    body = _body(SWAP, "private static JsonObject ExecuteTypedPadNets(", "private static PinSwapCommandScope BeginPinSwapCommandScope(")
+    unroute = body.index("UnrouteDeclaredNets(server, board, context, operations)")
+    assert body.index("targets.Add(") < unroute < body.index("SetState_Net(")
+    assert body.index('"PCB_SWAP_TARGET_LINK_INVALID"') < unroute
+    assert body.index('"PCB_SWAP_PAD_NET_INVALID"') < unroute
+    assert body.count("UnrouteDeclaredNets(") == 1
+
+
+def test_unroute_removes_only_free_unlocked_routing_and_verifies():
+    body = _body(SWAP, "private static JsonObject UnrouteDeclaredNets(", "private static Dictionary<string, int> DrcRuleProfile(")
+    assert "Removable((PCB.IPCB_Primitive)value)" in body
+    assert '"PCB_UNROUTE_INCOMPLETE"' in body
+    assert "!value.GetState_InPolygon() && !value.GetState_InComponent() && value.GetState_Moveable()" in SWAP
+
+
+def test_drc_gate_exempts_only_unrouted_rows_between_declared_pads():
+    assert "VerifyDrcNonRegression(preflightDrc, drcJson, DeclaresUnroute(operations) ? UnroutePadIds(saved) : null)" in SWAP
+    gate = _body(SWAP, "private static JsonObject VerifyDrcNonRegression(", "private static IEnumerable<JsonObject> Rows(")
+    assert "unroutedIdentities" not in gate
+    assert "DeclaredUnroutedRow(row, unroutePadIds)" in gate
+    row = _body(SWAP, "internal static bool DeclaredUnroutedRow(", "/// <summary>Board pads")
+    assert "ids.Length > 0 && ids.All(" in row
+
+
+def test_sync_preflight_policy_is_plan_bound_and_scoped():
+    assert '"sync_preflight", "plan_path", "artifact_path");' in SWAP
+    assert 'plan["sync_preflight"] = syncPreflight;' in SWAP
+    assert 'SyncPreflightPolicy(saved["sync_preflight"]?.GetValue<string>())' in SWAP
+    policy = _body(SWAP, "internal static string SyncPreflightPolicy(", "};")
+    assert '"refuse"' in policy and '"keep-unrelated"' in policy and '"SYNC_PREFLIGHT_POLICY_INVALID"' in policy
+    assert '"SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED"' in SWAP
+    # Missing impact data counts as connectivity (conservative): such a difference still refuses.
+    assert ")?.Any(value => string.Equals(value?.GetValue<string>(), \"connectivity\", StringComparison.OrdinalIgnoreCase)) != false;" in SWAP
+    assert "ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds)" in SWAP
+    assert "UnrelatedSourceDifferenceIds(syncArtifact, keptDifferenceIds)" in SWAP
+
+
+def test_update_schematics_skips_kept_differences():
+    body = _body(ECO, "internal static NativeSyncApplyResult ApplyCompiledAllToSchematic(", "private static object SyncCheckCore(")
+    assert "IReadOnlySet<string>? keptDifferenceIds = null" in body
+    assert "foreach (var index in unsupported.Concat(kept))" in body
+    assert "var expectedActionCount = count - unsupported.Length - kept.Length;" in body
+
+
+def test_pcb_uid_is_memoized_per_mirror():
+    assert "PcbUidCache.GetOrCreateValue(mirror).GetOrAdd(uid" in SWAP
+
+
+def test_pin_swap_group_keys_and_filters():
+    assert "var key = (uid.ToUpperInvariant(), Required(pin, \"designator\"));" in GROUPS
+    assert "component.GetState_UniqueId()!.ToUpperInvariant()" in GROUPS
+    assert 'JsonFields.Strings(parameters, "stable_ids")' in GROUPS
+
+
+def test_rollback_clears_modified_before_close():
+    for source in (GROUPS, LINKS):
+        catch = source[source.index("catch (Exception error)"):]
+        assert catch.index("SetModified(false)") < catch.index("Close(client, path);")
