@@ -2725,6 +2725,7 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "designators": "value",
         "drc": "value",
         "expected_sha256": "handle",
         "path": "design-doc",
