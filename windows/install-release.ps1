@@ -142,6 +142,9 @@ try{
     $actions=Get-Content -Raw -LiteralPath (Join-Path $payload 'generated\actions.json')|ConvertFrom-Json
     $available=@($actions.actions.action);$missing=@($compatibility.required_actions|Where-Object{$_-notin$available})
     if($missing){throw "Package omits required actions: $($missing-join', ')"}
+    # A per-instance host build must be pin-aware (the same marker install-plugin.ps1 checks): an older release runs
+    # its own installer, which knows no -InstanceId, and pinned it would break the host lookups. Refuse before any change.
+    if($InstanceId -and -not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $payload 'plugin\Etch.Plugin.dll'))).Contains('AbandonFailedStart')){throw "Release $($manifest.release_id) predates per-instance host pins; it can only be installed as the shared build. Nothing was changed."}
     if(-not $StageOnly){
         # Protect %ProgramData%\Etch and the data root BEFORE anything is written below them (refuses a foreign owner).
         $null=& (Get-EtchVerifiedScript $payload $manifest 'windows/install-plugin.ps1') -ProtectRootsOnly -RuntimeUser $RuntimeUser

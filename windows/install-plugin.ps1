@@ -316,6 +316,28 @@ else{
     $registry=$candidates[0]
 }
 if($Previous -and -not $InstanceId){throw '-Previous goes with -InstanceId.'}
+# Per-instance host pins need pin-aware builds on both sides. The registered (shared) Etch.Plugin.dll loads the pin, the
+# pinned build runs next to it, and an older build (1.8.4 and before) does neither: it ignores pins, and pinned it
+# breaks the single-host lookups. "Pin-aware" = the build carries the failed-pinned-start release hook (the loader and
+# the active-host rule came with it). All three checks run before anything (ACLs included) is changed.
+function Test-EtchHostReadsPins([string]$Dll){[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Dll)).Contains('AbandonFailedStart')}
+function Assert-EtchRegisteredHostReadsPins{
+    $items=@(([xml][IO.File]::ReadAllText($registry.FullName)).Extensions.Item|Where-Object{$_.HRID -eq $hrid}|ForEach-Object{"$($_.Path)"})
+    if($items.Count -ne 1){throw "No single registered $hrid release in $($registry.FullName); no pin was written."}
+    $dll=Join-Path $items[0] "$hrid.dll"
+    if(-not(Test-Path -LiteralPath $dll -PathType Leaf)){throw "The registered $hrid release $($items[0]) has no $hrid.dll; no pin was written."}
+    if(-not(Test-EtchHostReadsPins $dll)){throw "The registered shared host build $($items[0]) predates per-instance host pins and would ignore a pin; do one shared install of a pin-aware build first. No pin was written."}
+}
+$hostSource=Join-Path $BuildOutput "$hrid.dll"
+if(-not $Previous -and (Test-Path -LiteralPath $hostSource -PathType Leaf)){
+    if($InstanceId){
+        if(-not(Test-EtchHostReadsPins $hostSource)){throw "The build to pin ($hostSource) predates per-instance host pins: pinned next to the registered build it would break the host lookups. Pin a pin-aware build; nothing was changed."}
+        Assert-EtchRegisteredHostReadsPins
+    } else {
+        $pinned=@(Get-ChildItem -LiteralPath (Join-Path $programDataEtch 'host-pins') -Filter '*.json' -File -ErrorAction SilentlyContinue|Where-Object{$_.BaseName -notmatch '\.'}|ForEach-Object BaseName)
+        if($pinned.Count -and -not(Test-EtchHostReadsPins $hostSource)){throw "Instance(s) $($pinned -join ', ') have a host pin, and this build predates per-instance host pins: as the shared build it would silently drop every pin. Unpin them first (install -InstanceId <id> -Unpin) or install a pin-aware build. Nothing was changed."}
+    }
+}
 # A shared install switches the one registry entry every instance loads at start: all Altium processes must be closed.
 # A per-instance install (-InstanceId) never touches the registry, so the other instances keep running.
 if (-not $InstanceId -and (Get-Process -Name X2 -ErrorAction SilentlyContinue)) { throw 'Close Altium before installing the managed plugin.' }
@@ -357,15 +379,6 @@ if($InstanceId){
         $null=Write-EtchTextNoFollow $ReceiptPath ($receipt|ConvertTo-Json -Depth 6)
         $receipt|ConvertTo-Json -Depth 6
     }
-    # A pin is read only by a registered Etch.Plugin.dll that has the pin loader (HostPin/HostPinCore); an older
-    # registered build (1.8.4 and before) ignores it and the instance would keep the shared build. Refuse before writing.
-    function Assert-EtchRegisteredHostReadsPins{
-        $items=@(([xml][IO.File]::ReadAllText($registry.FullName)).Extensions.Item|Where-Object{$_.HRID -eq $hrid}|ForEach-Object{"$($_.Path)"})
-        if($items.Count -ne 1){throw "No single registered $hrid release in $($registry.FullName); no pin was written."}
-        $dll=Join-Path $items[0] "$hrid.dll"
-        if(-not(Test-Path -LiteralPath $dll -PathType Leaf)){throw "The registered $hrid release $($items[0]) has no $hrid.dll; no pin was written."}
-        if(-not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll)).Contains('HostPinCore')){throw "The registered shared host build $($items[0]) predates per-instance host pins and would ignore a pin; do one shared install of a pin-aware build first. No pin was written."}
-    }
     $currentPin=Read-EtchHostPin $pinPath
     if($Previous){
         $previousPin=Read-EtchHostPin $previousPinPath
@@ -388,7 +401,7 @@ if($InstanceId){
         return Write-EtchHostPinReceipt 'unpinned' $null $currentPin.release_id
     }
 }
-$dllSource=Join-Path $BuildOutput "$hrid.dll"
+$dllSource=$hostSource
 if(-not (Test-Path -LiteralPath $dllSource)){throw "Managed extension DLL not found: $dllSource"}
 $workerSource=Join-Path $BuildOutput 'Etch.Worker.dll'
 if(-not (Test-Path -LiteralPath $workerSource)){throw "Reloadable worker DLL not found: $workerSource"}

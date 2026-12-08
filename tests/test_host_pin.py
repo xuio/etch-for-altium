@@ -228,7 +228,7 @@ def test_doctor_host_build_row():
 
 def test_install_plugin_instance_path_leaves_registry_and_other_instances_alone():
     text = (WINDOWS / "install-plugin.ps1").read_text(encoding="utf-8")
-    block = text[text.index("if($InstanceId){\n    # Host pin paths"):text.index("$dllSource=Join-Path $BuildOutput")]
+    block = text[text.index("if($InstanceId){\n    # Host pin paths"):text.index("$dllSource=$hostSource")]
     install = text[text.index("if($InstanceId){\n    Assert-EtchRegisteredHostReadsPins"):text.index("$extensionRoot = Join-Path")]
     assert "if (-not $InstanceId -and (Get-Process -Name X2" in text
     for part in (block, install):
@@ -266,7 +266,7 @@ def test_instance_install_refuses_when_the_registered_build_cannot_read_pins():
     assert install.index("Assert-EtchRegisteredHostReadsPins") < install.index("New-EtchDirectoryNoLink $folder")
     swap = plugin[plugin.index("        if($previousPin){"):plugin.index("        if(-not $currentPin){throw")]
     assert swap.index("Assert-EtchRegisteredHostReadsPins") < swap.index("Write-EtchFileNoFollow $pinPath")
-    assert ".Contains('HostPinCore')" in plugin and "No pin was written." in plugin
+    assert "No pin was written." in plugin
     # The dev install refuses from the running instance's health before any process is stopped or anything unpacked.
     dev = (WINDOWS / "etch-dev-install-host.ps1").read_text(encoding="utf-8")
     guard = dev.index("$before.PSObject.Properties['host_build']")
@@ -304,3 +304,33 @@ def test_dev_install_never_leaves_the_named_instance_stopped():
     catch = wrapped[wrapped.index("catch { if ($InstanceId)"):wrapped.index("\n", wrapped.index("catch {"))]
     assert stop < dev.index("try { $installOutput")
     assert "Start-ScheduledTask -TaskName $waitTask" in catch and dev.index("$waitTask = $launchTask") < stop and catch.count("throw") == 2
+
+
+PIN_MARKER = "AbandonFailedStart"
+PLUGIN_DLL = ROOT / "native/managed-plugin/src/Etch.Plugin/bin/Release/net8.0-windows/Etch.Plugin.dll"
+
+
+def test_pin_aware_marker_is_in_the_built_host_and_names_the_release_hook():
+    # The installers decide "pin-aware" by this ASCII marker in Etch.Plugin.dll (the failed-start release hook, which
+    # came with the loader and the active-host rule). Check it against a real build, not only the script text.
+    plugin = (WINDOWS / "install-plugin.ps1").read_text(encoding="utf-8")
+    release = (WINDOWS / "install-release.ps1").read_text(encoding="utf-8")
+    assert f".Contains('{PIN_MARKER}')" in plugin and f".Contains('{PIN_MARKER}')" in release
+    assert f"internal static void {PIN_MARKER}()" in (SRC / "Etch.Plugin/AutomationModule.cs").read_text(encoding="utf-8")
+    if not PLUGIN_DLL.exists():
+        pytest.skip("Etch.Plugin not built")
+    assert PIN_MARKER.encode("ascii") in PLUGIN_DLL.read_bytes()
+
+
+def test_pre_pin_builds_are_refused_before_anything_changes():
+    plugin = (WINDOWS / "install-plugin.ps1").read_text(encoding="utf-8")
+    checks = plugin[plugin.index("function Test-EtchHostReadsPins"):plugin.index("$RuntimeUser=Resolve-EtchRuntimeUser $RuntimeUser\n$null=Protect-EtchTree")]
+    # Pinning: the build being pinned AND the registered build must be pin-aware, checked before ACLs or files change.
+    instance = checks[checks.index("if($InstanceId){"):checks.index("} else {")]
+    assert "Test-EtchHostReadsPins $hostSource" in instance and "Assert-EtchRegisteredHostReadsPins" in instance
+    # Shared install: a pre-pin build is refused while any instance has a pin (it would drop them silently).
+    shared = checks[checks.index("} else {"):]
+    assert "'host-pins'" in shared and "-notmatch '\\.'" in shared and "Test-EtchHostReadsPins $hostSource" in shared
+    assert plugin.index("$hostSource=Join-Path $BuildOutput") < plugin.index("if (-not $InstanceId -and (Get-Process -Name X2")
+    release = (WINDOWS / "install-release.ps1").read_text(encoding="utf-8")
+    assert release.index(f".Contains('{PIN_MARKER}')") < release.index("-ProtectRootsOnly -RuntimeUser")
