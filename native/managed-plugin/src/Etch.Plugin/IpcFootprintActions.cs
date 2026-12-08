@@ -596,14 +596,18 @@ internal static class IpcFootprintActions
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
         var workspace = (IWorkspace?)(object?)DXP.GlobalVars.DXPWorkSpace
             ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is unavailable.");
-        var focused = IWorkspaceHelper.DM_FocusedDocument(workspace)
+        // The project-panel focus, else the editor's current view: a free PcbLib shown by design.show (no project)
+        // has no DM focus but is the PCB server's current library.
+        var focused = IWorkspaceHelper.DM_FocusedDocument(workspace);
+        var viewPath = focused is null ? WorkspaceActions.CurrentViewDocumentPath(client) : null;
+        var sourcePath = focused?.DM_FullPath() ?? viewPath
             ?? throw new ApiException(404, "FOCUSED_DOCUMENT_NOT_FOUND", "No focused Altium document is available.");
-        var sourcePath = focused.DM_FullPath();
-        if (!focused.DM_DocumentKind().Equals("PCBLIB", StringComparison.OrdinalIgnoreCase))
+        var focusedKind = focused?.DM_DocumentKind() ?? (sourcePath.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase) ? "PCBLIB" : Path.GetExtension(sourcePath));
+        if (!focusedKind.Equals("PCBLIB", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "FOCUSED_DOCUMENT_NOT_PCBLIB", "Focused document is not a PcbLib.", new
             {
                 sourcePath,
-                kind = focused.DM_DocumentKind()
+                kind = focusedKind
             });
         var server = PCB.GlobalVars.PCBServer
             ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");

@@ -21,3 +21,10 @@ def test_library_item_is_made_current_and_read_back_under_the_read_only_guard():
     show = SHOW[SHOW.index("internal static object Show("):]
     assert show.index("ReadOnlyDocumentGuard.Begin(") < show.index("ShowLibraryItem(path, library, target)") \
         < show.index("guard.Verify()")
+
+
+def test_finalize_focused_falls_back_to_the_current_view_for_a_free_pcblib():
+    ipc = (ROOT / "native/managed-plugin/src/Etch.Plugin/IpcFootprintActions.cs").read_text()
+    body = ipc[ipc.index("internal static object FinalizeFocused("):]
+    assert "var viewPath = focused is null ? WorkspaceActions.CurrentViewDocumentPath(client) : null;" in body
+    assert body.index("FOCUSED_DOCUMENT_NOT_PCBLIB") < body.index("SaveComponentWithLibrary(")
