@@ -102,7 +102,7 @@
       },
       {
         "action": "bom.validate",
-        "description": "Compile and reconcile BOM designators, fitted state, library identities and footprints against native logical parts and project variants.",
+        "description": "Compile and reconcile BOM designators, fitted state, library identities and footprints against native logical parts and project variants; reads a CSV BOM or etch's own bom.export JSON.",
         "family": "variant-bom",
         "maturity": "available",
         "mutating": false
@@ -326,7 +326,7 @@
       },
       {
         "action": "design.show",
-        "description": "Select and frame one known PCB/schematic object, object record or pcb.drc row in the live editor without hiding other documents; never runs DRC.",
+        "description": "Select and frame one known PCB/schematic object, object record or pcb.drc row in the live editor without hiding other documents (a PcbLib/SchLib: the named footprint/symbol made current); never runs DRC.",
         "family": "workspace",
         "maturity": "available",
         "mutating": false
@@ -927,6 +927,20 @@
         "mutating": true
       },
       {
+        "action": "multiboard.system.apply",
+        "description": "Apply a multiboard.system.plan (expected_sha256 + expected_plan_hash): create the modules, bind them to their child projects, import their entries from the child projects, draw the connections, then save, close/reopen and check the readback; any failure restores the MbsDoc byte-identical. Needs the overlay route (501 OPTIONAL_RE_NOT_IN_BUILD without it, 422 MULTIBOARD_SYSTEM_ROUTE_UNAVAILABLE when its canary fails).",
+        "family": "harness-multiboard",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "multiboard.system.plan",
+        "description": "Plan a declarative system diagram on the PrjMbd's MbsDoc: modules bound to child projects (position, size, title) and connections between module entries (direct/wire/cable/harness); lists the child connectors (parameter System=Connector), changes, conflicts and a plan_hash; an applied plan re-plans empty.",
+        "family": "harness-multiboard",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "outjob.activebom.create",
         "description": "Create and attach a native ActiveBOM document with project-hash guard, save/readback and rollback.",
         "family": "output",
@@ -935,7 +949,7 @@
       },
       {
         "action": "outjob.apply",
-        "description": "Legacy direct writer without a plan or approval; use design.outjob.plan/apply for managed changes. Configure an authored OutJob's target medium, output path, enabled generators, print order, variants and canonical page format through typed native output models.",
+        "description": "Legacy direct writer without a plan or approval; use design.outjob.plan/apply for managed changes. Configure an authored OutJob's target medium, output folder (a relative output_path is under the project folder; read back after save), enabled generators, print order, variants and canonical page format through typed native output models.",
         "family": "output",
         "maturity": "available",
         "mutating": true
@@ -970,14 +984,14 @@
       },
       {
         "action": "outjob.outputs.apply",
-        "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
+        "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families (netlist, report, validation, print; typed settings written to the configuration record and read back) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
         "family": "output",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "outjob.outputs.plan",
-        "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom): create the OutJob, attach it, bind the project, add or enable outputs; empty when nothing is missing. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
+        "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families with a type and typed settings (netlist: 20 netlisters; report: single pin nets, cross reference, hierarchy, board stack, test points; validation: DRC, ERC, differences, footprint comparison, BOM checks, configuration compliance, component states; print: assembly, PCB, drill, final, mask and plane prints, PCB 3D and harness prints to PDF): create the OutJob, attach it, bind the project, add or enable outputs, set settings; empty when nothing is missing. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
         "family": "output",
         "maturity": "available",
         "mutating": false
@@ -1152,7 +1166,7 @@
       },
       {
         "action": "pcb.drill_pairs.apply",
-        "description": "Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification.",
+        "description": "Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification; every pair needs {start_layer, stop_layer, kind} and a non-empty substack_ids (native layer-stack substack ids, as pcb.drill_pairs.inspect lists them).",
         "family": "pcb-construction",
         "maturity": "available",
         "mutating": true
@@ -1396,6 +1410,20 @@
         "mutating": false
       },
       {
+        "action": "pcb.reannotate.apply",
+        "description": "Write the planned PCB designators and back-annotate the SchDocs through the object APIs, save, reopen, read back and re-plan to empty; rollback from backups on any mismatch.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.reannotate.plan",
+        "description": "Positional PCB re-annotation plan (top then bottom, processing order, start index) with the back-annotation to the project's SchDocs by old designator.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.room.apply",
         "description": "Apply a conflict-free hash-bound reusable-room replication plan with rollback and close/reopen verification.",
         "family": "pcb",
@@ -1433,6 +1461,13 @@
       {
         "action": "pcb.routing.context",
         "description": "Read-only routing context for a caller that routes itself: unrouted connections with pad positions, the dominant width/clearance/via/diff-pair rules per net and layer from Altium's rule engine, copper layers, pads and nearby copper as compact tables (board frame, mm); etch does not route.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.routing.corridors",
+        "description": "Read-only free-corridor query for a caller that routes itself: per signal layer, the bands of offsets from a from-to line in which a straight track of the net's rule width (or width_mm) keeps the clearance rule to all other-net copper, keepouts and the board outline; each band with its bounding obstacles, a centreline, how many parallel tracks fit, and an ActualCheck re-check; own-net copper is no obstacle; etch does not route.",
         "family": "routing",
         "maturity": "available",
         "mutating": false
@@ -1496,6 +1531,13 @@
       {
         "action": "pcb.routing.tuning.plan",
         "description": "Read-only length-tuning plan per net (target_length_nm or match_net) or differential pair (shorter leg to the longer): native routed length, tolerance, noop/tune/retune/remove/blocked and the mitred accordion geometry that fits a straight track of the net with the clearance rule, other copper, keepouts and the board outline.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.routing.vias.suggest",
+        "description": "Read-only via-site suggestions next to pads or a pad row: per pad the legal through-via centres along each direction from the pad edge (rule via size, clearance to other-net copper, keepouts and the board outline, a clear straight escape track, no solder mask sliver), ranked by escape length, each re-checked with ActualCheck; rank-1 sites of earlier pads count as obstacles for later ones.",
         "family": "routing",
         "maturity": "available",
         "mutating": false
@@ -1872,8 +1914,22 @@
         "mutating": true
       },
       {
+        "action": "schematic.annotate.apply",
+        "description": "Write exactly the planned designators through the SCH object API, save, reopen, read every designator back and re-plan to empty; rollback from backups on any mismatch.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.annotate.plan",
+        "description": "Annotate schematics plan: old -> new designators for unannotated parts (or reset all / duplicates), processing order, locked designators kept, scope = listed SchDocs or a project's SchDocs.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "schematic.apply",
-        "description": "Backup-first SchDoc wire/bus/label/port/power/graphic authoring with safe-save, close/reopen read-back and rollback; T/Y junctions are persisted as wire topology by schematic.sheet_plan.apply.",
+        "description": "Backup-first SchDoc wire/bus/label/port/power/graphic/directive (No ERC, differential pair, parameter set, blanket, compile mask, note) authoring with safe-save, close/reopen read-back and rollback; T/Y junctions are persisted as wire topology by schematic.sheet_plan.apply.",
         "family": "schematic",
         "maturity": "available",
         "mutating": true
@@ -2005,8 +2061,36 @@
         "mutating": false
       },
       {
+        "action": "schematic.pin_swap_groups.apply",
+        "description": "Set swap groups on placed schematic pins (pin, part, part-pin and differential-pair swap IDs), hash-bound, with safe-save, close/reopen readback and byte-exact rollback.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.pin_swap_groups.inspect",
+        "description": "Read the swap groups of placed schematic pins (pin, part, part-pin and differential-pair swap IDs) without mutation.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "schematic.plan",
-        "description": "Hash-bound desired-state SchDoc primitive plan with stable-ID ownership and protected deletion.",
+        "description": "Hash-bound desired-state SchDoc primitive plan with stable-ID ownership and protected deletion; compare=true re-plans against the open sheet (noop/pending/conflict/missing per operation).",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "schematic.port_refs.apply",
+        "description": "Add or remove port cross references for the whole project through Altium's own Port Cross Reference command; hash-bound to the sheet set, checks the in-session readback, rolls back on mismatch. Session-only: Altium does not keep them in the saved sheets.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.port_refs.inspect",
+        "description": "Read every port of the project's schematic sheets with its in-session cross reference text (empty after a reload: Altium does not keep port cross references in the file), plus the sheet-set hash that schematic.port_refs.apply binds to.",
         "family": "schematic",
         "maturity": "available",
         "mutating": false
@@ -2070,6 +2154,20 @@
       {
         "action": "schematic.sheet_plan.validate",
         "description": "Validate org.etch.sheet-drawing-plan geometry, crossing doctrine, same-sheet net-label policy and hash-bound library publication without touching Altium.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "schematic.sheets.apply",
+        "description": "Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional DocumentNumber pattern), set shared title-block parameters and a local .SchDot template file reference (reference only: the drawn template is not refreshed) through the schematic API; hash-bound to the sheet set, saves only changed sheets, reopens and re-plans, rolls back on mismatch.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.sheets.inspect",
+        "description": "Read every project sheet's document parameters (SheetNumber, SheetTotal, DocumentNumber, title-block fields), local template file and template objects plus the sheet-set hash; with order/parameters/template_path it also returns the per-sheet re-plan and converged.",
         "family": "schematic",
         "maturity": "available",
         "mutating": false
@@ -2335,7 +2433,7 @@
       },
       {
         "action": "vcs.push",
-        "description": "Push the linked Git project through Altium's typed native Git VCS API; requires a configured SSH/HTTPS upstream (Altium rejects local push targets).",
+        "description": "Push the linked Git project through Altium's typed native Git VCS API; requires a configured upstream (SSH/HTTPS, or a local bare repository).",
         "family": "vcs",
         "maturity": "available-native-guarded",
         "mutating": true
@@ -2460,8 +2558,8 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:bfb86a73a8d740d58c10d568b52c4c6d4f7076a476a584c4cd7fc6f7dab28e21",
-    "host_sha256": "sha256:25b71d73593cef537d03d87055bb9fcda2fc3ec47bc38f245ca2207e19734ea1",
+    "content_hash": "sha256:3cf0a345a944e1d95d7f359c9ae83f469108be85a21edf5df1c21518251da17a",
+    "host_sha256": "sha256:9d6e2cc9882ee883f06e41daa9ffa24d3ef58d64f54302ca491ef98db9a65878",
     "native_modules": [
       {
         "name": "Altium.Dxf.dll",
@@ -2519,12 +2617,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:74559e95491f984e9769647ae590fcab2d6920cde7ecd3f75ef4d6e7441507e4",
+    "provider_data_sha256": "sha256:d1bed35f4233c0953fa09896be2370ad2a575669673e345fadb056edbabcb53c",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:6b25bb5a14e2e6f97ac2440dc1fdc9baefcc5c83cf51736e839a44b7d4e4bce4"
+    "worker_sha256": "sha256:970a09f8de83ad174111121f167c827ba95513c85286d885916650d7da257a86"
   },
-  "provider_fingerprint": "sha256:bfb86a73a8d740d58c10d568b52c4c6d4f7076a476a584c4cd7fc6f7dab28e21",
+  "provider_fingerprint": "sha256:3cf0a345a944e1d95d7f359c9ae83f469108be85a21edf5df1c21518251da17a",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
