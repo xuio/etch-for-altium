@@ -5,6 +5,17 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+- `etch --instance <id> dev install` installs a host build on one Altium instance and restarts only that
+  instance; `--previous` rolls it back. `install-release.ps1` / `install-plugin.ps1` take `-InstanceId`. The
+  build is pinned per instance (SHA-256 checked at Altium start); `/v1/health` reports `host_build` and
+  `etch doctor` adds a `host build` row (warn on mixed builds, fail when a pin was not loaded).
+
+### Fixed
+- A per-instance install refuses before stopping anything when the registered host build cannot read pins
+  or when `--previous` has no pin to restore, and starts the instance again if the install fails after the
+  stop. It probes the instance's own URL (`/instances/<id>`), not the host root.
+
 ## 1.8.4 - 2026-12-08
 
 ### Added

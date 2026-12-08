@@ -86,6 +86,34 @@ over ssh/scp, and a tunnel (`ssh -N -L 8766:127.0.0.1:8766 <user>@<host>`, then 
 `host_ssh`; `etch doctor` shows an `ssh` row only when one is configured. Daily use, setup and dialog
 recovery never use ssh.
 
+### One instance only: `etch dev install --instance <id>`
+
+On a host with several Altium instances, `etch --instance <id> dev install` puts a host build on that
+instance alone and restarts only its Altium; every other instance keeps its build and keeps running.
+`etch dev install` without a named instance is the shared install (all Altium processes closed first).
+
+- **Where it goes.** The build is copied to `%ProgramData%\Etch\host-builds\<release>\` (admin-only, never
+  rewritten) and pinned in `%ProgramData%\Etch\host-pins\<id>.json` with the SHA-256 of `Etch.Plugin.dll` and
+  `Etch.ProviderData.dll`. The instance's worker comes from the same build. The Altium extension registry and
+  the other instances' `server.json` files are not changed.
+- **Who reads the pin.** The registered (shared) host build loads the pinned build when that instance's
+  Altium starts. A registered build older than this feature ignores pins, so the install refuses until one
+  shared install of a pin-aware build has been done; nothing is stopped then.
+- **Restart.** Only the instance's own Altium process (from its `/v1/health`) is stopped, through its planned-
+  stop marker and scheduled task. If the install is refused after the stop, the instance is started again on
+  its previous build. The install waits until health reports the pinned release (`host_build.source` =
+  `instance-pin`).
+- **Rollback.** `etch --instance <id> dev install --previous` swaps back to the previous pin; with no
+  previous pin it removes the pin, so the instance runs the shared build again. Running it twice swaps back
+  and forth. Without any pin it refuses before stopping anything.
+- **Release equivalent.** `windows\install-release.ps1 -InstanceId <id>` (and `install-plugin.ps1
+  -InstanceId <id> [-Previous]`) pins a verified release the same way; receipt
+  `%ProgramData%\Etch\receipts\host-pin-<id>.json`.
+- **Checks.** `/v1/health` `host_build` lists the loaded release, its source (`shared` / `instance-pin`), the
+  registered release, this instance's pin and any pin error. `etch doctor` shows a `host build` row: ok on the
+  shared build, warn when instances run different builds (allowed), fail when a pin exists but was not loaded
+  (the instance fell back to the shared build). The row is absent on host builds without `host_build`.
+
 ## Plugin `server.json` keys (Altium side)
 
 The plugin reads `%ProgramData%\Etch\Plugin\server.json` (named instances:
