@@ -84,6 +84,12 @@ internal static class DraftsmanDrawingActions
         var journal = new JsonObject { { "schema", "org.etch.draftsman-drawing-journal" }, { "version", Version }, { "status", "prepared" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "backup_path", backup }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
         Stamp(journalPath, journal);
         var sourceHash = input.PcbPath is not null && File.Exists(input.PcbPath) ? QualifiedHash(input.PcbPath) : null;
+        // Draftsman resolves the bound board through the drawing's project: with the project closed, UpdateBoard on an
+        // existing drawing fails "Board ... is not available". Open the given project for the update and close it again
+        // afterwards (success or rollback) when this apply opened it.
+        var projectOpenedHere = !creating && input.ProjectPath is not null && OpenProjectForUpdate(client, input.ProjectPath);
+        try
+        {
         try
         {
             journal["status"] = "mutating";
@@ -141,6 +147,25 @@ internal static class DraftsmanDrawingActions
             catch (Exception rollback) { throw new ApiException(500, "DRAFTSMAN_ROLLBACK_FAILED", "Draftsman drawing apply and its rollback both failed.", new { apply_error = error.Message, rollback_error = rollback.Message, journal_path = journalPath }); }
             throw new ApiException(422, "DRAFTSMAN_DRAWING_APPLY_ROLLED_BACK", "Draftsman drawing apply failed; the document was restored.", new { error = error.Message, exception = error.GetType().FullName, at = error.StackTrace?.Split('\n').Take(3).Select(line => line.Trim()).ToArray(), code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, journal_path = journalPath, rollback_verified = true });
         }
+        }
+        finally
+        {
+            if (projectOpenedHere)
+                CloseProjectOpenedHere(client, input.ProjectPath!);
+        }
+    }
+
+    /// <summary>Opens the drawing's project for an update; true when it was not open before (the caller closes it again).</summary>
+    private static bool OpenProjectForUpdate(IClient client, string projectPath)
+    {
+        var opened = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+        return !JsonSerializer.SerializeToElement(opened, JsonOptions.Default).GetProperty("was_open").GetBoolean();
+    }
+
+    private static void CloseProjectOpenedHere(IClient client, string projectPath)
+    {
+        try { WorkspaceActions.CloseProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)); }
+        catch (Exception error) { AutomationModule.ReportActivity("draftsman.close-project", "Closing the project opened for the update failed: " + error.GetBaseException().Message); }
     }
 
     /// <summary>All sheets of a saved drawing to one PDF through the typed <c>IDrawingDocumentActions.ExportDocumentToPdfSilent</c>
@@ -331,10 +356,6 @@ internal static class DraftsmanDrawingActions
             applied.Add(new JsonObject { { "op", "create_document" } });
             Fault(++count, faultAfter);
         }
-        // Draftsman resolves the bound board through the drawing's project: with the project closed, UpdateBoard on an
-        // existing drawing fails "Board ... is not available". Open the given project first (a no-op when it is open).
-        if (input.ProjectPath is not null && File.Exists(input.Path))
-            _ = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = input.ProjectPath }, JsonOptions.Default));
         var model = Open(client, input.Path);
         var added = new List<(DrawingDocumentItem Item, JsonObject Entry)>();
         foreach (var operation in operations.OfType<JsonObject>())

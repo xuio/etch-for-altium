@@ -473,7 +473,8 @@ internal static class PcbTopologyActions
         // Teardrops Altium generated itself (Tools > Teardrops) carry the native TearDrop flag and are not etch-managed:
         // counted separately so an etch-managed count of 0 is never read as "the board has no teardrops".
         // managed is a subset of the same enumeration, so reference identity is exact here.
-        var native = all.Where(value => value.GetState_TearDrop() && !managed.Any(owned => ReferenceEquals(owned, value))).ToArray();
+        var managedIndexes = Enumerable.Range(0, all.Length).Where(index => managed.Any(owned => ReferenceEquals(owned, all[index]))).ToHashSet();
+        var native = Etch.ProviderData.BoardSweepCore.NativeTeardrops(all.Select(value => value.GetState_TearDrop()).ToArray(), managedIndexes).Select(index => all[index]).ToArray();
         static object[] By(IEnumerable<string?> keys) => keys.GroupBy(key => key ?? "", StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal)
             .Select(group => (object)new { name = group.Key, count = group.Count() }).ToArray();
         return InspectionArtifacts.Complete(parameters, new

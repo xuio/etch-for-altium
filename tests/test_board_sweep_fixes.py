@@ -19,7 +19,8 @@ def test_teardrops_inspect_counts_native_teardrops_separately():
     body = between(TOPOLOGY, "internal static object TeardropsInspect(", "internal static object TeardropsApply(")
     # The etch-managed fields keep their meaning (apply reads them back); native ones are a separate count.
     assert "teardrop_count = regions.Length" in body and "teardrops = regions" in body and 'teardrop_scope = "etch_managed"' in body
-    assert "value.GetState_TearDrop() && !managed.Any(owned => ReferenceEquals(owned, value))" in body
+    assert "managed.Any(owned => ReferenceEquals(owned, all[index]))" in body
+    assert "BoardSweepCore.NativeTeardrops(all.Select(value => value.GetState_TearDrop()).ToArray(), managedIndexes)" in body
     assert "native_teardrop_count = native.Length" in body
     for field in ["by_family = By(", "by_layer = By(", "net_count ="]:
         assert field in body, field
@@ -53,17 +54,24 @@ def test_dxf_export_goes_through_the_outjob_outputer_with_parser_readback():
     # Without a project the direct route refuses before the board is opened, naming the OutJob route.
     refusal = export.index('"DXF_EXPORT_NEEDS_OUTJOB"')
     assert refusal < export.index("IClientHelper.GetDocumentByPath(client, boardPath)")
-    body = between(EXCHANGE, "private static object ExportDxfOutJob(", "private static IEnumerable<string> DxfFiles(")
-    assert "OutJobActions.Run(" in body and '"DXF_EXPORT_MISSING"' in body and '"DXF_EXPORT_NO_LAYERS"' in body
-    assert body.index("var before = DxfFiles(") < body.index("OutJobActions.Run(") < body.index("NativeDxfImport.ReadLayers(path)")
-    layers = between(DXF, "internal static string[] ReadLayers(", "private static Dxf.IAcadBlock ModelBlock(")
-    assert "importer.Open(path)" in layers and "DisposeTeigha()" in layers
+    body = between(EXCHANGE, "private static object ExportDxfOutJob(", "private static (string Path, string Sha256, long WriteTicks)[] DxfFiles(")
+    assert "OutJobActions.Run(" in body and '"DXF_EXPORT_MISSING"' in body and '"DXF_EXPORT_EMPTY"' in body
+    assert body.index("var before = DxfFiles(") < body.index("OutJobActions.Run(") < body.index("BoardSweepCore.FreshDxfFiles(before, DxfFiles(outputDirectory))")
+    assert body.index("NativeDxfImport.ReadContent(") < body.index("BoardSweepCore.DxfHasContent(")
+    # No guessed outputer name in the route text, and the authority says the route is not live-proven yet.
+    assert "ExportDXF outputer" not in EXCHANGE and "'Export AutoCAD dwg/dxf PCB' output" in body and "not yet proven live" in body
+    content = between(DXF, "internal static (string[] Layers, int ModelSpaceEntities) ReadContent(", "private static Dxf.IAcadBlock ModelBlock(")
+    assert "importer.Open(path)" in content and "ModelBlock(importer).GetItemsCount()" in content and "DisposeTeigha()" in content
 
 
 DRAWING = (POC / "DraftsmanDrawingActions.cs").read_text()
 
 
 def test_draftsman_update_opens_the_project_and_names_an_unbound_board():
-    opened = DRAWING.index("_ = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = input.ProjectPath }")
-    assert opened < DRAWING.index("var model = Open(client, input.Path);")
+    apply = between(DRAWING, "internal static object Apply(", "private static bool OpenProjectForUpdate(")
+    opened = apply.index("var projectOpenedHere = !creating && input.ProjectPath is not null && OpenProjectForUpdate(client, input.ProjectPath);")
+    # Closed again in a finally around the whole mutate/readback/rollback, only when this apply opened it.
+    assert opened < apply.index("journal[\"status\"] = \"mutating\";") < apply.index("finally") < apply.index("if (projectOpenedHere)") < apply.index("CloseProjectOpenedHere(client, input.ProjectPath!)")
+    helper = between(DRAWING, "private static bool OpenProjectForUpdate(", "private static void CloseProjectOpenedHere(")
+    assert 'GetProperty("was_open").GetBoolean()' in helper and "WorkspaceActions.OpenProject(" not in between(DRAWING, "private static JsonArray Mutate(", "private static int ExportPdf(")
     assert '"DRAFTSMAN_BOARD_PROJECT_NOT_OPEN"' in DRAWING and 'error.GetType().Name == "InformationMessageException"' in DRAWING

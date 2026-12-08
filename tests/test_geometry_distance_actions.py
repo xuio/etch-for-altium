@@ -44,8 +44,8 @@ def test_locator_survives_reopen_through_the_geometry_key():
     assert locator.index("SelectionActions.Resolve(") < locator.index("ByGeometryKey(")
     assert "DISTANCE_TARGET_UNVERIFIABLE" not in SOURCE
     key = section("private static Target ByGeometryKey(", "// ---------------------------------------------------------------- gates")
-    assert "item.record.locator.fingerprint_sha256 == key" in key and "item.record.kind == target.kind" in key
-    assert key.index("matches.Length == 0") < key.index("matches.Length > 1") < key.index('"locator_geometry_key"')
+    assert "BoardSweepCore.KeyMatches(candidates.Select(item => (item.record.kind, item.record.locator.fingerprint_sha256)).ToArray(), target.kind, key)" in key
+    assert key.index('outcome == "not_found"') < key.index('outcome == "ambiguous"') < key.index('"locator_geometry_key"')
     assert '"DISTANCE_TARGET_AMBIGUOUS"' in key and '"DISTANCE_TARGET_NOT_FOUND"' in key and "eViolationObject" in key
     assert "resolved_by = new { first = a.Form, second = b.Form }" in SOURCE
     # The fingerprint the key relies on carries no GUID or unique id.

@@ -211,13 +211,15 @@ internal static class GeometryDistanceActions
     {
         var key = target.locator.fingerprint_sha256;
         var violation = (int)AltiumEnum.Value<PCB.TObjectId>("eViolationObject");
-        var matches = objects().Where(value => value.Internal_GetState_ObjectID() != violation)
-            .Select(value => (primitive: value, record: ObjectRecords.Pcb(board, value, path, sha)))
-            .Where(item => (target.kind is null || item.record.kind == target.kind) && item.record.locator.fingerprint_sha256 == key).Take(17).ToArray();
-        if (matches.Length == 0)
+        var candidates = objects().Where(value => value.Internal_GetState_ObjectID() != violation)
+            .Select(value => (primitive: value, record: ObjectRecords.Pcb(board, value, path, sha))).ToArray();
+        var matches = Etch.ProviderData.BoardSweepCore.KeyMatches(candidates.Select(item => (item.record.kind, item.record.locator.fingerprint_sha256)).ToArray(), target.kind, key)
+            .Take(17).Select(index => candidates[index]).ToArray();
+        var outcome = Etch.ProviderData.BoardSweepCore.KeyMatchOutcome(matches.Length);
+        if (outcome == "not_found")
             throw new ApiException(404, "DISTANCE_TARGET_NOT_FOUND", $"{field}.locator no longer resolves, by identity or by geometry key (the primitive was moved, edited or deleted).",
                 new { field, verdict, geometry_key = key });
-        if (matches.Length > 1)
+        if (outcome == "ambiguous")
             throw new ApiException(409, "DISTANCE_TARGET_AMBIGUOUS", $"{field}.locator geometry key matches {matches.Length}{(matches.Length > 16 ? "+" : "")} primitives; pass a fresh locator from pcb.query.",
                 new { field, verdict, geometry_key = key, candidates = matches.Take(16).Select(item => item.record).ToArray() });
         return new Target(field, matches[0].primitive, matches[0].record, "locator_geometry_key");

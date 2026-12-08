@@ -242,7 +242,7 @@ internal static class PcbExchangeActions
         try { command = ResolveCommand(client, aliases); }
         catch (ApiException error) when (format == "dxf" && error.Code == "NATIVE_EXCHANGE_COMMAND_NOT_REGISTERED")
         {
-            throw new ApiException(409, "DXF_EXPORT_NEEDS_OUTJOB", "This Altium registers no direct DXF export command; board DXF/DWG is exported by an OutJob's 'Export AutoCAD dwg/dxf PCB' output. The board was not opened.", new
+            throw new ApiException(409, "DXF_EXPORT_NEEDS_OUTJOB", "This Altium registers no direct DXF export command; board DXF/DWG is exported by a project OutJob's 'Export AutoCAD dwg/dxf PCB' output. The board was not opened.", new
             {
                 aliases,
                 route = "add an 'Export AutoCAD dwg/dxf PCB' output to a project OutJob in Altium's OutJob editor (outjob.outputs.apply cannot create this outputer yet), then pcb.export format=dxf with project_path, outjob_path, output_directory and output_medium"
@@ -284,8 +284,9 @@ internal static class PcbExchangeActions
         };
     }
 
-    /// <summary>Board DXF/DWG through a project OutJob's ExportDXF outputer (26.12 has no direct export process), then a
-    /// readback of every fresh .dxf/.dwg with the installed Altium.Dxf parser: the file must open and carry layers.</summary>
+    /// <summary>Board DXF/DWG through a project OutJob's 'Export AutoCAD dwg/dxf PCB' output (26.12 has no direct export
+    /// process), then a readback of every fresh .dxf/.dwg with the installed Altium.Dxf parser: the file must open and hold
+    /// a model-space entity or a layer besides the default 0. Not yet proven live on 26.12.</summary>
     private static object ExportDxfOutJob(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.export DXF OutJob params", "format", "project_path", "outjob_path", "output_directory", "output_medium", "variant_name");
@@ -293,14 +294,14 @@ internal static class PcbExchangeActions
         var request = new Dictionary<string, object?> { { "project_path", Required(parameters, "project_path") }, { "path", Required(parameters, "outjob_path") }, { "output_directory", outputDirectory }, { "output_kind", "folder" }, { "output_medium", Required(parameters, "output_medium") }, { "overwrite_existing", true }, { "open_output", false } };
         if (JsonFields.String(parameters, "variant_name") is { } variant)
             request["variant_name"] = variant;
-        var before = DxfFiles(outputDirectory).ToDictionary(path => path, Hash, StringComparer.OrdinalIgnoreCase);
+        var before = DxfFiles(outputDirectory).ToDictionary(file => file.Path, file => (file.Sha256, file.WriteTicks), StringComparer.OrdinalIgnoreCase);
         var run = OutJobActions.Run(client, JsonSerializer.SerializeToElement(request, JsonOptions.Default));
-        var fresh = DxfFiles(outputDirectory).Where(path => !before.TryGetValue(path, out var old) || old != Hash(path)).ToArray();
+        var fresh = Etch.ProviderData.BoardSweepCore.FreshDxfFiles(before, DxfFiles(outputDirectory));
         if (fresh.Length == 0)
-            throw new ApiException(422, "DXF_EXPORT_MISSING", "The OutJob ran but wrote no fresh .dxf/.dwg file; check that it holds an ExportDXF output in the given container.", new { output_directory = outputDirectory, run });
-        var files = fresh.Select(path => new { path, bytes = new FileInfo(path).Length, sha256 = Hash(path), layers = NativeDxfImport.ReadLayers(path) }).ToArray();
-        if (files.FirstOrDefault(file => file.layers.Length == 0) is { } empty)
-            throw new ApiException(422, "DXF_EXPORT_NO_LAYERS", "An exported DXF/DWG opens with no layers.", new { empty.path, run });
+            throw new ApiException(422, "DXF_EXPORT_MISSING", "The OutJob ran but wrote no fresh .dxf/.dwg file; check that it holds an 'Export AutoCAD dwg/dxf PCB' output in the given container.", new { output_directory = outputDirectory, run });
+        var files = fresh.Select(path => (path, content: NativeDxfImport.ReadContent(path))).Select(item => new { item.path, bytes = new FileInfo(item.path).Length, sha256 = Hash(item.path), layers = item.content.Layers, model_space_entities = item.content.ModelSpaceEntities }).ToArray();
+        if (files.FirstOrDefault(file => !Etch.ProviderData.BoardSweepCore.DxfHasContent(file.layers, file.model_space_entities)) is { } empty)
+            throw new ApiException(422, "DXF_EXPORT_EMPTY", "An exported DXF/DWG has no model-space entity and no layer besides the default 0.", new { empty.path, empty.layers, run });
         return new
         {
             status = "exported",
@@ -308,12 +309,13 @@ internal static class PcbExchangeActions
             output_directory = outputDirectory,
             files,
             outjob = run,
-            authority = "AD26 OutJob ExportDXF outputer through outjob.run plus Altium.Dxf parser readback of every fresh file (opens, layer table non-empty)"
+            authority = "an OutJob 'Export AutoCAD dwg/dxf PCB' output run through outjob.run, plus Altium.Dxf parser readback of every fresh file (model-space entity or a layer besides 0); this route is not yet proven live on 26.12"
         };
     }
 
-    private static IEnumerable<string> DxfFiles(string directory) => Directory.Exists(directory)
-        ? Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Where(path => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".dxf" or ".dwg")
+    private static (string Path, string Sha256, long WriteTicks)[] DxfFiles(string directory) => Directory.Exists(directory)
+        ? Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Where(Etch.ProviderData.BoardSweepCore.IsDxfOutput)
+            .Select(path => (path, Hash(path), File.GetLastWriteTimeUtc(path).Ticks)).ToArray()
         : [];
 
     private static (string Process, string Server, string Command, IReadOnlyDictionary<string, string> DefaultParameters) ResolveCommand(IClient client, string[] aliases)
