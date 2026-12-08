@@ -598,7 +598,8 @@ internal sealed class MainThreadDispatcher
                     job.TimingsMs["messages_after_and_diff"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                     stage.Restart();
                     profJob?.Stage("finalize");
-                    if (outcome == "succeeded" && FailsOnNativeMessageErrors(job.Action) && job.Messages.Delta.NewErrorCount > 0)
+                    if (outcome == "succeeded" && FailsOnNativeMessageErrors(job.Action) && job.Messages.Delta.NewErrorCount > 0
+                        && !TryReportValidationFindings(job, ref nativeResult))
                     {
                         outcome = "failed";
                         job.Error = new ApiError("NATIVE_MESSAGES_ERROR", "Altium reported one or more new native errors while the action was running.", new
@@ -771,6 +772,29 @@ internal sealed class MainThreadDispatcher
                 ahead++;
         }
         return null;
+    }
+
+    /// <summary>outjob.run whose new native errors all come from its own validation outputs (DRC/ERC/footprint
+    /// comparison findings): the run stays succeeded and the result carries them as <c>validation_findings</c>.</summary>
+    private static bool TryReportValidationFindings(ManagedJob job, ref object? nativeResult)
+    {
+        if (job.Action != "outjob.run" || nativeResult is null || job.Messages is null)
+            return false;
+        try
+        {
+            var node = nativeResult as System.Text.Json.Nodes.JsonObject ?? JsonSerializer.SerializeToNode(nativeResult) as System.Text.Json.Nodes.JsonObject;
+            var errors = job.Messages.Delta.NewErrors.Select(row => new Etch.ProviderData.ValidationFindingsCore.NativeError(row.MessageClass, row.Source, row.Text, row.Document)).ToArray();
+            if (node is null || Etch.ProviderData.ValidationFindingsCore.Classify(job.Action, node, job.Messages.Delta.NewErrorCount, errors) is not { } findings)
+                return false;
+            node["validation_findings"] = findings;
+            nativeResult = node;
+            return true;
+        }
+        catch (Exception error) when (error is NotSupportedException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            JobErrorLog.Write(job.Id, "validation-findings", error.ToString());
+            return false;
+        }
     }
 
     private static bool FailsOnNativeMessageErrors(string action) => action is "outjob.run" or "release.run" or "library.package.compile";

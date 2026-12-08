@@ -647,6 +647,14 @@ static int Run(string[] args)
                 var refusal=DocumentLifecycleCore.OpenedModifiedRefusal(raw["open_at_job_start"]?.GetValue<bool>()??throw new ArgumentException("open_at_job_start required"),raw["action_mutating"]?.GetValue<bool?>(),raw["hash_at_open"]?.GetValue<string>(),raw["hash_now"]?.GetValue<string>(),raw["fingerprint_at_open"]?.GetValue<string>(),raw["fingerprint_now"]?.GetValue<string>());
                 Console.WriteLine(new JsonObject{{"close_without_saving",refusal is null},{"refusal",refusal},{"ownership",refusal is null?DocumentLifecycleCore.OpenedModifiedDiscarded:null}}.ToJsonString());return 0;
             }
+            case "validation-findings":
+            {
+                // Input: {action, action_result, new_error_count, new_errors:[{message_class,source,text,document}]}.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var errors=(raw["new_errors"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new ValidationFindingsCore.NativeError(item["message_class"]?.GetValue<string>()??"",item["source"]?.GetValue<string>()??"",item["text"]?.GetValue<string>()??"",item["document"]?.GetValue<string>()??"")).ToArray();
+                var findings=ValidationFindingsCore.Classify(raw["action"]?.GetValue<string>()??"",raw["action_result"],raw["new_error_count"]?.GetValue<int>()??0,errors);
+                Console.WriteLine(new JsonObject{{"run_fails",findings is null},{"validation_findings",findings}}.ToJsonString());return 0;
+            }
             case "post-job-outcome":
             {
                 // Input: {action, check_details, action_result, result_spilled, starts:[{path,existed,length,last_write_utc}],
