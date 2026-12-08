@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.IO;
+using Etch.ProviderData;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -616,6 +617,9 @@ internal static class IpcFootprintActions
             {
                 sourcePath
             });
+        var libraryPath = PCB.IPCB_LibraryHelper.GetState_Board(library)?.GetState_FileName();
+        if (FocusedLibrarySource.Problem(sourcePath, libraryPath) is { } mismatch)
+            throw new ApiException(409, FocusedLibrarySource.Code, mismatch, new { sourcePath, libraryPath });
         var current = PCB.IPCB_LibraryHelper.GetState_CurrentComponent(library)
             ?? throw new ApiException(404, "FOCUSED_FOOTPRINT_NOT_FOUND", "The focused PcbLib has no current footprint.", new
             {

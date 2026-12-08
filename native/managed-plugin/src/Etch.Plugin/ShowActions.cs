@@ -1,4 +1,5 @@
 using System.IO;
+using Etch.ProviderData;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -18,8 +19,8 @@ internal static class ShowActions
 {
     private const string Schema = "org.etch.design-show";
     private const int RecordCap = 64;
-    private static readonly string[] PcbKinds = ["net", "pad", "component", "primitive", "drc-violation"];
-    private static readonly string[] SchKinds = ["schematic-pin", "schematic-component"];
+    private static readonly string[] PcbKinds = ShowTargetKinds.Pcb;
+    private static readonly string[] SchKinds = ShowTargetKinds.Sch;
 
     private sealed record Plan(string Strategy, bool IdentityResolved, object? LogicalIdentity, List<PCB.IPCB_Primitive> Select, List<PCB.IPCB_Primitive> Frame,
         int[]? StoredBounds, string? StaleReason, object? Detail);
@@ -37,16 +38,16 @@ internal static class ShowActions
             throw new ApiException(400, "FIELD_REQUIRED", "target");
         JsonFields.Only(target, "design.show target", "kind", "unique_id", "name", "designator", "pad", "owner_unique_id", "violation", "fallback_bounds_mm", "locator", "record");
         var kind = JsonFields.String(target, "kind") ?? throw new ApiException(400, "FIELD_REQUIRED", "target.kind");
-        var extension = Path.GetExtension(path).ToLowerInvariant();
-        var isPcb = extension == ".pcbdoc";
+        var documentKind = ShowTargetKinds.DocumentKind(path);
+        var isPcb = documentKind == "pcb";
         // Libraries: focus the PcbLib/SchLib and make the named footprint/symbol current (the state
         // ipc_footprint.finalize_focused and other focused-library actions start from).
-        var library = extension switch { ".pcblib" => "pcblib", ".schlib" => "schlib", _ => null };
-        if (!isPcb && library is null && extension != ".schdoc")
+        var library = documentKind is "pcblib" or "schlib" ? documentKind : null;
+        if (documentKind is null)
             throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path, new { allowed = new[] { ".PcbDoc", ".SchDoc", ".PcbLib", ".SchLib" } });
-        string[] allowedKinds = library switch { "pcblib" => ["footprint"], "schlib" => ["symbol"], _ => [.. (isPcb ? PcbKinds : SchKinds), "locator"] };
+        var allowedKinds = ShowTargetKinds.Allowed(documentKind);
         if (!allowedKinds.Contains(kind))
-            throw new ApiException(400, "SHOW_TARGET_KIND_INVALID", kind, new { document = library ?? (isPcb ? "pcb" : "sch"), allowed = allowedKinds });
+            throw new ApiException(400, "SHOW_TARGET_KIND_INVALID", kind, new { document = documentKind, allowed = allowedKinds });
 
         // A document etch opens is closed again by the job lifecycle unless retained, which would
         // leave nothing on screen; operator-open documents are inherited and stay as they are.

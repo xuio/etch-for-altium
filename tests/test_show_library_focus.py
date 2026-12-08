@@ -1,30 +1,31 @@
-"""design.show focuses a PcbLib/SchLib and makes the named footprint/symbol current (the headless setup for
-ipc_footprint.finalize_focused); PcbDoc/SchDoc keep their target kinds."""
-from pathlib import Path
+"""design.show accepts PcbLib/SchLib targets (footprint/symbol), and ipc_footprint.finalize_focused saves only when the
+PCB server's current library is the focused PcbLib."""
+import json
+import subprocess
 
-ROOT = Path(__file__).resolve().parents[1]
-SHOW = (ROOT / "native/managed-plugin/src/Etch.Plugin/ShowActions.cs").read_text()
+import pytest
 
-
-def test_library_extensions_and_target_kinds():
-    assert 'var library = extension switch { ".pcblib" => "pcblib", ".schlib" => "schlib", _ => null };' in SHOW
-    assert 'string[] allowedKinds = library switch { "pcblib" => ["footprint"], "schlib" => ["symbol"],' in SHOW
-    assert '"UNSUPPORTED_DOCUMENT_KIND", path, new { allowed = new[] { ".PcbDoc", ".SchDoc", ".PcbLib", ".SchLib" } }' in SHOW
+from providerdata_cli import ensure_cli
 
 
-def test_library_item_is_made_current_and_read_back_under_the_read_only_guard():
-    body = SHOW[SHOW.index("private static object ShowLibraryItem("):]
-    body = body[:body.index("\n    }\n") + 6]
-    assert "IPCB_LibraryHelper.SetState_CurrentComponent(pcbLib, component)" in body
-    assert "ISch_LibHelper.SetState_Current_SchComponent(schLib, component)" in body
-    assert '"SHOW_LIBRARY_ITEM_NOT_CURRENT"' in body
-    show = SHOW[SHOW.index("internal static object Show("):]
-    assert show.index("ReadOnlyDocumentGuard.Begin(") < show.index("ShowLibraryItem(path, library, target)") \
-        < show.index("guard.Verify()")
+def _rules(*args: str) -> dict:
+    run = subprocess.run(["dotnet", str(ensure_cli()), "review-rules", *args], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)
 
 
-def test_finalize_focused_falls_back_to_the_current_view_for_a_free_pcblib():
-    ipc = (ROOT / "native/managed-plugin/src/Etch.Plugin/IpcFootprintActions.cs").read_text()
-    body = ipc[ipc.index("internal static object FinalizeFocused("):]
-    assert "var viewPath = focused is null ? WorkspaceActions.CurrentViewDocumentPath(client) : null;" in body
-    assert body.index("FOCUSED_DOCUMENT_NOT_PCBLIB") < body.index("SaveComponentWithLibrary(")
+@pytest.mark.parametrize("path, kind, allowed", [
+    (r"C:\w\L.PcbLib", "pcblib", ["footprint"]),
+    (r"C:\w\L.SCHLIB", "schlib", ["symbol"]),
+    (r"C:\w\B.PcbDoc", "pcb", ["net", "pad", "component", "primitive", "drc-violation", "locator"]),
+    (r"C:\w\S.SchDoc", "sch", ["schematic-pin", "schematic-component", "locator"]),
+    (r"C:\w\P.PrjPcb", None, []),
+])
+def test_show_document_kinds_and_target_kinds(path, kind, allowed):
+    verdict = _rules("--path", path)
+    assert verdict["show_kind"] == kind and verdict["show_allowed"] == allowed
+
+
+def test_finalize_refuses_when_the_current_library_is_not_the_focused_one():
+    assert _rules("--focused", "/w/A.PcbLib", "--library", "/w/a.pcblib")["library_problem"] is None
+    assert "not the focused PcbLib" in _rules("--focused", "/w/A.PcbLib", "--library", "/w/B.PcbLib")["library_problem"]
+    assert "no file path" in _rules("--focused", "/w/A.PcbLib", "--library", "")["library_problem"]

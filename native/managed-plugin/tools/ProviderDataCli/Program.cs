@@ -44,6 +44,23 @@ static int Run(string[] args)
                     results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "review-rules":
+            {
+                // Pure rules behind finalize_focused (FocusedLibrarySource), close_documents (CloseDocumentRule) and
+                // design.show (ShowTargetKinds): --focused/--library, --stale/--modified/--force (true|false), --path.
+                string? One(string key) => options.TryGetValue(key, out var values) && values.Count > 0 ? values[0] : null;
+                var kind = One("path") is { } showPath ? ShowTargetKinds.DocumentKind(showPath) : null;
+                var allowed = new JsonArray();
+                foreach (var item in kind is null ? [] : ShowTargetKinds.Allowed(kind)) allowed.Add((JsonNode?)item);
+                Console.WriteLine(new JsonObject
+                {
+                    ["library_problem"] = options.ContainsKey("focused") || options.ContainsKey("library") ? FocusedLibrarySource.Problem(One("focused"), One("library")) : null,
+                    ["close"] = options.ContainsKey("modified") ? CloseDocumentRule.Decide(One("stale") == "true", One("modified") == "true", One("force") == "true") : null,
+                    ["show_kind"] = kind,
+                    ["show_allowed"] = allowed,
+                }.ToJsonString());
+                return 0;
+            }
             case "lifecycle-recovery":
             {
                 // LifecycleRecovery.Blocks: does the preflight --finding refuse --action?
