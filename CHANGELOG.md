@@ -12,9 +12,16 @@ which always share one version number.
   `validation` (DRC, ERC, differences, footprint comparison, configuration compliance, component states) and `print`
   (assembly, PCB, composite, drill, final, mask, power-plane and 3D prints of the board; harness wiring diagram and
   layout drawing), created from Altium's own registrations and read back. `outjob.apply` `output_path` sets the
-  container's output folder (relative = under the project folder), read back by `outjob.inspect`.
-- `outjob.run` returns the new native errors of its validation outputs as `validation_findings` and stays succeeded;
-  before, a validation run on a design with findings failed with `NATIVE_MESSAGES_ERROR`.
+  container's output folder (relative = under the project folder), read back by `outjob.inspect`; a relative folder
+  that leaves the project folder (`OUTPUT_PATH_OUTSIDE_PROJECT`), a folder rooted without a drive
+  (`OUTPUT_PATH_ROOTED_WITHOUT_DRIVE`) and a drive-relative folder (`OUTPUT_PATH_DRIVE_RELATIVE`) are refused.
+  `outjob.outputs.plan` / `apply` refuse a second validation output in one container
+  (`OUTJOB_VALIDATION_CONTAINER_SHARED`), because validation outputs in one folder overwrite each other's report.
+- `outjob.run` of a single validation output stays succeeded and returns that output's new native errors as
+  `validation_findings` when the run ran exactly one accepted validation output, every new error is that output's
+  own finding and the output wrote a fresh, non-empty report; before, a validation run on a design with findings
+  failed with `NATIVE_MESSAGES_ERROR`. Truncated or uncaptured Messages rows still fail the run, `[Fatal Error]`
+  rows never count as findings, and the failure names the reason in `details.validation_findings_refused`.
 
 - `pcb.routing.quality` and `etch pcb route quality`: a read-only routing quality report as raw metrics per net, net
   class and region (routed length against the Manhattan pad tree, vias, corners, acute corners, stubs, neck-downs,

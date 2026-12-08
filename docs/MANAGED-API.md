@@ -1406,7 +1406,10 @@ widen what a request may do.
   for managed changes) sets an authored OutJob's native target medium, output folder (`output_path`: the container's
   `OutputBasePath`, read back by `outjob.inspect` as `output_base_path`; a relative folder is under the project
   folder and the result reports the resolved full path; a folder that does not read back after save and reopen fails
-  with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED`), generator enable state,
+  with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED`; refused with 400 and `details.field: output_path` before anything is
+  written: a relative folder whose `..` leaves the project folder, `OUTPUT_PATH_OUTSIDE_PROJECT`; a folder rooted
+  without a drive such as `\out`, `OUTPUT_PATH_ROOTED_WITHOUT_DRIVE`; a drive-relative folder such as `C:out`,
+  `OUTPUT_PATH_DRIVE_RELATIVE`), generator enable state,
   print order, configuration-level variant and canonical paper kind with rollback and persisted
   close/reopen readback. `outjob.run` resolves and validates the typed native
   output model first. Folder media execute each enabled `IWSM_Outputer`
@@ -1435,12 +1438,18 @@ widen what a request may do.
   (a file under `BOM`, or named `Bill of Materials...` or `<BOM output name>-...`)
   is mandatory; absence fails with `BOM_OUTPUT_MISSING`. Newly added native
   Messages errors fail `outjob.run` with `NATIVE_MESSAGES_ERROR` even when the
-  process launcher returns, except validation findings: when every new error comes from a validation output of that
-  run (its output name or generator, for example `[Fatal Error] Footprint Comparison Report: Footprint Comparison
-  Validation failed`; compiler messages count only when the run's ERC output ran), the run stays `succeeded` and the
-  result carries `validation_findings` (`count`, `authority: native_messages`, `findings[]`: `source`,
-  `message_class`, `text`, `document`). Any other new error (for example compiler errors raised while a PDF
-  container compiles the project), or error rows that could not all be read, still fail the run. Template-free native folder BOM output is
+  process launcher returns, except proven validation findings. The run stays `succeeded` and the result carries
+  `validation_findings` (`count`, `authority: native_messages`, `findings[]`: `source`, `message_class`, `text`,
+  `document`) only when all of these hold: the run ran exactly one output, it was accepted and it is a validation
+  output; every new error is that output's own finding (its Messages source is the output's generator or view name,
+  never the OutJob's display name; for an ERC output also a compiler `[Error]` or `[Warning]` row whose document
+  belongs to the run's project); and the output wrote a fresh, non-empty report file in this run (`Status Report.Txt`
+  does not count). `[Fatal Error]` rows never count as findings. A truncated Messages delta (counts or rows cut off)
+  or a new error row that was not captured fails the run, as does any other new error (for example compiler errors
+  raised while a PDF container compiles the project); the failure's `details.validation_findings_refused` names
+  the reason (`messages_incomplete`, `not_single_validation_output`, `no_fresh_report`,
+  `error_not_from_validation_output`, ...). To get findings, give the validation output a container of its own
+  and run that container (`output_medium`). Template-free native folder BOM output is
   represented by persisted `General.BatchMode` (Altium 26.12: 0 CSV, 1 text,
   2 Excel .xlsx, 3 HTML, 4 XML with .xsl, 6 PDF; 5 and 7 write nothing); Excel-template output remains
   invalid when its template cannot be resolved. Real native
@@ -3968,7 +3977,11 @@ supported ones.
   list of `top|bottom`, written into the outputer's record over Altium's stock record and read back; drift is planned
   as `set-settings` with field, expected and current).
 - `validation` (6, `Folder Structure`): `drc`, `erc`, `differences`, `footprint-comparison`,
-  `configuration-compliance`, `component-states`. Their findings come back as `validation_findings` of `outjob.run`.
+  `configuration-compliance`, `component-states`. A run of exactly one of them returns its findings as
+  `validation_findings` of `outjob.run` (rules in the `outjob.run` section above). One validation output per
+  container: Altium's validation outputs in one folder overwrite each other's `<project>.html` report, so `plan` and
+  `apply` refuse a second validation output in a container (new ones or an existing one enabled there) with 422
+  `OUTJOB_VALIDATION_CONTAINER_SHARED` (`details.containers`); give each its own `container`.
 - `print` (11, container `PDF`; run it with `output_kind: pdf`): `assembly-drawings`, `pcb-prints`, `composite`,
   `drill-drawings`, `composite-drill-guide`, `final`, `mask-set`, `power-plane-set`, `pcb-3d-print` (the board) and
   `harness-wiring-diagram`, `harness-layout-drawing` (the harness project's `.WirDoc` / `.LdrDoc`).
