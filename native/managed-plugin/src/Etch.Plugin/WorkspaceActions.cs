@@ -379,7 +379,7 @@ internal static class WorkspaceActions
             }
             if (decision == "skip-modified")
             {
-                (decision == "skip-stale-modified" ? skippedStaleModified : skippedModified).Add(path);
+                skippedModified.Add(path);
                 continue;
             }
             IClientHelper.CloseDocument(client, document);
