@@ -85,6 +85,16 @@ which always share one version number.
 
 ### Fixed
 
+- `etch upgrade status` and `etch doctor` report the write qualification the plugin enforces. In remote mode they
+  used to lay the client's per-user record file (shared by every instance and etch version) over the plugin's
+  answer, so a family could show as qualified while the plugin refused writes with `ALTIUM_FAMILY_UNQUALIFIED`.
+  Every unqualified family now lists why (`why`: no maintainer list loaded, no list entry for this etch version on
+  this Altium build, entry without the family, list not recorded by the plugin, no self-test or manual record);
+  the status also names `maintainer_list` and `qualification_source`. A list the plugin refuses is reported
+  instead of failing the status.
+- `MODEL_ORIGIN_INVALID` and `MODEL_ROTATION_INVALID` name the field and the expected value.
+- Docs: `vcs.push` works with a local bare repository as upstream on Altium 26.12 (the catalogue and docs said
+  local push targets are rejected).
 - SchLib apply accepted footprint model names only without `/` (`RB8/3.5` is a valid Altium footprint name; the
   name is a record value in the SchLib, not a storage key), refused zero-size ellipses that Altium's own symbols
   contain, wrote unnamed pins as `0`, and treated an empty symbol description read back as unset as a mismatch.
