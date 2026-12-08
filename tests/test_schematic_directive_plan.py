@@ -37,6 +37,9 @@ def plan_cases():
     "omitted_field_non_default_is_pending", "omitted_field_default_is_noop", "apply_writes_what_compare_expects",
     "requested_field_wins", "note_fill_not_written", "unwritten_field_not_compared",
     "no_erc_whitespace_subset_is_empty", "no_erc_kinds_without_suppress_all_conflict",
+    "sheet_order_project_keeps_project_order", "sheet_order_name_sorts_file_names_case_free", "sheet_order_explicit_table",
+    "sheet_order_explicit_mismatch_refused", "sheet_order_unknown_or_conflict_refused", "sheet_parameters_numbering",
+    "sheet_parameters_without_numbering", "sheet_parameters_conflicts_refused", "sheet_parameter_state_table", "template_state_table",
 ])
 def test_schematic_directive_plan_case_passed(plan_cases, case):
     assert case in plan_cases

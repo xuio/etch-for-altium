@@ -155,4 +155,77 @@ internal static class SchematicDirectivePlan
             if (left.TryGetValue(key, out var count) && count > 0) left[key] = count - 1; else changed++;
         return Math.Max(changed, left.Values.Sum());
     }
+
+    // Sheet numbering (the Number Schematic Sheets result, computed by etch): order rule -> SheetNumber/SheetTotal.
+    internal static readonly string[] SheetOrders = ["project", "name", "explicit"];
+
+    internal static IReadOnlyList<string> OrderSheets(string order, IReadOnlyList<string> projectOrder, IReadOnlyList<string>? explicitNames)
+    {
+        static string Name(string path) => System.IO.Path.GetFileName(path.Replace('\\', '/'));
+        switch (order)
+        {
+            case "project":
+                if (explicitNames is { Count: > 0 })
+                    throw new ApiException(400, "SHEET_ORDER_CONFLICT", "sheet_order is only valid with order=explicit.");
+                return projectOrder;
+            case "name":
+                if (explicitNames is { Count: > 0 })
+                    throw new ApiException(400, "SHEET_ORDER_CONFLICT", "sheet_order is only valid with order=explicit.");
+                return projectOrder.OrderBy(Name, StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.Ordinal).ToArray();
+            case "explicit":
+                var names = (explicitNames ?? []).Select(name => name.Trim()).ToArray();
+                var byName = projectOrder.ToLookup(Name, StringComparer.OrdinalIgnoreCase);
+                var missing = projectOrder.Select(Name).Where(name => !names.Contains(name, StringComparer.OrdinalIgnoreCase)).ToArray();
+                var unknown = names.Where(name => !byName.Contains(name)).ToArray();
+                var duplicate = names.GroupBy(name => name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).Select(group => group.Key).ToArray();
+                if (missing.Length + unknown.Length + duplicate.Length > 0 || byName.Any(group => group.Count() > 1))
+                    throw new ApiException(400, "SHEET_ORDER_MISMATCH", "sheet_order must name every project sheet exactly once by file name.", new { missing, unknown, duplicate });
+                return names.Select(name => byName[name].Single()).ToArray();
+            default:
+                throw new ApiException(400, "INVALID_SHEET_ORDER", order, new { allowed = SheetOrders });
+        }
+    }
+
+    // Desired document parameters of one sheet: the shared title-block values plus the numbering fields.
+    // "{n}" in document_number becomes the sheet number; numbering fields cannot also be set by hand.
+    internal static SortedDictionary<string, string> DesiredSheetParameters(IReadOnlyDictionary<string, string> shared, int? number, int total, string? documentNumber)
+    {
+        var desired = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in shared)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key))
+                throw new ApiException(400, "INVALID_PARAMETER_NAME", "Parameter names must not be empty.");
+            desired[pair.Key.Trim()] = pair.Value;
+        }
+        var numbered = new[] { "SheetNumber", "SheetTotal" };
+        if (number is not null && desired.Keys.Any(key => numbered.Contains(key, StringComparer.OrdinalIgnoreCase)))
+            throw new ApiException(400, "NUMBERING_FIELD_CONFLICT", "SheetNumber/SheetTotal come from the order rule; do not pass them in parameters.");
+        if (documentNumber is not null && desired.ContainsKey("DocumentNumber"))
+            throw new ApiException(400, "NUMBERING_FIELD_CONFLICT", "DocumentNumber comes from document_number; do not pass it in parameters.");
+        if (documentNumber is not null && number is null)
+            throw new ApiException(400, "DOCUMENT_NUMBER_NEEDS_ORDER", "document_number needs an order rule.");
+        if (number is { } n)
+        {
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            desired["SheetNumber"] = n.ToString(culture);
+            desired["SheetTotal"] = total.ToString(culture);
+            if (documentNumber is not null)
+                desired["DocumentNumber"] = documentNumber.Replace("{n}", n.ToString(culture), StringComparison.Ordinal);
+        }
+        return desired;
+    }
+
+    // Re-plan state of one document parameter: names match case-insensitively (Altium's rule), values exactly.
+    internal static string SheetParameterState(IReadOnlyDictionary<string, string> actual, string name, string value) =>
+        !actual.TryGetValue(name, out var current) ? "create" : current == value ? "noop" : "update";
+
+    // Template state: the sheet's template file name against the requested one (path compare, case-insensitive,
+    // either slash); "" requested = no template wanted.
+    internal static string TemplateState(string? actualFileName, string? requested)
+    {
+        if (requested is null)
+            return "noop";
+        static string Norm(string? path) => (path ?? "").Trim().Replace('/', '\\');
+        return string.Equals(Norm(actualFileName), Norm(requested), StringComparison.OrdinalIgnoreCase) ? "noop" : requested.Length == 0 ? "remove" : "update";
+    }
 }

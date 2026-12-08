@@ -91,6 +91,37 @@ Case("changed_port_count_table", () =>
     && ChangedPortCount([("s1", "A", ""), ("s2", "B", "")], [("s1", "A", "x[1A]"), ("s2", "B", "")]) == 1
     && ChangedPortCount([("s1", "A", "x[1A]")], [("s1", "A", " x[1A] ")]) == 0
     && ChangedPortCount([("s1", "A", ""), ("s1", "A", "")], [("s1", "A", "")]) == 1);
+string[] sheetsInProject = [@"C:\w\Power.SchDoc", @"C:\w\b\adc.SchDoc", @"C:\w\Top.SchDoc"];
+Case("sheet_order_project_keeps_project_order", () => OrderSheets("project", sheetsInProject, null).SequenceEqual(sheetsInProject));
+Case("sheet_order_name_sorts_file_names_case_free", () => OrderSheets("name", sheetsInProject, []).SequenceEqual([sheetsInProject[1], sheetsInProject[0], sheetsInProject[2]]));
+Case("sheet_order_explicit_table", () => OrderSheets("explicit", sheetsInProject, ["top.schdoc", "Power.SchDoc", " adc.SchDoc"]).SequenceEqual([sheetsInProject[2], sheetsInProject[0], sheetsInProject[1]]));
+Case("sheet_order_explicit_mismatch_refused", () =>
+    Code(() => OrderSheets("explicit", sheetsInProject, ["Top.SchDoc", "Power.SchDoc"])) == "SHEET_ORDER_MISMATCH"
+    && Code(() => OrderSheets("explicit", sheetsInProject, ["Top.SchDoc", "Power.SchDoc", "adc.SchDoc", "x.SchDoc"])) == "SHEET_ORDER_MISMATCH"
+    && Code(() => OrderSheets("explicit", sheetsInProject, ["Top.SchDoc", "Top.SchDoc", "Power.SchDoc", "adc.SchDoc"])) == "SHEET_ORDER_MISMATCH"
+    && Code(() => OrderSheets("explicit", [@"C:\a\x.SchDoc", @"C:\b\x.SchDoc"], ["x.SchDoc", "x.SchDoc"])) == "SHEET_ORDER_MISMATCH");
+Case("sheet_order_unknown_or_conflict_refused", () => Code(() => OrderSheets("hierarchy", sheetsInProject, null)) == "INVALID_SHEET_ORDER"
+    && Code(() => OrderSheets("project", sheetsInProject, ["Top.SchDoc"])) == "SHEET_ORDER_CONFLICT");
+Case("sheet_parameters_numbering", () =>
+{
+    var desired = DesiredSheetParameters(new Dictionary<string, string> { ["Title"] = "Level", [" Revision "] = "2" }, 2, 5, "SL-{n}");
+    return desired["SheetNumber"] == "2" && desired["SheetTotal"] == "5" && desired["DocumentNumber"] == "SL-2" && desired["Title"] == "Level" && desired["revision"] == "2" && desired.Count == 5;
+});
+Case("sheet_parameters_without_numbering", () => DesiredSheetParameters(new Dictionary<string, string> { ["Title"] = "T" }, null, 0, null).Count == 1);
+Case("sheet_parameters_conflicts_refused", () =>
+    Code(() => DesiredSheetParameters(new Dictionary<string, string> { ["sheetnumber"] = "1" }, 1, 2, null)) == "NUMBERING_FIELD_CONFLICT"
+    && Code(() => DesiredSheetParameters(new Dictionary<string, string> { ["DocumentNumber"] = "D" }, 1, 2, "X{n}")) == "NUMBERING_FIELD_CONFLICT"
+    && Code(() => DesiredSheetParameters(new Dictionary<string, string>(), null, 0, "X{n}")) == "DOCUMENT_NUMBER_NEEDS_ORDER"
+    && Code(() => DesiredSheetParameters(new Dictionary<string, string> { [" "] = "x" }, null, 0, null)) == "INVALID_PARAMETER_NAME");
+Case("sheet_parameter_state_table", () =>
+{
+    var actual = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["SheetNumber"] = "1", ["Title"] = "" };
+    return SheetParameterState(actual, "sheetnumber", "1") == "noop" && SheetParameterState(actual, "SheetNumber", "2") == "update"
+        && SheetParameterState(actual, "SheetTotal", "3") == "create" && SheetParameterState(actual, "Title", "") == "noop";
+});
+Case("template_state_table", () =>
+    TemplateState(@"C:\w\ISO A3.SchDot", "c:/w/iso a3.schdot") == "noop" && TemplateState("", @"C:\w\A.SchDot") == "update"
+    && TemplateState(@"C:\w\A.SchDot", "") == "remove" && TemplateState("", "") == "noop" && TemplateState(@"C:\w\A.SchDot", null) == "noop");
 Console.WriteLine(string.Join("\n", failed.Select(f => "FAILED " + f)));
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed }));
 return failed.Count == 0 ? 0 : 1;

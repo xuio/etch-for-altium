@@ -257,6 +257,8 @@ internal static class ManagedActions
         "schematic.document.set-sheet" => SchematicDocumentActions.SetSheet(client, parameters),
         "schematic.port_refs.inspect" => SchematicDocumentActions.PortCrossRefsInspect(client, parameters),
         "schematic.port_refs.apply" => SchematicDocumentActions.PortCrossRefsApply(client, parameters),
+        "schematic.sheets.inspect" => SchematicDocumentActions.SheetsInspect(client, parameters),
+        "schematic.sheets.apply" => SchematicDocumentActions.SheetsApply(client, parameters),
         "schematic.component_links.inspect" => SchematicComponentLinkActions.Inspect(client, parameters),
         "schematic.component_links.plan" => SchematicComponentLinkActions.Plan(client, parameters),
         "schematic.component_links.apply" => SchematicComponentLinkActions.Apply(client, parameters),

@@ -455,6 +455,260 @@ internal static class SchematicDocumentActions
         }
     }
 
+    // Sheet numbering, title-block parameters and local sheet template for every schematic sheet of a project.
+    // inspect = read + (with a spec) the re-plan; apply = hash-bound write through ISch_Document/ISch_Parameter.
+    private static readonly string[] SheetSpecFields = ["order", "sheet_order", "document_number", "parameters", "template_path"];
+
+    private sealed record SheetSpec(string? Order, string[]? SheetOrder, string? DocumentNumber, Dictionary<string, string> Parameters, string? TemplatePath)
+    {
+        internal bool Empty => Order is null && Parameters.Count == 0 && TemplatePath is null;
+    }
+
+    private sealed record SheetState(Dictionary<string, string> Parameters, string TemplateFileName, bool ShowTemplateGraphics, int TemplateObjects);
+
+    private static SheetSpec ReadSheetSpec(JsonElement parameters)
+    {
+        string? Text(string name) => parameters.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null
+            ? value.ValueKind == JsonValueKind.String ? value.GetString() : throw new ApiException(400, "INVALID_PARAMETER", name + " must be a string.")
+            : null;
+        string[]? sheetOrder = null;
+        if (parameters.TryGetProperty("sheet_order", out var orderValue) && orderValue.ValueKind != JsonValueKind.Null)
+            sheetOrder = orderValue.ValueKind == JsonValueKind.Array && orderValue.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String)
+                ? orderValue.EnumerateArray().Select(item => item.GetString()!).ToArray()
+                : throw new ApiException(400, "INVALID_PARAMETER", "sheet_order must be an array of sheet file names.");
+        var shared = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (parameters.TryGetProperty("parameters", out var fields) && fields.ValueKind != JsonValueKind.Null)
+        {
+            if (fields.ValueKind != JsonValueKind.Object)
+                throw new ApiException(400, "INVALID_PARAMETER", "parameters must be an object of name -> text.");
+            foreach (var field in fields.EnumerateObject())
+                shared[field.Name] = field.Value.ValueKind == JsonValueKind.String ? field.Value.GetString()! : throw new ApiException(400, "INVALID_PARAMETER", "parameters." + field.Name + " must be a string.");
+        }
+        var template = Text("template_path");
+        if (!string.IsNullOrEmpty(template))
+        {
+            template = ServerConfig.Load().RequireAllowedPath(template);
+            if (!template.EndsWith(".SchDot", StringComparison.OrdinalIgnoreCase) || !File.Exists(template))
+                throw new ApiException(422, "SHEET_TEMPLATE_NOT_FOUND", "template_path must be an existing local .SchDot file.", new { template_path = template });
+        }
+        var order = Text("order");
+        if (order is null && sheetOrder is not null)
+            throw new ApiException(400, "SHEET_ORDER_CONFLICT", "sheet_order needs order=explicit.");
+        return new SheetSpec(order, sheetOrder, Text("document_number"), shared, template);
+    }
+
+    private static SheetState ReadSheetState(string sheet)
+    {
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+        var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, sheet) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", sheet);
+        var parameterId = (int)AltiumEnum.Value<SCH.TObjectId>("eParameter");
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var templates = 0;
+        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", sheet);
+        try
+        {
+            iterator.SetState_FilterAll();
+            iterator.SetState_IterationDepth((int)AltiumEnum.Value<SCH.TIterationDepth>("eIterateFirstLevel"));
+            for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+            {
+                if (child is SCH.ISch_Template)
+                    templates++;
+                else if (child.Internal_GetState_ObjectId() == parameterId && child is SCH.ISch_Parameter parameter && !string.IsNullOrEmpty(parameter.GetState_Name()))
+                    values.TryAdd(parameter.GetState_Name(), parameter.GetState_Text() ?? "");
+            }
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
+        return new SheetState(values, schematic.GetState_TemplateFileName() ?? "", schematic.GetState_ShowTemplateGraphics(), templates);
+    }
+
+    private static List<(string Sheet, SortedDictionary<string, string> Desired, Dictionary<string, string> Parameters, string Template)> PlanSheets(string[] sheets, SheetSpec spec, IReadOnlyDictionary<string, SheetState> states)
+    {
+        var ordered = spec.Order is null ? sheets : SchematicDirectivePlan.OrderSheets(spec.Order, sheets, spec.SheetOrder);
+        var rows = new List<(string, SortedDictionary<string, string>, Dictionary<string, string>, string)>();
+        for (var index = 0; index < ordered.Count; index++)
+        {
+            var sheet = ordered[index];
+            var desired = SchematicDirectivePlan.DesiredSheetParameters(spec.Parameters, spec.Order is null ? null : index + 1, ordered.Count, spec.DocumentNumber);
+            var parameterStates = desired.ToDictionary(pair => pair.Key, pair => SchematicDirectivePlan.SheetParameterState(states[sheet].Parameters, pair.Key, pair.Value), StringComparer.OrdinalIgnoreCase);
+            rows.Add((sheet, desired, parameterStates, SchematicDirectivePlan.TemplateState(states[sheet].TemplateFileName, spec.TemplatePath)));
+        }
+        return rows;
+    }
+
+    private static object SheetRow(string sheet, string sha256, SheetState state) => new
+    {
+        sheet = Path.GetFileName(sheet),
+        sha256,
+        parameters = new SortedDictionary<string, string>(state.Parameters, StringComparer.OrdinalIgnoreCase),
+        template_file_name = state.TemplateFileName,
+        show_template_graphics = state.ShowTemplateGraphics,
+        template_objects = state.TemplateObjects
+    };
+
+    private static object PlanRows(IEnumerable<(string Sheet, SortedDictionary<string, string> Desired, Dictionary<string, string> Parameters, string Template)> plan) =>
+        plan.Select(row => new
+        {
+            sheet = Path.GetFileName(row.Sheet),
+            parameters = row.Desired.ToDictionary(pair => pair.Key, pair => new { value = pair.Value, state = row.Parameters[pair.Key] }),
+            template = row.Template
+        }).ToArray();
+
+    private static bool PlanConverged(IEnumerable<(string Sheet, SortedDictionary<string, string> Desired, Dictionary<string, string> Parameters, string Template)> plan) =>
+        SchematicDirectivePlan.Converged(plan.SelectMany(row => row.Parameters.Values.Append(row.Template)));
+
+    internal static object SheetsInspect(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "schematic.sheets.inspect params", ["project_path", .. SheetSpecFields]);
+        var spec = ReadSheetSpec(parameters);
+        var sheets = ProjectSheets(parameters);
+        var hashes = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
+        var modified = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var sheet in sheets)
+        {
+            var open = IClientHelper.GetDocumentByPath(client, sheet);
+            modified[sheet] = open?.GetModified() == true;
+            _ = open ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
+        }
+        var states = sheets.ToDictionary(sheet => sheet, ReadSheetState, StringComparer.OrdinalIgnoreCase);
+        foreach (var sheet in sheets)
+            if (!modified[sheet] && IClientHelper.GetDocumentByPath(client, sheet) is { } document && document.GetModified())
+                document.SetModified(false);
+        var after = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
+        if (SchematicDirectivePlan.SheetSetDigest(after) != SchematicDirectivePlan.SheetSetDigest(hashes))
+            throw new ApiException(500, "SCHDOC_MUTATED_FILE", "A read-only sheet inspection changed a file.");
+        var plan = spec.Empty ? null : PlanSheets(sheets, spec, states);
+        return new
+        {
+            status = "inspected",
+            sheets_sha256 = SchematicDirectivePlan.SheetSetDigest(hashes),
+            sheets = sheets.Select(sheet => SheetRow(sheet, hashes.Single(hash => hash.Path == sheet).Sha256, states[sheet])),
+            unsaved = sheets.Where(sheet => modified[sheet]).Select(Path.GetFileName),
+            plan = plan is null ? null : PlanRows(plan),
+            converged = plan is null ? (bool?)null : PlanConverged(plan)
+        };
+    }
+
+    internal static object SheetsApply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "schematic.sheets.apply params", ["project_path", "expected_sheets_sha256", .. SheetSpecFields]);
+        var spec = ReadSheetSpec(parameters);
+        if (spec.Empty)
+            throw new ApiException(400, "EMPTY_SHEET_SPEC", "Pass order, parameters and/or template_path.");
+        var expected = Required(parameters, "expected_sheets_sha256");
+        var sheets = ProjectSheets(parameters);
+        var hashes = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
+        var actual = SchematicDirectivePlan.SheetSetDigest(hashes);
+        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "NATIVE_STATE_STALE", "Project schematics changed after inspection.", new { expected, actual });
+        var modified = sheets.Where(sheet => IClientHelper.GetDocumentByPath(client, sheet)?.GetModified() == true).ToArray();
+        if (modified.Length > 0)
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to change sheets with unsaved edits.", new { paths = modified });
+        foreach (var sheet in sheets)
+            _ = IClientHelper.GetDocumentByPath(client, sheet) ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
+        var plan = PlanSheets(sheets, spec, sheets.ToDictionary(sheet => sheet, ReadSheetState, StringComparer.OrdinalIgnoreCase));
+        var pending = plan.Where(row => !SchematicDirectivePlan.Converged(row.Parameters.Values.Append(row.Template))).ToArray();
+        if (pending.Length == 0)
+            return new { status = "noop", input_sheets_sha256 = actual, plan = PlanRows(plan), converged = true };
+        var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
+        var backups = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in pending)
+        {
+            var backupRoot = Path.Combine(Path.GetDirectoryName(row.Sheet)!, EtchSidecars.Backups);
+            Directory.CreateDirectory(backupRoot);
+            backups[row.Sheet] = Path.Combine(backupRoot, Path.GetFileName(row.Sheet) + "." + stamp + ".sheets.bak");
+            File.Copy(row.Sheet, backups[row.Sheet], false);
+        }
+        try
+        {
+            var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+            var parameterId = (int)AltiumEnum.Value<SCH.TObjectId>("eParameter");
+            foreach (var row in pending)
+            {
+                var document = IClientHelper.GetDocumentByPath(client, row.Sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", row.Sheet);
+                var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, row.Sheet) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", row.Sheet);
+                var existing = new Dictionary<string, SCH.ISch_Parameter>(StringComparer.OrdinalIgnoreCase);
+                var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", row.Sheet);
+                try
+                {
+                    iterator.SetState_FilterAll();
+                    iterator.SetState_IterationDepth((int)AltiumEnum.Value<SCH.TIterationDepth>("eIterateFirstLevel"));
+                    for (var child = SCH.ISch_IteratorHelper.FirstSchObject(iterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                        if (child.Internal_GetState_ObjectId() == parameterId && child is SCH.ISch_Parameter parameter && !string.IsNullOrEmpty(parameter.GetState_Name()))
+                            existing.TryAdd(parameter.GetState_Name(), parameter);
+                }
+                finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
+                foreach (var (name, value) in row.Desired)
+                {
+                    if (row.Parameters[name] == "update")
+                        existing[name].SetState_Text(value);
+                    else if (row.Parameters[name] == "create")
+                    {
+                        var parameter = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("eParameter"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) as SCH.ISch_Parameter
+                            ?? throw new ApiException(422, "PARAMETER_CREATE_FAILED", name);
+                        parameter.SetState_Name(name);
+                        parameter.SetState_Text(value);
+                        schematic.AddSchObject(parameter);
+                    }
+                }
+                if (row.Template != "noop")
+                {
+                    schematic.SetState_TemplateFileName(spec.TemplatePath ?? "");
+                    schematic.SetState_ShowTemplateGraphics(row.Template == "update");
+                }
+                document.SetModified(true);
+                document.DoSafeFileSave("");
+            }
+            foreach (var row in pending)
+                Close(client, row.Sheet);
+            foreach (var row in pending)
+                _ = IClientHelper.OpenDocument(client, "SCH", row.Sheet) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", row.Sheet);
+            var states = sheets.ToDictionary(sheet => sheet, ReadSheetState, StringComparer.OrdinalIgnoreCase);
+            var replan = PlanSheets(sheets, spec, states);
+            if (!PlanConverged(replan))
+                throw new ApiException(422, "SHEETS_READBACK_MISMATCH", "Sheet parameters/template do not read back as requested.", new { plan = PlanRows(replan) });
+            var after = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
+            return new
+            {
+                status = "applied",
+                input_sheets_sha256 = actual,
+                output_sheets_sha256 = SchematicDirectivePlan.SheetSetDigest(after),
+                saved = pending.Select(row => Path.GetFileName(row.Sheet)),
+                backups = backups.Values,
+                plan = PlanRows(plan),
+                sheets = sheets.Select(sheet => SheetRow(sheet, after.Single(hash => hash.Path == sheet).Sha256, states[sheet])),
+                authority = "ISch_Parameter / ISch_Document.SetState_TemplateFileName writes plus safe-save/close/reopen and native re-plan"
+            };
+        }
+        catch (Exception applyError)
+        {
+            var rollbackErrors = new List<string>();
+            foreach (var (sheet, backup) in backups)
+            {
+                try
+                {
+                    if (IClientHelper.GetDocumentByPath(client, sheet) is { } open)
+                    {
+                        open.SetModified(false);
+                        IClientHelper.CloseDocument(client, open);
+                    }
+                    File.Copy(backup, sheet, true);
+                    if (!HashFile(sheet).Equals(hashes.Single(hash => hash.Path == sheet).Sha256, StringComparison.OrdinalIgnoreCase))
+                        rollbackErrors.Add(sheet + ": restored hash mismatch");
+                }
+                catch (Exception rollbackError) { rollbackErrors.Add(sheet + ": " + rollbackError.Message); }
+            }
+            if (rollbackErrors.Count > 0)
+                throw new ApiException(500, "ROLLBACK_FAILED", "Sheet change failed and rollback could not be verified.", new { backups = backups.Values, apply_error = applyError.Message, rollback_errors = rollbackErrors });
+            throw new ApiException(422, "SHEETS_ROLLED_BACK", "Sheet change failed; the original sheets were restored.", new
+            {
+                backups = backups.Values,
+                error = applyError.Message,
+                apply_code = (applyError as ApiException)?.Code,
+                apply_details = (applyError as ApiException)?.Details
+            });
+        }
+    }
+
     private static string[] ProjectSheets(JsonElement parameters)
     {
         var project = WorkspaceActions.ResolveProject(parameters);
