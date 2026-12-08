@@ -209,6 +209,9 @@ which always share one version number.
 - During a Constraint Manager board migration, Altium can show an internal error dialog with a Close button that
   does not close when pressed. The migration then fails with `ACTION_DIALOG_REMAINED_OPEN` and the project is
   restored byte-exact; close the dialog and run the migration again.
+- Per-instance plugin pins (`install-plugin.ps1 -InstanceId`) are not loaded by the host on current Altium
+  versions; the instance keeps the shared build and `etch doctor` reports the pin as not loaded. Doctor may also
+  label unpinned instances as `instance-pin`.
 
 ## 1.8.4 - 2026-12-08
 

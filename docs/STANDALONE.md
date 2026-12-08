@@ -132,7 +132,9 @@ instance alone and restarts only its Altium; every other instance keeps its buil
   instance's worker. A refused install leaves the unreadable pin where it was.
 - **Release equivalent.** `windows\install-release.ps1 -InstanceId <id>` (and `install-plugin.ps1
   -InstanceId <id> [-Previous]`) pins a verified release the same way; receipt
-  `%ProgramData%\Etch\receipts\host-pin-<id>.json`.
+  `%ProgramData%\Etch\receipts\host-pin-<id>.json`. `install-release.ps1` needs the full release package
+  (it reads the package's `release.json`) and refuses the plugin zip; to pin from the plugin zip, run
+  `install-plugin.ps1 -InstanceId <id>` from its extracted folder.
 - **Checks.** `/v1/health` `host_build` lists the loaded release, its source (`shared` / `instance-pin`), the
   registered release, this instance's pin and any pin error. `etch doctor` shows a `host build` row: ok on the
   shared build, warn when instances run different builds (allowed), fail when a pin exists but was not loaded
