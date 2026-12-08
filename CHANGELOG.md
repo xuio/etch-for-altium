@@ -52,6 +52,8 @@ which always share one version number.
 
 ### Fixed
 
+- `pcb.export` through an OutJob (gerber, nc-drill, odb++ and other OutJob formats) without a `variant_name` failed with
+  `INVALID_FIELD_TYPE` because a null variant was forwarded to `outjob.run`; it is now forwarded only when given.
 - `cam.verify.inspect`, `cam.verify.capture` and `cam.verify.dialog_probe` refuse an Altium design document
   (PcbDoc, SchDoc, project, library, OutJob, Draftsman and multi-board files) with `CAM_INPUT_KIND_UNSUPPORTED` before
   opening anything. A PcbDoc opened as a CAM file used to hold the host queue for minutes in the CAM dialog wait.
