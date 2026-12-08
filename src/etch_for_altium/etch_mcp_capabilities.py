@@ -998,6 +998,22 @@ ACTIONS: dict[str, dict] = {
     }),
     'schematic.pin_swap_groups.inspect': _d('read', {"path": "design-doc", "stable_ids": "value"}),
     'schematic.library.make': _d('write-design', {"output_path": "output-path", "path": "design-doc"}),
+    'pcb.reannotate.apply': _d('write-design', {
+        "expected_plan_hash": "handle", "fault_after": "test-only", "order": "value", "path": "design-doc", "project_path": "design-doc",
+        "start_index": "value",
+    }),
+    'pcb.reannotate.plan': _d('read', {
+        "artifact_path": "output-path", "order": "value", "path": "design-doc", "project_path": "design-doc",
+        "start_index": "value",
+    }),
+    'schematic.annotate.apply': _d('write-design', {
+        "expected_plan_hash": "handle", "fault_after": "test-only", "mode": "value", "order": "value", "paths": "design-doc", "project_path": "design-doc",
+        "renumber": "value", "start_index": "value",
+    }),
+    'schematic.annotate.plan': _d('read', {
+        "artifact_path": "output-path", "mode": "value", "order": "value", "paths": "design-doc", "project_path": "design-doc",
+        "renumber": "value", "start_index": "value",
+    }),
     'schematic.parts_update.apply': _d('write-design', {
         "designators": "value", "expected_plan_hash": "handle", "expected_sha256": "handle", "keep_parameters": "value",
         "library_path": "design-doc", "path": "design-doc",

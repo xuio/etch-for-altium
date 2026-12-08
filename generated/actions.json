@@ -3062,6 +3062,37 @@
       }
     },
     {
+      "action": "pcb.reannotate.apply",
+      "description": "Write the planned PCB designators and back-annotate the SchDocs through the object APIs, save, reopen, read back and re-plan to empty; rollback from backups on any mismatch.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_plan_hash": "handle",
+        "fault_after": "test-only",
+        "order": "value",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "start_index": "value"
+      }
+    },
+    {
+      "action": "pcb.reannotate.plan",
+      "description": "Positional PCB re-annotation plan (top then bottom, processing order, start index) with the back-annotation to the project's SchDocs by old designator.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "order": "value",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "start_index": "value"
+      }
+    },
+    {
       "action": "pcb.room.apply",
       "description": "Apply a conflict-free hash-bound reusable-room replication plan with rollback and close/reopen verification.",
       "effect": "write-design",
@@ -4145,6 +4176,41 @@
         "expected_rollback_receipt_sha256": "handle",
         "receipt_path": "output-path",
         "rollback_receipt_path": "output-path"
+      }
+    },
+    {
+      "action": "schematic.annotate.apply",
+      "description": "Write exactly the planned designators through the SCH object API, save, reopen, read every designator back and re-plan to empty; rollback from backups on any mismatch.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_plan_hash": "handle",
+        "fault_after": "test-only",
+        "mode": "value",
+        "order": "value",
+        "paths": "design-doc",
+        "project_path": "design-doc",
+        "renumber": "value",
+        "start_index": "value"
+      }
+    },
+    {
+      "action": "schematic.annotate.plan",
+      "description": "Annotate schematics plan: old -> new designators for unannotated parts (or reset all / duplicates), processing order, locked designators kept, scope = listed SchDocs or a project's SchDocs.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "mode": "value",
+        "order": "value",
+        "paths": "design-doc",
+        "project_path": "design-doc",
+        "renumber": "value",
+        "start_index": "value"
       }
     },
     {

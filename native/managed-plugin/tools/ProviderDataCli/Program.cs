@@ -691,6 +691,141 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(new JsonObject { ["enabled"] = setting.Enabled, ["source"] = setting.Source, ["fallback"] = ExportOnSaveCore.IsFallback(setting.Source), ["written"] = written, ["write_error"] = writeError, ["log"] = log }.ToJsonString()); return 0;
             }
+            case "schematic-annotate-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var parts=(raw["parts"] as JsonArray??throw new ArgumentException("parts required")).Select(v=>new SchematicAnnotationCore.Part(v!["stable_id"]!.GetValue<string>(),v["sheet"]?.GetValue<int>()??0,v["designator"]!.GetValue<string>(),v["locked"]?.GetValue<bool>()??false,v["x"]?.GetValue<long>()??0,v["y"]?.GetValue<long>()??0,v["part_id"]?.GetValue<int>()??1,v["part_count"]?.GetValue<int>()??1,v["lib_reference"]?.GetValue<string>()??"")).ToList();
+                try
+                {
+                    var plan=SchematicAnnotationCore.Plan(parts,raw["mode"]?.GetValue<string>()??"annotate",raw["order"]?.GetValue<string>()??"across-then-down",raw["start_index"]?.GetValue<int>()??1,raw["renumber"]?.GetValue<bool>()??true);
+                    Console.WriteLine(new JsonObject{{"changes",new JsonArray(plan.Changes.Select(c=>(JsonNode?)new JsonObject{{"stable_id",c.StableId},{"before",c.Before},{"after",c.After}}).ToArray())},{"skipped",new JsonArray(plan.Skipped.Select(c=>(JsonNode?)new JsonObject{{"stable_id",c.StableId},{"reason",c.Reason}}).ToArray())},{"duplicates_before",plan.DuplicatesBefore},{"duplicates_after",plan.DuplicatesAfter}}.ToJsonString());return 0;
+                }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status},{"details",System.Text.Json.JsonSerializer.SerializeToNode(refusal.Details)}}.ToJsonString()); }
+                return 0;
+            }
+            case "pcb-reannotate-plan":
+            {
+                // Input: {"pcb":[{stable_id,designator,side?,x?,y?,source_unique_id?}],"schematic":[{stable_id,designator,sheet?,part_id?,part_count?,lib_reference?}]|null,"order"?,"start_index"?}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var pcb=(raw["pcb"] as JsonArray??throw new ArgumentException("pcb required")).Select(v=>new ReannotateCore.PcbPart(v!["stable_id"]!.GetValue<string>(),v["side"]?.GetValue<int>()??0,v["designator"]!.GetValue<string>(),v["x"]?.GetValue<long>()??0,v["y"]?.GetValue<long>()??0,v["source_unique_id"]?.GetValue<string>()??"")).ToList();
+                var sch=(raw["schematic"] as JsonArray)?.Select(v=>new ReannotateCore.SchPart(v!["stable_id"]!.GetValue<string>(),v["sheet"]?.GetValue<int>()??0,v["designator"]!.GetValue<string>(),v["part_id"]?.GetValue<int>()??1,v["part_count"]?.GetValue<int>()??1,v["lib_reference"]?.GetValue<string>()??"")).ToList();
+                try
+                {
+                    var plan=ReannotateCore.Plan(pcb,sch,raw["order"]?.GetValue<string>()??"across-then-down",raw["start_index"]?.GetValue<int>()??1);
+                    Console.WriteLine(new JsonObject{{"changes",new JsonArray(plan.Pcb.Changes.Select(c=>(JsonNode?)new JsonObject{{"stable_id",c.StableId},{"before",c.Before},{"after",c.After}}).ToArray())},{"schematic_changes",new JsonArray(plan.Schematic.Select(c=>(JsonNode?)new JsonObject{{"stable_id",c.StableId},{"before",c.Before},{"after",c.After},{"link",c.Link}}).ToArray())},{"unmatched",new JsonArray(plan.Unmatched.Select(u=>(JsonNode?)u).ToArray())}}.ToJsonString());
+                }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status},{"details",System.Text.Json.JsonSerializer.SerializeToNode(refusal.Details)}}.ToJsonString()); }
+                return 0;
+            }
+            case "annotate-scope":
+            {
+                // Input: {"paths":[...]} or {"project_path":"..."}; prints the validated sheets or the refusal code.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try { Console.WriteLine(new JsonObject{{"sheets",new JsonArray(ReannotateCore.Sheets((raw["paths"] as JsonArray)?.Select(v=>v!.GetValue<string>()).ToList(),raw["project_path"]?.GetValue<string>()).Select(v=>(JsonNode?)v).ToArray())}}.ToJsonString()); }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status}}.ToJsonString()); }
+                return 0;
+            }
+            case "reannotate-project":
+            {
+                // Input: {"project_path":"..."}; prints the project's SchDocs or the refusal code.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var project=raw["project_path"]!.GetValue<string>();
+                try { Console.WriteLine(new JsonObject{{"sheets",new JsonArray(ReannotateCore.ReannotateProjectSheets(project).Select(v=>(JsonNode?)v).ToArray())}}.ToJsonString()); }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status}}.ToJsonString()); }
+                return 0;
+            }
+            case "annotate-readback":
+            {
+                // Input: {"planned":{"id":"after"},"now":{"id":"designator"}}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var now=(raw["now"] as JsonObject??[]).ToDictionary(p=>p.Key,p=>p.Value!.GetValue<string>(),StringComparer.OrdinalIgnoreCase);
+                var mismatches=ReannotateCore.ReadbackMismatches((raw["planned"] as JsonObject??[]).Select(p=>(p.Key,p.Value!.GetValue<string>())),now);
+                Console.WriteLine(new JsonObject{{"mismatches",new JsonArray(mismatches.Select(m=>(JsonNode?)new JsonObject{{"stable_id",m.StableId},{"expected",m.Expected},{"actual",m.Actual}}).ToArray())}}.ToJsonString());return 0;
+            }
+            case "annotate-restore":
+            {
+                // Input: {"files":[...],"backups":{"file":"backup"},"hashes":{"file":"sha256"}}; restores byte-exactly or reports the failure.
+                // Optional "open_before":[...] and "open_fail":[...]: then the rollback's reopen step runs (open_fail files fail to open).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                List<string> List(string name)=>(raw[name] as JsonArray??[]).Select(v=>v!.GetValue<string>()).ToList();
+                var files=List("files");
+                Dictionary<string,string> Map(string name)=>(raw[name] as JsonObject??[]).ToDictionary(p=>p.Key,p=>p.Value!.GetValue<string>(),StringComparer.OrdinalIgnoreCase);
+                JsonObject output;
+                List<string> restored;
+                try { restored=ReannotateCore.Restore(files,Map("backups"),Map("hashes")); output=new JsonObject(); }
+                catch (IOException error) { restored=[.. (string[])error.Data["restored"]!]; output=new JsonObject{{"error",error.Message},{"failed",System.Text.Json.JsonSerializer.SerializeToNode(error.Data["failed"])}}; }
+                output["restored"]=new JsonArray(restored.Select(v=>(JsonNode?)v).ToArray());
+                if (raw["open_before"] is not null)
+                {
+                    var openFail=List("open_fail").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var (reopened,reopenFailed)=AnnotateApply.ReopenRestored(files,restored,List("open_before").ToHashSet(StringComparer.OrdinalIgnoreCase),file=>{ if (openFail.Contains(file)) throw new IOException("open failed: "+file); });
+                    output["reopened"]=new JsonArray(reopened.Select(v=>(JsonNode?)v).ToArray());
+                    output["reopen_failed"]=new JsonArray(reopenFailed.Select(v=>(JsonNode?)v.Path).ToArray());
+                }
+                Console.WriteLine(output.ToJsonString());
+                return 0;
+            }
+            case "pcb-reannotate-apply-report":
+            {
+                // Same input as pcb-reannotate-plan. Plans, writes the planned designators into the input (the apply's
+                // write), re-plans and prints what the apply reports (ReannotateCore.ApplyReport).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var pcb=(raw["pcb"] as JsonArray??throw new ArgumentException("pcb required")).Select(v=>new ReannotateCore.PcbPart(v!["stable_id"]!.GetValue<string>(),v["side"]?.GetValue<int>()??0,v["designator"]!.GetValue<string>(),v["x"]?.GetValue<long>()??0,v["y"]?.GetValue<long>()??0,v["source_unique_id"]?.GetValue<string>()??"")).ToList();
+                var sch=(raw["schematic"] as JsonArray)?.Select(v=>new ReannotateCore.SchPart(v!["stable_id"]!.GetValue<string>(),v["sheet"]?.GetValue<int>()??0,v["designator"]!.GetValue<string>(),v["part_id"]?.GetValue<int>()??1,v["part_count"]?.GetValue<int>()??1,v["lib_reference"]?.GetValue<string>()??"")).ToList();
+                var order=raw["order"]?.GetValue<string>()??"across-then-down"; var start=raw["start_index"]?.GetValue<int>()??1;
+                try
+                {
+                    var planned=ReannotateCore.Plan(pcb,sch,order,start);
+                    var pcbAfter=planned.Pcb.Changes.ToDictionary(c=>c.StableId,c=>c.After,StringComparer.Ordinal);
+                    var schAfter=planned.Schematic.ToDictionary(c=>(c.StableId,c.Sheet),c=>c.After);
+                    var second=ReannotateCore.Plan([.. pcb.Select(p=>pcbAfter.TryGetValue(p.StableId,out var a)?p with{Designator=a}:p)],sch?.Select(p=>schAfter.TryGetValue((p.StableId,p.Sheet),out var a)?p with{Designator=a}:p).ToList(),order,start);
+                    var report=ReannotateCore.ApplyReport(planned,second);
+                    Console.WriteLine(new JsonObject{{"applied_count",planned.Pcb.Changes.Count},{"schematic_applied_count",planned.Schematic.Count},{"schematic_unmatched",new JsonArray(report.SchematicUnmatched.Select(u=>(JsonNode?)u).ToArray())},{"second_plan_empty",report.SecondPlanEmpty},{"second_unmatched",new JsonArray(second.Unmatched.Select(u=>(JsonNode?)u).ToArray())}}.ToJsonString());
+                }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status}}.ToJsonString()); }
+                return 0;
+            }
+            case "annotate-apply-step":
+            {
+                // The shared apply decisions (AnnotateApply). Input: {"step":"candidate-gate","files":[...],"candidates":[...],"in_composite"?,"code"}
+                // | {"step":"open-before","documents":[{path,open,modified}]} | {"step":"plan-hash","expected","actual","code"}
+                // | {"step":"warnings","add":[{code,path,error}],"details"?}. Prints the result or the refusal (code, status, details).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                List<string> Strings(string name)=>(raw[name] as JsonArray??[]).Select(v=>v!.GetValue<string>()).ToList();
+                try
+                {
+                    switch (raw["step"]!.GetValue<string>())
+                    {
+                        case "candidate-gate":
+                            var candidates=Strings("candidates").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                            AnnotateApply.RequireCandidateTargets(Strings("files"),candidates.Contains,raw["in_composite"]?.GetValue<bool>()??false,raw["code"]!.GetValue<string>());
+                            Console.WriteLine(new JsonObject{{"allowed",true}}.ToJsonString()); break;
+                        case "open-before":
+                            var open=AnnotateApply.OpenBefore((raw["documents"] as JsonArray??[]).Select(v=>(v!["path"]!.GetValue<string>(),v["open"]?.GetValue<bool>()??false,v["modified"]?.GetValue<bool>()??false)),"unsaved changes");
+                            Console.WriteLine(new JsonObject{{"open_before",new JsonArray(open.Order(StringComparer.Ordinal).Select(v=>(JsonNode?)v).ToArray())}}.ToJsonString()); break;
+                        case "plan-hash":
+                            AnnotateApply.RequirePlanHash(raw["expected"]!.GetValue<string>(),raw["actual"]!.GetValue<string>(),raw["code"]!.GetValue<string>(),"stale plan");
+                            Console.WriteLine(new JsonObject{{"allowed",true}}.ToJsonString()); break;
+                        case "warnings":
+                            var warnings=new AnnotateApply.Warnings();
+                            foreach (var item in raw["add"] as JsonArray??[]) warnings.Add(item!["code"]!.GetValue<string>(),item["path"]!.GetValue<string>(),item["error"]!.GetValue<string>());
+                            Console.WriteLine(new JsonObject{{"value",System.Text.Json.JsonSerializer.SerializeToNode(warnings.AttachTo(raw["details"]?.DeepClone()))}}.ToJsonString()); break;
+                        default: throw new ArgumentException("unknown step");
+                    }
+                }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status},{"details",System.Text.Json.JsonSerializer.SerializeToNode(refusal.Details)}}.ToJsonString()); }
+                return 0;
+            }
+            case "lifecycle-job-end":
+            {
+                // The job-end route of one open document: queued-job handoff candidate, opened-modified rule (with its verdict) or neither.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                bool Flag(string name)=>raw[name]?.GetValue<bool>()??throw new ArgumentException(name+" required");
+                var recorded=Flag("recorded_open"); var modified=Flag("modified_now");
+                var rule=DocumentLifecycleCore.ToOpenedModifiedRule(recorded,modified);
+                var refusal=rule?DocumentLifecycleCore.OpenedModifiedRefusal(false,raw["action_mutating"]?.GetValue<bool?>(),raw["hash_at_open"]?.GetValue<string>(),raw["hash_now"]?.GetValue<string>(),raw["fingerprint_at_open"]?.GetValue<string>(),raw["fingerprint_now"]?.GetValue<string>()):null;
+                Console.WriteLine(new JsonObject{{"handoff_candidate",DocumentLifecycleCore.HandoffCandidate(Flag("owned"),recorded,modified,Flag("file_backed"))},{"opened_modified_rule",rule},{"close_without_saving",rule&&refusal is null},{"refusal",refusal}}.ToJsonString());return 0;
+            }
             case "lifecycle-opened-modified":
             {
                 var raw=ProviderDocuments.Read(Required(options,"input"));

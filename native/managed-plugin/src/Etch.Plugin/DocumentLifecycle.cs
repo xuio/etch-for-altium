@@ -282,14 +282,15 @@ internal sealed class DocumentLifecycleSession
             var owned = _declared.Contains(state.Path) || resourceActuals.DocumentPaths.Contains(state.Path) || openedModified;
             // Another job for this document is already queued: keep it open for that job (owner's condition), with
             // the SHA-256 of its file; otherwise it is closed below exactly as before.
-            if (owned && !openedModified && IsFileBackedPath(state.Path)
+            // A recorded job open that is still unmodified may be kept like any other owned document.
+            if (DocumentLifecycleCore.HandoffCandidate(owned, openedModified, state.Modified, IsFileBackedPath(state.Path))
                 && DocumentHandoffCore.Keep(actionOutcome == "succeeded", state.Modified, DocumentHandoff.JobEligible(_job), handoffViolations, state.Path, handoffQueue)
                 && DocumentHandoff.Store.Keep(state.Path, handoffViolations, DateTimeOffset.UtcNow))
             {
                 leases.Add(new(state, DocumentHandoffCore.KeptOwnership));
                 continue;
             }
-            if (state.Modified && openedModified)
+            if (DocumentLifecycleCore.ToOpenedModifiedRule(openedModified, state.Modified))
             {
                 // SCH-REFRESH-TITLE: modified by the job's own open call only (DocumentLifecycleCore.OpenedModifiedRefusal).
                 var recorded = resourceActuals.OpenedModified[Path.GetFullPath(state.Path)];

@@ -262,3 +262,164 @@ def test_f8_live_catalogue_types_most_params_and_svg_hunt_lists_its_helper_error
     errors = set(value["errors"]) | {code for codes in (value.get("common_errors") or {}).values() for code in codes}
     assert {"SHEET_NOT_FOUND", "SCHDOC_NOT_FOUND", "PROJECT_NOT_FOUND", "PROJECT_LOAD_FAILED"} <= errors
     assert len(hints["design.pcb.apply"]["errors"]) < 40          # private apply steps are not listed per action
+
+
+def test_annotate_codes_follow_shared_classes_and_unreachable_codes_fail_generation(tmp_path):
+    params = _module("action_params")
+    plugin, provider = tmp_path / "Etch.Plugin", tmp_path / "Etch.ProviderData"
+    plugin.mkdir()
+    provider.mkdir()
+    (plugin / "ManagedActions.cs").write_text(
+        'internal static class ManagedActions\n{\n    private static object Dispatch(string action, JsonElement parameters) => action switch\n    {\n'
+        '        "demo.apply" => DemoActions.Apply(client, parameters),\n    };\n}\n')
+    (plugin / "DemoActions.cs").write_text('''internal static class DemoActions
+{
+    internal static object Apply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "demo params", "path");
+        AnnotateTransaction.RequireCandidateTargets(Files(), "DEMO_APPROVAL_REQUIRED");
+        return AnnotateTransaction.Core(() => ReannotateCore.Plan(Files()));
+    }
+}
+''')
+    (plugin / "AnnotateTransaction.cs").write_text('''internal static class AnnotateTransaction
+{
+    internal static void RequireCandidateTargets(IEnumerable<string> files, [ErrorStatus(403)] string code) =>
+        Core(() => AnnotateApply.Refuse(files, code));
+
+    internal static void Core(Action decision)
+    {
+        try { decision(); }
+        catch (AnnotateRefusal refusal) { throw new ApiException(refusal.Status, refusal.Code, refusal.Message); }
+    }
+}
+''')
+    (provider / "AnnotateApply.cs").write_text('''public static class AnnotateApply
+{
+    public static void Refuse(IEnumerable<string> files, [ErrorStatus(403)] string code)
+    {
+        if (files.Any())
+            throw new AnnotateRefusal(403, code, "outside");
+    }
+}
+''')
+    core = '''public static class ReannotateCore
+{
+    public static object Plan(IReadOnlyList<string> files)
+    {
+        if (files.Count == 0)
+            throw new AnnotateRefusal(409, "DEMO_REACHED", "empty");
+        return files;
+    }
+%s}
+'''
+    unreached = '''
+    public static void Unused()
+    {
+        throw new AnnotateRefusal(409, "DEMO_UNREACHED", "nobody calls this");
+    }
+'''
+    (provider / "ReannotateCore.cs").write_text(core % unreached)
+    with pytest.raises(params.GenerationError, match="DEMO_UNREACHED thrown in ReannotateCore.Unused reaches no action"):
+        params.params_manifest(plugin, [{"action": "demo.apply"}])
+
+    (provider / "ReannotateCore.cs").write_text(core % "")
+    errors = json.loads(params.params_manifest(plugin, [{"action": "demo.apply"}]))["actions"]["demo.apply"]["errors"]
+    assert errors["DEMO_REACHED"] == 409 and errors["DEMO_APPROVAL_REQUIRED"] == 403  # ErrorStatus literal at the call site
+
+    source = (plugin / "DemoActions.cs").read_text()
+    (plugin / "DemoActions.cs").write_text(source.replace('"DEMO_APPROVAL_REQUIRED"', "someCode"))
+    with pytest.raises(params.GenerationError, match="ErrorStatus argument 'someCode' is not a literal code"):
+        params.params_manifest(plugin, [{"action": "demo.apply"}])
+
+
+def test_followed_annotate_calls_are_traced_to_any_depth_per_action(tmp_path):
+    params = _module("action_params")
+    plugin, provider = tmp_path / "Etch.Plugin", tmp_path / "Etch.ProviderData"
+    plugin.mkdir()
+    provider.mkdir()
+    (plugin / "ManagedActions.cs").write_text(
+        'internal static class ManagedActions\n{\n    private static object Dispatch(string action, JsonElement parameters) => action switch\n    {\n'
+        '        "a.apply" => DemoActions.A(client, parameters),\n        "b.apply" => DemoActions.B(client, parameters),\n    };\n}\n')
+    (plugin / "DemoActions.cs").write_text('''internal static class DemoActions
+{
+    internal static object A(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "a params", "path");
+        return AnnotateTransaction.Outer();
+    }
+
+    internal static object B(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "b params", "path");
+        return ReannotateCore.Deep();
+    }
+}
+''')
+    (plugin / "AnnotateTransaction.cs").write_text('''internal static class AnnotateTransaction
+{
+    internal static object Outer() => AnnotateApply.Middle();
+
+    internal static object Loop() => Outer();
+}
+''')
+    (provider / "AnnotateApply.cs").write_text('''public static class AnnotateApply
+{
+    public static object Middle() => ReannotateCore.Deep();
+}
+''')
+    (provider / "ReannotateCore.cs").write_text('''public static class ReannotateCore
+{
+    public static object Deep()
+    {
+        AnnotateTransaction.Loop();   // a cycle back to the top must end
+        throw new AnnotateRefusal(409, "DEEP_CODE", "three calls down");
+    }
+}
+''')
+    actions = json.loads(params.params_manifest(plugin, [{"action": "a.apply"}, {"action": "b.apply"}]))["actions"]
+    assert actions["a.apply"]["errors"]["DEEP_CODE"] == 409   # action -> Outer -> Middle -> Deep
+    assert actions["b.apply"]["errors"]["DEEP_CODE"] == 409
+
+
+def test_warning_only_and_unopened_document_codes_stay_off_the_action_lists(tmp_path):
+    params = _module("action_params")
+    plugin = tmp_path / "Etch.Plugin"
+    plugin.mkdir()
+    (plugin / "ManagedActions.cs").write_text(
+        'internal static class ManagedActions\n{\n    private static object Dispatch(string action, JsonElement parameters) => action switch\n    {\n'
+        '        "schematic.annotate.apply" => DemoActions.Sch(client, parameters),\n        "pcb.reannotate.apply" => DemoActions.Pcb(client, parameters),\n    };\n}\n')
+    (plugin / "DemoActions.cs").write_text('''internal static class DemoActions
+{
+    internal static object Sch(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "sch params", "path");
+        return AnnotateTransaction.Run(client);
+    }
+
+    internal static object Pcb(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb params", "path");
+        return AnnotateTransaction.Run(client);
+    }
+}
+''')
+    (plugin / "AnnotateTransaction.cs").write_text('''internal static class AnnotateTransaction
+{
+    internal static object Run(IClient client)
+    {
+        Close(client, "x");
+        return Open(client, "x");
+    }
+
+    internal static object Open(IClient client, string path) =>
+        throw new ApiException(422, path.EndsWith(".PcbDoc") ? "PCBDOC_OPEN_FAILED" : "SCHDOC_OPEN_FAILED", path);
+
+    internal static void Close(IClient client, string path) => throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
+}
+''')
+    actions = json.loads(params.params_manifest(plugin, [{"action": "schematic.annotate.apply"}, {"action": "pcb.reannotate.apply"}]))["actions"]
+    sch, pcb = set(actions["schematic.annotate.apply"]["errors"]), set(actions["pcb.reannotate.apply"]["errors"])
+    assert "DOCUMENT_CLOSE_FAILED" not in sch | pcb             # reached (no generation error), but a warning only
+    assert "SCHDOC_OPEN_FAILED" in sch and "PCBDOC_OPEN_FAILED" not in sch
+    assert {"SCHDOC_OPEN_FAILED", "PCBDOC_OPEN_FAILED"} <= pcb

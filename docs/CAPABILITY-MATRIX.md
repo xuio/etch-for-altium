@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **357**.
+Total actions: **361**.
 
 ## connectivity
 
@@ -216,6 +216,8 @@ Total actions: **357**.
 | `pcb.panel.inspect` | `available` | no | yes | Inspect a panel PcbDoc: native embedded board arrays (source document, row/column count and spacing, rotation, mirror, origin mode), outline, fiducials, tooling holes, V-score lines and routed cutouts. |
 | `pcb.panel.plan` | `available` | no | yes | Lay out an N x M panel of a source board (rails, fiducials, tooling holes, V-score or routed tabs) and compare it with the panel PcbDoc; a converged panel plans no changes. |
 | `pcb.query` | `available` | no | yes | Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char), HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged. |
+| `pcb.reannotate.apply` | `available` | yes | yes | Write the planned PCB designators and back-annotate the SchDocs through the object APIs, save, reopen, read back and re-plan to empty; rollback from backups on any mismatch. |
+| `pcb.reannotate.plan` | `available` | no | yes | Positional PCB re-annotation plan (top then bottom, processing order, start index) with the back-annotation to the project's SchDocs by old designator. |
 | `pcb.room.apply` | `available` | yes | yes | Apply a conflict-free hash-bound reusable-room replication plan with rollback and close/reopen verification. |
 | `pcb.room.inspect` | `available` | no | yes | Inspect native block-instance component classes, placements and ownership-tagged layout primitives. |
 | `pcb.room.verify` | `available` | no | yes | Verify every native placement, room membership, net and geometry postcondition from a replication plan. |
@@ -343,6 +345,8 @@ Total actions: **357**.
 | `logical.connectivity.apply` | `available` | yes | yes | Materialize approved logical intent as native ports, sheet entries, harnesses and derived wires, then compile. |
 | `logical.connectivity.plan` | `available` | no | yes | Host-side hash-bound plan of managed logical connectivity; derived wire geometry is not a plan key. |
 | `sch.query` | `available` | no | yes | Run Altium's schematic query language on a SchDoc (current-document scope, Refresh(false), never applied): PCB-dialect preflight with suggestion, Cancel-only parser-prompt fallback (SCH_QUERY_INVALID); matches as shared object records joined by UniqueId plus lengths/line-width enum; source hash unchanged. |
+| `schematic.annotate.apply` | `available` | yes | yes | Write exactly the planned designators through the SCH object API, save, reopen, read every designator back and re-plan to empty; rollback from backups on any mismatch. |
+| `schematic.annotate.plan` | `available` | no | yes | Annotate schematics plan: old -> new designators for unannotated parts (or reset all / duplicates), processing order, locked designators kept, scope = listed SchDocs or a project's SchDocs. |
 | `schematic.apply` | `available` | yes | yes | Backup-first SchDoc wire/bus/label/port/power/graphic/directive (No ERC, differential pair, parameter set, blanket, compile mask, note) authoring with safe-save, close/reopen read-back and rollback; T/Y junctions are persisted as wire topology by schematic.sheet_plan.apply. |
 | `schematic.block.apply` | `available` | yes | yes | Create or update native reusable/hierarchical block instances with rollback and close/reopen readback. |
 | `schematic.block.inspect` | `available` | no | yes | Inspect native reusable and hierarchical sheet symbols, entries and parameters. |

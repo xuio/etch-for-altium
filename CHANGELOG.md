@@ -40,6 +40,24 @@ which always share one version number.
   `typed-pad-net` route. The tracks, arcs and vias of the two swapped nets are removed before the pad nets are
   exchanged, so the swapped connections are left as ratsnest. The apply DRC gate then accepts more un-routed-net
   violations only; every other rule must not get worse. The default stays `refuse`.
+- `pcb.reannotate.plan` / `.apply`: positional PCB re-annotation (top then bottom, processing order, start index),
+  optionally written back to the project's schematic sheets in the same job, with readback after save and reopen,
+  re-plan to empty and rollback. Schematic parts are matched to PCB components by the component link, not by
+  designator; duplicate designators, links that are not one-to-one, unsynchronised designators and projects with
+  board-level annotation (an `.Annotation` document) are refused before any write. Unnumbered duplicates (two
+  `LOGO`) are refused when the schematic carries that designator (`REANNOTATE_AMBIGUOUS_DESIGNATOR`); a project SchDoc
+  that does not exist is `SCHDOC_NOT_FOUND`.
+- `schematic.annotate.plan` / `.apply`: annotate schematics through the object API: number unannotated parts, reset
+  duplicate or all designators (with or without renumbering), four processing orders, start index, locked designators
+  kept, scope = listed SchDocs or a project's SchDocs. The plan shows old and new designators; apply writes only the
+  planned parts, reads them back after save and reopen, re-plans to empty and restores the backups on any mismatch.
+  `reset_all` may regroup the parts of multi-part packages by position.
+- Both annotation applies follow the candidate-target rule of `design.annotation_swap.apply`; outside candidate
+  targets these applies are refused until approval support exists (`ANNOTATE_APPROVAL_REQUIRED`,
+  `REANNOTATE_APPROVAL_REQUIRED`). Rollback reopens the documents that were open before the job and never closes
+  a modified sheet with a save prompt; a failed restore still tries every file (`ROLLBACK_FAILED`, details
+  `restored` / `failed`) and still reopens the restored documents that were open before (`reopened`). Job-opened documents are closed on success and on error; a close failure is a warning, also
+  in the error details. Parts sharing one unique ID are refused by both plans (409 `ANNOTATE_DUPLICATE_STABLE_ID`).
 
 ### Fixed
 
@@ -70,6 +88,11 @@ which always share one version number.
   local push targets are rejected).
 - `design.annotation_swap.*`: a multi-part component whose PCB link is carried by one of its parts no longer reports
   its other parts as unlinked (`COMPONENT_LINK_INCOMPLETE`); swap targets resolve to the linked PCB component.
+- `schematic.refresh` (and the other read-only actions that open sheets) no longer fails with
+  `MODIFIED_JOB_DOCUMENT_NOT_CLOSED` when Altium sets the modified flag of a sheet the job opened only after the action
+  returned (seen on a sheet etch had written before). Every document a job's own open loads is now recorded, and the
+  existing rule closes it without saving only when the file hash and the in-memory fingerprint are unchanged; a real
+  change still fails the job.
 
 ### Changed
 
@@ -88,6 +111,12 @@ which always share one version number.
 - `etch pcb route plan` moves a path end that sits on a corner removed by another path's miter chamfer onto the
   chamfer, and notes the move.
 - Host-changing actions are off by default. `etch settings set` (over MCP in restricted mode as well) and any tool that runs `system.upgrade_gate.run` or `system.fault_canary`, including upgrade-gate maintenance runs, need the instance's `server.json` to list the action in `ownerApprovedActions`; otherwise the host refuses with `OWNER_APPROVAL_REQUIRED`. `etch settings set --dry-run` only plans locally and needs nothing. Enable with `windows\set-server-json-keys.ps1` (see STANDALONE.md); no restart needed.
+- `generated/action-params.json` follows the shared annotate transaction classes (also in ProviderData): the codes
+  their methods throw and `[ErrorStatus(N)]` codes passed by the calling action are listed per action, and
+  generation (and `--check`) fails when such a code reaches no action or an action passes a non-literal code.
+  Calls are followed to any depth (each method once per action). `DOCUMENT_CLOSE_FAILED` is no longer listed as an
+  error of the annotate applies (it is a warning), and `PCBDOC_OPEN_FAILED` is no longer listed on
+  `schematic.annotate.apply`.
 
 ## 1.8.4 - 2026-12-08
 

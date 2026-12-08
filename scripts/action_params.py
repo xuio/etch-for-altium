@@ -31,7 +31,7 @@ CALL = re.compile(r'(?:(?P<cls>[A-Z]\w*)\.)?(?P<name>[A-Z]\w*)\s*\(')
 METHOD = re.compile(
     r'(?:(?P<mod>internal|private|public|protected)\s+)?static\s+(?:async\s+)?(?P<ret>[\w<>\[\]?,.() ]+?)\s+(?P<name>[A-Z]\w*)\s*\((?P<sig>[^()]*(?:\([^()]*\)[^()]*)*)\)\s*(?:=>|\{|where)')
 CLASS = re.compile(r'\b(?:class|record|struct)\s+(?P<name>[A-Z]\w*)')
-ERROR = re.compile(r'ApiException\(\s*(?P<status>\d{3}),\s*"(?P<code>[A-Z][A-Z0-9_]+)"')
+ERROR = re.compile(r'(?:ApiException|AnnotateRefusal)\(\s*(?P<status>\d{3}),\s*"(?P<code>[A-Z][A-Z0-9_]+)"')
 GETTER = r'(?:JsonFields\.)?(?P<fn>[A-Z]\w*)\(\s*{var}\s*,\s*"(?P<field>[a-z][a-z0-9_]*)"(?=(?P<rest>[^;]*))'
 LITERAL_DEFAULT = re.compile(r'^\s*,\s*(?P<value>-?\d+(?:\.\d+)?|true|false|"[^"]*"|[A-Z]\w*)\s*[,)]')
 CONST = re.compile(r'\bconst\s+(?:int|long|double|bool|string)\s+(?P<name>[A-Z]\w*)\s*=\s*(?P<value>-?\d+(?:\.\d+)?|true|false|"[^"]*")\s*;')
@@ -321,7 +321,113 @@ def _codes(body: str) -> dict[str, int]:
     return {error.group("code"): int(error.group("status")) for error in ERROR.finditer(body)}
 
 
-def describe(source: Source, cls: str, method: str) -> dict[str, object]:  # noqa: C901
+#: Shared annotate transaction classes (plugin wrapper and ProviderData cores). Every method of them an action
+#: calls is followed, transitively (each method once per action); a ``[ErrorStatus(N)] string code`` parameter takes the literal
+#: passed at the action's call site; a code thrown in them that reaches no action fails generation.
+FOLLOW_CLASSES = ("AnnotateTransaction", "AnnotateApply", "ReannotateCore", "SchematicAnnotationCore")
+#: Followed codes that never reach a caller as the top-level error (they still count as reached): listed only when
+#: the action throws them itself.
+FOLLOW_WARNING_ONLY = {
+    "DOCUMENT_CLOSE_FAILED": "AnnotateTransaction.Close: a warning (warnings[]) or nested in *_ROLLED_BACK / ROLLBACK_FAILED details",
+}
+#: (action, code) pairs a followed method can throw only for documents the action never opens.
+FOLLOW_NOT_ON = {
+    ("schematic.annotate.apply", "PCBDOC_OPEN_FAILED"): "AnnotateTransaction.Open's PcbDoc branch; the schematic apply opens SchDocs only",
+}
+#: ``new ApiException(422, cond ? "A_CODE" : "B_CODE", ...)``: both codes (read in the followed classes only).
+TERNARY = re.compile(r'(?:ApiException|AnnotateRefusal)\(\s*(?P<status>\d{3}),[^;]*?\?\s*"(?P<a>[A-Z][A-Z0-9_]+)"\s*:\s*"(?P<b>[A-Z][A-Z0-9_]+)"')
+ERROR_STATUS = re.compile(r'^\[ErrorStatus\((?P<status>\d{3})\)\]')
+
+
+class GenerationError(ValueError):
+    """The source has a code the manifest cannot attribute; generation (and ``--check``) fails."""
+
+
+def _args(text: str, start: int, generics: bool = False) -> list[str]:
+    """Top-level comma-separated arguments from ``start`` (just after ``(``) to the matching ``)``; with
+    ``generics`` (a parameter list) ``<...>`` nests too."""
+    args, depth, begin, index, quoted = [], 0, start, start, False
+    while index < len(text):
+        char = text[index]
+        if quoted:
+            if char == "\\":
+                index += 1
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char in "([{" or (generics and char == "<"):
+            depth += 1
+        elif char in ")]}" or (generics and char == ">"):
+            if depth == 0:
+                args.append(text[begin:index].strip())
+                return [arg for arg in args if arg]
+            depth -= 1
+        elif char == "," and depth == 0:
+            args.append(text[begin:index].strip())
+            begin = index + 1
+        index += 1
+    return [arg for arg in args if arg]
+
+
+def _thrown(body: str) -> dict[str, int]:
+    codes = _codes(body)
+    for error in TERNARY.finditer(body):
+        for code in (error.group("a"), error.group("b")):
+            codes.setdefault(code, int(error.group("status")))
+    return codes
+
+
+class Follow:
+    """Methods of :data:`FOLLOW_CLASSES` read from the plugin and, when present, its ProviderData sibling."""
+
+    def __init__(self, *sources: Source):
+        self.methods: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+        for source in sources:
+            for (cls, name), entries in source.methods.items():
+                if cls in FOLLOW_CLASSES:
+                    self.methods.setdefault((cls, name), []).extend(e for e in entries if e not in self.methods.get((cls, name), []))
+
+    def thrown(self) -> dict[str, str]:
+        """Every literal code thrown in the followed classes -> ``Class.Method``."""
+        return {code: f"{cls}.{name}" for (cls, name), entries in sorted(self.methods.items())
+                for entry in entries for code in _thrown(entry[2])}
+
+    def codes(self, bodies: list[str]) -> tuple[dict[str, int], list[str]]:
+        """Codes the action bodies reach through followed methods, and unresolved ErrorStatus arguments."""
+        codes: dict[str, int] = {}
+        problems: list[str] = []
+
+        visited: set[tuple[str, str]] = set()
+
+        def visit(body: str, owner: str | None) -> None:
+            for call in CALL.finditer(body):
+                cls = call.group("cls") or owner
+                for entry in self.methods.get((cls, call.group("name")), []):
+                    arguments = _args(body, call.end())
+                    for index, parameter in enumerate(_args(entry[1] + ")", 0, generics=True)):
+                        status = ERROR_STATUS.match(parameter)
+                        if not status or index >= len(arguments):
+                            continue
+                        literal = re.fullmatch(r'"(?P<code>[A-Z][A-Z0-9_]+)"', arguments[index])
+                        if literal:
+                            codes.setdefault(literal.group("code"), int(status.group("status")))
+                        elif owner is None:   # an action must name the code; followed methods pass theirs on
+                            problems.append(f"{cls}.{call.group('name')}: ErrorStatus argument {arguments[index]!r} is not a literal code")
+                key = (cls, call.group("name"))
+                if key in self.methods and key not in visited:   # to a fixed point: every reachable followed method
+                    visited.add(key)
+                    for entry in self.methods[key]:
+                        for code, value in _thrown(entry[2]).items():
+                            codes.setdefault(code, value)
+                        visit(entry[2], cls)
+
+        for body in bodies:
+            visit(body, None)
+        return codes, problems
+
+
+def describe(source: Source, cls: str, method: str, follow: Follow | None = None) -> dict[str, object]:  # noqa: C901
     scope = _scope(source, cls, method)
     if not scope:
         return {"derived": "unresolved"}
@@ -387,13 +493,22 @@ def describe(source: Source, cls: str, method: str) -> dict[str, object]:  # noq
         helpers[key] = _codes(target[2])
     for key, target in listed_helpers:
         helpers[key] = _codes(target[2])
+    reached: dict[str, int] = {}
+    problems: list[str] = []
+    follow_added: list[str] = []
+    if follow is not None:
+        reached, problems = follow.codes([entry[2] for entry, *_ in scope] + [target[2] for _key, target in followed])
+        follow_added = sorted(code for code in reached if code not in errors)
+        for code, status in reached.items():
+            errors.setdefault(code, status)
     for row in fields.values():
         if row.get("required"):
             row.pop("required_unless", None)
     if allowed is not None:
         fields = {name: fields.get(name, {}) for name in allowed}
     result: dict[str, object] = {"derived": f"{scope[0][0][0]}:{method}", "params": fields,
-                                 "errors": dict(sorted(errors.items())), "_helpers": helpers}
+                                 "errors": dict(sorted(errors.items())), "_helpers": helpers,
+                                 "_followed": (sorted(reached), problems), "_follow_added": follow_added}
     if allowed is None:
         result["closed"] = False
     return result
@@ -431,6 +546,8 @@ SHARED_CODE_ERRORS: dict[str, dict[str, int]] = {
 
 def params_manifest(source_dir: Path, rows: list[dict[str, object]]) -> str:
     source = Source(source_dir)
+    provider_dir = source_dir.parent / "Etch.ProviderData"
+    follow = Follow(source, *([Source(provider_dir)] if provider_dir.is_dir() else []))
     table = dispatch(source_dir / "ManagedActions.cs")
     lines = []
     values: dict[str, dict[str, object]] = {}
@@ -442,8 +559,20 @@ def params_manifest(source_dir: Path, rows: list[dict[str, object]]) -> str:
         elif target[1] == "NoParams":
             value = {"derived": "ManagedActions.cs:NoParams", "params": {}, "errors": {"UNKNOWN_FIELD": 400}}
         else:
-            value = describe(source, *target)
+            value = describe(source, *target, follow=follow)
         values[action] = value
+    reached: set[str] = set()
+    problems: list[str] = []
+    for action, value in values.items():
+        codes, unresolved = value.pop("_followed", ((), []))
+        reached.update(codes)
+        for code in value.pop("_follow_added", []):   # reached, but never as this action's top-level error
+            if code in FOLLOW_WARNING_ONLY or (action, code) in FOLLOW_NOT_ON:
+                value["errors"].pop(code, None)
+        problems += [f"{action}: {problem}" for problem in unresolved]
+    problems += [f"{code} thrown in {where} reaches no action" for code, where in follow.thrown().items() if code not in reached]
+    if problems:
+        raise GenerationError("action-params: " + "; ".join(sorted(set(problems))))
     for action, codes in SHARED_CODE_ERRORS.items():
         if "errors" in values.get(action, {}):
             for code, status in codes.items():

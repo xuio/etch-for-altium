@@ -100,34 +100,38 @@ internal sealed class ReadOnlyDocumentGuard
     }
 }
 
-/// <summary>Job documents that Altium marked modified by the open call itself (SCH-REFRESH-TITLE). The worker records
-/// them here at the open site, with the on-disk hash taken BEFORE the open and a read-only in-memory fingerprint taken
-/// right AFTER it, and <see cref="ManagedActions.Execute"/> reports them as resource_actuals.opened_modified_documents
+/// <summary>Job documents that this job's own open call brought up (SCH-REFRESH-TITLE). Altium may set the modified flag
+/// during the open itself or only later, while it finishes loading the document after the action returned (live
+/// 2026-12-08: a sheet etch had written earlier opened unmodified and was modified by the time the job ended). The worker
+/// therefore records EVERY document its open call loaded, with the on-disk hash taken BEFORE the open, a read-only
+/// in-memory fingerprint taken right AFTER it and whether the flag was already set then, and <see cref="ManagedActions.Execute"/> reports them as resource_actuals.opened_modified_documents
 /// (always overwritten from this record, never taken from an action result). The host lifecycle may then close such a
 /// document without saving (DocumentLifecycleCore.OpenedModifiedRefusal decides); nothing here clears a flag or saves.</summary>
 internal static class OpenedModifiedDocuments
 {
     internal const string ResultKey = "opened_modified_documents";
-    internal sealed record Entry(string Sha256BeforeOpen, string? FingerprintAtOpen);
+    internal sealed record Entry(string Sha256BeforeOpen, string? FingerprintAtOpen, bool ModifiedAtOpen = true);
     [ThreadStatic] private static Dictionary<string, Entry>? entries;
     [ThreadStatic] private static int depth;
 
-    /// <summary>Return the open document, or open it and record it when the open itself set the modified flag.</summary>
+    /// <summary>Return the open document, or open it and record it (whether or not the open already set the modified
+    /// flag: Altium can set it after the action returned). The record only lets the host lifecycle close the document
+    /// without saving when it is modified at the end of a read-only job AND hash and fingerprint are unchanged.</summary>
     internal static IServerDocument? Open(IClient client, string kind, string path)
     {
         if (IClientHelper.GetDocumentByPath(client, path) is { } existing)
             return existing;
         var before = DocumentLifecycleCore.TryFileSha256(path);
         var document = IClientHelper.OpenDocument(client, kind, path);
-        if (document is not null && before is not null && document.GetModified())
-            Record(path, before, InMemoryFingerprint(path));
+        if (document is not null && before is not null)
+            Record(path, before, InMemoryFingerprint(path), document.GetModified());
         return document;
     }
 
-    internal static void Record(string path, string sha256Before, string? fingerprintAtOpen)
+    internal static void Record(string path, string sha256Before, string? fingerprintAtOpen, bool modifiedAtOpen = true)
     {
         if (depth > 0)
-            (entries ??= new(StringComparer.OrdinalIgnoreCase))[Path.GetFullPath(path)] = new(sha256Before, fingerprintAtOpen);
+            (entries ??= new(StringComparer.OrdinalIgnoreCase))[Path.GetFullPath(path)] = new(sha256Before, fingerprintAtOpen, modifiedAtOpen);
     }
 
     /// <summary>Read-only fingerprint of a loaded SchDoc's in-memory primitives: count plus SHA-256 over object id,
@@ -218,7 +222,7 @@ internal static class OpenedModifiedDocuments
         }
         actuals ??= new JsonObject();
         actuals[ResultKey] = new JsonArray(recorded!.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(item => (JsonNode?)new JsonObject { ["path"] = item.Key, ["sha256_before_open"] = item.Value.Sha256BeforeOpen, ["fingerprint_at_open"] = item.Value.FingerprintAtOpen }).ToArray());
+            .Select(item => (JsonNode?)new JsonObject { ["path"] = item.Key, ["sha256_before_open"] = item.Value.Sha256BeforeOpen, ["fingerprint_at_open"] = item.Value.FingerprintAtOpen, ["modified_at_open"] = item.Value.ModifiedAtOpen }).ToArray());
         node["resource_actuals"] = actuals;
         return node;
     }

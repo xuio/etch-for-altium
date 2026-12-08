@@ -49,7 +49,7 @@ def verdict(tmp_path: Path, **values) -> dict:
     ({"open_at_job_start": True, "action_mutating": False, "hash_at_open": A, "hash_now": A}, "open-at-job-start"),
     ({"open_at_job_start": False, "action_mutating": True, "hash_at_open": A, "hash_now": A}, "mutating-action"),
     ({"open_at_job_start": False, "action_mutating": None, "hash_at_open": A, "hash_now": A}, "action-not-in-catalogue"),
-    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": None, "hash_now": A}, "not-modified-at-open"),
+    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": None, "hash_now": A}, "not-recorded-at-open"),
     ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": B}, "file-hash-changed"),
     ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": None}, "file-hash-changed"),
     # Review M1: an in-memory change during the job (operator input through the message pump) refuses the discard.
@@ -62,6 +62,29 @@ def test_opened_modified_rule_is_fail_closed(tmp_path: Path, values: dict, refus
     assert result["refusal"] == refusal
     assert result["close_without_saving"] is (refusal is None)
     assert result["ownership"] == ("job-owned-closed-opened-modified-unsaved" if refusal is None else None)
+
+
+def job_end(tmp_path: Path, **values) -> dict:
+    if not CLI.exists():
+        pytest.skip("ProviderDataCli not built")
+    path = tmp_path / "job-end.json"
+    path.write_text(json.dumps(values), encoding="utf-8")
+    return json.loads(subprocess.check_output(["dotnet", str(CLI), "lifecycle-job-end", "--input", str(path)], text=True))
+
+
+def test_recorded_open_routes_by_the_flag_at_job_end(tmp_path: Path) -> None:
+    # A document the job opened unmodified (modified_at_open=false) whose flag Altium raised after the
+    # action returned goes to the opened-modified rule: same hash and fingerprint -> discard; changed fingerprint -> refusal.
+    same = {"owned": True, "recorded_open": True, "file_backed": True, "action_mutating": False, "hash_at_open": A, "hash_now": A, "fingerprint_at_open": F}
+    late = job_end(tmp_path, modified_now=True, fingerprint_now=F, **same)
+    assert late == {"handoff_candidate": False, "opened_modified_rule": True, "close_without_saving": True, "refusal": None}
+    changed = job_end(tmp_path, modified_now=True, fingerprint_now=G, **same)
+    assert (changed["close_without_saving"], changed["refusal"]) == (False, "in-memory-changed")
+    # Still unmodified at job end: kept like any owned document (queued-job handoff), never the discard rule.
+    clean = job_end(tmp_path, modified_now=False, fingerprint_now=F, **same)
+    assert (clean["handoff_candidate"], clean["opened_modified_rule"]) == (True, False)
+    # Not a recorded open but modified: neither the rule nor (as before) a refusal from it.
+    assert job_end(tmp_path, owned=True, recorded_open=False, file_backed=True, modified_now=True)["opened_modified_rule"] is False
 
 
 def test_lifecycle_discards_only_after_the_rule_and_never_saves() -> None:
@@ -91,6 +114,15 @@ def test_worker_records_opened_modified_at_the_open_site_only() -> None:
     # Already-open documents are returned untouched; the hash is taken before the open; nothing resets a flag.
     assert opener.index("GetDocumentByPath(client, path) is { } existing") < opener.index("TryFileSha256(path)") < opener.index("IClientHelper.OpenDocument(client, kind, path)") < opener.index("InMemoryFingerprint(path)")
     assert "SetModified" not in guard
+    # Altium can set the flag only after the action returned (live: an etch-written sheet opened unmodified and was
+    # modified at the job end), so every document the job's own open loaded is recorded, with the flag state at open.
+    assert "if (document is not null && before is not null)\n" in opener
+    assert "Record(path, before, InMemoryFingerprint(path), document.GetModified());" in opener
+    assert '["modified_at_open"] = item.Value.ModifiedAtOpen' in guard
+    # An unmodified recorded open keeps the queued-job handoff; only a modified one goes to the rule.
+    lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
+    assert "DocumentLifecycleCore.HandoffCandidate(owned, openedModified, state.Modified, IsFileBackedPath(state.Path))" in lifecycle
+    assert "DocumentLifecycleCore.ToOpenedModifiedRule(openedModified, state.Modified)" in lifecycle
     actions = (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
     assert "result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));" in actions
     observe = body((PLUGIN / "SchematicStateActions.cs").read_text(encoding="utf-8"), "private static Observation ObserveSheet(IClient client, string path)")

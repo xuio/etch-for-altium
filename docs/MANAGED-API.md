@@ -3020,6 +3020,82 @@ caller-selected stable idle interval. These endpoints remain responsive while
 a native Altium action blocks the UI thread; readiness is fail-closed until
 both the heartbeat and native state are idle.
 
+### Annotate schematics (`schematic.annotate.*`)
+
+Altium's *Annotate Schematics* / *Reset (Duplicate) Schematic Designators* as a hash-bound plan/apply pair. etch
+computes the designators and writes them through the SCH object API; no annotate dialog is opened.
+
+- `schematic.annotate.plan {paths | project_path, mode?, order?, start_index?, renumber?}`: scope is the listed SchDocs
+  (in that order) or every SchDoc of a PrjPcb (in project order); numbers are unique across the scope. `mode`:
+  `annotate` (default; only designators ending in `?`), `reset_duplicates` (later duplicates of a numbered designator;
+  a multi-part package may share it across part ids) or `reset_all`. `renumber: false` only resets to `prefix?`.
+  `order`: `across-then-down` (default), `down-then-across`, `up-then-across`, `across-then-up`, by component
+  location, sheet by sheet. New numbers are the lowest unused number at or above `start_index` (default 1) per
+  prefix. Locked designators are never changed; designators that are neither `prefix?` nor `prefix<number>` are
+  listed under `skipped`, and so are numbers outside the numbering range (`number-out-of-range`, never treated as
+  unannotated). Unannotated
+  parts of a multi-part component fill a new package by their current part id (part ids are never changed);
+  `reset_all` resets every package, so the parts of multi-part packages may be regrouped by position into different
+  packages than before. The plan lists `changes` (stable_id = component unique ID, sheet, before, after),
+  `duplicates_before` / `duplicates_after` and the sheet hashes; `plan_hash` binds them.
+- `schematic.annotate.apply` takes the same fields plus `expected_plan_hash`, refuses sheets with unsaved changes,
+  backs up and writes only the sheets with changes, saves, closes, reopens, reads every designator in scope back and
+  re-plans to empty; any mismatch restores the backups (`ANNOTATE_ROLLED_BACK`). A plan without changes returns
+  `no-op`. Annotation is logical (sheet designators); multi-channel physical designators are not renamed.
+- Scope errors are refused before any write: not exactly one of `paths` / `project_path`
+  (`ANNOTATE_SCOPE_REQUIRED`), a missing project (`PROJECT_NOT_FOUND`), 0 or more than 500 sheets
+  (`ANNOTATE_SCOPE_SIZE`), a sheet listed twice (`ANNOTATE_SCOPE_DUPLICATE`), a path that is not a SchDoc
+  (`NOT_A_SCHDOC`) or does not exist (`SCHDOC_NOT_FOUND`).
+
+### Re-annotate a PCB by position (`pcb.reannotate.*`)
+
+- `pcb.reannotate.plan {path, project_path?, order?, start_index?}` renumbers every numbered PCB designator by
+  position: top side first, then bottom, each in `order` (same values as `schematic.annotate`), per prefix from
+  `start_index`. Designators that are not `prefix<number>` are listed under `skipped`. With `project_path` the plan
+  also lists `schematic_changes`: every SchDoc part of the project whose designator is a renamed PCB designator (all
+  parts of a multi-part package), and `schematic_unmatched` (renamed PCB designators without a schematic part).
+  Duplicate PCB designators are refused before any rename map is built (`REANNOTATE_AMBIGUOUS_DESIGNATOR`, details
+  `designators`): numbered ones always, unnumbered ones (two `LOGO`) when the schematic carries that designator, since
+  the link would be ambiguous; unnumbered PCB-only duplicates are left alone. With `project_path` a missing project is
+  `PROJECT_NOT_FOUND` and a listed SchDoc that does not exist is `SCHDOC_NOT_FOUND` (404).
+  Schematic parts are linked to PCB components by the component link (the last segment of the PCB component's
+  `SourceUniqueId` against the schematic component's unique ID); the designator is used only for PCB components
+  without a source link. The plan (version 1.1.0) lists each component's `source_unique_id` and each schematic
+  change's `link`. Refused with 409 before any write: duplicate schematic designators in the project
+  (`REANNOTATE_SCHEMATIC_DUPLICATE`), a link that is not one-to-one (`REANNOTATE_LINK_NOT_ONE_TO_ONE`), a linked
+  schematic part whose designator differs from the PCB designator, i.e. an unsynchronised design
+  (`REANNOTATE_LINK_MISMATCH`), and a new designator already used by an unlinked schematic part
+  (`REANNOTATE_SCHEMATIC_COLLISION`). A project with a board-level annotation document (`.Annotation`) maps
+  logical to physical designators there, so its PCB designators differ from the schematic by design; with
+  `project_path` such a project is refused (`REANNOTATE_BOARD_LEVEL_ANNOTATION`, details `annotation`).
+- `pcb.reannotate.apply` takes the same fields plus `expected_plan_hash`, writes the PCB designators and the
+  schematic designators through the object APIs (no ECO dialog), saves, reopens, reads every designator back and
+  re-plans to empty; any mismatch restores every backup (`REANNOTATE_ROLLED_BACK`). Without `project_path` only the
+  PCB changes; `pcb.eco.plan` with `default_action: update-source` then lists the designator differences.
+
+Shared by both plans: parts that share one unique ID (copied objects) are refused before any plan is built (409
+`ANNOTATE_DUPLICATE_STABLE_ID`, details `stable_ids`, compared case-insensitively).
+
+Shared by both applies:
+
+- Approval: the same rule as `design.annotation_swap.apply`. Inside candidate targets (a canaries folder or the
+  daily work root) they apply without approval. Outside candidate targets, and inside a composite job, these applies
+  are refused until approval support exists (403 `ANNOTATE_APPROVAL_REQUIRED` / `REANNOTATE_APPROVAL_REQUIRED`,
+  details `resources` = the documents outside).
+- Rollback discards the in-memory edit without a save prompt (the modified flag is cleared only on the rollback
+  path, before the close), restores every backup byte for byte and reopens the documents that were open before the
+  job (`reopened`, `reopen_failed` in the error details). The error code stays `*_ROLLED_BACK`; a failed restore is
+  `ROLLBACK_FAILED` (500): every file is still tried, details `restored` and `failed` list the files of each kind,
+  and the restored files that were open before the job are reopened too (`reopened`, `reopen_failed`); a file whose
+  restore failed is never reopened.
+- Multi-part components: every part of a package has its own unique ID (live on the AD26 examples), so both plans
+  group the parts of one package by designator and part ID; `ANNOTATE_DUPLICATE_STABLE_ID` means copied objects.
+- Documents the job opened are closed again on success and on error. A failure to close one is reported under
+  `warnings` (one entry per document and code): on the result after a successful, read-back write, and in the error
+  details when the apply fails; it is never an error of its own.
+- `fault_after` (tests): `write|save|readback` (`schematic.annotate.apply`) or `pcb-write|sch-write|readback`
+  (`pcb.reannotate.apply`) raises `INJECTED_FAULT` after that phase and runs the rollback.
+
 ### Update placed parts from libraries (`schematic.parts_update.*`, `pcb.footprints_update.*`, `schematic.library.make`)
 
 Altium's *Update From Libraries* as a hash-bound plan/apply pair, typed SDK calls only.
