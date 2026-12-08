@@ -85,7 +85,7 @@ internal static class PcbBoardConstraintMigration
     {
         // A per-instance host build (host pin) is loaded next to the registered build: only the active host counts.
         var hosts = Etch.ProviderData.HostPinCore.ActiveHosts(AppDomain.CurrentDomain.GetAssemblies(), value => value.GetName().Name,
-            value => System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(value)?.Name);
+            value => System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(value)?.Name, Etch.ProviderData.HostPinCore.PinnedHostActive);
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
             if (assembly.GetName().Name == Etch.ProviderData.DialogRegistryLocator.HostAssemblyName && !hosts.Contains(assembly)) continue;

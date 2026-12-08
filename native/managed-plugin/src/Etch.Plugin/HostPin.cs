@@ -27,23 +27,48 @@ internal static class HostPin
         if (!InDefaultContext)
             return null;   // this is already a pinned build: never chain
         string id;
+        Assembly? pinned = null;
         try { id = ServerConfig.InstanceId; }
         catch (Exception) { return null; }   // the registered build reports the bad instance id itself
         try
         {
             if (HostPinCore.Resolve(id, HostPinCore.PinRoot, HostPinCore.BuildRoot) is not { } resolved)
                 return null;
-            var assembly = new PinLoadContext(resolved.Folder).LoadFromAssemblyPath(resolved.HostPath);
-            var factory = assembly.GetType(EntryType, throwOnError: true)!; // etch-self-reflection
+            pinned = new PinLoadContext(resolved.Folder).LoadFromAssemblyPath(resolved.HostPath);
+            var factory = pinned.GetType(EntryType, throwOnError: true)!; // etch-self-reflection
             var invoke = factory.GetMethod("InvokePluginFactory", BindingFlags.Instance | BindingFlags.Public) // etch-self-reflection
                 ?? throw new InvalidOperationException("the pinned build has no PluginFactory.InvokePluginFactory");
-            return invoke.Invoke(Activator.CreateInstance(factory), [client]) // etch-self-reflection
+            var module = invoke.Invoke(Activator.CreateInstance(factory), [client]) // etch-self-reflection
                 ?? throw new InvalidOperationException("the pinned build returned no server module");
+            // Only now is the pinned copy the host (HostPinCore.ActiveHosts): a failed start never counts.
+            AppDomain.CurrentDomain.SetData(HostPinCore.ActiveDataKey, true);
+            return module;
         }
         catch (Exception ex)
         {
             _error = (ex is TargetInvocationException { InnerException: { } inner } ? inner : ex).Message;
+            if (pinned is not null)
+                _error += AbandonPinned(pinned);
             return null;
+        }
+    }
+
+    /// <summary>A pinned build whose start failed stays loaded (its load context cannot be unloaded) but must not keep the
+    /// instance lease, the HTTP listener or the dispatch timer, or the registered build could not start. Asks the pinned
+    /// copy to release them; a build without that hook (none is pinnable: the installer refuses pre-pin builds) is left as
+    /// it is. Returns text appended to the load error, empty when the release worked.</summary>
+    private static string AbandonPinned(Assembly pinned)
+    {
+        try
+        {
+            pinned.GetType("Etch.Plugin.AutomationModule", throwOnError: false) // etch-self-reflection
+                ?.GetMethod(nameof(AutomationModule.AbandonFailedStart), BindingFlags.Static | BindingFlags.NonPublic) // etch-self-reflection
+                ?.Invoke(null, null); // etch-self-reflection
+            return "";
+        }
+        catch (Exception ex)
+        {
+            return "; releasing the failed pinned start also failed: " + (ex is TargetInvocationException { InnerException: { } inner } ? inner : ex).Message;
         }
     }
 

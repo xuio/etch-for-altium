@@ -86,13 +86,23 @@ public static partial class HostPinCore
             throw new InvalidDataException($"{Path.GetFileName(path)} does not match the host pin SHA-256");
     }
 
-    /// <summary>The loaded host plugin assemblies that count as "the" host: the copy loaded into the host-pin context
-    /// when there is one (the registered copy is then only the loader), otherwise every loaded Etch.Plugin copy (callers
-    /// keep refusing ambiguity).</summary>
-    public static T[] ActiveHosts<T>(IEnumerable<T> loaded, Func<T, string?> name, Func<T, string?> context)
+    /// <summary>Process-wide flag (AppDomain data, so the registered and the pinned copy of this class both see it) that
+    /// the registered build sets once the pinned build's server module was created. A pinned copy that failed to start
+    /// stays loaded but is never the host.</summary>
+    public const string ActiveDataKey = "etch.host-pin.active";
+
+    public static bool PinnedHostActive => AppDomain.CurrentDomain.GetData(ActiveDataKey) is true;
+
+    /// <summary>The loaded host plugin assemblies that count as "the" host. When the pinned build started
+    /// (<paramref name="pinActive"/>), the copy in the host-pin context (the registered copy is then only the loader).
+    /// Otherwise every Etch.Plugin copy outside the host-pin context, so a pinned copy whose start failed is never picked
+    /// (callers keep refusing ambiguity).</summary>
+    public static T[] ActiveHosts<T>(IEnumerable<T> loaded, Func<T, string?> name, Func<T, string?> context, bool pinActive)
     {
         var hosts = loaded.Where(item => string.Equals(name(item), DialogRegistryLocator.HostAssemblyName, StringComparison.Ordinal)).ToArray();
         var pinned = hosts.Where(item => string.Equals(context(item), PinContextName, StringComparison.Ordinal)).ToArray();
-        return pinned.Length > 0 ? pinned : hosts;
+        if (pinActive && pinned.Length > 0)
+            return pinned;
+        return hosts.Except(pinned).ToArray();
     }
 }

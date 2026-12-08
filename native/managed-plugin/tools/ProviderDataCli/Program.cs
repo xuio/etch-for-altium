@@ -653,11 +653,11 @@ static int Run(string[] args)
             }
             case "dialog-registry-locate":
             {
-                // Input: {loaded:[{name,location,context?}], existing:[paths], refused_roots?:[paths]} -> {path}.
-                // context = the assembly's load context name; a host-pin copy of the host plugin wins (as in the worker).
+                // Input: {loaded:[{name,location,context?}], existing:[paths], refused_roots?:[paths], pin_active?} -> {path}.
+                // context = the assembly load context name; a host-pin copy wins only when pin_active (its start succeeded), else it never counts.
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 var rows=(raw["loaded"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(Name:item["name"]?.GetValue<string>(),Location:item["location"]?.GetValue<string>(),Context:item["context"]?.GetValue<string>())).ToArray();
-                var hosts=HostPinCore.ActiveHosts(rows,item=>item.Name,item=>item.Context);
+                var hosts=HostPinCore.ActiveHosts(rows,item=>item.Name,item=>item.Context,raw["pin_active"]?.GetValue<bool>()??false);
                 var loaded=rows.Where(item=>item.Name!=DialogRegistryLocator.HostAssemblyName||hosts.Contains(item)).Select(item=>(item.Name,item.Location)).ToArray();
                 var existing=new HashSet<string>((raw["existing"] as JsonArray??[]).Select(item=>item!.GetValue<string>()),StringComparer.OrdinalIgnoreCase);
                 var refused=raw["refused_roots"] is JsonArray roots?roots.Select(item=>item!.GetValue<string>()).ToArray():null;

@@ -94,6 +94,19 @@ public sealed class AutomationModule : ServerModule
     }
 
 
+    /// <summary>Called (by reflection) by the registered build when THIS copy was loaded as a per-instance host build and
+    /// its start failed after the constructor began: releases the instance lease, the HTTP listener and the dispatch
+    /// timer so the registered build can start in its place (see HostPin).</summary>
+    internal static void AbandonFailedStart()
+    {
+        _dispatchTimer?.Stop();
+        _dispatchTimer = null;
+        _httpHost?.Dispose();
+        _httpHost = null;
+        _instanceLease?.Dispose();
+        _instanceLease = null;
+    }
+
     /// <inheritdoc />
     protected override ServerDocument? NewDocumentInstance(string documentKind, string fileName) => null;
 

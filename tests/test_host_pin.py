@@ -120,9 +120,19 @@ def loaded(*hosts: tuple[str, str | None]) -> list[dict]:
 def test_locator_with_two_plugin_copies_uses_the_pinned_host(tmp_path):
     rows = loaded((REGISTERED, "Default"), (PINNED, "etch-host-pin"))
     existing = [REGISTERED + "\\dialog-policy-registry.json", PINNED + "\\dialog-policy-registry.json"]
-    assert cli("dialog-registry-locate", tmp_path, {"loaded": rows, "existing": existing})["path"] == PINNED + "\\dialog-policy-registry.json"
+    started = {"loaded": rows, "existing": existing, "pin_active": True}
+    assert cli("dialog-registry-locate", tmp_path, started)["path"] == PINNED + "\\dialog-policy-registry.json"
     # The pinned build's registry must exist itself; the registered build's registry is never a fallback for it.
-    assert cli("dialog-registry-locate", tmp_path, {"loaded": rows, "existing": existing[:1]})["path"] is None
+    assert cli("dialog-registry-locate", tmp_path, {**started, "existing": existing[:1]})["path"] is None
+
+
+def test_locator_ignores_a_pinned_copy_whose_start_failed(tmp_path):
+    # The pinned copy is loaded but its server module was never created (pin_active false): the registered build runs,
+    # so its registry is the one, never the pinned build's, and the two copies are not an ambiguity.
+    rows = loaded((REGISTERED, "Default"), (PINNED, "etch-host-pin"))
+    existing = [REGISTERED + "\\dialog-policy-registry.json", PINNED + "\\dialog-policy-registry.json"]
+    assert cli("dialog-registry-locate", tmp_path, {"loaded": rows, "existing": existing})["path"] == existing[0]
+    assert cli("dialog-registry-locate", tmp_path, {"loaded": rows, "existing": existing, "pin_active": False})["path"] == existing[0]
 
 
 def test_locator_still_refuses_two_unpinned_copies(tmp_path):
@@ -138,6 +148,10 @@ def test_single_host_lookups_use_the_active_host_rule():
     migration = (SRC / "Etch.Plugin/PcbBoardConstraintMigration.cs").read_text(encoding="utf-8")
     loader = (SRC / "Etch.Plugin/HostPin.cs").read_text(encoding="utf-8")
     assert "HostPinCore.ActiveHosts(" in gate and "HostPinCore.ActiveHosts(" in migration
+    # Both pass the process-wide flag that only a successful Redirect sets, and a failed start releases its resources.
+    assert "HostPinCore.PinnedHostActive)" in gate and "HostPinCore.PinnedHostActive)" in migration
+    assert loader.index("SetData(HostPinCore.ActiveDataKey, true)") < loader.index("return module;")
+    assert "AbandonPinned(pinned)" in loader
     assert 'SingleOrDefault(value =>\n            string.Equals(value.GetName().Name, "Etch.Plugin"' not in gate
     assert "HostPinCore.Resolve(id, HostPinCore.PinRoot, HostPinCore.BuildRoot)" in loader
     assert "File.ReadAllBytes(pinPath)" not in loader
