@@ -188,7 +188,8 @@ def records_for(altium_version: str, modules_sha256: Mapping[str, str], *, recor
 
 
 def family_qualification(records: Iterable[Mapping[str, Any]], families: Iterable[str]) -> dict[str, dict | None]:
-    """``{family: best record or None}`` (maintainer before selftest before manual)."""
+    """``{family: best record or None}`` (maintainer before selftest before manual), the plugin's rule: a record
+    qualifies the Altium build it names, whichever etch version wrote it."""
     ordered = sorted(records, key=lambda record: _RANK.get(str(record.get("kind")), 99))
     result: dict[str, dict | None] = {}
     for family in families:
@@ -238,19 +239,42 @@ def hint(altium_version: str, family: str | None = None) -> str:
             "or wait for the maintainer list (`etch update check`)")
 
 
-def summary_line(summary: Mapping[str, Any], records: list[dict] | None = None) -> tuple[str, str, str]:
+def _plugin_answers(summary: Mapping[str, Any]) -> bool:
+    """True when the plugin's summary carries a qualification per family (every plugin since contract B)."""
+    families = summary.get("families") or {}
+    return bool(families) and all(isinstance(value, Mapping) and value.get("qualification") for value in families.values())
+
+
+def family_states(summary: Mapping[str, Any], records: list[dict] | None, *, records_are_plugins: bool = True
+                  ) -> dict[str, dict]:
+    """``{family: {"qualification", "at", "by"}}`` as the plugin enforces it. The plugin's own answer wins; client
+    records are laid over it only when they are the plugin's file (local mode, explicit path) or the plugin gives no
+    answer. In remote mode the client file is per user and shared by every instance and etch version, so it must not
+    speak for one instance."""
+    version = str(summary.get("altium_version") or "?")
+    families = summary.get("families") or {}
+    states = {name: {"qualification": str((value or {}).get("qualification") or "unqualified"),
+                     "at": (value or {}).get("record_at"), "by": None} for name, value in families.items()}
+    if records is None or not summary.get("modules_sha256") or (not records_are_plugins and _plugin_answers(summary)):
+        return states
+    local = family_qualification(records_for(version, summary["modules_sha256"], records=records), families)
+    for name in families:
+        best = local[name]
+        if best:
+            states[name] = {"qualification": str(best.get("kind")), "at": best.get("at"), "by": best.get("by")}
+    return states
+
+
+def summary_line(summary: Mapping[str, Any], records: list[dict] | None = None, *,
+                 records_are_plugins: bool = True) -> tuple[str, str, str]:
     """``(status, detail, hint)`` for doctor and status: API compatibility + write qualification of the build."""
     version = str(summary.get("altium_version") or "?")
     counts = summary.get("counts") or {}
     actions = summary.get("actions") or {}
     total = len(actions) if actions else sum(int(counts.get(k) or 0) for k in ("compatible", "incompatible", "unverified"))
     usable = total - int(counts.get("incompatible") or 0)
-    families = summary.get("families") or {}
-    if records is not None and summary.get("modules_sha256"):
-        local = family_qualification(records_for(version, summary["modules_sha256"], records=records), families)
-        families = {name: {"qualification": (local[name] or {}).get("kind")
-                           or (families[name] or {}).get("qualification") or "unqualified"} for name in families}
-    states = {name: str((value or {}).get("qualification") or "unqualified") for name, value in families.items()}
+    states = {name: value["qualification"]
+              for name, value in family_states(summary, records, records_are_plugins=records_are_plugins).items()}
     qualified = [name for name, state in states.items() if state != "unqualified"]
     kinds = sorted({states[name] for name in qualified}, key=lambda kind: _RANK.get(kind, 99))
     smoke = smoke_only_kinds(records_for(version, summary.get("modules_sha256") or {}, records=records)
@@ -295,16 +319,20 @@ def doctor_check(bridge: Any, *, path: Path | None = None) -> tuple[str, str, st
         return "warn", "altium", "plugin too old for the compatibility check", exc.hint or ""
     except ManagedBridgeError as exc:
         return "warn", "altium", f"compatibility summary unavailable ({exc.status})", "re-run `etch setup` on the host"
+    remote = plugin_holds_records(path)
     try:
-        sync_maintainer(summary, path=path, bridge=bridge)
-    except (CompatError, OSError):
+        lists: list[dict] = []
+        sync_maintainer(summary, path=path, bridge=bridge, report=lists)
+        if remote and any(line.get("pushed") for line in lists):
+            summary = probe(bridge)                 # the plugin's answer after it took the list
+    except (CompatError, OSError, ManagedBridgeError):
         pass                                        # doctor reports; it never fails on the cached list
     sync_bindings(bridge)
     try:
         records = load_records(path)
     except CompatError as exc:
         return "fail", "altium", str(exc), exc.hint or ""
-    status, detail, line = summary_line(summary, records)
+    status, detail, line = summary_line(summary, records, records_are_plugins=not remote)
     running = str(summary.get("altium_version") or "") if isinstance(summary, Mapping) else ""
     if running and not product.altium_supported(running):
         return ("fail", "altium", f"Altium {running} is not supported by this etch (needs "
@@ -427,34 +455,53 @@ def maintainer_records(doc: Mapping[str, Any], summary: Mapping[str, Any], sha25
 
 
 def sync_maintainer(summary: Mapping[str, Any], *, key: bytes | None = None, env: Mapping[str, str] | None = None,
-                    path: Path | None = None, bridge: Any = None) -> list[dict]:
-    """Write ``maintainer`` records for the running build from the cached and the bundled list (once each)."""
+                    path: Path | None = None, bridge: Any = None, report: list[dict] | None = None) -> list[dict]:
+    """Write ``maintainer`` records for the running build from the cached and the bundled list (once each).
+
+    Entries are matched against the etch version of the plugin (``summary["etch_version"]``): the plugin checks the list
+    against its own version, which can differ from this client's. ``report`` (when given) receives one line per list:
+    ``{"serial", "verified", "families", "pushed", "error"}``; ``[{"verified": False, "error": "no update key"}]``
+    when this build trusts no list."""
+    report = [] if report is None else report
     if key is None:
         from . import etch_update
         try:
             key = etch_update.load_public_key()
         except etch_update.UpdateError:
+            report.append({"serial": None, "verified": False, "families": [], "pushed": False, "error": "no update key"})
             return []                               # a build without the update key trusts no list
+    from .managed_bridge import ManagedBridgeError
+    etch_version = str(summary.get("etch_version") or __version__)
     path = _resolve(path)
     existing = load_records(path)
     written: list[dict] = []
     for data, signature in _candidate_lists(env):
         try:
             doc = verify_list(data, signature, key)
-        except CompatError:
+        except CompatError as exc:
+            report.append({"serial": None, "verified": False, "families": [], "pushed": False, "error": exc.code})
             continue
         sha = hashlib.sha256(data).hexdigest()
-        items = maintainer_records(doc, summary, sha)
+        items = maintainer_records(doc, summary, sha, etch_version=etch_version)
+        line = {"serial": doc["serial"], "verified": True, "pushed": False, "error": None,
+                "families": sorted({family for item in items for family in item["families"]})}
+        report.append(line)
         if items and bridge is not None and plugin_holds_records(path, env):
-            push_record(bridge, {"kind": "maintainer", "by": items[0]["by"]}, signed_list=(data, signature))
+            try:
+                line["pushed"] = push_record(bridge, {"kind": "maintainer", "by": items[0]["by"]},
+                                             signed_list=(data, signature)) is not None
+            except ManagedBridgeError as exc:       # e.g. a serial rollback on the host: report it, keep going
+                error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
+                line["error"] = (error or {}).get("code") if isinstance(error, dict) else f"HTTP {exc.status}"
         for item in items:
             duplicate = any(r.get("kind") == "maintainer" and r.get("evidence") == item["evidence"]
-                            and r.get("families") == normal_families(item["families"]) and applies(
+                            and r.get("families") == normal_families(item["families"])
+                            and r.get("etch_version") == etch_version and applies(
                                 r, summary["altium_version"], summary["modules_sha256"]) for r in existing + written)
             if duplicate:
                 continue
             written.append(append_record("maintainer", item["families"], item["by"], "", item["evidence"],
-                                         build=summary, path=path))
+                                         build=summary, etch_version=etch_version, path=path))
     return written
 
 
@@ -485,26 +532,73 @@ def refusal_hint(error: Mapping[str, Any]) -> str:
     return hint(str(pick("altium_version") or "<version>"), pick("family"))
 
 
-def unqualified_warning(summary: Mapping[str, Any], records: list[dict] | None = None) -> str | None:
+def unqualified_warning(summary: Mapping[str, Any], records: list[dict] | None = None, *,
+                        records_are_plugins: bool = True) -> str | None:
     """The one line a job warning carries while the running Altium build has unqualified write families."""
-    status, _, line = summary_line(summary, records)
+    status, _, line = summary_line(summary, records, records_are_plugins=records_are_plugins)
     return line if status == "warn" and line else None
 
 
+def why_unqualified(family: str, lists: list[dict], *, etch_version: str, altium_version: str, remote: bool
+                    ) -> list[dict]:
+    """Why ``family`` has no qualification: the maintainer-list side (not loaded / no entry for this etch version on
+    this build / entry without the family / the plugin refused it) and the self-test/manual side."""
+    verified = [line for line in lists if line.get("verified")]
+    if not verified:
+        no_key = any(line.get("error") == "no update key" for line in lists)
+        reasons = [{"code": "list_not_loaded", "text": "no maintainer list is loaded: " + (
+            "this etch build has no update key" if no_key else
+            "no cached or bundled list verifies (`etch update check` fetches it)")}]
+    else:
+        serial = max(int(line.get("serial") or 0) for line in verified)
+        naming = [line for line in verified if "*" in line["families"] or family in line["families"]]
+        if not any(line["families"] for line in verified):
+            reasons = [{"code": "no_list_entry", "text": f"the maintainer list (serial {serial}) has no entry for etch "
+                                                         f"{etch_version} on exactly this Altium {altium_version} build"}]
+        elif not naming:
+            reasons = [{"code": "list_entry_without_family", "text": f"the maintainer list entry for etch {etch_version} "
+                                                                     f"on this build does not name {family}"}]
+        else:
+            line = naming[0]
+            reasons = [{"code": "list_not_applied", "text": f"the maintainer list (serial {line['serial']}) names {family} "
+                        "but the plugin did not record it" + (f" ({line['error']})" if line.get("error") else "")}]
+    reasons.append({"code": "no_selftest_or_manual_record",
+                    "text": "no self-test or manual record for this build" + (" on this etch instance" if remote else "")})
+    return reasons
+
+
 def status(bridge: Any, *, path: Path | None = None) -> dict:
-    """Per-family qualification of the running Altium build (applies the cached/bundled maintainer list first)."""
+    """Per-family qualification of the running Altium build, as the plugin enforces it (applies the cached/bundled
+    maintainer list first), with the reasons for every unqualified family."""
     summary = probe(bridge)
-    sync_maintainer(summary, path=path, bridge=bridge)
+    remote = plugin_holds_records(path)
+    lists: list[dict] = []
+    sync_maintainer(summary, path=path, bridge=bridge, report=lists)
+    if remote and any(line.get("pushed") for line in lists):
+        summary = probe(bridge)
     sync_bindings(bridge)
-    records = records_for(summary["altium_version"], summary["modules_sha256"], path=path)
-    families = sorted((summary.get("families") or {}))
-    best = family_qualification(records, families)
-    state, detail, line = summary_line(summary, load_records(path))
-    return {"altium_version": summary["altium_version"], "status": state, "summary": detail, "hint": line or None,
-            "records_file": str(_resolve(path)),
-            "families": {name: ({"qualification": best[name]["kind"], "at": best[name].get("at"),
-                                 "by": best[name].get("by")} if best[name] else {"qualification": "unqualified"})
-                         for name in families}}
+    records = load_records(path)
+    states = family_states(summary, records, records_are_plugins=not remote)
+    state, detail, line = summary_line(summary, records, records_are_plugins=not remote)
+    version, etch_version = str(summary["altium_version"]), str(summary.get("etch_version") or __version__)
+    families: dict[str, dict] = {}
+    for name in sorted(states):
+        best = states[name]
+        if best["qualification"] == "unqualified":
+            families[name] = {"qualification": "unqualified",
+                              "why": why_unqualified(name, lists, etch_version=etch_version, altium_version=version,
+                                                     remote=remote)}
+        else:
+            families[name] = {"qualification": best["qualification"], "at": best.get("at"), "by": best.get("by")}
+    verified = [item for item in lists if item.get("verified")]
+    return {"altium_version": version, "etch_version": etch_version, "status": state, "summary": detail,
+            "hint": line or None,
+            "qualification_source": "plugin (this etch instance)" if remote else "records file (shared with the plugin)",
+            "records_file": str(summary.get("records_path") or _resolve(path)) if remote else str(_resolve(path)),
+            "maintainer_list": {"loaded": bool(verified),
+                                "serial": max((int(item["serial"]) for item in verified), default=None),
+                                "entry_for_this_build": any(item["families"] for item in verified)},
+            "families": families}
 
 
 def plugin_holds_records(path: Path | None = None, env: Mapping[str, str] | None = None) -> bool:

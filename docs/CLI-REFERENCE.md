@@ -985,9 +985,9 @@ objects; they never shell out to Git (only the read-only `git_refs` block of
 stage/commit, modified-file detection and revert have a disposable native canary
 receipt (under `C:\Etch\evidence` on the host). Update and implicit push fail
 immediately with `VCS_REMOTE_REQUIRED` when the project has no upstream.
-The native provider rejects local bare and non-bare push targets, so remote
-update/push stay guarded until validated against an authorized SSH/HTTPS
-upstream.
+On Altium 26.12 a local bare repository works as the push upstream (for
+example a `.git` folder on the same machine); SSH/HTTPS upstreams are not
+live-proven yet.
 
 Branches, tags, fetch and pull: Altium's typed VCS API has no ref operations, so
 `vcs.refs.plan` / `vcs.refs.apply` run the installed Git executable (PATH, the Git

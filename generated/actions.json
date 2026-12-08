@@ -5073,7 +5073,7 @@
     },
     {
       "action": "vcs.push",
-      "description": "Push the linked Git project through Altium's typed native Git VCS API; requires a configured SSH/HTTPS upstream (Altium rejects local push targets).",
+      "description": "Push the linked Git project through Altium's typed native Git VCS API; requires a configured upstream (SSH/HTTPS, or a local bare repository).",
       "effect": "write-host",
       "family": "vcs",
       "maturity": "available-native-guarded",

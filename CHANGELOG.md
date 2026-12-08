@@ -51,6 +51,16 @@ which always share one version number.
 - `design.show` accepted only PcbDoc and SchDoc, so `ipc_footprint.finalize_focused` could not be set up without the UI. It now focuses a PcbLib or SchLib and makes the named footprint (`kind: "footprint"`) or symbol (`kind: "symbol"`) current.
 - `multiboard.assembly.waivers.apply` accepted any `collision_id`, including invented ones. It now accepts only ids reported by the last `multiboard.assembly.validate` of the same MbaDoc (`COLLISION_ID_UNKNOWN`, `COLLISION_VALIDATION_REQUIRED`).
 - `system.fault_canary`, `system.upgrade_gate.run` and `altium.settings.apply` were owner-only by documentation alone. The host now refuses them with 403 `OWNER_APPROVAL_REQUIRED` unless the instance's `server.json` lists them in the new `ownerApprovedActions` key (default empty), and MCP restricted and read-only access never run them (`etch settings set` included).
+- `etch upgrade status` and `etch doctor` report the write qualification the plugin enforces. In remote mode they
+  used to lay the client's per-user record file (shared by every instance and etch version) over the plugin's
+  answer, so a family could show as qualified while the plugin refused writes with `ALTIUM_FAMILY_UNQUALIFIED`.
+  Every unqualified family now lists why (`why`: no maintainer list loaded, no list entry for this etch version on
+  this Altium build, entry without the family, list not recorded by the plugin, no self-test or manual record);
+  the status also names `maintainer_list` and `qualification_source`. A list the plugin refuses is reported
+  instead of failing the status.
+- `MODEL_ORIGIN_INVALID` and `MODEL_ROTATION_INVALID` name the field and the expected value.
+- Docs: `vcs.push` works with a local bare repository as upstream on Altium 26.12 (the catalogue and docs said
+  local push targets are rejected).
 
 ### Changed
 

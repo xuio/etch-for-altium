@@ -1285,16 +1285,16 @@ internal static partial class LibraryModelActions
     {
         JsonFields.Only(value, "model transform", "origin_internal", "origin_mm", "rotation_deg", "model_rotation_deg", "model_dz_internal", "model_dz_mm", "standoff_height_internal", "standoff_height_mm");
         if (!value.TryGetProperty("origin_internal", out var origin) || origin.ValueKind != JsonValueKind.Array || origin.GetArrayLength() != 2)
-            throw new ApiException(400, "MODEL_ORIGIN_INVALID", "");
+            throw new ApiException(400, "MODEL_ORIGIN_INVALID", "origin_internal must be an array of two integers [x, y] in Altium internal units.");
         if (!value.TryGetProperty("model_rotation_deg", out var rotations) || rotations.ValueKind != JsonValueKind.Array || rotations.GetArrayLength() != 3)
-            throw new ApiException(400, "MODEL_ROTATION_INVALID", "");
+            throw new ApiException(400, "MODEL_ROTATION_INVALID", "model_rotation_deg must be an array of three finite angles [x, y, z] in degrees.");
         foreach (var item in origin.EnumerateArray())
             item.GetInt32();
         foreach (var item in rotations.EnumerateArray())
             if (!double.IsFinite(item.GetDouble()))
-                throw new ApiException(400, "MODEL_ROTATION_INVALID", "");
+                throw new ApiException(400, "MODEL_ROTATION_INVALID", "model_rotation_deg must hold three finite angles in degrees.");
         if (!double.IsFinite(value.GetProperty("rotation_deg").GetDouble()))
-            throw new ApiException(400, "MODEL_ROTATION_INVALID", "");
+            throw new ApiException(400, "MODEL_ROTATION_INVALID", "rotation_deg must be a finite angle in degrees.");
         value.GetProperty("model_dz_internal").GetInt32();
         value.GetProperty("standoff_height_internal").GetInt32();
     }

@@ -2089,9 +2089,9 @@ widen what a request may do.
   These actions do not execute Git themselves (only the `git_refs` readback of
   `vcs.inspect` does, read-only). Local initialization, commit, status and
   revert are fully Altium-validated. Update and Push require a configured
-  SSH/HTTPS upstream and fail fast otherwise. The native provider rejects both bare and
-  non-bare local push targets; the isolated release VM therefore keeps these
-  two remote operations guarded pending an authorized real-upstream canary.
+  upstream and fail fast otherwise (`VCS_REMOTE_REQUIRED`). On Altium 26.12 a local
+  bare repository works as the push upstream; SSH/HTTPS upstreams are not
+  live-proven yet.
 - `vcs.refs.plan` / `vcs.refs.apply`: branch create/switch/delete, tag create/delete
   (a `message` makes an annotated tag and needs a Git identity; without `message` the tag
   is lightweight and needs none, so it works on a repository made by `vcs.initialize`),
