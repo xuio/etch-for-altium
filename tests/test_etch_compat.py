@@ -276,7 +276,8 @@ def test_status_lists_every_family(store, monkeypatch):
     compat.append_record("manual", ["pcb"], "alice", "r", None, build=BUILD)
     result = compat.status(Bridge(_summary()))
     assert result["families"]["pcb"]["qualification"] == "manual"
-    assert result["families"]["library"] == {"qualification": "unqualified"}
+    assert result["families"]["library"]["qualification"] == "unqualified"
+    assert result["families"]["library"]["why"][-1]["code"] == "no_selftest_or_manual_record"
     assert result["status"] == "warn" and "--family library" in result["hint"]
 
 
@@ -391,3 +392,94 @@ def test_the_shipped_maintainer_list_verifies_with_the_shipped_key():
     doc = compat.verify_list(data, compat._signature_bytes(signature), etch_update.load_public_key(key_text))
     assert doc["serial"] == 6
     assert hashlib.sha256(data).hexdigest() == "4434112ccf347128e65e48a6fd23eb21054b619bba44c8d08a2edfe46d9171e3"
+
+
+# --------------------------------------------------------------------------- client and plugin agree (one answer)
+
+class RemoteBridge(Bridge):
+    """A plugin in remote mode: its own per-instance records decide; it accepts a pushed list or refuses it."""
+    def __init__(self, answer, refuse=None):
+        super().__init__(answer)
+        self.refuse, self.pushed = refuse, []
+
+    def altium_compat_record(self, body):
+        if self.refuse:
+            raise ManagedBridgeError(409, {"error": {"code": self.refuse, "message": "refused"}})
+        self.pushed.append(body)
+        return {"status": "recorded"}
+
+
+@pytest.fixture
+def remote(store, monkeypatch):
+    """Remote mode: the client file is the per-user cache shared by every instance, not the plugin's file."""
+    from etch_for_altium import etch_update
+    monkeypatch.setattr(compat, "plugin_holds_records", lambda path=None, env=None: True)
+    monkeypatch.setattr(etch_update, "load_public_key", lambda: KEY)
+    monkeypatch.setattr(compat, "_candidate_lists", lambda env: [_list(serial=6, etch_version="1.8.2")])
+    return store
+
+
+def test_remote_status_reports_what_the_plugin_enforces_not_a_stale_client_record(remote):
+    """The per-user client file holds a maintainer record from etch 1.8.2's list entry for this very build; the 1.8.4
+    plugin has no record and refuses writes, so status and doctor must say unqualified, and why."""
+    compat.append_record("maintainer", ["*"], "maintainer list serial 6", "", {"serial": 6}, build=BUILD,
+                         etch_version="1.8.2")
+    plugin = RemoteBridge(_summary(etch_version="1.8.4", records_path="C:/instances/x/upgrade-gate/q.json"))
+    result = compat.status(plugin)
+    assert {name: value["qualification"] for name, value in result["families"].items()} == {
+        "library": "unqualified", "pcb": "unqualified"}
+    assert [reason["code"] for reason in result["families"]["pcb"]["why"]] == [
+        "no_list_entry", "no_selftest_or_manual_record"]
+    assert "no entry for etch 1.8.4 on exactly this Altium 26.12.2.9 build" in result["families"]["pcb"]["why"][0]["text"]
+    assert result["maintainer_list"] == {"loaded": True, "serial": 6, "entry_for_this_build": False}
+    assert result["qualification_source"].startswith("plugin") and result["records_file"].startswith("C:/instances/x")
+    assert plugin.pushed == []                                     # no entry for the plugin's version: nothing to push
+    assert compat.doctor_check(plugin)[2].endswith("writes qualified for 0/2 families")
+
+
+def test_remote_status_shows_a_plugin_qualification_the_client_file_lacks(remote):
+    plugin = RemoteBridge(_summary(etch_version="1.8.4", families={
+        "library": {"qualification": "manual", "record_at": "2026-12-08T00:00:00Z"},
+        "pcb": {"qualification": "unqualified"}}))
+    result = compat.status(plugin)
+    assert result["families"]["library"] == {"qualification": "manual", "at": "2026-12-08T00:00:00Z", "by": None}
+    assert result["families"]["pcb"]["qualification"] == "unqualified"
+
+
+def test_the_list_entry_is_matched_against_the_plugins_etch_version_and_pushed(remote, monkeypatch):
+    monkeypatch.setattr(compat, "_candidate_lists", lambda env: [_list(serial=7, etch_version="1.8.4", families=["pcb"])])
+    plugin = RemoteBridge(_summary(etch_version="1.8.4"))
+    result = compat.status(plugin)
+    assert len(plugin.pushed) == 1 and plugin.pushed[0]["record"]["kind"] == "maintainer"
+    record = [r for r in compat.load_records() if r["kind"] == "maintainer"][0]
+    assert record["etch_version"] == "1.8.4" and record["families"] == ["pcb"]
+    # the fake plugin still answers "unqualified" for pcb, so the client says the plugin did not record it
+    assert result["families"]["pcb"]["why"][0]["code"] == "list_not_applied"
+    assert result["families"]["library"]["why"][0]["code"] == "list_entry_without_family"
+    assert result["maintainer_list"]["entry_for_this_build"] is True
+
+
+def test_a_list_the_plugin_refuses_is_reported_not_raised(remote, monkeypatch):
+    monkeypatch.setattr(compat, "_candidate_lists", lambda env: [_list(serial=5, etch_version="1.8.4")])
+    result = compat.status(RemoteBridge(_summary(etch_version="1.8.4"), refuse="ALTIUM_COMPAT_SERIAL_ROLLBACK"))
+    assert "ALTIUM_COMPAT_SERIAL_ROLLBACK" in result["families"]["pcb"]["why"][0]["text"]
+
+
+def test_no_list_loaded_is_named(remote, monkeypatch):
+    monkeypatch.setattr(compat, "_candidate_lists", lambda env: [])
+    why = compat.status(RemoteBridge(_summary(etch_version="1.8.4")))["families"]["pcb"]["why"]
+    assert why[0]["code"] == "list_not_loaded" and "etch update check" in why[0]["text"]
+    assert why[1]["text"].endswith("on this etch instance")
+
+
+def test_local_mode_counts_a_maintainer_record_only_for_its_etch_version(store):
+    """Local mode (the client file is the plugin's file): the same rule as the plugin's check."""
+    compat.append_record("maintainer", ["pcb"], "maintainer list serial 6", "", {"serial": 6}, build=BUILD,
+                         etch_version="1.8.2")
+    compat.append_record("selftest", ["library"], "alice", "r", {"sha256": "0" * 64, "basis": "routes"}, build=BUILD,
+                         etch_version="1.8.2")
+    states = compat.family_states(_summary(etch_version="1.8.4"), compat.load_records())
+    assert {name: value["qualification"] for name, value in states.items()} == {"library": "selftest",
+                                                                               "pcb": "unqualified"}
+    states = compat.family_states(_summary(etch_version="1.8.2"), compat.load_records())
+    assert states["pcb"]["qualification"] == "maintainer"
