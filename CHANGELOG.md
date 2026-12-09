@@ -15,6 +15,8 @@ which always share one version number.
 - `lint`, `ibis-check`, `cam compare`, `reuse capture/plan` and `evidence plan/build/lock/budget` can be run through
   `etch_exec` / `etch_exec_read` (catalogue verbs with declared path roles).
 - The CLI/MCP parity test checks both directions and compares `search`/`describe --json` with the MCP reply byte for byte.
+- `reuse apply` can be run through `etch_exec` (a design write: read-only mode refuses it, restricted mode makes it
+  the user's step with the command to run). `evidence replay` stays CLI-only.
 
 - `pcb.primitives.inspect` and `pcb.primitives.apply`: list free PCB text, fills, regions and coordinates, and place,
   replace or remove keyed text, fills and solid regions through the object API. Keys live in a sidecar ledger; an
@@ -148,6 +150,9 @@ which always share one version number.
 
 ### Changed
 
+- `etch_search` rows and `etch_describe` take `read_only` from the declared capability effect (one source); describe
+  shows that `effect` and drops the native `mutating` flag that contradicted it for 18 actions (for example `pcb.drc`,
+  which writes host state). `etch actions` uses the same effect for its r/w flag and `--read-only` filter.
 - `etch describe <action> --json` prints the `etch_describe` reply: `name`, `kind` and `read_only` replace `action`, and
   the error codes and source notes need `--verbose` (the text output is unchanged).
 - `schematic.block.apply` skips instances that already equal the SchDoc; an apply where every instance is equal

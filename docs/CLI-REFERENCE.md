@@ -158,6 +158,7 @@ etch project complete boards/main/board.json     # after the first book: add Pcb
 etch reuse capture 'C:\...\Src.PcbDoc' --book Src.book.json --page SENSOR --anchor U2 --out sensor.block.json   # block: page + parts + own copper
 etch reuse plan 'C:\...\Dst.PcbDoc' --block sensor.block.json --book Dst.book.json --placements place.json --out reuse.plan.json
 etch reuse apply reuse.plan.json --pcb 'C:\...\Dst.PcbDoc' --project 'C:\...\Dst.PrjPcb' --book Dst.book.json --target Top.SchDoc --library L.SchLib --library-hashes H.json --template T.SchDoc
+# over MCP: etch_exec name='reuse apply' (a design write: refused in read-only mode, the user's step in restricted mode)
 etch sheets restore DIGITAL --project boards/main/Main.PrjPcb   # PLAN_STALE: discard a hand edit
 etch sheets keep DIGITAL --project boards/main/Main.PrjPcb      # PLAN_STALE: accept a hand edit (pull it first)
 etch open 'C:\...\P.PrjPcb' [--no-compile] [--close]   # live editor: open a project as you would and keep it open
