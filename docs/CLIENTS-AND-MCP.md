@@ -77,7 +77,8 @@ config). `--root <dir>`
 re-running merges them. Without `--root` the current folder (or `--project`)
 is written when it is a project folder; otherwise none, with a one-line hint.
 Claude Desktop starts servers in `/` or the home folder, which never count as
-a root, so give it `--root`. `etch doctor` lists the effective roots
+a root, so give it `--root`. `ETCH_CLAUDE_DESKTOP_CONFIG=<file>` points
+`--client claude-desktop` and `mcp roots` at another Desktop config file. `etch doctor` lists the effective roots
 (`mcp roots`).
 
 ```sh

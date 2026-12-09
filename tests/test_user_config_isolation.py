@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from etch_for_altium import etch_daily, etch_platform
+from etch_for_altium import etch_daily, etch_mcp_config, etch_platform
 
 USER_SCOPE = ("ETCH_MODE", "ETCH_URL", "ETCH_TOKEN_FILE", "ETCH_HMAC_SECRET_FILE", "ETCH_CA_FILE",
               "ETCH_HOST_WORK_ROOT", "ETCH_INSTANCE")
@@ -56,6 +56,39 @@ def test_child_processes_inherit_the_isolated_config(tmp_path_factory):
     assert out[1] == "None"
 
 
-@pytest.mark.parametrize("name", ["ETCH_CONFIG", "ETCH_STATE_DIR"])
+@pytest.mark.parametrize("name", ["ETCH_CONFIG", "ETCH_STATE_DIR", "ETCH_CLAUDE_DESKTOP_CONFIG"])
 def test_the_temp_paths_are_set(name, tmp_path_factory):
     assert _inside(Path(os.environ[name]), tmp_path_factory.getbasetemp())
+
+
+def _plant_desktop_configs(home: Path) -> None:
+    """A real Claude Desktop config with a root in every per-OS spot of a (fake) home folder."""
+    entry = '{"mcpServers": {"etch": {"command": "x", "env": {"ETCH_MCP_ROOTS": "/leaked/from/home"}}}}'
+    for folder in (home / "Library" / "Application Support" / "Claude", home / ".config" / "Claude",
+                   home / "AppData" / "Roaming" / "Claude"):
+        folder.mkdir(parents=True)
+        (folder / "claude_desktop_config.json").write_text(entry, encoding="utf-8")
+
+
+def test_the_claude_desktop_config_is_never_the_users(tmp_path, monkeypatch, tmp_path_factory):
+    """etch_mcp_config (`etch mcp install --client claude-desktop`, the `mcp roots` doctor row) reads and writes
+    Claude Desktop's config in the home / app-support folder; tests get a temp file instead."""
+    home = tmp_path / "home"
+    _plant_desktop_configs(home)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("APPDATA", raising=False)
+    desktop = etch_mcp_config.desktop_config_path()
+    assert not _inside(desktop, home)
+    assert _inside(desktop, tmp_path_factory.getbasetemp())
+    assert etch_mcp_config.target_path("claude-desktop") == desktop
+    assert "/leaked/from/home" not in etch_mcp_config.roots_check()[2]
+
+
+def test_the_desktop_override_wins_over_the_per_os_path(tmp_path):
+    path = tmp_path / "desk.json"
+    env = {"ETCH_CLAUDE_DESKTOP_CONFIG": str(path), "APPDATA": str(tmp_path / "Roaming"),
+           "XDG_CONFIG_HOME": str(tmp_path / "xdg")}
+    assert etch_mcp_config.desktop_config_path(env) == path
+    assert "Claude" in etch_mcp_config.desktop_config_path({}).parts          # unset: the per-OS default
