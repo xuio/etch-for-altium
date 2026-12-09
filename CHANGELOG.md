@@ -3,6 +3,32 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- `pcb.unroute.plan` / `pcb.unroute.apply`: un-route by scope (all, nets, the connection between two pads, a component,
+  a room). Deletes only free track, arc and via copper through the object API; component, net-less and native union
+  copper is skipped and counted. Hash-bound, with save/close/reopen readback, optional DRC delta and a no-op re-plan.
+- `pcb.via_fence.plan` / `pcb.via_fence.apply`: the one action for via fences (along a net's copper, one or both sides)
+  and via shields (around a region outline). Generators record their parameters, so a re-plan regenerates the same
+  vias; every site is clearance-checked before apply and skipped sites are reported (`strict` fails on any).
+  `pcb.via_fence.plan` with `full: true` lists the sites.
+- `pcb.pads.unused.plan` / `pcb.pads.unused.apply`: remove or restore unused inner-layer pad shapes of vias and
+  through-hole pads through the pad stack, scoped by object kind and nets.
+- `pcb.geometry.distance`: `method` (`auto`, `native`, `geometry`); the geometry method measures any copper primitive
+  pair (arcs, vias, any pad shape, fills, regions) and point targets (`{point_nm: [x, y]}`); `auto` falls back to it
+  when the native route rejects the pair. Output is compact by default with `elapsed_ms`; `full: true` restores the
+  object records and authority labels.
+
+### Changed
+
+- `etch pcb stitch` shield rows now run through `pcb.via_fence` (one fence generator per row). The shield rows are a
+  compatibility alias for one release and are no longer suggested by search; `snap_mm` in a shield row is accepted and
+  ignored (deprecated). Stitching over pours stays in `etch pcb stitch`.
+- Action parameter hints (`generated/action-params.json`) now type object and array parameters that a handler checks
+  by `ValueKind` (for example `scope` of `pcb.unroute.*`, `target` of `design.show`).
+
 ## 1.8.5 - 2026-12-09
 
 ### Added

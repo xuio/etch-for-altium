@@ -2579,8 +2579,9 @@ Spec (JSON or YAML): `net`, `prefix` (managed prefix, default `stitch-<net>`),
 `via: {diameter_mm, hole_mm, start_layer ("Top Layer"), stop_layer ("Bottom Layer")}`,
 `stitch: {region ("pour" | "board" | {polygon: NAME} | {points_mm: [[x, y], ...]}),
 pitch_mm, pattern ("grid" | "staggered"), origin_mm ([0, 0])}`,
-`shield: [{net, pitch_mm, offset_mm (track half width + clearance + via radius),
-layers (all), sides ("both" | "left" | "right"), snap_mm (0.05)}]`,
+`shield: [{net, pitch_mm, offset_mm (widest track half width + clearance + via radius),
+layers (all), sides ("both" | "left" | "right")}]` (deprecated: each row becomes a
+`pcb.via_fence` fence generator, see below; `snap_mm` is accepted but ignored for one release),
 `clearance_mm` (default: the largest enabled clearance rule), `edge_clearance_mm`
 (0.5), `courtyard_clearance_mm` (0.25), `min_spacing_mm` (via diameter + clearance),
 `present` (true; false plans the removal). Coordinates are mm from the board origin.
@@ -2592,8 +2593,10 @@ every other pad, track, arc, via, region, fill and other-net pour, from keepouts
 (regions, fills, lines; keep-out layer or a spanned layer), from the component bounds
 (`pcb.mcad.inspect`, pads and body without the text) and from the board edge, and it
 keeps `min_spacing_mm` from the vias placed before it (shield rows first, then the
-grid). Grid points are snapped to the board origin at the pitch; shield vias are
-spaced along each track/arc segment and snapped to `snap_mm`.
+grid). Grid points are snapped to the board origin at the pitch. Shield rows are planned
+by `pcb.via_fence.plan` (generator id `shield-<net>` or `shield-<net>@<layer>`, prefix
+`<prefix>-fence`); their sites are reserved before the grid is spaced, and the apply
+order is grid vias, then `pcb.via_fence.apply`, then one repour.
 
 The plan (`org.etch.pcb-stitch-plan`) records the source path and SHA-256, the
 normalized spec, the desired vias with their route ids (`<net>@<x_nm>,<y_nm>`, a
@@ -3937,6 +3940,71 @@ rules too. An `ActualCheck` that changes the board's violation objects fails
 `500 DISTANCE_RULE_CHECK_MUTATED`. No dialog is expected (the global monitor fails any modal closed, as for `pcb.query`); it
 restores a clean document's modified flag and fails `500 DISTANCE_MUTATED_FILE` if the
 bytes changed; nothing is saved.
+
+Methods and point targets: `method` is `auto` (default), `native` or `geometry`.
+`native` is the `PrimPrimDistance` route above with all its limits. `geometry` measures the
+smallest copper-edge gap from the copper geometry of each primitive (segments and polygons with
+a radius, absolute nm, clamped to 0 when touching or overlapping); it covers every copper
+primitive (tracks, arcs, vias, pads of any shape, fills, regions) and is planar, so
+`same_layer` says whether the pair shares a copper layer. `auto` tries `native` and falls back to
+`geometry` when the native route rejects the pair (`DISTANCE_SHAPE_UNSUPPORTED`,
+`DISTANCE_LAYERS_DISJOINT`, `DISTANCE_LAYER_CONTEXT_UNPROVEN`, `DISTANCE_ASYMMETRIC`,
+`DISTANCE_NONPHYSICAL`), naming the rejection in `native_rejected`. A target may also be a
+point `{point_nm: [x, y]}` (point-to-primitive or point-to-point); points are measured by the
+geometry method only (`400 DISTANCE_METHOD_INVALID` with `method: native` or `rule_check`).
+A `{component, pad}` target walks only the components and the pad group, not every board
+object. The result is compact by default (`method`, `distance_nm`/`_mm`,
+`touching_or_overlapping`, brief `first`/`second`, `rule` when asked, `elapsed_ms`);
+`full: true` adds the object records and the authority labels.
+
+### Routing helpers: un-route, via fence/shield, unused pad shapes
+
+Three plan/apply pairs on the public object API. Each apply is hash-bound
+(`expected_sha256`, and `expected_selection_sha256` where the plan returns one), backs up
+the file, saves, closes, reopens and reads back, restores the file on a readback mismatch,
+and an applied plan re-plans as a no-op. `drc: true` adds a DRC delta, `full: true` lists
+every item instead of counts. The CLI form is `etch call <action> --params ...`.
+
+`pcb.unroute.plan` / `pcb.unroute.apply` `{path, scope, ...}`: `scope` is an object
+`{kind: all | net | connection | component | room}` with `nets: [names]` (net),
+`from`/`to: {component, pad}` (connection: the copper islands that touch both pads; a
+warning names other pads the same copper reaches), `component: designator` (copper
+touching that part's pads) or `room: rule name` (copper whose bounds lie inside the room),
+plus `include_unions` (false). Only free track, arc and via copper with a net is
+selected; component-owned primitives, copper without a net and native smart-union members
+(unless `include_unions`) are counted under `skipped`. Errors: `UNROUTE_SCOPE_REQUIRED`,
+`UNROUTE_SCOPE_KIND_INVALID`, `UNROUTE_NETS_REQUIRED`, `UNROUTE_NET_NOT_FOUND`,
+`UNROUTE_PAD_NOT_FOUND`, `UNROUTE_PAD_AMBIGUOUS`, `UNROUTE_CONNECTION_NETS_DIFFER`,
+`UNROUTE_ROOM_NOT_FOUND`, `UNROUTE_SELECTION_CHANGED`, `UNROUTE_READBACK_MISMATCH`.
+
+`pcb.via_fence.plan` / `pcb.via_fence.apply` `{path, managed_prefix, generators, ...}` is
+the one action for via fences and via shields. A generator is
+`{id, kind: fence | shield, net, via: {diameter_nm, hole_nm}, pitch_nm, offset_nm,
+start_layer (Top Layer), stop_layer (Bottom Layer)}` plus, for a fence,
+`along: {net, layer}` and `sides` (`both` | `left` | `right`), or, for a shield,
+`region_nm: [[x, y], ...]` (at least 3 points). Sites are deterministic: a fence places
+vias at `offset_nm` beside each segment of the along-net copper, `pitch_nm` apart; a shield
+spaces them evenly on the region outline grown by `offset_nm`; sites closer than 0.75
+pitch to an earlier site merge. Each site is checked before apply: outside the board,
+too close to the board outline, or a clearance conflict with other copper (Altium's
+clearance check on a detached probe via) skips it with the reason. The vias carry the
+generator id and the SHA-256 of its parameters under `managed_prefix`, so a re-plan
+regenerates the same set and an applied plan re-plans empty. `strict: true` fails the
+apply with `FENCE_SITES_SKIPPED` when any site was skipped. `full: true` on the plan adds
+the site list (`sites_nm`). Errors: `FENCE_GENERATORS_REQUIRED`, `FENCE_DUPLICATE_ID`,
+`FENCE_KIND_INVALID`, `FENCE_NET_NOT_FOUND`, `FENCE_VIA_REQUIRED`, `FENCE_ALONG_REQUIRED`,
+`FENCE_REGION_REQUIRED`, `FENCE_PARAMETER_INVALID` (non-positive sizes, hole not smaller
+than diameter, pitch below diameter), `FENCE_READBACK_MISMATCH`.
+
+`pcb.pads.unused.plan` / `pcb.pads.unused.apply` `{path, mode, objects, nets,
+include_outer, ...}` removes or restores the unused inner-layer pad shapes of vias and
+through-hole pads through the pad stack on the object API. `mode` is `remove` (default) or
+`restore` (re-adds the shapes), `objects` is `vias` (default), `pads` or `both`, `nets`
+limits the set, `include_outer` (false) also treats top and bottom. A layer counts as
+used when copper of the same net touches the shape there; a neighbouring via or
+through-hole pad alone is no connection. Errors: `UNUSED_PADS_MODE_INVALID`,
+`UNUSED_PADS_OBJECTS_INVALID`, `UNUSED_PADS_SELECTION_CHANGED`,
+`UNUSED_PADS_READBACK_MISMATCH`.
 
 ### PCB collision authority (`pcb.drc` collision pass, `pcb.collision.check`)
 
