@@ -99,6 +99,11 @@ which always share one version number.
   restore (`CONSTRAINT_MANAGER_SYNC_REVERTED` when the Constraint Manager save drops the change), and the same refusals
   as the other rule writers (classic projects/boards are never converted).
   Dialog policies may now bind one approved box to several named actions (`a|b` in `required_active_action`).
+- `design.pcb` desired state now covers PCB dimensions: the pull reads every native dimension (linear, angular,
+  radial, leader, datum, baseline, center and both diameter kinds) into a `dimensions` collection, and
+  `design.pcb.plan`/`design.pcb.apply` (CLI `etch release plan`/`apply`) create, change and delete managed
+  dimensions on any layer with a receipt and a save/reopen readback. Pulled dimensions stay observed until adopted.
+  Angular dimensions carry their arc `radius_nm` and `sector`. The PcbDoc codec version is now 2.6.0.
 
 ### Fixed
 
@@ -153,6 +158,7 @@ which always share one version number.
   `--full` prints every row. The table keeps its 40-row default.
 
 ### Known issues
+
 - `outjob.apply` `output_path`: Altium's object API does not save a new container output folder (the saved OutJob
   keeps Altium's own folder), so the apply fails with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED` and restores the original.
   Use `outjob.run` `output_directory` for a per-run folder.

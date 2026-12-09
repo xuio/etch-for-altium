@@ -336,10 +336,6 @@
       "count": 1,
       "category": "single-kind-source"
     },
-    "Etch.Plugin/PcbPrimitiveActions.cs|is not|PCB.IPCB_MechanicalLayer": {
-      "count": 1,
-      "category": "single-kind-source"
-    },
     "Etch.Plugin/PcbRoutingPathActions.cs|is|PCB.IPCB_ElectricalLayer": {
       "count": 1,
       "category": "single-kind-source"

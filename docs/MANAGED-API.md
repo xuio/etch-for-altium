@@ -1144,7 +1144,17 @@ widen what a request may do.
   adopted pulled keepout keeps its address); unmanaged imports retain semantic
   identities until explicit adoption. A keepout's `altium.properties`
   (identity provenance) are provider-owned and never a plan change. Keepout rule effects and violation
-  evaluation remain Altium-owned derived state. Mechanical bodies and
+  evaluation remain Altium-owned derived state. The `dimensions` collection
+  (resource type `dimension`) covers native dimension objects of every kind
+  (`linear`, `angular`, `radial`, `leader`, `datum`, `baseline`, `center`,
+  `linear-diameter`, `radial-diameter`): layer, lock, reference points, text
+  position, height, width, gap, precision, prefix/suffix, unit, style and arrow
+  and extension settings (angular dimensions also `radius_nm` and `sector`: four
+  references, two per measured line, the arc drawn at `radius_nm` around their
+  intersection; without a radius the arc collapses), with the same identity rules as keepouts (own reserved
+  `UnionIndex` namespace; a pulled dimension stays observed until adopted; a
+  footprint's own dimensions are never deleted). Dimensions are low approval tier.
+  Mechanical bodies and
   back-drill definitions remain reviewable observe-only resources. The common
   `etch release plan`
   and `etch release apply` CLI/MCP verbs dispatch `.PcbDoc` paths to this state engine.

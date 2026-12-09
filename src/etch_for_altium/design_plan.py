@@ -13,7 +13,7 @@ from .design_merkle import VERSION, qualified_hash, read_collections, verify_bun
 PLAN_SCHEMA = "org.etch.design-plan"
 APPROVAL_REQUEST_SCHEMA = "org.etch.design-approval-request"
 APPROVAL_LEDGER_SCHEMA = "org.etch.design-approval-ledger"
-PROMOTED = {"layer-stack", "rule", "class", "via-profile", "impedance-profile", "differential-pair", "xsignal", "room", "polygon", "polygon-manager", "keepout", "document", "grid", "guide", "layer-set"}
+PROMOTED = {"layer-stack", "rule", "class", "via-profile", "impedance-profile", "differential-pair", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set"}
 PROMOTED_RULE_KINDS = {
     "eRule_Clearance", "eRule_ParallelSegment", "eRule_MaxMinWidth", "eRule_DifferentialPairsRouting",
     "eRule_MaxMinLength", "eRule_MatchedLengths", "eRule_DaisyChainStubLength", "eRule_PolygonConnectStyle",
@@ -80,17 +80,17 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
                                                if not promoted else "exact approval tuple is absent")
             blockers.append(blocker)
     replace_collections = {resource.get("resource_type") for resource in desired.values()
-                           if resource.get("ownership") == "managed" and resource.get("resource_type") in {"grid", "guide", "layer-set", "keepout"}}
+                           if resource.get("ownership") == "managed" and resource.get("resource_type") in {"grid", "guide", "layer-set", "keepout", "dimension"}}
     if any(resource.get("ownership") == "managed" and resource.get("resource_type") == "polygon-manager"
            for resource in desired.values()):
         replace_collections.add("polygon")
     for address in sorted(observed):
         before = observed[address]; resource_type = before.get("resource_type", "")
-        managed_owned = resource_type in {"polygon", "keepout"} and before.get("ownership") == "managed"
+        managed_owned = resource_type in {"polygon", "keepout", "dimension"} and before.get("ownership") == "managed"
         if (resource_type not in replace_collections and not managed_owned) or address in desired:
             continue
         # A footprint's own keepout belongs to its component; the keepout writer never removes it.
-        if resource_type == "keepout" and before.get("altium", {}).get("component_key") is not None:
+        if resource_type in {"keepout", "dimension"} and before.get("altium", {}).get("component_key") is not None:
             continue
         before_hash = qualified_hash(before); risk = _risk(resource_type)
         approval = _approval(address, risk, before_hash, None); approved = _approval_key(approval) in granted
@@ -231,6 +231,9 @@ def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[
     # desired keepout that omits them or carries a stale number converges.
     if after.get("resource_type") == "keepout":
         ignored.update({"/altium/properties", "/spec/layer_id", "/spec/layer_kind"})
+    # A dimension's native identity (UnionIndex/UniqueID provenance) is provider-owned like a keepout's.
+    if after.get("resource_type") == "dimension":
+        ignored.add("/altium/properties")
     changes: list[dict[str, Any]] = []
     _walk("/spec", None if before is None else before.get("spec"), after.get("spec"), ignored, changes)
     _walk("/altium", None if before is None else before.get("altium"), after.get("altium"), ignored, changes)
@@ -302,7 +305,7 @@ def _risk(resource_type: str) -> str:
         return "electrical-risk"
     if resource_type == "room":
         return "layout-risk"
-    if resource_type in {"document", "grid", "guide", "layer-set"}:
+    if resource_type in {"document", "grid", "guide", "layer-set", "dimension"}:
         return "low"
     return "observe"
 
