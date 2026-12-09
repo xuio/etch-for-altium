@@ -356,17 +356,12 @@ internal sealed class DocumentLifecycleSession
         foreach (var value in remainingOwned)
             findings.Add(Finding("JOB_DOCUMENT_REMAINED_OPEN", value.Path));
         var openedByJob = beforeClose.Values.Concat(final.Values).Where(value => !_initial.ContainsKey(value.Key)).Select(value => value.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        // Memory census: a job that opened documents hands its managed garbage and dead RCWs back once its documents
-        // are closed, so the next job starts from the real floor. The advisory block records what that collect freed.
+        // Memory census only, no forced collect: measured on repeated annotation_swap.inspect runs (SWAPPERF6), a forced
+        // collect after the closes freed 1.2-1.7 GB of idle memory but the floor still rose ~0.34 GB per run and the next
+        // job's peak was not lower (Altium holds the rest). The advisory block records private memory and managed heap.
         JsonObject? memoryCensus = null;
         if (openedByJob > 0)
-        {
-            var collectTimer = Stopwatch.StartNew();
-            var privateBeforeCollect = PrivateMemory();
-            LibraryActions.ReleaseComAndCollect();
-            memoryCensus = new JsonObject { { "private_memory_before_collect_bytes", privateBeforeCollect }, { "private_memory_after_collect_bytes", PrivateMemory() }, { "managed_heap_after_collect_bytes", GC.GetTotalMemory(false) } };
-            _job.TimingsMs["lifecycle_finish_collect"] = Math.Round(collectTimer.Elapsed.TotalMilliseconds, 3);
-        }
+            memoryCensus = new JsonObject { { "private_memory_after_close_bytes", PrivateMemory() }, { "managed_heap_bytes", GC.GetTotalMemory(false) } };
         var modalIncidents = (int)Math.Max(0, DialogPolicyMonitor.IncidentSequence - _dialogSequenceBefore);
         var blockingModalIncidents = (int)Math.Max(0, DialogPolicyMonitor.BlockingIncidentSequence - _blockingDialogSequenceBefore);
         if (_budget.LargeJob && openedByJob > _budget.ExpectedDocumentCount)
