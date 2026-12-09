@@ -356,6 +356,17 @@ internal sealed class DocumentLifecycleSession
         foreach (var value in remainingOwned)
             findings.Add(Finding("JOB_DOCUMENT_REMAINED_OPEN", value.Path));
         var openedByJob = beforeClose.Values.Concat(final.Values).Where(value => !_initial.ContainsKey(value.Key)).Select(value => value.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        // Memory census: a job that opened documents hands its managed garbage and dead RCWs back once its documents
+        // are closed, so the next job starts from the real floor. The advisory block records what that collect freed.
+        JsonObject? memoryCensus = null;
+        if (openedByJob > 0)
+        {
+            var collectTimer = Stopwatch.StartNew();
+            var privateBeforeCollect = PrivateMemory();
+            LibraryActions.ReleaseComAndCollect();
+            memoryCensus = new JsonObject { { "private_memory_before_collect_bytes", privateBeforeCollect }, { "private_memory_after_collect_bytes", PrivateMemory() }, { "managed_heap_after_collect_bytes", GC.GetTotalMemory(false) } };
+            _job.TimingsMs["lifecycle_finish_collect"] = Math.Round(collectTimer.Elapsed.TotalMilliseconds, 3);
+        }
         var modalIncidents = (int)Math.Max(0, DialogPolicyMonitor.IncidentSequence - _dialogSequenceBefore);
         var blockingModalIncidents = (int)Math.Max(0, DialogPolicyMonitor.BlockingIncidentSequence - _blockingDialogSequenceBefore);
         if (_budget.LargeJob && openedByJob > _budget.ExpectedDocumentCount)
@@ -383,6 +394,8 @@ internal sealed class DocumentLifecycleSession
             ["restart_policy"] = new JsonObject { { "restart_required", ReloadableWorkerHost.RestartRequired }, { "retained_worker_generations", ReloadableWorkerHost.RetainedContexts }, { "reload_budget", ReloadableWorkerHost.ReloadBudget }, { "reload_enabled", ReloadableWorkerHost.ReloadEnabled }, { "reload_ceiling_disabled", ReloadableWorkerHost.ReloadCeilingDisabled }, { "memory_budget_exceeded", _peakPrivateMemory > _budget.MemoryCeilingBytes }, { "permitted_causes", new JsonArray("configured-memory-budget", "configured-reload-budget", "receipted-native-instability") }, { "watchdog_maximum_restarts", ServerConfig.Load().WatchdogMaximumRestarts }, { "watchdog_window_minutes", ServerConfig.Load().WatchdogRestartWindowMinutes } },
             ["advisory"] = new JsonObject { { "job_id", _job.Id }, { "request_sha256", _job.RequestSha256 }, { "process_id", Environment.ProcessId }, { "started_utc", _job.StartedUtc?.ToString("O") }, { "completed_utc", DateTimeOffset.UtcNow.ToString("O") }, { "receipt_path", DocumentLifecycle.ReceiptPath(_job.Id) }, { "retained_document_path", _retainedPath }, { "opened_modified_refusals", openedModifiedRefusals }, { "leases", new JsonArray(leases.Select(value => (JsonNode?)new JsonObject { { "path", value.State.Path }, { "server", value.State.Server }, { "ownership", value.Ownership } }).ToArray()) } }
         };
+        if (memoryCensus is not null)
+            report["advisory"]!.AsObject()["memory_census"] = memoryCensus;
         DocumentLifecycleCore.Stamp(report);
         ProviderDocuments.Write(DocumentLifecycle.ReceiptPath(_job.Id), report);
         _job.LifecycleReport = report;

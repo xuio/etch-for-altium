@@ -317,3 +317,18 @@ def test_sheet_from_symbol_closes_only_sheets_it_opened() -> None:
         assert "IClientHelper.OpenDocument" not in body(source, signature)
     # sheet_from_symbol (plan/apply), from_sheet and block.sync (plan/apply) each close what they opened.
     assert source.count("finally { sheets.CloseAll(); }") == 3
+
+
+def test_finish_collects_after_closing_job_documents_and_records_the_census() -> None:
+    # SWAPPERF5: repeated annotation_swap.inspect runs grew Altium's private memory ~0.7 GB per run toward the
+    # lifecycle ceiling. A job that opened documents runs the forced collect + RCW sweep once its documents are
+    # closed, and the receipt's advisory block records private memory before/after and the managed heap.
+    source = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
+    finish = body(source, "internal void Finish(object? result, string actionOutcome)")
+    collect = finish.index("LibraryActions.ReleaseComAndCollect();")
+    assert finish.index("var openedByJob = ") < finish.index("if (openedByJob > 0)") < collect
+    assert finish.index("foreach (var value in remainingOwned)") < collect < finish.index("DocumentLifecycleCore.Stamp(report);")
+    for key in ("private_memory_before_collect_bytes", "private_memory_after_collect_bytes", "managed_heap_after_collect_bytes"):
+        assert f'"{key}"' in finish
+    assert 'report["advisory"]!.AsObject()["memory_census"] = memoryCensus;' in finish
+    assert '_job.TimingsMs["lifecycle_finish_collect"]' in finish

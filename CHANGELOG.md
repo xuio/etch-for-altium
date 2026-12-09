@@ -23,6 +23,9 @@ which always share one version number.
   callers such as the describe parity checks run much faster. It is rebuilt only when a variable that sets an
   option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
   `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
+- A job that opened documents runs one forced managed collection and COM wrapper sweep after it closes them, and its
+  lifecycle receipt records `advisory.memory_census` (Altium private memory before and after, managed heap after) and
+  `lifecycle_finish_collect` timing, so repeated large jobs show what the collect freed.
 
 ## 1.8.10 - 2026-12-09
 
