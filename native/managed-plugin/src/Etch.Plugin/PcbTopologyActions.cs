@@ -37,7 +37,9 @@ internal static class PcbTopologyActions
 
     internal static object RoutingApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.routing.topology.apply params", "path", "expected_sha256", "managed_prefix", "routes", "reconnect", "repour", "drc", "drc_allowed_new");
+        JsonFields.Only(parameters, "pcb.routing.topology.apply params", "path", "expected_sha256", "managed_prefix", "routes", "reconnect", "repour", "drc", "drc_allowed_new", "remove_unique_ids");
+        // remove_unique_ids: compensation mode; removes exactly these primitives of the managed group (their native unique
+        // ids, as an earlier apply reported them on its create rows) and nothing else; routes and reconnect must be empty.
         // repour: none (default) | touched (pours the written copper overlaps, on its layers) | all (whole board).
         // drc: a before/after DRC inside the write; more new rows than drc_allowed_new (the violations the caller's plan
         // declared) rolls the file back byte-exactly and refuses (ROUTING_DRC_REGRESSION).
@@ -56,6 +58,15 @@ internal static class PcbTopologyActions
         var specs = Array(parameters, "routes");
         RejectZeroLengthTracks(specs);
         var reconnect = Array(parameters, "reconnect");
+        HashSet<string>? removeIds = null;
+        if (parameters.TryGetProperty("remove_unique_ids", out var removeField) && removeField.ValueKind != JsonValueKind.Null)
+        {
+            if (removeField.ValueKind != JsonValueKind.Array || removeField.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString())))
+                throw new ApiException(400, "ROUTE_REMOVE_IDS_INVALID", "remove_unique_ids must be an array of native unique id strings.");
+            removeIds = new HashSet<string>(removeField.EnumerateArray().Select(value => value.GetString()!), StringComparer.Ordinal);
+            if (removeIds.Count == 0 || specs.Length > 0 || reconnect.Length > 0)
+                throw new ApiException(400, "ROUTE_REMOVE_IDS_INVALID", "remove_unique_ids needs at least one id and no routes or reconnect.");
+        }
         var desired = new HashSet<int>();
         var drcBefore = checkDrc ? DrcRows(client, context.Path, "before") : null;
         var backup = Backup(context.Path);
@@ -68,6 +79,13 @@ internal static class PcbTopologyActions
         {
             var nets = Nets(context.Board);
             var initial = Objects(context.Board);
+            if (removeIds is not null)
+            {
+                var ownedIds = initial.Where(Route).Where(value => OwnedBy(value, prefix)).Select(value => value.GetState_UniqueId()).ToHashSet(StringComparer.Ordinal);
+                var foreign = removeIds.Where(id => !ownedIds.Contains(id)).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+                if (foreign.Length > 0)
+                    throw new ApiException(409, "ROUTE_REMOVE_ID_NOT_OWNED", $"{foreign.Length} unique id(s) are not tracks/arcs/vias owned under {prefix}; nothing was removed.", new { unique_ids = foreign });
+            }
             context.Server.PreProcess();
             try
             {
@@ -126,10 +144,11 @@ internal static class PcbTopologyActions
                     {
                         op = existing is null ? "create" : "replace",
                         id,
+                        unique_id = nativeId,
                         ownership_index = ownership
                     });
                 }
-                foreach (var stale in initial.Where(Route).Where(value => OwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex())))
+                foreach (var stale in initial.Where(Route).Where(value => OwnedBy(value, prefix) && (removeIds is null ? !desired.Contains(value.GetState_UnionIndex()) : removeIds.Contains(value.GetState_UniqueId()))))
                 {
                     Touch(stale);
                     context.Board.RemovePCBObject(stale);
@@ -226,6 +245,9 @@ internal static class PcbTopologyActions
                     });
             }
             var persistedById = persisted.Where(value => !string.IsNullOrWhiteSpace(value.GetState_UniqueId())).GroupBy(value => value.GetState_UniqueId(), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            foreach (var id in removeIds ?? [])
+                if (persistedById.ContainsKey(id))
+                    differences.Add(new { unique_id = id, code = "route-remove-survived" });
             var persistedByOwnership = persisted.Where(value => value.GetState_UnionIndex() != 0).GroupBy(value => value.GetState_UnionIndex()).ToDictionary(group => group.Key, group => group.ToArray());
             foreach (var spec in reconnect)
             {

@@ -228,15 +228,32 @@ def test_relief_connected_vias_are_flagged():
     assert st.plan(geometry(), spec(), board_setup=relief)["warnings"] and not st.plan(geometry(), spec(), board_setup=direct)["warnings"]
 
 
-def _guarded_bridge(calls, *, fence_error=None):
+def _guarded_bridge(calls, *, fence_error=None, undo_error=None, post=None, undo_drc_after=5):
+    """Fake host: grid/fence/undo writes with guard receipts; copper.inspect answers the pre-apply geometry (or `post`
+    once the undo ran). copper.inspect reads are not logged in `calls`."""
+    state = {"undone": False}
+
     class Bridge:
+        removed = None
+
         def call(self, action, params):
+            if action == "pcb.copper.inspect":
+                return post if state["undone"] and post is not None else geometry()
             calls.append((action, params.get("expected_sha256"), params.get("repour"), params.get("drc")))
             if action == "pcb.via_fence.apply" and fence_error:
                 raise RuntimeError(fence_error)
-            touched = {"mode": "touched", "repoured_count": 1, "untouched_count": 28, "repoured": [{"name": "GND_L01_P027", "net": "GND"}], "skipped": []}
+            touched = {"mode": "touched", "repoured_count": 1, "untouched_count": 28, "repoured": [{"name": "GND_Top", "net": "GND"}], "skipped": []}
             drc = {"before": 5, "after": 5, "added_count": 0, "removed_count": 0, "allowed_new": 0, "added": []}
-            return {"pcb.routing.topology.apply": {"output_sha256": "bb", "changes": [{"op": "create"}], "repour": touched, "drc": drc},
+            if action == "pcb.routing.topology.apply" and params.get("remove_unique_ids"):
+                if undo_error:
+                    raise RuntimeError(undo_error)
+                Bridge.removed = params["remove_unique_ids"]
+                assert params["routes"] == [] and params["reconnect"] == []
+                state["undone"] = True
+                return {"output_sha256": "dd", "changes": [{"op": "delete", "native_id": i} for i in params["remove_unique_ids"]], "repour": touched,
+                        "drc": {**drc, "before": 7, "after": undo_drc_after}}
+            creates = [{"op": "create", "id": r["id"], "unique_id": f"U{n:07d}"} for n, r in enumerate(params.get("routes") or [])]
+            return {"pcb.routing.topology.apply": {"output_sha256": "bb", "backup": "b1", "changes": creates or [{"op": "create", "unique_id": "U0"}], "repour": touched, "drc": drc},
                     "pcb.via_fence.apply": {"status": "applied", "output_sha256": "cc", "changes": [{"op": "create"}], "repour": touched, "drc": drc}}[action]
     return Bridge()
 
@@ -250,7 +267,7 @@ def test_host_apply_guards_the_grid_and_the_fence_without_a_board_repour(monkeyp
     out = st.host_apply(_guarded_bridge(calls), value)
     # default: each native write repours only the touched pours and is DRC-gated; no pcb.maintenance.run repour-all
     assert calls == [("pcb.routing.topology.apply", "aa", "touched", True), ("pcb.via_fence.apply", "bb", "touched", True)]
-    assert out["repour"] == {"mode": "touched", "repoured_count": 1, "untouched_count": 28, "repoured": ["GND_L01_P027"]}
+    assert out["repour"] == {"mode": "touched", "repoured_count": 1, "untouched_count": 28, "repoured": ["GND_Top"]}
     assert out["drc"]["added_count"] == 0 and out["fence"]["repour"]["repoured_count"] == 1 and out["output_sha256"] == "cc"
     calls.clear()
     fence_only = st.plan(applied(geometry(), value), shield, owned=owned_from(value), fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
@@ -263,17 +280,52 @@ def test_host_apply_guards_the_grid_and_the_fence_without_a_board_repour(monkeyp
         st.host_apply(_guarded_bridge(calls), fence_only, repour="board")
 
 
-def test_host_apply_reports_a_partial_apply_when_the_fence_is_refused(monkeypatch):
+def _shield_plan():
     shield = spec(shield=[{"net": "SIG", "pitch_mm": 1.0, "offset_mm": 1.0}])
     fence = fence_plan(st.fence_generators(st.normalize_spec(shield), geometry()))
-    value = st.plan(geometry(), shield, fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
+    return shield, fence, st.plan(geometry(), shield, fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
+
+
+def test_a_fence_refused_after_the_grid_undoes_the_grid_by_unique_id(monkeypatch):
+    shield, fence, value = _shield_plan()
     calls = []
     monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
-    with pytest.raises(st.StitchError, match="partial apply.*VIA_FENCE_DRC_REGRESSION"):
-        st.host_apply(_guarded_bridge(calls, fence_error="VIA_FENCE_DRC_REGRESSION"), value)
+    bridge = _guarded_bridge(calls, fence_error="VIA_FENCE_DRC_REGRESSION")
+    with pytest.raises(st.StitchError, match="refused .*VIA_FENCE_DRC_REGRESSION.*grid write was undone.*DRC count 5") as caught:
+        st.host_apply(bridge, value)
+    # the removal is bound to the grid state the fence rollback left (bb), carries the same guard, and names exactly the created ids
+    assert calls[-1] == ("pcb.routing.topology.apply", "bb", "touched", True)
+    assert bridge.removed == [f"U{n:07d}" for n in range(len(value["routes"]))]
+    detail = caught.value.detail
+    assert detail["status"] == "undone" and detail["scope_layers"] == ["Top Layer"] and detail["drc"] == {"pre_apply": 5, "after_undo": 5}
+    assert detail["scope_sha256"]["pre_apply"] == detail["scope_sha256"]["after_undo"]
     fence_only = st.plan(applied(geometry(), value), shield, owned=owned_from(value), fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
     with pytest.raises(RuntimeError, match="VIA_FENCE_DRC_REGRESSION"):  # nothing applied before: the native refusal as is
         st.host_apply(_guarded_bridge([], fence_error="VIA_FENCE_DRC_REGRESSION"), fence_only)
+
+
+def test_a_failed_undo_reports_partial_apply_with_the_remove_hint(monkeypatch):
+    _, _, value = _shield_plan()
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    hint = "etch pcb stitch remove C:/w/b.PcbDoc --net GND --prefix stitch-gnd"
+    left = geometry()
+    left["vias"] = [{"unique_id": "X", "net": "GND", "x_mm": 1.0, "y_mm": 1.0, "layers": ["Top Layer", "Bottom Layer"]}]
+    with pytest.raises(st.StitchError, match="PARTIAL_APPLY.*touched-scope IR hash differ") as caught:
+        st.host_apply(_guarded_bridge([], fence_error="refused", post=left), value)
+    assert hint in str(caught.value) and caught.value.detail["status"] == "partial_apply"
+    with pytest.raises(st.StitchError, match="PARTIAL_APPLY.*DRC count differ"):
+        st.host_apply(_guarded_bridge([], fence_error="refused", undo_drc_after=6), value)
+    with pytest.raises(st.StitchError, match="PARTIAL_APPLY.*removal write was refused: ROUTING_DRC_REGRESSION"):
+        st.host_apply(_guarded_bridge([], fence_error="refused", undo_error="ROUTING_DRC_REGRESSION"), value)
+
+
+def test_scope_hash_ignores_unique_ids_and_rows_off_the_touched_layers():
+    a, b = geometry(), geometry()
+    b["tracks"][0]["unique_id"] = "T9"
+    assert st.scope_hash(a, {"Top Layer"}) == st.scope_hash(b, {"Top Layer"})
+    b["polygons"][1]["pieces"] = []                     # Bottom Layer pour changed: outside a Top Layer scope
+    assert st.scope_hash(a, {"Top Layer"}) == st.scope_hash(b, {"Top Layer"}) != st.scope_hash(b, {"Bottom Layer"})
+    assert st.scope_layers(a, {"mode": "all"}) == {"Top Layer", "Bottom Layer"}
 
 
 def test_cli_repour_flags_map_to_modes():

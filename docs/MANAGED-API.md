@@ -2580,6 +2580,14 @@ plan's `violation_count` with `--allow-violations`, else 0) restore the original
 other nets the batch crosses (`pours_crossed`: name, net, layer, poured, shelved, locked, repours) and the apply result
 warns about crossed polygons that do not repour. A failure after the write (quality) does not undo it: it is reported
 in `post_write_errors` next to `backup` and `output_sha256`.
+`pcb.routing.topology.apply` create/replace rows carry the new primitive's native `unique_id`. `remove_unique_ids`
+(array, no `routes`/`reconnect`) is the compensation mode: it removes exactly those tracks/arcs/vias of the managed
+group under the same backup, repour, DRC gate and save/reopen readback (a listed id that survives the reopen is a
+`route-remove-survived` difference); an id not owned under `managed_prefix` refuses with `ROUTE_REMOVE_ID_NOT_OWNED`
+before any change. `etch pcb stitch apply` uses it when the fence write is refused after the grid write went in: it
+removes the grid's created vias and compares the DRC count and an IR hash of the touched scope (every via plus the copper
+on the repoured pours' layers, unique ids left out) with the pre-apply board, and fails as undone or as `PARTIAL_APPLY`
+with the remove command.
 In `pcb.routing.quality` with `area_mm`, only copper whose midpoint lies inside is measured, `manhattan` and `ratio`
 are null (the pads are not clipped), and a segment cut at the area edge can count as a stub. Zero-length tracks are
 counted but take no part in corner or stub detection. `pcb.routing.topology.apply` replaces every primitive that
