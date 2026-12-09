@@ -13,9 +13,10 @@ One source per side, no hand-kept second copy:
 """
 from __future__ import annotations
 
+import functools
 from typing import Any
 
-from etch_for_altium import etch_netquery
+from etch_for_altium import etch_netquery, etch_resources
 
 SCHEMA = "org.etch.action-schemas"
 VERSION = "1.0.0"
@@ -140,6 +141,12 @@ def build(action_params: dict[str, Any], shared_keys: Any) -> dict[str, Any]:
                        "params_missing": sorted(name for name, value in params.items() if value is None),
                        "results": len(RESULTS)},
             "params": params, "results": {name: RESULTS[name] for name in sorted(RESULTS)}}
+
+
+@functools.lru_cache(maxsize=1)
+def document() -> dict[str, Any]:
+    """generated/action-schemas.json (read once per process)."""
+    return etch_resources.read_json("generated/action-schemas.json")
 
 
 def for_name(name: str, document: dict[str, Any], tool_input: dict[str, Any] | None = None) -> dict[str, Any]:

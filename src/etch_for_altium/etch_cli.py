@@ -963,6 +963,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                                 "for one verb, action or tool (the etch_describe reply); no host")
     describe_p.add_argument("name", metavar="name", help="an etch search name or a direct tool (etch_open)")
     describe_p.add_argument("--verbose", action="store_true", help="add the error codes and source notes")
+    describe_p.add_argument("--schema", action="store_true", help="only the typed JSON Schemas of params and result "
+                                                                   "(etch_describe sections=[\"schema\"])")
     describe_p.add_argument("--json", action="store_true")
     ibis_p = sub.add_parser("ibis-check", help="Check an IBIS file on this machine: components, models, pin table and "
                                               "pin-map mismatches against a symbol's pins; no host")
@@ -2159,8 +2161,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                              for row in value.get("results", [])]
                     lines += [f"... {value['truncated']} more (--limit)"] if value.get("truncated") else []
                 else:
-                    value = mcp_server.describe_reply({"name": args.name, "verbose": args.verbose})
-                    lines = (etch_actions.describe_lines(etch_actions.describe(args.name)) if value.get("kind") == "action"
+                    value = mcp_server.describe_reply({"name": args.name, "verbose": args.verbose,
+                                                       **({"sections": ["schema"]} if args.schema else {})})
+                    lines = (etch_actions.describe_lines(etch_actions.describe(args.name))
+                             if value.get("kind") == "action" and not args.schema
                              else [json.dumps(value, indent=1, ensure_ascii=False)])
             except (KeyError, ValueError, etch_daily.InputError) as exc:
                 ux.emit_error({"error": {"code": "UNKNOWN_ACTION", "message": str(exc).strip("'")}})
