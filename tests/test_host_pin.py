@@ -648,3 +648,29 @@ def test_dev_install_fails_fast_on_a_pin_load_error():
     loop = script[script.index("Start-ScheduledTask -TaskName $launchTask"):script.index("} while ((Get-Date) -lt $deadline)")]
     assert "$health.host_build.pin.error" in loop and "not loaded" in loop
     assert loop.index("$health.host_build.pin.error") < loop.index("Start-Sleep")
+
+
+# HOSTPIN-FIX3: the worker's collectible context returned null for everything but ProviderData, so Etch.Plugin, Altium
+# and DXP assemblies came from AssemblyLoadContext.Default even when the host (the registered or the pinned build) ran in
+# another context; the worker could then bind a different copy than the host. Non-Default hosts resolve through their own
+# context (which falls back to Default); a Default host keeps the old behaviour.
+@pytest.mark.parametrize(("name", "host_context", "source"), [
+    ("Etch.ProviderData", "Default", "shadow"),
+    ("Etch.ProviderData", "etch-host-pin", "shadow"),
+    ("Altium.Dxp.Interfaces", "Default", "default"),
+    ("Etch.Plugin", "Default", "default"),
+    ("Altium.Dxp.Interfaces", "etch-host-pin", "host"),
+    ("Etch.Plugin", "Altium.PluginContext", "host"),
+    ("System.Text.Json", "Altium.PluginContext", "host"),
+    ("Altium.Sch.Interfaces", None, "host"),
+])
+def test_worker_resolves_through_the_host_context_when_it_is_not_default(tmp_path, name, host_context, source):
+    out = cli("host-pin-worker-resolve", tmp_path, {"name": name, "host_context": host_context,
+                                                     "host_is_default": host_context == "Default"})
+    assert out == {"source": source}
+
+
+def test_worker_load_context_uses_the_host_context_rule():
+    host = (SRC / "Etch.Plugin/ReloadableWorkerHost.cs").read_text(encoding="utf-8")
+    assert "HostPinCore.WorkerResolve(" in host
+    assert "AssemblyLoadContext.GetLoadContext(typeof(ReloadableWorkerHost).Assembly)" in host

@@ -70,6 +70,9 @@ which always share one version number.
   assemblies from its own context. `/v1/health` `host_build` quotes `load_context`, and a pin that is not loaded always
   carries an error (never `loaded: false, error: null`). `etch dev install --instance` fails as soon as the started
   instance reports that error instead of waiting for the timeout (HOSTPIN-NONDEFAULT).
+- Hot-reload worker: when the host runs outside the default assembly load context (the registered build in a
+  plugin context, or the `etch-host-pin` copy), the worker's context resolves Etch.Plugin, Altium and DXP assemblies
+  through the host's own context (then the default one), so the worker binds the same copies as the host.
 - Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
 - Install: a per-instance install that cannot read the running instance's health names the real restart (the instance's scheduled task `EtchInstance-<id>`) instead of a non-existent `etch instance-ctl`.
 - Install: when the instance's health probe fails, `etch dev install` now quotes what it got (for example `HTTP 403 {"error":{"code":"CLIENT_ADDRESS_NOT_ALLOWED",...}}` or the timeout) instead of saying the health "does not answer"; the post-install readiness timeout quotes the last probe error too.

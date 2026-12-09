@@ -106,6 +106,14 @@ public static partial class HostPinCore
     /// <summary><c>host_build.pin</c> state of this instance's pin: loaded only when this is the pinned copy and it is
     /// the release the pin names. Never "not loaded" without an error: when no load error was recorded, the error says
     /// which build runs in which context instead.</summary>
+    /// <summary>Where the hot-reload worker's collectible context resolves <paramref name="assemblyName"/>: "shadow" (the
+    /// provider data-plane copy beside the worker), "default" (fall back to AssemblyLoadContext.Default; the host runs there)
+    /// or "host" (through the host's own load context, which falls back to Default), so the worker binds Etch.Plugin, Altium
+    /// and DXP to the same copies as a host that runs outside the default context (registered or pinned build).</summary>
+    public static string WorkerResolve(string? assemblyName, bool hostIsDefault) =>
+        string.Equals(assemblyName, Path.GetFileNameWithoutExtension(ProviderFileName), StringComparison.Ordinal) ? "shadow"
+        : hostIsDefault ? "default" : "host";
+
     public static (bool Loaded, string? Error) PinState(string? ownPin, string? loadedRelease, string? loadContextName, string? error)
     {
         var loaded = IsPinnedCopy(loadContextName) && ownPin is not null && ownPin == loadedRelease;

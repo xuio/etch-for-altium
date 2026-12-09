@@ -1146,6 +1146,13 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject{{"redirect",HostPinCore.ShouldRedirect(context)},{"source",HostPinCore.HostSource(context)}}.ToJsonString());
                 return 0;
             }
+            case "host-pin-worker-resolve":
+            {
+                // Input: {name, host_context, host_is_default} -> {source}: shadow | default | host (HOSTPIN-FIX3 worker context rule).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                Console.WriteLine(new JsonObject{{"source",HostPinCore.WorkerResolve(raw["name"]?.GetValue<string>(),raw["host_is_default"]?.GetValue<bool>()??false)}}.ToJsonString());
+                return 0;
+            }
             case "host-pin-state":
             {
                 // Input: {own_pin, loaded_release, context, error} -> {loaded, error}: host_build.pin, never not-loaded without an error.
