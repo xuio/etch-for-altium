@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **377**.
+Total actions: **379**.
 
 ## connectivity
 
@@ -201,6 +201,8 @@ Total actions: **377**.
 | `pcb.constraints.clearance.apply` | `available` | yes | yes | Set the minimum of one named clearance constraint of a Constraint Manager board: writes the board's clearance rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; an equal value returns unchanged without saving. |
 | `pcb.constraints.clearance.plan` | `available` | no | yes | Plan a Constraint Manager clearance write: reads the named clearance rule of a Constraint Manager board (current minimum, matrix flag) and returns the board's expected_sha256; classic projects and boards are refused, never converted; read-only. |
 | `pcb.constraints.inspect` | `available` | no | yes | Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only. |
+| `pcb.constraints.rule.apply` | `available` | yes | yes | Set millimetre values of one named clearance, width, routing via style or differential pairs routing rule of a Constraint Manager board (width and pair values on every signal layer): writes the rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; values that already hold return unchanged without saving. |
+| `pcb.constraints.rule.plan` | `available` | no | yes | Plan a Constraint Manager rule write: reads the named clearance, width, routing via style or differential pairs routing rule of a Constraint Manager board (kind, current values in nm, per signal layer when they differ, writable fields) and returns the board's expected_sha256; values are millimetres keyed by field, unnamed fields stay; min <= preferred <= max is checked; classic projects and boards are refused, never converted; read-only. |
 | `pcb.construction.apply` | `available` | yes | yes | Apply durable rigid-flex mode, bending lines, pad/via stacks and polygon priorities through typed native PCB models with rollback/readback. |
 | `pcb.cutouts.apply` | `available` | yes | yes | Create or replace ownership-tagged native board-cutout regions with exact typed readback. |
 | `pcb.dfm_fix.apply` | `available` | yes | yes | Apply reviewed DFM fixes only with allow_copper_changes=true, the file hash and the plan hash; typed via/track writers, native clearance ActualCheck on the new copper before save, save/reopen re-plan (fixed findings gone, nothing new) and rollback. |
