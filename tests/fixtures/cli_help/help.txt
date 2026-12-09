@@ -61,6 +61,7 @@ Advanced:
   actions     List the plugin's actions
   search      Find verbs, actions and host tools by words
   describe    Parameters and an example call for one verb, action or tool
+  api         Typed Python stubs of the action catalogue (preview)
   call        Run any plugin action directly
   dialog      Dialog watch status; dismiss a blocking dialog
   settings    Read or change reviewed Altium preferences

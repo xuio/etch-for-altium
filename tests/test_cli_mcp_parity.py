@@ -54,6 +54,7 @@ CLI_ONLY: dict[str, str] = {
     "call": "twin of etch_exec / etch_exec_read / etch_call / etch_submit",
     "host": "twin of the raw MCP host tools", "profile": "twin of etch_profile / etch_profile_control",
     "adopt": "alias of `etch import` (twin of etch_import)",
+    "api stubs": "writes typed stub files on this machine; the MCP twin is etch_describe sections=[\"stub\"]",
     "evidence replay": "operator step (ruling 2026-12-09): --execute runs a candidate's recorded commands on this "
                        "machine; never an MCP route",
 }
@@ -211,7 +212,8 @@ REVERSE_BASELINE: dict[str, dict[str, str]] = {
     'etch_board': {'overwrite_host': _VERB_ROUTE},
     'etch_clean': {'older_than': _VERB_ROUTE},
     'etch_convergence_apply': {'fault_before_member': _TEST_ONLY},
-    'etch_describe': {'schema': 'CLI shorthand for sections ["schema"] (typed JSON Schemas only)'},
+    'etch_describe': {'schema': 'CLI shorthand for sections ["schema"] (typed JSON Schemas only)',
+                      'stub': 'CLI shorthand of sections=["stub"] (prints the stub text instead of JSON)'},
     'etch_design_review_queue': {'render_result': _VERB_ROUTE},
     'etch_dialog': {'dialog_action': _SPELLING_R},
     'etch_diff': {'against': _VERB_ROUTE, 'limit': _VERB_ROUTE, 'review': _VERB_ROUTE, 'review_size': _VERB_ROUTE},
@@ -392,3 +394,14 @@ def test_short_describe_and_search_texts_fit_120_chars():
         long += [row["name"] for text in texts if isinstance(text, str) and len(text) > mcp_server.SHORT_TEXT_CHARS]
         assert "guarantees" not in value, row["name"]
     assert not long, sorted(set(long))
+
+
+def test_describe_stub_is_the_same_json_on_both_surfaces_and_the_text_view_prints_the_stub(capsys):
+    """`etch describe <name> --stub --json` == etch_describe sections=["stub"]; without --json only the stub text."""
+    cli = _cli_text(["describe", "altium.selection.get", "pcb.query", "--stub", "--json"], capsys)
+    mcp = _mcp_text("etch_describe", {"names": ["altium.selection.get", "pcb.query"], "sections": ["stub"]})
+    assert cli == mcp
+    rows = json.loads(mcp)["results"]
+    assert rows[0]["stub"].startswith("# altium.selection.get  effect=read\ndef altium_selection_get(*, ")
+    assert etch_cli.main(["describe", "altium.selection.get", "--stub"]) == 0
+    assert capsys.readouterr().out.strip() == rows[0]["stub"].strip()

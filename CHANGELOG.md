@@ -57,6 +57,14 @@ which always share one version number.
   The main sub-stack and sub-stacks still used by a board region are never removed; a region
   assignment to a new sub-stack is a second apply. Inspect lists each sub-stack's layers. Checked live
   on a WiFi example copy: a second (flex) sub-stack, a split line, and the new region assigned to it.
+- Typed action stubs (preview): `generated/etch_api/<family>.pyi` has one
+  keyword-only Python function per canonical action (param types, defaults and
+  choices from the handler-derived hints; results `dict[str, Any]`; docstring =
+  the catalogue summary, at most 120 characters; legacy aliases left out).
+  `etch_describe sections=["stub"]` and `etch describe <name> --stub` return one
+  stub, `etch api stubs --out <dir>` writes the package.
+  `scripts/generate_api_surface.py --check` and a test fail when the committed
+  stubs drift from the catalogue.
 
 ### Fixed
 
