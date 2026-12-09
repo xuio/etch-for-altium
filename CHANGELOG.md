@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `pcb.mechanical_layers.inspect` and `pcb.mechanical_layers.apply`: mechanical layers (enable, name, kind) and
+  component layer pairs (add, remove, pair kind) as desired state through the object API. `dry_run` plans, an
+  applied state re-plans empty; hash guard, save/reopen readback and rollback. Layers are addressed by their native
+  identity (`Mechanical N`) or their current name. Layer sets stay in `design.pcb` (layer-set resources).
 
 - `pcb.primitives.inspect` and `pcb.primitives.apply`: list free PCB text, fills, regions and coordinates, and place,
   replace or remove keyed text, fills and solid regions through the object API. Keys live in a sidecar ledger; an

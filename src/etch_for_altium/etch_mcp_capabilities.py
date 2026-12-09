@@ -732,6 +732,11 @@ ACTIONS: dict[str, dict] = {
         "split_planes": "value", "split_region_nets": "value", "teardrops": "value",
     }),
     'pcb.planes.inspect': _d('read', {"artifact_path": "output-path", "managed_prefix": "value", "path": "design-doc"}),
+    'pcb.mechanical_layers.apply': _d('write-design', {
+        "dry_run": "value", "expected_sha256": "handle", "layers": "value", "pairs": "value", "path": "design-doc",
+        "remove_pairs": "value",
+    }),
+    'pcb.mechanical_layers.inspect': _d('read', {"all": "value", "path": "design-doc"}),
     'pcb.primitives.apply': _d('write-design', {
         "dry_run": "value", "expected_sha256": "handle", "path": "design-doc", "place": "value", "remove": "value",
     }),

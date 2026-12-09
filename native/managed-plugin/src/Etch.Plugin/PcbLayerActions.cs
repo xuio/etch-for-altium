@@ -1,0 +1,330 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DXP;
+namespace Etch.Plugin;
+
+/// Mechanical layers (enable, name, kind) and component layer pairs as desired state:
+/// inspect = pull, apply dry_run = plan, apply = write. Object API only; hash guard, backup,
+/// save/close/reopen readback, restore on mismatch. Layer sets (view configuration) are
+/// managed through design.pcb (layer-set resources).
+internal static class PcbLayerActions
+{
+    internal const string InspectAction = "pcb.mechanical_layers.inspect";
+    internal const string ApplyAction = "pcb.mechanical_layers.apply";
+    const string Authority = "IPCB_BoardHelper.MechanicalLayerIterator + IPCB_MechanicalLayer.SetState_MechLayerEnabled, IPCB_LayerObject.SetState_LayerName, IPCB_MechanicalLayerHelper.SetState_Kind; IPCB_BoardHelper.GetState_MechanicalPairs + IPCB_MechanicalLayerPairsHelper.AddPair/RemovePair/SetState_LayerPairKind; safe-save and close/reopen readback";
+
+    sealed record Layer(PCB.IPCB_MechanicalLayer Native, uint Id, string Identity, string Name, string Kind, bool Enabled);
+    sealed record Pair(uint Top, uint Bottom, string TopName, string BottomName, string Kind);
+    sealed record LayerSpec(string Layer, string? Name, string? Kind, bool? Enabled);
+    sealed record PairSpec(string Top, string Bottom, string? Kind);
+
+    internal static object Inspect(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, InspectAction + " params", "path", "all");
+        var context = PcbTopologyActions.Open(client, parameters);
+        var guard = ReadOnlyDocumentGuard.Begin(context.Document, context.Path, InspectAction, static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
+        var all = JsonFields.Bool(parameters, "all", false);
+        var layers = Layers(context.Board);
+        var pairs = Pairs(context.Board, layers);
+        return guard.Seal(new
+        {
+            status = "ok",
+            path = context.Path,
+            sha256 = PcbTopologyActions.Hash(context.Path),
+            counts = new { mechanical = layers.Length, enabled = layers.Count(l => l.Enabled), pairs = pairs.Length },
+            layers = layers.Where(l => all || l.Enabled || l.Kind != "mlUndefined" || l.Name != l.Identity).Select(Row).ToArray(),
+            pairs = pairs.Select(PairRow).ToArray(),
+            layer_sets = "design.pcb.pull (layer-set resources)",
+            authority = Authority
+        });
+    }
+
+    internal static object Apply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, ApplyAction + " params", "path", "expected_sha256", "layers", "pairs", "remove_pairs", "dry_run");
+        var dryRun = JsonFields.Bool(parameters, "dry_run", false);
+        var layerSpecs = LayerSpecs(parameters);
+        var pairSpecs = PairSpecs(parameters, "pairs", true);
+        var removeSpecs = PairSpecs(parameters, "remove_pairs", false);
+        if (layerSpecs.Length + pairSpecs.Length + removeSpecs.Length == 0)
+            throw new ApiException(400, "MECHANICAL_LAYERS_NOTHING_REQUESTED", "Give layers, pairs or remove_pairs.");
+        var context = PcbTopologyActions.Open(client, parameters, !dryRun);
+        var inputSha = PcbTopologyActions.Required(parameters, "expected_sha256");
+        PcbTopologyActions.GuardHash(context.Path, inputSha);
+        var layers = Layers(context.Board);
+        var changes = Plan(context.Board, layers, layerSpecs, pairSpecs, removeSpecs);
+        var summary = changes.GroupBy(c => (string)c["action"]!).ToDictionary(g => g.Key, g => g.Count());
+        if (dryRun || changes.Count == 0)
+            return new { status = dryRun ? "planned" : "unchanged", path = context.Path, sha256 = inputSha, summary, changes, authority = Authority };
+        var backup = PcbTopologyActions.Backup(context.Path);
+        try
+        {
+            context.Server.PreProcess();
+            try { Write(context.Board, layers, layerSpecs, pairSpecs, removeSpecs); }
+            finally { context.Server.PostProcess(); }
+            PcbTopologyActions.SaveReopen(client, context);
+            var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+            var again = Plan(reopened, Layers(reopened), layerSpecs, pairSpecs, removeSpecs);
+            if (again.Count > 0)
+                throw new ApiException(422, "MECHANICAL_LAYERS_READBACK_MISMATCH", "After save/reopen the board still differs from the desired layer state.", new { remaining = again.Take(20).ToArray(), count = again.Count });
+            return new
+            {
+                status = "applied",
+                path = context.Path,
+                backup,
+                input_sha256 = inputSha,
+                output_sha256 = PcbTopologyActions.Hash(context.Path),
+                summary,
+                changes,
+                readback = "save/reopen re-plan empty",
+                authority = Authority
+            };
+        }
+        catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_MECHANICAL_LAYERS_ROLLED_BACK"); throw; }
+    }
+
+    static List<JsonObject> Plan(PCB.IPCB_Board board, Layer[] layers, LayerSpec[] layerSpecs, PairSpec[] pairSpecs, PairSpec[] removeSpecs)
+    {
+        var changes = new List<JsonObject>();
+        foreach (var spec in layerSpecs)
+        {
+            var layer = Find(layers, spec.Layer);
+            var diff = new JsonObject();
+            if (spec.Enabled is bool enabled && enabled != layer.Enabled) diff["enabled"] = Change(layer.Enabled, enabled);
+            if (spec.Name is string name && name != layer.Name) diff["name"] = Change(layer.Name, name);
+            if (spec.Kind is string kind && kind != layer.Kind) diff["kind"] = Change(layer.Kind, kind);
+            if (diff.Count > 0)
+                changes.Add(new JsonObject { ["action"] = "update_layer", ["layer"] = layer.Identity, ["diff"] = diff });
+        }
+        var pairs = Pairs(board, layers);
+        foreach (var spec in removeSpecs)
+        {
+            var (top, bottom) = (Find(layers, spec.Top), Find(layers, spec.Bottom));
+            if (FindPair(pairs, top.Id, bottom.Id) is not null)
+                changes.Add(new JsonObject { ["action"] = "remove_pair", ["top"] = top.Identity, ["bottom"] = bottom.Identity });
+        }
+        foreach (var spec in pairSpecs)
+        {
+            var (top, bottom) = (Find(layers, spec.Top), Find(layers, spec.Bottom));
+            if (top.Id == bottom.Id)
+                throw new ApiException(422, "MECHANICAL_PAIR_SAME_LAYER", top.Identity);
+            var existing = FindPair(pairs, top.Id, bottom.Id);
+            if (existing is null)
+                changes.Add(new JsonObject { ["action"] = "add_pair", ["top"] = top.Identity, ["bottom"] = bottom.Identity, ["kind"] = spec.Kind ?? "mlpUndefined" });
+            else if (spec.Kind is string kind && kind != existing.Kind)
+                changes.Add(new JsonObject { ["action"] = "set_pair_kind", ["top"] = top.Identity, ["bottom"] = bottom.Identity, ["kind"] = Change(existing.Kind, kind) });
+            else
+            {
+                var otherTop = pairs.Where(p => p != existing && (p.Top == top.Id || p.Bottom == top.Id || p.Top == bottom.Id || p.Bottom == bottom.Id)).Select(PairRow).ToArray();
+                if (otherTop.Length > 0)
+                    throw new ApiException(409, "MECHANICAL_PAIR_LAYER_IN_OTHER_PAIR", top.Identity + " / " + bottom.Identity, new { pairs = otherTop });
+            }
+        }
+        foreach (var add in changes.Where(c => (string)c["action"]! == "add_pair"))
+        {
+            var top = Find(layers, (string)add["top"]!);
+            var bottom = Find(layers, (string)add["bottom"]!);
+            var removed = changes.Where(c => (string)c["action"]! == "remove_pair").Select(c => (Find(layers, (string)c["top"]!).Id, Find(layers, (string)c["bottom"]!).Id)).ToArray();
+            var clash = pairs.Where(p => !removed.Any(r => SamePair(p, r.Item1, r.Item2)) && (p.Top == top.Id || p.Bottom == top.Id || p.Top == bottom.Id || p.Bottom == bottom.Id)).Select(PairRow).ToArray();
+            if (clash.Length > 0)
+                throw new ApiException(409, "MECHANICAL_PAIR_LAYER_IN_OTHER_PAIR", top.Identity + " / " + bottom.Identity, new { pairs = clash, hint = "remove the other pair first (remove_pairs)" });
+        }
+        return changes;
+    }
+
+    static void Write(PCB.IPCB_Board board, Layer[] layers, LayerSpec[] layerSpecs, PairSpec[] pairSpecs, PairSpec[] removeSpecs)
+    {
+        foreach (var spec in layerSpecs)
+        {
+            var layer = Find(layers, spec.Layer);
+            if (spec.Enabled is bool enabled && enabled != layer.Enabled)
+                layer.Native.SetState_MechLayerEnabled(enabled);
+            if (spec.Name is string name && name != layer.Name)
+                ((PCB.IPCB_LayerObject)layer.Native).SetState_LayerName(name);
+            if (spec.Kind is string kind && kind != layer.Kind)
+                PCB.IPCB_MechanicalLayerHelper.SetState_Kind(layer.Native, LayerKind(kind));
+        }
+        var native = PCB.IPCB_BoardHelper.GetState_MechanicalPairs(board) ?? throw new ApiException(422, "MECHANICAL_PAIRS_UNAVAILABLE", "board");
+        foreach (var spec in removeSpecs)
+        {
+            var (top, bottom) = (Find(layers, spec.Top), Find(layers, spec.Bottom));
+            if (PCB.IPCB_MechanicalLayerPairsHelper.PairDefined(native, Base(top.Id), Base(bottom.Id)))
+                PCB.IPCB_MechanicalLayerPairsHelper.RemovePair(native, Base(top.Id), Base(bottom.Id));
+        }
+        foreach (var spec in pairSpecs)
+        {
+            var (top, bottom) = (Find(layers, spec.Top), Find(layers, spec.Bottom));
+            if (!PCB.IPCB_MechanicalLayerPairsHelper.PairDefined(native, Base(top.Id), Base(bottom.Id)))
+                PCB.IPCB_MechanicalLayerPairsHelper.AddPair(native, Base(top.Id), Base(bottom.Id));
+            if (spec.Kind is null)
+                continue;
+            var index = Enumerable.Range(0, native.Count()).FirstOrDefault(i => SamePair(Read(native, i), top.Id, bottom.Id), -1);
+            if (index < 0)
+                throw new ApiException(422, "MECHANICAL_PAIR_ADD_FAILED", top.Identity + " / " + bottom.Identity);
+            PCB.IPCB_MechanicalLayerPairsHelper.SetState_LayerPairKind(native, index, PairKind(spec.Kind));
+        }
+    }
+
+    static Layer[] Layers(PCB.IPCB_Board board)
+    {
+        var rows = new List<Layer>();
+        var iterator = PCB.IPCB_BoardHelper.MechanicalLayerIterator(board);
+        for (var ok = iterator.First(); ok; ok = iterator.Next())
+        {
+            var layer = PCB.IPCB_LayerObjectIteratorHelper.LayerObject(iterator);
+            if (layer is null)
+                continue;
+            var mechanical = (PCB.IPCB_MechanicalLayer)layer;
+            var v7 = PCB.IPCB_LayerObjectHelper.V7_LayerID(layer);
+            rows.Add(new Layer(mechanical, v7.ID, "Mechanical " + v7.N, layer.GetState_LayerName() ?? "",
+                AltiumEnum.NameOf(PCB.IPCB_MechanicalLayerHelper.GetState_Kind(mechanical)) ?? "mlUndefined", mechanical.GetState_MechLayerEnabled()));
+        }
+        return [.. rows];
+    }
+
+    static Pair[] Pairs(PCB.IPCB_Board board, Layer[] layers)
+    {
+        var native = PCB.IPCB_BoardHelper.GetState_MechanicalPairs(board) ?? throw new ApiException(422, "MECHANICAL_PAIRS_UNAVAILABLE", "board");
+        var byId = layers.ToDictionary(l => l.Id);
+        return Enumerable.Range(0, native.Count()).Select(i =>
+        {
+            var (top, bottom, kind) = Read(native, i);
+            return new Pair(top, bottom, byId.TryGetValue(top, out var t) ? t.Identity : top.ToString(), byId.TryGetValue(bottom, out var b) ? b.Identity : bottom.ToString(), kind);
+        }).ToArray();
+    }
+
+    static (uint Top, uint Bottom, string Kind) Read(PCB.IPCB_MechanicalLayerPairs native, int index)
+    {
+        var pair = PCB.IPCB_MechanicalLayerPairsHelper.GetState_LayerPair(native, index);
+        var kind = AltiumEnum.NameOf(PCB.IPCB_MechanicalLayerPairsHelper.GetState_LayerPairKind(native, index)) ?? "mlpUndefined";
+        return (new PCB.V7_LayerBase(pair.Layer1).ID, new PCB.V7_LayerBase(pair.Layer2).ID, kind);
+    }
+
+    static bool SamePair((uint Top, uint Bottom, string Kind) pair, uint a, uint b) => (pair.Top == a && pair.Bottom == b) || (pair.Top == b && pair.Bottom == a);
+    static bool SamePair(Pair pair, uint a, uint b) => (pair.Top == a && pair.Bottom == b) || (pair.Top == b && pair.Bottom == a);
+    static Pair? FindPair(Pair[] pairs, uint a, uint b) => pairs.FirstOrDefault(p => SamePair(p, a, b));
+    static PCB.V7_LayerBase Base(uint id) => new() { ID = id };
+
+    static Layer Find(Layer[] layers, string requested) =>
+        layers.FirstOrDefault(l => l.Identity.Equals(requested, StringComparison.OrdinalIgnoreCase))
+        ?? layers.FirstOrDefault(l => l.Name.Equals(requested, StringComparison.OrdinalIgnoreCase))
+        ?? throw new ApiException(409, "MECHANICAL_LAYER_NOT_FOUND", requested, new { hint = "use the native identity 'Mechanical N' or the current layer name", count = layers.Length });
+
+    static object Row(Layer l) => new { layer = l.Identity, name = l.Name, enabled = l.Enabled, kind = l.Kind };
+    static object PairRow(Pair p) => new { top = p.TopName, bottom = p.BottomName, kind = p.Kind };
+    static JsonObject Change(JsonNode? from, JsonNode? to) => new() { ["from"] = from, ["to"] = to };
+
+    static LayerSpec[] LayerSpecs(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("layers", out var array) || array.ValueKind == JsonValueKind.Null)
+            return [];
+        if (array.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "MECHANICAL_LAYERS_INVALID", "layers must be an array");
+        var rows = new List<LayerSpec>();
+        foreach (var item in array.EnumerateArray())
+        {
+            JsonFields.Only(item, "layers[]", "layer", "name", "kind", "enabled");
+            var layer = PcbTopologyActions.Required(item, "layer");
+            var name = JsonFields.String(item, "name");
+            if (name is not null && name.Trim().Length == 0)
+                throw new ApiException(400, "MECHANICAL_LAYER_NAME_EMPTY", layer);
+            var kind = JsonFields.String(item, "kind");
+            if (kind is not null)
+                CheckEnum(LayerKinds, kind, "MECHANICAL_LAYER_KIND_INVALID");
+            bool? enabled = item.TryGetProperty("enabled", out var e) && e.ValueKind is JsonValueKind.True or JsonValueKind.False ? e.GetBoolean() : null;
+            rows.Add(new LayerSpec(layer, name, kind, enabled));
+        }
+        if (rows.GroupBy(r => r.Layer, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } duplicate)
+            throw new ApiException(400, "MECHANICAL_LAYER_DUPLICATE", duplicate.Key);
+        return [.. rows];
+    }
+
+    static PairSpec[] PairSpecs(JsonElement parameters, string field, bool allowKind)
+    {
+        if (!parameters.TryGetProperty(field, out var array) || array.ValueKind == JsonValueKind.Null)
+            return [];
+        if (array.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "MECHANICAL_PAIRS_INVALID", field + " must be an array");
+        var rows = new List<PairSpec>();
+        foreach (var item in array.EnumerateArray())
+        {
+            if (allowKind) JsonFields.Only(item, field + "[]", "top", "bottom", "kind");
+            else JsonFields.Only(item, field + "[]", "top", "bottom");
+            var kind = allowKind ? JsonFields.String(item, "kind") : null;
+            if (kind is not null)
+                CheckEnum(PairKinds, kind, "MECHANICAL_PAIR_KIND_INVALID");
+            rows.Add(new PairSpec(PcbTopologyActions.Required(item, "top"), PcbTopologyActions.Required(item, "bottom"), kind));
+        }
+        return [.. rows];
+    }
+
+    static void CheckEnum(string[] names, string name, string code)
+    {
+        if (!names.Contains(name, StringComparer.Ordinal))
+            throw new ApiException(400, code, name, new { allowed = names });
+    }
+
+    // Constant names only (the surface check binds every enum name at build time).
+    static readonly string[] LayerKinds = ["mlUndefined", "mlAssemblyTop", "mlAssemblyBottom", "mlAssemblyNotes", "mlBoard", "mlCoatingTop", "mlCoatingBottom", "mlComponentCenterTop", "mlComponentCenterBottom", "mlComponentOutlineTop", "mlComponentOutlineBottom", "mlCourtyardTop", "mlCourtyardBottom", "mlDesignatorTop", "mlDesignatorBottom", "mlDimensions", "mlDimensionsTop", "mlDimensionsBottom", "mlFabNotes", "mlGluePointsTop", "mlGluePointsBottom", "mlGoldPlatingTop", "mlGoldPlatingBottom", "mlValueTop", "mlValueBottom", "mlVCut", "ml3DBodyTop", "ml3DBodyBottom", "mlRouteToolPath"];
+    static readonly string[] PairKinds = ["mlpUndefined", "mlpAssembly", "mlpCoating", "mlpComponentCenter", "mlpComponentOutline", "mlpCourtyard", "mlpDesignator", "mlpDimensions", "mlpGluePoints", "mlpGoldPlating", "mlpValue", "mlp3DBody", "mlpOverlay", "mlpSolder", "mlpPaste", "mlpTenting", "mlpCovering", "mlpPlugging", "mlpDiePads", "mlpWirebonding"];
+    static PCB.TMechanicalLayerKind LayerKind(string name) => name switch
+    {
+        "mlUndefined" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlUndefined"),
+        "mlAssemblyTop" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlAssemblyTop"),
+        "mlAssemblyBottom" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlAssemblyBottom"),
+        "mlAssemblyNotes" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlAssemblyNotes"),
+        "mlBoard" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlBoard"),
+        "mlCoatingTop" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlCoatingTop"),
+        "mlCoatingBottom" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlCoatingBottom"),
+        "mlComponentCenterTop" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlComponentCenterTop"),
+        "mlComponentCenterBottom" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlComponentCenterBottom"),
+        "mlComponentOutlineTop" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlComponentOutlineTop"),
+        "mlComponentOutlineBottom" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlComponentOutlineBottom"),
+        "mlCourtyardTop" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlCourtyardTop"),
+        "mlCourtyardBottom" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlCourtyardBottom"),
+        "mlDesignatorTop" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlDesignatorTop"),
+        "mlDesignatorBottom" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlDesignatorBottom"),
+        "mlDimensions" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlDimensions"),
+        "mlDimensionsTop" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlDimensionsTop"),
+        "mlDimensionsBottom" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlDimensionsBottom"),
+        "mlFabNotes" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlFabNotes"),
+        "mlGluePointsTop" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlGluePointsTop"),
+        "mlGluePointsBottom" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlGluePointsBottom"),
+        "mlGoldPlatingTop" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlGoldPlatingTop"),
+        "mlGoldPlatingBottom" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlGoldPlatingBottom"),
+        "mlValueTop" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlValueTop"),
+        "mlValueBottom" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlValueBottom"),
+        "mlVCut" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlVCut"),
+        "ml3DBodyTop" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("ml3DBodyTop"),
+        "ml3DBodyBottom" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("ml3DBodyBottom"),
+        "mlRouteToolPath" => AltiumEnum.Value<PCB.TMechanicalLayerKind>("mlRouteToolPath"),
+        _ => throw new ApiException(400, "MECHANICAL_KIND_INVALID", name)
+    };
+    static PCB.TMechanicalLayerPairKind PairKind(string name) => name switch
+    {
+        "mlpUndefined" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpUndefined"),
+        "mlpAssembly" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpAssembly"),
+        "mlpCoating" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpCoating"),
+        "mlpComponentCenter" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpComponentCenter"),
+        "mlpComponentOutline" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpComponentOutline"),
+        "mlpCourtyard" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpCourtyard"),
+        "mlpDesignator" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpDesignator"),
+        "mlpDimensions" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpDimensions"),
+        "mlpGluePoints" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpGluePoints"),
+        "mlpGoldPlating" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpGoldPlating"),
+        "mlpValue" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpValue"),
+        "mlp3DBody" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlp3DBody"),
+        "mlpOverlay" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpOverlay"),
+        "mlpSolder" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpSolder"),
+        "mlpPaste" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpPaste"),
+        "mlpTenting" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpTenting"),
+        "mlpCovering" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpCovering"),
+        "mlpPlugging" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpPlugging"),
+        "mlpDiePads" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpDiePads"),
+        "mlpWirebonding" => AltiumEnum.Value<PCB.TMechanicalLayerPairKind>("mlpWirebonding"),
+        _ => throw new ApiException(400, "MECHANICAL_KIND_INVALID", name)
+    };
+}
