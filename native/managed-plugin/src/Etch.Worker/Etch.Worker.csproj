@@ -132,6 +132,7 @@
     <Compile Include="..\Etch.Plugin\NativeUnits.cs" Link="NativeUnits.cs" />
     <Compile Include="..\Etch.Plugin\ObjectRecords.cs" Link="ObjectRecords.cs" />
     <Compile Include="..\Etch.Plugin\ShowActions.cs" Link="ShowActions.cs" />
+    <Compile Include="..\Etch.Plugin\SnippetActions.cs" Link="SnippetActions.cs" />
     <Compile Include="..\Etch.Plugin\SelectionActions.cs" Link="SelectionActions.cs" />
     <Compile Include="..\Etch.Plugin\SelectionMapping.cs" Link="SelectionMapping.cs" />
     <Compile Include="..\Etch.Plugin\QueryActions.cs" Link="QueryActions.cs" />

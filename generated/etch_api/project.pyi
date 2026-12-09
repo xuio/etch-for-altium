@@ -1,8 +1,61 @@
-"""etch API stubs, family project (20 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family project (25 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
 from typing import Any, Literal
+
+
+# design.snippet.create.apply  effect=write-design
+def design_snippet_create_apply(
+    *,
+    expected_sha256: str,
+    name: str,
+    path: str,
+    designators: list[Any] = ...,
+    include_copper: bool = ...,
+    snippet_dir: str = ...,
+) -> dict[str, Any]:
+    """Create a schematic snippet: a local snippet file from named SchDoc components through Altium's native snippet writer..."""
+
+
+# design.snippet.create.plan  effect=read
+def design_snippet_create_plan(
+    *,
+    name: str,
+    path: str,
+    designators: list[Any] = ...,
+    include_copper: bool = ...,
+    snippet_dir: str = ...,
+) -> dict[str, Any]:
+    """Plan a local snippet: read-only; resolves named components of a SchDoc (PcbDoc: planned with a warning, Altium..."""
+
+
+# design.snippet.inspect  effect=read
+def design_snippet_inspect(*, snippet_dir: str) -> dict[str, Any]:
+    """List local snippet files: kind, size and SHA-256 of every SchDoc/PcbDoc file in a snippet folder; no document is opened."""
+
+
+# design.snippet.place.apply  effect=write-design
+def design_snippet_place_apply(
+    *,
+    expected_sha256: str,
+    path: str,
+    snippet: str,
+    at_mm: list[Any] = ...,
+    designators: str = ...,
+) -> dict[str, Any]:
+    """Place a local snippet: into a SchDoc/PcbDoc at x/y by native object copy (hash-bound, backup, save/reopen readback..."""
+
+
+# design.snippet.place.plan  effect=read
+def design_snippet_place_plan(
+    *,
+    path: str,
+    snippet: str,
+    at_mm: list[Any] = ...,
+    designators: str = ...,
+) -> dict[str, Any]:
+    """Plan a snippet placement: read-only; a local snippet into a SchDoc/PcbDoc at x/y, designators and positions, net..."""
 
 
 # project.compile  effect=read

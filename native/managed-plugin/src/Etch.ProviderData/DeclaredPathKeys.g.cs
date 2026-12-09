@@ -122,6 +122,8 @@ public static partial class DeclaredPathKeys
         "second_report_path",
         "semantic_artifact_path",
         "snapshot_path",
+        "snippet",
+        "snippet_dir",
         "source_path",
         "source_paths",
         "state_path",

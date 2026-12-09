@@ -46,6 +46,23 @@ which always share one version number.
   readback, DRC delta) but refuses up front with `FANOUT_APPLY_NO_COPPER`: in live Altium 26.10 runs the fanout command
   created no copper. Place fanout copper with `pcb.routing.topology.apply`.
 - Router failures (`ROUTER_CREATED_NO_COPPER`, `ROUTER_CHANGED_OTHER_COPPER`) carry the dialog events and the net filter.
+- `design.snippet.*`: local snippets (a snippet is a SchDoc or PcbDoc file in a
+  local snippet folder; Workspace snippets are not used).
+  `design.snippet.inspect` lists a folder (`snippet_dir`) (kind, size, SHA-256, no document
+  opened). `design.snippet.create.plan` / `.apply` write a schematic snippet
+  from named components through Altium's own snippet writer
+  (`IServerDocumentHelper.CreateSnippetFile`, selection mode), hash-bound on
+  the source, selection restored, source verified unchanged, native readback.
+  PcbDoc sources: Altium's writer refuses them (`CanCreateSnippet` false), so
+  the plan carries a warning and the apply fails closed with
+  `SNIPPET_CREATE_UNSUPPORTED` and leaves no file.
+  `design.snippet.place.plan` / `.apply` (experimental, not yet proven on a
+  live host) copy the snippet's objects natively into a SchDoc/PcbDoc at
+  `at_mm` (hash-bound, backup, save/reopen readback, byte-exact rollback;
+  `designators=keep|reset`, reset schematic-only; PCB nets rebound by name).
+  A snippet etch opens for a plan, readback or apply is closed again even when
+  the step fails, and a snippet the caller had open stays open.
+  CLI: `etch call design.snippet.<verb> --params '{...}'`.
 
 ### Fixed
 

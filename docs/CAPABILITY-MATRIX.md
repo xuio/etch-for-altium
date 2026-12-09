@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **410**.
+Total actions: **415**.
 
 ## connectivity
 
@@ -111,8 +111,8 @@ Total actions: **410**.
 | `library.make_from_board` | `canary-required` | yes | yes | Run Altium's native Make PCB Library (PCB:BuildPCBLibrary) on a saved candidate board and save the new PcbLib to an etch-chosen path; refuses an existing output unless overwrite is set; probe mode fingerprints and cancels every dialog. |
 | `library.model.normalize` | `available` | no | yes | Let Altium import a vendor STEP into a detached component body and write it back out until its STEP identity is stable; returns Altium's file and identity so a first library apply converges. No document is opened or changed. |
 | `library.model_transform.apply` | `available` | yes | yes | Apply one previewed transform to the source PcbLib: stamped preview receipt on the exact source bytes, backup-first typed IPCB_Model write, safe-save/reopen readback and rollback. |
-| `library.model_transform.board_export_probe` | `canary-required` | no | yes | Stage one exact footprint in an empty disposable PcbDoc; export it through the registered ExportSTEP and optional IPC2581 outputers, and restore both candidate documents byte-exactly; independent measurement alone decides placement semantics. |
-| `library.model_transform.export_probe` | `canary-required` | no | yes | Probe build-scoped native model export routes against one exact stored transform without mutating the source library; output is never pose authority until independently measured. |
+| `library.model_transform.board_export_probe` | `canary-required` | no | yes | Board-staged model export probe: Stage one exact footprint in an empty disposable PcbDoc; export it through the registered ExportSTEP and optional IPC2581 outputers, and restore both candidate documents byte-exactly; independent measurement alone decides placement semantics. |
+| `library.model_transform.export_probe` | `canary-required` | no | yes | Model export route probe: Probe build-scoped native model export routes against one exact stored transform without mutating the source library; output is never pose authority until independently measured. |
 | `library.model_transform.inspect` | `available` | no | yes | Inspect complete native PcbLib STEP transforms, pad/mechanical anchors and optionally export embedded models; step one of the LLM-in-the-loop etch model inspect\|preview\|apply flow. |
 | `library.model_transform.preview` | `available` | no | yes | Write 1..24 candidate model transforms onto a disposable PcbLib copy; render each with native top/front/right views and measure the body against pads and courtyard; the stamped receipt is what apply accepts (LLM-in-the-loop placement). |
 | `library.package.compile` | `available` | yes | yes | Compile an exact LibPkg and require a fresh hashed IntLib output. |
@@ -149,7 +149,7 @@ Total actions: **410**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
-| `multiboard.native_types` | `available-diagnostic` | no | **release only** | List types and methods of the loaded SystemDesign assemblies by name pattern, to locate native multi-board operations. |
+| `multiboard.native_types` | `available-diagnostic` | no | **release only** | SystemDesign type census: List types and methods of the loaded SystemDesign assemblies by name pattern, to locate native multi-board operations. |
 
 ## operations
 
@@ -173,7 +173,7 @@ Total actions: **410**.
 | `outjob.activebom.create` | `available` | yes | yes | Create and attach a native ActiveBOM document with project-hash guard, save/readback and rollback. |
 | `outjob.apply` | `available` | yes | yes | Legacy direct writer without a plan or approval; use design.outjob.plan/apply for managed changes. Configure an authored OutJob's target medium, output folder (a relative output_path is under the project folder; read back after save), enabled generators, print order, variants and canonical page format through typed native output models. |
 | `outjob.attach` | `available` | yes | yes | Attach an allowlisted OutJob to its candidate project through the typed project model with hash guard, safe-save, readback and rollback. |
-| `outjob.compatibility_probe` | `available-diagnostic` | no | yes | Read native OutJob source, page-options and output-container compatibility state without preprocessing, generating output or relying on editor pixels. |
+| `outjob.compatibility_probe` | `available-diagnostic` | no | yes | OutJob compatibility probe: Read native OutJob source, page-options and output-container compatibility state without preprocessing, generating output or relying on editor pixels. |
 | `outjob.discover` | `available` | no | yes | Enumerate typed project outputers and installed generator identities. |
 | `outjob.inspect` | `available` | no | yes | Inspect every authored OutJob medium, enabled generator, variant, print order and persisted output setting through typed native models. |
 | `outjob.outputs.apply` | `available` | yes | yes | Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families (netlist, report, validation, print, mcad; typed settings written to the configuration record and read back) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run). |
@@ -273,10 +273,10 @@ Total actions: **410**.
 | `design.pcb.plan` | `available` | no | yes | Build a loss-gated IR-v2 PcbDoc plan; exact approval tuples for promoted stackup, plane assignment, durable typed rules, explicit classes, native From-To/xSignal intent, component-class-bound rooms, explicitly declared component transforms, polygon intent, bijective polygon-manager order/shelving, via profiles and controlled-impedance profiles. Returns plan_id; files default server-side. |
 | `design.pcb.pull` | `available` | no | yes | Pull a saved native PcbDoc into a verified IR-v2 Merkle mirror; one serial iterator, stable correlation, split/merge lineage, endpoint-identified native From-To/xSignal intent, confinement-room intent, exact component placement, full polygon outline/net/layer/settings intent and document-scoped native pour order/shelving. Poured copper results and route/tuning geometry remain derived or observe-only. |
 | `design.pin_swap_option.set` | `available-diagnostic` | yes | yes | Set the PCB-specific native EnablePinSwapping state on selected disposable-candidate components and prove it through component and board pin-pairs-manager readback; no global routing preference, editor command, UI input, focus, or visibility. |
-| `design.swap_optimizer.probe` | `available-diagnostic` | no | reduced: typed swap-member census only | Fingerprint the installed native automatic net/pin optimizer surface and fail closed when only the editor-command/dialog path exists; never invokes the optimizer. |
+| `design.swap_optimizer.probe` | `available-diagnostic` | no | reduced: typed swap-member census only | Native pin/net optimizer probe: Fingerprint the installed native automatic net/pin optimizer surface and fail closed when only the editor-command/dialog path exists; never invokes the optimizer. |
 | `design.swap_optimizer.run` | `available-diagnostic` | yes | yes | Run the zero-parameter native optimizer only as a candidate rollback probe; exact scope and swap-pair enumeration are unavailable on this fingerprint, so the receipt is fingerprint-walled and ratification remains fail-closed. |
 | `design.sync.check` | `available` | no | yes | Compile and inspect SCH-to-PCB synchronization; through Altium's compare-only typed difference manager, returning stable difference IDs without creating or performing ECO actions. |
-| `pcb.component_primitives.inspect` | `canary-required` | no | yes | Inspect the full native pad, mask, paste, body and other primitive state of selected placed PCB footprints without mutation or focus. |
+| `pcb.component_primitives.inspect` | `canary-required` | no | yes | Footprint primitive state: Inspect the full native pad, mask, paste, body and other primitive state of selected placed PCB footprints without mutation or focus. |
 | `pcb.components.inspect` | `available` | no | yes | Inspect exact native component XY, microdegree rotation, side, lock, stable source correlation and containing-room addresses without focus or mutation. |
 | `pcb.components.validate_placement` | `available` | yes | yes | Gate declared component placement with exact native readback, native DRC and forced fresh selected-component 2D/orthographic captures. |
 | `pcb.copper.inspect` | `available` | no | yes | Read-only bulk copper geometry in mm (frame board = from the board origin, default; absolute = native PCB coordinates as pcb.query bounds): every pad (centre, copper layers, plane_layers a plated hole passes (connection not determined), unknown_copper_layers, shape and size per layer where it differs, removed-unused-pad layers, rotation, hole, net, designator + pin), every via (centre, diameter, hole, high/low layer, copper and plane layers, removed pad layers, net) and the board outline (segments, closed contours, real cutouts; board regions and outline-sized cutouts covering >= 99 % of the outline area reported under excluded_cutouts with reason); filter by layers (copper layers)/nets/designators/region_mm, per-kind limit with truncated flag; no sentinels (null + unavailable reason), top-level rows_with_unavailable count and unavailable_fields histogram; fails on any source-hash or modified-flag change and never resets the flag; read_only_unchanged is unverified_document_already_modified when the document was modified before the call. Opt-in include kinds polygons (name, layer, net, pour index, hatch, pour_state poured/needs_repour/shelved, outline segments as drawn, poured copper pieces as closed contours with holes + area; never repoured), regions (copper-layer regions not owned by a polygon: kind, copper flag, keepout, owner free/component, designator) and fills (rotated 4-point contours); region_mm = contour bbox intersect; simplify_mm / max_contour_points apply Ramer-Douglas-Peucker and state it per contour and in simplification (hole topology checked and counted, bbox from unsimplified contours); pad offset_mm from the hole; regions/fills on plane layers are voids (copper=false). Opt-in tracks/arcs (copper-layer lines: net, layer, width, length, owner free/component; hatched-pour strokes and non-copper lines skipped and counted; keepout or plane-layer lines copper=false) and components (designator, side layer, location, rotation, pattern, BoundingRectangle bounds) for Mac-side spatial queries (etch pcb under/gaps/clearance). |
@@ -292,6 +292,11 @@ Total actions: **410**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `design.snippet.create.apply` | `available` | yes | yes | Create a schematic snippet: a local snippet file from named SchDoc components through Altium's native snippet writer (hash-bound source, selection restored, source unchanged, native readback). PcbDoc sources fail closed with SNIPPET_CREATE_UNSUPPORTED. |
+| `design.snippet.create.plan` | `available` | no | yes | Plan a local snippet: read-only; resolves named components of a SchDoc (PcbDoc: planned with a warning, Altium refuses the PCB create), target file, blockers. |
+| `design.snippet.inspect` | `available` | no | yes | List local snippet files: kind, size and SHA-256 of every SchDoc/PcbDoc file in a snippet folder; no document is opened. |
+| `design.snippet.place.apply` | `available-experimental` | yes | yes | Place a local snippet: into a SchDoc/PcbDoc at x/y by native object copy (hash-bound, backup, save/reopen readback, byte-exact rollback; PCB nets rebound by name). |
+| `design.snippet.place.plan` | `available-experimental` | no | yes | Plan a snippet placement: read-only; a local snippet into a SchDoc/PcbDoc at x/y, designators and positions, net matches, designator clashes; noop when already placed. |
 | `project.compile` | `available` | no | yes | Compile a named project on Altium's main thread. |
 | `project.compile.explain` | `available` | no | yes | Explain native incremental/full compile selection from source hashes, project graph and Altium compile state. |
 | `project.compile_diagnostics` | `available` | no | yes | Compile and return bounded structured messages and violations or an atomic artifact. |
@@ -452,7 +457,7 @@ Total actions: **410**.
 | --- | --- | --- | --- | --- |
 | `sync.document.contract` | `available` | no | yes | Return the shared typed save-event classification, stable identity, debounce key, pull action and fail-closed coverage verdict for every managed document kind. |
 | `sync.mutation_guard.probe` | `available-diagnostic` | yes | yes | Prove every mutating dispatcher action runs inside the central self-write lease and receives a post-action exact-hash note without changing the candidate. |
-| `sync.self_write_guard.probe` | `available-diagnostic` | no | yes | Prove the cross-assembly self-write lease and exact file-hash suppression state without modifying the candidate document. |
+| `sync.self_write_guard.probe` | `available-diagnostic` | no | yes | Self-write guard probe: Prove the cross-assembly self-write lease and exact file-hash suppression state without modifying the candidate document. |
 
 ## system
 
@@ -552,5 +557,5 @@ Total actions: **410**.
 | `workspace.close_project` | `available` | yes | yes | Close an explicit project through the native workspace and verify it is no longer loaded. |
 | `workspace.inspect` | `available` | no | yes | Focused project and document inventory. |
 | `workspace.open_project` | `available` | no | yes | Open a project the way an operator does (shown, schematic and PCB documents loaded, optionally compiled) and keep it open after the job for later read actions; explicit operator-visibility action. |
-| `workspace.save_manually_edited_sheet` | `available` | yes | yes | One-time candidate-only native save of the operator-edited Top or Digital sheet with exact disk-hash preflight and byte-exact backup. |
+| `workspace.save_manually_edited_sheet` | `available` | yes | yes | Save an operator-edited sheet: One-time candidate-only native save of the operator-edited Top or Digital sheet with exact disk-hash preflight and byte-exact backup. |
 | `workspace.show_document` | `available` | no | yes | Explicitly show and focus one allowlisted document for operator visibility; never a state-critical precondition. |
