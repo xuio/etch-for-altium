@@ -2351,7 +2351,10 @@ class McpServer:
 
     def _job_submitted(self, action: str, _params: dict[str, Any]) -> None:
         """ManagedBridge.before_submit: a job whose declared effect is not "read" (or that has no declaration) may
-        change the design, so every etch_code session drops its kept state (the next run says cleared: write)."""
+        change the design, so every etch_code session drops its kept state (the next run says cleared: write), and
+        so do the `etch run --session` files (this hook replaces the one configured_bridge set)."""
+        from . import etch_code
+        etch_code.clear_sessions_on_write(action)
         if self._code_sessions is None:
             return
         decl = etch_mcp_catalog.declaration("action", action)

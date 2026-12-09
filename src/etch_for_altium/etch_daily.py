@@ -176,6 +176,12 @@ def auth_hint() -> str:
             "matches bearerToken in the host's server.json")
 
 
+def _bridge_options(options: dict[str, Any]) -> dict[str, Any]:
+    """Every daily client tells the `etch run --session` store about its jobs (a write clears the kept states)."""
+    from . import etch_code
+    return {"before_submit": etch_code.clear_sessions_on_write, **options}
+
+
 def configured_bridge(args: Any, **options: Any) -> ManagedBridge:
     """The daily host client shared by the ``etch`` CLI and the MCP daily tools.
 
@@ -210,7 +216,7 @@ def configured_bridge(args: Any, **options: Any) -> ManagedBridge:
         watch = etch_dialogs.DialogWatch(settings.state_dir) if etch_dialogs.enabled() and "dialog_handler" not in options else None
         if watch is not None:
             extra["dialog_handler"] = watch
-        bridge = client_bridge(args, **{**extra, **options})
+        bridge = client_bridge(args, **_bridge_options({**extra, **options}))
         if watch is not None:
             watch.bridge = bridge
         return bridge

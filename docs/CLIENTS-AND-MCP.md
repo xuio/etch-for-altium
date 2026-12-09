@@ -493,7 +493,11 @@ projects and documents changed, after 30 min idle, by LRU above 8 sessions, and 
 `session` block ({name, run, kept, skipped, bytes, cleared, note}) says when and why the state was cleared
 (`write`, `fingerprint`, `idle`, `evicted`, `reset`, `too_large`). In a script, `etch_api.session.reset()` clears it
 now and `etch_api.session.info()` returns the block plus the limits. Limit: a write by another client that keeps
-the workspace counts unchanged is not seen. `etch run` is stateless for now (its `--session` twin is planned).
+the workspace counts unchanged is not seen. The CLI twin is `etch run SCRIPT --session NAME`
+(name: letters, digits, `.`, `_`, `-`): the same rules, kept in files under the etch cache (`code-sessions/`) so
+that separate `etch` processes share them; every `etch` client on the machine (CLI and MCP host) clears them on a
+non-read job. `etch run --session NAME --info` prints the block's counters and limits, `--reset` forgets the
+session (alone, or before a run).
 
 ## Agent skills
 
