@@ -110,7 +110,8 @@ Fields every footprint primitive shares, with their defaults: `keepout` false, `
 `union_index` 0, `tenting_top`/`tenting_bottom` false, `testpoint_top`/`testpoint_bottom` false,
 `assembly_testpoint_top`/`assembly_testpoint_bottom` false, `paste_mask_expansion` and
 `solder_mask_expansion` 0, `paste_mask_percent` (not set; when set, paste is sized by that percent and Altium derives
-`paste_mask_expansion`, which is then not compared). Non-pad primitives default to `paste_mask_enabled` false and both mask modes
+`paste_mask_expansion`, which is then not compared; pads only: on a fill, region or other non-pad primitive it is refused
+with `LIBRARY_PASTE_PERCENT_PAD_ONLY`, because Altium does not keep it). Non-pad primitives default to `paste_mask_enabled` false and both mask modes
 `none`; pads default to `paste_mask_enabled` true and both mask modes `rule`.
 
 | Kind | Fields (default) |
@@ -119,7 +120,7 @@ Fields every footprint primitive shares, with their defaults: `keepout` false, `
 | `track` | `x1`, `y1`, `x2`, `y2`, `width` |
 | `arc` | `center_x`, `center_y`, `radius`, `width`, `start_deg`, `end_deg` |
 | `fill` | `location_x`, `location_y`, `width`, `length`, `rotation_deg` ("0") |
-| `region` | `main_contour` (points), `holes`, `name`, `region_kind` |
+| `region` | `main_contour` (points), `holes`, `name` (`""` for an unnamed region), `region_kind` |
 | `text` | `text`, `x`, `y`, `size`, `width`, `rotation_deg` ("0"), font and inversion fields (`mirror`, `bold`, `italic`, `inverted`, `multiline`, `word_wrap`, `use_inverted_rectangle` false; `inverted_border`, `ttf_offset`, `multiline_width`, `multiline_height` 0) |
 | `via` | `x`, `y`, `size`, `hole_size`, `mode`, `low_layer_id`, `high_layer_id` |
 | `component-body` | `model_sha256` (the asset's `sha256`); `model_origin` (["0mm","0mm"]), `model_rotation` (["0","0","0"]), `model_planar_rotation` ("0"), `model_dz` (0), `standoff_height` (0), `overall_height`, `projection` (0), `opacity` ("1"), `embedded` (true), `override_color` (false), `color_3d` |
