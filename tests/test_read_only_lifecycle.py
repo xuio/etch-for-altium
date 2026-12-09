@@ -50,7 +50,7 @@ def test_restore_is_limited_to_the_allowlisted_read_actions():
 def test_execute_wraps_the_outermost_dispatch_and_attaches_the_report():
     execute = _body(_text("ManagedActions.cs"), "internal static object Execute(")
     begin = execute.index("ReadOnlyJobFlags.Begin(client, action, parameters)")
-    dispatch = execute.index("Dispatch(client, action, parameters)")
+    dispatch = execute.index("PlanHandles.Run(action, parameters, (inner, innerParameters) => Dispatch(client, inner, innerParameters))")
     finish = execute.index("readOnlyFlags?.Finish()")
     assert begin < dispatch < finish
     assert "outermost ? ReadOnlyJobFlags.Begin" in execute

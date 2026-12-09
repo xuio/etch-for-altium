@@ -401,7 +401,7 @@
     },
     {
       "action": "design.draftsman.apply",
-      "description": "Apply a clean candidate Draftsman plan with typed drill-documentation setters, view preflight, durable journal, byte rollback, reopen/re-pull, empty second plan and native PDF proof.",
+      "description": "Apply a clean candidate Draftsman plan with typed drill-documentation setters, view preflight, durable journal, byte rollback, reopen/re-pull, empty second plan and native PDF proof.. Takes plan_id alone (stored plan).",
       "effect": "write-design",
       "family": "draftsman",
       "maturity": "available",
@@ -508,7 +508,7 @@
     },
     {
       "action": "design.draftsman.plan",
-      "description": "Build an Altium-free Draftsman plan with exact native, desired, observed, policy and provider guards, including typed drill-table, drill-view and layer-stack-legend intent.",
+      "description": "Build an Altium-free Draftsman plan with exact native, desired, observed, policy and provider guards, including typed drill-table, drill-view and layer-stack-legend intent.. Returns plan_id; files default server-side.",
       "effect": "read",
       "family": "draftsman",
       "maturity": "available",
@@ -568,7 +568,7 @@
     },
     {
       "action": "design.outjob.apply",
-      "description": "Apply a clean exact OutJob plan through typed IWSM setters with backup/journal, forced-fault rollback, save/reopen/pull, unrelated-churn proof and empty second plan.",
+      "description": "Apply a clean exact OutJob plan through typed IWSM setters with backup/journal, forced-fault rollback, save/reopen/pull, unrelated-churn proof and empty second plan.. Takes plan_id alone (stored plan).",
       "effect": "write-design",
       "family": "output",
       "maturity": "available",
@@ -592,7 +592,7 @@
     },
     {
       "action": "design.outjob.plan",
-      "description": "Create a hash-bound low-tier candidate OutJob plan with native/desired/observed guards and fail-closed promoted-field coverage.",
+      "description": "Create a hash-bound low-tier candidate OutJob plan with native/desired/observed guards and fail-closed promoted-field coverage.. Returns plan_id; files default server-side.",
       "effect": "read",
       "family": "output",
       "maturity": "available",
@@ -637,7 +637,7 @@
     },
     {
       "action": "design.pcb.apply",
-      "description": "Apply an exact approved board-state plan for stackup, rules, classes, endpoint-identified From-To/xSignal intent, rooms, explicitly declared component transforms, polygon outline/net/layer/settings plus document-scoped pour order/shelving, internal via templates and controlled-impedance intent in one serial native transaction. Altium performs exactly one polygon repour when polygon state changes; apply then safe-saves, reopens, re-exports, requires an empty second plan and proves no unrelated churn. Byte-exact rollback is journaled; route geometry and undeclared component placement are never written.",
+      "description": "Apply an exact approved board-state plan for stackup, rules, classes, endpoint-identified From-To/xSignal intent, rooms, explicitly declared component transforms, polygon outline/net/layer/settings plus document-scoped pour order/shelving, internal via templates and controlled-impedance intent in one serial native transaction. Altium performs exactly one polygon repour when polygon state changes; apply then safe-saves, reopens, re-exports, requires an empty second plan and proves no unrelated churn. Byte-exact rollback is journaled; route geometry and undeclared component placement are never written.. Takes plan_id alone (stored plan).",
       "effect": "write-design",
       "family": "pcb-state",
       "maturity": "available",
@@ -677,7 +677,7 @@
     },
     {
       "action": "design.pcb.plan",
-      "description": "Build a loss-gated IR-v2 PcbDoc plan with exact approval tuples for promoted stackup, plane assignment, durable typed rules, explicit classes, native From-To/xSignal intent, component-class-bound rooms, explicitly declared component transforms, polygon intent, bijective polygon-manager order/shelving, via profiles and controlled-impedance profiles.",
+      "description": "Build a loss-gated IR-v2 PcbDoc plan with exact approval tuples for promoted stackup, plane assignment, durable typed rules, explicit classes, native From-To/xSignal intent, component-class-bound rooms, explicitly declared component transforms, polygon intent, bijective polygon-manager order/shelving, via profiles and controlled-impedance profiles.. Returns plan_id; files default server-side.",
       "effect": "read",
       "family": "pcb-state",
       "maturity": "available",
@@ -745,7 +745,7 @@
     },
     {
       "action": "design.state.apply",
-      "description": "Apply a reviewed dependency-ordered native change set and require final no-drift convergence.",
+      "description": "Apply a reviewed dependency-ordered native change set and require final no-drift convergence.. Takes plan_id alone (stored plan).",
       "effect": "write-design",
       "family": "design-state",
       "maturity": "available",
@@ -791,7 +791,7 @@
     },
     {
       "action": "design.state.plan",
-      "description": "Build a side-effect-free desired-state plan backed by explicit promoted native change operations.",
+      "description": "Build a side-effect-free desired-state plan backed by explicit promoted native change operations.. Returns plan_id; files default server-side.",
       "effect": "read",
       "family": "design-state",
       "maturity": "available",
@@ -854,7 +854,7 @@
     },
     {
       "action": "design.variant.apply",
-      "description": "Apply an approved project-variant plan through backup-first save/reopen/compile/pull convergence and byte-exact rollback.",
+      "description": "Apply an approved project-variant plan through backup-first save/reopen/compile/pull convergence and byte-exact rollback.. Takes plan_id alone (stored plan).",
       "effect": "write-design",
       "family": "variant-bom",
       "maturity": "available",
@@ -919,7 +919,7 @@
     },
     {
       "action": "design.variant.plan",
-      "description": "Build an Altium-free electrical-risk variant plan with exact content-bound approval tuples.",
+      "description": "Build an Altium-free electrical-risk variant plan with exact content-bound approval tuples.. Returns plan_id; files default server-side.",
       "effect": "read",
       "family": "variant-bom",
       "maturity": "available",
@@ -967,7 +967,7 @@
     },
     {
       "action": "design.workspace.apply",
-      "description": "Apply an approved candidate DsnWrk plan through native live-workspace import/export with byte-exact operator-state restoration, rollback, reopen/pull and empty-second-plan proof.",
+      "description": "Apply an approved candidate DsnWrk plan through native live-workspace import/export with byte-exact operator-state restoration, rollback, reopen/pull and empty-second-plan proof.. Takes plan_id alone (stored plan).",
       "effect": "write-design",
       "family": "workspace",
       "maturity": "available",
@@ -990,7 +990,7 @@
     },
     {
       "action": "design.workspace.plan",
-      "description": "Create a hash-bound low-tier DsnWrk create/update plan with ordered members, promoted settings and exact native guards.",
+      "description": "Create a hash-bound low-tier DsnWrk create/update plan with ordered members, promoted settings and exact native guards.. Returns plan_id; files default server-side.",
       "effect": "read",
       "family": "workspace",
       "maturity": "available",
@@ -1671,7 +1671,7 @@
     },
     {
       "action": "library.state.apply",
-      "description": "Apply a reviewed lifecycle-aware plan through the kind-specific backup-first transaction, preserve ignored state, re-export and prove convergence.",
+      "description": "Apply a reviewed lifecycle-aware plan through the kind-specific backup-first transaction, preserve ignored state, re-export and prove convergence.. Takes plan_id alone (stored plan).",
       "effect": "write-design",
       "family": "library-state",
       "maturity": "available",
@@ -1726,7 +1726,7 @@
     },
     {
       "action": "library.state.plan",
-      "description": "Refresh native library state and create an immutable whole-library semantic plan with prevent_destroy, ignore_changes and hash-bound electrical-risk approvals.",
+      "description": "Refresh native library state and create an immutable whole-library semantic plan with prevent_destroy, ignore_changes and hash-bound electrical-risk approvals.. Returns plan_id; files default server-side.",
       "effect": "write-host",
       "family": "library-state",
       "maturity": "available",

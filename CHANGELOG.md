@@ -7,6 +7,21 @@ which always share one version number.
 
 ### Added
 
+- Plan handles: every IR plan (`design.pcb`, `design.outjob`,
+  `design.draftsman`, `design.workspace`, `design.variant`, `library.state`,
+  `design.state`) returns a `plan_id` and a compact `plan_summary`; plan,
+  review, approval and rejection files default into a server-side handle
+  folder. Apply, `plan.review`, `plan.approve` and `plan.reject` take
+  `plan_id` alone; the old `plan_path` + hash params keep working. Board,
+  OutJob, Draftsman, workspace and variant plans bind to a scope hash over the
+  objects they read or write: an edit outside that scope rebases the plan
+  (new plan hash, so a sealed approval needs a fresh review), an edit inside
+  refuses `PLAN_SCOPE_STALE` with the fresh hash and the re-plan call;
+  `strict: true` keeps the whole-document hash. CLI: `etch release plan
+  --strict`, `etch apply` / `etch release apply --plan-id`, `etch release
+  review` / `review-plan --plan-id`; MCP `etch_plan`, `etch_apply`,
+  `etch_review`, `etch_review_plan` take the same params.
+
 - `project.documents.compare`: read-only comparison of two documents of one
   kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc) through Altium's own document
   comparator (`IWSM_ProjectHelper.DoCompare` in compare-only mode, the engine

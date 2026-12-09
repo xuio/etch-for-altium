@@ -1311,7 +1311,7 @@ VERBS: dict[str, dict] = {
     'fetch': _d('write-design', {"overwrite_local": "value", "path": "input-path"}),
     'new': _d('write-design', {"overwrite": "replace-flag", "path": "output-path", "template": "design-doc"},
               reaches=[["library.initialize"]]),
-    'apply': _d('write-design', {
+    'apply': _d('write-design', {"plan_id": "handle", "strict": "value", 
         "assets": "input-path",
         "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_positional": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
         "dry_run": "value", "full": "value",
@@ -1538,17 +1538,17 @@ VERBS: dict[str, dict] = {
     'search': _d('read', {"include_hidden": "value", "include_legacy": "value", "kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
     'describe': _d('read', {"name": "value", "sections": "value", "verbose": "value"}),
     'describe-warning': _d('read', {"code": "value"}),
-    'release plan': _d('write-design', {
+    'release plan': _d('write-design', {"strict": "value", 
         "assets": "input-path", "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_positional": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
         "no_restamp": "value",
         "options": "options", "options_file": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
         "release": "value",
     }),
-    'release review': _d('write-design', {
+    'release review': _d('write-design', {"plan_id": "handle", 
         "desired": "input-path", "options": "options", "options_file": "options", "output": "output-path",
         "path": "input-path", "plan": "input-path", "review": "output-path",
     }),
-    'release review-plan': _d('write-design', {"plan": "input-path", "review": "output-path"}),
+    'release review-plan': _d('write-design', {"plan_id": "handle", "plan": "input-path", "review": "output-path"}),
     'release approve': _d('approve', {
         "approval": "output-path", "assertion": "input-path", "directive_ref": "value", "plan": "input-path",
         "review": "output-path", "tier": "value",
@@ -1593,7 +1593,7 @@ VERBS: dict[str, dict] = {
         "approval": "output-path", "attribution_ledger": "output-path", "expected_plan_hash": "handle",
         "plan": "input-path", "receipt": "output-path", "request": "input-path", "rollback_on_failure": "value",
     }, restricted='convergence apply'),
-    'release apply': _d('write-design', {
+    'release apply': _d('write-design', {"plan_id": "handle", "strict": "value", 
         "approval": "output-path", "attribution_ledger": "output-path",
         "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_positional": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
         "options": "options", "options_file": "options", "path": "input-path", "plan": "input-path",
@@ -1611,7 +1611,7 @@ VERBS: dict[str, dict] = {
 
 #: Hand-written MCP tools (both profiles), keyed by tool name.
 TOOLS: dict[str, dict] = {
-    'etch_apply': _d('write-design', {
+    'etch_apply': _d('write-design', {"plan_id": "handle", "strict": "value", 
         "approval_path": "input-path", "assets": "input-path", "attribution_ledger_path": "output-path",
         "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_bundle_path": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
         "dry_run": "value", "library": "input-path",
@@ -1792,13 +1792,13 @@ TOOLS: dict[str, dict] = {
     }, forwards='library.import'),
     # A library plan refreshes the observed state: the plugin writes <lib>.assets\.provider-cache (and STEP exports)
     # beside the library on the host, so read-only access refuses it (PcbDoc/OutJob plans are refused with it).
-    'etch_plan': _d('read', {"desired_bundle_path": "input-path", "options": "options", "path": "input-path"},
+    'etch_plan': _d('read', {"strict": "value", "desired_bundle_path": "input-path", "options": "options", "path": "input-path"},
                     reaches=[["library.state.plan", "writes"]]),
-    'etch_review': _d('read', {
+    'etch_review': _d('read', {"plan_id": "handle", 
         "desired_bundle_path": "input-path", "options": "options", "output_directory": "output-path",
         "path": "input-path", "plan_path": "input-path", "review_path": "output-path",
     }, forwards='library.state.review'),
-    'etch_review_plan': _d('read', {"plan_path": "input-path", "review_path": "output-path"}, forwards='plan.review'),
+    'etch_review_plan': _d('read', {"plan_id": "handle", "plan_path": "input-path", "review_path": "output-path"}, forwards='plan.review'),
     'etch_approve': _d('approve', {
         "approval_path": "output-path", "assertion_path": "input-path", "directive_ref": "value",
         "plan_path": "input-path", "review_path": "input-path", "tier": "value",
