@@ -400,7 +400,7 @@ internal static partial class AnnotationSwapActions
                 if (IClientHelper.OpenDocument(client, "SCH", path) is null)
                     throw new ApiException(422, "DOCUMENT_REOPEN_FAILED", path);
             }
-            var sheetReadback = SheetReadback(preApplySheets, ReadSheets(client, preApplySheets.Keys, false), operations.All(op => JsonFields.String(op, "kind") == "swap"));
+            var sheetReadback = SheetReadback(preApplySheets, ReadSheets(client, preApplySheets.Keys, false), operations.All(op => JsonFields.String(op, "kind") == "swap"), updateMethod == "pin" ? DeclaredPinPairs(operations) : null);
             journal["sheet_readback"] = sheetReadback.DeepClone();
             Write(journalPath, journal);
             if (physicalRequested)
@@ -846,8 +846,11 @@ internal static partial class AnnotationSwapActions
         var consumedEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var hasSwap = operations.Any(op => op.ValueKind == JsonValueKind.Object && JsonFields.String(op, "kind") == "swap");
         var commandRegistry = hasSwap ? SwapOptimizerActions.PinSwapperRegistry(client) : new JsonArray();
-        if (hasSwap && updateMethod != "net-label")
+        if (hasSwap && updateMethod is not ("net-label" or "pin"))
             blockers.Add(Blocker("SCHEMATIC_UPDATE_METHOD_INVALID", updateMethod ?? "missing"));
+        // Swaps whose Update Schematics runs with PinSwapBy_Pin (PCB-origin routes) change schematic pins: method "pin".
+        else if (hasSwap && (updateMethod == "pin") != PinUpdateRoute(operations))
+            blockers.Add(Blocker("SCHEMATIC_UPDATE_METHOD_ROUTE_MISMATCH", updateMethod + " for route " + SwapExecutionRoute(operations).Route + "; PCB-origin routes (typed-pad-net, native-pin-pairs, selection-command) use \"pin\", native-normalize uses \"net-label\""));
         if (!hasSwap && updateMethod is not null)
             blockers.Add(Blocker("SCHEMATIC_UPDATE_METHOD_WITHOUT_SWAP", updateMethod));
         var pcbFlags = context.Mirror["pcb_component_swap_settings"]!.AsArray().OfType<JsonObject>().ToArray();
@@ -1974,11 +1977,25 @@ internal static partial class AnnotationSwapActions
         }
     }
 
+    private static bool PinUpdateRoute(JsonElement[] operations) => SwapExecutionRoute(operations).Route is "typed-pad-net" or "native-pin-pairs" or "selection-command";
+
+    /// <summary>Declared pin pairs of the plan's swaps (schematic source component, part, pin numbers): the only
+    /// schematic pins the "pin" update method may change.</summary>
+    private static PinSwapSheetCheck.DeclaredPair[] DeclaredPinPairs(JsonElement[] operations) =>
+        operations.Where(op => JsonFields.String(op, "kind") == "swap").SelectMany(op => Array(op, "pin_pairs").Select(pair =>
+        {
+            var left = pair.GetProperty("left");
+            var right = pair.GetProperty("right");
+            if (left.GetProperty("part_id").GetInt32() != right.GetProperty("part_id").GetInt32())
+                throw new ApiException(422, "SCHEMATIC_PIN_SWAP_CROSS_PART", "The pin update method checks pin swaps within one part.");
+            return new PinSwapSheetCheck.DeclaredPair(Required(op, "source_unique_id"), left.GetProperty("part_id").GetInt32(), left.GetProperty("pin").GetString()!, right.GetProperty("pin").GetString()!);
+        })).ToArray();
+
     private static void ConfigureSwapUpdateMethod(IProject project, string? updateMethod, JsonElement[] operations)
     {
         if (!operations.Any(value => Required(value, "kind") == "swap"))
             return;
-        if (updateMethod != "net-label")
+        if (updateMethod is not ("net-label" or "pin"))
             throw new ApiException(422, "SCHEMATIC_UPDATE_METHOD_INVALID", updateMethod ?? "missing");
         if (project.DM_GetPinSwapBy_Netlabel() && project.DM_GetPinSwapBy_Pin() == false)
             return;
